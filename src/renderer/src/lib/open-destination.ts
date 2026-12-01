@@ -1,4 +1,6 @@
-import type { ChatChangeView, EditorDestination, SiteStylesSection } from '@shared/api';
+import type { ChatChangeView, EditorDestination, SiteDetailsField, SiteStylesSection } from '@shared/api';
+import { isSiteDetailsField } from '@shared/site-settings';
+import { openSiteSettings } from './site-settings';
 import type { ElementRef, GraphNode, ProjectState } from '@shared/types';
 import { getState, inspectorFocusRequest, saveSettings, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { claimDialogFocus, openSection } from '../components/ui';
@@ -16,19 +18,12 @@ import { showProjectTasks } from './project-tasks';
 import { contentMode } from './content-mode';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 
-/** The section of Site styles each site field is in, and the control it is reached by (see SiteStyles): a site image's card, by its first button. */
-const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'], { section: string; focus: string }> = {
-  name: { section: 'site-settings', focus: '#site-name' },
-  description: { section: 'site-settings', focus: '#site-description' },
-  baseUrl: { section: 'site-settings', focus: '#site-public-url' },
-  favicon: { section: 'site-settings', focus: '#site-favicon button' },
-  socialImage: { section: 'site-settings', focus: '#site-social-image button' },
-  identity: { section: 'site-settings', focus: '#site-identity-kind' },
-  language: { section: 'site-settings', focus: 'input.ss-lang' },
+/**
+ * The section of Site styles each site field still there is in, and the control it is reached by (see SiteStyles).
+ * Site details' fields are in Site settings (lib/site-settings, #2894).
+ */
+const SITE_FIELDS: Record<Exclude<Extract<EditorDestination, { kind: 'site' }>['field'], SiteDetailsField>, { section: string; focus: string }> = {
   privacyConsent: { section: 'site-integrations', focus: '#site-privacy-consent' },
-  publisherUrl: { section: 'site-settings', focus: '#site-identity-url' },
-  logo: { section: 'site-settings', focus: '#site-identity-logo button' },
-  sameAs: { section: 'site-settings', focus: '#site-identity-profiles' },
   llmsTxt: { section: 'site-agents', focus: '#site-llms-txt' },
   webmcp: { section: 'site-agents', focus: '#site-webmcp' },
   noindex: { section: 'site-visibility', focus: '#site-noindex' },
@@ -83,8 +78,8 @@ export const SHOW_COLORS_EVENT = 'site-styles-show-colors';
 /**
  * Take the author to where a Project health finding, an SEO finding or an export note is fixed, closing the dialog that named it.
  * A contact form is selected where it is (its page, a page showing the shared header or footer, its collection's
- * layout, or its component in Component Studio) with Content open and the setting it needs focused; a site setting
- * opens Site styles with its section expanded and its field focused, and a colour pair Colors, in its palette. A form that has gone since is said, and nothing
+ * layout, or its component in Component Studio) with Content open and the setting it needs focused; a Site details
+ * setting opens Site settings at its field, another site setting Site styles with its section expanded and its field focused, and a colour pair Colors, in its palette. A form that has gone since is said, and nothing
  * moves. An element or a field shows its row in Layers, unless `sidebar` keeps the Pages view it was opened from.
  */
 export function openEditorDestination(dest: EditorDestination, sidebar: DestinationSidebar = 'layers') {
@@ -92,10 +87,13 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
   const snap = s.snapshot;
   if (!snap) return;
   if (dest.kind === 'site') {
+    // A Site details field is in Site settings, focused there.
+    const field = dest.field;
+    if (isSiteDetailsField(field)) return void openSiteSettings(field);
     setState({ modal: null });
     openSiteStyles();
     // Site styles shows once the dock has switched to it: the field's section then opens, scrolls to the field and focuses it.
-    const { section, focus: control } = SITE_FIELDS[dest.field];
+    const { section, focus: control } = SITE_FIELDS[field];
     // A named old address lands on its redirect's Edit, or with none kept yet, on Add redirect.
     const kept = dest.from !== undefined && (snap.state.site.redirects ?? []).some((r) => r.from === dest.from);
     const focus = dest.from === undefined ? control : kept ? `[data-from="${CSS.escape(dest.from)}"] .so-redirect-edit` : '#site-redirects-add';
@@ -224,6 +222,8 @@ export function openChangeView(view: ChatChangeView, opening: string) {
   // The to-do list, scrolled into view in the Project tab (#1928).
   if (view.kind === 'tasks') return showProjectTasks(false);
   if (view.kind === 'assets') return view.assetId ? showAsset(opening, view.assetId) : showLibrary(opening);
+  // Site settings at the group, at the field the change named (#2894).
+  if (view.kind === 'siteSettings') return void openSiteSettings(view.field ?? null, { group: view.group, ...(view.field ? {} : { control: `#site-settings-${view.group}` }) });
   // Colors shows one palette at a time: the change's own, at its colour.
   if (view.section === 'tok-color') return openEditorDestination({ kind: 'colors', scheme: view.scheme ?? 'light', ...(view.tokenId ? { token: view.tokenId } : {}) });
   openSiteStyles();
@@ -231,7 +231,7 @@ export function openChangeView(view: ChatChangeView, opening: string) {
   const s = getState();
   const guest = s.remote.phase === 'admitted';
   if (view.section === 'site-deployment' && (guest || (!s.settings?.developerMode && !runsOnNode(snap.state.site)))) {
-    return toast(guest ? "Where the website is deployed is set on the project's own computer." : 'Where the website is deployed is set in Site styles with Developer mode on, in Settings > General.', 'info');
+    return toast(guest ? "Where the website is deployed is set on the project's own computer." : 'Where the website is deployed is set in Site styles with Developer mode on, in App settings > General.', 'info');
   }
   const control = STYLE_FOCUS[view.section];
   const focus = view.tokenId && control ? `[data-token-id="${CSS.escape(view.tokenId)}"] ${control}` : undefined;

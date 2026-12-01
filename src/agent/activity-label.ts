@@ -12,7 +12,7 @@ import { pageIdFor } from './context';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen } from './editor-nav';
 import { findPageToOpen, TOOL_ARGS, type ToolName } from './tools';
 import type { ToolCall } from './types';
-import { publishedEntryAt } from '@shared/inspect-target';
+import { indexName, publishedEntryAt } from '@shared/inspect-target';
 
 /** What a label reads beside the call's arguments: the project as the call finds it, and the design a component run edits. */
 export interface LabelContext {
@@ -33,7 +33,7 @@ export const UNKNOWN_TOOL_LABEL = 'Trying a step that is not available';
 const FALLBACK_LABEL = 'Working on the request';
 
 /** The editor's views as the activity line names them (open_in_editor, #1406). */
-const EDITOR_VIEW_NAMES: Record<string, string> = { site_styles: 'Site styles', seo: 'the SEO view', content: 'Content', pages: 'Pages', layers: 'Layers', insert: 'Insert', assets: 'Assets', settings: 'Settings', project_health: 'Project health', history: 'History', versions: 'Versions', project_brief: 'the Project brief', export: 'Publish', client_review: 'Client review pages', share: 'Share', redirects: 'Redirects', code_workspace: 'the code workspace', find_replace: 'Find and replace' };
+const EDITOR_VIEW_NAMES: Record<string, string> = { site_styles: 'Site styles', site_settings: 'Site settings', seo: 'the SEO view', content: 'Content', pages: 'Pages', layers: 'Layers', insert: 'Insert', assets: 'Assets', settings: 'Settings', project_health: 'Project health', history: 'History', versions: 'Versions', project_brief: 'the Project brief', export: 'Publish', client_review: 'Client review pages', share: 'Share', redirects: 'Redirects', code_workspace: 'the code workspace', find_replace: 'Find and replace' };
 
 const text = (v: unknown, max = 80): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 /** An API endpoint by its route, as the author knows it: `the /api/search endpoint`. */
@@ -167,7 +167,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   read_source: (a, { state }) => `Reading the ${componentName(state, a.definitionId) ?? 'component'} source`,
   apply_source_patch: (a, { state }) => `Editing the ${componentName(state, a.definitionId) ?? 'component'} source`,
-  inspect_layout: (a, { state }) => `Checking ${pageTitle(state, a.pageId) ?? entryPageTitle(state, a.pageId) ?? 'the page'} at ${own({ desktop: 'desktop', tablet: 'tablet', phone: 'phone' }, a.viewport) ?? 'desktop'} width`,
+  inspect_layout: (a, { state }) => `Checking ${pageTitle(state, a.pageId) ?? entryPageTitle(state, a.pageId) ?? (typeof a.pageId === 'string' ? indexName(state, a.pageId) : undefined) ?? 'the page'} at ${own({ desktop: 'desktop', tablet: 'tablet', phone: 'phone' }, a.viewport) ?? 'desktop'} width`,
   inspect_component: (a, { state }) => `Checking ${componentName(state, a.definitionId) ?? 'a component'} in its variants and with long and empty content`,
   validate_project: () => 'Validating the project',
   audit_performance: (a, { state }) => {

@@ -75,7 +75,7 @@ const DRAFT = 'Also ask me about opening hours';
 
 try {
   await session.start({ fixture: 'business-v1' });
-  await click('tab', 'AI', { exact: false, region: 'Right panel views' });
+  // The AI column shows beside the Inspector in a 1440px window (#2895).
 
   step('the keeper: a brief whose run renames the site');
   // An edit starts on the open page; renaming the site needs the whole site.
@@ -109,7 +109,7 @@ try {
   const experiment = await send(EXPERIMENT);
   await eventually(async () => assert.equal(await gateState('interview-held'), 'reached'));
   let at = await mark();
-  await click('button', 'Stop and undo', { region: 'AI Working' });
+  await click('button', 'Stop and undo', { region: 'AI' });
   assert.equal((await wait(experiment.runId, at)).run.status, 'cancelled');
   await ok('assistant.release', { gate: 'interview-held' });
   const experimentId = experiment.conversationId;
@@ -230,7 +230,7 @@ try {
   // The Welcome screen's cards settle in as it appears: a click on one still moving is tried again once it stops.
   await eventually(() => click('button', 'Last opened just now', { exact: false, region: 'Recent projects' }), 15000, 300);
   await eventually(async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.preview?.state, 'ready'), 60000);
-  await click('tab', 'AI', { exact: false, region: 'Right panel views' });
+  // The AI column shows beside the Inspector in a 1440px window (#2895).
   // The new conversation left open was never sent to, so the one continued most recently opens: the keeper.
   const again = await eventually(async () => {
     const s = await shown();

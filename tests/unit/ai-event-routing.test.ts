@@ -21,6 +21,7 @@ vi.stubGlobal('window', { builder: { platform: 'test' } });
 // The store is renderer code, outside this test project's types: loaded by a path the type checker does not follow,
 // with just the shapes this test uses.
 interface ChatState {
+  aiOpen?: boolean;
   dockOpen?: boolean;
   rightTab?: string;
   conversation: Conversation | null;
@@ -572,15 +573,15 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     expect(store.getState()).toMatchObject({ conversation: asking, runStatus: 'awaiting-input', activeRunId: 'r_ask', runMode: 'ask', runConversationId: 'c_live' });
     // Restored in its own thread, so the run shows there with its answer box (#1124).
     expect(store.shownRun(store.getState())).toEqual({ runId: 'r_ask', status: 'awaiting-input', mode: 'ask' });
-    // The canvas's notice leaves only while the dock shows the Chat tab on that thread (#1328).
+    // The canvas's notice leaves only while the AI column shows, on that thread (#1328, #2895): whatever the dock shows.
     const view = (p: Partial<ChatState>) => store.questionShownInChat({ ...store.getState(), ...p });
-    expect(view({ dockOpen: true, rightTab: 'chat' })).toBe(true);
-    expect(view({ dockOpen: false, rightTab: 'chat' })).toBe(false);
-    expect(view({ dockOpen: true, rightTab: 'inspect' })).toBe(false);
-    expect(view({ dockOpen: true, rightTab: 'chat', runConversationId: 'c_other' })).toBe(false);
-    expect(view({ dockOpen: true, rightTab: 'chat', runStatus: 'running' })).toBe(false);
+    expect(view({ aiOpen: true, dockOpen: true, rightTab: 'inspect' })).toBe(true);
+    expect(view({ aiOpen: true, dockOpen: false })).toBe(true);
+    expect(view({ aiOpen: false, dockOpen: true })).toBe(false);
+    expect(view({ aiOpen: true, runConversationId: 'c_other' })).toBe(false);
+    expect(view({ aiOpen: true, runStatus: 'running' })).toBe(false);
     // The status can land before the question's message: the notice stays until the card exists.
-    expect(view({ dockOpen: true, rightTab: 'chat', conversation: { ...asking, messages: [] } as Conversation })).toBe(false);
+    expect(view({ aiOpen: true, conversation: { ...asking, messages: [] } as Conversation })).toBe(false);
     // The composer answers it again.
     const s = store.getState();
     expect(waitingQuestion(s.conversation, s.activeRunId, s.runStatus)).toMatchObject({ runId: 'r_ask', messageId: 'm_reply', question: { id: 'q_1' } });

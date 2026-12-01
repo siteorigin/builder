@@ -133,7 +133,7 @@ describe('in an AI turn with Developer mode on', () => {
       (req) => {
         const r = lastResult(req);
         expect(r).toMatchObject({ ok: true, endpoints: [], deployTarget: 'static' });
-        expect(r.deployNote).toMatch(/Static site.*Full site.*exported as a Node\.js server/);
+        expect(r.deployNote).toMatch(/Static site.*Publish to web publishes .* with a server by itself.*Site with server/);
         return [call('c2', 'create_endpoint', { route: '/api/solar-lead', language: 'ts', text: LEAD_CODE })];
       },
       (req) => {
@@ -513,6 +513,28 @@ describe('how the assistant is told to read a variable', () => {
     for (const told of [endpointGuidance(true, true), CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_ARGS.shape.text.description!, UPDATE_ENDPOINT_ARGS.shape.text.description!]) {
       expect(told).toContain('import { CRM_KEY } from "$app/env/private"');
       expect(told).not.toMatch(/import\s*\{\s*env\b/);
+    }
+  });
+});
+
+describe('how the assistant is told to call an endpoint from a component (#2830)', () => {
+  it('teaches the fixed-address fetch the strict code check allows, whether or not it may change endpoints', async () => {
+    const { checkSvelteSource } = await import('../../src/main/codecheck');
+    for (const told of [endpointGuidance(true, true), endpointGuidance(false, false)]) {
+      const imports = /import \{ resolve \} from '\$app\/paths'/.exec(told)?.[0];
+      const call = /fetch\(resolve\('\/api\/interest'\), \{[^\n]*?\}\)(?= inside)/.exec(told)?.[0];
+      const form = /<form [^>]*>/.exec(told)?.[0];
+      expect(imports && call && form, told).toBeTruthy();
+      // It sends no redirect on, and its form names the endpoint, so the preview can test it live (bridge liveTarget).
+      expect(call).toContain("redirect: 'error'");
+      expect(form).toMatch(/method="post"/);
+      expect(form).toContain("action={resolve('/api/interest')}");
+      expect(form).toContain('data-project-endpoint');
+      // Its handler sends in place of the browser's own post of the form.
+      expect(told).toMatch(/onsubmit=\{send\}>, whose send calls e\.preventDefault\(\) and then fetch before awaiting anything else/);
+      // The import, call and form it shows pass the assistant's strict check as written, the call in the form's handler.
+      const source = `<script>\n\t${imports};\n\tlet data = $state({});\n\tasync function send(e) {\n\t\te.preventDefault();\n\t\tawait ${call};\n\t}\n</script>\n${form}\n\t<button type="submit">Send</button>\n</form>\n`;
+      expect((await checkSvelteSource(source, { strict: true, siteApi: true })).filter((p) => p.severity === 'error')).toEqual([]);
     }
   });
 });

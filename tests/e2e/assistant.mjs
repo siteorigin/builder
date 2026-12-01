@@ -120,7 +120,7 @@ try {
   }, 60000);
 
   step('thread A: a read-only question about the page, with the image attached from the composer’s picker');
-  await click('tab', 'AI', { exact: false, region: 'Right panel views' });
+  // The AI column shows beside the Inspector in a 1440px window (#2895).
   const threadA = (await shown()).conversationId;
   assert.ok(threadA, 'the panel names the conversation it shows');
   await click('button', 'What your next message does: Edit');
@@ -217,7 +217,7 @@ try {
   const decline = await send('Match the site name to the call to action');
   const widen1 = await wait(decline.runId);
   assert.equal(widen1.reason, 'input', 'the wait ends where the author must answer');
-  assert.deepEqual([widen1.run.question.widen, widen1.run.question.choices], [true, ['Yes, allow changes across the whole site', 'No, only change the selection']]);
+  assert.deepEqual([widen1.run.question.widen, widen1.run.question.choices], [true, ['Yes, allow changes across the whole site', 'Just Home', 'No, only change the selection']]);
   assert.equal(widen1.question.questionId, widen1.run.question.questionId, 'the card shows that question');
   assert.match(widen1.question.scopeNote, /change the whole site/);
   let at = await mark();
@@ -325,7 +325,8 @@ try {
   assert.deepEqual([meanwhile.runs[0].state, meanwhile.runs[0].conversationId], ['working', threadB], 'the run goes on in its own thread');
   await click('button', 'Go to conversation');
   await eventually(async () => assert.equal((await shown()).conversationId, threadB, 'back in the run’s thread'));
-  await click('tab', 'Inspector');
+  // The AI column hidden by its toolbar toggle (#2895).
+  await click('button', 'AI', { exact: true });
   const away = await observe({ runId: held.runId });
   assert.equal(away.shown.visible, false, 'the chat is out of sight');
   assert.deepEqual([away.runs[0].state, away.runs[0].conversationId], ['working', threadB], 'and the run goes on, still in its thread');
@@ -333,11 +334,11 @@ try {
   const timedOut = await refused('assistant.wait', { runId: held.runId }, 'TIMEOUT', { timeoutMs: 2500 });
   assert.deepEqual([timedOut.details.runId, timedOut.details.state], [held.runId, 'working']);
   assert.equal(await gateState('stop-held'), 'reached', 'and the session goes on');
-  await click('tab', 'AI', { exact: false, region: 'Right panel views' });
+  await click('button', 'AI', { exact: true });
 
   step('Stop and undo: the run ends stopped, and its change is gone');
   at = await mark();
-  await click('button', 'Stop and undo', { region: 'AI Working' });
+  await click('button', 'Stop and undo', { region: 'AI' });
   const stopped = await wait(held.runId, at);
   assert.deepEqual([stopped.reason, stopped.run.status], ['terminal', 'cancelled']);
   assert.equal(stopped.shown.reply.result.heading, 'Stopped');
@@ -391,7 +392,7 @@ try {
   // The one recent project (under the name the approved run gave the site), opened from its card.
   await eventually(() => click('button', 'Last opened', { exact: false, region: 'Last opened project' }), 15000, 300);
   await eventually(async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.preview?.state, 'ready'), 60000);
-  await click('tab', 'AI', { exact: false, region: 'Right panel views' });
+  // The AI column shows beside the Inspector in a 1440px window (#2895).
   const again = await eventually(async () => {
     const s = await shown();
     assert.equal(s.conversationId, threadA, 'the conversation left open');
@@ -428,7 +429,7 @@ try {
   const started = await ok('session.start', { fixture: 'business-v1', provider: 'configured', live: { provider: 'local', baseURL: provider.baseURL, model: 'test-model', ...LIMITS } });
   assert.deepEqual(started.session.provider, { kind: 'configured', provider: 'local', model: 'test-model', ...LIMITS });
   await refused('assistant.script', { scenario: 'answer', params: { text: 'x' } }, 'OP_FAILED');
-  await click('tab', 'AI', { exact: false, region: 'Right panel views' });
+  // The AI column shows beside the Inspector in a 1440px window (#2895).
   const posts = () => provider.requests.filter((r) => r.method === 'POST').length;
   provider.script(envelopeReply('finish', { message: 'Hello from the local server.' }));
   const first = await send('Say hello');

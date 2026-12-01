@@ -929,7 +929,7 @@ export const batch: Scenario = {
       await win.reload();
       await win.locator('.editor').waitFor({ timeout: 60_000 });
       await preview(win).locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60_000 });
-      await win.locator('.dock-tab', { hasText: 'AI' }).first().click();
+      await showAi(win);
       await composer(win).waitFor({ timeout: 15_000 });
       // An edit, limited to the page: the run checks each batch against what the page may change.
       const asking = win.getByRole('button', { name: /^What your next message does: Ask/ });
@@ -1072,7 +1072,7 @@ const atPhase =
     r.proc === 'renderer' && r.attrs?.scenario === scenario && r.attrs?.phase === phase;
 
 /** Where every sidebar view's and dock panel's content is held. */
-const PANEL_HOLDERS = '#editor-sidebar .side-panel-view, #editor-dock [role="tabpanel"]';
+const PANEL_HOLDERS = '#editor-sidebar .side-panel-view, #editor-dock [role="tabpanel"], #editor-ai .ai-column-body';
 type PanelHolder = { firstElementChild: Record<string, unknown> | null };
 /** Tags each panel's content, so `panelsKept` can tell the same elements from new copies; whether each had content. */
 const tagPanels = (win: Page): Promise<boolean[]> =>
@@ -1150,7 +1150,9 @@ function measureClickThenEdit(trace: Trace, scenario: string) {
 /** The sidebar's views and the dock's, each as its rail button or tab chooses it, in the order `showEveryPanel` shows them. */
 const EVERY_PANEL = [
   ...(['posts', 'layers', 'insert', 'assets', 'seo', 'pages'] as const).map((id) => ({ id, trigger: `.rail [data-rail="${id}"]`, shown: id === 'seo' ? '.seo-view-holder:not([hidden]) .seo-view' : '#editor-sidebar .side-panel-view:not([hidden]) > *' })),
-  ...(['chat', 'inspect', 'styles', 'project'] as const).map((id) => ({ id, trigger: `#dock-tab-${id}`, shown: `#dock-panel-${id}:not([hidden]) > *` }))
+  // The AI has a column of its own (#2895), shown by its toolbar toggle.
+  { id: 'chat' as const, trigger: '.toolbar .ai-toggle', shown: '#editor-ai .ai-column-body > *' },
+  ...(['inspect', 'styles', 'project'] as const).map((id) => ({ id, trigger: `#dock-tab-${id}`, shown: `#dock-panel-${id}:not([hidden]) > *` }))
 ];
 
 /**
@@ -1162,8 +1164,9 @@ async function showEveryPanel(ctx: ScenarioContext): Promise<void> {
   const { win } = ctx;
   if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();
   for (const p of EVERY_PANEL) {
-    // A rail button pressed again hides its view: one already shown is left as it is.
-    if ((await win.locator(p.trigger).getAttribute('aria-pressed')) !== 'true') await win.locator(p.trigger).click();
+    // A rail button pressed again hides its view: one whose list the sidebar already shows is left as it is (a
+    // workspace's button stays pressed with its list hidden).
+    if ((await win.locator(p.trigger).getAttribute('aria-controls')) !== 'editor-sidebar') await win.locator(p.trigger).click();
     await win.locator(p.shown).first().waitFor({ state: 'visible', timeout: 15_000 });
   }
   await thumbsQuiet(ctx, 'every panel shown once');
@@ -1182,7 +1185,7 @@ export const panels: Scenario = {
     // Not timed: every panel shown once, so each is built; then every sidebar view hidden (the open one's rail button
     // pressed again), the dock open on Project.
     await showEveryPanel(ctx);
-    const pressed = win.locator('.rail button[aria-pressed="true"]:not([data-rail="styles"])');
+    const pressed = win.locator('.rail button[aria-pressed="true"]');
     if (await pressed.count()) await pressed.first().click();
     await win.locator('#editor-sidebar').waitFor({ state: 'hidden', timeout: 15_000 });
     if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();
@@ -1257,16 +1260,15 @@ export const panelsInUse: Scenario = {
       const post = { collectionId: IN_USE_POST.collectionId, entryId: posts[0] ?? IN_USE_POST.entryId };
       const postTitle = snap?.state.collections[post.collectionId]?.entries[post.entryId]?.title;
       expect(postTitle, `the project has no post ${post.entryId} to write`);
-      // The AI panel, in Edit mode, offering its starters: what a connected provider works out from the project.
-      if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();
-      await win.locator('.dock-tab', { hasText: 'AI' }).first().click();
+      // The AI column, in Edit mode, offering its starters: what a connected provider works out from the project.
+      await showAi(win);
       await composer(win).waitFor({ timeout: 15_000 });
       const asking = win.getByRole('button', { name: /^What your next message does: Ask/ });
       if (await asking.count()) {
         await asking.first().click();
         await win.getByRole('menuitemradio', { name: /^Edit/ }).click();
       }
-      await win.locator('#dock-panel-chat .suggestion').first().waitFor({ timeout: 15_000 });
+      await win.locator('#editor-ai .suggestion').first().waitFor({ timeout: 15_000 });
       // The post open in the writer, from the Posts panel.
       await win.locator('.rail [data-rail="posts"]').click();
       await win.locator(`#editor-sidebar [role="option"][data-post="${post.entryId}"]`).click();
@@ -1306,9 +1308,8 @@ export const panelsInUse: Scenario = {
       expect(await writerTitle(win).evaluate((el) => (el as unknown as Tagged).__perfKept === true), 'the writer was replaced while hidden');
       expect(await seoDoc(win, key).evaluate((el) => (el as unknown as Tagged).__perfKept === true), 'the SEO view’s document was replaced while hidden');
       // The AI panel, shown again, offers starters for the hero the click selected while it was hidden, at once.
-      await win.locator('.dock-tab', { hasText: 'AI' }).first().click();
-      await win.locator('#dock-panel-chat').waitFor({ state: 'visible', timeout: 15_000 });
-      const starters = await win.locator('#dock-panel-chat .suggestion').allTextContents();
+      await showAi(win);
+      const starters = await win.locator('#editor-ai .suggestion').allTextContents();
       expect(starters.some((t) => t.toLowerCase().includes(HERO_NAME.toLowerCase())), `the AI panel, shown again, offers ${starters.length ? starters.map((t) => `“${t.trim()}”`).join(', ') : 'no starters'}, none about the ${HERO_NAME} selected`);
       // The post renamed while the writer and the SEO view are hidden: each, shown again, has the new title at once.
       const renamed = `${postTitle} (renamed ${ctx.iteration})`;
@@ -1355,7 +1356,7 @@ const SHOWN_VIEW = '#editor-sidebar .side-panel-view:not([hidden])';
  * guidance rather than the page, and leaving it is work of its own.
  */
 export const FIRST_SHOW = [
-  { id: 'posts', trigger: '.rail [data-rail="posts"]', ready: `${SHOWN_VIEW} .posts-panel [role="option"][data-post], ${SHOWN_VIEW} .posts-panel .posts-empty` },
+  { id: 'posts', trigger: '.rail [data-rail="posts"]', ready: `${SHOWN_VIEW} .posts-panel [role="option"][data-post], ${SHOWN_VIEW} .posts-panel .posts-empty, .post-writer-holder:not([hidden]) .content-start` },
   { id: 'layers', trigger: '.rail [data-rail="layers"]', ready: `${SHOWN_VIEW} .layers-tree [role="treeitem"]` },
   { id: 'insert', trigger: '.rail [data-rail="insert"]', ready: `${SHOWN_VIEW} .insert-body .insert-tile` },
   { id: 'assets', trigger: '.rail [data-rail="assets"]', ready: `${SHOWN_VIEW} .asset-host .asset-grid [data-asset], ${SHOWN_VIEW} .asset-host .asset-body-empty` },
@@ -1408,14 +1409,14 @@ const firstShowHolder = (id: (typeof FIRST_SHOW)[number]['id']) =>
 export const firstShow: Scenario = {
   name: 'firstShow',
   after: 'open',
-  description: 'With the project just opened on its default panels (Pages and the AI), show each other panel of the sidebar and the dock for the first time, from the click to its content laid out; then each again, kept as it was.',
+  description: 'With the project just opened on its default panels (Pages, the Inspector and the AI column), show each other panel of the sidebar and the dock for the first time, from the click to its content laid out; then each again, kept as it was.',
   async run(ctx) {
     const { win, fixture } = ctx;
     const snap = await snapshotOf(win);
     expect(snap, 'no project is open');
     // The opening's own panels, as a project opens on them by default: every other one is shown here for the first time.
     expect((await win.locator('.rail [data-rail="pages"]').getAttribute('aria-pressed')) === 'true', 'the project did not open on Pages in the sidebar');
-    expect((await win.locator('#editor-dock').isVisible()) && (await win.locator('#dock-tab-chat').getAttribute('aria-selected')) === 'true', 'the project did not open on the AI in the dock');
+    expect((await win.locator('#editor-dock').isVisible()) && (await win.locator('#dock-tab-inspect').getAttribute('aria-selected')) === 'true', 'the project did not open on the Inspector in the dock');
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
     await ctx.mark('scenario.start', { scenario: 'firstShow' });
     let postsScroll = 0;
@@ -1696,7 +1697,7 @@ async function watchLayersInput(win: Page) {
 /** Show a sidebar view (its rail button pressed), and wait for it. */
 async function showSidebar(win: Page, label: string) {
   const button = win.locator(`.rail [aria-label="${label}"]`);
-  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  if ((await button.getAttribute('aria-controls')) !== 'editor-sidebar') await button.click();
   await win.locator('#editor-sidebar').waitFor({ state: 'visible', timeout: 15_000 });
 }
 
@@ -2078,7 +2079,7 @@ export const chat: Scenario = {
       await win.reload();
       await win.locator('.editor').waitFor({ timeout: 60_000 });
       await preview(win).locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60_000 });
-      await win.locator('.dock-tab', { hasText: 'AI' }).first().click();
+      await showAi(win);
       await composer(win).waitFor({ timeout: 15_000 });
       cdp = await win.context().newCDPSession(win);
       await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
@@ -2262,7 +2263,7 @@ export const aiEdit: Scenario = {
       // The hero is what each request is about: selected in Layers, as a person picks it.
       await win.getByRole('button', { name: 'Layers', exact: true }).first().click();
       await win.getByRole('treeitem', { name: HERO_NAME }).first().click();
-      await win.locator('.dock-tab', { hasText: 'AI' }).first().click();
+      await showAi(win);
       await composer(win).waitFor({ timeout: 15_000 });
       const mode = win.getByRole('button', { name: /^What your next message does: Ask/ });
       if (await mode.count()) {
@@ -3378,18 +3379,26 @@ const DOCK_TAB_NAMES = { chat: 'AI', inspect: 'Inspector', styles: 'Site styles'
 /** The readings `memoryPanels` takes at rest: before the first edit and after the last. */
 export const PANEL_READINGS = ['edit0', `edit${PANEL_EDITS}`] as const;
 
-/** One of the sidebar's views shown (its rail button pressed, unless it is already). */
+/** One of the sidebar's views shown (its rail button pressed, unless the sidebar shows it already). */
 async function showSideView(win: Page, id: (typeof PANEL_SIDE_VIEWS)[number]): Promise<void> {
   const button = win.locator(`.rail [data-rail="${id}"]`);
-  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  if ((await button.getAttribute('aria-controls')) !== 'editor-sidebar') await button.click();
   await win.locator('#editor-sidebar').waitFor({ state: 'visible', timeout: 15_000 });
   expect((await button.getAttribute('aria-pressed')) === 'true', `the sidebar does not show its ${id} view`);
   const covering = COVERING_VIEWS[id];
   if (covering) await win.locator(covering).waitFor({ state: 'visible', timeout: 15_000 });
 }
 
-/** One of the dock's views shown, by its tab. */
+/** The AI column shown (#2895), by its toolbar toggle, unless it already shows. */
+async function showAi(win: Page): Promise<void> {
+  const toggle = win.locator('.toolbar .ai-toggle');
+  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
+  await win.locator('#editor-ai').waitFor({ state: 'visible', timeout: 15_000 });
+}
+
+/** One of the dock's views shown, by its tab; the AI, which has a column of its own, by its toggle. */
 async function showDockView(win: Page, id: keyof typeof DOCK_TAB_NAMES): Promise<void> {
+  if (id === 'chat') return showAi(win);
   if (!(await win.locator('#editor-dock').isVisible())) await win.getByRole('button', { name: 'Right panel', exact: true }).click();
   await win.getByRole('tab', { name: DOCK_TAB_NAMES[id], exact: true }).first().click();
   await win.locator(`#dock-panel-${id}`).waitFor({ state: 'visible', timeout: 15_000 });
@@ -3782,7 +3791,7 @@ export const aiMemory: Scenario = {
       await win.reload();
       await win.locator('.editor').waitFor({ timeout: 60_000 });
       await preview(win).locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60_000 });
-      await win.locator('.dock-tab', { hasText: 'AI' }).first().click();
+      await showAi(win);
       await composer(win).waitFor({ timeout: 15_000 });
       const start = await snapshotOf(win);
       expect(start, 'no project is open');
@@ -3936,7 +3945,7 @@ async function checkWelcome(ctx: ScenarioContext) {
   for (const [label, button] of [
     ['New project', win.locator('.welcome-action', { hasText: 'New project' })],
     ['Open project…', win.locator('.welcome-action', { hasText: 'Open project…' })],
-    ['Settings', win.getByRole('button', { name: 'Settings', exact: true })]
+    ['App settings', win.getByRole('button', { name: 'App settings', exact: true })]
   ] as const) {
     const b = button.first();
     expect((await b.isVisible()) && (await b.isEnabled()), `${label} is not on Welcome, enabled`);
@@ -6345,8 +6354,8 @@ export const history: Scenario = {
 
     // Not timed: History opened on its saved versions, and what restoring the version changes reviewed.
     const dialog = win.getByRole('dialog', { name: 'History' });
-    await win.locator('.project-title').click();
-    await win.locator('[role="menu"] [role^="menuitem"]', { hasText: 'History…' }).click();
+    await win.locator('.toolbar-project').click();
+    await win.locator('[role="menu"] [role^="menuitem"]', { hasText: 'Version history…' }).click();
     await dialog.getByRole('tab', { name: 'Saved versions' }).click();
     await dialog.getByRole('button', { name: `Restore “${HISTORY_VERSION}”…`, exact: true }).click();
     await dialog.getByTestId('version-review').waitFor({ timeout: 30_000 });
@@ -6567,7 +6576,7 @@ export const ai: Scenario = {
       await win.reload();
       await win.locator('.editor').waitFor({ timeout: 60_000 });
       await preview(win).locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60_000 });
-      await win.locator('.dock-tab', { hasText: 'AI' }).first().click();
+      await showAi(win);
       await composer(win).waitFor({ timeout: 15_000 });
       // An edit of the whole site, as a person picks it in the composer.
       const ask = win.getByRole('button', { name: /^What your next message does: Ask/ });
@@ -7224,7 +7233,7 @@ export const previewImages: Scenario = {
       expect(shown.images === GALLERY_COUNT, `the canvas shows ${shown.images} of the gallery’s ${GALLERY_COUNT} photos`);
       expect(shown.loaded >= 1, 'the canvas shows none of the gallery’s photos loaded');
       // The AI panel in Edit mode with Whole site chosen, as `ai` asks: page checks measure the live preview only there.
-      await win.locator('.dock-tab', { hasText: 'AI' }).first().click();
+      await showAi(win);
       await composer(win).waitFor({ timeout: 15_000 });
       const ask = win.getByRole('button', { name: /^What your next message does: Ask/ });
       if (await ask.count()) {

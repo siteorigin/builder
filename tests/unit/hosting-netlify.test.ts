@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createNetlifyAdapter, NETLIFY_API, type NetlifyAdapterOptions } from '../../src/main/hosting/netlify';
+import { createNetlifyAdapter, NETLIFY_API, netlifyVisitorAccess, type NetlifyAdapterOptions } from '../../src/main/hosting/netlify';
 import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest, type ServerBuildArtifact, type ServerDeployRequest } from '../../src/main/hosting/provider';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
 import { BOOT, ENTRY, netlifyArtifact, SERVER } from './fixtures/netlify-build';
@@ -373,17 +373,31 @@ describe('Netlify: sites', () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
     expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: ' My-Shop ', kind: 'site' })).toEqual({ id: 'site_2', name: 'my-shop', accountId: 'acc_books', kind: 'site', url: 'https://my-shop.netlify.app/' });
-    expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/bookshop-team/sites', json: { name: 'my-shop' } });
+    // Open to visitors whatever the team's default visibility (#2815): a new team's makes production private.
+    expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/bookshop-team/sites' });
+    expect(net.requests.at(-1)!.json).toEqual({ name: 'my-shop', sso_login: false });
     expect(await a.createSite(TOKEN, { accountId: 'acc_empty', kind: 'site' })).toMatchObject({ name: 'quiet-river-3', accountId: 'acc_empty' });
-    expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/empty-team/sites', json: {} });
+    expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/empty-team/sites' });
+    expect(net.requests.at(-1)!.json).toEqual({ sso_login: false });
+  });
+
+  it('makes a site’s address of a plain-language name (#2815)', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: 'M&M Villas', kind: 'site' })).toMatchObject({ name: 'm-m-villas', url: 'https://m-m-villas.netlify.app/' });
+    expect(net.requests.at(-1)!.json).toEqual({ name: 'm-m-villas', sso_login: false });
+    // A letter that decomposes into a plain one is that letter: the Kelvin sign is k, and an accent is dropped.
+    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: '\u212Aiosk Café', kind: 'site' })).toMatchObject({ name: 'kiosk-cafe' });
+    // Cut to the 63 characters an address's label may have, never ending in a hyphen.
+    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: `${'a'.repeat(62)} b`, kind: 'site' })).toMatchObject({ name: 'a'.repeat(62) });
   });
 
   it('refuses a name that is no address, a name taken, and a team out of reach, saying what to do', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'My Shop!', kind: 'site' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/lowercase letters, numbers and hyphens/) });
-    // A letter that lower-cases into a plain one is no plain letter: the Kelvin sign is not k.
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: '\u212Aiosk', kind: 'site' }))).toMatchObject({ code: 'invalid' });
+    // Only a name with nothing left of it once made an address is refused.
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: '&& !!', kind: 'site' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/needs letters or numbers/) });
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: '日本', kind: 'site' }))).toMatchObject({ code: 'invalid' });
     expect(net.requests).toHaveLength(0);
     expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'bookshop', kind: 'site' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/already has a site named bookshop/) });
     net.intercept = (r) => (r.method === 'POST' ? { status: 422, json: { errors: { name: ['has a reserved word'] }, message: `token ${TOKEN}` } } : undefined);
@@ -402,6 +416,37 @@ describe('Netlify: sites', () => {
     net.intercept = (r) => (r.method === 'POST' ? { status: 408 } : undefined);
     expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', kind: 'site' }))).toMatchObject({ code: 'failed', message: expect.stringMatching(/may or may not have made the site.*Check your Netlify sites/) });
     expect(posts()).toBe(sent + 1);
+  });
+});
+
+describe('Netlify: who can see a site (#2815)', () => {
+  it('reads a site private to its team from its Project visibility, and nothing else as private', () => {
+    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all', has_password: false })).toBe('team');
+    expect(netlifyVisitorAccess({ sso_login: false, sso_login_context: 'all' })).toBe('public');
+    // A sign-in asked in another way Netlify names (on previews alone, say) is no warning.
+    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'non_production', has_password: false })).toBe('unknown');
+    // Behind its own password, the author's choice (#2620): not said here, with or without the team's sign-in.
+    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all', has_password: true })).toBe('unknown');
+    expect(netlifyVisitorAccess({ sso_login: false, has_password: true })).toBe('unknown');
+    // Team only when the password is not said either: its sign-in alone keeps visitors out.
+    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all' })).toBe('team');
+    // Not said at all, or said in another way: not known.
+    expect(netlifyVisitorAccess({ id: 'site_1' })).toBe('unknown');
+    expect(netlifyVisitorAccess({ sso_login: true })).toBe('unknown');
+    expect(netlifyVisitorAccess({ sso_login: 'true', sso_login_context: 'all' })).toBe('unknown');
+    expect(netlifyVisitorAccess(null)).toBe('unknown');
+  });
+
+  it('asks the site who can see it, and changes nothing there', async () => {
+    const net = fakeNetlify();
+    const { a } = adapter(net);
+    const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
+    net.intercept = (r) => (r.path === '/sites/site_1' && r.method === 'GET' ? { status: 200, json: { id: 'site_1', name: 'bookshop', sso_login: true, sso_login_context: 'all', has_password: false } } : undefined);
+    expect(await a.visitorAccess!(TOKEN, target)).toBe('team');
+    expect(net.requests.filter((r) => r.method !== 'GET')).toEqual([]);
+    net.intercept = (r) => (r.path === '/sites/site_9' ? { status: 404, json: { message: 'Not Found' } } : undefined);
+    expect(await failing(a.visitorAccess!(TOKEN, { ...target, siteId: 'site_9' }))).toMatchObject({ code: 'not-found' });
+    expect(await failing(a.visitorAccess!(TOKEN, { ...target, kind: 'pages' as never }))).toMatchObject({ code: 'not-found' });
   });
 });
 

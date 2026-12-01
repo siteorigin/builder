@@ -1,16 +1,18 @@
 /**
  * Publish changes (#2650): the toolbar's main action once the project publishes to a host. One click saves what is
  * being typed, runs the Publish dialog's own checks (lib/publish-readiness.ts) and publishes to the bound site, its
- * stages and result shown in the toolbar's popover. Anything that would stop the publish or should be seen to first
- * opens the dialog at it instead; so does a project with no host to publish to, or a Git repository.
+ * stages and result shown in the toolbar's popover. Anything that would stop the publish opens the dialog at it
+ * instead; so does a project with no host to publish to, or a Git repository. What is only worth checking goes out
+ * with it, counted in the popover (#2898).
  */
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { namedAccount, type HostingBinding, type HostingProviderId } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
+import { settledDeployTarget } from '@shared/deploy-target';
 import { isPasswordHost, passwordProtected } from '@shared/site-visibility';
 import { api, getState, setState, type State } from '../store';
 import { hostingRunBusy, publishModeOf, startHostingRun, targetChanges, targetPublishable, type RunStop } from './hosting-run';
-import { publishStopsNow, type PublishFocus } from './publish-readiness';
+import { firstBlocker, publishStopsNow, type PublishFocus } from './publish-readiness';
 import { isRemoteShell } from './remote-session';
 
 /** Whether the toolbar's main action publishes in one click now: the project publishes to a host, whatever it published to last. */
@@ -87,8 +89,9 @@ export function publishChanges(): void {
   if (hostingRunBusy() && bindingId && s.hostingRun?.opening === snap.workspaceKey) return void setState({ publishOpen: 'focus' });
   const mode = publishModeOf(snap);
   if (!bindingId || !mode) return openPublishDialog();
-  // Anything in the way already: the dialog at once, with nothing saved or read first.
-  const first = publishStopsNow(s)[0];
+  // A blocker already: the dialog at once, with nothing saved or read first. What is only worth checking (#2898) is
+  // counted in the popover, with Review, and never holds the publish back, as it doesn't hold back the dialog's own.
+  const first = firstBlocker(publishStopsNow(s));
   if (first) return openPublishDialog(first.at);
   const opening = snap.workspaceKey;
   let env = false;
@@ -114,15 +117,20 @@ export function publishChanges(): void {
     // URL against the site's address (#2641); then, last, with nothing more to wait for, everything the dialog shows,
     // on the revision the build must then be made from, with the Public URL it is built with.
     ready: async () => {
-      if (mode === 'full' && env && (await envMissing(bindingId))) return { stop: 'env' };
-      if (mode === 'static') {
-        const r = await api.project.staticExportEndpoints(opening).catch(() => null);
-        if (r?.ok && r.routes.length) return { stop: 'endpoints' };
+      // The site's own server code first (#2798): one added or taken away since it was last published changes the way it
+      // goes out, which the dialog follows and says, with where Publish goes now. A static site's endpoints that need a
+      // server, which its build would stop at, among it.
+      const r = await api.project.staticExportEndpoints(opening).catch(() => null);
+      if (r?.ok) {
+        const now = getState();
+        const settled = settledDeployTarget(now.snapshot?.state.site ?? {}, { routes: r.routes, complete: r.complete === true, ...(r.hook ? { hook: r.hook } : {}) }, !!now.settings?.developerMode);
+        if (settled && (settled === 'node' ? 'full' : 'static') !== mode) return { stop: 'endpoints' };
       }
+      if (mode === 'full' && env && (await envMissing(bindingId))) return { stop: 'env' };
       // None set needs no read: the dialog sets or asks for it.
       const live = publicUrlUnset(getState().snapshot?.state.site.baseUrl) ? null : await liveAddress(bindingId);
       const now = getState();
-      const stop = publishStopsNow(now, provider)[0];
+      const stop = firstBlocker(publishStopsNow(now, provider));
       if (stop) return { stop: stop.at };
       // Password protected at a host that checks it (#2620): confirmed in the dialog for each publish, never from here.
       if (isPasswordHost(provider) && passwordProtected(now.snapshot?.state.site)) return { stop: 'host-password' };

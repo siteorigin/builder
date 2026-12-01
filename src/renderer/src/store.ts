@@ -10,13 +10,13 @@ import { refKey, type ElementRef, type OwnerRef, type StyleScope, type StyleStat
 import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
 import { seoSubjectKey, type SeoFilter, type SeoViewSubject } from './lib/seo-view';
-import { panelAfterSeo, rememberPanelBeforeSeo } from './lib/workspace';
+import { panelAfter, panelAfterSeo, rememberPanelBefore, workspaceFor, type CentreWorkspace } from './lib/workspace';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
 import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages, type ChatTextFiles } from './lib/chatDrafts';
 import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
-import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
+import { PANEL_DEFAULTS, aiBesideDock, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
 import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
@@ -61,30 +61,40 @@ export const api = transport.api;
 /** What a closed project left in this renderer, given back once Welcome has stood a while (lib/release-memory.ts, #1941). */
 export const memoryRelease = createMemoryRelease(() => api.app.releaseMemory());
 
-export type LeftTab = 'pages' | 'posts' | 'layers' | 'insert' | 'assets' | 'seo';
-const LEFT_TABS: readonly LeftTab[] = ['pages', 'posts', 'layers', 'insert', 'assets', 'seo'];
+export type LeftTab = 'pages' | 'posts' | 'layers' | 'insert' | 'assets' | 'seo' | 'site';
+const LEFT_TABS: readonly LeftTab[] = ['pages', 'posts', 'layers', 'insert', 'assets', 'seo', 'site'];
 export type { PostRef };
-export type RightTab = 'chat' | 'inspect' | 'styles' | 'project';
-/** Every view of the right panel, in the order the dock shows them: the AI first, as the view a new window opens on. */
-export const RIGHT_TABS: readonly RightTab[] = ['chat', 'inspect', 'styles', 'project'];
-/** The view remembered from an earlier opening, or the AI when there is none or it names a view this version does not have. */
-export const restoreRightTab = (saved: unknown): RightTab => RIGHT_TABS.find((t) => t === saved) ?? 'chat';
+export type RightTab = 'inspect' | 'styles' | 'project';
+/** Every view of the right panel, in the order the dock shows them: the Inspector first, as the view a new window opens on. The AI has a column of its own (#2895). */
+export const RIGHT_TABS: readonly RightTab[] = ['inspect', 'styles', 'project'];
+/** The view remembered from an earlier opening, or the Inspector when there is none or it names a view this version does not have. */
+export const restoreRightTab = (saved: unknown): RightTab => RIGHT_TABS.find((t) => t === saved) ?? 'inspect';
 /**
  * The sidebar, the panel widths and the page's width and zoom a project opens with, from its saved workspace state (or
  * the defaults). The project's arrival sets them (App openSnapshot), and so does a click on its recent card, from the
  * same saved state, so the outline shown between is drawn where the editor will draw (#1758).
  */
-export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth: number; rightWidth: number; viewport: number; zoom: Zoom } => ({
+export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth: number; rightWidth: number; aiWidth: number; aiOpen: boolean; viewport: number; zoom: Zoom } => ({
   // A sidebar that was closed, or a view this version does not have (a hand-edited file), opens on Pages.
   leftTab: LEFT_TABS.find((t) => t === saved.leftTab) ?? 'pages',
   // Every project opens with its own panel widths (or the defaults), never the last project's.
   leftWidth: restorePanelWidth('left', saved.leftWidth),
   rightWidth: restorePanelWidth('right', saved.rightWidth),
+  aiWidth: restorePanelWidth('ai', saved.aiWidth),
+  // The AI column as it was left (#2895). A project opened for the first time shows it where the window has room for it
+  // beside the Inspector; in a smaller window the Inspector shows alone, and the AI is a click or Cmd/Ctrl+J away.
+  aiOpen: typeof saved.aiOpen === 'boolean' ? saved.aiOpen : typeof window !== 'undefined' && aiBesideDock(window.innerWidth),
   viewport: restoreViewport(saved.viewport),
   zoom: restoreZoom(saved.zoom)
 });
 /** The Publish dialog's tabs (#2497): publishing straight to a host, or saving the website's files. */
 export type PublishTab = 'publish' | 'files';
+/** Which part of the Notes & tasks popover should take focus when opened or targeted (#2890). */
+export type NotesFocusTarget = 'notes' | 'tasks' | 'new-task';
+export interface NotesFocusRequest {
+  opening: string;
+  target: NotesFocusTarget;
+}
 export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' | 'keyboard-shortcuts' } | { kind: 'export'; section?: 'review'; tab?: PublishTab; /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'rename-saved'; id: string; digest: string; name: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'source-settings'; collectionId: string; opening: string; draft?: SourceSettingsDraft } | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable } | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string } | { kind: 'handover'; opening: string };
 
 /** Settings → General, on the keyboard shortcuts reference (#2267): Cmd/Ctrl+/ and the command menu's Keyboard shortcuts. */
@@ -351,7 +361,14 @@ export interface State {
   previewScheme: PreviewScheme;
   zoom: number | 'fit';
   mode: 'edit' | 'preview';
+  /** The sidebar's list, or null while the sidebar is hidden. */
   leftTab: LeftTab | null;
+  /**
+   * The workspace held in the centre (#2886): the SEO view, Site settings (#2894) or the Posts workspace, apart from
+   * whether the sidebar shows.
+   * Kept in step with `leftTab` by every write (see withWorkspace): hiding the sidebar keeps it, another list leaves it.
+   */
+  workspace: CentreWorkspace | null;
   /** What the Layers panel shows for a page: its layers, or the outline of the headings it renders. */
   layersView: 'layers' | 'outline';
   rightTab: RightTab;
@@ -369,11 +386,19 @@ export interface State {
   leaving: boolean;
   /** A problem the preview page itself reported (a component that failed to render), in plain words. */
   previewIssue: string | null;
-  /** Whether the right dock (Inspector / AI / Site styles) is shown. */
+  /** Whether the right dock (Inspector / Site styles / Project) is shown. */
   dockOpen: boolean;
-  /** The widths the panels were given (lib/layout fits them to the window when it is too small for both). */
+  /** Whether the AI column at the window's right edge is shown (#2895). */
+  aiOpen: boolean;
+  /**
+   * The dock was put away for the AI column, in a window without room for both (lib/layout aiBesideDock): hiding the
+   * AI brings it back, as does a window that grows to fit both. Any other change to the dock makes it the author's again.
+   */
+  dockYielded: boolean;
+  /** The widths the panels were given (lib/layout fits them to the window when it is too small for all of them). */
   leftWidth: number;
   rightWidth: number;
+  aiWidth: number;
   /** Where the Style section's changes go: every size, one screen size, or one width range of the container around it. */
   styleScope: StyleScope;
   /**
@@ -419,16 +444,19 @@ export interface State {
   hostingRun: HostingRunView | null;
   /**
    * The toolbar's Publish changes popover (#2650): open and taking focus, open without taking it (a result that came
-   * after it was put away), or closed.
+   * after it was put away), open on the site as it stands without publishing (`inspect`, from the state beside the
+   * button or Published, #2898), or closed.
    */
-  publishOpen: false | 'focus' | 'quiet';
+  publishOpen: false | 'focus' | 'quiet' | 'inspect';
   /**
    * The shown project's pinned notes (#770), for the opening they were read in (its snapshot's workspaceKey): this
    * computer's own, or the host's in the remote shell. Null until read, or while no project is shown.
    */
   notes: (LiveNotes & { opening: string }) | null;
-  /** The Notes popover is open. */
+  /** The Notes & tasks popover is open. */
   notesOpen: boolean;
+  /** Where focus (and scroll) should land inside the Notes & tasks popover once it is shown (#2890). */
+  notesFocusRequest: NotesFocusRequest | null;
   /**
    * This app as a guest in another computer's live session (lib/remote-session.ts), as the main process last said.
    * While it is admitted the editor shows the host's project, and `snapshot` is that project's.
@@ -651,8 +679,9 @@ const live = create<State>((set) => ({
   zoom: 'fit',
   mode: 'edit',
   leftTab: 'pages',
+  workspace: null,
   layersView: 'layers',
-  rightTab: 'chat',
+  rightTab: 'inspect',
   frameReady: false,
   frameStudio: false,
   drafting: 0,
@@ -661,8 +690,11 @@ const live = create<State>((set) => ({
   leaving: false,
   previewIssue: null,
   dockOpen: true,
+  aiOpen: false,
+  dockYielded: false,
   leftWidth: PANEL_DEFAULTS.left,
   rightWidth: PANEL_DEFAULTS.right,
+  aiWidth: PANEL_DEFAULTS.ai,
   styleScope: 'base',
   styleState: null,
   styleStatePart: null,
@@ -684,6 +716,7 @@ const live = create<State>((set) => ({
   publishOpen: false,
   notes: null,
   notesOpen: false,
+  notesFocusRequest: null,
   remote: { phase: 'idle', ended: null },
   remotePresence: null,
   remoteAi: null,
@@ -786,7 +819,13 @@ if (perfOn) for (const store of [live, overlay] as Array<Pick<StoreApi<unknown>,
  * `getState`, `setState` and `subscribe` are always the store's own, so what code does outside rendering sees every
  * change at once, in a hidden panel too.
  */
-export const useStore = Object.assign(useStoreView, { getState: live.getState, setState: live.setState, subscribe: live.subscribe, getInitialState: live.getInitialState });
+export const useStore = Object.assign(useStoreView, {
+  getState: live.getState,
+  // A write straight to the store keeps the workspace in step with the sidebar's list as setState does.
+  setState: ((partial, replace) => live.setState(typeof partial === 'function' ? (st: State) => withWorkspace(partial(st)) : withWorkspace(partial), replace as false)) as typeof live.setState,
+  subscribe: live.subscribe,
+  getInitialState: live.getInitialState
+});
 
 /** Changes how search results are previewed everywhere at once, and remembers it where storage allows. */
 export function setSerpView(change: Partial<SerpView>) {
@@ -854,9 +893,9 @@ export const shownRun = (s: Pick<State, 'conversation' | 'runStatus' | 'activeRu
  * The question the AI waits on is on screen: the dock shows the Chat tab, on the thread that asked. The canvas's notice
  * ("The AI has a question for you", Answer in chat) then has nothing to point at, and leaves.
  */
-export const questionShownInChat = (s: Pick<State, 'conversation' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId' | 'dockOpen' | 'rightTab'>): boolean =>
+export const questionShownInChat = (s: Pick<State, 'conversation' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId' | 'aiOpen'>): boolean =>
   // The status can arrive before the question's message does: until the card exists, the notice stays.
-  s.runStatus === 'awaiting-input' && s.dockOpen && s.rightTab === 'chat' && shownRun(s) !== null && waitingQuestion(s.conversation, s.activeRunId, s.runStatus) !== null;
+  s.runStatus === 'awaiting-input' && s.aiOpen && shownRun(s) !== null && waitingQuestion(s.conversation, s.activeRunId, s.runStatus) !== null;
 
 /** What the Inspector shows its fields for, as it keys them: the selection in the component edited, or with nothing
  *  selected the page, the component or the layout. */
@@ -905,28 +944,90 @@ function sendEdit(batch: Parameters<BuilderApi['project']['apply']>[0], opts: Pa
   if (perfOn) perfMark('edit.requested', { operations: batch.operations.length, revision: getState().snapshot?.revision ?? null });
   return sendTyped(typed, () => api.project.apply(batch, opts));
 }
+/**
+ * The workspace a write asks for (#2886), from the sidebar list it names before any panel gives way: the SEO or Posts
+ * list enters its workspace, another list leaves it, and a hidden sidebar (null) keeps the one held. A write that names
+ * its workspace says so itself.
+ */
+function withWorkspace<T extends Partial<State>>(p: T): T {
+  if ('workspace' in p || !('leftTab' in p) || !p.leftTab) return p;
+  return { ...p, workspace: workspaceFor(p.leftTab) };
+}
+
+/** The list showing the held workspace's own, else Pages: what showing the sidebar again opens on. */
+export const sidebarList = (s: Pick<State, 'workspace'>): LeftTab => s.workspace ?? 'pages';
+
+/** Shows or hides the sidebar. Inside a workspace, it shows that workspace's own list, and the workspace stays. */
+export function toggleSidebar() {
+  const s = getState();
+  setState({ leftTab: s.leftTab ? null : sidebarList(s) });
+}
+
+/**
+ * The AI column and the dock in a window without room for both (#2895, lib/layout aiBesideDock): the one brought
+ * forward takes the other's place. AI opening puts the dock away and remembers it (`dockYielded`), so hiding the AI
+ * brings it back; the dock brought forward (its toggle, Inspect) hides the AI. A change to the dock that does not say
+ * otherwise makes it the author's again. Pure, for the tests: `room` is whether both fit.
+ */
+export function aiDockRoom(before: Pick<State, 'aiOpen' | 'dockOpen' | 'dockYielded'>, p: Partial<State>, room: boolean): Partial<State> {
+  if ('dockOpen' in p && !('dockYielded' in p)) p = { ...p, dockYielded: false };
+  // Whatever the window holds now: one that has just grown may not have given the dock back yet (Editor).
+  if (p.aiOpen === false && before.aiOpen && before.dockYielded && p.dockOpen === undefined) return { ...p, dockOpen: true, dockYielded: false };
+  if (room) return p;
+  const ai = p.aiOpen ?? before.aiOpen;
+  const dock = p.dockOpen ?? before.dockOpen;
+  if (p.aiOpen === true && !before.aiOpen && dock) return { ...p, dockOpen: false, dockYielded: true };
+  if (p.dockOpen === true && ai) return { ...p, aiOpen: false };
+  return p;
+}
+
+/** Whether the update being applied asked for the AI column itself, rather than moving it to make room (aiOpenAsked). */
+let aiAsked = false;
+/**
+ * Read by a subscriber while an update is applied: whether that update named `aiOpen` itself, so a choice of the author's
+ * is kept with the project and the AI column given way for another panel is not (#2895).
+ */
+export const aiOpenAsked = (): boolean => aiAsked;
+
 export const setState = (p: Partial<State>) => {
-  if (!p.screen && (p.leftTab || p.dockOpen) && typeof window !== 'undefined' && compactSidePanels(window.innerWidth)) {
-    const before = getState();
-    if ((p.leftTab === undefined ? before.leftTab : p.leftTab) && (p.dockOpen ?? before.dockOpen)) {
+  const before = getState();
+  // Kept for this update's subscribers, and given back to an outer update once a subscriber's own update is done.
+  const outerAsked = aiAsked;
+  aiAsked = 'aiOpen' in p;
+  p = withWorkspace(p);
+  if (!p.screen && typeof window !== 'undefined' && ('aiOpen' in p || 'dockOpen' in p)) p = aiDockRoom(before, p, aiBesideDock(window.innerWidth));
+  if (!p.screen && (p.leftTab || p.dockOpen || p.aiOpen) && typeof window !== 'undefined' && compactSidePanels(window.innerWidth)) {
+    // The dock and the AI column are both on the right: whichever shows is the one panel there.
+    const right = (p.dockOpen ?? before.dockOpen) || (p.aiOpen ?? before.aiOpen);
+    if ((p.leftTab === undefined ? before.leftTab : p.leftTab) && right) {
       // Bringing a panel forward in a compact window gives it the other panel's room.
-      p = p.dockOpen ? { ...p, leftTab: null } : { ...p, dockOpen: false };
+      p = p.dockOpen || p.aiOpen ? { ...p, leftTab: null } : { ...p, dockOpen: false, aiOpen: false, dockYielded: false };
     }
   }
 
-  // The last panel shown besides the SEO view is where leaving the view goes back to.
-  // A hidden sidebar, or a project just opened with the view showing, goes back to Pages.
-  if ('leftTab' in p) rememberPanelBeforeSeo(p.leftTab === 'seo' ? ('screen' in p ? 'pages' : (useStore.getState().leftTab ?? 'pages')) : p.leftTab);
+  // The panel showing as the SEO view or Site settings opens is where leaving it goes back to: the list of a workspace
+  // whose list was hidden, Pages for a hidden sidebar, or a project just opened with the view showing.
+  if ((p.workspace === 'seo' || p.workspace === 'site') && (before.workspace !== p.workspace || 'screen' in p)) rememberPanelBefore(p.workspace, 'screen' in p ? 'pages' : (before.leftTab ?? before.workspace ?? 'pages'));
   leaveInspectorField(p);
   // Asked of the caller's own update: the scope `scopeFollows` puts back by itself is no choice.
   const narrowed = p.chatContextEnabled?.scope === 'selection';
-  useStore.setState(setAsideFollows(targetSiteFollows(slotFollows(oneSelection(scopeFollows(oneView(p))))), narrowed));
+  try {
+    useStore.setState(setAsideFollows(targetSiteFollows(slotFollows(oneSelection(scopeFollows(oneView(p))))), narrowed));
+  } finally {
+    aiAsked = outerAsked;
+  }
 };
 
 /** Leave the SEO view for the canvas as it was, with the sidebar back on the panel it replaced. */
 export function leaveSeoView() {
-  if (getState().leftTab !== 'seo') return;
+  if (getState().workspace !== 'seo') return;
   setState({ leftTab: panelAfterSeo() as State['leftTab'] });
+}
+
+/** Leave Site settings (#2894) for where it was opened from, as the SEO view is left: the canvas as it was, or the SEO view. */
+export function leaveSiteSettings() {
+  if (getState().workspace !== 'site') return;
+  setState({ leftTab: panelAfter('site') as State['leftTab'] });
 }
 
 /** What is selected on the canvas, by identity: the element, or the layers selected together, whichever of them leads. */
@@ -972,7 +1073,9 @@ function targetSiteFollows(p: Partial<State>): Partial<State> {
     // A preview that goes on from the post to another address, or the SEO view choosing another document.
     ('postPreviewAt' in p && s.postPreviewAt !== null && p.postPreviewAt !== s.postPreviewAt) ||
     ('seoSubject' in p && (p.seoSubject ? seoSubjectKey(p.seoSubject) : null) !== (s.seoSubject ? seoSubjectKey(s.seoSubject) : null)) ||
-    ('leftTab' in p && p.leftTab !== s.leftTab) ||
+    // Another panel, or another workspace. Hiding or showing a held workspace's list shows nothing else.
+    ('leftTab' in p && p.leftTab !== s.leftTab && !(s.workspace && ('workspace' in p ? p.workspace : s.workspace) === s.workspace && (p.leftTab === null || s.leftTab === null))) ||
+    ('workspace' in p && p.workspace !== s.workspace) ||
     ('mode' in p && p.mode !== s.mode) ||
     ('templateMode' in p && layout(p.templateMode) !== layout(s.templateMode)) ||
     ('definitionMode' in p && (p.definitionMode?.definitionId ?? null) !== (s.definitionMode?.definitionId ?? null)) ||
@@ -997,8 +1100,8 @@ function scopeFollows(p: Partial<State>): Partial<State> {
     ('pageId' in p && p.pageId !== s.pageId) ||
     // The SEO view's document is what a message is about while the view shows (#700): opening, leaving or changing it is
     // another view too. One it remembers while another panel shows (let go once deleted) is not.
-    ('seoSubject' in p && subject(p.seoSubject) !== subject(s.seoSubject) && ('leftTab' in p ? p.leftTab : s.leftTab) === 'seo') ||
-    ('leftTab' in p && (p.leftTab === 'seo') !== (s.leftTab === 'seo')) ||
+    ('seoSubject' in p && subject(p.seoSubject) !== subject(s.seoSubject) && ('workspace' in p ? p.workspace : s.workspace) === 'seo') ||
+    ('workspace' in p && (p.workspace === 'seo') !== (s.workspace === 'seo')) ||
     ('definitionMode' in p && (p.definitionMode?.definitionId ?? null) !== (s.definitionMode?.definitionId ?? null)) ||
     ('templateMode' in p && (p.templateMode?.collectionId ?? null) !== (s.templateMode?.collectionId ?? null)) ||
     ('selection' in p && key(p.selection) !== key(s.selection));
@@ -1353,8 +1456,8 @@ export function attachToChat(opening: string, assetId: string) {
   const r = attachImage(s.chatImages, s.conversation.id, assetId);
   if (r.outcome === 'full') toast('A message can carry up to 4 images. Remove one from the message first.', 'info');
   else if (r.outcome === 'already') toast(`${(typeof asset.name === 'string' && asset.name.trim()) || 'This image'} is already in your message.`, 'info');
-  setState({ chatImages: r.images, rightTab: 'chat', dockOpen: true });
-  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus());
+  setState({ chatImages: r.images, aiOpen: true });
+  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus());
 }
 
 /** Save drafts and the open conversation to the project they belong to, as they change. */

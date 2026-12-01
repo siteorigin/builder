@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Collection, CollectionDoc, EntryDoc, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { orderedEntries } from '@shared/collections';
 import { collectionQueryKey, normalizeCollectionQuery, queryEntries, selectOnDay, todayDates, todayPlan, type CollectionQuery, type DaySelection, type QueryPlace } from '@shared/collection-query';
 import { queriedEntries, queriedEntryIds } from '@generator/collection-query';
 import { TODAY_JS } from '@generator/today';
@@ -321,7 +322,7 @@ describe('collection query sorting and slicing', () => {
     expect(ids(s, { collectionId: 'posts' })).toEqual(['en_third', 'en_first', 'en_second', 'en_samedate']);
   });
 
-  it('sorts texts, numbers and dates either way, ties by entry ID', () => {
+  it('sorts texts, numbers and dates either way, ties by title, then entry ID', () => {
     expect(ids(s, { collectionId: 'posts', sort: [{ field: 'title' }] })).toEqual(['en_second', 'en_samedate', 'en_third', 'en_first']);
     expect(
       ids(s, {
@@ -329,8 +330,8 @@ describe('collection query sorting and slicing', () => {
         sort: [{ field: 'title', direction: 'desc' }]
       })
     ).toEqual(['en_first', 'en_samedate', 'en_third', 'en_second']);
-    expect(ids(s, team(undefined, [{ field: 'field.years', direction: 'desc' }]))).toEqual(['en_ruiz', 'en_chen', 'en_okafor']);
-    expect(ids(s, team(undefined, [{ field: 'field.years' }]))).toEqual(['en_chen', 'en_okafor', 'en_ruiz']);
+    expect(ids(s, team(undefined, [{ field: 'field.years', direction: 'desc' }]))).toEqual(['en_ruiz', 'en_okafor', 'en_chen']);
+    expect(ids(s, team(undefined, [{ field: 'field.years' }]))).toEqual(['en_okafor', 'en_chen', 'en_ruiz']);
     expect(ids(s, { collectionId: 'posts', sort: [{ field: 'publishedAt' }] })).toEqual(['en_first', 'en_samedate', 'en_third', 'en_second']);
     expect(
       ids(s, {
@@ -628,10 +629,36 @@ describe('collection query edges', () => {
     expect(ids(t, { collectionId: 'posts', sort: [{ field: 'title' }, { field: 'entryOrder', direction: 'desc' }] })).toEqual(['en_second', 'en_samedate', 'en_third', 'en_first']);
   });
 
-  it('breaks a numeric tie by entry ID whatever the editorial order says', () => {
+  it('breaks a numeric tie by title, then ID, whatever the editorial order says', () => {
     const s = project();
-    s.collections.team.settings.entryOrder = ['en_okafor', 'en_chen', 'en_ruiz'];
+    s.collections.team.settings.entryOrder = ['en_chen', 'en_okafor', 'en_ruiz'];
+    expect(ids(s, team(undefined, [{ field: 'field.years' }]))).toEqual(['en_okafor', 'en_chen', 'en_ruiz']);
+    s.collections.team.entries.en_okafor.title = s.collections.team.entries.en_chen.title = 'Same name';
     expect(ids(s, team(undefined, [{ field: 'field.years' }]))).toEqual(['en_chen', 'en_okafor', 'en_ruiz']);
+  });
+
+  it('lists entries of the same day in their titles natural order, as the editor does, not by ID (#2848)', () => {
+    const s = project();
+    // IDs would give Chen, Okafor, Ruiz; the files are read in neither order.
+    s.collections.team.entries = Object.fromEntries(Object.entries(s.collections.team.entries).reverse());
+    expect(ids(s, team(undefined))).toEqual(['en_ruiz', 'en_okafor', 'en_chen']);
+    // A list sorted by date breaks the day's ties the same way.
+    expect(ids(s, team(undefined, [{ field: 'publishedAt', direction: 'desc' }]))).toEqual(['en_ruiz', 'en_okafor', 'en_chen']);
+    expect(ids(s, { ...team(undefined, [{ field: 'publishedAt', direction: 'desc' }]), limit: 1 })).toEqual(['en_ruiz']);
+    s.collections.team.entries.en_ruiz.title = 'Study 10';
+    s.collections.team.entries.en_okafor.title = 'Study 2';
+    s.collections.team.entries.en_chen.title = '  ';
+    // Numbers in order, an untitled entry last, and the same day whether the date is missing or blank.
+    (s.collections.team.entries.en_okafor as { publishedAt: unknown }).publishedAt = undefined;
+    for (const e of Object.values(s.collections.team.entries)) if (e.id !== 'en_okafor') e.publishedAt = '';
+    expect(ids(s, team(undefined))).toEqual(['en_okafor', 'en_ruiz', 'en_chen']);
+    s.collections.team.entries = Object.fromEntries(Object.entries(s.collections.team.entries).reverse());
+    expect(ids(s, team(undefined))).toEqual(['en_okafor', 'en_ruiz', 'en_chen']);
+    expect(orderedEntries(s.collections.team).map((e) => e.id)).toEqual(['en_draft', 'en_okafor', 'en_ruiz', 'en_chen']);
+    // A chosen order still wins, the rest after it in the same order.
+    s.collections.team.settings.entryOrder = ['en_chen'];
+    expect(ids(s, team(undefined))).toEqual(['en_chen', 'en_okafor', 'en_ruiz']);
+    expect(ids(s, team(undefined, [{ field: 'entryOrder' }]))).toEqual(['en_chen', 'en_okafor', 'en_ruiz']);
   });
 
   it('keeps one order for damaged entries, whatever order the files were read in, and lists an entry once', () => {
@@ -649,7 +676,7 @@ describe('collection query edges', () => {
     const s = project();
     s.collections.projects.entries.en_dock.draft = true;
     s.collections.projects.entries.en_barn.slug = 'mill';
-    // As the site gives it: the entry first in the collection's order (same date, so by ID) keeps the address.
+    // As the site gives it: the entry first in the collection's order (same date, so by title) keeps the address.
     expect(ids(s, { collectionId: 'projects', sort: byId })).toEqual(['en_barn']);
   });
 

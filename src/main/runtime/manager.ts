@@ -35,6 +35,18 @@ function workerPath(): string {
   return join(dirname(fileURLToPath(import.meta.url)), 'runtime-worker.js');
 }
 
+const PROXY_AND_CA_VARS = [
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'ALL_PROXY',
+  'NO_PROXY',
+  'NODE_EXTRA_CA_CERTS',
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR'
+] as const;
+
+const LOWERCASE_PROXY_VARS = ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'] as const;
+
 /** Minimal environment for project processes. Credentials and unrelated secrets are never passed through. */
 export function projectEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {
@@ -42,9 +54,13 @@ export function projectEnv(extra: Record<string, string> = {}): Record<string, s
     HOME: process.env.HOME ?? app.getPath('home'),
     TMPDIR: process.env.TMPDIR ?? app.getPath('temp'),
     LANG: process.env.LANG ?? 'en_US.UTF-8',
-    NODE_ENV: 'development',
-    ...extra
+    NODE_ENV: 'development'
   };
+  // An empty value is a choice too (disabling a proxy or CA source), so any defined value is kept.
+  // On Windows, process.env lookups are case-insensitive, so reading only the uppercase names avoids duplicate keys.
+  const networkVars = process.platform === 'win32' ? PROXY_AND_CA_VARS : [...PROXY_AND_CA_VARS, ...LOWERCASE_PROXY_VARS];
+  for (const k of networkVars) if (process.env[k] !== undefined) env[k] = process.env[k]!;
+  Object.assign(env, extra);
   if (process.platform === 'win32') {
     for (const k of ['SystemRoot', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'TEMP', 'TMP', 'ComSpec']) if (process.env[k]) env[k] = process.env[k]!;
   }
@@ -427,8 +443,7 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
       }));
   // The process loading native modules stopped and gone, when there is one.
   const ended = async () => {
-    warmer?.stop();
-    await warmer?.exited;
+    await warmer?.end();
   };
   // Each attempt under its own claim, every check made again: a wait between two never holds the claim, which an
   // unlock passes over once it has sat unchanged for a while.
@@ -493,15 +508,33 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
   };
 }
 
+/**
+ * How long a process loading native modules may run (startWarmer); how long it has to end once asked before it is
+ * killed; and how long, after that, anything waiting for it to go waits before carrying on without it.
+ */
+export const WARMER_LIMITS = { timeoutMs: 60_000, killMs: 2_000, giveUpMs: 2_000 };
+
+/** What kills each process loading native modules that has not gone yet. */
+const warmers = new Set<() => void>();
+
+/** Kill every process still loading native modules: the app is quitting, and one left would outlive it. */
+export function stopWarmers(): void {
+  for (const kill of [...warmers]) kill();
+}
+
 /** The process loading a new project's native modules once (startWarmer). */
 interface Warmer {
-  /** Settles once the process has gone. */
-  readonly exited: Promise<void>;
   /** The native modules to load, relative to `root`, where they are now. */
   load(root: string, files: string[]): void;
   /** They are in `root` now, moved there by the app: the rest load from there. */
   moved(root: string): void;
+  /** Asked to end, then killed outright once it has had `killMs` to. */
   stop(): void;
+  /**
+   * Stop it, and settle once it has gone, or `giveUpMs` after it was killed and has not (it is still tracked to kill on
+   * quit). Every call shares the first one's wait.
+   */
+  end(): Promise<void>;
 }
 
 /**
@@ -512,39 +545,88 @@ interface Warmer {
  * them checked. The process starts with the install and waits for it (`load`), so its own start is not waited for too.
  * It loads only what npm installed into the stage, and from the project only once the app has moved that install there
  * itself (`moved`). Failing or slow, it is only time not saved. Null where there is nothing to gain.
+ *
+ * A load waiting on that check (syspolicyd busy) can hold off SIGTERM, so one asked to end is killed outright a moment
+ * later, and the app kills any still running as it quits (stopWarmers). One whose app crashed stops before its next load.
  */
 function startWarmer(signal: AbortSignal): Warmer | null {
   if (process.platform !== 'darwin' || signal.aborted) return null;
-  const child = spawn(process.execPath, ['-e', WARM_NATIVES], { env: projectEnv({ ELECTRON_RUN_AS_NODE: '1' }), stdio: ['pipe', 'ignore', 'ignore'] });
-  const stop = () => {
-    child.kill();
+  let child: ReturnType<typeof spawn>;
+  try {
+    child = spawn(process.execPath, ['-e', WARM_NATIVES, String(process.pid)], { env: projectEnv({ ELECTRON_RUN_AS_NODE: '1' }), stdio: ['pipe', 'ignore', 'ignore'] });
+  } catch {
+    return null;
+  }
+  let gone = false;
+  let stopping = false;
+  let settle!: () => void;
+  const exited = new Promise<void>((resolve) => (settle = resolve));
+  let escalate: ReturnType<typeof setTimeout> | undefined;
+  let ending: Promise<void> | null = null;
+  const send = (name: NodeJS.Signals) => {
+    if (gone) return;
+    try {
+      child.kill(name);
+    } catch {
+      /* already gone */
+    }
   };
-  const exited = new Promise<void>((resolve) => {
-    child.on('error', () => resolve());
-    child.on('exit', () => resolve());
-  });
-  // One that never got its list, or never finished it, is ended. Its input ends when the app does, and so does it.
-  const timer = setTimeout(stop, 60_000);
-  signal.addEventListener('abort', stop, { once: true });
-  child.stdin?.on('error', () => undefined);
-  void exited.then(() => {
+  const kill = () => {
+    stopping = true;
+    clearTimeout(escalate);
+    send('SIGKILL');
+  };
+  const stop = () => {
+    if (gone || stopping) return;
+    stopping = true;
     clearTimeout(timer);
+    send('SIGTERM');
+    escalate = setTimeout(kill, WARMER_LIMITS.killMs);
+  };
+  const finish = () => {
+    if (gone) return;
+    gone = true;
+    clearTimeout(timer);
+    clearTimeout(escalate);
+    warmers.delete(kill);
     signal.removeEventListener('abort', stop);
+    settle();
+  };
+  // Gone once it exits, or when it never started; a signal that could not be sent leaves it running, and tracked.
+  child.on('exit', finish);
+  child.on('error', () => {
+    if (child.pid === undefined) finish();
   });
-  const send = (m: { root: string; files?: string[] }) => child.stdin?.write(`${JSON.stringify(m)}\n`);
+  child.stdin?.on('error', () => undefined);
+  warmers.add(kill);
+  // One that never got its list, or never finished it, is ended.
+  const timer = setTimeout(stop, WARMER_LIMITS.timeoutMs);
+  signal.addEventListener('abort', stop, { once: true });
+  const write = (m: { root: string; files?: string[] }) => {
+    if (!stopping) child.stdin?.write(`${JSON.stringify(m)}\n`);
+  };
   return {
-    exited,
     load(root, files) {
       if (!files.length) return stop();
       const warming = perf.span('tools.warm', { files: files.length });
       void exited.then(() => warming());
-      send({ root, files });
+      write({ root, files });
     },
     moved(root) {
-      send({ root });
+      write({ root });
       child.stdin?.end();
     },
-    stop
+    stop,
+    end() {
+      stop();
+      // One wait for every caller: a cancel that ends it again after a discard did adds no more.
+      if (!ending) {
+        let wait: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<void>((r) => (wait = setTimeout(r, WARMER_LIMITS.killMs + WARMER_LIMITS.giveUpMs)));
+        ending = Promise.race([exited, late]).finally(() => clearTimeout(wait));
+      }
+      return ending;
+    }
   };
 }
 /**
@@ -562,16 +644,19 @@ async function nativeModules(dir: string): Promise<string[]> {
 /**
  * Reads lines of `{ root, files }` (the modules to load, relative to `root`) and then `{ root }` (they were moved there)
  * and loads each native module, as Node's require would, and nothing else. One no longer where it was waits to be told
- * where it went; once its input ends it loads what it can and stops.
+ * where it went; once its input ends it loads what it can and stops. Its last argument is the app's pid: once the app is
+ * gone (quit or crashed, so nothing is left to kill it) it stops before its next load.
  */
-const WARM_NATIVES = `const path = require('node:path');
+export const WARM_NATIVES = `const path = require('node:path');
 const fs = require('node:fs');
+const app = Number(process.argv[process.argv.length - 1]) || 0;
 let root = '';
 let files = [];
 let input = '';
 let ended = false;
 const step = () => {
   while (files.length) {
+    if (app && process.ppid !== app) process.exit(0);
     const file = path.join(root, files[0]);
     try {
       process.dlopen({ exports: {} }, file);

@@ -25,7 +25,7 @@ const ENTRY = [
   'function App() {',
   "  const [value, setValue] = useState('#d14131');",
   '  window.setSaved = (v) => flushSync(() => setValue(v));',
-  "  return h(DraftInput, { className: 'input', ariaLabel: 'Brand color value', value, onCommit: (v) => applyOps([{ type: 'token.set', tokenId: 'color.brand', value: v }], 'Change Brand', 'token:color.brand') });",
+  "  return h(DraftInput, { className: 'input', onRevert: () => (window.reverts = (window.reverts ?? 0) + 1), ariaLabel: 'Brand color value', value, onCommit: (v) => applyOps([{ type: 'token.set', tokenId: 'color.brand', value: v }], 'Change Brand', 'token:color.brand') });",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
 ].join('\n');
@@ -132,5 +132,13 @@ describe.skipIf(!browserInstalled)('a field keeps what was typed until the chang
     await page.evaluate('window.refuse()');
     await page.clock.runFor(1_000);
     await expect.poll(() => field().inputValue()).toBe('#d14131');
+  });
+
+  it('tells the live preview the typed text is gone when a refused edit is put back', async () => {
+    await type('not a color');
+    await page.evaluate('window.refuse()');
+    await page.clock.runFor(1_000);
+    await expect.poll(() => field().inputValue()).toBe('#d14131');
+    expect(await page.evaluate('window.reverts')).toBe(1);
   });
 });

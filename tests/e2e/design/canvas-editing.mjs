@@ -329,7 +329,7 @@ const hold = async (route) => {
   await route.continue().catch(() => undefined);
 };
 await app.context().route(`${origin}/**`, hold);
-await win.locator('.project-title').click();
+await win.locator('.toolbar-page').click();
 await win.locator('[role^="menuitem"]', { hasText: 'Contact' }).first().click();
 await win.locator('.frame-status').waitFor({ timeout: 8000 });
 await shot('opening-page', '.frame-status');

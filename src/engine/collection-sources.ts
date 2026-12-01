@@ -8,8 +8,9 @@
 import type { Collection, ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
 import { conditionRef, isBinding, isBindingRef, isCollectionLoop, isComparison, isEntryBinding } from '@shared/types';
 import { CURRENT_COLLECTION, ENTRY_ORDER_FIELD, normalizeCollectionQuery, type CollectionQuery } from '@shared/collection-query';
-import { fieldFitProblem, normalizeConnection, rowFieldSchema } from '@shared/collection-rows';
-import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldLabel, isEntryDateField, isLinkedForm } from '@shared/entry-fields';
+import { fieldFitProblem, listEmptyMessage, normalizeConnection, rowFieldSchema } from '@shared/collection-rows';
+import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
+import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldLabel, entryRowsBindingProblem, isEntryDateField, isLinkedForm } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { acceptedTypes, bindingProblem, bindingSlots } from './schema';
 import { requiredGap } from '@shared/required';
@@ -43,8 +44,10 @@ const propLabel = (state: ProjectState, n: InstanceNode, prop: string) => `“${
 const QUERY_ONLY = new Set(['id', 'slug']);
 /** A row's fields no query reads: a link to the entry's page is the row's, not a value to filter or sort by. */
 const UNQUERIED = new Set(['entryLink']);
+/** Whether `field` reads a list field's rows, which no query filters or sorts by. */
+const listRows = (collection: Collection, field: string) => field.startsWith('field.') && own(collection.settings.fields, field.slice(6))?.type === 'list';
 /** Whether a query can read `field` of `collection`'s entries. */
-const queryable = (collection: Collection, field: string) => QUERY_ONLY.has(field) || (!UNQUERIED.has(field) && !isLinkedForm(field) && !!rowFieldSchema(collection, field));
+const queryable = (collection: Collection, field: string) => QUERY_ONLY.has(field) || (!UNQUERIED.has(field) && !isLinkedForm(field) && !listRows(collection, field) && !!rowFieldSchema(collection, field));
 
 /** Which collection a query reads where it is placed: the one it names, or for `$current` the one whose layout it is in. */
 export function queryCollectionOf(state: ProjectState, owner: OwnerRef, query: Pick<CollectionQuery, 'collectionId'>): Collection | undefined {
@@ -65,6 +68,7 @@ export function queryProblem(state: ProjectState, owner: OwnerRef, raw: unknown)
   if (!collection) return `reads the collection “${query.collectionId}”, which the project does not have.`;
   const name = collection.settings.name;
   for (const c of query.where ?? []) {
+    if (listRows(collection, c.field)) return `filters by "${c.field.slice(0, 60)}", a list of rows, which a query does not filter by: test whether it has any rows with a condition instead.`;
     if (!queryable(collection, c.field)) return `filters by "${c.field.slice(0, 60)}", which entries of ${name} do not have.`;
     // A grouping's terms are named by ID or label: one it no longer has would leave the list empty.
     const taxonomy = filterTaxonomy(c.field);
@@ -73,6 +77,7 @@ export function queryProblem(state: ProjectState, owner: OwnerRef, raw: unknown)
     const named = values.filter((v) => typeof v === 'string' && termNamed(collection, taxonomy, v.trim()) !== undefined);
     if (c.op === 'in' ? !named.length : named.length !== values.length) return `filters by a term of “${rowFieldSchema(collection, c.field)?.label ?? taxonomy}” that it does not have (${values.map((v) => JSON.stringify(v)).join(', ').slice(0, 80)}).`;
   }
+  for (const s of query.sort ?? []) if (listRows(collection, s.field)) return `sorts by "${s.field.slice(0, 60)}", a list of rows, which a query does not sort by.`;
   for (const s of query.sort ?? []) if (s.field !== ENTRY_ORDER_FIELD && !queryable(collection, s.field)) return `sorts by "${s.field.slice(0, 60)}", which entries of ${name} do not have.`;
   return null;
 }
@@ -122,6 +127,15 @@ export function queryTermSlots(state: ProjectState, collectionId: string, taxono
   return out;
 }
 
+/** What is wrong with a list source's empty-state message (#2870), or null: it is text, one line's worth, or left out. */
+function emptyProblem(raw: unknown): string | null {
+  const empty = raw && typeof raw === 'object' ? (raw as { empty?: unknown }).empty : undefined;
+  if (empty === undefined) return null;
+  if (typeof empty !== 'string') return 'a message for when nothing matches that is not text.';
+  if (empty.length > TEXT_LIMITS.listEmpty) return `a message for when nothing matches that is too long: ${tooLongMessage(empty.length, TEXT_LIMITS.listEmpty)}`;
+  return null;
+}
+
 /** What is wrong with one list property's connection to a collection, or null. */
 export function connectionProblem(state: ProjectState, owner: OwnerRef, node: InstanceNode, prop: string, raw: unknown): string | null {
   const def = own(state.components, node.definitionId);
@@ -132,6 +146,8 @@ export function connectionProblem(state: ProjectState, owner: OwnerRef, node: In
   if (isBinding(own(node.props, prop))) return `connects “${schema.label}” to a collection while it is passed down from the design around it. Unbind it first.`;
   const browse = raw && typeof raw === 'object' ? (raw as { browse?: unknown }).browse : undefined;
   if (browse !== undefined && browse !== true) return `connects “${schema.label}” with visitor browsing that is not on: leave it out to turn it off.`;
+  const empty = emptyProblem(raw);
+  if (empty) return `connects “${schema.label}” with ${empty}`;
   const connection = normalizeConnection(raw);
   if (!connection) return `connects “${schema.label}” to a collection in a form that cannot be read: a query, and which entry field fills each item field.`;
   const query = queryProblem(state, owner, connection.query);
@@ -188,8 +204,9 @@ export function loopProblem(state: ProjectState, owner: OwnerRef, tree: NodeTree
     if (owner.kind === 'archive' && list.$archive === true && Object.hasOwn(list, 'browse') && Object.keys(list).length === 2)
       return "has visitor browsing of its own, but it repeats the index page's entries, which visitors browse by the collection's browse setting. Leave it out.";
     if (owner.kind !== 'archive' || list.$archive !== true || Object.keys(list).length !== 1) return "repeats the entries of the archive page it is on, which only a collection's archive layout has.";
-  } else if (Object.keys(list).some((k) => k !== '$query' && k !== 'browse')) return 'repeats a collection by a query together with something else; repeat one of them.';
+  } else if (Object.keys(list).some((k) => k !== '$query' && k !== 'browse' && k !== 'empty')) return 'repeats a collection by a query together with something else; repeat one of them.';
   else if (Object.hasOwn(list, 'browse') && list.browse !== true) return 'has visitor browsing that is not on: leave it out to turn it off.';
+  else if (emptyProblem(list)) return `has ${emptyProblem(list)}`;
   else {
     const problem = queryProblem(state, owner, list.$query);
     if (problem) return problem;
@@ -267,7 +284,7 @@ export function loopBindingProblems(state: ProjectState, collection: Collection,
       continue;
     }
     // A gallery's photos fill a list of pictures, as in a collection's layout (see shared/gallery-field.ts).
-    const fit = slot.field === 'prop' && schema.type === 'list' ? galleryFitProblem(schema, nested?.[slot.prop!]) : null;
+    const fit = slot.field === 'prop' && schema.type === 'list' ? (entryRowsBindingProblem(collection, field) ?? galleryFitProblem(schema, nested?.[slot.prop!])) : null;
     if (fit) {
       out.push(`shows “${schema.label}” in "${slot.prop}", but ${fit}`);
       continue;
@@ -384,8 +401,11 @@ export function formDestinationProblems(state: ProjectState): SourceProblem[] {
 // Edits
 // ---------------------------------------------------------------------------
 
+/** An empty-state message as a source keeps it: trimmed, and left out when blank (a non-text one is kept for loopProblem to refuse). */
+const emptyOf = (raw: unknown): { empty?: unknown } => (raw === undefined ? {} : typeof raw === 'string' ? (listEmptyMessage(raw) ? { empty: listEmptyMessage(raw) } : {}) : { empty: raw });
+
 /** instance.setListSource: connect a placed section's list property to a collection, or disconnect it (`null`). */
-export function instanceSetListSource(state: ProjectState, tree: NodeTree, op: { owner: OwnerRef; nodeId: string; prop: string; source: { query: Record<string, unknown>; fields: Record<string, string>; browse?: true } | null }): Record<string, never> {
+export function instanceSetListSource(state: ProjectState, tree: NodeTree, op: { owner: OwnerRef; nodeId: string; prop: string; source: { query: Record<string, unknown>; fields: Record<string, string>; browse?: true; empty?: string } | null }): Record<string, never> {
   const node = getNode(tree, op.nodeId);
   if (node.kind !== 'instance') fail(`${displayName(state, node)} is not a placed section, so it has no list to connect.`);
   if (op.source === null) {
@@ -418,15 +438,16 @@ export function loopNode(state: ProjectState, owner: OwnerRef, source: { query?:
 }
 
 /** node.setRepeatSource: which entries a collection loop repeats. Its rows' elements keep what they show. */
-export function nodeSetRepeatSource(state: ProjectState, tree: NodeTree, op: { owner: OwnerRef; nodeId: string; source: { $query: Record<string, unknown>; browse?: true } | { $archive: true } }): Record<string, never> {
+export function nodeSetRepeatSource(state: ProjectState, tree: NodeTree, op: { owner: OwnerRef; nodeId: string; source: { $query: Record<string, unknown>; browse?: true; empty?: string } | { $archive: true } }): Record<string, never> {
   const node = getNode(tree, op.nodeId);
   if (node.kind !== 'repeat' || !isCollectionLoop(node)) fail(`${displayName(state, node)} is not a collection loop. A component's list repeats one of its properties.`);
   const list =
     '$archive' in op.source
       ? ({ $archive: true } as const)
-      : { $query: normalizeCollectionQuery(op.source.$query) ?? fail('That query cannot be read: name its collection, and give each filter a field, an operator and a value.'), ...(op.source.browse === true ? { browse: true as const } : {}) };
+      : { $query: normalizeCollectionQuery(op.source.$query) ?? fail('That query cannot be read: name its collection, and give each filter a field, an operator and a value.'), ...(op.source.browse === true ? { browse: true as const } : {}), ...emptyOf(op.source.empty) };
   const was = node.list;
-  node.list = list;
+  // A message that is not text is kept for loopProblem to refuse, and put back with the rest.
+  node.list = list as RepeatNode['list'];
   const problem = loopProblem(state, op.owner, tree, node);
   if (problem) {
     node.list = was;

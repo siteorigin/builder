@@ -161,6 +161,41 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     ]);
   });
 
+  it('sets what a connected list and a loop say when nothing matches, beside the query and browsing (#2870)', async () => {
+    const { owner, grid, loop } = await show(true);
+    const field = (area: string) => page.getByRole('region', { name: area }).getByRole('textbox', { name: 'When nothing matches, show' });
+    await expect(field('Grid').inputValue()).resolves.toBe('');
+    await field('Grid').fill(' Nobody yet. ');
+    await field('Grid').press('Enter');
+    await field('Loop').fill('Rien pour le moment.');
+    await field('Loop').press('Enter');
+    await expect.poll(() => saved().then((ops) => ops.length)).toBe(2);
+    expect(await saved()).toEqual([
+      { type: 'instance.setListSource', owner, nodeId: grid, prop: 'people', source: { query: QUERY, fields: { name: 'title' }, browse: true, empty: 'Nobody yet.' } },
+      { type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: QUERY, browse: true, empty: 'Rien pour le moment.' } }
+    ]);
+  });
+
+  it('keeps the message while browsing or the query changes, and clears it when emptied (#2870)', async () => {
+    const { s, owner, grid, loop } = project(true);
+    const nodes = s.pages[owner.id].nodes as Record<string, { listSources?: Record<string, Record<string, unknown>>; list?: Record<string, unknown> }>;
+    nodes[grid].listSources!.people.empty = 'Nobody yet.';
+    nodes[loop].list!.empty = 'Nothing yet.';
+    await page.evaluate(`window.show(${JSON.stringify(s)}, ${JSON.stringify(owner)}, ${JSON.stringify(grid)}, ${JSON.stringify(loop)})`);
+    const field = (area: string) => page.getByRole('region', { name: area }).getByRole('textbox', { name: 'When nothing matches, show' });
+    await expect(field('Grid').inputValue()).resolves.toBe('Nobody yet.');
+    await toggle('Grid').click();
+    await page.getByRole('region', { name: 'Loop' }).getByLabel('Show at most').fill('2');
+    await field('Loop').fill('   ');
+    await field('Loop').press('Enter');
+    await expect.poll(() => saved().then((ops) => ops.length)).toBe(3);
+    expect(await saved()).toEqual([
+      { type: 'instance.setListSource', owner, nodeId: grid, prop: 'people', source: { query: QUERY, fields: { name: 'title' }, empty: 'Nobody yet.' } },
+      { type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: { ...QUERY, limit: 2 }, browse: true, empty: 'Nothing yet.' } },
+      { type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: QUERY, browse: true } }
+    ]);
+  });
+
   it('compares a date filter with today however the word is typed, and says it can (#2266)', async () => {
     const { s, owner, grid, loop } = project(false);
     const fixed = { ...QUERY, where: [{ field: 'field.opens', op: 'gte', value: '2026-05-01' }] };

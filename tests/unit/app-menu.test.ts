@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MenuItemConstructorOptions } from 'electron';
-import { appMenuTemplate, offersDeveloperItems, type AppMenuActions } from '../../src/main/app-menu';
+import { appMenuTemplate, offersDeveloperItems, viewMenuAiAvailable, type AppMenuActions, type AppMenuOptions } from '../../src/main/app-menu';
+import type { ViewMenuAction } from '../../src/shared/view-menu';
 
 const PLATFORMS = ['darwin', 'win32', 'linux'] as const;
 type Mock = ReturnType<typeof vi.fn>;
-const actions = (): AppMenuActions & { command: Mock; openLink: Mock; about: Mock; copyBuildDetails: Mock; showLog: Mock } =>
-  ({ command: vi.fn(), history: () => () => undefined, pastePlain: () => undefined, openLink: vi.fn(), about: vi.fn(), copyBuildDetails: vi.fn(), showLog: vi.fn(), openNotices: vi.fn() }) as never;
-const menu = (p: NodeJS.Platform, label: string, developer = false, a = actions()) =>
-  appMenuTemplate(p, { projectOpen: true, developer }, a).find((m) => m.label === label)?.submenu as MenuItemConstructorOptions[] | undefined;
+const actions = (): AppMenuActions & { command: Mock; viewClick: Mock; openLink: Mock; about: Mock; copyBuildDetails: Mock; showLog: Mock } => {
+  const viewClick = vi.fn();
+  return { command: vi.fn(), history: () => () => undefined, view: (action: ViewMenuAction) => () => viewClick(action), viewClick, pastePlain: () => undefined, openLink: vi.fn(), about: vi.fn(), copyBuildDetails: vi.fn(), showLog: vi.fn(), openNotices: vi.fn() } as never;
+};
+const menu = (p: NodeJS.Platform, label: string, developer = false, a = actions(), extra: Partial<AppMenuOptions> = {}) =>
+  appMenuTemplate(p, { projectOpen: true, developer, ...extra }, a).find((m) => m.label === label)?.submenu as MenuItemConstructorOptions[] | undefined;
 const click = (item: MenuItemConstructorOptions | undefined) => (item!.click as () => void)();
 
 describe('the application menu (#810)', () => {
@@ -107,5 +110,101 @@ describe('the application menu (#810)', () => {
     click(item);
     expect(pastePlain).toHaveBeenCalledTimes(1);
     for (const p of ['win32', 'linux'] as const) expect(menu(p, 'Edit')?.some((i) => i.id === 'edit-paste-plain' || i.role === 'pasteAndMatchStyle'), p).toBe(false);
+  });
+
+  it('lists Sidebar, Right Panel, AI Assistant, Edit and Preview in View with state check marks, shortcuts and app zoom labels (#2889)', () => {
+    const viewIds = ['view-sidebar', 'view-right-panel', 'view-ai', 'view-edit', 'view-preview'] as const;
+    const byId = (items: MenuItemConstructorOptions[], id: string) => items.find((i) => i.id === id)!;
+    for (const p of PLATFORMS) {
+      const a = actions();
+      const items = menu(p, 'View', false, a, {
+        askAiShortcut: 'Mod+Shift+L',
+        view: { sidebar: true, rightPanel: true, ai: true, mode: 'edit' }
+      })!;
+      expect(byId(items, 'view-sidebar'), p).toMatchObject({ label: 'Sidebar', type: 'checkbox', enabled: true, checked: true, accelerator: 'CmdOrCtrl+\\', registerAccelerator: false });
+      expect(byId(items, 'view-right-panel'), p).toMatchObject({ label: 'Right Panel', type: 'checkbox', enabled: true, checked: true, accelerator: 'Shift+CmdOrCtrl+\\', registerAccelerator: false });
+      expect(byId(items, 'view-ai'), p).toMatchObject({ label: 'AI Assistant', type: 'checkbox', enabled: true, checked: true, accelerator: 'CmdOrCtrl+Shift+L', registerAccelerator: false });
+      expect(byId(items, 'view-edit'), p).toMatchObject({ label: 'Edit', type: 'checkbox', enabled: true, checked: true });
+      expect(byId(items, 'view-preview'), p).toMatchObject({ label: 'Preview', type: 'checkbox', enabled: true, checked: false });
+      // Default AI shortcut is CmdOrCtrl+J, and invalid bindings fall back to it; unshifted custom bindings also map cleanly.
+      const defaultItems = menu(p, 'View', false, a, { view: { sidebar: false, rightPanel: true, ai: false, mode: 'preview' } })!;
+      expect(byId(defaultItems, 'view-ai').accelerator, p).toBe('CmdOrCtrl+J');
+      expect(viewIds.map((id) => byId(defaultItems, id).checked), p).toEqual([false, true, false, false, true]);
+      const invalidBindingItems = menu(p, 'View', false, a, { askAiShortcut: 'Mod+Banana', view: { sidebar: false, rightPanel: false, ai: false, mode: 'edit' } })!;
+      expect(byId(invalidBindingItems, 'view-ai').accelerator, p).toBe('CmdOrCtrl+J');
+      const unshiftedBindingItems = menu(p, 'View', false, a, { askAiShortcut: 'Mod+L', view: { sidebar: false, rightPanel: false, ai: false, mode: 'edit' } })!;
+      expect(byId(unshiftedBindingItems, 'view-ai').accelerator, p).toBe('CmdOrCtrl+L');
+      // Omitting `view` while a project is open enables the items with Edit selected.
+      const omittedViewItems = menu(p, 'View', false, a)!;
+      expect(viewIds.map((id) => [byId(omittedViewItems, id).enabled, byId(omittedViewItems, id).checked]), p).toEqual([
+        [true, false],
+        [true, false],
+        [true, false],
+        [true, true],
+        [true, false]
+      ]);
+      // While another workspace such as SEO or the post writer covers the canvas, Edit and Preview are disabled and unchecked.
+      const coveredItems = menu(p, 'View', false, a, { view: { sidebar: true, rightPanel: false, ai: false, mode: 'other' } })!;
+      expect(viewIds.map((id) => [byId(coveredItems, id).enabled, byId(coveredItems, id).checked]), p).toEqual([
+        [true, true],
+        [true, false],
+        [true, false],
+        [false, false],
+        [false, false]
+      ]);
+      // Clicking each item dispatches its View action exactly once.
+      a.viewClick.mockClear();
+      for (const id of viewIds) click(byId(items, id));
+      expect(a.viewClick.mock.calls, p).toEqual([['sidebar'], ['right-panel'], ['ai'], ['edit'], ['preview']]);
+      // Window zoom items keep Electron's roles while clearly naming app zoom apart from preview zoom.
+      expect(
+        items.filter((i) => i.role === 'resetZoom' || i.role === 'zoomIn' || i.role === 'zoomOut').map((i) => [i.role, i.label]),
+        p
+      ).toEqual([
+        ['resetZoom', 'Reset App Zoom'],
+        ['zoomIn', 'Increase App Zoom'],
+        ['zoomOut', 'Decrease App Zoom']
+      ]);
+    }
+  });
+
+  it('disables View panel and mode items when no project is open, while joining, or with no mounted editor window (#2889)', () => {
+    const viewIds = ['view-sidebar', 'view-right-panel', 'view-ai', 'view-edit', 'view-preview'] as const;
+    const cases: Array<[string, AppMenuOptions]> = [
+      ['welcome', { projectOpen: false, developer: false }],
+      ['joining/waiting', { projectOpen: false, remoteActive: true, developer: false, view: null }],
+      ['admitted before snapshot', { projectOpen: false, remoteActive: true, guestRole: 'collaborator', developer: false, view: null }],
+      ['local project with no window (macOS)', { projectOpen: true, developer: false, view: null }]
+    ];
+    for (const p of PLATFORMS) {
+      for (const [name, opts] of cases) {
+        const items = (appMenuTemplate(p, opts, actions()).find((m) => m.label === 'View')!.submenu as MenuItemConstructorOptions[]);
+        for (const id of viewIds) {
+          expect(items.find((i) => i.id === id), `${p} ${name} ${id}`).toMatchObject({ enabled: false, checked: false });
+        }
+      }
+    }
+  });
+
+  it('enables View items for live-session guests according to their role (#2889)', () => {
+    expect(viewMenuAiAvailable(null)).toBe(true);
+    expect(viewMenuAiAvailable(undefined)).toBe(true);
+    expect(viewMenuAiAvailable('collaborator')).toBe(true);
+    expect(viewMenuAiAvailable('viewer')).toBe(false);
+    expect(viewMenuAiAvailable('copy-editor')).toBe(false);
+    const openView = { sidebar: true, rightPanel: true, ai: true, mode: 'edit' as const };
+    for (const p of PLATFORMS) {
+      for (const role of ['viewer', 'copy-editor'] as const) {
+        const items = menu(p, 'View', false, actions(), { projectOpen: false, remoteActive: true, guestRole: role, view: openView })!;
+        expect(items.find((i) => i.id === 'view-sidebar'), `${p} ${role}`).toMatchObject({ enabled: true, checked: true });
+        expect(items.find((i) => i.id === 'view-right-panel'), `${p} ${role}`).toMatchObject({ enabled: true, checked: true });
+        expect(items.find((i) => i.id === 'view-edit'), `${p} ${role}`).toMatchObject({ enabled: true, checked: true });
+        expect(items.find((i) => i.id === 'view-preview'), `${p} ${role}`).toMatchObject({ enabled: true, checked: false });
+        // Viewers and copy editors have no AI view, so AI Assistant is disabled and unchecked.
+        expect(items.find((i) => i.id === 'view-ai'), `${p} ${role}`).toMatchObject({ enabled: false, checked: false });
+      }
+      const collab = menu(p, 'View', false, actions(), { projectOpen: false, remoteActive: true, guestRole: 'collaborator', view: openView })!;
+      expect(collab.find((i) => i.id === 'view-ai'), `${p} collaborator`).toMatchObject({ enabled: true, checked: true });
+    }
   });
 });

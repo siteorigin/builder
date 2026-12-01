@@ -4,7 +4,7 @@
  * Chat panel and store run in a real browser, counting message renders with the editor's own counter
  * (`chat.messageRenders`, which counts only while marks are on: the page offers the perf bridge, as the preload does).
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
@@ -42,7 +42,7 @@ const ENTRY = [
   'flushSync(() => useStore.setState({',
   "  screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } }, pageId: state.site.homePageId,",
   "  settings, providers, conversation: { id: 'c_r', title: 'Renders', createdAt: time, messages },",
-  "  runStatus: 'running', activeRunId: 'run_live', runMode: 'ask', runConversationId: 'c_r', chatMode: 'ask', dockOpen: true, rightTab: 'chat'",
+  "  runStatus: 'running', activeRunId: 'run_live', runMode: 'ask', runConversationId: 'c_r', chatMode: 'ask', aiOpen: true",
   '}));',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
@@ -225,6 +225,85 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await live()).toContain('Here is what I found.'.slice(0, at));
       expect((await renders()) - before).toBe(i + 1);
     }
+  });
+
+  it('renders <br> tags in Markdown tables as line breaks without enabling raw HTML (#2849)', async () => {
+    // Load the real Chat stylesheet so table white-space and pre-wrap rules match production.
+    await page.addStyleTag({ content: readFileSync(resolve('src/renderer/src/panels/Chat.css'), 'utf8') });
+    const reply = [
+      '| Page<br>Name | Details |',
+      '| --- | --- |',
+      '| Visits | Le samedi, uniquement sur rendez-vous.<br>Les visites scolaires nécessitent un rendez-vous. |',
+      '| Banner | en-hero.png<br/>“Studio banner.”<br />Ready |',
+      '| Aligned | First <br> Second |',
+      '| Unspaced | First<br>Second |',
+      "| Code | `grep -F 'A  B' roster.txt` |",
+      '| Literal | `<br>` and \\<br> and <b>plain</b> and <br title="A<br>B"> |',
+      '',
+      'First line<br>',
+      'Second line'
+    ].join('\n');
+    await page.evaluate(([summary]) => (globalThis as unknown as { so: { result(r: Record<string, unknown>): void } }).so.result({ summary }), [reply]);
+    const turn = page.locator('[data-message-id="m_live"]');
+    await turn.locator('table').waitFor();
+    expect(await turn.locator('thead th').first().locator('br').count()).toBe(1);
+    expect(await turn.locator('thead th').first().innerText()).toBe('Page\nName');
+    const cells = turn.locator('tbody td');
+    expect(await cells.nth(1).locator('br').count()).toBe(1);
+    expect(await cells.nth(1).innerText()).toBe('Le samedi, uniquement sur rendez-vous.\nLes visites scolaires nécessitent un rendez-vous.');
+    expect(await cells.nth(3).locator('br').count()).toBe(2);
+    expect(await cells.nth(3).innerText()).toBe('en-hero.png\n“Studio banner.”\nReady');
+    // Spaces around `<br>` in a table cell do not indent the second line under the shipped stylesheet.
+    const aligned = await page.evaluate<{ leftDiff: number; lineDrop: number }>(`(() => {
+      const td = document.querySelectorAll('[data-message-id="m_live"] tbody td')[5];
+      const [first, , second] = Array.from(td.childNodes);
+      const rect = (node) => {
+        const range = document.createRange();
+        const text = node.textContent ?? '';
+        const start = text.search(/\\S/);
+        range.setStart(node, start);
+        range.setEnd(node, start + 1);
+        return range.getBoundingClientRect();
+      };
+      const a = rect(first);
+      const b = rect(second);
+      return { leftDiff: Math.abs(a.left - b.left), lineDrop: b.top - a.top };
+    })()`);
+    expect(aligned.leftDiff).toBeLessThan(0.5);
+    expect(aligned.lineDrop).toBeGreaterThan(0);
+    expect(await cells.nth(5).innerText()).toBe('First\nSecond');
+    expect(await cells.nth(7).innerText()).toBe('First\nSecond');
+    // Inline code inside a table cell keeps significant spaces even with table white-space: normal.
+    expect(await cells.nth(9).locator('code').innerText()).toBe("grep -F 'A  B' roster.txt");
+    expect(await page.evaluate<string>(`getComputedStyle(document.querySelectorAll('[data-message-id="m_live"] tbody td')[9].querySelector('code')).whiteSpace`)).toBe('pre-wrap');
+    expect(await cells.nth(11).locator('br').count()).toBe(0);
+    expect(await cells.nth(11).locator('code').innerText()).toBe('<br>');
+    expect(await cells.nth(11).locator('b').count()).toBe(0);
+    expect(await cells.nth(11).innerText()).toBe('<br> and <br> and <b>plain</b> and <br title="A<br>B">');
+    // Under white-space: pre-wrap, <br>\n breaks once, not twice.
+    expect(await turn.locator('.reply-text p').locator('br').count()).toBe(1);
+    expect(await turn.locator('.reply-text p').innerText()).toBe('First line\nSecond line');
+  });
+
+  it('keeps streamed backtick-wrapped <br> as literal code once its closing backtick arrives (#2849)', async () => {
+    const stream = (piece: string, at: number) =>
+      page.evaluate(([p, a]) => (globalThis as unknown as { so: { stream(t: string, at?: number): void } }).so.stream(p as string, a === 0 ? undefined : (a as number)), [piece, at]);
+    const cell = page.locator('[data-message-id="m_live"] tbody td').first();
+    // Chunk 1: unclosed tag inside an open backtick stays literal with no break.
+    const c1 = '| Tag |\n| --- |\n| `<br';
+    await stream(c1, 0);
+    await cell.waitFor();
+    expect(await cell.locator('br').count()).toBe(0);
+    expect(await cell.textContent()).toBe('`<br');
+    // Chunk 2: closing `>` before the closing backtick briefly parses as a break while keeping the open backtick.
+    const c2 = '>';
+    await stream(c2, c1.length);
+    expect(await cell.locator('br').count()).toBe(1);
+    expect(await cell.textContent()).toBe('`');
+    // Chunk 3: closing backtick reparses the whole cell into exact inline code with zero breaks and no stray backticks.
+    await stream('` |', c1.length + c2.length);
+    expect(await cell.locator('br').count()).toBe(0);
+    expect(await cell.innerHTML()).toBe('<code>&lt;br&gt;</code>');
   });
 
   it('says Stop stops only the capture while one is captured, and offers the captured edition’s review sheet on the card (#1984)', async () => {
@@ -470,10 +549,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate('so.blocked()');
     const turn = page.locator('[data-message-id="m_live"]');
     const offer = turn.locator('.developer-mode-offer');
-    await expect.poll(() => offer.innerText()).toContain('Turn it on in Settings › General, then ask again for what needs code.');
+    await expect.poll(() => offer.innerText()).toContain('Turn it on in App settings › General, then ask again for what needs code.');
     // Earlier turns offer nothing.
     expect(await page.locator('.developer-mode-offer').count()).toBe(1);
-    await offer.getByRole('button', { name: 'Open Settings' }).click();
+    await offer.getByRole('button', { name: 'Open App settings' }).click();
     // Settings opens over the chat at the switch; turning it on stays the user's to do there.
     expect(await page.evaluate('so.modal()')).toEqual({ kind: 'settings', tab: 'general', focus: 'developer-mode' });
     expect(await page.evaluate("so.calls('app.setSettings')")).toEqual([]);
@@ -519,7 +598,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate(([q]) => (globalThis as unknown as { so: { ask(t: string, g?: string): void } }).so.ask(q), [question]);
     const offer = page.locator('.question-card .developer-mode-offer');
     await expect.poll(() => offer.innerText()).toContain('then ask again for what needs code once this request finishes');
-    await offer.getByRole('button', { name: 'Open Settings' }).click();
+    await offer.getByRole('button', { name: 'Open App settings' }).click();
     expect(await page.evaluate('so.modal()')).toEqual({ kind: 'settings', tab: 'general', focus: 'developer-mode' });
     // Once it is on, a request that started without it has nothing more to say.
     await page.evaluate('so.developerMode()');

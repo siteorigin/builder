@@ -28,7 +28,7 @@ try {
   const pagesPanel = () => win.locator('.side-panel-view:not([hidden]) .pages-list');
   const pageRow = (title) => pagesPanel().locator('[data-page]', { hasText: title }).first();
   const fold = (title) => pagesPanel().locator(`button.page-fold[aria-label$=" of ${title}"]`);
-  const title = () => win.locator('.toolbar .project-title').innerText();
+  const title = () => win.locator('.toolbar .toolbar-page').innerText();
   /** Whether the canvas's frame has loaded the page at this address. */
   const canvasAt = (route) => win.frames().some((f) => f !== win.mainFrame() && f.url().startsWith('http') && new URL(f.url()).pathname.endsWith(route));
   /** What the model was sent in a request, with the tool results' own quotes unescaped. */
@@ -54,7 +54,7 @@ try {
   assert.equal(await fold('Team').getAttribute('aria-expanded'), 'false');
 
   step('a question asks to open her page; the assistant opens it with set_preview');
-  await win.locator('.dock-tab', { hasText: 'AI' }).click();
+  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
   await message().waitFor();
   await win.getByRole('button', { name: /^What your next message does: Edit/ }).click();
   await win.getByRole('menuitemradio', { name: /^Ask/ }).click();
@@ -102,7 +102,7 @@ try {
   await answered(asked + 2);
   assert.ok(sent(posts()[asked + 1]).includes('"code":"INVALID_ARGUMENT"'));
   assert.match(sent(posts()[asked + 1]), /No page has the ID, route or title \W*pg_nowhere/);
-  await eventually(async () => assert.equal(await win.locator('.dock-tab .live').count(), 0), 30000);
+  await eventually(async () => assert.equal(await win.locator('.ai-column-head .live').count(), 0), 30000);
   assert.match(await title(), /Sofia Rossi/, 'the page shown stays');
   assert.ok(canvasAt('/team/staff/sofia/'));
   const last = await snapshot();

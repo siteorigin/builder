@@ -119,7 +119,7 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
     return page.locator('[role="option"] .cmdk-label').allTextContents();
   };
-  const COMMANDS = ['Leave live session…', 'Close project', 'New project…', 'Open project…', 'Preview at phone width', 'Open AI chat', 'Site styles', 'Redirects', 'Add page…', 'Publish or export your website…', 'History…', 'Saved versions…', 'Project brief', 'Undo', 'Redo', 'Create component…', 'Project health…', 'Settings…', 'Find and replace…', 'Show the page outline'];
+  const COMMANDS = ['Leave live session…', 'Close project', 'New project…', 'Open project…', 'Preview at phone width', 'Open AI chat', 'Site styles', 'Redirects', 'Add page…', 'Publish or export your website…', 'Version history…', 'Save version…', 'Project brief', 'Undo', 'Redo', 'Create component…', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'];
   const PANELS = ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the Insert panel', 'Show the Assets panel', 'Show the SEO panel'];
   /** Which of `labels` the menu lists, each searched for on its own. */
   const listed = async (labels: string[]) => {
@@ -129,9 +129,9 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
   };
 
   it.each([
-    ['collaborator', ['Leave live session…', 'Preview at phone width', 'Open AI chat', 'Site styles', 'Redirects', 'Add page…', 'Project health…', 'Settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the Insert panel', 'Show the SEO panel']],
-    ['viewer', ['Leave live session…', 'Preview at phone width', 'Site styles', 'Redirects', 'Project health…', 'Settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Layers panel', 'Show the Insert panel']],
-    ['copy-editor', ['Leave live session…', 'Preview at phone width', 'Project health…', 'Settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the SEO panel']]
+    ['collaborator', ['Leave live session…', 'Preview at phone width', 'Open AI chat', 'Site styles', 'Redirects', 'Add page…', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the Insert panel', 'Show the SEO panel']],
+    ['viewer', ['Leave live session…', 'Preview at phone width', 'Site styles', 'Redirects', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Layers panel', 'Show the Insert panel']],
+    ['copy-editor', ['Leave live session…', 'Preview at phone width', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the SEO panel']]
   ] as const)('opens for a %s with only the commands and panels its role reaches', async (role, commands, panels) => {
     await load(role);
     expect(await listed(COMMANDS)).toEqual(commands);
@@ -188,7 +188,7 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     for (const host of ['Open in Assets', 'Reinstall', 'Keep it', 'Keep as is', 'Keep all', 'Keep these', 'Fix with AI']) expect(seen.buttons.has(host), host).toBe(false);
     expect(seen.keeps).toBe(0);
     // A site setting opens in Site styles, which a copy editor does not have.
-    expect(seen.siteRow).toEqual(role === 'copy-editor' ? [] : ['Go to Default description']);
+    expect(seen.siteRow).toEqual(role === 'copy-editor' ? [] : ['Go to Default search description']);
     // A sample contact detail is replaced by a collaborator; a guest that cannot edit finds it on the pages.
     const replaces = role === 'collaborator';
     expect(seen.buttons.has('Find on pages…')).toBe(!replaces);
@@ -200,7 +200,7 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     const seen = await health();
     for (const own of ['Open in Assets', 'Reinstall', 'Keep it', 'Show headings']) expect(seen.buttons.has(own), own).toBe(true);
     expect(seen.keeps).toBeGreaterThan(0);
-    expect(seen.siteRow).toEqual(['Go to Default description', ' Fix with AI', 'Keep as is']);
+    expect(seen.siteRow).toEqual(['Go to Default search description', ' Fix with AI', 'Keep as is']);
     expect(seen.buttons.has('Replace everywhere…') || seen.buttons.has('Replace on pages…')).toBe(true);
     expect(seen.buttons.has('Find on pages…')).toBe(false);
   });

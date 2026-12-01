@@ -5,12 +5,13 @@
 import { TEXT_LIMITS } from '@shared/text-limits';
 import type { Collection, CollectionFieldSchema, EntryDoc, ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, entryRoute, hasDetailPages, isSyncedCollection, keptPublishedAddresses, orderedEntries, siteEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionKind, entryRoute, hasDetailPages, isSyncedCollection, keptPublishedAddresses, orderedEntries, siteEntries } from '@shared/collections';
 import { newId } from '@shared/ids';
 import { formatArticleDate, isArticleDate } from '@shared/articles';
 import { fold, folded } from './fold';
 import { richTextToPlain } from '@shared/richtext';
 import { entryLinkUses } from '@engine/page-links';
+import { recordFacts } from '@shared/entry-feed';
 import { canReplaceEntry, entryReferenceUses } from '@engine/collections';
 import { deleteDestinations } from './content';
 
@@ -111,8 +112,8 @@ export function postAt(state: ProjectState, ref: PostRef | null | undefined): En
  * the sidebar shows. Null while neither is: the editor shows its page. The toolbar and the Inspector speak of the post
  * meanwhile, never of the page under the writer, so nothing changed there lands on that page.
  */
-export function postWorkspace(s: { leftTab: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; post: PostRef | null }): 'write' | 'preview' | null {
-  if (s.leftTab === 'posts' && s.postView === 'write') return 'write';
+export function postWorkspace(s: { workspace: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; post: PostRef | null }): 'write' | 'preview' | null {
+  if (s.workspace === 'posts' && s.postView === 'write') return 'write';
   return s.postView === 'preview' && s.mode === 'preview' && s.post ? 'preview' : null;
 }
 
@@ -122,9 +123,9 @@ export function postWorkspace(s: { leftTab: string | null; postView: 'write' | '
  * ends once a mode is chosen, the post is previewed some other way or another opening starts, and once the writer is
  * left with Preview still on it is undone (Edit comes back), since no preview began.
  */
-export function waitingPreview(s: { leftTab: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; workspaceKey: string | undefined }, askedIn: string | undefined): 'waits' | 'ends' | 'undone' {
+export function waitingPreview(s: { workspace: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; workspaceKey: string | undefined }, askedIn: string | undefined): 'waits' | 'ends' | 'undone' {
   if (s.workspaceKey !== askedIn || s.mode !== 'preview' || s.postView !== 'write') return 'ends';
-  return s.leftTab === 'posts' ? 'waits' : 'undone';
+  return s.workspace === 'posts' ? 'waits' : 'undone';
 }
 
 /**
@@ -349,6 +350,38 @@ export function postRows(collection: Collection, query: string, sort: PostSort, 
       ? (({ field, text, label }) => ({ matched: field, matchedText: text, ...(label ? { matchedLabel: label } : {}) }))(matched.get(e.id)!)
       : {})
   }));
+}
+
+/** A record's line under its title in the list (#2869): its card's facts, short on screen and labelled when spoken. */
+export interface PostSummary {
+  /** The values as the row shows them ("English · 90"). */
+  text: string;
+  /** Each value with its field's label ("Language: English, Duration: 90"), for the row's description. */
+  spoken: string;
+}
+
+/**
+ * The summary line of each of `ids` in a structured collection, so the list tells apart records that share a title:
+ * the facts the collection chose for its cards (`cardFields`, recordFacts), else its first few facts the record holds
+ * that are values of its own, leaving out the entries it names, which records that share a title often share too and
+ * would crowd out the facts that tell them apart. None for an article, which shows its date, or a record with no fact
+ * to show.
+ */
+export function postSummaries(state: ProjectState, collection: Collection, ids: readonly string[]): Map<string, PostSummary> {
+  const out = new Map<string, PostSummary>();
+  if (collectionKind(collection.settings) !== 'structured') return out;
+  const { settings } = collection;
+  const read =
+    settings.cardFields === undefined
+      ? { ...collection, settings: { ...settings, fields: Object.fromEntries(Object.entries(settings.fields ?? {}).filter(([, f]) => f?.type !== 'reference')) } }
+      : collection;
+  for (const id of ids) {
+    const entry = Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined;
+    if (!entry || typeof entry !== 'object') continue;
+    const facts = recordFacts(state, read, entry);
+    if (facts.length) out.set(id, { text: facts.map((f) => f.value).join(' · '), spoken: facts.map((f) => `${f.label}: ${f.value}`).join(', ') });
+  }
+  return out;
 }
 
 /**

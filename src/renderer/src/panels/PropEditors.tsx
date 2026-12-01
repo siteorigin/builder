@@ -2250,7 +2250,7 @@ function DateProp({ wired, value, onChange, name }: { wired: { id?: string; 'ari
  * The control for one scalar value. With `id`, a visible <label htmlFor> names it and `describedBy` points at
  * its hint; without, it names itself with aria-label.
  */
-export function ScalarEditor({ schema, value, onChange, state, label, id, describedBy, invalid, onLive, placeholder, everywhere, copyOnly, clearable }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; state: ProjectState; label?: string; id?: string; describedBy?: string; invalid?: boolean; onLive?: (text: string) => void; placeholder?: string; everywhere?: boolean; copyOnly?: boolean; clearable?: boolean }) {
+export function ScalarEditor({ schema, value, onChange, state, label, id, describedBy, invalid, onLive, onRevert, placeholder, everywhere, copyOnly, clearable }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; state: ProjectState; label?: string; id?: string; describedBy?: string; invalid?: boolean; onLive?: (text: string) => void; onRevert?: () => void; placeholder?: string; everywhere?: boolean; copyOnly?: boolean; clearable?: boolean }) {
   const name = id ? undefined : (label ?? schema.label);
   const wired = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid || undefined };
   switch (schema.type) {
@@ -2260,7 +2260,7 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
       // A text with a limit of its own (a photo's caption) counts against it, and keeps text over it to shorten.
       // In the content's language, but running the way its own text starts: a text property may be copy (a heading in
       // Arabic) or an address, a key or a field's name, which stay left to right.
-      return <DraftInput {...wired} autosave multiline={schema.multiline} rows={2} value={String(value ?? '')} onCommit={onChange} onLive={onLive} ariaLabel={name} placeholder={placeholder} prose="auto" {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true } : {})} />;
+      return <DraftInput {...wired} autosave multiline={schema.multiline} rows={2} value={String(value ?? '')} onCommit={onChange} onLive={onLive} onRevert={onRevert} ariaLabel={name} placeholder={placeholder} prose="auto" {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true } : {})} />;
     case 'richtext':
       return (
         <RichTextField
@@ -2724,7 +2724,7 @@ export interface FieldAction {
  * link can also offer an `action` that fixes its problem. `everywhere` is for a value in a component's design,
  * which shows on every page that places it (see LinkEditor).
  */
-export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, placeholder, everywhere, notedBy, copyOnly, sameTab, clearable }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; placeholder?: string; everywhere?: boolean; notedBy?: string; copyOnly?: boolean; sameTab?: boolean; clearable?: boolean }) {
+export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, onRevert, placeholder, everywhere, notedBy, copyOnly, sameTab, clearable }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; onRevert?: () => void; placeholder?: string; everywhere?: boolean; notedBy?: string; copyOnly?: boolean; sameTab?: boolean; clearable?: boolean }) {
   const id = useId();
   const shown = label ?? schema.label;
   // A hint the caller gives is what the field is doing now, under it; the schema's description says what the field is
@@ -2794,7 +2794,7 @@ export function ScalarField({ schema, value, onChange, read, state, label, hint,
     );
   return (
     <Field label={named} infoLabel={shown} hint={note} info={info} error={error} controlId={id}>
-      <ScalarEditor schema={schema} value={value} onChange={onChange} state={state} id={id} describedBy={[note || error ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined} invalid={!!error} onLive={onLive} placeholder={placeholder} everywhere={everywhere} copyOnly={copyOnly} clearable={clearable} />
+      <ScalarEditor schema={schema} value={value} onChange={onChange} state={state} id={id} describedBy={[note || error ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined} invalid={!!error} onLive={onLive} onRevert={onRevert} placeholder={placeholder} everywhere={everywhere} copyOnly={copyOnly} clearable={clearable} />
     </Field>
   );
 }
@@ -2950,8 +2950,8 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
         <ObjectEditor name={name} schema={schema} value={value} onField={onField ?? ((f, v, edit) => onChange({ [f]: v }, edit))} state={state} label={label} everywhere={everywhere} error={error ?? refused?.({}) ?? missingNote(schema, value)} action={action} refused={refused && ((field) => refused({ field }))} />
       </FieldHome>
     );
-  const field = (onLive?: (text: string) => void) => (
-    <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} copyOnly={copyOnly} sameTab={sameTab} onLive={onLive} />
+  const field = (onLive?: (text: string) => void, onRevert?: () => void) => (
+    <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} copyOnly={copyOnly} sameTab={sameTab} onLive={onLive} onRevert={onRevert} />
   );
   return (
     <FieldHome part={`prop:${name}`} alive={alive}>
@@ -2971,7 +2971,7 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
  * when the field is left or goes; Escape cancels it. A save landing meanwhile ends nothing: the field keeps the text
  * being typed, so the page does too.
  */
-function TypedOnPage({ at, prop, children }: { at: ElementRef; prop: string; children: (onLive: (text: string) => void) => ReactNode }) {
+function TypedOnPage({ at, prop, children }: { at: ElementRef; prop: string; children: (onLive: (text: string) => void, onRevert: () => void) => ReactNode }) {
   const owner = useId();
   const cancelling = useRef(false);
   const end = (cancelled = false) => {
@@ -2991,7 +2991,7 @@ function TypedOnPage({ at, prop, children }: { at: ElementRef; prop: string; chi
         if (e.key === 'Escape' && !isImeComposing(e) && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) cancelling.current = true;
       }}
     >
-      {children((text) => setState({ typedText: { owner, ref: at, prop, text } }))}
+      {children((text) => setState({ typedText: { owner, ref: at, prop, text } }), () => end(true))}
     </div>
   );
 }
@@ -3325,6 +3325,8 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
           <ComputedRows label={schema.label} rows={[]} opens="" rule="" empty={{ text: 'Which entries show here depends on the entry the layout is shown for. Choose an entry to preview the layout on, and they are listed here.' }} />
         </div>
       );
+    const order = collection?.settings.entryOrder;
+    const ordered = Array.isArray(order) && raw.some((r) => typeof r.id === 'string' && order.includes(r.id));
     return (
       <div className="field computed-list" data-list={name}>
         <ComputedRows
@@ -3334,7 +3336,7 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
           single={single}
           // Said only of a collection that exists: with none, the box below says what is wrong. With nothing to show,
           // only where it fills from: the box names the filter.
-          source={!collection ? undefined : !raw.length ? `Fills itself from ${named}.` : single ? `Fills itself with the newest published entry of ${named}${filters ? ` ${filters}` : ''}.` : `Fills itself from ${named}${filters ? `, ${filters}` : ''}, newest first.`}
+          source={!collection ? undefined : !raw.length ? `Fills itself from ${named}.` : single ? `Fills itself with the ${ordered ? 'first' : 'newest'} published entry of ${named}${filters ? ` ${filters}` : ''}.` : `Fills itself from ${named}${filters ? `, ${filters}` : ''}, ${ordered ? 'in collection order' : 'newest first'}.`}
           opens={single ? 'Select the entry to open it in Content.' : 'Select one to open it in Content.'}
           rule={`Drafts are left out${inLayout ? ', and so is the entry whose page shows the list' : ''}.`}
           empty={empty}
@@ -3541,6 +3543,7 @@ export function useRevealedItem(place: ListPlace | undefined, item: ListItem | u
   };
   return {
     typed: (field: string) => (itemId ? (text: string) => show({ field, text }) : undefined),
+    reverted: (field: string) => (itemId ? () => getState().revealedItem?.draft?.field === field && show(null, field) : undefined),
     handlers: {
       onFocus: claim,
       // Typing ended: the page shows the saved text again once the save has arrived, or at once when it was cancelled.
@@ -4038,6 +4041,7 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
                             error={refused?.({ itemId: it.id, field: key }) ?? (note?.field === key ? note.error : undefined)}
                             action={note?.field === key ? note.action : undefined}
                             onLive={fs.type === 'string' ? reveal.typed(key) : undefined}
+                            onRevert={fs.type === 'string' ? reveal.reverted(key) : undefined}
                             notedBy={linkPairs?.some((p) => p.link === key && contactMismatch(it[p.text], it[p.link])) ? `contact-${it.id}-${key}` : undefined}
                             everywhere={everywhere}
                           />

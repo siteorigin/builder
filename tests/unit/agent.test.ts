@@ -9,7 +9,7 @@ import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
-import { claimsEdit, LIMITS, plainFailure, pointsThroughEditor, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK } from '@agent/orchestrator';
+import { ASK_REPEAT_NUDGE, claimsEdit, LIMITS, plainFailure, repeatedFailureSummary, snapshotReadKey, pointsThroughEditor, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK } from '@agent/orchestrator';
 import { restoreQuestion } from '@agent/version-tools';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
 import { asksAboutImportingPosts, asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
@@ -416,6 +416,8 @@ describe('agent orchestrator', () => {
     const { result } = await run('Rename a page');
     expect(result?.status).toBe('failed');
     expect(result?.summary).toMatch(/failed twice/);
+    // The failed step only carries the generic fallback, so the summary must not send the author to it.
+    expect(result?.summary).not.toMatch(/details are in the steps/);
   });
 });
 
@@ -700,6 +702,31 @@ describe('the personal component library from Chat (#1970)', () => {
     await run('Find something for solar savings');
     expect(lastResult(adapter, 1).results.map((r: { savedId: string }) => r.savedId)).toEqual(['saved_est']);
     expect(lastResult(adapter, 2).results.map((r: { savedId: string }) => r.savedId)).toEqual(['saved_est', 'saved_badge']);
+  });
+
+  it('answers a question’s repeated search from the first only while the library says the same (#2858)', async () => {
+    const { library, seen } = libraryWith();
+    let dev = false;
+    const search = (id: string) => (): ModelEvent[] => [call(id, 'search_components', { query: 'solar' })];
+    const { run, adapter, orch } = await setup(
+      [
+        search('s1'),
+        search('s2'),
+        () => {
+          // The author turns Developer mode on while the question runs: the same search now finds more.
+          dev = true;
+          return search('s3')();
+        },
+        () => finish('Found them.')
+      ],
+      { library }
+    );
+    (orch as unknown as { deps: { codeEnabled: () => Promise<boolean> } }).deps.codeEnabled = async () => dev;
+    const { result } = await run('Do I have anything for solar savings?', { mode: 'ask' });
+    expect(result?.status).toBe('no-changes');
+    expect(seen.listed).toBe(3);
+    expect((adapter.requests[2].items.at(-1) as { content: string }).content).toMatch(/Not run again/);
+    expect(lastResult(adapter, 3).results.map((r: { savedId: string }) => r.savedId)).toEqual(['saved_est', 'saved_badge']);
   });
 
   it('saves only a component of the project’s own', async () => {
@@ -2119,8 +2146,8 @@ describe('read-only questions (#203)', () => {
     const { result } = await run('Where do I set the site favicon, the public website URL, and the About page’s link preview image?', { mode: 'ask' });
     expect(result).toMatchObject({ status: 'no-changes', summary: answer });
     expect(result?.locations).toEqual([
-      { destination: { kind: 'site', field: 'favicon' }, path: ['Site styles', 'Site details', 'Images', 'Favicon'] },
-      { destination: { kind: 'site', field: 'baseUrl' }, path: ['Site styles', 'Site details', 'Website', 'Public URL'] },
+      { destination: { kind: 'site', field: 'favicon' }, path: ['Site settings', 'Site details', 'Images', 'Favicon'] },
+      { destination: { kind: 'site', field: 'baseUrl' }, path: ['Site settings', 'Site details', 'Website', 'Public URL'] },
       { destination: { kind: 'pageSeo', pageId: about.id, field: 'socialImage' }, path: ['About', 'Search & sharing', 'Sharing image'] }
     ]);
     // The check asks the model to link what it said, keeping its guidance, and never to talk about its tools.
@@ -2475,6 +2502,137 @@ describe('read-only questions (#203)', () => {
       expect(session.revision, mode).toBe(asked);
     }
   });
+
+  it('stops a question repeating the same check of an unchanged site long before its budget (#2858)', async () => {
+    let compiles = 0;
+    // A small model that never stops checking: the same call, response after response.
+    const { run, adapter, session } = await setup(
+      Array.from({ length: 40 }, (_, i): Turn => () => [call(`v${i}`, 'validate_project', { profile: 'component' })]),
+      { compileAll: async () => (compiles++, []) }
+    );
+    const asked = session.revision;
+    const { result } = await run('Does my site have any problems?', { mode: 'ask' });
+    // Checked once; told twice that it has the result, then told to answer; asking again ends the question.
+    expect(adapter.requests).toHaveLength(4);
+    expect(compiles).toBe(1);
+    expect(JSON.stringify(adapter.requests[2].items.at(-1))).toMatch(/Not run again: you already made this exact call/);
+    expect(adapter.requests[3].items.at(-1)).toEqual({ kind: 'user', text: ASK_REPEAT_NUDGE });
+    expect(result).toMatchObject({ status: 'failed', summary: 'Stopped after repeating the same step before answering.' });
+    expect(session.revision).toBe(asked);
+  });
+
+  it('answers once told to, after repeating a failing lookup (#2858)', async () => {
+    const lookup = (id: string) => (): ModelEvent[] => [call(id, 'locate_field', { target: { kind: 'site', field: 'nothing' } })];
+    const { run, adapter } = await setup([lookup('l1'), lookup('l2'), lookup('l3'), () => finish('Open Site styles to set the favicon.')]);
+    const { result } = await run('Where do I set the favicon?', { mode: 'ask' });
+    expect(adapter.requests).toHaveLength(4);
+    // The lookup itself failed once, with its own error; the repeats are each told it already has that.
+    expect(JSON.stringify(adapter.requests[1].items.at(-1))).not.toMatch(/Not run again/);
+    expect((adapter.requests[1].items.at(-1) as { isError?: boolean }).isError).toBe(true);
+    expect(JSON.stringify(adapter.requests[2].items.at(-1))).toMatch(/Not run again/);
+    expect(adapter.requests[3].items.at(-1)).toEqual({ kind: 'user', text: ASK_REPEAT_NUDGE });
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'Open Site styles to set the favicon.' });
+  });
+
+  it('runs identical reads in one response once, and reads again once the author changes the site (#2858)', async () => {
+    let compiles = 0;
+    let target!: ReturnType<typeof contactOf>;
+    const { run, adapter, session } = await setup(
+      [
+        () => [calls(['p1', 'validate_project', { profile: 'component' }], ['p2', 'validate_project', { profile: 'component' }], ['r1', 'read_project', {}], ['r2', 'read_project', {}])],
+        async () => {
+          await session.apply({ operations: [{ type: 'instance.setProp', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, value: { value: 'Weekends only' } }] }, { label: 'Edit Value', source: 'user' });
+          return [call('p3', 'validate_project', { profile: 'component' })];
+        },
+        () => finish('No problems.')
+      ],
+      { compileAll: async () => (compiles++, []) }
+    );
+    target = contactOf(session);
+    const { result } = await run('Does my site have any problems?', { mode: 'ask' });
+    expect(result?.status).toBe('no-changes');
+    const first = adapter.requests[1].items.slice(-4) as Array<{ callId: string; content: string }>;
+    expect(first.map((r) => r.callId)).toEqual(['p1', 'p2', 'r1', 'r2']);
+    expect(first.map((r) => /Not run again/.test(r.content))).toEqual([false, true, false, true]);
+    // After the author's edit the check is a new one: run, and told the site changed since the question.
+    expect(compiles).toBe(2);
+    expect(JSON.stringify(adapter.requests[2].items.at(-1))).toMatch(/STALE_REVISION/);
+  });
+
+  it('once told to answer, still runs a new read sent twice in one response (#2858)', async () => {
+    const check = (id: string) => (): ModelEvent[] => [call(id, 'validate_project', {})];
+    const { run, adapter } = await setup([check('v1'), check('v2'), check('v3'), () => [calls(['r1', 'read_project', {}], ['r2', 'read_project', {}])], () => finish('No problems.')]);
+    const { result } = await run('Does my site have any problems?', { mode: 'ask' });
+    expect(adapter.requests).toHaveLength(5);
+    expect(adapter.requests[3].items.at(-1)).toEqual({ kind: 'user', text: ASK_REPEAT_NUDGE });
+    const reads = adapter.requests[4].items.slice(-2) as Array<{ callId: string; content: string }>;
+    expect(reads.map((r) => [r.callId, /Not run again/.test(r.content)])).toEqual([
+      ['r1', false],
+      ['r2', true]
+    ]);
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'No problems.' });
+  });
+
+  it('keys a repeated read by its arguments in any order, and leaves reads that can change at the same revision alone (#2858)', () => {
+    expect(snapshotReadKey('read_page', '{"pageId":"a","nodeId":"b"}', 3, 3)).toBe(snapshotReadKey('read_page', '{"nodeId":"b","pageId":"a"}', 3, 3));
+    expect(snapshotReadKey('read_page', '{"pageId":"a"}', 3, 3)).not.toBe(snapshotReadKey('read_page', '{"pageId":"b"}', 3, 3));
+    expect(snapshotReadKey('read_page', '{"pageId":"a"}', 3, 3)).not.toBe(snapshotReadKey('read_page', '{"pageId":"a"}', 4, 4));
+    // A read shows the site as asked about, whatever the author saves meanwhile; a component validation builds the site as it is.
+    expect(snapshotReadKey('read_page', '{"pageId":"a"}', 3, 3)).toBe(snapshotReadKey('read_page', '{"pageId":"a"}', 3, 5));
+    expect(snapshotReadKey('validate_project', '{}', 3, 3)).toBe(snapshotReadKey('validate_project', '{}', 3, 5));
+    expect(snapshotReadKey('validate_project', '{"profile":"component"}', 3, 3)).not.toBe(snapshotReadKey('validate_project', '{"profile":"component"}', 3, 5));
+    expect(snapshotReadKey('validate_project', '{"profile":"schema"}', 1, 1)).not.toBeNull();
+    for (const name of ['read_project', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'search_site_content', 'list_collection_entries', 'read_collection_entry', 'read_attached_file', 'audit_seo', 'locate_field']) expect(snapshotReadKey(name, '{}', 1, 1), name).not.toBeNull();
+    for (const [name, args] of [['validate_project', '{"profile":"preview"}'], ['validate_project', '{"profile":"project"}'], ['inspect_layout', '{}'], ['audit_performance', '{}'], ['request_clarification', '{}'], ['apply_operations', '{}'], ['read_page', '{not json']]) expect(snapshotReadKey(name, args, 1, 1), name).toBeNull();
+    // Arguments nested too deep to key are left to the tool, never an error of the run.
+    expect(snapshotReadKey('read_page', `{"nodeId":${'['.repeat(20000)}${']'.repeat(20000)}}`, 1, 1)).toBeNull();
+  });
+
+  it('counts each repeat of an earlier read, so one response repeating it twice is told to answer (#2858)', async () => {
+    const { run, adapter } = await setup([() => [call('a1', 'read_project', {})], () => [calls(['a2', 'read_project', {}], ['a3', 'read_project', {}])], () => finish('Here it is.')]);
+    const { result } = await run('What is on my site?', { mode: 'ask' });
+    expect(adapter.requests[2].items.at(-1)).toEqual({ kind: 'user', text: ASK_REPEAT_NUDGE });
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'Here it is.' });
+  });
+
+  it('runs a fresh read sent twice in one response without counting it as a loop (#2858)', async () => {
+    const pair = (a: string, b: string, args: unknown) => (): ModelEvent[] => [calls([a, 'read_project', args], [b, 'read_project', args])];
+    const { run, adapter } = await setup([pair('a1', 'a2', {}), pair('b1', 'b2', { include: ['tokens'] }), () => finish('Here it is.')]);
+    const { result } = await run('What is on my site?', { mode: 'ask' });
+    expect(adapter.requests).toHaveLength(3);
+    expect(adapter.requests.flatMap((r) => r.items).some((i) => i.kind === 'user' && i.text === ASK_REPEAT_NUDGE)).toBe(false);
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'Here it is.' });
+  });
+
+  it('reads again once the context budget has cut the first result, and answers from the site as asked after an editor save (#2858)', async () => {
+    let target!: ReturnType<typeof contactOf>;
+    const read = (id: string) => ({ id, name: 'read_project', arguments: '{}' });
+    const { run, adapter, session } = await setup([
+      () => [call('r1', 'read_project', {})],
+      async (req) => {
+        // As the context budget does: the first result, cut down in place.
+        const first = req.items.find((i) => i.kind === 'tool_result' && i.callId === 'r1') as { content: string };
+        first.content = JSON.stringify({ ok: true, revision: 0, superseded: 'read again' });
+        return [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [read('r2')] }];
+      },
+      async () => {
+        await session.apply({ operations: [{ type: 'instance.setProp', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, value: { value: 'Weekends only' } }] }, { label: 'Edit Value', source: 'user' });
+        return [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [read('r3')] }];
+      },
+      () => finish('Here it is.')
+    ]);
+    target = contactOf(session);
+    const { result } = await run('What is on my site?', { mode: 'ask' });
+    const r2 = adapter.requests[2].items.at(-1) as { content: string; isError?: boolean };
+    expect(r2.isError).toBeFalsy();
+    expect(r2.content).not.toMatch(/Not run again/);
+    // The author's save changes nothing the question reads: it is still the same read.
+    const r3 = adapter.requests[3].items.at(-1) as { callId: string; content: string; isError?: boolean };
+    expect(r3).toMatchObject({ callId: 'r3', isError: true });
+    expect(JSON.parse(r3.content)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', recoverable: true, message: expect.stringMatching(/^Not run again/) } });
+    expect(r3.content).not.toMatch(/Already read/);
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'Here it is.' });
+  });
 });
 
 describe('scope authority', () => {
@@ -2548,11 +2706,10 @@ describe('scope authority', () => {
     for (let i = 0; i < 200 && !env.events.some((e) => e.message?.questions); i++) await new Promise((res) => setTimeout(res, 10));
     const q = env.events.find((e) => e.message?.questions)!.message!.questions![0];
     expect(q.widen).toBe(true);
-    expect(q.choices).toHaveLength(2);
-    expect(q.choices[0]).toMatch(/Yes, allow/);
-    expect(q.choices[1]).not.toMatch(/Yes/);
+    // The whole site, the page the selection is on (#2904), or only the selection.
+    expect(q.choices).toEqual(['Yes, allow changes across the whole site', 'Just Home', 'No, only change the selection']);
     expect(q).not.toHaveProperty('choiceDescriptions');
-    expect(env.orch.answer(r.runId!, q.id!, q.choices[1])).toBe(true);
+    expect(env.orch.answer(r.runId!, q.id!, q.choices[2])).toBe(true);
     while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
   });
 
@@ -2806,6 +2963,65 @@ describe('page scope (#513)', () => {
     expect(env.session.revision).toBe(1);
   });
 
+  it('offers the page a selection is on alone, and runs the rest of the request against that page only (#2904)', async () => {
+    const asked = (env: Awaited<ReturnType<typeof setup>>) => env.events.filter((e) => e.message?.questions).at(-1)?.message?.questions?.at(-1);
+    const requestContext = (req: { items: unknown[] }) => editorContext({ items: [[...req.items].reverse().find((i) => (i as { kind: string; text?: string }).kind === 'user' && (i as { text?: string }).text?.includes('<editor_context>'))] });
+    let home = '';
+    let about = '';
+    const env = await setup([
+      () => [call('s1', 'request_clarification', { question: 'The intro is in a separate block from the selected hero. May I edit just that paragraph on Home?', widenScope: true })],
+      (req) => {
+        expect(toolResult(req)).toMatch(/You may now change only the Home page \(page pg_\w+\): its sections and its own settings, not other pages/);
+        const context = requestContext(req);
+        expect(context.allowedScope).toMatch(/^only the Home page \(page pg_\w+\)/);
+        expect(context.currentPage.id).toBe(home);
+        expect(req.tools.some((t) => t.name === 'update_site_brand')).toBe(false);
+        // Another page is still out of reach.
+        return [call('s2', 'upsert_page_with_sections', { slug: '/about/', removeOtherSections: true, sections: [{ componentId: 'intro.page', props: { heading: 'Changed from Home' } }] })];
+      },
+      (req) => {
+        expect(toolResult(req)).toContain('SCOPE_MISMATCH');
+        return [call('s3', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#000080' }] })];
+      },
+      (req) => {
+        expect(toolResult(req)).toMatch(/SCOPE_MISMATCH.*more than the Home page/);
+        // A section beside the selection, on the same page.
+        const second = env.session.state.pages[home].rootIds[1];
+        return [call('s4', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: second, prop: 'heading', value: 'Beside the hero' }] })];
+      },
+      (req) => {
+        expect(toolResult(req)).not.toMatch(/"isError":true/);
+        return finish('Changed the intro.');
+      },
+      // The next request starts from the selection it was sent with: never the page, never the whole site.
+      (req) => {
+        expect(requestContext(req).allowedScope).not.toMatch(/^only the Home page/);
+        expect(req.tools.some((t) => t.name === 'update_site_brand')).toBe(false);
+        return finish('Nothing to change.');
+      }
+    ]);
+    home = env.session.state.site.homePageId;
+    about = Object.values(env.session.state.pages).find((p) => p.route === '/about/')!.id;
+    const aboutBefore = structuredClone(env.session.state.pages[about]);
+    const selCtx: ChatContext = { pageId: home, pageTitle: 'Home', selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: env.session.state.pages[home].rootIds[0] }, selectionLabel: 'Split hero', viewport: 1280 };
+    const r = await env.orch.send('Tighten the intro next to this', selCtx);
+    for (let i = 0; i < 300 && !asked(env); i++) await new Promise((res) => setTimeout(res, 10));
+    const q = asked(env)!;
+    expect(q.widen).toBe(true);
+    expect(q.choices).toEqual(['Yes, allow changes across the whole site', 'Just Home', 'No, only change the selection']);
+    // The page alone grants nothing wider: the conversation keeps its scope.
+    expect(grantsWider(q, 'Just Home')).toBe(false);
+    expect(env.orch.answer(r.runId!, q.id!, 'Just Home')).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(env.session.state.pages[about]).toEqual(aboutBefore);
+    expect(env.session.state.tokens.overrides['color.brand']).toBeUndefined();
+    const page = env.session.state.pages[home];
+    expect((page.nodes[page.rootIds[1]] as InstanceNode).props.heading).toBe('Beside the hero');
+    expect(env.session.revision).toBe(1);
+    const { result } = await env.run('Tighten the intro next to this', selCtx);
+    expect(result?.status).toBe('no-changes');
+  });
+
   it('offers no single page when the request names several, the open one, none, or one that is gone (#2611)', async () => {
     const state = createStarterState('business', 'Test', false);
     const home = state.site.homePageId;
@@ -2842,7 +3058,17 @@ describe('page scope (#513)', () => {
     expect(singlePageChoice(twin, onHome, 'Proofread the About page')).toBeNull();
     // Only a run limited to a page is offered one.
     expect(singlePageChoice(state, { kind: 'site' }, 'Proofread the About page')).toBeNull();
-    expect(singlePageChoice(state, { kind: 'selection', owner: { kind: 'page', id: home }, nodeId: state.pages[home].rootIds[0], label: 'Hero' }, 'Proofread the About page')).toBeNull();
+    // A selection is offered the page it is on (#2904), named or not; never when its request names another page or
+    // reaches beyond one page, nor for one on a component's design or a page that has gone.
+    const onHero: Authority = { kind: 'selection', owner: { kind: 'page', id: home }, nodeId: state.pages[home].rootIds[0], label: 'Hero' };
+    const homeTitle = state.pages[home].title;
+    expect(singlePageChoice(state, onHero, 'Tighten the intro next to this')).toEqual({ pageId: home, label: `the ${homeTitle} page`, choice: `Just ${homeTitle}`, current: true });
+    expect(singlePageChoice(state, onHero, `Tighten the intro on the ${homeTitle} page`)?.pageId).toBe(home);
+    expect(singlePageChoice(state, onHero, 'Proofread the About page')).toBeNull();
+    expect(singlePageChoice(state, onHero, 'Add this to the navigation')).toBeNull();
+    expect(singlePageChoice(state, onHero, 'Create a new page for events')).toBeNull();
+    expect(singlePageChoice(state, { kind: 'selection', owner: { kind: 'component', id: 'c_x' }, nodeId: 'n_x', label: 'Hero' }, 'Tighten this')).toBeNull();
+    expect(singlePageChoice(gone, { kind: 'selection', owner: { kind: 'page', id: about }, nodeId: 'n_x', label: 'Hero' }, 'Tighten this')).toBeNull();
 
     // In a run: a request naming two pages is asked the two choices it always was.
     const asked = (env: Awaited<ReturnType<typeof setup>>) => env.events.find((e) => e.message?.questions)?.message?.questions?.[0];
@@ -2911,6 +3137,49 @@ describe('page scope (#513)', () => {
       expect(seen).toEqual([{ offered: false, runes: false }, { offered: answer === 'yes', runes: answer === 'yes' }]);
       expect(Object.values(env.session.state.components).some((d) => d.name === 'Countdown' && d.kind === 'code')).toBe(answer === 'yes');
     }
+  });
+
+
+  it('offers no single page when the request creates pages, names a new address, or reaches the navigation (#2905)', () => {
+    const state = createStarterState('business', 'Test', false);
+    const home = state.site.homePageId;
+    const contact = Object.values(state.pages).find((p) => p.route === '/contact/')!;
+    expect(contact.title).toBe('Contact');
+    const onHome: Authority = { kind: 'page', pageId: home, label: 'the Home page' };
+    // The two requests the issue reports.
+    expect(singlePageChoice(state, onHome, 'Create an Appeal page (route /appeal/) and update Home/navigation so visitors find it; include the contact email link.')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Create or update Committee (/committee/), Contact (/contact/), and Minutes (/minutes/) pages with their details.')).toBeNull();
+    // Each reason alone.
+    expect(singlePageChoice(state, onHome, 'Put the contact email on /appeal/')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Create an Appeal page with the contact email')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Add a new page for donations, with the contact email')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Add the Contact page to the navigation')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Put the contact email in the footer')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update the Committee and Contact pages')).toBeNull();
+    // The open page named before a slash is named.
+    expect(singlePageChoice(state, onHome, 'Update Home/Contact with the new phone number')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update Home/hero and fix the Contact page')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update Contact/Home')).toBeNull();
+    // From the review of #2905: a second action, a shared part named plainly, an address however written.
+    expect(singlePageChoice(state, onHome, 'Add a map to Contact and create an Appeal page')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Add Contact to the menu')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update the footer and fix Contact')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Update the Committee & Contact pages')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Move the Contact form to route:/appeal/')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Move the Contact form to /appeal_final/')).toBeNull();
+    // A request for one other page still gets it.
+    expect(singlePageChoice(state, onHome, 'Fix the contact email on the Contact page')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Add a map to the Contact page')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Add an FAQ to the Contact page')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Create a booking form on /contact/')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Link the Contact hero to https://example.com/donate/')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Add a dinner menu to Contact')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Hide the header on the Contact page')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Change the Contact heading to “Helpful pages”')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Make the Contact page easier to scan')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Add an FAQ for the Contact page')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Point the button to /contact/?from=/donate/')?.pageId).toBe(contact.id);
+    expect(singlePageChoice(state, onHome, 'Link the Contact hero to https://example.com/donate-about/')?.pageId).toBe(contact.id);
   });
 
   it('refuses a request whose scope does not match what it carries', async () => {
@@ -4546,8 +4815,42 @@ describe('tool definitions', () => {
   });
 
   it('reads whether an answer says the request needs Developer mode, not that it only mentions it (#1329)', () => {
-    for (const said of ['A calculator needs Developer mode.', 'Developer mode is required for this change.', 'This requires **Developer mode**.', 'Custom code requires Developer mode, which is off.']) expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(true);
-    for (const said of ['They do not require Developer mode.', 'It doesn’t need Developer mode.', "Developer mode isn't required.", 'No Developer mode is required.', 'No **Developer mode** is required.', 'I built the tabs with Developer mode off.']) expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(false);
+    for (const said of [
+      'A calculator needs Developer mode.',
+      'Developer mode is required for this change.',
+      'This requires **Developer mode**.',
+      'Custom code requires Developer mode, which is off.',
+      'No changes were made. Developer mode is required for custom code.',
+      'No custom code or plugins are installed; Developer mode is required.',
+      'Visitor browsing needs no code, though custom full-body search requires Developer mode.'
+    ])
+      expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(true);
+    for (const said of [
+      'They do not require Developer mode.',
+      'It doesn’t need Developer mode.',
+      "Developer mode isn't required.",
+      'No Developer mode is required.',
+      'No **Developer mode** is required.',
+      'Neither custom code nor Developer mode is required.',
+      'Neither custom code nor **Developer mode** is needed.',
+      'No custom code or Developer mode is required.',
+      'No custom code or **Developer mode** needed.',
+      'Without custom code or Developer mode required.',
+      'I built the tabs with Developer mode off.'
+    ])
+      expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(false);
+  });
+
+  it('reads a negation that names Developer mode in a list as saying it is not needed (#2856)', () => {
+    for (const said of ['No code or Developer mode is needed.', 'No custom code or Developer mode is required.', 'Neither code nor Developer mode is needed.', 'Neither custom code nor **Developer mode** is required.', 'No code, plugins or Developer mode is needed.', 'It works without needing Developer mode.', 'Enter the events once in a collection. No code or Developer mode is needed.', '**No** custom code or Developer mode is required.', 'No code **or** Developer mode is needed.', 'No custom\ncode or Developer mode is required.']) expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(false);
+    for (const said of ['This needs Developer mode.', 'Developer mode is required for custom code.', 'No problem: Developer mode is required for that.', 'No, Developer mode is needed for a calculator.', 'No code is needed for the list. The calculator or Developer mode is needed.', 'There’s no built-in calculator, so a plugin or Developer mode is required.', 'Neither starter supports live updates, so a plugin or Developer mode is required.', 'There is no calculator, but a widget or Developer mode is needed.']) expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(true);
+  });
+
+  it('reads a long answer in linear time (#2856)', () => {
+    const said = `Use ${' '.repeat(80_000)}a widget or Developer mode is required.`;
+    const start = performance.now();
+    expect(SAYS_DEVELOPER_MODE.test(said)).toBe(true);
+    expect(performance.now() - start).toBeLessThan(200);
   });
 
   it('offers Settings when a question on the way said the request needs Developer mode, however the run then ends (#1329)', async () => {
@@ -6106,8 +6409,8 @@ describe('a code component part reaches the text its code marks inside it (#1416
     expect(turn?.questions ?? []).toEqual([]);
     // The style tool offers the parts inside the container, and the model is told it may style them.
     const tool = env.adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
-    expect((tool?.parameters as { properties: { partId: { enum: string[] } } }).properties.partId.enum).toEqual(expect.arrayContaining(['container', 'media']));
-    expect(JSON.stringify(env.adapter.requests[0].items)).toContain('those of the parts inside it (actions, eyebrow, heading, lead, media)');
+    expect((tool?.parameters as { properties: { partId: { enum: string[] } } }).properties.partId.enum).toEqual(expect.arrayContaining(['container', 'media', 'action', 'secondaryAction']));
+    expect(JSON.stringify(env.adapter.requests[0].items)).toContain('those of the parts inside it (action, actions, eyebrow, heading, lead, media, secondaryAction)');
   });
 
   it('refuses text outside the selected part, telling the model why and the author in plain words', async () => {
@@ -9439,5 +9742,245 @@ describe('blocks in the page tool (#2033)', () => {
       expect(JSON.stringify(upsert.parameters).includes('"slots"'), ask).toBe(typed);
       expect(adapter.requests[0].system.includes('upsert_page_with_sections places it in a section\'s slots'), ask).toBe(typed);
     }
+  });
+});
+
+describe('deleting a library file the site uses (#2838)', () => {
+  const photo = (id: string, name: string) => ({ id, name, file: `static/assets/${name}-${id.slice(2)}.png`, mime: 'image/png', bytes: 1000, width: 1200, height: 800, hash: id, kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' });
+  const archive = photo('a_archive01', 'p01-archive');
+  const other = photo('a_other0001', 'p02-courtyard');
+  const KEEP = 'Keep the image and its uses';
+  const REPLACE = 'Replace it with another image, then delete it';
+  const REMOVE = 'Delete it and remove its uses';
+  type Env = Awaited<ReturnType<typeof setup>>;
+  const hero = (s: ProjectState) => {
+    const home = s.pages[s.site.homePageId];
+    return { owner: { kind: 'page' as const, id: home.id }, nodeId: home.rootIds[0], image: (home.nodes[home.rootIds[0]] as { props: Record<string, unknown> }).props.image as { assetId: string | null } | undefined };
+  };
+  /** Both photos in the library, the archive one shown in the home page's hero, as the author left them. */
+  const withPlacedPhoto = async (env: Env, placed = true) => {
+    const h = hero(env.session.state);
+    const ops = [...[archive, other].map((asset) => ({ type: 'asset.add' as const, asset })), ...(placed ? [{ type: 'instance.setProp' as const, owner: h.owner, nodeId: h.nodeId, prop: 'image', value: { assetId: archive.id, alt: 'The archive' } }] : [])];
+    expect((await env.session.apply({ operations: ops }, { label: 'Import', source: 'user' })).ok).toBe(true);
+  };
+  const remove = (id: string, env: Env, extra: unknown[] = []) => [call(id, 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [...extra, { type: 'asset.remove', assetId: archive.id }] })];
+  const unplace = (env: Env) => {
+    const h = hero(env.session.state);
+    return { type: 'instance.setProp', owner: h.owner, nodeId: h.nodeId, prop: 'image', value: { assetId: null, alt: '' } };
+  };
+  const question = async (env: Env) => {
+    const q = () => [...env.events].reverse().find((e) => e.message?.questions?.length && e.message.questions.at(-1)!.answered === undefined)?.message?.questions?.at(-1);
+    for (let i = 0; i < 300 && !q(); i++) await new Promise((res) => setTimeout(res, 10));
+    expect(q(), 'the author is asked').toBeDefined();
+    return q()!;
+  };
+  const runIdOf = (env: Env) => env.events.find((e) => e.runId)!.runId!;
+  const toolResult = (req: CanonicalModelRequest, id: string) => {
+    const item = req.items.find((i) => i.kind === 'tool_result' && i.callId === id) as { content: string } | undefined;
+    return item ? JSON.parse(item.content) : undefined;
+  };
+  /** The request is sent from another page, with the whole site already the run's to change. */
+  const from = (env: Env) => {
+    const about = env.session.state.site.pageOrder.find((id) => id !== env.session.state.site.homePageId)!;
+    return { pageId: about, pageTitle: env.session.state.pages[about].title };
+  };
+
+  it('names every place it is used and asks first; keeping it changes nothing, and it cannot be deleted later in the request', async () => {
+    const env = await setup([
+      () => remove('d1', env),
+      // Told the author kept it, a model that removes the use and deletes the file anyway is refused, whole.
+      () => remove('d2', env, [unplace(env)]),
+      () => finish('Kept it.')
+    ]);
+    await withPlacedPhoto(env);
+    const before = { revision: env.session.revision, state: structuredClone(env.session.state) };
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(q.text).toBe('Delete “p01-archive”? It is used in one place, listed below.');
+    expect(q.choices).toEqual([KEEP, REPLACE, REMOVE]);
+    expect(q.detail).toContain(`the "${before.state.pages[before.state.site.homePageId].title}" page (/)`);
+    // Nothing changed while the author decides.
+    expect(env.session.revision).toBe(before.revision);
+    expect(env.orch.answer(runIdOf(env), q.id!, KEEP)).toBe(true);
+    const { result } = await pending;
+    expect(result?.status).toBe('no-changes');
+    expect(toolResult(env.adapter.requests[1], 'd1')).toMatchObject({ ok: false, error: { recoverable: false, message: expect.stringContaining('chose to keep “p01-archive”') } });
+    expect(toolResult(env.adapter.requests[2], 'd2')).toMatchObject({ ok: false, error: { recoverable: false } });
+    // Asked once: the answer stands for the rest of the request.
+    expect(env.events.flatMap((e) => e.message?.questions ?? []).filter((x) => x.text.startsWith('Delete')).map((x) => x.id)).toSatisfy((ids: unknown[]) => new Set(ids).size === 1);
+    expect(env.session.revision).toBe(before.revision);
+    expect(env.session.state.assets.assets[archive.id]).toBeDefined();
+    expect(hero(env.session.state).image?.assetId).toBe(archive.id);
+  });
+
+  it('puts back the uses the request already removed when the author keeps the file', async () => {
+    const env = await setup([
+      // Removes the use first, then deletes the file: the use was there when the request started.
+      () => [call('u1', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [unplace(env)] })],
+      () => remove('d1', env),
+      () => finish('Should not get here.')
+    ]);
+    await withPlacedPhoto(env);
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(hero(env.session.state).image?.assetId).toBeNull();
+    expect(q.detail).toContain('already removed some of these uses');
+    expect(env.orch.answer(runIdOf(env), q.id!, KEEP)).toBe(true);
+    const { result } = await pending;
+    expect(result?.status).toBe('no-changes');
+    expect(result?.summary).toBe('Did not delete “p01-archive”, as you chose. The project was restored to how it was before this request.');
+    // Its uses already gone, the author keeps them all or lets them all go: no replacement is offered.
+    expect(q.choices).toEqual([KEEP, REMOVE]);
+    // The run ended there, rolled back: the hero shows the photo again and the photo is still in the library.
+    expect(env.adapter.requests).toHaveLength(2);
+    expect(hero(env.session.state).image?.assetId).toBe(archive.id);
+    expect(env.session.state.assets.assets[archive.id]).toBeDefined();
+  });
+
+  it('removes the uses and the file once the author chooses to', async () => {
+    const env = await setup([() => remove('d1', env), () => remove('d2', env, [unplace(env)]), () => finish('Deleted it.')]);
+    await withPlacedPhoto(env);
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(env.orch.answer(runIdOf(env), q.id!, REMOVE)).toBe(true);
+    const { result } = await pending;
+    // Allowed, the first batch still meets the engine's own refusal: the use is there until a batch removes it.
+    expect(toolResult(env.adapter.requests[1], 'd1')).toMatchObject({ ok: false, error: { message: expect.stringContaining('Replace or remove those uses first') } });
+    expect(toolResult(env.adapter.requests[2], 'd2')).toMatchObject({ ok: true });
+    expect(result?.status).toBe('completed');
+    expect(env.session.state.assets.assets[archive.id]).toBeUndefined();
+    expect(hero(env.session.state).image?.assetId).toBeNull();
+  });
+
+  it('deletes a file the author chose to replace only with that replacement', async () => {
+    const env = await setup([
+      () => remove('d1', env),
+      // Removing the use instead of replacing it is not what they chose.
+      () => remove('d2', env, [unplace(env)]),
+      // Nor taking the use away in the batch that replaces it, which would leave nothing to replace.
+      () => remove('d2b', env, [unplace(env), { type: 'asset.replace', assetId: archive.id, withAssetId: other.id }]),
+      () => remove('d3', env, [{ type: 'asset.replace', assetId: archive.id, withAssetId: other.id }]),
+      () => finish('Replaced and deleted it.')
+    ]);
+    await withPlacedPhoto(env);
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(env.orch.answer(runIdOf(env), q.id!, REPLACE)).toBe(true);
+    await pending;
+    expect(toolResult(env.adapter.requests[1], 'd1')).toMatchObject({ ok: false, error: { recoverable: true, message: expect.stringContaining('asset.replace') } });
+    expect(toolResult(env.adapter.requests[2], 'd2')).toMatchObject({ ok: false, error: { message: expect.stringContaining('Never remove its uses another way') } });
+    expect(toolResult(env.adapter.requests[3], 'd2b')).toMatchObject({ ok: false, error: { message: expect.stringContaining('Never remove its uses another way') } });
+    expect(toolResult(env.adapter.requests[4], 'd3')).toMatchObject({ ok: true });
+    expect(env.session.state.assets.assets[archive.id]).toBeUndefined();
+    expect(hero(env.session.state).image?.assetId).toBe(other.id);
+  });
+
+  it('deletes an unused file without asking', async () => {
+    const env = await setup([() => remove('d1', env), () => finish('Deleted it.')]);
+    await withPlacedPhoto(env, false);
+    const { result } = await env.run('Delete p01-archive.png from the whole project.', from(env));
+    expect(toolResult(env.adapter.requests[1], 'd1')).toMatchObject({ ok: true });
+    expect(result?.status).toBe('completed');
+    expect(env.events.some((e) => e.status === 'awaiting-input')).toBe(false);
+    expect(env.session.state.assets.assets[archive.id]).toBeUndefined();
+  });
+
+  it('refuses any later change that takes away a use of a file the author kept', async () => {
+    const env = await setup([
+      () => remove('d1', env),
+      // Only the use, in a batch of its own: no deletion for the gate to see, refused as it is saved.
+      () => [call('u1', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [unplace(env)] })],
+      () => finish('Kept it.')
+    ]);
+    await withPlacedPhoto(env);
+    const revision = env.session.revision;
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(env.orch.answer(runIdOf(env), q.id!, KEEP)).toBe(true);
+    await pending;
+    expect(toolResult(env.adapter.requests[2], 'u1')).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringContaining('the author chose to keep “p01-archive”') } });
+    expect(env.session.revision).toBe(revision);
+    expect(hero(env.session.state).image?.assetId).toBe(archive.id);
+  });
+
+  it('refuses moving a kept file out of a place it is used, though as many uses are left', async () => {
+    const env = await setup([
+      () => remove('d1', env),
+      // The hero's use goes, and the About page's sharing image takes it: the same count, but the hero lost it.
+      () => [call('m1', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [unplace(env), { type: 'page.update', pageId: from(env).pageId, socialImage: archive.id }] })],
+      () => finish('Kept it.')
+    ]);
+    await withPlacedPhoto(env);
+    const revision = env.session.revision;
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(env.orch.answer(runIdOf(env), q.id!, KEEP)).toBe(true);
+    await pending;
+    expect(toolResult(env.adapter.requests[2], 'm1')).toMatchObject({ ok: false, error: { message: expect.stringContaining('the author chose to keep “p01-archive”') } });
+    expect(env.session.revision).toBe(revision);
+    expect(hero(env.session.state).image?.assetId).toBe(archive.id);
+  });
+
+  it('keeps the uses while the author answers in their own words', async () => {
+    const env = await setup([
+      () => remove('d1', env),
+      // Their answer chose nothing: taking the use away is still refused.
+      () => [call('u1', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [unplace(env)] })],
+      () => finish('Left it.')
+    ]);
+    await withPlacedPhoto(env);
+    const revision = env.session.revision;
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(env.orch.answer(runIdOf(env), q.id!, 'No, leave it for now')).toBe(true);
+    await pending;
+    expect(toolResult(env.adapter.requests[1], 'd1')).toMatchObject({ ok: false, error: { recoverable: true, message: expect.stringContaining('No, leave it for now') } });
+    expect(toolResult(env.adapter.requests[2], 'u1')).toMatchObject({ ok: false, error: { message: expect.stringContaining('has not chosen to delete “p01-archive”') } });
+    expect(env.session.revision).toBe(revision);
+    expect(hero(env.session.state).image?.assetId).toBe(archive.id);
+  });
+
+  it('deletes a file once the replacement the author chose took over its uses', async () => {
+    const env = await setup([
+      () => remove('d1', env),
+      () => [call('r1', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'asset.replace', assetId: archive.id, withAssetId: other.id }] })],
+      () => remove('d2', env),
+      () => finish('Replaced and deleted it.')
+    ]);
+    await withPlacedPhoto(env);
+    const pending = env.run('Delete p01-archive.png from the whole project.', from(env));
+    const q = await question(env);
+    expect(env.orch.answer(runIdOf(env), q.id!, REPLACE)).toBe(true);
+    await pending;
+    expect(toolResult(env.adapter.requests[2], 'r1')).toMatchObject({ ok: true });
+    expect(toolResult(env.adapter.requests[3], 'd2')).toMatchObject({ ok: true });
+    expect(env.session.state.assets.assets[archive.id]).toBeUndefined();
+    expect(hero(env.session.state).image?.assetId).toBe(other.id);
+  });
+
+  it('asks nothing for a deletion the app would refuse anyway', async () => {
+    const env = await setup([
+      // Planned against an older revision, then limited to one page, which a deletion always reaches beyond.
+      () => [call('d1', 'apply_operations', { expectedRevision: env.session.revision - 1, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'asset.remove', assetId: archive.id }] })],
+      () => [call('d2', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'page', targetIds: [env.session.state.site.homePageId] }, operations: [{ type: 'asset.remove', assetId: archive.id }] })],
+      () => finish('Could not.')
+    ]);
+    await withPlacedPhoto(env);
+    await env.run('Delete p01-archive.png from the whole project.', from(env));
+    expect(toolResult(env.adapter.requests[1], 'd1')).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+    expect(toolResult(env.adapter.requests[2], 'd2')).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(env.events.some((e) => e.status === 'awaiting-input')).toBe(false);
+    expect(env.session.state.assets.assets[archive.id]).toBeDefined();
+  });
+});
+
+describe('repeatedFailureSummary', () => {
+  it('never points to step details that only carry the generic fallback', () => {
+    expect(repeatedFailureSummary(plainFailure('VALIDATION_FAILED'))).not.toMatch(/details are in the steps/);
+    expect(repeatedFailureSummary(undefined)).not.toMatch(/details are in the steps/);
+  });
+  it('points to the steps when a step says more', () => {
+    expect(repeatedFailureSummary(plainFailure('STALE_REVISION'))).toMatch(/details are in the steps/);
+    expect(repeatedFailureSummary('That icon does not exist.')).toMatch(/details are in the steps/);
   });
 });

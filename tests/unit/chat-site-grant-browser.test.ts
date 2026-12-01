@@ -38,7 +38,7 @@ const ENTRY = [
   '  flushSync(() => useStore.setState({',
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } }, pageId: state.site.homePageId, selection: null,",
   "    settings, providers: [provider], conversation: asking('c_1', opts), runStatus: opts.idle ? 'running' : 'awaiting-input', activeRunId: 'run_c_1', runConversationId: 'c_1', runMode: 'edit',",
-  "    chatMode: 'edit', dockOpen: true, rightTab: 'chat', chatContextEnabled: { page: true, scope: opts.scope ?? 'selection' }",
+  "    chatMode: 'edit', aiOpen: true, chatContextEnabled: { page: true, scope: opts.scope ?? 'selection' }",
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '  if (opts.selected) window.so.select(0);',

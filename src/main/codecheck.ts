@@ -5,9 +5,9 @@
  * The checks read the compiler's own syntax tree, never the raw text: prose such as "Our process" is
  * never mistaken for code, and an import split over several lines is still an import.
  *
- * Code the assistant writes is held to a stricter policy (`strict`): no network, no Node.js, no dynamic
- * loading, no global-object escapes and no remote or embedded content, in the component itself or in any
- * project component it imports. It is a guard rail for generated code, not a sandbox for hostile code.
+ * Code the assistant writes is held to a stricter policy (`strict`): no network (but for fetch of a fixed address
+ * under the site's own /api/, see `siteApi`), no Node.js, no dynamic loading, no global-object escapes and no remote or
+ * embedded content, in the component itself or in any project component it imports. It is a guard rail for generated code, not a sandbox for hostile code.
  */
 import { posix } from 'node:path';
 import { parse as parseSvelte } from 'svelte/compiler';
@@ -22,6 +22,7 @@ import { axesOf } from '@shared/variants';
 import { richTextToParagraphs, toRichText } from '@shared/richtext';
 import { tokenVar, tokenVarNames } from '@shared/styles';
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
+import { itemHeadingNames } from '@shared/item-heading';
 
 export interface CodeProblem {
   severity: 'error' | 'warning';
@@ -143,6 +144,13 @@ export function importAllowed(spec: string, strict = false, packages?: ReadonlyS
 
 /** Network access the assistant's code may not reach, as globals or as properties (window.fetch). */
 const NETWORK = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'importScripts', 'WebTransport', 'RTCPeerConnection', 'serviceWorker']);
+/**
+ * The address of the one network request the assistant's code may make (#2830, CheckOptions.siteApi): a path to the
+ * site's own API endpoints (src/routes/api/…), the same origin as the page, in segments of letters, numbers, dots,
+ * hyphens and underscores (none of them `.` or `..`), with a plain query and nothing encoded, so it can neither climb
+ * out of /api/ nor be read as another host.
+ */
+const SITE_API_PATH = /^\/api\/[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\/?(?:\?[A-Za-z0-9._~%&=+-]*)?$/;
 /** Constructors that load remote resources or run other scripts. */
 const LOADERS = new Set(['Image', 'Audio', 'Worker', 'SharedWorker']);
 /** Node.js names: server-side rendering runs in Node, so these must never appear in the assistant's code. */
@@ -303,11 +311,21 @@ const runsWhereWritten = (parent: Node | null, key: string) => {
 
 /**
  * The first browser-only object (window, document, localStorage, …) a component's code touches while its page renders
- * on the server, where it is not defined, so the page cannot be prerendered: in its scripts or its markup, outside any
- * function that runs later (an event handler, onMount, $effect), any markup only the browser runs, and any browser-only
- * guard (`typeof window !== 'undefined'`, `browser`). Names the code declares itself are its own. Null when there is none.
+ * on the server, where it is not defined, so the page cannot be prerendered (see renderedAt). Names the code declares
+ * itself are its own. Null when there is none.
  */
-function browserGlobalAt(ast: Node): Node | null {
+const browserGlobalAt = (ast: Node): Node | null =>
+  renderedAt(ast, (n, parent, key, names) => {
+    const name = n.name as string;
+    return BROWSER_ONLY.has(name) && !names.own.has(name) && isReference(parent, key) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof');
+  });
+
+/**
+ * The first identifier `hit` picks out that a component's code reaches while its page renders on the server: in its
+ * scripts or its markup, outside any function that runs later (an event handler, onMount, $effect), any markup only the
+ * browser runs, and any browser-only guard (`typeof window !== 'undefined'`, `browser`). Null when there is none.
+ */
+function renderedAt(ast: Node, hit: (n: Node, parent: Node | null, key: string, names: ScriptNames) => boolean): Node | null {
   let found: Node | null = null;
   const moduleNames = scriptNames(ast.module as Node | null);
   const instanceNames = scriptNames(ast.instance as Node | null, moduleNames);
@@ -321,8 +339,7 @@ function browserGlobalAt(ast: Node): Node | null {
     const n = node as Node;
     if (typeof n.type !== 'string') return;
     if (n.type === 'Identifier') {
-      const name = n.name as string;
-      if (deferred === 0 && BROWSER_ONLY.has(name) && !names.own.has(name) && isReference(parent, key) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')) found = n;
+      if (deferred === 0 && hit(n, parent, key, names)) found = n;
       return;
     }
     if (typeOnly(n) || n.declare === true || browserOnlyMarkup(n, parent)) return;
@@ -369,6 +386,13 @@ export interface CheckOptions {
   resolve?: (path: string) => string | null | undefined;
   /** Who wrote code held to the strict policy, as its messages name them. Defaults to the assistant. */
   author?: string;
+  /**
+   * Under the strict policy, let the code call the site's own API endpoints (#2830): `fetch` called by name, in code that
+   * runs in the browser, with a fixed address under /api/ written in place (SITE_API_PATH), alone or through
+   * `resolve` from $app/paths, which adds the sub-path a site is published under. Only for the assistant's own code,
+   * which the author asked for in a project whose endpoints they allow one by one; never a pack's or a package's.
+   */
+  siteApi?: boolean;
   /**
    * Files strict code may import besides project code components and the runtime helpers: the exact files the app
    * generates for the project's own designs (`src/lib/siteorigin/generated/…`), which no one hand-writes.
@@ -531,7 +555,7 @@ async function checkSibling(path: string, opts: CheckOptions, reach: Reach): Pro
   if (source === null || source === undefined) return null;
   reach.visiting.add(path);
   try {
-    const r = await check(source, { strict: true, resolve: opts.resolve, author: opts.author, generated: opts.generated, modules: opts.modules, tokens: opts.tokens, packages: opts.packages }, reach);
+    const r = await check(source, { strict: true, resolve: opts.resolve, author: opts.author, siteApi: opts.siteApi, generated: opts.generated, modules: opts.modules, tokens: opts.tokens, packages: opts.packages }, reach);
     const checked = { errors: r.problems.filter((p) => p.severity === 'error'), sinks: r.sinks };
     reach.done.set(path, checked);
     return checked;
@@ -621,6 +645,32 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   const imported = new Set<string>();
   const body = (ast.instance as { content?: { body?: Node[] } } | null)?.content?.body ?? [];
   for (const st of body) if (st.type === 'ImportDeclaration') for (const sp of st.specifiers as Node[]) imported.add(String((sp.local as Node).name));
+  /**
+   * The names $app/paths' resolve is imported under, which puts the site's sub-path before an address: imported as a
+   * value (a type's import is erased, leaving the name to whatever the page has by it), and written nowhere but where it
+   * is called. A name bound anywhere else (a parameter, a catch clause, a snippet's, an {#await}'s or a let: directive's)
+   * could hold any function where it is called, so its every use counts.
+   */
+  const resolvers = new Set<string>();
+  for (const st of body)
+    if (st.type === 'ImportDeclaration' && (st.source as Node).value === '$app/paths' && st.importKind !== 'type')
+      for (const sp of st.specifiers as Node[]) if (sp.type === 'ImportSpecifier' && sp.importKind !== 'type' && nameOf(sp.imported as Node, false) === 'resolve') resolvers.add(String((sp.local as Node).name));
+  const usedOnlyInCalls = (node: unknown, parent: Node | null, key: string) => {
+    if (!resolvers.size || !node || typeof node !== 'object') return;
+    if (Array.isArray(node)) return node.forEach((child) => usedOnlyInCalls(child, parent, key));
+    const n = node as Node;
+    if (typeof n.type !== 'string' || n.type === 'ImportDeclaration') return;
+    // Names the template binds as plain text: a let: directive's (and every other directive's), an {#each}'s index.
+    if (n.type.endsWith('Directive')) resolvers.delete(String(n.name));
+    if (n.type === 'EachBlock' && typeof n.index === 'string') resolvers.delete(n.index);
+    if (n.type === 'Identifier' && resolvers.has(n.name as string)) {
+      const called = parent?.type === 'CallExpression' && key === 'callee';
+      const named = !parent?.computed && ((parent?.type === 'MemberExpression' && key === 'property') || (['Property', 'PropertyDefinition', 'MethodDefinition'].includes(String(parent?.type)) && key === 'key' && !parent?.shorthand));
+      if (!called && !named) resolvers.delete(n.name as string);
+    }
+    for (const k of Object.keys(n)) if (!SKIP_KEYS.has(k)) usedOnlyInCalls(n[k], n, k);
+  };
+  usedOnlyInCalls([ast.instance, ast.fragment], null, '');
 
   // A project component the assistant imports runs as part of its code, so it is held to the same policy,
   // and what the assistant passes to its props is judged by where the component puts them.
@@ -674,6 +724,38 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   const checkCss = (v: Seen, node: Node) => {
     v.props.forEach((p) => sinks.css.add(p));
     if (v.strs.some((t) => CSS_REMOTE.test(t))) forbid('remote stylesheets or images in CSS', node);
+  };
+  /** The fetch calls fetchesSiteApi allowed, each held to running in the browser once the walk is done. */
+  const siteApiCalls = new Set<Node>();
+  /**
+   * Does this call fetch one of the site's own endpoints (siteApi)? `fetch` by name, called directly, with an address
+   * under /api/ written in place or passed through $app/paths' resolve (see resolvers). Its options are checked apart
+   * (refusesRedirects).
+   */
+  const fetchesSiteApi = (call: Node | null, key: string): boolean => {
+    if (!opts.siteApi || call?.type !== 'CallExpression' || key !== 'callee' || call.optional) return false;
+    let url = (call.arguments as Node[])[0];
+    if (url?.type === 'CallExpression' && !url.optional) {
+      const callee = url.callee as Node;
+      const args = url.arguments as Node[];
+      if (callee.type !== 'Identifier' || !resolvers.has(callee.name as string) || args.length !== 1) return false;
+      url = args[0];
+    }
+    const text = literalText(url);
+    return text !== null && SITE_API_PATH.test(text);
+  };
+  /**
+   * Whether a call to /api/ says `redirect: 'error'` in options written in place, so it never follows the endpoint's
+   * answer on to another address with what it sends: an object of plain properties (no spread, no computed or
+   * accessor key), whose every `redirect` is that text.
+   */
+  const refusesRedirects = (call: Node): boolean => {
+    const options = (call.arguments as Node[])[1];
+    if (options?.type !== 'ObjectExpression') return false;
+    const props = options.properties as Node[];
+    if (props.some((p) => p.type !== 'Property' || p.computed || p.kind !== 'init')) return false;
+    const redirects = props.filter((p) => nameOf(p.key as Node, false) === 'redirect');
+    return redirects.length > 0 && redirects.every((p) => literalText(p.value as Node) === 'error');
   };
   /** Does setting `attr` on this element (named by bind:this) only open a link? Unknown elements get the benefit of the doubt. */
   const opensOnly = (receiver: Node | undefined, attr: string) => {
@@ -769,7 +851,12 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
           ((parent?.type === 'LabeledStatement' || parent?.type === 'BreakStatement' || parent?.type === 'ContinueStatement') && key === 'label');
         if (notRef) break;
         if (strict) {
-          if (NETWORK.has(name)) forbid('network requests', n);
+          // fetch('/api/interest', …) reaches the site's own endpoints, once the page is in the browser.
+          if (name === 'fetch' && fetchesSiteApi(parent, key)) {
+            if (refusesRedirects(parent!)) siteApiCalls.add(n);
+            else add('error', "A call to /api/ must pass its options in place with redirect: 'error', as fetch(resolve('/api/…'), { method: 'POST', …, redirect: 'error' }), so it never follows a redirect elsewhere.", n);
+          }
+          else if (NETWORK.has(name)) forbid('network requests', n);
           else if (NODE.has(name)) forbid('Node.js features', n);
           else if (GLOBAL_ESCAPE.has(name)) forbid('global object access', n);
           // window.innerWidth is fine; passing window itself around (const w = window) hides what it reaches.
@@ -839,6 +926,9 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   // Touching window or document while the page renders breaks prerendering (typeof checks are fine).
   const browserOnly = browserGlobalAt(ast);
   if (browserOnly) add('warning', BROWSER_GLOBAL_MESSAGE, browserOnly);
+  // On the server a call to /api/ has no page to be relative to, so it may only be made once the page is in the browser.
+  const apiAtRender = siteApiCalls.size ? renderedAt(ast, (n) => siteApiCalls.has(n)) : null;
+  if (apiAtRender) add('error', 'A call to /api/ would run while the page is rendered on the server, where it cannot reach the site\'s endpoints. Make it in an event handler, onMount or $effect.', apiAtRender);
   // Text markers are held to the properties the contract names, or else to the ones the manifest declares (the
   // Source editor's check gives them there alone): whether a field is a list's or an object's says how it is marked.
   if (opts.contract) for (const p of contractProblems(ast, { ...opts.contract, properties: opts.contract.properties ?? opts.manifest?.properties })) add(p.severity, p.message, p.node);
@@ -1627,6 +1717,8 @@ const handled = (n: Node) => Array.isArray(n.attributes) && (n.attributes as Nod
 
 /** Elements any element may sit in without the browser moving it out as it reads the page (as it does from a `<p>` or `<table>`). */
 const FLOW = new Set(['div', 'section', 'article', 'main', 'header', 'footer', 'aside', 'nav', 'figure', 'blockquote']);
+/** Elements a heading may also sit in where it is read: a list's items (a heading never closes one). */
+const HEADING_FLOW = new Set([...FLOW, 'ul', 'ol', 'li']);
 const ELEMENTS = new Set(['RegularElement', 'SvelteElement', 'Component', 'SvelteComponent', 'SvelteSelf']);
 
 /**
@@ -1640,12 +1732,13 @@ const ELEMENTS = new Set(['RegularElement', 'SvelteElement', 'Component', 'Svelt
  * attachment, a spread, `bind:this`), there or anywhere around them, or by an event handler of its own or of an
  * element between the two, does not. Nor does a tag chosen as it runs (`<svelte:element>`) anywhere around it, which
  * the browser may move what it holds out of; as the inner part's own element it counts only within plain containers
- * (FLOW). Code that moves elements some other way (a script querying the page) is beyond what the markup says. A hook read anywhere but in an element's
+ * (FLOW), or lists too where its tag is an item's heading (shared/item-heading.ts). Code that moves elements some other way (a script querying the page) is beyond what the markup says. A hook read anywhere but in an element's
  * class (the script, another attribute, a function given it) may land anywhere, and so may every hook when the code
  * reads the hooks as a whole (`so_o?.[kind]`, `{...so_o}`, `$props()` taken as one object). The root, which the
  * placement also styles through `class`, is never inside another part.
  */
-function nestedParts(ast: Node): Map<string, string[]> {
+function nestedParts(ast: Node, source: string): Map<string, string[]> {
+  const headings = itemHeadingNames(ast, source);
   const none = new Map<string, string[]>();
   let open = false;
   /** Every name the code takes the hooks by, however many times `$props()` is destructured. */
@@ -1717,7 +1810,10 @@ function nestedParts(ast: Node): Map<string, string[]> {
         if (hosts.has(host)) return !around.some((a) => movable(a) || a.type === 'SvelteElement');
         const from = around.findLastIndex((a) => hosts.has(a));
         if (from < 0 || !keepsContent(around[from]) || !around.slice(from + 1).every((a) => keepsContent(a) && !handled(a)) || handled(host) || around.some((a) => movable(a) || a.type === 'SvelteElement')) return false;
-        return host.type !== 'SvelteElement' || around.slice(from).every((a) => !ELEMENTS.has(a.type) || (a.type === 'RegularElement' && FLOW.has(String(a.name))));
+        if (host.type !== 'SvelteElement') return true;
+        const tag = host.tag as Node | undefined;
+        const within = tag?.type === 'Identifier' && headings.has(String(tag.name)) ? HEADING_FLOW : FLOW;
+        return around.slice(from).every((a) => !ELEMENTS.has(a.type) || (a.type === 'RegularElement' && within.has(String(a.name))));
       }))
       .map(([part]) => part)
       .sort();
@@ -1755,7 +1851,7 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
   } catch {
     return null;
   }
-  const nesting = nestedParts(ast);
+  const nesting = nestedParts(ast, source);
   /** Each part's reading with the parts inside it, and a part holding others that shows no text of its own. */
   const withParts = (texts: Record<string, Omit<CodePartText, 'parts'>>): Record<string, CodePartText> => {
     const out: Record<string, CodePartText> = {};

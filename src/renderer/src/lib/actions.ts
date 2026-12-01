@@ -13,7 +13,7 @@ import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@engine/apply';
 import { missingSectionLinks } from '@generator/checks';
 import { canvasTarget, api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
-import { activeWorkspace, canvasCovered, panelAfterSeo } from './workspace';
+import { activeWorkspace, canvasCovered, panelAfter, workspaceFor } from './workspace';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
 import { leaveField } from './leave-field';
@@ -47,6 +47,7 @@ import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff } from './seoHandoff';
 import { admittedRemote, aiChatUnavailable, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered, shellRole } from './remote-session';
+import { openSiteSettings } from './site-settings';
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableCode, copyEditableText, copyEditing, copyGrant } from './copy-only';
@@ -837,8 +838,8 @@ export async function dropAsset(assetId: string, target: ImageTarget, revision: 
     const ref: ElementRef = { owner, instancePath: [], nodeId: field.nodeId };
     markArrival(ref);
     // Its inspector opens, at the field (in a gallery or team, the changed item's row), only if the author has not
-    // moved the dock meanwhile (to the AI, say).
-    const dock = now.rightTab === start.rightTab && now.dockOpen === start.dockOpen;
+    // moved the dock meanwhile (to another view, or the AI column in its place, say).
+    const dock = now.rightTab === start.rightTab && now.dockOpen === start.dockOpen && now.aiOpen === start.aiOpen;
     const focus = dock && field.prop !== undefined ? inspectorFocusRequest({ opening: r.workspaceKey, owner, nodeId: field.nodeId, prop: field.prop, ...(field.itemId !== undefined ? { itemId: field.itemId } : {}), ...(field.field !== undefined ? { field: field.field } : {}), label: target.label }) : undefined;
     setState({ selection: ref, ...(dock ? { rightTab: 'inspect' as const, dockOpen: true } : {}), ...(focus ? { inspectorFocus: focus } : {}) });
   }
@@ -875,7 +876,7 @@ export async function dropAssetAt(assetId: string, at: InsertAt, revision: numbe
     const ref: ElementRef = { owner, instancePath: [], nodeId };
     markArrival(ref);
     // Its inspector opens only if the author has not moved the dock meanwhile (to the AI, say).
-    setState({ selection: ref, ...(now.rightTab === start.rightTab && now.dockOpen === start.dockOpen ? { rightTab: 'inspect' as const, dockOpen: true } : {}) });
+    setState({ selection: ref, ...(now.rightTab === start.rightTab && now.dockOpen === start.dockOpen && now.aiOpen === start.aiOpen ? { rightTab: 'inspect' as const, dockOpen: true } : {}) });
   }
   const page = snap.state.pages[owner.id]?.title ?? '';
   toast(`Placed “${name}”${w ? ` ${whereText(w)}${w.node && page ? ` on ${page}` : ''}` : ''}.`, 'info', undoAction(r));
@@ -957,7 +958,7 @@ export async function placeAsset(assetId: string, shown: string): Promise<boolea
       if (now.snapshot?.workspaceKey === r.workspaceKey && now.pageId === owner.id && now.mode === 'edit' && !now.definitionMode && now.selection === start.selection) {
         const ref: ElementRef = { owner, instancePath: [], nodeId };
         markArrival(ref);
-        setState({ selection: ref, ...(now.rightTab === start.rightTab && now.dockOpen === start.dockOpen ? { rightTab: 'inspect' as const, dockOpen: true } : {}) });
+        setState({ selection: ref, ...(now.rightTab === start.rightTab && now.dockOpen === start.dockOpen && now.aiOpen === start.aiOpen ? { rightTab: 'inspect' as const, dockOpen: true } : {}) });
       }
       toast(`Placed “${name}” ${whereText(p.where)}${p.where.node ? ` on ${p.page}` : ''}.`, 'info', undoAction(r));
       return true;
@@ -1301,7 +1302,7 @@ function enterArchiveLayout(collectionId: string) {
  * workspace or the SEO view is in front of the page (#578, #700). A jump to something on the page (a match, a broken
  * link) opens it first.
  */
-export function pageOutOfSight(s: Pick<State, 'pageId' | 'definitionMode' | 'templateMode' | 'leftTab' | 'postView' | 'mode' | 'post'>, pageId: string): boolean {
+export function pageOutOfSight(s: Pick<State, 'pageId' | 'definitionMode' | 'templateMode' | 'workspace' | 'postView' | 'mode' | 'post'>, pageId: string): boolean {
   // A collection's layout open on the canvas covers its page too (#679).
   return s.pageId !== pageId || !!s.definitionMode || !!s.templateMode || !!activeWorkspace(s);
 }
@@ -1312,13 +1313,19 @@ export function pageOutOfSight(s: Pick<State, 'pageId' | 'definitionMode' | 'tem
  * page already shown selects the page itself too (not the page under a component or layout being edited, which was not
  * shown). In Preview nothing is selected.
  */
+/** Add page… from the command menu or the toolbar's Page menu: the Pages panel opens, and its form once it is there. */
+export function openAddPage() {
+  setState({ leftTab: 'pages' });
+  setTimeout(() => window.dispatchEvent(new Event('builder-add-page')), 0);
+}
+
 export function selectPage(pageId: string, target?: ElementRef | null) {
   // A page chosen while a post is previewed ends that preview: the canvas goes to the page (see Editor). One chosen
   // while the post writer or the SEO view covers the canvas puts it away, so the page shows and the editor names it
   // (#578, #700); the page was not on screen, so it opens at its place as another page does.
   const before = getState();
   const covered = canvasCovered(activeWorkspace(before));
-  const away = before.leftTab === 'posts' || before.leftTab === 'seo' ? { leftTab: 'pages' as const } : {};
+  const away = before.workspace ? { leftTab: 'pages' as const } : {};
   if (before.postView === 'preview') setState({ postView: 'write', ...away });
   else if (covered) setState({ leftTab: 'pages' });
   const s = getState();
@@ -1362,9 +1369,11 @@ export function askAiAbout(ref: ElementRef | null, together = false) {
     return;
   }
   const keep = together && !!ref && sameRef(s.selection, ref) && !!liveGroup(s);
-  setState({ rightTab: 'chat', dockOpen: true, ...(ref ? { selection: ref, ...(keep ? { layerSet: s.layerSet } : {}), chatMode: 'edit', chatContextEnabled: { page: true, scope: 'selection' } } : {}) });
+  setState({ aiOpen: true, ...(ref ? { selection: ref, ...(keep ? { layerSet: s.layerSet } : {}), chatMode: 'edit', chatContextEnabled: { page: true, scope: 'selection' } } : {}) });
   if (ref) saveLocal({ chatMode: 'edit' });
-  setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50);
+  // Into the column, so the key pressed again hides it: its message box, or its heading where there is none yet (no
+  // provider connected).
+  setTimeout(() => (document.querySelector<HTMLElement>('#editor-ai .composer textarea') ?? document.querySelector<HTMLElement>('#editor-ai .ai-column-title'))?.focus(), 50);
 }
 
 /**
@@ -1394,7 +1403,7 @@ export function inspectElement(ref: ElementRef) {
 export function writePageWithAi(pageId: string) {
   const s = getState();
   if (!s.snapshot || s.pageId !== pageId) return;
-  setState({ selection: null, rightTab: 'chat', dockOpen: true, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'page' }, chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId, at: Date.now() } });
+  setState({ selection: null, aiOpen: true, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'page' }, chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId, at: Date.now() } });
   saveLocal({ chatMode: 'edit' });
 }
 
@@ -1402,7 +1411,7 @@ export function writePageWithAi(pageId: string) {
 export function aiConversationCommand(kind: 'new' | 'manage') {
   const s = getState();
   if (!s.snapshot) return;
-  setState({ rightTab: 'chat', dockOpen: true, chatCommand: { kind, workspaceKey: s.snapshot.workspaceKey, at: Date.now() } });
+  setState({ aiOpen: true, chatCommand: { kind, workspaceKey: s.snapshot.workspaceKey, at: Date.now() } });
 }
 
 /** Command Menu: open the AI chat with the next message a question (`ask`), or a change to the whole site. The box takes focus. */
@@ -1415,7 +1424,7 @@ export function aiChatMode(mode: 'ask' | 'site') {
     setState({ chatMode: 'edit', selection: null, chatContextEnabled: { page: true, scope: 'site' } });
   }
   saveLocal({ chatMode: mode === 'ask' ? 'ask' : 'edit' });
-  setState({ rightTab: 'chat', dockOpen: true, ...(s.snapshot && s.pageId ? { chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId: s.pageId, at: Date.now() } } : {}) });
+  setState({ aiOpen: true, ...(s.snapshot && s.pageId ? { chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId: s.pageId, at: Date.now() } } : {}) });
 }
 
 /** A Fix with AI already opening its conversation: a second click waits for it rather than opening another. */
@@ -1510,8 +1519,7 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
   const scope = h.mode === 'edit' && h.scope !== 'entry' ? { chatContextEnabled: { page: true, scope: h.scope } } : {};
   setState({
     modal: null,
-    rightTab: 'chat',
-    dockOpen: true,
+    aiOpen: true,
     chatMode: h.mode,
     ...scope,
     chatDrafts: withDraft(after.chatDrafts, conversation.id, h.text),
@@ -1590,8 +1598,7 @@ const putBack = (setAside: Record<string, string>, left: string, restored: strin
 export function setMode(mode: 'edit' | 'preview') {
   // In Component Studio, Preview tries the component on its own (#2206). With the Posts workspace or the SEO view in
   // front, it is not what the canvas shows, so the studio ends first.
-  const { leftTab } = getState();
-  if (mode === 'preview' && (leftTab === 'posts' || leftTab === 'seo')) leaveStudio();
+  if (mode === 'preview' && getState().workspace) leaveStudio();
   const s = getState();
   const editing = s.definitionMode?.definitionId ?? null;
   if (mode === 'preview') {
@@ -1652,7 +1659,7 @@ export function openComponentStudio(definitionId: string): boolean {
     rightTab: 'inspect',
     dockOpen: true,
     // The post writer or the SEO view covers the canvas the studio shows on: the component's layers show instead.
-    ...(now.leftTab === 'posts' || now.leftTab === 'seo' ? { leftTab: 'layers' as const } : {})
+    ...(now.workspace ? { leftTab: 'layers' as const } : {})
   });
   return true;
 }
@@ -1732,11 +1739,13 @@ export function openSiteStyles() {
   setState({ ...(dm ? { definitionMode: null, pageId: dm.returnPageId, selection: null } : {}), ...uncover, rightTab: 'styles', dockOpen: true });
 }
 
-/** The sidebar panel that leaves a covering workspace: the one the SEO view replaced, else Pages. */
+/** The sidebar panel that leaves a covering workspace: the one the SEO view or Site settings replaced, else Pages. */
 function panelShowingCanvas(s: State): State['leftTab'] {
-  if (s.leftTab !== 'seo') return 'pages';
-  const back = panelAfterSeo() as State['leftTab'];
-  return canvasCovered(activeWorkspace({ ...s, leftTab: back })) ? 'pages' : back;
+  if (s.workspace !== 'seo' && s.workspace !== 'site') return 'pages';
+  // Site settings opened from the SEO view goes back past it, to where the SEO view would have gone.
+  const after = panelAfter(s.workspace);
+  const back = (s.workspace === 'site' && after === 'seo' ? panelAfter('seo') : after) as State['leftTab'];
+  return canvasCovered(activeWorkspace({ ...s, workspace: workspaceFor(back) })) ? 'pages' : back;
 }
 
 /** Whether the SEO view's open button leads to a collection's own index layout on the canvas. */
@@ -1820,7 +1829,7 @@ export async function openFromSeoView(subject: SeoViewSubject, root: HTMLElement
   requestAnimationFrame(() => {
     const s = getState();
     const tab = s.leftTab;
-    if (s.snapshot?.workspaceKey === workspaceKey && tab && tab !== 'seo') document.querySelector<HTMLElement>(`.rail [data-rail="${CSS.escape(tab)}"]`)?.focus();
+    if (s.snapshot?.workspaceKey === workspaceKey && tab && s.workspace !== 'seo') document.querySelector<HTMLElement>(`.rail [data-rail="${CSS.escape(tab)}"]`)?.focus();
   });
 }
 
@@ -1866,31 +1875,10 @@ function openRemoteSeoChat(h: SeoHandoff): boolean {
   // nor taken for another page the guest moves to. A question is never about the whole site.
   const scope = h.mode === 'edit' && h.scope === 'site' ? 'site' : 'page';
   const pinned: RemoteAiPin = { scope, pageId, selection: null, label: null, pageTitle: pageId ? st.pages[pageId].title : null, where: null, shell: false };
-  setState({ modal: null, rightTab: 'chat', dockOpen: true, remoteAiDraft: { joinId: remote.joinId, text: h.text, mode: h.mode, pinned } });
+  setState({ modal: null, aiOpen: true, remoteAiDraft: { joinId: remote.joinId, text: h.text, mode: h.mode, pinned } });
   // An empty request is the author's to write: the message box takes focus, as it does for the host.
-  if (!h.text) setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50);
+  if (!h.text) setTimeout(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus(), 50);
   return true;
-}
-
-/** The toolbar's Mode choices (#1583): the canvas's two modes, and the SEO view in the canvas's place. */
-export type ToolbarMode = 'edit' | 'preview' | 'seo';
-
-/** What the toolbar's Mode toggle shows as chosen: SEO while the view is open, else the canvas's mode. */
-export const toolbarMode = (s: { leftTab: string | null; mode: 'edit' | 'preview' }): ToolbarMode => (s.leftTab === 'seo' ? 'seo' : s.mode);
-
-/**
- * Choose one of the toolbar's Mode options. SEO opens the SEO view on the document it last chose. Edit or Preview, from
- * the view, leaves it as every other way out does (the sidebar back on the panel it replaced), then sets the mode: the
- * view first, so a post writer it gives back previews its post as Preview chosen there does.
- */
-export function chooseMode(choice: ToolbarMode) {
-  if (choice === 'seo') return void openSeoView();
-  leaveSeoView();
-  // The writer back in front with the mode already Preview (chosen on another panel) shows no preview yet: Preview is
-  // asked of it again from Edit, as the writer's own Preview asks it (Editor's post-preview subscriber).
-  const s = getState();
-  if (choice === 'preview' && s.mode === 'preview' && activeWorkspace(s) === 'write') setMode('edit');
-  setMode(choice);
 }
 
 /**
@@ -1972,6 +1960,8 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
   switch (opening.view) {
     case 'site_styles':
       return openSiteStyles();
+    case 'site_settings':
+      return void openSiteSettings();
     case 'seo':
       return void openSeoView();
     case 'content':
@@ -2024,8 +2014,8 @@ function chatUnavailable(o: EditorOpening): string | null {
   const guest = s.remote.phase !== 'idle';
   const developer = !!s.settings?.developerMode;
   if (o.kind === 'view' && (o.view === 'code_workspace' || o.view === 'client_review') && guest) return `${o.view === 'code_workspace' ? 'The code workspace' : 'Client review pages'} belong to the project's own computer, not a live session.`;
-  if (o.kind === 'view' && o.view === 'code_workspace' && !developer) return 'The code workspace opens with Developer mode on, in Settings > General.';
-  if (o.kind === 'component' && s.snapshot?.state.components[o.definitionId]?.kind === 'code' && !developer) return 'A code component opens in Component Studio with Developer mode on, in Settings > General.';
+  if (o.kind === 'view' && o.view === 'code_workspace' && !developer) return 'The code workspace opens with Developer mode on, in App settings > General.';
+  if (o.kind === 'component' && s.snapshot?.state.components[o.definitionId]?.kind === 'code' && !developer) return 'A code component opens in Component Studio with Developer mode on, in App settings > General.';
   // The secrets a source signs in with, and the files posts are imported from, are the project's own computer's (#1964).
   if ((o.kind === 'sourceSettings' || o.kind === 'postImport') && guest) return `${o.kind === 'sourceSettings' ? 'External sources' : 'Importing posts'} belong to the project's own computer, not a live session.`;
   return null;
@@ -2135,7 +2125,8 @@ export async function openFromMenu(collectionId: string, entryId?: string) {
   noteContentChoice();
   const choice = contentChoiceCount();
   const start = getState();
-  const view = (s: typeof start) => JSON.stringify([s.snapshot?.workspaceKey, s.leftTab, s.mode, s.postView, s.post?.entryId, s.definitionMode?.definitionId, s.templateMode?.collectionId]);
+  // The held workspace, whether or not its list shows; outside one, the sidebar's list.
+  const view = (s: typeof start) => JSON.stringify([s.snapshot?.workspaceKey, s.workspace ?? s.leftTab, s.mode, s.postView, s.post?.entryId, s.definitionMode?.definitionId, s.templateMode?.collectionId]);
   const from = view(start);
   // Another page chosen, not one that stands in for a page removed meanwhile.
   const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');

@@ -10,7 +10,7 @@
 import { mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createProject, launch, scratch } from '../harness.mjs';
+import { createProject, launch, scratch, openAppSettings } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('confirm dialogs capture: set DESIGN_CAPTURE=1 to run');
@@ -159,7 +159,7 @@ await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeou
 await pause(1200);
 
 // ---- The AI panel: replacing a draft, and clearing history ----
-await win.locator('.dock-tab', { hasText: 'AI' }).click();
+if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
 await win.getByRole('button', { name: 'Edit and try again' }).waitFor({ timeout: 30000 });
 await win.getByRole('textbox', { name: 'Message' }).fill('Actually, make the questions about bookings and parking');
 await win.getByRole('button', { name: 'Edit and try again' }).click();
@@ -194,7 +194,7 @@ await dismiss(CLEAR);
 
 // ---- Saved versions: an ordinary name and a very long one ----
 const projectMenu = async (item) => {
-  await win.locator('.project-title').click();
+  await win.locator('.toolbar-project').click();
   await win.locator('[role="menu"]').waitFor();
   await win.locator('[role="menu"] [role^="menuitem"]', { hasText: item }).click();
 };
@@ -209,7 +209,7 @@ for (const name of ['Approved by client', LONG_VERSION]) {
   await closeTopDialog();
   await history.waitFor({ state: 'detached' });
 }
-await projectMenu('History…');
+await projectMenu('Version history…');
 await history.getByRole('tab', { name: 'Saved versions' }).click();
 const DELETE = 'Delete saved version?';
 await history.getByRole('button', { name: 'Delete “Approved by client”' }).click();
@@ -228,7 +228,7 @@ await closeTopDialog();
 await history.waitFor({ state: 'detached' });
 
 // ---- Settings: removing a saved key, and closing with one typed but not saved ----
-await win.locator('[aria-label="Settings"]').click();
+await openAppSettings(win);
 await win.getByRole('tab', { name: 'AI assistant' }).click();
 const keyInput = win.locator('#settings-api-key');
 // A saved key shows Replace and Remove; its field appears only once Replace is chosen.

@@ -2,6 +2,8 @@ import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, Download, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { answeredImage, choiceDescription, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
+import { entryLabel, inSentence, postEntryNoun } from '@shared/collections';
+import { isSiteDetailsField } from '@shared/site-settings';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel, resolveRef } from '../lib/model';
@@ -71,12 +73,13 @@ function MdLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-/** The spans of a line of model text: bold, italic, struck through, code and links, all as plain React text. */
+/** The spans of a line of model text: bold, italic, struck through, code, line breaks and links, all as plain React elements. */
 function Spans({ spans }: { spans: TextSpan[] }) {
   return (
     <>
       {spans.map((s, i) => {
         if (typeof s === 'string') return s;
+        if (s.kind === 'br') return <br key={i} />;
         if (s.kind === 'code') return <code key={i}>{s.text}</code>;
         if (s.kind === 'link')
           return (
@@ -308,9 +311,9 @@ function summaryOf(r: NonNullable<ChatMessage['result']>) {
   return r.summary;
 }
 
-/** The post or collection layout a request was sent with open, as "Whole site · from …" names it. */
-function openFrom(ctx: ChatContext): string | null {
-  if (ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string') return `the post “${ctx.post.title || 'Untitled'}”`;
+/** The entry or collection layout a request was sent with open, as "Whole site · from …" names it. */
+export function openFrom(ctx: ChatContext, state?: ProjectState): string | null {
+  if (ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string') return entryLabel(ctx.post.title, postEntryNoun(ctx.post, state));
   if (ctx.template && typeof ctx.template === 'object' && typeof ctx.template.collectionId === 'string') return `the ${layoutName(ctx.template)}`;
   return null;
 }
@@ -320,17 +323,17 @@ function openFrom(ctx: ChatContext): string | null {
  * chosen reaches its page, or the whole site (as every one sent before the page could be chosen could), and says which
  * rather than naming only the page it started on.
  */
-function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string {
+export function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string {
   if (!ctx) return '';
-  // Whole site, chosen with a post, a layout or a component's design open (#1961), from what was open.
+  // Whole site, chosen with an entry, a layout or a component's design open (#1961), from what was open.
   if (ctx.mode !== 'ask' && ctx.scope === 'site' && !ctx.selection) {
-    const from = openFrom(ctx) ?? (typeof ctx.component?.name === 'string' ? ctx.component.name : null);
+    const from = openFrom(ctx, state) ?? (typeof ctx.component?.name === 'string' ? ctx.component.name : null);
     if (from) return `Whole site · from ${from}`;
   }
-  // A post's request reaches that post alone, which its target names.
-  if (ctx.post && typeof ctx.post === 'object') return targetOf(ctx);
+  // An entry's request reaches that entry alone, which its target names.
+  if (ctx.post !== undefined) return ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string' ? targetOf(ctx, state) : postEntryNoun(ctx.post, state);
   // So does a layout's.
-  if (ctx.template && typeof ctx.template === 'object') return targetOf(ctx);
+  if (ctx.template && typeof ctx.template === 'object') return targetOf(ctx, state);
   // One sent from the SEO view's Overview or an archive reaches the whole site, from what the view showed (#1962).
   const seo = seoViewName(ctx.seo);
   if (seo) return ctx.mode === 'ask' ? seo : `Whole site · ${seo}`;
@@ -344,9 +347,9 @@ function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string {
     const shell = ctx.selection.owner?.kind === 'shell' ? (ctx.selection.owner.id === 'footer' ? 'Shared footer' : 'Shared header') : null;
     if (shell && (boundary || ctx.selectionLabel)) return `${shell} → ${boundary ?? ctx.selectionLabel}`;
     if (boundary) return `${ctx.pageTitle} → ${boundary}`;
-    if (ctx.selection.instancePath?.length) return `${targetOf(ctx)}’s component`;
+    if (ctx.selection.instancePath?.length) return `${targetOf(ctx, state)}’s component`;
   }
-  return targetOf(ctx);
+  return targetOf(ctx, state);
 }
 
 /**
@@ -473,7 +476,7 @@ export function Chat() {
   const openPostRef = useStore((s) => s.post);
   /** The collection the Content list shows, whose entry a change from the writer with nothing open waits for. */
   const listed = useStore((s) => s.contentCollection);
-  const leftTab = useStore((s) => s.leftTab);
+  const centre = useStore((s) => s.workspace);
   const postView = useStore((s) => s.postView);
   const editorMode = useStore((s) => s.mode);
   const postPreviewAt = useStore((s) => s.postPreviewAt);
@@ -491,7 +494,7 @@ export function Chat() {
   const providers = useStore((s) => s.providers);
   const settings = useStore((s) => s.settings);
   const chatFocus = useStore((s) => s.chatFocus);
-  const dockOpen = useStore((s) => s.dockOpen);
+  const aiOpen = useStore((s) => s.aiOpen);
   // Write with AI before an AI provider is connected: the box still takes the page's copy, which waits there as the
   // conversation's draft and is sent once a provider is connected.
   const [draftFirst, setDraftFirst] = useState(false);
@@ -535,7 +538,7 @@ export function Chat() {
   // Scrolled back far enough that the latest turn is out of sight: offer the way back.
   const [away, setAway] = useState(false);
   const jumping = useRef(false);
-  const frozenScope = useRef<{ run: string | null; text: string }>({ run: null, text: '' });
+  const frozenScope = useRef<{ run: string | null; text: string; from: string }>({ run: null, text: '', from: '' });
   const menu = useMenu();
   const attachMenu = useMenu();
   const scopeMenu = useMenu();
@@ -558,7 +561,6 @@ export function Chat() {
   const trackedRun = useRef<string | null>(null);
   const shownConversation = useRef<string | null>(null);
   const history = useStore((s) => s.snapshot?.history);
-  const rightTab = useStore((s) => s.rightTab);
 
   const provider = providers.find((p) => p.id === settings?.ai.provider);
   const configured = !!provider?.configured;
@@ -769,7 +771,7 @@ export function Chat() {
 
   // A restored draft (after a restart, a retry, or returning to its conversation, or once a question is answered)
   // gets its full height back.
-  useLayoutEffect(() => sizeToFit(taRef.current), [configured, draftFirst, rightTab, conversation?.id, askingKey]);
+  useLayoutEffect(() => sizeToFit(taRef.current), [configured, draftFirst, aiOpen, conversation?.id, askingKey]);
   // A draft is measured again when the box changes width (the dock resized), so it neither scrolls early nor keeps
   // the height of a narrower box.
   useEffect(() => {
@@ -911,7 +913,7 @@ export function Chat() {
   // the page its preview went on to, is. While the SEO view is, the page or post it has chosen is (#700); with its
   // Overview or an archive in front (#1962), or the writer with no post open (#895, #1424), no page is: a change reaches
   // the whole site, and a question reads the site.
-  const workspace = activeWorkspace({ leftTab, postView, mode: editorMode, post: openPostRef });
+  const workspace = activeWorkspace({ workspace: centre, postView, mode: editorMode, post: openPostRef });
   const shownPost = workspace === 'write' || workspace === 'preview' ? postShown(st, workspace, openPostRef, postPreviewAt, listed) : null;
   const seoDoc = workspace === 'seo' ? seoDocument(st, seoSubject) : undefined;
   const seoPicked = seoDoc?.subject;
@@ -964,7 +966,7 @@ export function Chat() {
   // Worked out only while the panel shows: they read the page, the selection, the site's images and its search
   // findings, which a hidden panel need not follow. Hidden, it keeps the ones it last showed; shown again, it works
   // them out in that same render.
-  const chatShown = dockOpen && rightTab === 'chat';
+  const chatShown = aiOpen;
   const suggestions: Array<{ text: string; kind: string }> = !chatShown
     ? shownStarters.current
     : (shownStarters.current = !fresh
@@ -1002,10 +1004,11 @@ export function Chat() {
   // What the run may change, as it stands: once the author allows a wider change, that is the whole site.
   const widened = !!working && turnQuestions(working).some((q) => grantsWider(q, q?.answered));
   // The run's scope is named as it stood when it was sent, so a rename or a removal meanwhile cannot rewrite it.
-  if (activeRunId && workingUser?.context && frozenScope.current.run !== activeRunId) frozenScope.current = { run: activeRunId, text: scopeOf(workingUser.context, st) };
+  if (activeRunId && workingUser?.context && frozenScope.current.run !== activeRunId)
+    frozenScope.current = { run: activeRunId, text: scopeOf(workingUser.context, st), from: openFrom(workingUser.context, st) ?? workingUser.context.pageTitle ?? '' };
   const sentScope = activeRunId && frozenScope.current.run === activeRunId ? frozenScope.current.text : '';
-  // Widened from a post or a layout, the strip names it, never the page behind it.
-  const sentFrom = workingUser?.context ? (openFrom(workingUser.context) ?? workingUser.context.pageTitle) : '';
+  // Widened from an entry or a layout, the strip names it, never the page behind it.
+  const sentFrom = activeRunId && frozenScope.current.run === activeRunId ? frozenScope.current.from : workingUser?.context ? (openFrom(workingUser.context, st) ?? workingUser.context.pageTitle) : '';
   const sentText = workingUser?.context ? (widened && sentFrom ? `Whole site · from ${sentFrom}` : sentScope || scopeOf(workingUser.context, st)) : '';
   // A question changes nothing, which its line says first, as its message's caption does.
   const stripDetail = sentText && askRun ? `Read only · ${sentText}` : sentText;
@@ -1147,7 +1150,7 @@ export function Chat() {
   // From the SEO view's Overview or an archive (#1962), the chip says which, and its title how to change one page alone.
   const seoName = seoViewName(scope.seo);
   const emptyTitle = seoName
-    ? `Whole site · from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}. To change one page or post alone, choose it in the SEO list first`
+    ? `Whole site · from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}. To change one page or entry alone, choose it in the SEO list first`
     : listedNow && !isReadOnlyCollection(listedNow) ? `Whole site · ${emptyChip}. To change one ${openNoun} alone, ${nothingOpenStep(listedNow)} first` : `Whole site · ${emptyChip}`;
   // With a post, a layout or a component's design open, an edit keeps to it unless the author chooses the whole site
   // (#1961): what is open stays what "this" means. A question changes nothing, so it is never offered.
@@ -1159,7 +1162,7 @@ export function Chat() {
     : scope.empty
     ? // The writer with no post open shows no page: a change reaches the whole site, never the page out of sight under
       // the writer (#895, #1424), and a question reads the site.
-      [askMode ? { value: 'page' as const, label: 'Whole site', description: 'Its posts and pages', icon: <Globe />, title: seoName ? `The whole site, from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}` : 'The whole site', chip: 'Whole site', ...(seoName ? { where: seoName } : {}) } : { value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, styles and collections', icon: <Globe />, title: emptyTitle, chip: 'Whole site', where: seoName ?? (listedNow ? `no ${openNoun} open` : 'nothing open') }]
+      [askMode ? { value: 'page' as const, label: 'Whole site', description: 'Its entries and pages', icon: <Globe />, title: seoName ? `The whole site, from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}` : 'The whole site', chip: 'Whole site', ...(seoName ? { where: seoName } : {}) } : { value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, styles and collections', icon: <Globe />, title: emptyTitle, chip: 'Whole site', where: seoName ?? (listedNow ? `no ${openNoun} open` : 'nothing open') }]
     : scope.template
     ? // So is a collection's layout: every entry's page shown through it, never the page behind it.
       [{ value: 'page' as const, label: 'This layout', description: askMode ? 'The layout you have open' : 'Every entry shown through it', icon: <LayoutTemplate />, title: askMode ? `The ${layoutName(scope.template)}` : `Only the ${layoutName(scope.template)}, for every entry`, chip: layoutName(scope.template), where: scope.template.archive ? 'the index' : 'every entry', keepWhere: true }, ...wholeFrom]
@@ -1341,7 +1344,7 @@ export function Chat() {
   useLayoutEffect(() => {
     if (!chatFocus) return;
     const ta = taRef.current;
-    const step = chatFocusStep(chatFocus, { now: Date.now(), workspaceKey: snap?.workspaceKey, pageId, chatShown: dockOpen && rightTab === 'chat', box: !!ta, boxForced: draftFirst, configured, asking: !!asking });
+    const step = chatFocusStep(chatFocus, { now: Date.now(), workspaceKey: snap?.workspaceKey, pageId, chatShown: aiOpen, box: !!ta, boxForced: draftFirst, configured, asking: !!asking });
     if (step === 'drop') return void setState({ chatFocus: null });
     if (step === 'show-box') return setDraftFirst(true);
     if (step === 'wait' || !ta) return;
@@ -1370,7 +1373,7 @@ export function Chat() {
     };
     frame = requestAnimationFrame(retry);
     return () => cancelAnimationFrame(frame);
-  }, [chatFocus, snap?.workspaceKey, pageId, dockOpen, rightTab, configured, asking, draftFirst]);
+  }, [chatFocus, snap?.workspaceKey, pageId, aiOpen, configured, asking, draftFirst]);
 
   /** Answer the waiting question, with a choice, an offered picture or the composer's text. Each question takes one answer. */
   const answer = async (q: WaitingQuestion, value: string | ChatImageRef, typed: boolean) => {
@@ -1806,7 +1809,7 @@ export function Chat() {
     if (chatCommand.workspaceKey !== snap.workspaceKey) return void setState({ chatCommand: null });
     // Asked from the menu a moment ago: one that waited longer (the chat put away meanwhile) is let go.
     if (Date.now() - chatCommand.at > CHAT_FOCUS_WAIT_MS) return void setState({ chatCommand: null });
-    if (!(dockOpen && rightTab === 'chat') || !conversation) return;
+    if (!aiOpen || !conversation) return;
     setState({ chatCommand: null });
     if (clearingHistory || sending) return void toast('Try again when the AI finishes.', 'info');
     if (chatCommand.kind === 'new') {
@@ -2930,9 +2933,9 @@ function DeveloperModeOffer({ question = false, waiting = false, onRetry }: { qu
         </span>
       ) : (
         <span>
-          Custom code needs Developer mode, which is off. Turn it on in Settings › General, then ask again for what needs code{waiting ? ' once this request finishes' : ''}.{' '}
+          Custom code needs Developer mode, which is off. Turn it on in App settings › General, then ask again for what needs code{waiting ? ' once this request finishes' : ''}.{' '}
           <button className="link" onClick={openDeveloperMode}>
-            Open Settings
+            Open App settings
           </button>
         </span>
       )}
@@ -3111,6 +3114,8 @@ function GeneratedFileRow({ file }: { file: ChatGeneratedFile }) {
 /** Where a located place opens, for its button: Site styles, the Inspector, or the entry in Content. */
 function opensIn(l: FieldLocation): { label: string; icon: ReactNode } {
   const kind = l.destination.kind;
+  // Site details' fields are in Site settings (#2894).
+  if (l.destination.kind === 'site' && isSiteDetailsField(l.destination.field)) return { label: 'Site settings', icon: <Settings2 /> };
   if (kind === 'site' || kind === 'colors') return { label: 'Site styles', icon: <Palette /> };
   if (kind === 'entry') return { label: 'Content', icon: <FileText /> };
   return { label: 'inspector', icon: <SlidersHorizontal /> };
@@ -3360,8 +3365,12 @@ async function putBackRequest(conversationId: string, request: Pick<ChatMessage,
     // Only into the conversation it came from, still open after the post's text was saved.
     if (getState().conversation?.id !== conv.id) return false;
     // Anything written into the box while the open post was saving is the author's own: it is never replaced unasked.
-    if (view?.post && (draftFor(getState().chatDrafts, conv.id).trim() !== typed || imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') || filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles)))
-      return (toast('The post is open. What you wrote meanwhile is kept, so the earlier request was not put back.', 'info'), false);
+    if (view?.post && (draftFor(getState().chatDrafts, conv.id).trim() !== typed || imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') || filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles))) {
+      const nowState = getState().snapshot?.state;
+      const openCol = nowState && Object.hasOwn(nowState.collections ?? {}, view.post.collectionId) ? nowState.collections[view.post.collectionId] : undefined;
+      const openNoun = openCol ? entryNounLower(openCol) : inSentence(postEntryNoun(ctx?.post, nowState));
+      return (toast(`The ${openNoun} is open. What you wrote meanwhile is kept, so the earlier request was not put back.`, 'info'), false);
+    }
     // A request about a page leaves the Posts workspace or the SEO view, and a collection's layout behind it, whose
     // post, view or layout would otherwise stay in front of the page it is about. A request about a layout goes back
     // to that layout, in Edit, so the request put back is about it again (#679).
@@ -3369,15 +3378,14 @@ async function putBackRequest(conversationId: string, request: Pick<ChatMessage,
     const previewing = postWorkspace(getState()) === 'preview';
     // One from the SEO view's Overview or an archive goes back to the view, on what it showed (#1962): an archive the
     // view no longer lists (its entries unpublished since) is said to have gone, and the view opens on its Overview. A
-    // window too narrow for the view beside Chat keeps Chat, where the request goes back, and stays where it is.
+    // window with room for one panel keeps Chat, where the request goes back, with the view's list hidden (#2886).
     const seoSubjectBack = view?.seo?.subject && st && seoDocument(st, view.seo.subject) ? view.seo.subject : null;
     const seoGone = !!view?.seo?.subject && !seoSubjectBack ? `The ${seoViewName(ctx?.seo)} archive` : null;
-    const backToSeo = view?.seo ? (compactSidePanels(window.innerWidth) ? {} : { leftTab: 'seo' as const, seoSubject: seoSubjectBack, ...(previewing ? { mode: 'edit' as const } : {}) }) : null;
-    const leavePosts = backToSeo
-      ? backToSeo
-      : ctx?.post === undefined && covering
-        ? { ...(getState().leftTab === 'posts' || getState().leftTab === 'seo' ? { leftTab: 'pages' as const } : {}), ...(previewing ? { mode: 'edit' as const } : {}) }
-        : {};
+    const onePanel = compactSidePanels(window.innerWidth) && !getState().leftTab;
+    const backToSeo = view?.seo ? { ...(onePanel ? { workspace: 'seo' as const } : { leftTab: 'seo' as const }), seoSubject: seoSubjectBack, ...(previewing ? { mode: 'edit' as const } : {}) } : null;
+    // Leaving a workspace whose list is hidden in such a window keeps Chat too: the sidebar stays hidden.
+    const leaveWorkspace = !getState().workspace ? {} : onePanel ? { workspace: null } : { leftTab: 'pages' as const };
+    const leavePosts = backToSeo ? backToSeo : ctx?.post === undefined && covering ? { ...leaveWorkspace, ...(previewing ? { mode: 'edit' as const } : {}) } : {};
     const layout = view?.template ? { templateMode: view.template, mode: 'edit' as const } : getState().templateMode && ctx?.post === undefined && !view?.definitionMode ? { templateMode: null } : {};
     // Images still being added to the draft this replaces were for that draft, not this one.
     retargetDrops(conv.id, null);

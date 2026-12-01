@@ -1,6 +1,7 @@
 @layer components {
-  /* The author's own web server on Publish to web (#2659), laid out as the other hosts' cards. */
-  .web-server-host { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); font-size: 12.5px; }
+  /* The author's own web server on Publish to web (#2659), laid out flat in the Where to publish card as the other
+     destinations' controls are: no card of its own inside that one. */
+  .web-server-host { display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
   .web-server-head { display: flex; align-items: center; gap: 10px; }
   .web-server-head-text { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--text-2); }
   .web-server-head-text strong { color: var(--text); }
@@ -17,6 +18,18 @@
   .web-server-problem > svg { flex: none; margin-top: 2px; }
   .web-server-status { display: flex; align-items: center; gap: 6px; color: var(--text-2); }
   .web-server-status:empty { display: none; }
+  /* The server's folders (#2660), one folder at a time. */
+  .web-server-browser { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 10px; border-radius: var(--r-sm); background: var(--panel); box-shadow: inset 0 0 0 1px var(--border); }
+  .web-server-browser-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .web-server-trail { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: 11.5px; color: var(--text-2); }
+  .web-server-folders { display: flex; flex-direction: column; max-height: 180px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+  .web-server-folder { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 6px; border: 0; border-radius: var(--r-xs); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .web-server-folder:hover, .web-server-folder:focus-visible { background: var(--hover); }
+  .web-server-folder > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .web-server-folder > svg { flex: none; color: var(--text-2); }
+  .web-server-suggested { flex: none; padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 11px; }
+  .web-server-trust { display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+  .web-server-trust code { font-family: var(--mono); font-size: 11.5px; }
   @media (max-width: 480px) {
     .web-server-row { flex-direction: column; align-items: stretch; }
     .web-server-port { width: auto; }

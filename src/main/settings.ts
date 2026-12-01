@@ -525,6 +525,8 @@ const LAYOUT_FIELDS: Record<keyof SavedLayout, (v: unknown) => boolean> = {
   leftTab: (v) => typeof v === 'string',
   leftWidth: (v) => typeof v === 'number',
   rightWidth: (v) => typeof v === 'number',
+  aiWidth: (v) => typeof v === 'number',
+  aiOpen: (v) => typeof v === 'boolean',
   viewport: (v) => typeof v === 'number',
   zoom: (v) => typeof v === 'number' || v === 'fit'
 };

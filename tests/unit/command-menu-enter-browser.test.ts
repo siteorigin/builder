@@ -1,7 +1,7 @@
 /**
  * One Enter on a command menu result runs that result and nothing else (#1371). Picking "Publish or export your
- * website…" closes the menu and opens Export, which puts focus on its first control: with a project Project health has
- * notes on, that is the "Review in Project health" link. The same Enter must not go on to activate it.
+ * website…" closes the menu and opens Export, which puts focus on its first control, the Publish to web tab. The same
+ * Enter must not go on to activate anything there: leave the tab, unfold Project health's notes, or open Project health.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -23,17 +23,21 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { ExportModal } from ${renderer('panels/ExportModal')};`,
   `import { CommandMenu } from ${renderer('panels/CommandMenu')};`,
+  `import { NotesControl } from ${renderer('panels/NotesPopover')};`,
+  `import { showProjectTasks } from ${renderer('lib/project-tasks')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   // The packs the editor receives before it first renders (src/renderer/src/main.tsx).
   'registerPacks(window.__packs);',
   'const state = window.__project;',
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'cmdk' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
+  'window.__store = useStore;',
+  'window.__showProjectTasks = showProjectTasks;',
+  "flushSync(() => useStore.setState({ screen: 'editor', rightTab: 'inspect', dockOpen: true, modal: { kind: 'cmdk' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   // Every dialog the store names from here on, for the test to read.
   'window.__modals = [];',
   'useStore.subscribe((s) => void window.__modals.push(s.modal?.kind ?? null));',
   "function Modals() { const kind = useStore((s) => s.modal?.kind); return kind === 'export' ? h(ExportModal) : kind === 'cmdk' ? h(CommandMenu) : null; }",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(Modals)));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('header', { className: 'toolbar' }, h(NotesControl)), h(Modals))));"
 ].join('\n');
 
 /**
@@ -73,8 +77,7 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
   let built: { script: string; styles: string };
   let page: Page;
   const errors: string[] = [];
-  // A blank project has notes in Project health and nothing else for Export to list, so Export opens on its "Review in
-  // Project health" link.
+  // A blank project has notes in Project health and nothing else for Export to list.
   const project = JSON.stringify(createStarterState('blank', 'Test Studio', false)).replace(/</g, '\\u003c');
   const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
 
@@ -103,13 +106,19 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
     // The menu closes, Export opens, and nothing follows it.
     expect(await page.evaluate('window.__modals.filter(Boolean)')).toEqual(['export']);
-    // The dialog opened on its first control, Publish to web, with Project health's notes folded under Before you
-    // publish: the same Enter neither left Publish to web nor unfolded them.
-    expect(await page.getByTestId('export-health-summary').count()).toBe(1);
+    // The dialog opened on its first control, Publish to web: the same Enter did not leave it. With nowhere to publish
+    // to yet, that tab leads with choosing one, and the checks wait for a target to follow (#2866).
     expect(await page.evaluate('document.activeElement?.getAttribute("role") === "tab" && document.activeElement.textContent')).toBe('Publish to web');
     expect(await page.getByRole('tab', { name: 'Publish to web' }).getAttribute('aria-selected')).toBe('true');
+    expect(await page.getByTestId('publish-checks').count()).toBe(0);
+    // Export files keeps them above its tabs, Project health's notes folded under Before you publish: the same Enter did
+    // not unfold them (the dialog holds one folded state for both tabs).
+    await page.getByRole('tab', { name: 'Export files' }).click();
     const review = page.getByTestId('publish-checks').locator('.publish-checks-toggle');
+    await review.waitFor();
+    expect(await page.getByTestId('export-health-summary').count()).toBe(1);
     expect(await review.getAttribute('aria-expanded')).toBe('false');
+    expect(await page.evaluate('window.__modals.filter(Boolean)')).toEqual(['export']);
     // Enter pressed again, on purpose, works: it unfolds them, and on the link to them opens Project health.
     await review.focus();
     await page.keyboard.press('Enter');
@@ -117,6 +126,41 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     await page.getByTestId('export-health-summary').getByRole('button', { name: 'Review in Project health' }).focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate('window.__modals.filter(Boolean)')).toEqual(['export', 'health']);
+    expect(errors).toEqual([]);
+  });
+
+  it('opens Notes & tasks at the new-task field or task list from Cmd/Ctrl+K without switching the right panel (#2890)', async () => {
+    // Reopen Command menu with Inspector active on the right dock.
+    await page.evaluate(`window.__store.setState({ modal: { kind: 'cmdk' }, rightTab: 'inspect', dockOpen: true, notesOpen: false, notesFocusRequest: null })`);
+    const search = page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+    await search.fill('add a project task');
+    await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Add a project task…');
+    await page.keyboard.press('Enter');
+    await page.locator('.notes-popover [data-task-composer]').waitFor();
+    await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('New task');
+    expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
+    expect(await page.locator('[data-tasks]').count()).toBe(1);
+
+    // Project tasks row opens (or retargets) the popover at the Project tasks heading.
+    await page.evaluate(`window.__store.setState({ modal: { kind: 'cmdk' }, rightTab: 'inspect' })`);
+    await search.fill('project tasks');
+    await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Project tasks');
+    await page.keyboard.press('Enter');
+    await page.locator('.notes-popover [data-tasks-heading]').waitFor();
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Project tasks');
+    expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
+
+    // Read-only projects hide "Add a project task…" and keep "Project tasks", and leave a closed dock closed.
+    await page.evaluate(`window.__store.setState((s) => ({ notesOpen: false, notesFocusRequest: null, dockOpen: false, modal: { kind: 'cmdk' }, snapshot: { ...s.snapshot, workspaceKey: 'w-ro', readOnly: { reason: 'Another window has this project open.' } } }))`);
+    await search.fill('project task');
+    await expect.poll(() => page.locator('[role="option"]').allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Project tasks')]));
+    expect((await page.locator('[role="option"]').allTextContents()).some((t) => t.includes('Add a project task'))).toBe(false);
+    // Calling showProjectTasks(true) on an initially read-only opening falls back to focusing the heading without a composer.
+    await page.evaluate(`window.__store.setState({ modal: null }); window.__showProjectTasks(true)`);
+    await page.locator('.notes-popover [data-tasks-heading]').waitFor();
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Project tasks');
+    expect(await page.locator('[data-task-composer]').count()).toBe(0);
+    expect(await page.evaluate('window.__store.getState().dockOpen')).toBe(false);
     expect(errors).toEqual([]);
   });
 });

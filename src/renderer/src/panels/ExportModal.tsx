@@ -1,5 +1,5 @@
 import { projectTasks } from '@shared/tasks';
-import { runsOnNode } from '@shared/deploy-target';
+import { runsOnNode, settledDeployTarget, type ServerCode } from '@shared/deploy-target';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { ChevronRight, CircleAlert, CircleCheck, Copy, FolderCode, Globe, HardDriveDownload, Info, ListChecks, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
@@ -9,7 +9,7 @@ import type { SiteEntry } from '@shared/collections';
 import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportNotesConsent, type ExportProgress, type ExportResult, type ExportStage, type RecentExport, type UnexportedChanges } from '@shared/api';
 import { api, applyOps, confirmDialog, editRunStatus, getState, keepSamples, setState, toast, useStore, type PublishTab, type State } from '../store';
 import { contentMode } from '../lib/content-mode';
-import { Modal, Segmented, Spinner, SwitchRow, Tabs, openSection } from '../components/ui';
+import { Modal, Segmented, Spinner, SwitchRow, Tabs, claimDialogFocus, openSection } from '../components/ui';
 import { contentChoiceCount, goToShellPart, noteContentChoice, openAsset, openCollectionList, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
 import { treeFor } from '../lib/model';
 import { settleEdits } from '../lib/leave';
@@ -515,7 +515,8 @@ function FailedSyncs({ syncs, held, disabled, flat = false }: { syncs: readonly 
     noteContentChoice();
     const choice = contentChoiceCount();
     const start = getState();
-    const view = (s: State) => JSON.stringify([s.snapshot?.workspaceKey, s.leftTab, s.mode, s.post?.entryId, s.postView]);
+    // The held workspace, whether or not its list shows; outside one, the sidebar's list.
+    const view = (s: State) => JSON.stringify([s.snapshot?.workspaceKey, s.workspace ?? s.leftTab, s.mode, s.post?.entryId, s.postView]);
     const from = view(start);
     // Another page chosen, not one that stands in for a page removed meanwhile.
     const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');
@@ -702,8 +703,8 @@ function fixLabel(d: EditorDestination, s: State): string {
  * site set to run as a server too, as Publish to web says why Static site is unavailable for it (#2525). Empty until
  * the answer comes.
  */
-function useStaticExportEndpoints(opening: string | undefined): { routes: string[]; check: (opts?: { strict?: boolean }) => Promise<string[] | null>; show: (routes: string[]) => void } {
-  const [found, setFound] = useState<{ opening: string; routes: string[] } | null>(null);
+function useStaticExportEndpoints(opening: string | undefined): { routes: string[]; code: ScannedCode | null; check: (opts?: { strict?: boolean }) => Promise<string[] | null>; scan: (opts?: { strict?: boolean }) => Promise<ScannedCode | null>; show: (routes: string[]) => void } {
+  const [found, setFound] = useState<({ opening: string } & ScannedCode) | null>(null);
   // Each scan's number: an answer to one asked before a later scan is dropped, so a slow one never overwrites a newer one.
   const asked = useRef(0);
   const live = useRef(opening);
@@ -713,29 +714,31 @@ function useStaticExportEndpoints(opening: string | undefined): { routes: string
    * `strict`: null too for an answer that could not look everywhere, or that a later scan has overtaken (one choosing
    * Static site goes only on a whole, current answer).
    */
-  const check = useCallback(async ({ strict = false }: { strict?: boolean } = {}): Promise<string[] | null> => {
+  const scan = useCallback(async ({ strict = false }: { strict?: boolean } = {}): Promise<ScannedCode | null> => {
     const at = live.current;
-    if (!at) return [];
+    if (!at) return { routes: [], complete: true };
     const n = ++asked.current;
     const r = await Promise.resolve()
       .then(() => api.project.staticExportEndpoints(at))
       .catch(() => null);
     if (live.current !== at || r?.ok !== true || !Array.isArray(r.routes)) return null;
-    const routes = r.routes.filter((x): x is string => typeof x === 'string');
-    if (strict && (r.complete !== true || n !== asked.current)) {
-      if (n === asked.current) setFound({ opening: at, routes });
+    // With the project's own server hook, the other server code Publish to web picks a site with a server for (#2798).
+    const code: ScannedCode = { routes: r.routes.filter((x): x is string => typeof x === 'string'), complete: r.complete === true, ...(typeof r.hook === 'string' && r.hook ? { hook: r.hook } : {}) };
+    if (strict && (!code.complete || n !== asked.current)) {
+      if (n === asked.current) setFound({ opening: at, ...code });
       return null;
     }
     // Shown only when no later scan was asked for since; the answer still goes to whoever asked (an export waiting on it).
-    if (n === asked.current) setFound({ opening: at, routes });
-    return routes;
+    if (n === asked.current) setFound({ opening: at, ...code });
+    return code;
   }, []);
+  const check = useCallback(async (opts: { strict?: boolean } = {}): Promise<string[] | null> => (await scan(opts))?.routes ?? null, [scan]);
   /** Show `routes` now, as the warning that stopped an export, over any scan still on its way. */
   const show = useCallback((routes: string[]) => {
     const at = live.current;
     if (!at) return;
     asked.current++;
-    setFound({ opening: at, routes });
+    setFound((was) => ({ opening: at, routes, complete: false, ...(was?.opening === at && was.hook ? { hook: was.hook } : {}) }));
   }, []);
   useEffect(() => {
     if (!opening) return;
@@ -748,8 +751,12 @@ function useStaticExportEndpoints(opening: string | undefined): { routes: string
       window.removeEventListener('focus', ask);
     };
   }, [opening, check]);
-  return { routes: found && found.opening === opening ? found.routes : [], check, show };
+  const now = found && found.opening === opening ? found : null;
+  return { routes: now ? now.routes : [], code: now && { routes: now.routes, complete: now.complete, ...(now.hook ? { hook: now.hook } : {}) }, check, scan, show };
 }
+
+/** The site's own server code as a scan found it (#2798), and whether it could look everywhere. */
+type ScannedCode = ServerCode & { routes: string[]; complete: boolean };
 
 export function ExportModal() {
   // A site built as a Node.js server (shared/deploy-target.ts) is exported as one, to start rather than upload.
@@ -852,11 +859,18 @@ export function ExportModal() {
     if (wasBusy.current && !hosting.busy && envActive) envRead();
     wasBusy.current = hosting.busy;
   }, [hosting.busy, envActive, envRead]);
-  const { routes: staticRoutes, check: checkServerEndpoints, show: showServerEndpoints } = useStaticExportEndpoints(workspaceKey);
+  const { routes: staticRoutes, code: serverCode, check: checkServerEndpoints, scan: scanServerCode, show: showServerEndpoints } = useStaticExportEndpoints(workspaceKey);
   // The export's warning is a static website's alone: a Node.js server answers the endpoints.
   const serverEndpoints = node ? NO_ROUTES : staticRoutes;
   // Read for each fix's label: Developer mode turned on since shows the section, and its button says so.
   const developerMode = useStore((s) => !!s.settings?.developerMode);
+  // The way Publish to web publishes the site, picked from what it contains (#2798): known once a scan could look
+  // everywhere. Outside Developer mode it is the pick; in Developer mode, the developer's own choice unless an endpoint
+  // needs a server. The dialog brings Site settings › Deployment into line with it (below), so that what is built,
+  // and every target read for it, follows the one setting.
+  const storedTarget = useStore((s) => s.snapshot?.state.site.deployTarget);
+  const wantedTarget = serverCode ? settledDeployTarget({ deployTarget: storedTarget }, serverCode, developerMode) : null;
+  const wantedMode: HostingPublishMode | null = wantedTarget && (wantedTarget === 'node' ? 'full' : 'static');
   // Each report carries its own id, shown on the result (data-report): the same report drawn again after a cancelled
   // retry keeps its id, a new one (even with the same words) gets another, so a test can tell them apart.
   const [result, setResult] = useState<(ExportResult & { report: string; fixesListed?: FixLine[] }) | null>(null);
@@ -1210,28 +1224,59 @@ export function ExportModal() {
   // The way it publishes, changed here as Site settings › Deployment changes it: an edit like any other, undone and kept
   // in versions as one (#2525). Not while the project can't be edited, or its design is protected (Content mode).
   const modeOff = readOnly || aiBusy || contentOn;
-  const changeMode = async (next: HostingPublishMode) => {
+  // `picked`: brought into line with the way SiteOrigin Builder picked (#2798), rather than chosen by a developer: a
+  // static site goes back to being picked each time (no deployTarget), and the change is said in the tab.
+  // Whether the edit was asked for: false when a check on the way (a later scan, the project moved on) stopped it first.
+  const changeMode = async (next: HostingPublishMode, picked = false): Promise<boolean> => {
     const snap = getState().snapshot;
-    if (locked || modeOff || modeSaving || !snap || snap.workspaceKey !== workspaceKey || publishModeOf(snap) === next) return;
+    if (locked || modeOff || modeSaving || !snap || snap.workspaceKey !== workspaceKey || publishModeOf(snap) === next) return false;
     // Static site stays unavailable while an endpoint of the site's own needs a server: asked afresh before it is
     // chosen, so a scan still on its way (or one that failed) never lets it through.
-    if (next === 'static' && staticRoutes.length) return;
+    if (next === 'static' && staticRoutes.length) return false;
     // The dialog it was chosen in: one closed (or closed and opened again) while its scan ran changes nothing.
     const dialog = getState().modal;
     setModeSaving(true);
     try {
       if (next === 'static') {
-        const now = await checkServerEndpoints({ strict: true });
-        if (now === null || now.length) return;
+        const now = await scanServerCode({ strict: true });
+        if (now === null || now.routes.length) return false;
+        // Picked: the site's server code as it is now, a server hook come back meanwhile among it, still picks it.
+        const state = getState();
+        if (picked && settledDeployTarget(state.snapshot?.state.site ?? {}, now, !!state.settings?.developerMode) !== 'static') return false;
       }
       const at = getState().snapshot;
-      if (getState().modal !== dialog || !at || at.workspaceKey !== snap.workspaceKey || publishModeOf(at) === next) return;
+      if (getState().modal !== dialog || !at || at.workspaceKey !== snap.workspaceKey || publishModeOf(at) === next) return false;
       // Applied only to the project as the author saw it when choosing: an undo, or another window's change, since refuses it.
-      await applyOps([{ type: 'site.update', deployTarget: next === 'full' ? 'node' : 'static' }], next === 'full' ? 'Publish as a full site' : 'Publish as a static site', undefined, snap.revision);
+      const from = publishModeOf(at);
+      // A developer's own choice since is no change of the pick's: the notice of one goes.
+      if (!picked) setFlipped(null);
+      const done = await applyOps([{ type: 'site.update', deployTarget: next === 'full' ? 'node' : picked ? null : 'static' }], next === 'full' ? 'Publish with a server' : 'Publish as a static site', undefined, snap.revision);
+      if (picked && done && from) setFlipped({ opening: snap.workspaceKey, from, to: next });
+      return true;
     } finally {
       setModeSaving(false);
     }
   };
+  // The pick changed since the site was last set (an endpoint or a server hook added, or the last one taken away):
+  // Deployment follows it once, as an edit like any other, and the tab says so and where Publish goes now. Once for
+  // each pick in an opening of the dialog, so an undo of it is not fought; while it can't be changed (Content mode, an
+  // undo), Publish waits, saying why.
+  const [flipped, setFlipped] = useState<{ opening: string; from: HostingPublishMode; to: HostingPublishMode } | null>(null);
+  // How many times each pick has been followed in this opening: twice at most, so a check that keeps failing (a scan
+  // the main process can't answer) is never asked again and again.
+  const followed = useRef(new Map<string, number>());
+  const pickKey = wantedMode && serverCode ? `${workspaceKey}\n${wantedMode}\n${serverCode.routes.join('\n')}\n${serverCode.hook ?? ''}` : '';
+  useEffect(() => {
+    // Not while a host's controls are at work (a site being made and chosen for the way it goes out now).
+    const tries = followed.current.get(pickKey) ?? 0;
+    if (tab !== 'publish' || !wantedMode || wantedMode === mode || locked || modeOff || modeSaving || hosting.held || tries >= 2) return;
+    const key = pickKey;
+    // Asked for: never again for this pick, so an undo of it is not fought. Stopped before it was (a later scan, the
+    // project moved on): followed once more when the dialog settles.
+    followed.current.set(key, tries + 1);
+    void changeMode(wantedMode, true).then((asked) => void (asked && followed.current.set(key, 2)));
+  });
+  const pickPending = !!wantedMode && wantedMode !== mode;
   // Password protected, published to Vercel or Netlify (#2620): the author confirms the host's own protection is on, for
   // this project's opening, target and way of publishing. Kept through an attempt that put nothing live; asked again
   // once one did, or once any of those changed.
@@ -1254,12 +1299,19 @@ export function ExportModal() {
    * already in a web server folder, backed up first (#2659). `resume`: from the Public URL asked for (#2641), for the
    * target it was asked about and no other, the way Publish was pressed then.
    */
+  // A domain removal is in flight: pause Publish until it finishes and the live address refresh starts.
+  const [domainRemoving, setDomainRemoving] = useState(false);
+  const domainRemovingRef = useRef(false);
+  const setRemovingDomain = useCallback((removing: boolean) => {
+    domainRemovingRef.current = removing;
+    setDomainRemoving(removing);
+  }, []);
   const publishNow = ({ replaceLive, force, replaceSite }: PublishPress = {}, resume?: PublishResume, confirmed?: { key: string; url: string }) => {
     if (resume && resume.key !== publicAddress.key) return;
     // A domain made the Public URL from Your own domain (#2645): for the target it was confirmed for, and no other.
     if (confirmed && confirmed.key !== publicAddress.key) return;
-    if (locked || websiteUnavailable || modeSaving || hosting.checking || !hosting.binding || !hosting.publishable) return;
-    if (mode === 'static' && staticRoutes.length) return;
+    if (locked || websiteUnavailable || domainRemovingRef.current || modeSaving || hosting.checking || !hosting.binding || !hosting.publishable) return;
+    if ((mode === 'static' && staticRoutes.length) || pickPending) return;
     if (hostPassword && !hostPassword.confirmed) {
       // Unticked while the Public URL was asked about: to the box, so nothing seems to have been published.
       rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-host-password"] input')?.focus();
@@ -1285,15 +1337,14 @@ export function ExportModal() {
       // site's variables are read again too: one the host lacks asks first (#2526). Then the Public URL the website is
       // built with (#2641): set to the target's address when it has none.
       ready: async (stopped) => {
-        if (asked === 'full') {
-          if (!(await env.confirmMissing(bindingId))) return null;
-        } else {
-          const now = await checkServerEndpoints();
-          if (now?.length) {
-            showServerEndpoints(now);
-            return null;
-          }
-        }
+        // The site's server code again (#2798): one added or taken away since the tab last looked changes the way it
+        // publishes, so nothing goes to the target shown until the tab has followed it and said where Publish goes now.
+        const code = await scanServerCode();
+        const now = getState();
+        const settled = code && settledDeployTarget(now.snapshot?.state.site ?? {}, code, !!now.settings?.developerMode);
+        // The scan is kept as found, so the tab follows it at once.
+        if (settled && (settled === 'node' ? 'full' : 'static') !== asked) return null;
+        if (asked === 'full' && !(await env.confirmMissing(bindingId))) return null;
         const publicUrl = await publicAddress.prepare(urlAsked, stopped);
         return publicUrl === null ? null : { publicUrl };
       }
@@ -1302,9 +1353,12 @@ export function ExportModal() {
   useEffect(() => {
     if (hosting.busy || !publishSettle.current) return;
     publishSettle.current = false;
+    // The site's server code again: a publish the main process refused for a server hook that came meanwhile (#2798)
+    // is followed at once, and the tab says where Publish goes now.
+    void checkServerEndpoints();
     // Refused before it started for an endpoint that needs a server: to the tab's own note saying Static site is
     // unavailable. Stopped to ask for the website's address, or to say its Public URL is another: to what does.
-    (publishOutcomeRef.current ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-ask-url"] :is(input, button)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"] button:not(:disabled)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? publishRef.current)?.focus();
+    (publishOutcomeRef.current ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-ask-url"] :is(input, button)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"] button:not(:disabled)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-mode-picked"]') ?? publishRef.current)?.focus();
   }, [hosting.busy]);
   // What asks to publish once a save has landed publishes as the dialog stands then, not as it did when it was asked.
   const publishLatest = useRef(publishNow);
@@ -1313,10 +1367,10 @@ export function ExportModal() {
   const addressNow = useRef(publicAddress);
   addressNow.current = publicAddress;
   // What stops a publish as Publish would see it: the offer to publish with a domain waits for it too.
-  const domainPublishBlocked = websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable || (mode === 'static' && staticRoutes.length > 0) ? 'Clear what stops the website from publishing first, then use this as the Public URL.' : '';
+  const domainPublishBlocked = websiteUnavailable || modeSaving || pickPending || !hosting.binding || !hosting.publishable || (mode === 'static' && staticRoutes.length > 0) ? 'Clear what stops the website from publishing first, then use this as the Public URL.' : '';
   // And once the question is answered: a publish or a host's controls begun meanwhile stop it too.
   const blockedNow = useRef(false);
-  blockedNow.current = !!domainPublishBlocked || locked || hosting.held;
+  blockedNow.current = !!domainPublishBlocked || locked || hosting.held || domainRemoving;
   /**
    * A domain live at the host made the Public URL (#2645), asked first: then set as an edit like any other, and the
    * website published again, to the target it was asked about and no other.
@@ -1550,14 +1604,14 @@ export function ExportModal() {
           </span>
           {publishedOnly ? (
             <>
-              <span className="export-card-line">Your site’s published pages and entries as an editable project, {formatWords}. Open it in SiteOrigin Builder for a handover, or keep building it with standard developer tools. Drafts, unused library files and the originals of cropped images are left out.</span>
+              <span className="export-card-line">Your site’s published pages and entries as an editable project, {formatWords}. Edit visually in SiteOrigin Builder, or edit and build the source code with standard developer tools. Drafts, unused library files and the originals of cropped images are left out.</span>
               <span className="export-card-line export-card-photos" data-testid="export-source-photo-privacy">
                 <MapPinOff aria-hidden /> <span>Removes where photos, videos and recordings were made, and the camera and device details.</span>
               </span>
             </>
           ) : (
             <>
-              <span className="export-card-line">Your site’s editable project, {formatWords}. Open it in SiteOrigin Builder for a backup, handover or class submission, or keep building it with standard developer tools.</span>
+              <span className="export-card-line">Your site’s editable project, {formatWords}. Edit visually in SiteOrigin Builder, or edit and build the source code with standard developer tools.</span>
               {extrasText && (
                 <span className="export-card-line" data-testid="export-source-extras">
                   {extrasText}
@@ -1699,7 +1753,7 @@ export function ExportModal() {
         </>
       ) : (
         <>
-          {!shown && !busy && <p className="export-intro">Save the website to upload to any host yourself, or the editable project to hand to a developer. Neither needs SiteOrigin Builder to run.</p>}
+          {!shown && !busy && <p className="export-intro">Save your website files for hosting, or an editable project for backup or handoff.</p>}
           {choice}
           {unexported && <UnexportedNote changes={unexported} again={!readOnly} />}
           {history}
@@ -1707,6 +1761,56 @@ export function ExportModal() {
         </>
       )}
     </div>
+  );
+
+  // On Publish to web the task leads (#2866): the address question and what is worth checking follow the target card, or
+  // the destination being set up, instead of standing above the tabs before it. Blockers stay above: they stop Publish.
+  const targetFirst = tab === 'publish';
+  const afterTarget = (
+    <>
+          {/* The Public URL to set before a publish builds (#2641): a step, not a suggestion, so never folded away. */}
+          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held || domainRemoving} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current({}, resume)} />
+          {!locked && (checks.kinds > 0 || samplesKept.length > 0 || (plan && pagesText?.long && !held)) ? (
+            <section className={`publish-checks${checks.reach ? ' is-advisory' : ''}`} data-testid="publish-checks" aria-labelledby="publish-checks-title">
+              <button type="button" className="publish-checks-toggle" aria-expanded={checksShown} aria-controls="publish-checks-body" aria-labelledby="publish-checks-title publish-checks-go" aria-describedby={checksShown ? undefined : 'publish-checks-line'} disabled={locked} onClick={() => setChecksOpen(!checksShown)}>
+                {checks.reach ? <TriangleAlert className="publish-checks-mark" aria-hidden /> : <ListChecks className="publish-checks-mark" aria-hidden />}
+                <span className="publish-checks-text">
+                  <strong id="publish-checks-title">{publishedOnce ? 'Worth checking on your website' : 'Before you publish'}</strong>
+                  <span id="publish-checks-line" hidden={checksShown}>
+                    <span className="publish-checks-lead">{checks.lead || (samplesKept.length ? 'Nothing left to check. Sample contact details are kept as you chose.' : 'Nothing left to check.')}</span>
+                    {/* The rest are counted inside, not here: one line says what visitors would meet, and that it is the
+                        author's call, so a long count of suggestions never reads as work standing between them and Publish. */}
+                    {checks.lead && (
+                      <span className="publish-checks-also" data-testid="publish-checks-optional">
+                        {checks.also.length > 0 ? 'Optional, with more suggestions inside.' : 'Optional.'}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                <span className="publish-checks-go" id="publish-checks-go">
+                  {checksShown ? 'Hide' : 'Review'}
+                  <ChevronRight size={14} aria-hidden />
+                </span>
+              </button>
+              <div className="publish-checks-body" id="publish-checks-body" hidden={!checksShown}>
+                {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen flat onSettle={() => firstControl()?.focus()} />}
+                <EndedNotices notes={noticeNotes} disabled={locked} flat />
+                <FailedSyncs syncs={sourceSyncs} held={!!held} disabled={locked} flat />
+                {openTasks > 0 && (
+                  <p className="export-health" data-testid="export-tasks-summary">
+                    <span id="export-tasks-line">{openTasks === 1 ? '1 open task is still on your project to-do list.' : `${openTasks} open tasks are still on your project to-do list.`}</span>
+                    <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-tasks-line" onClick={() => (claimDialogFocus(), setState({ modal: null }), showProjectTasks(false))}>
+                      View tasks
+                      <ChevronRight size={13} aria-hidden />
+                    </button>
+                  </p>
+                )}
+                {health && <HealthSummary notes={health} disabled={locked} />}
+                {plan && pagesText?.long && !held && <PageLists published={plan.published} drafts={plan.drafts} />}
+              </div>
+            </section>
+          ) : null}
+    </>
   );
 
   return (
@@ -1826,7 +1930,7 @@ export function ExportModal() {
                 <span className="export-blocker-text" id="export-server-endpoints-summary">
                   <strong>{serverEndpoints.length === 1 ? 'An API endpoint may need a server.' : `${serverEndpoints.length} API endpoints may need a server.`}</strong>{' '}
                   <span>
-                    {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so building a static website stops at {serverEndpoints.length === 1 ? 'it' : 'them'} unless a prerendered page fetches {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Full site under Deployment, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
+                    {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so building a static website stops at {serverEndpoints.length === 1 ? 'it' : 'them'} unless a prerendered page fetches {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Site with server under Deployment, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
                   </span>
                 </span>
                 <span className="export-blocker-actions">
@@ -1875,53 +1979,7 @@ export function ExportModal() {
               </div>
             </div>
           )}
-          {/* The Public URL to set before a publish builds (#2641): a step, not a suggestion, so never folded away. */}
-          <PublicUrlNotes address={publicAddress} editable={!readOnly && !aiBusy} disabled={locked || hosting.held} publishing={tab === 'publish'} onPublish={(resume) => publishLatest.current({}, resume)} />
-          {!locked && (checks.kinds > 0 || samplesKept.length > 0 || (plan && pagesText?.long && !held)) ? (
-            <section className={`publish-checks${checks.reach ? ' is-advisory' : ''}`} data-testid="publish-checks" aria-labelledby="publish-checks-title">
-              <button type="button" className="publish-checks-toggle" aria-expanded={checksShown} aria-controls="publish-checks-body" aria-labelledby="publish-checks-title publish-checks-go" aria-describedby={checksShown ? undefined : 'publish-checks-line'} disabled={locked} onClick={() => setChecksOpen(!checksShown)}>
-                {checks.reach ? <TriangleAlert className="publish-checks-mark" aria-hidden /> : <ListChecks className="publish-checks-mark" aria-hidden />}
-                <span className="publish-checks-text">
-                  <strong id="publish-checks-title">{publishedOnce ? 'Worth checking on your website' : 'Before you publish'}</strong>
-                  <span id="publish-checks-line" hidden={checksShown}>
-                    <span className="publish-checks-lead">{checks.lead || (samplesKept.length ? 'Nothing left to check. Sample contact details are kept as you chose.' : 'Nothing left to check.')}</span>
-                    {checks.also.length > 0 && (
-                      <span className="publish-checks-also">
-                        <span className="sr-only">Also </span>
-                        {checks.also.map((a, i) => (
-                          <span key={a}>
-                            {i > 0 && <span aria-hidden> · </span>}
-                            {i > 0 && <span className="sr-only">, </span>}
-                            {a}
-                          </span>
-                        ))}
-                      </span>
-                    )}
-                  </span>
-                </span>
-                <span className="publish-checks-go" id="publish-checks-go">
-                  {checksShown ? 'Hide' : 'Review'}
-                  <ChevronRight size={14} aria-hidden />
-                </span>
-              </button>
-              <div className="publish-checks-body" id="publish-checks-body" hidden={!checksShown}>
-                {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen flat onSettle={() => firstControl()?.focus()} />}
-                <EndedNotices notes={noticeNotes} disabled={locked} flat />
-                <FailedSyncs syncs={sourceSyncs} held={!!held} disabled={locked} flat />
-                {openTasks > 0 && (
-                  <p className="export-health" data-testid="export-tasks-summary">
-                    <span id="export-tasks-line">{openTasks === 1 ? '1 open task is still on your project to-do list.' : `${openTasks} open tasks are still on your project to-do list.`}</span>
-                    <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-tasks-line" onClick={() => (setState({ modal: null }), showProjectTasks(false))}>
-                      View tasks
-                      <ChevronRight size={13} aria-hidden />
-                    </button>
-                  </p>
-                )}
-                {health && <HealthSummary notes={health} disabled={locked} />}
-                {plan && pagesText?.long && !held && <PageLists published={plan.published} drafts={plan.drafts} />}
-              </div>
-            </section>
-          ) : null}
+          {!targetFirst && afterTarget}
           </div>
         )}
         <Tabs<PublishTab>
@@ -1944,9 +2002,9 @@ export function ExportModal() {
                     hosting={hosting}
                     env={env}
                     envDisabled={readOnly || modeSaving}
-                    domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url) }}
-                    choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }}
-                    unavailable={websiteUnavailable}
+                    domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url), onDomainRemoved: publicAddress.refresh, onRemovingChange: setRemovingDomain, ...(publicAddress.live ? { askedAddress: publicAddress.live } : {}) }}
+                    choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes, developer: developerMode, code: serverCode && wantedTarget ? serverCode : null, pending: pickPending ? wantedMode : null, onFollow: modeOff ? null : () => wantedMode && void changeMode(wantedMode, true), flipped: flipped && flipped.opening === workspaceKey && flipped.to === mode ? flipped.from : null }}
+                    unavailable={websiteUnavailable || domainRemoving}
                     describedBy={websiteBlockedBy}
                     locked={locked}
                     hostPassword={hostPassword}
@@ -1954,6 +2012,7 @@ export function ExportModal() {
                     publishRef={publishRef}
                     outcomeRef={publishOutcomeRef}
                     gitBusy={!!gitBusy}
+                    afterTarget={targetFirst ? afterTarget : null}
                     git={state ? (shown, onConnected) => <GitPublish key={`git-${workspaceKey}`} shown={shown} onConnected={onConnected} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} /> : undefined}
                   />
                 </>

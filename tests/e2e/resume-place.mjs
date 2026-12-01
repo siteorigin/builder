@@ -24,7 +24,7 @@ assert.equal(s0.components[s0.pages[home].nodes[cta].definitionId].componentId, 
 assert.ok(s0.pages[home].rootIds.length >= 6, 'Home is long enough to scroll');
 
 const crumbs = win.getByRole('navigation', { name: 'Selected element' });
-const pageShown = win.locator('.project-title .page');
+const pageShown = win.locator('.toolbar-page .page');
 const scrollY = () => frame.locator('html').evaluate(() => Math.round(window.scrollY));
 const scrollTo = (y) => frame.locator('html').evaluate((html, y) => window.scrollTo({ top: y, behavior: 'instant' }), y);
 /** The element the page draws for a node of the page (a managed component is drawn by its design's root). */

@@ -45,10 +45,10 @@ try {
   const hours = contact.nodes[nodeId].props.items.find((i) => i.label === 'Hours');
   const owner = { kind: 'page', id: contact.id };
   assert.equal((await apply([{ type: 'instance.setProp', owner, nodeId, prop: 'items', itemId: hours.id, value: { value: HOURS } }])).ok, true);
-  await eventually(async () => assert.match(await win.locator('.toolbar .project-title').innerText(), /Home/));
+  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Home/));
 
   step('the composer asks a read-only question');
-  await win.locator('.dock-tab', { hasText: 'AI' }).click();
+  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
   await message().waitFor();
   assert.equal(await message().getAttribute('placeholder'), 'What would you like to change?', 'a new message is an edit unless the author chooses Ask');
   await win.getByRole('button', { name: /^What your next message does: Edit/ }).click();
@@ -67,7 +67,7 @@ try {
   await message().press('Enter');
   await win.locator('.canvas-notice.ai-run', { hasText: 'reading the site' }).waitFor({ timeout: 15000 });
   assert.doesNotMatch(await win.locator('.canvas-notice.ai-run').innerText(), /editing this site/);
-  assert.equal(await win.locator('.dock-tab .live').getAttribute('aria-label'), 'Reading the site');
+  assert.equal(await win.locator('.ai-column-head .live').getAttribute('aria-label'), 'Reading the site');
   assert.match(await win.locator('.run-strip .run-phase').innerText(), /Reading the site/);
   const edit = await apply([{ type: 'instance.setProp', owner, nodeId, prop: 'heading', value: 'Visit the studio' }]);
   assert.equal(edit.ok, true, `an edit during a question is saved, not refused (${edit.error?.message ?? ''})`);
@@ -122,7 +122,7 @@ try {
   await win.evaluate(() => localStorage.setItem('section:content', '0'));
   const before = await snapshot();
   await log().getByRole('button', { name: 'Open in inspector' }).click();
-  await eventually(async () => assert.match(await win.locator('.toolbar .project-title').innerText(), /Contact/));
+  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Contact/));
   await win.locator('#dock-panel-inspect .insp-name h3', { hasText: 'Contact details' }).waitFor();
   assert.equal(await win.locator(`#list-head-${hours.id}`).getAttribute('aria-expanded'), 'true');
   await eventually(async () => {
@@ -139,11 +139,11 @@ try {
 
   step('once the row is gone, the same button says so and nothing moves');
   assert.equal((await apply([{ type: 'instance.listRemove', owner, nodeId, prop: 'items', itemId: hours.id }])).ok, true);
-  await win.locator('.dock-tab', { hasText: 'AI' }).click();
+  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
   await log().getByRole('button', { name: 'Open in inspector' }).click();
   await win.locator('.toast', { hasText: 'Value can no longer be opened' }).waitFor();
-  assert.match(await win.locator('.toolbar .project-title').innerText(), /Contact/);
-  assert.equal(await win.locator('.dock-tab', { hasText: 'AI' }).getAttribute('aria-selected'), 'true', 'the AI panel stays open; nothing moves');
+  assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Contact/);
+  assert.equal(await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed'), 'true', 'the AI column stays open; nothing moves');
 
   assert.deepEqual(errors, [], 'no page errors');
   passed = true;

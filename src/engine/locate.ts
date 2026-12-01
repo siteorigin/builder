@@ -183,7 +183,7 @@ const imageNamed = (state: ProjectState, id: unknown) => (typeof id === 'string'
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /**
- * Each site setting under Site styles: its section, the group inside it when it has one, and the control's label
+ * Each site setting under Site settings or Site styles: its section, the group inside it when it has one, and the control's label
  * (see SiteStyles, AgentDiscovery, CrawlerPolicy, SiteSearchFields and RedirectsManager), with the value it holds.
  */
 function siteSetting(state: ProjectState, field: SiteField): { path: string[]; value: unknown } {
@@ -194,7 +194,7 @@ function siteSetting(state: ProjectState, field: SiteField): { path: string[]; v
     case 'name':
       return details('Website', 'Site name', site.name);
     case 'description':
-      return details('Website', 'Default description', site.description);
+      return details('Website', 'Default search description', site.description);
     case 'baseUrl':
       return details('Website', 'Public URL', site.baseUrl);
     case 'favicon':
@@ -276,9 +276,10 @@ const clipped = (v: string) => {
  */
 export function locate(state: ProjectState, dest: LocatedDestination, currentPageId?: string | null): LocatedPlace {
   if (dest.kind === 'site') {
-    if (!SITE_FIELDS.includes(dest.field)) return { ok: false, message: 'Site styles has no such setting.', hint: `Its settings: ${SITE_FIELDS.join(', ')}.` };
+    if (!SITE_FIELDS.includes(dest.field)) return { ok: false, message: 'Site settings and Site styles have no such setting.', hint: `Its settings: ${SITE_FIELDS.join(', ')}.` };
     const { path, value } = siteSetting(state, dest.field);
-    return { ok: true, path: ['Site styles', ...path], value };
+    // Site details is in Site settings (#2894); the other site settings are still in Site styles.
+    return { ok: true, path: [path[0] === 'Site details' ? 'Site settings' : 'Site styles', ...path], value };
   }
   if (dest.kind === 'colors') {
     const dual = hasDarkPalette(state.tokens);

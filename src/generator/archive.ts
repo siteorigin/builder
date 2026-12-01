@@ -1,6 +1,7 @@
 /**
  * A collection's index and its category and tag archive pages (see shared/archives.ts), written as static pages inside the site's
- * own header and footer. Each lists its share of the collection's published entries, newest first, in the ready-made
+ * own header and footer. Each lists its share of the collection's published entries in the collection's order
+ * (`entryOrder` when set, otherwise newest first), in the ready-made
  * layout the collection chooses (shared/archive-presets.ts): cards (featured picture, categories, title, date and
  * author, or a record's facts, and excerpt), each one link to its entry through its title, or whole posts one after
  * another. It links to the pages before and after it in its series,

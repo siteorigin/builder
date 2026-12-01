@@ -360,6 +360,27 @@ function versionIdOf(v: unknown): string | null {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/**
+ * Every deployment Cloudflare lists, newest first, by the name liveDeployment gives each (its ID, else the version taking
+ * all its traffic), with each version's share; null when the reply can't be read, or a deployment in it has no name or time.
+ */
+function deploymentsOf(result: unknown): { id: string; at: number; versions: { id: string; percentage: number }[] }[] | null {
+  const list = Array.isArray(result) ? result : isObject(result) && Array.isArray(result.deployments) ? result.deployments : null;
+  if (!list) return null;
+  const read = list.map((d) => {
+    if (!isObject(d)) return null;
+    const at = typeof d.created_on === 'string' ? Date.parse(d.created_on) : NaN;
+    const versions = (Array.isArray(d.versions) ? d.versions : []).filter(isObject).flatMap((v) => {
+      const id = versionIdOf(v.version_id);
+      return id && typeof v.percentage === 'number' ? [{ id, percentage: v.percentage }] : [];
+    });
+    const id = typeof d.id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(d.id) ? d.id : (versions.find((v) => v.percentage === 100)?.id ?? null);
+    return id && Number.isFinite(at) ? { id, at, versions } : null;
+  });
+  if (read.some((d) => !d)) return null;
+  return (read as NonNullable<(typeof read)[number]>[]).sort((a, b) => b.at - a.at);
+}
+
 /** The deployment taking the Worker's traffic now: the newest Cloudflare lists, with each version's share. */
 function latestDeployment(result: unknown): { id: string | null; createdOn: string | null; versions: { id: string; percentage: number }[] } | null {
   const list = Array.isArray(result) ? result : isObject(result) && Array.isArray(result.deployments) ? result.deployments : null;
@@ -546,8 +567,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
 
   async function deployServer(token: string, request: ServerDeployRequest): Promise<DeployOutcome> {
     const { signal, artifact } = request;
-    if (request.kind !== 'worker') throw new HostingError('unsupported-target', 'A full site goes to a Cloudflare Worker, not a Pages project.');
-    if (artifact.provider !== 'cloudflare') throw new HostingError('unsupported-target', 'The full site was built for another host, so it was not published to Cloudflare.');
+    if (request.kind !== 'worker') throw new HostingError('unsupported-target', 'A site with a server goes to a Cloudflare Worker, not a Pages project.');
+    if (artifact.provider !== 'cloudflare') throw new HostingError('unsupported-target', 'The site with a server was built for another host, so it was not published to Cloudflare.');
     const name = request.siteId;
     const path = scriptPath(request.accountId, name);
     const total = artifact.assets.files.length;
@@ -842,7 +863,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
   }
 
   const envPath = (target: EnvTarget) => {
-    if (target.kind !== 'worker') throw new HostingError('unsupported-target', 'Variables are set on a Cloudflare Worker, for a full site.');
+    if (target.kind !== 'worker') throw new HostingError('unsupported-target', 'Variables are set on a Cloudflare Worker, for a site with a server.');
     return `${scriptPath(target.accountId, target.siteId)}/secrets`;
   };
 
@@ -858,13 +879,27 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     return names.filter((n) => have.has(n));
   }
 
-  async function setEnv(token: string, target: EnvTarget, name: string, value: string, signal?: AbortSignal): Promise<void> {
+  async function setEnv(token: string, target: EnvTarget, name: string, value: string, signal?: AbortSignal, owned?: readonly string[]): Promise<{ redeployed: string } | void> {
+    const path = envPath(target);
+    const deployments = async () => deploymentsOf((await retried<unknown>(`${scriptPath(target.accountId, target.siteId)}/deployments`, { auth: token, signal })).result);
+    // What the Worker served just before, when the project counts some deployment there as its own (#2868).
+    const before = owned?.length ? await deployments().catch(() => null) : null;
     try {
       // Sent once: Cloudflare deploys the live version again with each secret it sets.
-      await call<unknown>(envPath(target), { auth: token, method: 'PUT', json: { name, text: value, type: 'secret_text' }, secrets: [value], signal });
+      await call<unknown>(path, { auth: token, method: 'PUT', json: { name, text: value, type: 'secret_text' }, secrets: [value], signal });
     } catch (e) {
       throw secretError(e, name, target);
     }
+    // The secret's own deployment is the project's only when the Worker served the project's own just before, and it is
+    // the one deployment made since: a new version, wholly live, of none deployed before (a rollback is an earlier one).
+    const was = before?.[0];
+    if (!was || !owned!.includes(was.id)) return;
+    const after = await deployments().catch(() => null);
+    const made = after?.[0];
+    if (!made || after![1]?.id !== was.id || made.id === was.id || made.at <= was.at) return;
+    if (made.versions.length !== 1 || made.versions[0].percentage !== 100) return;
+    if (before!.some((d) => d.versions.some((v) => v.id === made.versions[0].id))) return;
+    return { redeployed: made.id };
   }
 
   /**

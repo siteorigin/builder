@@ -12,7 +12,7 @@
  * A HostingError from deployFiles is the provider's definite answer (`auth-rejected`, `not-found`, `failed`: nothing
  * went live); anything else it throws is read as `outcome-unknown`, since the deployment may have gone live.
  */
-import { HOSTING_PROVIDER_LABELS, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingErrorCode, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind } from '@shared/hosting';
+import { HOSTING_PROVIDER_LABELS, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingErrorCode, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind, type HostingVisitorAccess } from '@shared/hosting';
 import type { BuildOutcome } from '../runtime/manager';
 import type { HostingAuth, HostingRenewal } from './credentials';
 
@@ -172,8 +172,13 @@ export interface HostingProviderAdapter {
   /**
    * Set `name` on the target to `value`, in place of any value it had, kept secret where the host can keep it so. The
    * value goes to the host and nowhere else: never into a log, an error's message or anything returned.
+   *
+   * A host that deploys the live site again to set a value (a Cloudflare Worker) says which deployment that made
+   * (#2868), when the target served one of `owned` (the deployments the project counts as its own there) just before
+   * and nothing else was deployed since: `redeployed`, which the project counts as its own too. Nothing when it can't
+   * tell, so a deployment made at the host meanwhile is still asked about.
    */
-  setEnv?(token: string, target: EnvTarget, name: string, value: string, signal?: AbortSignal): Promise<void>;
+  setEnv?(token: string, target: EnvTarget, name: string, value: string, signal?: AbortSignal, owned?: readonly string[]): Promise<{ redeployed: string } | void>;
   /*
    * The author's own domains (#2644): a target's kind claims `domains` only with all four. `name` is always one
    * hostingDomainName (shared/hosting.ts) returned, and a domain is reported by that same name. Whether a name is an apex
@@ -199,6 +204,8 @@ export interface HostingProviderAdapter {
    * upload says what it finds.
    */
   checkTarget?(token: string, target: EnvTarget, signal: AbortSignal): Promise<void>;
+  /** Who the target's live address is open to (#2815), as the host says now. */
+  visitorAccess?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<HostingVisitorAccess>;
   /**
    * Renew a sign-in's access token with its refresh token (#2629): throws HostingRenewalRefused (credentials.ts) when
    * the host refuses it outright (`invalid_grant`, a 400 or 401), and anything else when it could not be asked or

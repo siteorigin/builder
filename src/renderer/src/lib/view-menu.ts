@@ -1,0 +1,113 @@
+/**
+ * Renderer side of the native View menu's panel and mode items (issue #2889): derives the small state snapshot sent to
+ * the main process and dispatches menu choices through the same actions the toolbar controls use.
+ */
+import type { EditorViewMenuSnapshot, ViewMenuAction } from '@shared/view-menu';
+import { openDialogs, openMenus } from '../components/ui';
+import { editRunStatus, getState, openRunThread, setState, toast, toggleSidebar, type State } from '../store';
+import { setMode } from './actions';
+import { aiChatUnavailable } from './remote-session';
+import { runPhase } from './savestate';
+import { activeWorkspace, canvasCovered } from './workspace';
+
+/** Derive the mounted editor's View menu state, or null when no project is open in the editor. */
+export function editorViewMenuSnapshot(s: Pick<State, 'screen' | 'snapshot' | 'leftTab' | 'workspace' | 'dockOpen' | 'aiOpen' | 'mode' | 'post' | 'postView'>): EditorViewMenuSnapshot | null {
+  if (s.screen !== 'editor' || !s.snapshot?.workspaceKey) return null;
+  const covered = canvasCovered(activeWorkspace(s));
+  return {
+    target: s.snapshot.workspaceKey,
+    sidebar: s.leftTab !== null,
+    rightPanel: s.dockOpen,
+    ai: s.aiOpen,
+    mode: covered ? 'other' : s.mode
+  };
+}
+
+let aiFocusSeq = 0;
+let aiFocusTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Cancel any deferred AI focus left over from an earlier View > AI Assistant click (e.g. on editor unmount). */
+export function cancelPendingAiFocus() {
+  aiFocusSeq++;
+  if (aiFocusTimer !== null) {
+    clearTimeout(aiFocusTimer);
+    aiFocusTimer = null;
+  }
+}
+
+function focusAiIfStillCurrent(seq: number, opening: string, beforeFocus: Element | null, allowRailFocus: boolean) {
+  if (seq !== aiFocusSeq || typeof document === 'undefined') return;
+  const now = getState();
+  if (now.leaving || now.screen !== 'editor' || now.snapshot?.workspaceKey !== opening || !now.aiOpen) return;
+  if (openDialogs.length || openMenus.count) return;
+  // If the user moved focus to another control while the thread was loading or the timer waited, leave it there.
+  // When opening AI closed the sidebar in a compact window, Editor's own focus fallback moves focus to `.rail`; still focus AI then.
+  const active = document.activeElement;
+  // Nor does the AI column's own heading, which takes focus as the column puts the right panel away (#2895).
+  if (active && active !== beforeFocus && active !== document.body && !(allowRailFocus && active.closest?.('.rail')) && !active.closest?.('#editor-ai')) return;
+  const composer = document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea');
+  if (composer) composer.focus();
+  else document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus({ focusVisible: true });
+}
+
+/**
+ * Open the AI assistant from View > AI Assistant: preserves selection, chat mode and scope (as Command Menu's Open AI
+ * chat does), jumps to the active question thread when a local edit run is waiting on an answer, and guards guests
+ * without an AI view.
+ */
+export function openAiFromViewMenu() {
+  const s = getState();
+  const unavailable = aiChatUnavailable(s);
+  if (unavailable) {
+    toast(unavailable, 'info');
+    return;
+  }
+  const opening = s.snapshot?.workspaceKey;
+  const beforeFocus = typeof document !== 'undefined' ? document.activeElement : null;
+  cancelPendingAiFocus();
+  const seq = aiFocusSeq;
+  setState({ aiOpen: true });
+  if (!opening) return;
+  const allowRailFocus = !!(s.leftTab && !getState().leftTab && beforeFocus?.closest?.('.side-panel'));
+  if (runPhase(editRunStatus(s)) === 'asking') {
+    void openRunThread().then((shown) => {
+      if (!shown || seq !== aiFocusSeq) return;
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus));
+      else focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus);
+    });
+    return;
+  }
+  aiFocusTimer = setTimeout(() => {
+    aiFocusTimer = null;
+    focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus);
+  }, 50);
+}
+
+/**
+ * Carry out a View menu panel or mode choice for `target` (the opening key it was chosen for). Returns true when
+ * dispatched, false if ignored because the editor is leaving, closed or showing a different opening.
+ */
+export function runViewMenuAction(action: ViewMenuAction, target: string): boolean {
+  const s = getState();
+  if (s.leaving || s.screen !== 'editor' || !s.snapshot || s.snapshot.workspaceKey !== target) return false;
+  switch (action) {
+    case 'sidebar':
+      toggleSidebar();
+      return true;
+    case 'right-panel':
+      setState({ dockOpen: !s.dockOpen });
+      return true;
+    // A checkbox, as the AI column is shown or hidden (#2895): checked, it hides the column.
+    case 'ai':
+      if (s.aiOpen) {
+        cancelPendingAiFocus();
+        setState({ aiOpen: false });
+      } else openAiFromViewMenu();
+      return true;
+    case 'edit':
+    case 'preview':
+      if (canvasCovered(activeWorkspace(s))) return false;
+      if (s.mode !== action) setMode(action);
+      return true;
+  }
+}

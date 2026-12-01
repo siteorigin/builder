@@ -2,7 +2,8 @@
 import type { GraphNode, ProjectState } from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
 import { SHELL_PARTS, partsShown, type ShellPart } from '@shared/page-shell';
-import { publishedEntryAt } from '@shared/inspect-target';
+import { collectionIndexAt, publishedEntryAt } from '@shared/inspect-target';
+import { hasArchiveLayout } from '@shared/archives';
 import { normalizeRoute } from '@shared/routes';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import type { InspectionDesc, InspectionIssue, InspectionRef, InspectionRhythmNote } from '@shared/inspection';
@@ -11,6 +12,7 @@ import { inspectionRef } from './model';
 interface Report {
   error?: unknown;
   path?: unknown;
+  archive?: unknown;
   sections?: unknown;
   images?: { failed?: unknown; sources?: unknown };
 }
@@ -29,10 +31,11 @@ const fileOf = (state: ProjectState, assetId: string) => {
 };
 
 /**
- * What a check of `key` loads and measures: a page, by its ID, or a published collection entry's page, by its address
- * (#2738). `route`: the address the preview serves it at; `ctx`: how the generator marks the nodes of the tree it
- * shows (`page:<id>`, or `template:<collection id>` for an entry, whose page is its collection's entry layout made
- * into that entry's, as the generator writes it); `parts`: the shared header and footer it shows.
+ * What a check of `key` loads and measures: a page, by its ID, a published collection entry's page, by its address
+ * (#2738), or a collection's index, by its address (#2850). `route`: the address the preview serves it at; `ctx`: how
+ * the generator marks the nodes of the tree it shows (`page:<id>`; `template:<collection id>` for an entry, whose page
+ * is its collection's entry layout made into that entry's, as the generator writes it; `archive:<collection id>` for an
+ * index, whose own layout is its tree, or none with the ready-made cards); `parts`: the shared header and footer it shows.
  */
 export interface MeasuredTree {
   route: string;
@@ -48,7 +51,16 @@ export function measuredTree(state: ProjectState | undefined, key: string): Meas
     return { route: page.route, ctx: `page:${key}`, tree: page, parts: partsShown(page) };
   }
   const found = publishedEntryAt(state, key);
-  if (!found) return null;
+  if (!found) {
+    const index = collectionIndexAt(state, key);
+    if (!index) return null;
+    const settings = index.collection.settings;
+    const layout = hasArchiveLayout(settings) ? (settings.archiveTemplate as MeasuredTree['tree']) : { rootIds: [], nodes: {} };
+    // A loop at the top of the layout renders its rows, with no element of its own to mark it: its rows say nothing of
+    // whether the load is current, since an index can list no entries.
+    const tree = { ...layout, rootIds: layout.rootIds.filter((id) => layout.nodes[id]?.kind !== 'repeat') };
+    return { route: index.route, ctx: `archive:${index.collectionId}`, tree, parts: [...SHELL_PARTS] };
+  }
   const { collection, entry, route } = found;
   const id = collection.settings.id;
   return { route, ctx: `template:${id}`, tree: materializeTemplate(state, collection, entry, entryNeighbours(state, id, entry.id)), parts: [...SHELL_PARTS] };
@@ -64,6 +76,17 @@ export function elsewhere(state: ProjectState | undefined, pageId: string, repor
   if (!r || r.error || typeof r.path !== 'string' || !state || Object.hasOwn(state.pages, pageId)) return false;
   const shown = measuredTree(state, pageId);
   return !!shown && normalizeRoute(r.path).toLowerCase() !== shown.route.toLowerCase();
+}
+
+/**
+ * Whether the measured load of a collection's index showed no index at all (the preview's not-found page, at the
+ * index's own address, before the server has the new index): the bridge says whether the page has an index's heading.
+ * Its sections cannot tell, since an index of ready-made cards has none of its own.
+ */
+export function notIndex(state: ProjectState | undefined, key: string, report: unknown): boolean {
+  const r = report as Report | null;
+  if (!r || r.error || typeof r !== 'object') return false;
+  return !!measuredTree(state, key)?.ctx.startsWith('archive:') && r.archive !== true;
 }
 
 /** Top-level sections of the page that the measured load did not render. */
@@ -84,8 +107,8 @@ export function failedImages(report: unknown): number {
 /**
  * The image nodes a page renders for certain: those under its sections' plain elements, and those placed in a
  * slot that a component built in the editor really shows. (A code component, or a slot with no place in its
- * component, may not show what is put in it. On an entry's page, a repeat may have no rows: a list of the
- * collection's other entries, on its only published one.)
+ * component, may not show what is put in it. On an entry's page or an index, a repeat may have no rows: a list of the
+ * collection's other entries, on its only published one, or of an index with nothing published yet.)
  */
 function renderedImageNodes(state: ProjectState, page: MeasuredTree['tree'], entry: boolean) {
   const out: Array<{ assetId: string }> = [];
@@ -118,7 +141,7 @@ export function missingImages(state: ProjectState | undefined, pageId: string, r
   const shown = measuredTree(state, pageId);
   if (!sources || !state || !shown) return [];
   const out: string[] = [];
-  for (const { assetId } of renderedImageNodes(state, shown.tree, shown.ctx.startsWith('template:'))) {
+  for (const { assetId } of renderedImageNodes(state, shown.tree, !shown.ctx.startsWith('page:'))) {
     const path = fileOf(state, assetId);
     if (path && !sources.includes(path) && !out.includes(path)) out.push(path);
   }

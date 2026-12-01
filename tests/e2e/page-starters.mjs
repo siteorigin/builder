@@ -41,12 +41,13 @@ try {
   // Focused, and writable once the project's conversation has loaded.
   const composerFocused = () =>
     eventually(async () => assert.deepEqual(await win.evaluate(() => [document.activeElement === document.querySelector('.composer textarea'), document.querySelector('.composer textarea')?.readOnly]), [true, false], 'the message box has focus'));
-  const chatOpen = () => eventually(async () => assert.equal(await win.locator('#dock-panel-chat').isVisible(), true, 'the AI panel is open'));
+  const chatOpen = () => eventually(async () => assert.equal(await win.locator('#editor-ai').isVisible(), true, 'the AI column is open'));
   const scopeIs = (title) => eventually(async () => assert.equal(await win.locator('.composer .scope-chip').getAttribute('aria-label'), `What the AI may change: ${title}`));
-  /** Leave the AI panel for the Inspector, so the next Write with AI has to open it. */
+  /** Hide the AI column, so the next Write with AI has to open it. */
   const leaveChat = async () => {
-    if (await win.locator('#dock-tab-inspect').isVisible()) await win.locator('#dock-tab-inspect').click();
-    await eventually(async () => assert.equal(await win.locator('#dock-panel-chat').isVisible(), false));
+    const toggle = win.locator('.toolbar .ai-toggle');
+    if ((await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click();
+    await eventually(async () => assert.equal(await win.locator('#editor-ai').isVisible(), false));
   };
 
   step('Add page offers every starter, with the page introduction first chosen');

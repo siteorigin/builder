@@ -1,24 +1,31 @@
 import type { ChatChange, ChatChangeView, ChatCheck, SiteStylesSection } from '@shared/api';
+import { isSiteDetailsField } from '@shared/site-settings';
 import { propBindingValue } from '@shared/bindings';
 import type { EditOperation } from '@shared/ops';
-import type { AltReview, GraphNode, ImageValue, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import type { AltReview, GraphNode, ImageValue, OwnerRef, PageDoc, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
 import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-presets';
-import { pageArticle } from '@shared/articles';
+import { pageArticle, todayArticleDate } from '@shared/articles';
 import { findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { entryFieldLabel } from '@shared/entry-fields';
+import { normalizeCollectionQuery } from '@shared/collection-query';
+import { listEmptyMessage, normalizeConnection } from '@shared/collection-rows';
 import { STYLE_PROPS } from '@shared/styles';
 import { catalogueComponent, getTheme } from '@catalogue/index';
 import { declaredTokens, styleSection } from '@engine/tokens';
 import { displayName, getTree, instancesOf } from '@engine/tree';
 import { altStillToCheck } from '@engine/alt-review';
 import type { HomeChange } from '@engine/apply';
+import { sameValue } from '@engine/restore';
+import { translationPeers } from '@shared/languages';
+import { showsPart } from '@shared/page-shell';
+import { patchPageStructuredData } from '@shared/page-structured-data';
 import type { CheckCount, InspectionChecks } from '@shared/inspection';
 import { shellPageLinks } from '@generator/checks';
 import { projectTasks } from '@shared/tasks';
 import { englishLanguageName } from '@shared/shell-languages';
 import { normalizeRoute } from '@shared/routes';
-import { publishedEntryAt } from '@shared/inspect-target';
+import { indexName, publishedEntryAt } from '@shared/inspect-target';
 
 // ---------------------------------------------------------------------------
 // Changes: what the run did, in words an author can act on
@@ -27,18 +34,11 @@ import { publishedEntryAt } from '@shared/inspect-target';
 const PRIMITIVES: Record<string, string> = { richtext: 'rich text', repeat: 'repeated items', slot: 'content area' };
 const CONTENT_FIELDS: Record<string, string> = { text: 'text', link: 'link', label: 'button text', appearance: 'button style', icon: 'icon', tag: 'heading level', anchor: 'anchor', collapseEmpty: 'hiding when empty', interactionGroup: 'interaction group', carousel: 'carousel', appear: 'entrance', appearStagger: 'staggered entrances', webmcpToolName: 'agent tool name', webmcpToolDescription: 'agent tool description' };
 const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', noindex: 'search engine visibility', visibility: 'who can see the site', holdingTitle: 'holding page title', holdingMessage: 'holding page message', password: 'site password', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', languageSelector: 'language selector', search: 'search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', languageSwitcher: 'language switcher', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations', privacyConsent: 'consent banner', verification: 'search engine verification' };
-/** The section of Site styles each site field is edited in (see SiteStyles). The header menu order is set on the shared header, so it has none. */
+/**
+ * The section of Site styles each site field still there is edited in (see SiteStyles); Site details' fields are in Site
+ * settings (#2894). The header menu order is set on the shared header, so it has none.
+ */
 const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
-  name: 'site-settings',
-  language: 'site-settings',
-  direction: 'site-settings',
-  languageSwitcher: 'site-settings',
-  languageSelector: 'site-settings',
-  description: 'site-settings',
-  baseUrl: 'site-settings',
-  favicon: 'site-settings',
-  socialImage: 'site-settings',
-  identity: 'site-settings',
   visitorText: 'site-visitor-text',
   notFoundSearch: 'site-not-found',
   notFoundLinks: 'site-not-found',
@@ -63,11 +63,135 @@ const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
   privacyConsent: 'site-integrations',
   verification: 'site-verification'
 };
-const PAGE_FIELDS: Record<string, string> = { title: 'title', route: 'address', navLabel: 'menu label', seoTitle: 'search title', description: 'description', noindex: 'search visibility', searchHidden: 'site search visibility', draft: 'draft status', showHeader: 'shared header', showFooter: 'shared footer', preferStaticHtml: 'static HTML preference', socialImage: 'sharing image', canonical: 'canonical URL', updatedAt: 'revision date', language: 'language', linkTranslationTo: 'translations', articleDate: 'publication date', byline: 'byline', excerpt: 'excerpt', newsHidden: 'news list visibility', article: 'article status', structuredData: 'structured data' };
+const PAGE_FIELDS = { title: 'title', route: 'address', navLabel: 'menu label', seoTitle: 'search title', description: 'description', noindex: 'search visibility', searchHidden: 'site search visibility', draft: 'draft status', showHeader: 'shared header', showFooter: 'shared footer', preferStaticHtml: 'static HTML preference', socialImage: 'sharing image', canonical: 'canonical URL', updatedAt: 'revision date', language: 'language', linkTranslationTo: 'translations', articleDate: 'publication date', byline: 'byline', excerpt: 'excerpt', newsHidden: 'news list visibility', article: 'article status', structuredData: 'structured data' } as const;
+type PageField = keyof typeof PAGE_FIELDS;
+
+/** The normalized value a page holds for one `page.update` field, for comparing before and after a run. */
+function pageFieldValue(state: ProjectState, page: PageDoc, field: PageField): unknown {
+  const seo = page.seo && typeof page.seo === 'object' && !Array.isArray(page.seo) ? page.seo : undefined;
+  switch (field) {
+    case 'title':
+      return page.title;
+    case 'route':
+      return page.route;
+    case 'navLabel':
+      return page.navLabel || undefined;
+    case 'seoTitle':
+      return seo?.title || undefined;
+    case 'description':
+      return seo?.description || undefined;
+    case 'noindex':
+      return Boolean(seo?.noindex);
+    case 'searchHidden':
+      return Boolean(seo?.searchHidden);
+    case 'draft':
+      return page.draft === true;
+    case 'showHeader':
+      return showsPart(page, 'header');
+    case 'showFooter':
+      return showsPart(page, 'footer');
+    case 'preferStaticHtml':
+      return page.preferStaticHtml === true;
+    case 'socialImage':
+      return seo?.socialImage || undefined;
+    case 'canonical':
+      return seo?.canonical || undefined;
+    case 'updatedAt':
+      return page.updatedAt || undefined;
+    case 'language':
+      return page.language || undefined;
+    case 'linkTranslationTo':
+      return translationPeers(state, page).map((p) => p.id).sort();
+    case 'articleDate':
+      return pageArticle(page)?.date;
+    case 'byline':
+      return pageArticle(page)?.byline;
+    case 'excerpt':
+      return pageArticle(page)?.excerpt;
+    case 'newsHidden':
+      return pageArticle(page)?.hidden === true;
+    case 'article':
+      return Boolean(pageArticle(page));
+    case 'structuredData':
+      return seo?.structuredData;
+  }
+}
+
+/** Apply `page.update` metadata changes to a tracked page snapshot so a later `page.duplicate` inherits them. */
+function applyPageUpdateSnapshot(page: PageDoc, op: Extract<EditOperation, { type: 'page.update' }>) {
+  if (op.title !== undefined) page.title = op.title.trim();
+  if (op.draft !== undefined) {
+    if (op.draft) page.draft = true;
+    else delete page.draft;
+  }
+  if (op.navLabel !== undefined) page.navLabel = op.navLabel || undefined;
+  if (!page.seo || typeof page.seo !== 'object' || Array.isArray(page.seo)) page.seo = {};
+  if (op.description !== undefined) page.seo.description = op.description || undefined;
+  if (op.noindex !== undefined) page.seo.noindex = op.noindex || undefined;
+  if (op.searchHidden !== undefined) page.seo.searchHidden = op.searchHidden || undefined;
+  if (op.showHeader !== undefined) page.showHeader = op.showHeader;
+  if (op.showFooter !== undefined) page.showFooter = op.showFooter;
+  if (op.preferStaticHtml !== undefined) {
+    if (op.preferStaticHtml) page.preferStaticHtml = true;
+    else delete page.preferStaticHtml;
+  }
+  if (op.language !== undefined) {
+    const language = op.language.trim();
+    if (language) page.language = language;
+    else delete page.language;
+  }
+  if (op.socialImage !== undefined) {
+    if (op.socialImage) page.seo.socialImage = op.socialImage;
+    else delete page.seo.socialImage;
+  }
+  if (op.updatedAt === null) delete page.updatedAt;
+  else if (op.updatedAt !== undefined) page.updatedAt = op.updatedAt;
+  if (op.structuredData !== undefined) {
+    const next = patchPageStructuredData(page.seo.structuredData, op.structuredData);
+    if (next.ok) {
+      if (next.value) page.seo.structuredData = next.value;
+      else delete page.seo.structuredData;
+    }
+  }
+  if (op.article === false) delete page.article;
+  else if (op.articleDate !== undefined) page.article = { ...(page.article && typeof page.article === 'object' ? page.article : {}), date: op.articleDate };
+  const article = pageArticle(page);
+  if (article) {
+    if (op.byline !== undefined) {
+      if (op.byline.trim()) article.byline = op.byline.trim();
+      else delete article.byline;
+    }
+    if (op.excerpt !== undefined) {
+      if (op.excerpt.trim()) article.excerpt = op.excerpt.trim();
+      else delete article.excerpt;
+    }
+    if (op.newsHidden !== undefined) {
+      if (op.newsHidden) article.hidden = true;
+      else delete article.hidden;
+    }
+  }
+}
 
 /** A property label as it reads inside a sentence: "Title" becomes "title", "CTA link" stays. */
 const inSentence = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label);
 const quoted = (s: string) => `“${s}”`;
+
+/**
+ * Whether a list source's change only sets, changes or removes what it says when nothing matches (#2870): a connected
+ * list's query, fields and browsing, or a loop's query and browsing, all as they were.
+ */
+function onlyMessageChanged(was: unknown, now: unknown): boolean {
+  const rest = (raw: unknown): string | null => {
+    if (!raw || typeof raw !== 'object') return null;
+    const r = raw as { $query?: unknown; query?: unknown; fields?: unknown; browse?: unknown };
+    if (Object.hasOwn(r, '$query')) return JSON.stringify({ q: normalizeCollectionQuery(r.$query), b: r.browse === true });
+    const c = normalizeConnection({ ...r, empty: undefined });
+    return c ? JSON.stringify(c) : null;
+  };
+  const message = (raw: unknown) => listEmptyMessage((raw as { empty?: unknown } | null)?.empty);
+  const a = rest(was);
+  return a !== null && a === rest(now) && message(was) !== message(now);
+}
 /** A task's title as a change names it: its first words, when it is long. */
 const cutTitle = (t: string) => (t.length > 80 ? `${t.slice(0, 79).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` : t);
 /** Where a change to the to-do list opens: the Project tab. */
@@ -223,29 +347,129 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   const lastOp = <T extends 'task.setDone' | 'task.update'>(type: T, id: string) => ops.findLast((o): o is Extract<EditOperation, { type: T }> => o.type === type && (o as { taskId?: string }).taskId === id);
   const plain = (op: EditOperation, label: string, link: Draft['link'] = {}) => add(op, `plain:${label}:${JSON.stringify(link)}`, () => label, link);
   const items = (n: number) => (n === 1 ? 'an item' : `${n} items`);
+  /** Initial settings of pages created or duplicated in this run, so later `page.update` ops compare against them. */
+  const createdPages = new Map<string, PageDoc>();
+  const trackLive = ops.some((o) => o.type === 'page.duplicate');
+  const livePages = new Map<string, PageDoc>();
+  const pageIn = (state: ProjectState, id: string): PageDoc | undefined => (Object.hasOwn(state.pages, id) ? state.pages[id] : undefined);
+  const baselinePage = (id: string): PageDoc | undefined => pageIn(before, id) ?? createdPages.get(id);
+  const livePage = (id: string): PageDoc | undefined => livePages.get(id) ?? baselinePage(id);
 
+  /** Each list source as the run's earlier operations left it, so a later one is compared with that (#2870). */
+  const sources = new Map<string, unknown>();
+  const sourceBefore = (key: string, stored: () => unknown) => (sources.has(key) ? sources.get(key) : stored());
   ops.forEach((op, i) => {
     const res = (results[i] ?? {}) as Record<string, string | undefined>;
     switch (op.type) {
-      case 'page.create':
+      case 'page.create': {
+        const createdId = res.pageId ?? op.pageId;
+        if (createdId && !pageIn(before, createdId)) {
+          const finalPage = pageIn(after, createdId);
+          const language = op.language?.trim();
+          const articleDate = op.articleDate ?? (op.starter === 'article' ? todayArticleDate() : undefined);
+          const article = articleDate
+            ? {
+                date: articleDate,
+                ...(op.byline?.trim() ? { byline: op.byline.trim() } : {}),
+                ...(op.excerpt?.trim() ? { excerpt: op.excerpt.trim() } : {}),
+                ...(op.newsHidden ? { hidden: true } : {})
+              }
+            : undefined;
+          createdPages.set(createdId, {
+            schemaVersion: 1,
+            id: createdId,
+            title: op.title.trim(),
+            route: res.route ?? (op.route ? normalizeRoute(op.route) : finalPage?.route ?? '/'),
+            seo: {},
+            showHeader: true,
+            showFooter: true,
+            rootIds: [],
+            nodes: {},
+            ...(op.draft ? { draft: true } : {}),
+            ...(language ? { language } : {}),
+            ...(article ? { article } : {})
+          });
+        }
         return plain(op, `Added page ${quoted(op.title)}${res.route ? ` (${res.route})` : ''}`, res.pageId && after.pages[res.pageId] ? { owner: { kind: 'page', id: res.pageId }, pageId: res.pageId } : {});
+      }
       case 'page.update': {
+        if (trackLive) {
+          const cur = livePage(op.pageId);
+          if (cur) {
+            const updated = structuredClone(cur);
+            applyPageUpdateSnapshot(updated, op);
+            livePages.set(op.pageId, updated);
+          }
+        }
         const o: OwnerRef = { kind: 'page', id: op.pageId };
-        const render = (d: string[]) => `Changed the ${d.length ? joinWords(d) : 'settings'} of page ${where(o)}`;
-        const fields = Object.keys(PAGE_FIELDS).filter((f) => (op as Record<string, unknown>)[f] !== undefined);
-        if (!fields.length) add(op, `page:${op.pageId}`, render, linkTo(o));
-        else fields.forEach((f) => add(op, `page:${op.pageId}`, render, linkTo(o), PAGE_FIELDS[f]));
+        const render = (d: string[]) => `Changed the ${joinWords(d)} of page ${where(o)}`;
+        const next = pageIn(after, op.pageId);
+        if (next) {
+          const prev = baselinePage(op.pageId);
+          const fields = (Object.keys(PAGE_FIELDS) as PageField[]).filter(
+            (f) =>
+              (op as Record<string, unknown>)[f] !== undefined &&
+              (!prev || !sameValue(pageFieldValue(before, prev, f), pageFieldValue(after, next, f)))
+          );
+          fields.forEach((f) => add(op, `page:${op.pageId}`, render, linkTo(o), PAGE_FIELDS[f]));
+        }
         // A new address moves the pages inside the page too (see shared/page-tree.ts): say so, naming them.
-        // Where each is at the end of the run.
-        const moved = ((results[i] ?? {}) as { moved?: Array<{ pageId: string }> }).moved?.filter((m) => m.pageId !== op.pageId && after.pages[m.pageId]) ?? [];
+        // Where each is at the end of the run, when its address actually ended up somewhere else.
+        const moved =
+          ((results[i] ?? {}) as { moved?: Array<{ pageId: string }> }).moved?.filter((m) => {
+            if (m.pageId === op.pageId) return false;
+            const movedAfter = pageIn(after, m.pageId);
+            if (!movedAfter) return false;
+            const movedBefore = baselinePage(m.pageId);
+            return !movedBefore || movedBefore.route !== movedAfter.route;
+          }) ?? [];
         if (moved.length) plain(op, `Moved ${joinWords(moved.map((m) => `${where({ kind: 'page', id: m.pageId })} (now ${after.pages[m.pageId].route})`))} with it`);
         return;
       }
-      case 'page.duplicate':
+      case 'page.duplicate': {
+        const copyId = res.pageId;
+        const src = livePage(op.pageId);
+        if (copyId && src && !pageIn(before, copyId)) {
+          const title = op.title?.trim() || `${src.title} copy`;
+          const seo = src.seo && typeof src.seo === 'object' && !Array.isArray(src.seo) ? { ...src.seo } : {};
+          delete seo.title;
+          delete seo.canonical;
+          const copy: PageDoc = {
+            ...src,
+            id: copyId,
+            title,
+            route: res.route ?? pageIn(after, copyId)?.route ?? '/',
+            seo,
+            rootIds: [],
+            nodes: {},
+            ...(op.draft ? { draft: true } : {})
+          };
+          delete copy.translationGroup;
+          delete copy.translationReview;
+          delete copy.importedFrom;
+          if (title !== src.title) delete copy.navLabel;
+          if (pageArticle(src)) delete copy.updatedAt;
+          delete copy.article;
+          createdPages.set(copyId, copy);
+        }
         return plain(op, `Duplicated page ${where({ kind: 'page', id: op.pageId })}`, res.pageId && after.pages[res.pageId] ? { owner: { kind: 'page', id: res.pageId }, pageId: res.pageId } : {});
+      }
       case 'page.reorder':
         return plain(op, 'Reordered the pages');
       case 'page.remove': {
+        if (res.newHomePageId && !pageIn(before, res.newHomePageId)) {
+          createdPages.set(res.newHomePageId, {
+            schemaVersion: 1,
+            id: res.newHomePageId,
+            title: 'Home',
+            route: '/',
+            seo: {},
+            showHeader: true,
+            showFooter: true,
+            rootIds: [],
+            nodes: {}
+          });
+        }
         // Its cards in page lists went with it: name the pages those lists are on, from the removal's own result.
         const cards = ((results[i] ?? {}) as { removedCards?: unknown }).removedCards;
         const where = Array.isArray(cards) ? cards.filter((w): w is string => typeof w === 'string') : [];
@@ -382,11 +606,26 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'instance.setListSource': {
         const label = inSentence(propSchema(op.owner, op.nodeId, op.prop)?.label ?? op.prop);
+        const key = `list:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`;
+        const wasSource = sourceBefore(key, () => {
+          const wasNode = nodeIn(before, op.owner, op.nodeId);
+          return wasNode?.kind === 'instance' ? wasNode.listSources?.[op.prop] : undefined;
+        });
+        sources.set(key, op.source ?? undefined);
+        if (op.source && wasSource && onlyMessageChanged(wasSource, op.source)) return plain(op, `${listEmptyMessage(op.source.empty) ? 'Changed' : 'Removed'} what the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)} says when nothing matches`, linkTo(op.owner, op.nodeId));
         const collection = op.source ? String((op.source.query as { collectionId?: unknown }).collectionId ?? '') : '';
         return plain(op, op.source ? `Showed ${quoted(collection)} in the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}` : `Showed the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)} from its own items again`, linkTo(op.owner, op.nodeId));
       }
-      case 'node.setRepeatSource':
+      case 'node.setRepeatSource': {
+        const key = `loop:${ownerKey(op.owner)}:${op.nodeId}`;
+        const wasList = sourceBefore(key, () => {
+          const wasNode = nodeIn(before, op.owner, op.nodeId);
+          return wasNode?.kind === 'repeat' ? wasNode.list : undefined;
+        });
+        sources.set(key, op.source);
+        if (onlyMessageChanged(wasList, op.source)) return plain(op, `${listEmptyMessage((op.source as { empty?: unknown }).empty) ? 'Changed' : 'Removed'} what ${name(op.owner, op.nodeId)} on ${where(op.owner)} says when nothing matches`, linkTo(op.owner, op.nodeId));
         return plain(op, `Changed which entries ${name(op.owner, op.nodeId)} shows on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+      }
       case 'instance.listInsert':
       case 'instance.listRemove':
       case 'instance.listMove': {
@@ -461,11 +700,13 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'shell.unlocalize':
         return plain(op, `Removed the ${op.part}'s own version for ${englishLanguageName(op.language)} pages`);
       case 'site.update': {
-        // One entry for each section of Site styles the fields are in, linked to it; a field with none has its own.
+        // One entry for Site details, linked to the first of its fields that changed, and one for each section of Site
+        // styles the other fields are in, linked to it; a field with neither has its own.
         const render = (d: string[]) => `Changed the site ${d.length ? joinWords(d) : 'settings'}`;
         const fields = Object.keys(SITE_FIELDS).filter((f) => (op as Record<string, unknown>)[f] !== undefined);
         if (!fields.length) return add(op, 'site', render);
         return fields.forEach((f) => {
+          if (isSiteDetailsField(f)) return add(op, 'site:details', render, view({ kind: 'siteSettings', group: 'details', field: f }), SITE_FIELDS[f]);
           const section = SITE_SECTIONS[f];
           add(op, `site:${section ?? ''}`, render, section ? view({ kind: 'siteStyles', section }) : {}, SITE_FIELDS[f]);
         });
@@ -928,15 +1169,17 @@ export class InspectionLog {
       const page = Object.hasOwn(state.pages, e.pageId) ? state.pages[e.pageId] : undefined;
       // A published collection entry's page, checked by its address (#2738), is named by the entry's title.
       const entry = page ? undefined : publishedEntryAt(state, e.pageId)?.entry;
-      // A page or entry the run removed after checking it has nothing left to report on; an unknown page has no title.
-      if (!page && !entry && !e.pageId.startsWith('?')) return [];
+      // A collection's index, checked by its address (#2850), is named by its collection.
+      const index = page || entry ? undefined : indexName(state, e.pageId);
+      // A page, entry or index the run removed after checking it has nothing left to report on; an unknown page has no title.
+      if (!page && !entry && !index && !e.pageId.startsWith('?')) return [];
       // The card reads the measurement whole; the copy cut to fit the model's result may have dropped some of it.
-      const address = page || entry ? undefined : askedAddress(e.pageId, e.content);
-      const on = page ? page.title : entry ? entry.title : address;
+      const address = page || entry || index ? undefined : askedAddress(e.pageId, e.content);
+      const on = page ? page.title : entry ? entry.title : (index ?? address);
       const rows = inspectionChecks(e.ok, e.ok && e.report && typeof e.content === 'object' ? { ...(e.content as object), report: e.report } : e.content, on ? ` on ${on}` : '');
       const said = e.stale ? stale(rows) : rows;
       // Refused targets are keyed by their raw arguments, so several can come to the same words.
-      return page || entry ? said : said.filter((r) => !unknownRows.has(r.text) && !!unknownRows.add(r.text));
+      return page || entry || index ? said : said.filter((r) => !unknownRows.has(r.text) && !!unknownRows.add(r.text));
     });
     const components = [...this.components.values()].flatMap((e) => {
       const windows = [...e.windows].sort((a, b) => a[0] - b[0]).map(([, w]) => w);

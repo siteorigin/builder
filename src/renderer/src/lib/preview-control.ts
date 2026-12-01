@@ -123,12 +123,15 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   const workspace = activeWorkspace(getState());
   const covered = canvasCovered(workspace);
   const seo = workspace === 'seo';
+  // Site settings (#2894) covers the canvas as the SEO view does.
+  const site = workspace === 'site';
+  const over = seo ? 'The SEO view covers the canvas. Close the SEO view (Esc)' : 'Site settings covers the canvas. Close Site settings (Esc)';
   const dark = hasDarkPalette(s.snapshot.state.tokens);
   const width = req.width ?? (req.viewport ? VIEWPORT_PRESETS[req.viewport] : undefined);
   const widthSetting = req.width !== undefined ? 'width' : 'viewport';
   if (width !== undefined) {
     if (!Number.isInteger(width) || width < VIEWPORT_LIMITS.min || width > VIEWPORT_LIMITS.max) refused.push({ setting: widthSetting, reason: `The preview width is a whole number from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px.` });
-    else if (covered) refused.push({ setting: widthSetting, reason: seo ? 'The SEO view covers the canvas. Close the SEO view (Esc) to see the page at another width.' : 'The post writer covers the canvas. Preview in site shows the post at another width.' });
+    else if (covered) refused.push({ setting: widthSetting, reason: seo || site ? `${over} to see the page at another width.` : 'The post writer covers the canvas. Preview in site shows the post at another width.' });
     else if (width !== getState().viewport) {
       setViewport(width);
       changed.push(widthSetting);
@@ -137,7 +140,7 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   if (req.scheme !== undefined) {
     // A site with one palette looks the same in either: the toolbar offers the choice only beside a dark one.
     if (!dark) refused.push({ setting: 'scheme', reason: 'This site has a single color palette, so it has no dark colors to preview. Adding a dark palette in Site styles would give it one.' });
-    else if (seo) refused.push({ setting: 'scheme', reason: 'The SEO view covers the canvas. Close the SEO view (Esc) to preview the page in other colors.' });
+    else if (seo || site) refused.push({ setting: 'scheme', reason: `${over} to preview the page in other colors.` });
     else if (req.scheme !== getState().previewScheme) {
       setState({ previewScheme: req.scheme });
       changed.push('scheme');
@@ -145,7 +148,7 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   }
   // Component Studio's bar: checked whole before anything changes.
   if (req.studio !== undefined) {
-    const r = workspace !== null ? { reason: seo ? 'The SEO view covers the canvas. Close the SEO view (Esc) to change Component Studio\'s preview.' : 'The Posts workspace is in front of the canvas, so Component Studio\'s preview cannot change now.' } : studioPatch(getState(), req.studio);
+    const r = workspace !== null ? { reason: seo || site ? `${over} to change Component Studio's preview.` : 'The Posts workspace is in front of the canvas, so Component Studio\'s preview cannot change now.' } : studioPatch(getState(), req.studio);
     if ('reason' in r) refused.push({ setting: 'studio', reason: r.reason });
     else {
       const before = JSON.stringify(studioNow(getState()));
@@ -160,10 +163,10 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
     }
   }
   if (req.mode !== undefined) {
-    if (seo) refused.push({ setting: 'mode', reason: 'The SEO view covers the canvas. Close the SEO view (Esc) to edit or preview the page.' });
+    if (seo || site) refused.push({ setting: 'mode', reason: `${over} to edit or preview the page.` });
     // The writer saves the post before its preview opens, and may stay open: what the controls would show is not known yet.
     // A Preview already chosen there may still be waiting for that save, and is not known to open either.
-    else if (covered && (req.mode === 'preview' || req.mode !== getState().mode)) refused.push({ setting: 'mode', reason: 'The post writer is open. Preview in the toolbar saves the post and shows it in the site.' });
+    else if (covered && (req.mode === 'preview' || req.mode !== getState().mode)) refused.push({ setting: 'mode', reason: 'The post writer is open. Its Preview in site saves the post and shows it in the site.' });
     else if (req.mode !== getState().mode) {
       setMode(req.mode);
       changed.push('mode');

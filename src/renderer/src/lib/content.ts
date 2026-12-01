@@ -9,7 +9,7 @@ import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
 import { RECORD_CARD_FACTS, chosenCardFields, isFactField } from '@shared/entry-feed';
 import type { EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, collectionHasBody, entryNoun, collectionKind, feedsByDefault, inSiteFeed, collectionRoutes, findEntry, hasArchivePages, hasDetailPages, isCollectionId, RESERVED_GROUPING_IDS, isSyncedCollection, isTermId, orderedEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionHasBody, entryNoun, entryNounLower, collectionKind, feedsByDefault, inSentence, inSiteFeed, collectionRoutes, findEntry, hasArchivePages, hasDetailPages, isCollectionId, RESERVED_GROUPING_IDS, isSyncedCollection, isTermId, orderedEntries, withArticle } from '@shared/collections';
 import { numberedSlug, slugify, suggestRoute } from '@shared/routes';
 import { canReplaceEntry, entryReferenceUses } from '@engine/collections';
 import { checkPropName } from '@engine/schema';
@@ -29,8 +29,15 @@ export const FIELD_TYPE_LABELS: Record<CollectionFieldType, string> = {
   date: 'Date',
   reference: 'Entries of a collection',
   gallery: 'Gallery',
-  audio: 'Audio'
+  audio: 'Audio',
+  list: 'List'
 };
+
+/**
+ * The kinds of custom field Collection settings offers to add: every kind but a list of rows, whose cells it cannot
+ * build yet (#2939). A list a collection already has is kept as it is.
+ */
+export const ADDABLE_FIELD_TYPES: readonly CollectionFieldType[] = COLLECTION_FIELD_TYPES.filter((t) => t !== 'list');
 
 /** A collection the Content tab's empty state makes in one click. */
 export interface StarterCollection {
@@ -234,21 +241,7 @@ export function customCollectionOps(state: ProjectState, c: CustomCollection): {
   };
 }
 
-export { entryNoun };
-
-/**
- * A word with its indefinite article, by how it is said rather than spelled: "an essay", "a user story", "an hour",
- * "a one-pager", and an acronym by its first letter's name ("an FAQ", "a URL").
- */
-export function withArticle(word: string): string {
-  const w = word.trim();
-  // An initialism ("FAQ", "R&D", "B2B") is said by its letters' names; a long u ("unit", "user", "utility") and "one"
-  // start with a consonant sound, a silent h with a vowel.
-  const vowelSound = /^[A-Z][^\sa-z]*[A-Z]/.test(w)
-    ? /^[AEFHILMNORSX]/.test(w)
-    : /^(hour|honest|honou?r|heir)/i.test(w) || (!/^(uni(?![nmd])|us[eu]|ut[ei]|ur[aeio]|ubi|uku|eu|ewe|one\b|once)/i.test(w) && /^[aeiou]/i.test(w));
-  return `${vowelSound ? 'an' : 'a'} ${word}`;
-}
+export { entryNoun, entryNounLower, inSentence, withArticle };
 
 /** Nouns whose plural is themselves, and the common irregular ones, by their last word. */
 const SAME_PLURAL = new Set(['news', 'series', 'species', 'sheep', 'fish', 'staff', 'information', 'equipment', 'feedback', 'media', 'press']);
@@ -279,21 +272,6 @@ export function pluralNoun(noun: string): string {
 export const isArticleCollection = (collection: Pick<Collection, 'settings'> | undefined) => !!collection && (collection.settings.id === POSTS_COLLECTION_ID || collectionKind(collection.settings) === 'editorial');
 
 /**
- * A name a person typed, as it reads inside a sentence ("Case Studies" → "case studies", "Follow-Up Note" →
- * "follow-up note"): each word that is only Title Case is lowered, while an acronym, a name with a capital past its
- * first letter ("FAQ", "R&D", "McKinsey", "iPhone") and a lone letter ("Plan B") keep their capitals.
- */
-export function inSentence(name: string): string {
-  // Words part at spaces, hyphens, dashes and slashes, and a quote or bracket before one doesn't hide it ("“Case Study”").
-  return name.replace(/[^\s\-–—/]+/g, (word) => word.replace(/^(\P{L}*)(\p{Lu}\p{Ll}\P{Lu}*)$/u, (_, lead: string, rest: string) => lead + rest.toLowerCase()));
-}
-
-/** The same, as it reads inside a sentence ("Delete this team member?"). */
-export function entryNounLower(collection: Pick<Collection, 'settings'> | undefined): string {
-  return inSentence(entryNoun(collection));
-}
-
-/**
  * What a previewed entry's status line says: a published entry as visitors see it, a draft as a draft only the author
  * can see, left off the site until it is published.
  */
@@ -305,12 +283,11 @@ export function previewShowingNote(collection: Pick<Collection, 'settings'> | un
 }
 
 /**
- * What the Content workspace says while nothing is open, as the writer and the Inspector both say it: where the list
- * starts (no collection yet), its first entry (an empty collection, with the verb its own button uses), or one to
- * choose. A synced collection's entries are made at its source, so it never offers a new one.
+ * What the Content workspace says while a collection is shown with no entry open, as the writer and the Inspector both
+ * say it: its first entry (an empty collection, with the verb its own button uses), or one to choose. A synced
+ * collection's entries are made at its source, so it never offers a new one.
  */
-export function nothingOpenNote(collection: Collection | undefined): string {
-  if (!collection) return 'Add a collection in the Content list to keep articles, people, projects or what clients say.';
+export function nothingOpenNote(collection: Collection): string {
   const noun = entryNounLower(collection);
   const name = collection.settings.name;
   if (!Object.keys(collection.entries).length)
@@ -319,13 +296,12 @@ export function nothingOpenNote(collection: Collection | undefined): string {
 }
 
 /**
- * What to do first, with nothing open, to ask the AI for a change: open an entry of the collection shown, write or add
- * its first one when it has none, or, before the first collection, add one. A synced collection's entries are changed
- * at its source, never here. Each names the collection, so two with the same noun never read alike. Starts in lower
- * case unless it starts with that name, to follow "No essay open: " or "·".
+ * What to do first, with nothing open, to ask the AI for a change: open an entry of the collection shown, or write or
+ * add its first one when it has none. A synced collection's entries are changed at its source, never here. Each names
+ * the collection, so two with the same noun never read alike. Starts in lower case unless it starts with that name, to
+ * follow "No essay open: " or "·".
  */
-export function nothingOpenStep(collection: Collection | undefined): string {
-  if (!collection) return 'add a collection in the Content list';
+export function nothingOpenStep(collection: Collection): string {
   const name = collection.settings.name;
   if (isReadOnlyCollection(collection)) return `${name} is changed at its source`;
   if (!Object.keys(collection.entries).length) return `${collection.settings.id === POSTS_COLLECTION_ID ? 'write' : 'add'} one in ${name}`;
@@ -616,6 +592,8 @@ export function newFieldSchema(type: CollectionFieldType, label: string, collect
       return { type, label, default: [] };
     case 'audio':
       return { type, label, default: { url: '' } };
+    case 'list':
+      return { type, label, itemLabel: 'Item', fields: { text: { type: 'string', label: 'Text', default: '' } }, default: [] };
   }
 }
 

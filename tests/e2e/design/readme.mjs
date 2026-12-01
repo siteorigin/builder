@@ -13,7 +13,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MOD } from '../harness.mjs';
+import { MOD, openAppSettings } from '../harness.mjs';
 import { buildSite, SITE_NAME } from './readme-site.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
@@ -200,7 +200,8 @@ await escape();
 
 // ---- 4. The AI at work: a real new section on the canvas, the run's log in the dock ----
 await openRail('Pages');
-await dockTab('AI');
+if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
+await pause(400);
 await win.waitForSelector('.chat-empty');
 const convId = (await win.evaluate(() => window.builder.ai.conversations())).active.id;
 const emit = async (e) => {
@@ -334,7 +335,7 @@ await openRail('Pages');
 await pause(600);
 
 // ---- 7. SEO: the overview, then Home's search result ----
-await win.locator('.toolbar [aria-label="SEO"], .toolbar button', { hasText: 'SEO' }).first().click();
+await win.locator('.rail [data-rail="seo"]').click();
 await win.locator('.seo-view .seo-ov').waitFor();
 await pause(900);
 await shot('seo-overview', '.seo-view .seo-ov-table');
@@ -390,7 +391,7 @@ await rightPanel(true);
 // ---- 10. Developer mode: the Code workspace, with a code component of the site's own ----
 await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send('live:state', s), { workspaceKey, runId: 'run-readme', phase: 'idle' });
 await dismissToasts();
-await win.locator('[aria-label="Settings"]').first().click();
+await openAppSettings(win);
 await win.locator('.modal').waitFor();
 await win.getByRole('switch', { name: 'Developer mode' }).click();
 await pause(400);

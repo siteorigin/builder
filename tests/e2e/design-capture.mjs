@@ -8,7 +8,7 @@
 // DESIGN_CAPTURE_THEMES=all captures every state in both themes, including the ones that are light only by
 // default (menus, the toast, History), for reviewing the app's colours.
 import { _electron as electron } from 'playwright';
-import { MOD, openInspector } from './harness.mjs';
+import { MOD, openInspector, openAppSettings } from './harness.mjs';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -213,7 +213,7 @@ await shot('site-styles', '#dock-panel-styles .insp-head');
 }
 
 // AI assistant before a provider is connected, then with one.
-await win.locator('.dock-tab', { hasText: 'AI' }).click();
+if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
 await pause(400);
 await shot('ai-no-provider', '.chat-empty');
 await win.evaluate(() => window.builder.ai.setKey('openai', 'sk-design-capture-not-a-real-key'));
@@ -224,7 +224,7 @@ await win.reload();
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
-await win.locator('.dock-tab', { hasText: 'AI' }).click();
+if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
 await frame.locator('h1').first().click();
 await pause(600);
 await shot('ai-ready', '.composer');
@@ -270,13 +270,13 @@ await win.getByRole('button', { name: /Edit/ }).first().click();
 await pause(300);
 
 // Project menu.
-await win.locator('.project-title').click();
+await win.locator('.toolbar-project').click();
 await pause(300);
 await shot('project-menu', '.menu', ['light']);
 await win.keyboard.press('Escape');
 
 // Modals.
-await win.locator('[aria-label="Settings"]').click();
+await openAppSettings(win);
 await pause(300);
 await shot('settings-general', '.modal');
 await win.getByRole('tab', { name: 'AI assistant' }).click();
@@ -308,8 +308,8 @@ await pause(300);
 await shot('command-menu', '.cmdk');
 await closeModal();
 
-await win.locator('.project-title').click();
-await win.getByRole('menuitem', { name: /History/ }).click();
+await win.locator('.toolbar-project').click();
+await win.getByRole('menuitem', { name: 'Version history…' }).click();
 await pause(400);
 await shot('history', '.modal', ['light']);
 await closeModal();
@@ -339,8 +339,8 @@ await pause(200);
 await win.keyboard.press(`${MOD}+S`);
 await pause(400);
 await shot('toast', '.toast', ['light']);
-await win.locator('.project-title').click();
-await win.getByRole('menuitem', { name: /History/ }).click();
+await win.locator('.toolbar-project').click();
+await win.getByRole('menuitem', { name: 'Version history…' }).click();
 await pause(400);
 await shot('history-entries', '.modal');
 await closeModal();
@@ -375,7 +375,7 @@ await win.locator('.mode-band-done').click();
 await pause(800);
 
 // Source view (a Developer mode feature).
-await win.locator('[aria-label="Settings"]').click();
+await openAppSettings(win);
 await win.getByRole('switch', { name: 'Developer mode' }).click();
 await pause(200);
 await closeModal();

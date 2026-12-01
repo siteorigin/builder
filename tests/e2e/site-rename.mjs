@@ -43,13 +43,12 @@ const menu = (label) =>
     item.click();
   }, label);
 
-const head = () => win.locator('#dock-panel-styles button.section-head', { hasText: 'Site details' });
-const details = () => win.locator('#dock-panel-styles .section').filter({ has: win.locator('button.section-head', { hasText: 'Site details' }) });
+/** Site details, in the Site settings workspace (#2894). */
+const details = () => win.locator('.site-settings-view');
 const nameField = () => details().locator('.field').filter({ has: win.locator('label', { hasText: 'Site name' }) });
 const openDetails = async () => {
-  await win.locator('.dock-tab', { hasText: 'Styles' }).click();
-  await win.locator('#dock-panel-styles').waitFor();
-  if ((await head().getAttribute('aria-expanded')) !== 'true') await head().click();
+  if (!(await details().isVisible())) await win.locator('.rail [data-rail="site"]').click();
+  await details().waitFor();
 };
 const rename = async (name) => {
   await openDetails();
@@ -57,6 +56,8 @@ const rename = async (name) => {
   await input.fill(name);
   await input.press('Tab');
   await eventually(() => assert.equal(site().name, name, `the site is called ${name} on disk`));
+  // Back to the page, which shows the new name.
+  await details().getByRole('button', { name: 'Close' }).click();
 };
 
 /** What the visitor sees: the header's brand, the footer's brand and the footer's copyright line. */
@@ -84,12 +85,15 @@ await eventually(async () => assert.match(await win.locator('.toolbar').innerTex
 step('a footer name of the author’s own stays through the next rename, and the site’s name field says so');
 const footerId = site().shell.footer.rootIds[0];
 assert.ok((await apply([{ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footerId, prop: 'siteName', value: 'Morning Paper Co.' }], 'Edit footer')).ok);
+await openDetails();
 await nameField().getByRole('button', { name: 'About Site name' }).click();
 await eventually(async () => assert.match(await win.getByRole('tooltip').innerText(), /The header shows it too\. The footer keeps its own name: “Morning Paper Co\.”/));
 await nameField().getByRole('button', { name: 'About Site name' }).click();
 await rename('Morning Courier');
 await liveIs({ header: 'Morning Courier', footer: 'Morning Paper Co.', copyright: `© ${year} Morning Courier. All rights reserved.` }, 'the header and copyright follow, the footer keeps its name');
+await openDetails();
 await nameField().screenshot({ path: join(SHOTS, 'site-rename-details.png') });
+await details().getByRole('button', { name: 'Close' }).click();
 
 step('the exported website shows the same');
 const exportDir = join(WORK, 'export-static');

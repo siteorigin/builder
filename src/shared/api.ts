@@ -8,12 +8,13 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, WebServerBindingRequest, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, WebServerBindingRequest, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
 import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
 import type { ShortcutSettings } from './shortcuts';
+import type { EditorViewMenuSnapshot, ViewMenuAction } from './view-menu';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
 import type { PreviewControlRequest, PreviewControlResult } from './preview-control';
@@ -82,7 +83,7 @@ export interface RecentProject {
 }
 
 /** The parts of a project's saved workspace state that set the editor's panels and page (LocalWorkspaceState). */
-export type SavedLayout = Pick<LocalWorkspaceState, 'leftTab' | 'leftWidth' | 'rightWidth' | 'viewport' | 'zoom'>;
+export type SavedLayout = Pick<LocalWorkspaceState, 'leftTab' | 'leftWidth' | 'rightWidth' | 'aiWidth' | 'aiOpen' | 'viewport' | 'zoom'>;
 
 export interface AppSettings {
   appearance: Appearance;
@@ -524,9 +525,12 @@ export interface LocalWorkspaceState {
   zoom?: number | 'fit';
   leftTab?: string;
   rightTab?: string;
-  /** The widths the sidebar and right panel were last given; a small window draws them narrower. */
+  /** The widths the sidebar, right panel and AI column were last given; a small window draws them narrower. */
   leftWidth?: number;
   rightWidth?: number;
+  aiWidth?: number;
+  /** Whether the AI column was showing (#2895). */
+  aiOpen?: boolean;
   /** Unsent AI messages, keyed by the conversation they were written in. */
   chatDrafts?: Record<string, string>;
   /** Library images attached to those unsent messages, by asset ID, keyed the same way. */
@@ -927,9 +931,10 @@ export interface PublishStatus {
   branch?: string;
   /**
    * The host the project publishes to, whichever target this status speaks of (#2650): Publish changes publishes there,
-   * and only while that binding is still the one bound.
+   * and only while that binding is still the one bound. With its own state and last publish there (#2898), which a Git
+   * repository published to since leaves as they were.
    */
-  hostTarget?: { bindingId: string; host: string; site: string };
+  hostTarget?: { bindingId: string; host: string; site: string; provider: HostingProviderId; state: 'live' | 'changes' | 'never'; publishedAt?: string };
   /** When it was last published there (ISO 8601): absent before the first. */
   publishedAt?: string;
 }
@@ -1010,11 +1015,11 @@ export interface ChatContext {
    */
   scope?: ChatEditScope;
   /**
-   * The post open in the Posts workspace when the request was sent (written, or previewed), with its title then. The
-   * request is about that post: it may change only it until the author allows more, whatever page lies under the
-   * writer, so it is sent with no selection, component or scope. Absent for a request about a page or the site.
+   * The entry open in Content when the request was sent (written, or previewed), with its title and collection's entry
+   * noun then. The request is about that entry: it may change only it until the author allows more, whatever page lies
+   * under the writer, so it is sent with no selection, component or scope. Absent for a request about a page or the site.
    */
-  post?: { collectionId: string; entryId: string; title: string };
+  post?: { collectionId: string; entryId: string; title: string; noun?: string };
   /**
    * The collection layout open on the canvas when the request was sent (#679): its entry pages' layout, or with
    * `archive` its index layout, and the entry it was shown with (a sample, never what the request changes). The
@@ -1141,7 +1146,6 @@ export type SiteStylesSection =
   | 'tok-buttons'
   | 'tok-layout'
   | 'tok-custom'
-  | 'site-settings'
   | 'site-visibility'
   | 'site-search'
   | 'site-agents'
@@ -1154,12 +1158,20 @@ export type SiteStylesSection =
   | 'site-visitor-text'
   | 'site-not-found';
 
+/** The groups of the Site settings workspace (#2894). */
+export type SiteSettingsGroup = 'details';
+
+/** The site settings in Site settings' Site details group, each reached by its own control there. */
+export type SiteDetailsField = 'name' | 'description' | 'baseUrl' | 'language' | 'direction' | 'languageSwitcher' | 'languageSelector' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs';
+
 /**
  * Where a site-level change is seen. Site styles opens at `section`, or at the style `tokenId` (in the `scheme`
- * palette) while it is still in the site; Assets at the file `assetId` while it is still in the library.
+ * palette) while it is still in the site; Site settings at its `group`, focused on `field`; Assets at the file
+ * `assetId` while it is still in the library.
  */
 export type ChatChangeView =
   | { kind: 'siteStyles'; section: SiteStylesSection; tokenId?: string; scheme?: PaletteScheme }
+  | { kind: 'siteSettings'; group: SiteSettingsGroup; field?: SiteDetailsField }
   | { kind: 'assets'; assetId?: string }
   | { kind: 'brief' }
   /** The project's to-do list (#1928): there whatever the change did, a removed task included. */
@@ -1470,7 +1482,7 @@ export interface AiEvent {
  * #1406, #1937): the sidebar's panels, Site styles and its Redirects, and the dialogs. The code workspace only with
  * Developer mode on.
  */
-export const EDITOR_VIEWS = ['site_styles', 'seo', 'content', 'pages', 'layers', 'insert', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'client_review', 'share', 'redirects', 'code_workspace'] as const;
+export const EDITOR_VIEWS = ['site_styles', 'site_settings', 'seo', 'content', 'pages', 'layers', 'insert', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'client_review', 'share', 'redirects', 'code_workspace'] as const;
 export type EditorView = (typeof EDITOR_VIEWS)[number];
 
 /**
@@ -2396,8 +2408,11 @@ export interface BuilderApi {
     createEndpoint(route: string, language: EndpointLanguage, opening: string): Promise<EndpointWrite>;
     /** Delete an endpoint while it still holds what was read (`hash`), with the folders it leaves empty under src/routes. */
     deleteEndpoint(file: string, hash: string, opening: string): Promise<EndpointDelete>;
-    /** The routes of the project's own endpoints a static website's build would stop at (not always prerendered); with Developer mode off too (#2141). */
-    staticExportEndpoints(opening: string): Promise<{ ok: true; routes: string[]; complete: boolean } | { ok: false; message: string }>;
+    /**
+     * The routes of the project's own endpoints a static website's build would stop at (not always prerendered); with
+     * Developer mode off too (#2141). `hook`: the project's own server hook, when it has one (#2798).
+     */
+    staticExportEndpoints(opening: string): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }>;
     /** Send one test request to the project's preview server, calling off any still under way. */
     sendEndpointRequest(req: EndpointRequest, opening: string): Promise<EndpointResponse>;
     /** Call off the test request under way. */
@@ -2486,12 +2501,21 @@ export interface BuilderApi {
      * the host has none for it yet. With `bindingId`, only of that target.
      */
     hostingProductionUrl(bindingId?: string): Promise<HostingProductionUrlResult>;
+    /** Who the live address of the open project's target `bindingId`, for the way `mode` publishes, is open to (#2815). */
+    hostingVisitorAccess(mode: HostingPublishMode, bindingId: string): Promise<HostingVisitorAccessResult>;
     /**
      * Choose a folder on the author's own web server for the open project's static site (#2659), with the password or
      * private key to sign in with: kept by the main process for that target alone, and never sent back. Nothing is
      * sent to the server until the first publish.
      */
     hostingSetWebServer(request: WebServerBindingRequest): Promise<HostingBindingResult>;
+    /**
+     * The folders in a folder on the author's own web server (#2660), the account's home when none is named, to choose
+     * where the website goes: signed in with the password or key given, or the one kept for the open project's target
+     * on that account. A server new to Builder answers `untrusted-server` with its identity; browsing again with that
+     * fingerprint accepts it, and saving the target (hostingSetWebServer's `trustedFingerprint`) keeps it.
+     */
+    hostingBrowseWebServer(request: WebServerBrowseRequest): Promise<WebServerBrowseResult>;
     /**
      * Accept the identity the web server showed when the open project last published to its target (`bindingId`): its
      * SSH host key, or a certificate that does not verify, by the fingerprint the publish said (#2659).
@@ -2830,6 +2854,8 @@ export interface BuilderApi {
   on(channel: 'component-preview:cancel', cb: (req: { requestId: string }) => void): () => void;
   /** A File menu command: confirm it with menuReceived(id); the same id may be offered again until then. */
   on(channel: 'menu:command', cb: (command: { cmd: string; id: number }) => void): () => void;
+  /** A View menu panel or mode choice, tagged with the project opening it was chosen for (#2889). */
+  on(channel: 'menu:view-command', cb: (command: { action: ViewMenuAction; target: string }) => void): () => void;
   /** The app is about to leave the project (close, switch, close the window, quit): settle edits, then answer with leaveResult. */
   on(channel: 'lifecycle:request', cb: (req: { requestId: string }) => void): () => void;
   /** Edit → Undo or Redo, chosen from the menu or reached by its key (`fromKey`) when nothing on the page took the key. */
@@ -2875,6 +2901,8 @@ export interface BuilderApi {
   menuReady(): void;
   /** The File menu command `id` arrived, so the main process stops offering it. */
   menuReceived(id: number): void;
+  /** Tell the main process the mounted editor's current panel and mode state for the View menu, or null when no editor is shown (#2889). */
+  menuViewState(state: EditorViewMenuSnapshot | null): void;
   /**
    * Open the application menu under a point of the page, in CSS pixels (the menu button's bottom-left corner), on the
    * platforms that show the menu button rather than a menu bar (#1355). Resolves once the menu has closed.

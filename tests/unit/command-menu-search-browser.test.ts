@@ -30,7 +30,7 @@ const ENTRY = [
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'cmdk' }, dockOpen: false, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   // The test reads the store, and opens the menu again for the next search.
-  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, shareOpen: s.shareOpen, rightTab: s.rightTab, dockOpen: s.dockOpen }; };',
+  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, shareOpen: s.shareOpen, rightTab: s.rightTab, dockOpen: s.dockOpen, workspace: s.workspace }; };',
   "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, shareOpen: false, rightTab: 'inspect', dockOpen: false }));",
   // The project open again under another key, which mounts Export's Client review afresh.
   "window.__rekey = () => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey: 'w2' } })));",
@@ -90,7 +90,7 @@ function withAccentedPages(state: ProjectState): ProjectState {
   return state;
 }
 
-type Seen = { modal: { kind: string; tab?: string; section?: string } | null; shareOpen: boolean; rightTab: string; dockOpen: boolean };
+type Seen = { modal: { kind: string; tab?: string; section?: string } | null; shareOpen: boolean; rightTab: string; dockOpen: boolean; workspace: string | null };
 
 describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -132,6 +132,27 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
+  it.each([
+    ['Version history', { kind: 'history' }],
+    ['Save version', { kind: 'history', tab: 'versions' }],
+    ['App settings', { kind: 'settings' }]
+  ])('"%s" runs the row the toolbar’s menus name the same way (#2888)', async (query, modal) => {
+    expect((await pick(query)).modal).toEqual(modal);
+    expect(errors).toEqual([]);
+  });
+
+  it('files App settings, AI provider settings, Keyboard shortcuts and the project rows under App (#2888)', async () => {
+    await page.evaluate('window.__reopen()');
+    const app = page.getByRole('group', { name: 'App', exact: true });
+    await app.waitFor();
+    const rows = (await app.locator('[role="option"] .cmdk-label').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
+    expect(rows).toEqual(expect.arrayContaining(['New project…', 'Open project…', 'Keyboard shortcuts', 'App settings…', 'AI provider settings…']));
+    const commands = (await page.getByRole('group', { name: 'Commands', exact: true }).locator('[role="option"] .cmdk-label').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
+    expect(commands).toEqual(expect.arrayContaining(['Version history…', 'Save version…']));
+    for (const gone of ['Settings…', 'History…', 'Saved versions…']) expect(commands).not.toContain(gone);
+    expect(errors).toEqual([]);
+  });
+
   it.each(['Share', 'Live session'])('"%s" opens the Share popover, with focus in it', async (query) => {
     const seen = await pick(query);
     expect(seen.modal).toBeNull();
@@ -155,8 +176,15 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
+  // Site details' fields are in Site settings (#2894), each reached by its own name or the words people use for it.
+  it.each(['Site settings', 'Multilingual', 'Site name', 'Favicon', 'Public URL', 'Default search description'])('"%s" opens Site settings', async (query) => {
+    const seen = await pick(query);
+    expect(seen.modal).toBeNull();
+    expect(seen.workspace).toBe('site');
+    expect(errors).toEqual([]);
+  });
+
   it.each([
-    ['Multilingual', 'site-settings'],
     ['Plausible', 'site-integrations'],
     ['Google Search Console', 'site-verification'],
     ['msvalidate', 'site-verification'],

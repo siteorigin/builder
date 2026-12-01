@@ -16,6 +16,7 @@ import { requiredGap } from '@shared/required';
 import { isEntryDateField, isLinkedForm } from '@shared/entry-fields';
 import { connectionProblem, loopCollection, loopProblem } from '@engine/collection-sources';
 import { collectionBrowse } from '@shared/collection-browse';
+import { TEXT_LIMITS } from '@shared/text-limits';
 import { getTree } from '@engine/tree';
 import { applyOps, toast, useStore } from '../store';
 import { ChoiceField, DraftInput, Field, SwitchRow } from '../components/ui';
@@ -58,7 +59,8 @@ export function QueryControls({ state, owner, query, onChange, note }: { state: 
   const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
   const fields = collection ? rowFieldSchemas(collection) : {};
   // A reference's linked form is what a rich text shows: the reference itself filters and sorts.
-  const readable = Object.entries(fields).filter(([f]) => f !== 'entryLink' && !isLinkedForm(f));
+  // A list field's rows are no value to filter or sort by.
+  const readable = Object.entries(fields).filter(([f]) => f !== 'entryLink' && !isLinkedForm(f) && !(f.startsWith('field.') && !!collection && Object.hasOwn(collection.settings.fields ?? {}, f.slice(6)) && collection.settings.fields[f.slice(6)]?.type === 'list'));
   const set = (patch: Partial<CollectionQuery>) => onChange(normalizeCollectionQuery({ ...query, ...patch }) ?? query);
   /** The first term of the grouping a field reads, for a filter by it to start with. */
   const firstTerm = (field: string): string | undefined => {
@@ -260,6 +262,22 @@ function FoundEntries({ state, owner, query, max }: { state: ProjectState; owner
 }
 
 /**
+ * What a list says in its place on the site while its query finds no published entry (#2870): the author's own words,
+ * kept for this one list, so each language's page says it in its own. Empty, the list shows nothing then.
+ */
+function EmptyMessageField({ value, onCommit }: { value: string; onCommit: (text: string) => void }) {
+  const id = useId();
+  return (
+    <Field label="When nothing matches, show" controlId={`${id}-e`} hint="Shown on the site in the list’s place. Leave empty to show nothing.">
+      <DraftInput id={`${id}-e`} className="input sm" limit={TEXT_LIMITS.listEmpty} placeholder="No entries match yet." value={value} onCommit={(v) => onCommit(v)} />
+    </Field>
+  );
+}
+
+/** A source's empty-state message as an edit sends it: trimmed, and left out when blank or not text (damaged by hand). */
+const withEmpty = (text: unknown): { empty?: string } => (typeof text === 'string' && text.trim() ? { empty: text.trim() } : {});
+
+/**
  * Whether visitors can search, filter and sort what a list shows (`what`: its items, its entries), only that and in
  * their own browser, and while they can, what the collection lets them use, which its index and every list of it that
  * browses share.
@@ -326,7 +344,7 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
   const hasCollections = Object.keys(state.collections ?? {}).length > 0;
   if (!hasCollections && !connection) return <>{manual}</>;
   const label = schema.label.toLowerCase();
-  const send = (source: ListConnection | null, words: string) => void applyOps([{ type: 'instance.setListSource', owner, nodeId: node.id, prop, source: source as { query: Record<string, unknown>; fields: Record<string, string>; browse?: true } | null }], words);
+  const send = (source: ListConnection | null, words: string) => void applyOps([{ type: 'instance.setListSource', owner, nodeId: node.id, prop, source: source as { query: Record<string, unknown>; fields: Record<string, string>; browse?: true; empty?: string } | null }], words);
   const mode = connection ? 'collection' : 'own';
   const toggle = (
     <ChoiceField
@@ -362,6 +380,10 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
     <div className="cq-source cq-connected" data-list-source={prop}>
       {toggle}
       <QueryControls state={state} owner={owner} query={query} onChange={(q) => send({ ...connection, query: q }, `Choose which entries the ${label} show`)} note={<FoundEntries state={state} owner={owner} query={query} max={Number.isFinite(shown) ? shown : undefined} />} />
+      <EmptyMessageField
+        value={typeof connection.empty === 'string' ? connection.empty : ''}
+        onCommit={(text) => send({ query: connection.query, fields: connection.fields, ...(connection.browse === true ? { browse: true as const } : {}), ...withEmpty(text) }, `Change what the ${label} say when nothing matches`)}
+      />
       <div className="cq-map" role="group" aria-labelledby={`${id}-map`}>
         <div className="field-label" id={`${id}-map`}>
           Each {schema.itemLabel.toLowerCase()} shows
@@ -397,7 +419,7 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
           collection={collection}
           on={connection.browse === true}
           what={label}
-          onChange={(on) => send({ query: connection.query, fields: connection.fields, ...(on ? { browse: true as const } : {}) }, on ? `Let visitors search, filter and sort the ${label}` : `Stop letting visitors search, filter and sort the ${label}`)}
+          onChange={(on) => send({ query: connection.query, fields: connection.fields, ...(on ? { browse: true as const } : {}), ...withEmpty(connection.empty) }, on ? `Let visitors search, filter and sort the ${label}` : `Stop letting visitors search, filter and sort the ${label}`)}
         />
       )}
       {problem && <p className="insp-note error">{problem}</p>}
@@ -408,7 +430,7 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
 
 /** A collection loop's entries: what it repeats, for a loop selected on the canvas. */
 export function LoopSourceControls({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: RepeatNode }) {
-  const list = node.list as { $query?: unknown; $archive?: unknown };
+  const list = node.list as { $query?: unknown; $archive?: unknown; empty?: unknown };
   if (list.$archive === true)
     return (
       <p className="insp-note field-hint">
@@ -419,12 +441,14 @@ export function LoopSourceControls({ state, owner, node }: { state: ProjectState
   const tree = getTree(state, owner);
   const problem = loopProblem(state, owner, tree, node);
   const browse = (list as { browse?: unknown }).browse === true;
-  // Browsing goes with the query, which keeps it as it changes.
-  const send = (q: CollectionQuery, on: boolean, words: string) => void applyOps([{ type: 'node.setRepeatSource', owner, nodeId: node.id, source: { $query: q as unknown as Record<string, unknown>, ...(on ? { browse: true as const } : {}) } }], words);
+  const empty = typeof list.empty === 'string' ? list.empty : '';
+  // Browsing and the message go with the query, which keeps them as it changes.
+  const send = (q: CollectionQuery, on: boolean, words: string, text = empty) => void applyOps([{ type: 'node.setRepeatSource', owner, nodeId: node.id, source: { $query: q as unknown as Record<string, unknown>, ...(on ? { browse: true as const } : {}), ...withEmpty(text) } }], words);
   const collection = loopCollection(state, owner, node);
   return (
     <>
       <QueryControls state={state} owner={owner} query={query} onChange={(q) => send(q, browse, 'Choose which entries the list shows')} note={<FoundEntries state={state} owner={owner} query={query} />} />
+      <EmptyMessageField value={empty} onCommit={(text) => send(query, browse, 'Change what the list says when nothing matches', text)} />
       {collection && <ListBrowsing collection={collection} on={browse} what="entries" onChange={(on) => send(query, on, on ? 'Let visitors search, filter and sort the list' : 'Stop letting visitors search, filter and sort the list')} />}
       {problem && <p className="insp-note error">{problem}</p>}
       <p className="insp-note faint">Each element inside shows a field of each entry: bind it in its Entry content.</p>

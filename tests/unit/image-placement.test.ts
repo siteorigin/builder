@@ -40,6 +40,7 @@ interface StoreState {
   definitionMode: unknown;
   rightTab: string;
   dockOpen: boolean;
+  aiOpen: boolean;
   modal: { kind: string; id?: number; opening?: string } | null;
   inspectorFocus: { owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string; label: string } | null;
 }
@@ -719,7 +720,7 @@ describe('placing a library image from Assets (issue #13)', () => {
   it('inserts a basic element in a new section as one change (Insert panel)', async () => {
     const { owner, page, entries } = await library();
     const history = entries();
-    store.setState({ rightTab: 'chat' });
+    store.setState({ rightTab: 'project' });
     await actions.insert({ primitive: 'heading' }, 'Heading');
     expect(applyCalls).toBe(1);
     expect(entries()).toBe(history + 1);
@@ -960,11 +961,13 @@ describe('placing a library image from Assets (issue #13)', () => {
     const { owner, page, gallery } = await library();
     store.setState({ selection: { owner, instancePath: [], nodeId: gallery }, rightTab: 'inspect', dockOpen: true });
     let shown = actions.imagePlacement().key!;
-    // The author switches the dock to the AI meanwhile: the image is selected, but the AI stays open.
-    beforeApply = async () => store.setState({ rightTab: 'chat' });
+    // The author opens the AI column meanwhile: the image is selected, but the AI stays open, and the Inspector is not
+    // brought forward in its place.
+    beforeApply = async () => store.setState({ aiOpen: true });
     expect(await actions.placeAsset(nook.id, shown)).toBe(true);
     const first = placed(page(), nook.id)[0].id;
-    expect(store.getState()).toMatchObject({ selection: { nodeId: first }, rightTab: 'chat' });
+    expect(store.getState()).toMatchObject({ selection: { nodeId: first }, aiOpen: true });
+    store.setState({ aiOpen: false });
     // Or closes the dock: it stays closed.
     store.setState({ rightTab: 'inspect', dockOpen: true });
     shown = actions.imagePlacement().key!;
@@ -1193,18 +1196,18 @@ describe('placing a library image from Assets (issue #13)', () => {
     it('opens the Inspector from another tab, but leaves a selection or dock the author changed while it saved', async () => {
       const { owner, page, hero, gallery, targets } = await onHome();
       const target = targets().find((t) => t.field?.nodeId === hero)!;
-      // Dropped while the AI tab is open: the hero's field opens in the Inspector.
-      store.setState({ rightTab: 'chat', dockOpen: true });
+      // Dropped while another tab is open: the hero's field opens in the Inspector.
+      store.setState({ rightTab: 'project', dockOpen: true });
       expect(await actions.dropAsset(photo.id, target, store.getState().snapshot!.revision)).toBe(true);
       expect(store.getState()).toMatchObject({ selection: { owner, nodeId: hero }, rightTab: 'inspect', dockOpen: true, inspectorFocus: { nodeId: hero, prop: 'image' } });
-      // The author moves to the AI tab while the next drop saves: it stays there, with nothing asked of the Inspector.
+      // The author opens the AI column while the next drop saves: it stays there, with nothing asked of the Inspector.
       store.setState({ inspectorFocus: null });
       const next = targets().find((t) => t.field?.nodeId === hero)!;
-      beforeApply = async () => store.setState({ rightTab: 'chat' });
+      beforeApply = async () => store.setState({ aiOpen: true });
       expect(await actions.dropAsset(nook.id, next, store.getState().snapshot!.revision)).toBe(true);
-      expect(store.getState()).toMatchObject({ selection: { owner, nodeId: hero }, rightTab: 'chat', inspectorFocus: null });
+      expect(store.getState()).toMatchObject({ selection: { owner, nodeId: hero }, aiOpen: true, inspectorFocus: null });
       // Or closes the dock: it stays closed.
-      store.setState({ rightTab: 'inspect', dockOpen: true });
+      store.setState({ rightTab: 'inspect', aiOpen: false, dockOpen: true });
       const closed = targets().find((t) => t.field?.nodeId === hero)!;
       beforeApply = async () => store.setState({ dockOpen: false });
       expect(await actions.dropAsset(photo.id, closed, store.getState().snapshot!.revision)).toBe(true);
@@ -1255,8 +1258,8 @@ describe('placing a library image from Assets (issue #13)', () => {
       const { owner, page, section, intro, revision, entries, uses } = await onHome();
       const next = page().rootIds[1];
       const history = entries();
-      // The AI tab is open, the dock closed: the new image's inspector opens all the same.
-      store.setState({ rightTab: 'chat', dockOpen: false });
+      // Another tab, the dock closed: the new image's inspector opens all the same.
+      store.setState({ rightTab: 'project', dockOpen: false });
       expect(await actions.dropAssetAt(photo.id, { owner, parentId: null, index: 1 }, revision())).toBe(true);
       expect(page().rootIds[0]).toBe(section);
       expect(page().rootIds[2]).toBe(next);
@@ -1300,7 +1303,7 @@ describe('placing a library image from Assets (issue #13)', () => {
       expect(page().nodes[content[1]]).toMatchObject({ kind: 'image', image: { assetId: photo.id, alt: photo.altSuggestion } });
       expect(lastToast()!.text).toBe('Placed “Studio at sunrise.png” after Text in Section on Home.');
 
-      store.setState({ rightTab: 'chat', dockOpen: false });
+      store.setState({ rightTab: 'project', dockOpen: false });
       expect(await actions.dropAssetAt(nook.id, { owner, parentId: column, index: 0 }, revision())).toBe(true);
       expect(store.getState()).toMatchObject({ rightTab: 'inspect', dockOpen: true });
       const inColumn = (page().nodes[column] as ElementNode).children;
@@ -1380,11 +1383,11 @@ describe('placing a library image from Assets (issue #13)', () => {
       expect(store.getState().selection).toBe(picked);
       // The new image is still selected when only the tab or the dock changed.
       const selectedImage = () => page().nodes[(store.getState().selection as { nodeId: string }).nodeId]?.kind;
-      beforeApply = async () => store.setState({ rightTab: 'chat' });
+      beforeApply = async () => store.setState({ aiOpen: true });
       expect(await actions.dropAssetAt(nook.id, at, revision())).toBe(true);
-      expect(store.getState()).toMatchObject({ rightTab: 'chat', dockOpen: true });
+      expect(store.getState()).toMatchObject({ aiOpen: true });
       expect(selectedImage()).toBe('image');
-      store.setState({ rightTab: 'inspect', selection: picked });
+      store.setState({ rightTab: 'inspect', aiOpen: false, selection: picked });
       beforeApply = async () => store.setState({ dockOpen: false });
       expect(await actions.dropAssetAt(photo.id, at, revision())).toBe(true);
       expect(store.getState()).toMatchObject({ rightTab: 'inspect', dockOpen: false });

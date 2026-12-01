@@ -200,6 +200,7 @@ export function fieldValue(v: unknown, kind: string | undefined, read: LinkRead 
     }
     case 'reference':
     case 'gallery':
+    case 'list':
       return undefined;
     default: {
       const t = text(v);
@@ -220,6 +221,8 @@ export function mappingFieldsProblem(mapping: SourceMapping, fields: FieldKinds,
     if (fields[field] === 'reference') return `the ${field.slice(0, 60)} field names other entries, which a sync does not fill in`;
     // A gallery's photos are library pictures chosen in the editor; a sync brings none in yet.
     if (fields[field] === 'gallery') return `the ${field.slice(0, 60)} field is a gallery of library photos, which a sync does not fill in`;
+    // A list's rows are written in the editor; a sync brings none in yet (#2942).
+    if (fields[field] === 'list') return `the ${field.slice(0, 60)} field is a list of rows, which a sync does not fill in`;
   }
   return null;
 }
@@ -305,6 +308,7 @@ export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKi
     // is said rather than left empty.
     if (fields[field] === 'reference') throw new MappingError(`the ${field.slice(0, 60)} field names other entries, which a sync does not fill in`);
     if (fields[field] === 'gallery') throw new MappingError(`the ${field.slice(0, 60)} field is a gallery of library photos, which a sync does not fill in`);
+    if (fields[field] === 'list') throw new MappingError(`the ${field.slice(0, 60)} field is a list of rows, which a sync does not fill in`);
     const raw = readPath(item, path);
     const v = fieldValue(raw, fields[field], read);
     // A value there that is not one its field holds is said, never cleared from the entry.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SHORTCUTS, matchesShortcut, normalShortcut, recordShortcut, shortcutAria, shortcutConflict, shortcutHint, type ShortcutChord } from '../../src/shared/shortcuts';
+import { DEFAULT_SHORTCUTS, matchesShortcut, normalShortcut, recordShortcut, shortcutAccelerator, shortcutAria, shortcutConflict, shortcutHint, type ShortcutChord } from '../../src/shared/shortcuts';
 import { recordedPress, shortcutLabel } from '../../src/renderer/src/lib/shortcut-keys';
 import { forwardsKey } from '../../src/main/history-keys';
 
@@ -86,7 +86,9 @@ describe('Ask AI shortcut binding (#750)', () => {
     // Without Shift it is not Move up: only the usual advice.
     expect(recordShortcut(press('ArrowUp', { ctrl: true }), false)).toEqual({ problem: expect.not.stringContaining('Move up') });
     expect(recordShortcut(press('|', { meta: true, shift: true }), true)).toEqual({ problem: expect.stringContaining('right panel') });
-    expect(recordShortcut(press('-', { meta: true }), true)).toEqual({ problem: expect.stringContaining('Zoom Out') });
+    expect(recordShortcut(press('-', { meta: true }), true)).toEqual({ problem: expect.stringContaining('Decrease App Zoom') });
+    expect(recordShortcut(press('=', { meta: true }), true)).toEqual({ problem: expect.stringContaining('Increase App Zoom') });
+    expect(recordShortcut(press('+', { meta: true, shift: true }), true)).toEqual({ problem: expect.stringContaining('Increase App Zoom') });
     expect(recordShortcut(press(',', { ctrl: true }), false)).toEqual({ problem: expect.stringContaining('Settings') });
     expect(recordShortcut(press(',', { meta: true }), true)).toEqual({ problem: expect.stringContaining('Settings') });
     expect(recordShortcut(press('Enter', { ctrl: true, shift: true }), false)).toEqual({ problem: expect.stringContaining('Done') });
@@ -120,6 +122,7 @@ describe('Ask AI shortcut binding (#750)', () => {
     expect(shortcutConflict('Mod+Q', 'win32')).toBeNull();
     expect(shortcutConflict('Mod+W', 'win32')).toMatch(/Close Window/);
     expect(shortcutConflict('Mod+R', 'darwin')).toMatch(/Reload/);
+    expect(shortcutConflict('Mod+0', 'darwin')).toMatch(/Reset App Zoom/);
     expect(shortcutConflict('Mod+H', 'darwin')).toMatch(/Hide/);
     expect(shortcutConflict('Mod+H', 'win32')).toBeNull();
     for (const d of ['3', '4', '5', '6']) expect(shortcutConflict(`Mod+Shift+${d}`, 'darwin')).toMatch(/macOS.*screenshots/);
@@ -146,6 +149,11 @@ describe('Ask AI shortcut binding (#750)', () => {
     expect(shortcutAria('Mod+Shift+L', true)).toBe('Meta+Shift+L');
     expect(shortcutAria('Mod+L', false)).toBe('Control+L');
     expect(shortcutAria('Mod+Shift+L', false)).toBe('Control+Shift+L');
+    expect(shortcutAccelerator('Mod+J')).toBe('CmdOrCtrl+J');
+    expect(shortcutAccelerator('Mod+L')).toBe('CmdOrCtrl+L');
+    expect(shortcutAccelerator('Mod+Shift+L')).toBe('CmdOrCtrl+Shift+L');
+    expect(shortcutAccelerator('Mod+Shift+7')).toBe('CmdOrCtrl+Shift+7');
+    expect(shortcutAccelerator('Mod+Banana')).toBe('CmdOrCtrl+J');
   });
 });
 

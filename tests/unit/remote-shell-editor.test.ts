@@ -322,10 +322,47 @@ describe('pinned notes in the remote shell (#770)', () => {
     expect(store.getState().notes).toEqual({ ...NOTES, opening: 'remote:join-1' });
     emit('remote:notes', { joinId: 'join-1', notes: later });
     expect(store.getState().notes).toEqual({ ...later, opening: 'remote:join-1' });
-    // Leaving the session leaves no notes of the host's shown.
+    // Leaving the session leaves no notes of the host's shown, and closes any open popover or pending focus request.
+    store.setState({ notesOpen: true, notesFocusRequest: { opening: 'remote:join-1', target: 'notes' } });
     session.applyRemoteState({ phase: 'idle', ended: null });
     store.setState({ snapshot: null });
     expect(store.getState().notes).toBeNull();
+    expect(store.getState().notesOpen).toBe(false);
+    expect(store.getState().notesFocusRequest).toBeNull();
+  });
+
+  it('closes the Notes & tasks popover and clears focus requests when switching openings, ignoring late replies', async () => {
+    const notesApi = (globalThis as unknown as { window: { builder: { notes: { list: () => Promise<unknown> } } } }).window.builder.notes;
+    const origList = notesApi.list;
+    let settleFirst!: (v: typeof NOTES) => void;
+    let listCalls = 0;
+    notesApi.list = () => {
+      listCalls++;
+      if (listCalls === 1) return new Promise((resolve) => (settleFirst = resolve));
+      return Promise.resolve({ notes: [], guestNotes: true });
+    };
+    try {
+      const snap = (workspaceKey: string) => ({ dir: '/p', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'stopped' }, workspaceKey }) as never;
+      store.setState({ snapshot: snap('open-a') });
+      offs.push(notesFeed.followNotes());
+      // Open the popover after followNotes has subscribed to open-a so the switch below exercises a real opening change.
+      store.setState({ notesOpen: true, notesFocusRequest: { opening: 'open-a', target: 'tasks' } });
+      expect(store.getState().notesOpen).toBe(true);
+      expect(store.getState().notesFocusRequest).toEqual({ opening: 'open-a', target: 'tasks' });
+      // Switching to another opening closes the popover and clears any pending focus request.
+      store.setState({ snapshot: snap('open-b') });
+      expect(store.getState().notesOpen).toBe(false);
+      expect(store.getState().notesFocusRequest).toBeNull();
+      await flush();
+      expect(store.getState().notes).toEqual({ notes: [], guestNotes: true, opening: 'open-b' });
+      // A late notes.list reply from the first opening is ignored and does not reopen the popover.
+      settleFirst(NOTES);
+      await flush();
+      expect(store.getState().notes).toEqual({ notes: [], guestNotes: true, opening: 'open-b' });
+      expect(store.getState().notesOpen).toBe(false);
+    } finally {
+      notesApi.list = origList;
+    }
   });
 });
 
@@ -873,16 +910,22 @@ describe('presence', () => {
 describe('the host’s AI (#769)', () => {
   const ai = (joinId: string, extra: Record<string, unknown> = {}) => ({ joinId, access: { allowed: true, turnsLeft: 2 }, turns: [], activeRunId: null, ...extra });
 
-  it('gives a collaborator the AI view, and a viewer never', () => {
-    expect([...session.remoteRightTabs('collaborator')].sort()).toEqual(['chat', 'inspect', 'styles']);
+  it('gives a collaborator the AI column, and a viewer or copy editor never', () => {
+    // The AI is a column of its own (#2895), apart from the right panel's views.
+    expect(session.remoteAiOffered('collaborator')).toBe(true);
+    expect(session.remoteAiOffered('viewer')).toBe(false);
+    expect(session.remoteAiOffered('copy-editor')).toBe(false);
+    expect(session.remoteAiOffered(undefined)).toBe(false);
+    expect([...session.remoteRightTabs('collaborator')].sort()).toEqual(['inspect', 'styles']);
     expect([...session.remoteRightTabs('viewer')].sort()).toEqual(['inspect', 'styles']);
     expect(session.remoteRightTabs(undefined).has('chat')).toBe(false);
     // A copy editor (#1318) has the Inspector alone, and the pages and their layers with nothing to insert, and both
-    // editing roles the Content and SEO views (#2187).
+    // editing roles the Content and SEO views (#2187). A viewer and a collaborator have Site settings, whose Site
+    // details they had in Site styles (#2894); a copy editor never had it.
     expect([...session.remoteRightTabs('copy-editor')]).toEqual(['inspect']);
     expect([...session.remoteLeftTabs('copy-editor')].sort()).toEqual(['layers', 'pages', 'posts', 'seo']);
-    expect([...session.remoteLeftTabs('collaborator')].sort()).toEqual(['insert', 'layers', 'pages', 'posts', 'seo']);
-    expect([...session.remoteLeftTabs('viewer')].sort()).toEqual(['insert', 'layers', 'pages']);
+    expect([...session.remoteLeftTabs('collaborator')].sort()).toEqual(['insert', 'layers', 'pages', 'posts', 'seo', 'site']);
+    expect([...session.remoteLeftTabs('viewer')].sort()).toEqual(['insert', 'layers', 'pages', 'site']);
   });
 
   it('lets a guest open the Command Menu and Project health, and still none of the host’s own dialogs (#1853)', () => {
@@ -1067,7 +1110,7 @@ describe('the host’s AI (#769)', () => {
       store.setState({ remoteAi: ai('join-1'), mode: 'preview', modal: 'find', dockOpen: false, pagePlaces: { [about]: { owner: { kind: 'page', id: about }, instancePath: [], nodeId } } });
       expect(await actions.openSeoChat(toAbout)).toBe(true);
       expect(toasts()).toEqual([]);
-      expect(store.getState()).toMatchObject({ rightTab: 'chat', dockOpen: true, mode: 'edit', modal: null, pageId: about, selection: null });
+      expect(store.getState()).toMatchObject({ aiOpen: true, mode: 'edit', modal: null, pageId: about, selection: null });
       // The guest's AI view shows it in its box, ready to send, about the About page.
       const html = renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, createElement(RemoteChat)));
       expect(html).toMatch(new RegExp(`<textarea[^>]*aria-label="Your request to the host’s AI"[^>]*>${toAbout.text}</textarea>`));

@@ -25,7 +25,7 @@ const ENTRY = [
 const PAGE = `<!doctype html><meta charset="utf-8"><body>
 <div class="editor">
   <header class="toolbar">
-    <div class="toolbar-start"><button class="toolbar-mark" id="mark">All projects</button><button id="sidebar-toggle">Sidebar</button><button class="project-title" id="page">Site · Home</button></div>
+    <div class="toolbar-start"><button id="sidebar-toggle">Sidebar</button><button class="toolbar-mark" id="mark">App</button><button class="toolbar-project" id="project">Site</button><button class="toolbar-page" id="page">Home</button></div>
     <div class="toolbar-center"><button id="width">Desktop</button></div>
   </header>
   <div class="mode-band" role="region"><button id="done">Done editing</button></div>
@@ -35,7 +35,8 @@ const PAGE = `<!doctype html><meta charset="utf-8"><body>
     <div class="canvas-holder"><main class="canvas" tabindex="-1" id="canvas" aria-label="Website preview"><iframe id="frame" srcdoc="<input>"></iframe></main></div>
     <div class="post-writer-holder" tabindex="-1" id="writer-view" hidden><textarea id="writer" aria-label="Post"></textarea></div>
     <div class="seo-view-holder" tabindex="-1" hidden><button id="seo">Overview</button></div>
-    <aside id="editor-dock"><div role="tablist"><button role="tab" aria-selected="false" tabindex="-1" id="tab-ai">AI</button><button role="tab" aria-selected="true" id="tab-inspect">Inspect</button></div><input id="chat" aria-label="Message"></aside>
+    <aside id="editor-dock"><div role="tablist"><button role="tab" aria-selected="true" id="tab-inspect">Inspect</button><button role="tab" aria-selected="false" tabindex="-1" id="tab-styles">Site styles</button></div><input id="field" aria-label="Heading"></aside>
+    <aside id="editor-ai"><div class="ai-column-head"><h2 class="ai-column-title" tabindex="-1">AI</h2><button id="ai-hide">Hide AI</button></div><div class="composer"><textarea id="chat" aria-label="Message"></textarea></div></aside>
   </div>
   <footer class="status-bar"><button id="status">Saved</button></footer>
 </div>
@@ -97,15 +98,28 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     return seen;
   };
 
-  it('goes forward through the four panes and round again, starting from outside them', async () => {
+  it('goes forward through the five panes and round again, starting from outside them', async () => {
     await page.locator('#status').focus();
-    // The toolbar's project and page title (never the mark first), the rail's one Tab stop, the canvas and the dock tab.
-    expect(await walk('F6', 5)).toEqual(['page', 'rail-layers', 'canvas', 'tab-inspect', 'page']);
+    // The toolbar's Page menu, the rail's one Tab stop, the canvas, the dock tab and the AI column's message box (#2895).
+    expect(await walk('F6', 6)).toEqual(['page', 'rail-layers', 'canvas', 'tab-inspect', 'chat', 'page']);
   });
 
   it('goes back with Shift+F6, starting at the last pane', async () => {
     await page.locator('#status').focus();
-    expect(await walk('Shift+F6', 5)).toEqual(['tab-inspect', 'canvas', 'rail-layers', 'page', 'tab-inspect']);
+    expect(await walk('Shift+F6', 6)).toEqual(['chat', 'tab-inspect', 'canvas', 'rail-layers', 'page', 'chat']);
+  });
+
+  it('visits the AI column as its own pane: its message box, else its first stop, and passes over it while hidden (#2895)', async () => {
+    await page.locator('#field').focus();
+    expect(await walk('F6', 1)).toEqual(['chat']);
+    await page.evaluate(`document.querySelector('#editor-ai .composer').remove()`);
+    await page.locator('#field').focus();
+    expect(await walk('F6', 1)).toEqual(['ai-hide']);
+    await page.evaluate(`document.getElementById('editor-ai').style.display = 'none'`);
+    await page.locator('#field').focus();
+    expect(await walk('F6', 1)).toEqual(['page']);
+    await page.locator('#page').focus();
+    expect(await walk('Shift+F6', 1)).toEqual(['field']);
   });
 
   it('counts a mode band as the toolbar, and the sidebar as the rail’s pane', async () => {
@@ -117,13 +131,14 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
 
   it('comes back to where focus was in a pane', async () => {
     await page.locator('#search').focus();
-    await page.locator('#chat').focus();
-    expect(await walk('F6', 3)).toEqual(['page', 'search', 'canvas']);
-    expect(await walk('F6', 1)).toEqual(['chat']);
+    await page.locator('#field').focus();
+    await page.locator('#ai-hide').focus();
+    expect(await walk('F6', 4)).toEqual(['page', 'search', 'canvas', 'field']);
+    expect(await walk('F6', 1)).toEqual(['ai-hide']);
   });
 
-  it('passes over a closed right panel and a hidden sidebar, keeping the rail', async () => {
-    await page.evaluate(`document.getElementById('editor-dock').style.display = 'none'; document.getElementById('editor-sidebar').style.display = 'none'`);
+  it('passes over a closed right panel, a hidden AI column and a hidden sidebar, keeping the rail', async () => {
+    await page.evaluate(`document.getElementById('editor-dock').style.display = 'none'; document.getElementById('editor-ai').style.display = 'none'; document.getElementById('editor-sidebar').style.display = 'none'`);
     await page.locator('#page').focus();
     expect(await walk('F6', 3)).toEqual(['rail-layers', 'canvas', 'page']);
   });
@@ -147,14 +162,19 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     expect(await walk('Shift+F6', 1)).toEqual(['writer']);
   });
 
-  it('falls back past the mark to the first toolbar control when there is no title', async () => {
-    await page.evaluate(`document.getElementById('page').remove()`);
+  it('falls back to the Project menu with no Page menu, then to the first toolbar control (#2888)', async () => {
+    // The SEO view or Content names itself where the Page menu was, as text.
+    await page.evaluate(`document.getElementById('page').outerHTML = '<span class="toolbar-page">SEO</span>'`);
+    await page.locator('#status').focus();
+    expect(await walk('F6', 1)).toEqual(['project']);
+    // A guest's project is named, not a menu.
+    await page.evaluate(`document.getElementById('project').outerHTML = '<span class="toolbar-project">Site</span>'`);
     await page.locator('#status').focus();
     expect(await walk('F6', 1)).toEqual(['sidebar-toggle']);
   });
 
   it('passes over a pane whose stop will not take focus', async () => {
-    await page.evaluate(`document.getElementById('tab-inspect').disabled = true; document.getElementById('chat').disabled = true`);
+    await page.evaluate(`for (const id of ['tab-inspect', 'tab-styles', 'field', 'chat', 'ai-hide']) document.getElementById(id).disabled = true`);
     await page.locator('#canvas').focus();
     expect(await walk('F6', 1)).toEqual(['page']);
   });

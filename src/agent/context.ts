@@ -586,7 +586,9 @@ function collectionFieldSummary(name: string, f: CollectionFieldSchema) {
     label: f.label,
     ...(f.required ? { required: true } : {}),
     ...(f.type === 'enum' ? { options: (Array.isArray(f.options) ? f.options : []).flatMap((o) => (o && typeof o === 'object' && typeof o.value === 'string' ? [o.value] : [])) } : {}),
-    ...(f.type === 'reference' ? { collection: f.collection, ...(f.multiple ? { multiple: true } : {}) } : {})
+    ...(f.type === 'reference' ? { collection: f.collection, ...(f.multiple ? { multiple: true } : {}) } : {}),
+    // Its rows are the author's to edit in Content until the assistant can write them (#2941).
+    ...(f.type === 'list' ? { editorOnly: true } : {})
   };
 }
 
@@ -1049,7 +1051,7 @@ export function propSchemaSummary(schema: Record<string, PropSchema>) {
           s.feed === 'articles'
             ? "Filled automatically from the site's existing dated article pages, newest first. Never send it. Dated articles are no longer made or changed: news, announcements and blog posts are entries of the \"posts\" collection, which a blog section (blog.grid) lists."
             : s.feed === 'entries'
-              ? "Filled automatically from a collection's published entries (blog posts), newest first by publication date; drafts never show, and on an entry's own page that entry is left out. Never send it: choose what shows with the placement's collection (collection ID, empty for the blog), category and tag (term ID or name, empty for all) and count properties."
+              ? "Filled automatically from a collection's published entries (in the collection's order when set, otherwise newest first by publication date); drafts never show, and on an entry's own page that entry is left out. Never send it: choose what shows with the placement's collection (collection ID, empty for the blog), category and tag (term ID or name, empty for all) and count properties."
               : "Filled automatically from the page it is on: its title, and the date, byline and excerpt of an existing dated article. Never send it: the title changes with page.update; article details are no longer changed."
       };
     else if (s.type === 'list')

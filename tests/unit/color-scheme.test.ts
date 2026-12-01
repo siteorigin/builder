@@ -308,6 +308,24 @@ describe('what the site gets in each mode', () => {
     expect(files(s).has(`${RUNTIME_DIR}/${THEME_TOGGLE_FILE}`)).toBe(false);
   });
 
+  it('names the switch in the page’s language inside the site’s own header on a page in another (issue #2841)', () => {
+    const base = withMode(fresh(), 'toggle');
+    const about = Object.values(base.pages).find((p) => p.title === 'About')!.id;
+    const s = run(base, { type: 'page.update', pageId: about, language: 'ar' });
+    for (const instrument of [false, true]) {
+      const layout = files(s, instrument).get('src/routes/+layout.svelte')!;
+      expect(layout).toContain('const toggleLang = visitorTextLang(() => shellHeaderLang);');
+      expect(layout).toContain("return startThemeToggle(() => text().themeToggle, () => toggleLang('themeToggle'));");
+      expect(() => compile(layout, { generate: 'client', filename: '+layout.svelte', runes: true })).not.toThrow();
+    }
+    // The switch marks its name with the language it is given, and takes the mark off again when given none.
+    const toggle = files(s).get(`${RUNTIME_DIR}/${THEME_TOGGLE_FILE}`)!;
+    expect(toggle).toContain('export function startThemeToggle(label, lang) {');
+    expect(toggle).toContain("if (said) button.lang = said;\n\t\telse button.removeAttribute('lang');");
+    // The site's header on its own pages says nothing more.
+    expect(files(base).get('src/routes/+layout.svelte')).toContain('return startThemeToggle(() => text().themeToggle);');
+  });
+
   it('adds the switch, its rules and the remembered choice for a site whose visitors switch', () => {
     const s = run(withMode(fresh(), 'toggle'), { type: 'token.set', tokenId: 'color.focus', value: { token: 'color.accent' }, scheme: 'dark' });
     const css = tokensCss(s);

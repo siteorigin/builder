@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, openAppSettings } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('convert-edited');
 const { app, win, errors } = await launch(WORK);
@@ -20,7 +20,7 @@ const apply = async (operations, label) => {
 };
 /** Developer mode switched as the author does, in Settings, so the editor's own view of it follows. */
 const setDeveloperMode = async (on) => {
-  await win.locator('[aria-label="Settings"]').click();
+  await openAppSettings(win);
   const devSwitch = win.getByRole('switch', { name: 'Developer mode' });
   if ((await devSwitch.getAttribute('aria-checked')) !== String(on)) await devSwitch.click();
   await eventually(async () => assert.equal(await devSwitch.getAttribute('aria-checked'), String(on)));

@@ -307,6 +307,20 @@ describe('the layout with a language version and the language switcher', () => {
     expect(generateProject(single).get(LAYOUT)!).not.toContain('otherLanguages');
   });
 
+  it('says a connected header menu has nothing only while it has no language links either (#2870)', () => {
+    const { s } = withSpanishHeader();
+    let on = apply(
+      s,
+      { type: 'site.update', languageSwitcher: true },
+      { type: 'collection.create', collectionId: 'places', kind: 'structured', singularName: 'Place', route: '/places/', pages: { detail: true, archive: false }, fields: {} } as Ops[number]
+    );
+    const menu = headerOf(on);
+    on = apply(on, { type: 'instance.setListSource', owner: header, nodeId: menu.id, prop: 'links', source: { query: { collectionId: 'places' }, fields: { label: 'title', link: 'entryLink' }, empty: 'No places yet.' } });
+    const layout = generateProject(on).get(LAYOUT)!;
+    expect(layout).toMatch(/\{#if otherLanguages\.length === 0\}\s*<div class="so-container">\s*<p class="so-collection-empty">\{"No places yet\."\}/);
+    expect(() => compile(layout, { generate: 'server', filename: LAYOUT, runes: true })).not.toThrow();
+  });
+
   it('names a language in its own words, or by its code', () => {
     expect(nativeLanguageName('es')).toBe('Español');
     expect(nativeLanguageName('de')).toBe('Deutsch');

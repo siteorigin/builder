@@ -55,14 +55,14 @@ describe('closed headings', () => {
 describe('Custom code', () => {
   it('asks for Developer mode before any code can be added', () => {
     const html = render(SiteCodeFields, { site: site({}), developer: false });
-    expect(html).toContain('Turn on Developer mode in Settings to add your own head code and CSS');
+    expect(html).toContain('Turn on Developer mode in App settings to add your own head code and CSS');
     expect(html).not.toContain('<textarea');
   });
 
   it('shows the code a site has to read without Developer mode, and to edit with it', () => {
     const coded = site({ headCode: '<meta name="a" content="b">', globalCss: 'a { color: red }' });
     const locked = render(SiteCodeFields, { site: coded, developer: false });
-    expect(locked).toContain('Turn on Developer mode in Settings to change this code.');
+    expect(locked).toContain('Turn on Developer mode in App settings to change this code.');
     expect(locked.match(/<textarea[^>]*readOnly=""/gi)).toHaveLength(2);
     const open = render(SiteCodeFields, { site: coded, developer: true });
     expect(open).not.toMatch(/readonly/i);

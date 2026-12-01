@@ -33,7 +33,7 @@ const closeDialog = async () => {
 const openRail = async (name) => {
   if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
 };
-const pageShown = () => win.locator('.toolbar .project-title').innerText();
+const pageShown = () => win.locator('.toolbar .toolbar-page').innerText();
 const openPage = async (title) => {
   await openRail('Pages');
   await win.locator('.pages-list [data-page]', { hasText: title }).first().click();
@@ -227,7 +227,7 @@ await eventually(async () => assert.equal(await isFocused(seoHeading), true, 'fo
 step('site: Go to Public URL opens Site details at the field');
 await row('No public site URL is set.').getByRole('button', { name: 'Go to Public URL' }).click();
 await modal.waitFor({ state: 'detached' });
-const urlField = win.locator('#dock-panel-styles').getByRole('textbox', { name: 'Public URL', exact: true });
+const urlField = win.locator('.site-settings-view').getByRole('textbox', { name: 'Public URL', exact: true });
 await eventually(async () => assert.equal(await isFocused(urlField), true, 'the Public URL field has focus'));
 
 step('page: from About, Go to Search & sharing opens Home with its search setting focused');

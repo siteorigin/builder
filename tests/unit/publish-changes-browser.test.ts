@@ -10,6 +10,8 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { installComponent, makeInstance } from '@engine/install';
+import type { ProjectState } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://publish-changes.test';
@@ -21,11 +23,17 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Toolbar } from ${renderer('panels/Toolbar')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { publishStopsNow, worthChecking } from ${renderer('lib/publish-readiness')};`,
+  `import { keepOutcome, keptOutcome } from ${renderer('lib/hosting-run')};`,
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', pageId: state.site.homePageId, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [], history: { canUndo: false, canRedo: false }, publishStatus: window.__status }, selection: null }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(Toolbar), h('input', { 'aria-label': 'Elsewhere' }))));",
   'window.__store = useStore;',
-  'window.set = (patch) => flushSync(() => useStore.setState(patch));'
+  'window.set = (patch) => flushSync(() => useStore.setState(patch));',
+  // What the dialog would list as worth checking on the bound host, in its order.
+  "window.__kept = () => keptOutcome('w1')?.kind ?? null;",
+  "window.__unkeep = () => keepOutcome('w1', null);",
+  'window.__worth = () => worthChecking(publishStopsNow(useStore.getState(), useStore.getState().snapshot.publishStatus?.hostTarget?.provider)).map((s) => s.at);'
 ].join('\n');
 
 /** The preload bridge: the host's calls answered as window.__host has them, a publish held until the test settles it. */
@@ -55,7 +63,8 @@ const BRIDGE = `
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'app' ? app : key === 'on' ? on : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any(String(key))) });
 `;
 
-const BOUND = { state: 'changes', by: 'host', host: 'Netlify', site: 'test-studio.netlify.app', address: 'https://test-studio.netlify.app/', hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: 'test-studio.netlify.app' }, publishedAt: '2026-11-30T09:00:00.000Z' };
+const TARGET = { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: 'test-studio.netlify.app', provider: 'netlify', state: 'changes', publishedAt: '2026-11-30T09:00:00.000Z' };
+const BOUND = { state: 'changes', by: 'host', host: 'Netlify', site: 'test-studio.netlify.app', address: 'https://test-studio.netlify.app/', hostTarget: TARGET, publishedAt: '2026-11-30T09:00:00.000Z' };
 const RECEIPT = { url: 'https://test-studio.netlify.app/', revision: 8, publishedAt: '2026-12-01T09:00:00.000Z', deployId: 'dep-8', kind: 'site', mode: 'static' };
 
 async function bundle(): Promise<string> {
@@ -95,17 +104,17 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
   afterAll(async () => {
     await browser?.close();
   }, 60_000);
-  const load = async (status: object | null = BOUND) => {
+  const load = async (status: object | null = BOUND, made: string = project) => {
     page = await (await browser.newContext({ viewport: { width: 1440, height: 800 } })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__status = ${JSON.stringify(status)};</script><script src="/app.js"></script>` })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${made}; window.__status = ${JSON.stringify(status)};</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
-    await page.locator('.project-title').waitFor();
+    await page.locator('.toolbar-page').waitFor();
   };
   beforeEach(() => void (errors = []));
   afterEach(async () => {
@@ -140,6 +149,9 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await button().getAttribute('aria-expanded')).toBe('true');
     expect(await button().getAttribute('title')).toContain('Show the publish under way');
     expect(await popover().getAttribute('aria-labelledby')).toBeTruthy();
+    expect(await popover().getByRole('heading').innerText()).toBe('Publishing to test-studio.netlify.app');
+    // Publish settings is there while it runs, too; closing the popover never calls the publish off.
+    expect(await popover().getByTestId('publish-settings').count()).toBe(1);
     // Focus is in the popover, so Escape and Cancel publish are a key away.
     expect(await page.evaluate(`document.activeElement?.dataset.testid`)).toBe('publish-popover');
     await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(await lastId())}, stage: 'upload', done: 3, total: 9 })`);
@@ -148,9 +160,11 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await modal()).toBeNull();
     await page.evaluate(`window.__settle({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, warnings: [], notes: [], firstPublish: false, form: null })`);
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('live');
-    expect(await popover().innerText()).toContain('Your website is live on Studio’s Netlify.');
+    expect(await popover().getByRole('heading').innerText()).toBe('test-studio.netlify.app');
+    expect(await popover().innerText()).toContain('Your changes are live.');
+    expect(await popover().innerText()).toMatch(/Published (a moment ago|today at .+|on \w+ \d+ at .+) · Studio’s Netlify/);
     expect((await button().innerText()).trim()).toBe('Publish changes');
-    await popover().getByRole('button', { name: 'Open live site' }).click();
+    await popover().getByRole('button', { name: 'View website' }).click();
     expect(await page.evaluate('window.__calls')).toEqual([['open', RECEIPT.url]]);
     // Escape puts it away, back on the button, and the next click publishes again.
     await page.keyboard.press('Escape');
@@ -158,6 +172,18 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await expect.poll(() => page.evaluate(`document.activeElement?.dataset.testid`)).toBe('publish-button');
     await button().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
+  });
+
+  it('never says a publish visitors were asked to sign in for is live, and says why (#2815)', async () => {
+    await load();
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const message = 'The new version went to Netlify, but visitors can’t see it: Netlify asks them to sign in instead of showing the website.';
+    await page.evaluate(`window.__settle({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify({ ...RECEIPT, smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/', answer: 'a sign-in to the host' }] } })}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: null })`);
+    await expect.poll(() => page.getByTestId('publish-unverified').count()).toBe(1);
+    expect(await popover().innerText()).toContain('Published to Studio’s Netlify, but its check there didn’t pass.');
+    expect(await popover().innerText()).not.toContain('Your changes are live');
+    expect(await page.getByTestId('publish-unverified').innerText()).toContain('Netlify asks them to sign in');
   });
 
   it('calls a publish off from the popover, by its ID', async () => {
@@ -174,14 +200,15 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await expect.poll(() => page.evaluate(`document.activeElement?.dataset.testid`)).toBe('publish-popover');
   });
 
-  it('says a failure, with Open details leading to the dialog at it', async () => {
+  it('says a failure, with View details leading to the dialog at it', async () => {
     await load();
     await button().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     await page.evaluate(`window.__settle({ ok: false, code: 'failed', message: 'Netlify refused the upload.', warnings: [], details: 'HTTP 500' })`);
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('failed');
+    expect(await popover().getByRole('heading').innerText()).toBe('Publishing failed');
     expect(await popover().getByRole('alert').innerText()).toContain('Netlify refused the upload.');
-    await popover().getByRole('button', { name: 'Open details' }).click();
+    await popover().getByRole('button', { name: 'View details' }).click();
     expect(await modal()).toEqual({ kind: 'export', focus: 'outcome' });
     expect(await popover().count()).toBe(0);
   });
@@ -213,6 +240,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await popover().count()).toBe(0);
     await page.evaluate('window.set({ modal: null })');
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('outcome-unknown');
+    expect(await popover().getByRole('heading').innerText()).toBe('We couldn’t confirm your changes are live');
   });
 
   it('never replaces a live site this project did not put there, leaving that to the dialog (#2656)', async () => {
@@ -231,27 +259,28 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await page.evaluate('window.__publishes.length')).toBe(1);
   });
 
-  it('asks for a test inquiry from the forms new or changed in the publish, with Open details (#2657)', async () => {
+  it('asks for a test inquiry from the forms new or changed in the publish, with View details (#2657)', async () => {
     await load();
     await button().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     await page.evaluate(`window.__settle({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, warnings: [], notes: [], firstPublish: false, form: 'contact', formTests: ['Contact'] })`);
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('live');
     expect(await popover().getByTestId('publish-form-tests').innerText()).toBe('Send a test inquiry from Contact on the live site, and check that it reaches you.');
-    expect(await popover().getByRole('button', { name: 'Open details' }).count()).toBe(1);
+    await popover().getByRole('button', { name: 'View details' }).click();
+    expect(await modal()).toEqual({ kind: 'export', focus: 'outcome' });
   });
 
-  it('says the live site is already up to date when nothing was sent, with Open details leading to Publish anyway (#2651)', async () => {
+  it('says the live site is already up to date when nothing was sent, with View details leading to Publish anyway (#2651)', async () => {
     await load();
     await button().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     expect(await page.evaluate('"force" in window.__publishes[0]')).toBe(false);
     await page.evaluate(`window.__settle({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: null, formTests: [] })`);
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('up-to-date');
-    expect(await popover().getByRole('heading').innerText()).toBe('Already up to date');
-    expect(await popover().innerText()).toContain('The live site on Studio’s Netlify is already up to date.');
+    expect(await popover().getByRole('heading').innerText()).toBe('test-studio.netlify.app');
+    expect(await popover().getByTestId('publish-receipt').innerText()).toContain('Already up to date');
     expect(await popover().getByTestId('publish-up-to-date').innerText()).toBe('Nothing was sent: the website builds the same as what Studio’s Netlify serves.');
-    await popover().getByRole('button', { name: 'Open details' }).click();
+    await popover().getByRole('button', { name: 'View details' }).click();
     expect(await modal()).toEqual({ kind: 'export', focus: 'outcome' });
     expect(await page.evaluate('window.__publishes.length')).toBe(1);
   });
@@ -263,5 +292,164 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await modal()).toEqual({ kind: 'export', focus: 'ai' });
     expect(await popover().count()).toBe(0);
     expect(await page.evaluate('window.__publishes.length')).toBe(0);
+  });
+
+  /** The business starter, its sample details worth checking, with a contact form on its home page: one no service
+   * sends (another thing worth checking), or Netlify's. Nothing in it stops a publish (#2898). */
+  const withForm = (form: Record<string, unknown>): string => {
+    const made: ProjectState = createStarterState('business', 'Test Studio', false);
+    made.site = { ...made.site, baseUrl: 'https://test-studio.netlify.app' };
+    const home = made.pages[made.site.homePageId];
+    const node = makeInstance(made.components[installComponent(made, 'contact.form')], form);
+    home.nodes[node.id] = node;
+    home.rootIds.push(node.id);
+    return JSON.stringify(made).replace(/</g, '\\u003c');
+  };
+  const worth = withForm({});
+
+  it('publishes past what is only worth checking, counting it under the result with Review (#2898)', async () => {
+    await load(BOUND, worth);
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    expect(await modal()).toBeNull();
+    // Nothing counted while it runs.
+    expect(await page.getByTestId('publish-worth-checking').count()).toBe(0);
+    await page.evaluate(`window.__settle({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, warnings: [], notes: [], firstPublish: false, form: null })`);
+    await expect.poll(() => popover().getAttribute('data-outcome')).toBe('live');
+    const row = page.getByTestId('publish-worth-checking');
+    // Its form no service sends, and the starter's sample details: two kinds, the form first, as the dialog lists them.
+    expect(await page.evaluate('window.__worth()')).toEqual(['forms', 'samples']);
+    expect(await row.innerText()).toMatch(/^2 things worth checking\s*Review$/);
+    await row.getByRole('button', { name: 'Review' }).click();
+    expect(await modal()).toEqual({ kind: 'export', focus: 'forms' });
+    expect(await popover().count()).toBe(0);
+    expect(await page.evaluate('window.__publishes.length')).toBe(1);
+  });
+
+  it('opens the popover from the state beside the button without publishing, and Publish settings opens the dialog (#2898)', async () => {
+    await load();
+    const state = page.getByTestId('publish-state');
+    expect(await state.getAttribute('aria-haspopup')).toBe('dialog');
+    await state.click();
+    await popover().waitFor();
+    expect(await popover().getAttribute('data-view')).toBe('site');
+    expect(await state.getAttribute('aria-expanded')).toBe('true');
+    expect(await popover().getByRole('heading').innerText()).toBe('test-studio.netlify.app');
+    expect(await page.getByTestId('publish-popover-site').innerText()).toContain('Changes not published yet.');
+    expect(await page.getByTestId('publish-popover-site').innerText()).toMatch(/Published (a moment ago|today at .+|on \w+ \d+ at .+) · Netlify/);
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    // The blank starter has nothing worth checking: no line at all.
+    expect(await page.getByTestId('publish-worth-checking').count()).toBe(0);
+    // The state again puts it away, once; Escape puts it away back on the state.
+    await state.click();
+    expect(await popover().count()).toBe(0);
+    await state.click();
+    await popover().waitFor();
+    await page.keyboard.press('Escape');
+    expect(await popover().count()).toBe(0);
+    await expect.poll(() => page.evaluate(`document.activeElement?.dataset.testid`)).toBe('publish-state');
+    // Publish changes in it publishes, the popover following the publish.
+    await state.click();
+    await popover().getByRole('button', { name: 'Publish changes' }).click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    expect(await popover().getAttribute('data-view')).toBe('running');
+    await page.evaluate(`window.__settle({ ok: false, code: 'failed', message: 'Netlify refused the upload.', warnings: [] })`);
+    await expect.poll(() => popover().getAttribute('data-outcome')).toBe('failed');
+    await page.getByTestId('publish-settings').click();
+    expect(await modal()).toEqual({ kind: 'export' });
+    expect(await popover().count()).toBe(0);
+  });
+
+  it('is Published once nothing is left to send, opening the popover without publishing until the next edit (#2898)', async () => {
+    await load({ ...BOUND, state: 'live', hostTarget: { ...TARGET, state: 'live' } });
+    expect((await button().innerText()).trim()).toBe('Published');
+    expect(await button().getAttribute('class')).toContain('is-published');
+    expect(await button().getAttribute('class')).not.toContain('btn-primary');
+    expect(await button().locator('.export-unexported-dot').count()).toBe(0);
+    await button().click();
+    await popover().waitFor();
+    expect(await popover().getAttribute('data-view')).toBe('site');
+    expect(await page.getByTestId('publish-popover-site').innerText()).toContain('Your changes are live.');
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    await button().click();
+    expect(await popover().count()).toBe(0);
+    // An edit: Publish changes again, which publishes.
+    await page.evaluate("window.set({ snapshot: { ...window.__store.getState().snapshot, publishStatus: { ...window.__status, state: 'changes', hostTarget: { ...window.__status.hostTarget, state: 'changes' } } } })");
+    expect((await button().innerText()).trim()).toBe('Publish changes');
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    // Never published to the host yet: still Publish changes.
+    await load({ ...BOUND, state: 'never', publishedAt: undefined, hostTarget: { ...TARGET, state: 'never', publishedAt: undefined } });
+    expect(await page.getByTestId('publish-state').getAttribute('data-state')).toBe('never');
+    expect((await button().innerText()).trim()).toBe('Publish changes');
+    // A Git repository published to since, live: the host's own state still says it has changes.
+    await load({ ...BOUND, state: 'live', by: 'git', host: 'Git', hostTarget: TARGET });
+    expect((await button().innerText()).trim()).toBe('Publish changes');
+  });
+
+  it('counts a form that can’t send on the bound host before any publish names it (#2898)', async () => {
+    // Netlify's form, on a site bound to Cloudflare: its messages reach no one there.
+    await load({ ...BOUND, host: 'Cloudflare', hostTarget: { ...TARGET, host: 'Cloudflare', provider: 'cloudflare' } }, withForm({ provider: 'netlify', formName: 'enquiries' }));
+    await page.getByTestId('publish-state').click();
+    await popover().waitFor();
+    expect(await page.evaluate('window.__worth()')).toEqual(['forms', 'samples']);
+    expect(await page.getByTestId('publish-worth-checking').innerText()).toContain('2 things worth checking');
+  });
+
+  it('opens Publish settings while a publish runs, the publish going on, and keeps a result still to check for the dialog', async () => {
+    await load();
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.getByTestId('publish-settings').click();
+    expect(await modal()).toEqual({ kind: 'export' });
+    expect(await page.evaluate('window.__store.getState().hostingRun.busy')).toBe(true);
+    expect(await page.evaluate('window.__calls')).toEqual([]);
+    // Closed, a result whose outcome is unknown is kept for the dialog that Publish settings opens.
+    await page.evaluate("window.set({ modal: null, publishOpen: 'focus' })");
+    await page.evaluate(`window.__settle({ ok: false, code: 'outcome-unknown', message: 'The host may or may not have it.', warnings: [] })`);
+    await expect.poll(() => popover().getAttribute('data-outcome')).toBe('outcome-unknown');
+    await page.getByTestId('publish-settings').click();
+    expect(await modal()).toEqual({ kind: 'export' });
+    expect(await page.evaluate('window.__store.getState().hostingRun')).toBeNull();
+    expect(await page.evaluate('window.__kept()')).toBe('failed');
+    // A receipt stays behind View details: Publish settings leaves it out, so edits saved since never read as live.
+    await page.evaluate("window.set({ modal: null, publishOpen: false })");
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
+    await page.evaluate(`window.__settle({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: null, formTests: [] })`);
+    await expect.poll(() => popover().getAttribute('data-outcome')).toBe('up-to-date');
+    // As the dialog would have taken it once opened.
+    await page.evaluate('window.__unkeep()');
+    await page.getByTestId('publish-settings').click();
+    expect(await modal()).toEqual({ kind: 'export' });
+    expect(await page.evaluate('window.__store.getState().hostingRun')).toBeNull();
+    expect(await page.evaluate('window.__kept()')).toBeNull();
+  });
+
+  it('puts the site as it stands away for good when a dialog opens over it, and a result closed from its button stays closed (#2898)', async () => {
+    await load();
+    await page.getByTestId('publish-state').click();
+    await popover().waitFor();
+    // ⌘E: the dialog opens over it; closed, the popover doesn't come back.
+    await page.evaluate("window.set({ modal: { kind: 'export' } })");
+    expect(await page.evaluate('window.__store.getState().publishOpen')).toBe(false);
+    await page.evaluate('window.set({ modal: null })');
+    expect(await popover().count()).toBe(0);
+    // A result put away from the state beside the button: the next opening shows the site, not the old result.
+    await button().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settle({ ok: false, code: 'failed', message: 'Netlify refused the upload.', warnings: [] })`);
+    await expect.poll(() => popover().getAttribute('data-outcome')).toBe('failed');
+    await page.getByTestId('publish-state').click();
+    expect(await popover().count()).toBe(0);
+    await page.getByTestId('publish-state').click();
+    await popover().waitFor();
+    expect(await popover().getAttribute('data-view')).toBe('site');
+    // Publish changes on the toolbar from there: focus follows into the publish, so Escape puts it away.
+    await button().click();
+    await expect.poll(() => popover().getAttribute('data-view')).toBe('running');
+    await expect.poll(() => page.evaluate(`document.activeElement?.dataset.testid`)).toBe('publish-popover');
+    await page.keyboard.press('Escape');
+    expect(await popover().count()).toBe(0);
   });
 });

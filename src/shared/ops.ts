@@ -304,6 +304,11 @@ const BROWSE_LIST = z
   .optional()
   .describe("true lets visitors search, filter and sort the entries the list shows, with the controls the collection's browse setting offers (collection.update browse); left out, they cannot. It never changes which entries show.");
 
+/** A collection list's empty-state message (see ListConnection.empty), beside its query and never part of it. */
+const EMPTY_LIST = limited(TEXT_LIMITS.listEmpty)
+  .optional()
+  .describe('Plain text visitors read in the list\'s place while its query finds no published entry, in the page\'s own language ("No tours match these filters."). Left out or blank, the list shows nothing then.');
+
 /** What a collection's entries are for search engines, as collection.create and collection.update (and define_collection) take it. */
 export const COLLECTION_STRUCTURED_DATA = z
   .object({
@@ -331,7 +336,7 @@ export const COLLECTION_CARD_FIELDS = z
 
 /** How the ready-made index layouts are described to callers (see shared/archive-presets.ts). */
 export const ARCHIVE_PRESET_TEXT =
-  'How its index and term archives lay out entries, in the site\'s styles. layout: standard (one column, wide picture on top), image-left, image-right, alternating (picture side switches), grid, masonry (uncropped pictures), featured (newest large on the first page, then a grid; the default), full (whole posts; standard without entry text) or text (no pictures). columns: grid, masonry, featured. imageShape: layouts that crop pictures. show: what each entry shows. Replaces the whole choice; null goes back to the default.';
+  'How its index and term archives lay out entries, in the site\'s styles. layout: standard (one column, wide picture on top), image-left, image-right, alternating (picture side switches), grid, masonry (uncropped pictures), featured (first entry large on the first page, then a grid; the default), full (whole posts; standard without entry text) or text (no pictures). columns: grid, masonry, featured. imageShape: layouts that crop pictures. show: what each entry shows. Replaces the whole choice; null goes back to the default.';
 
 /** The ready-made layout of a collection's index, as collection.create and collection.update (and define_collection) take it. */
 export const COLLECTION_ARCHIVE_PRESET = z
@@ -385,7 +390,7 @@ const COLLECTION_SETTINGS = {
     .record(z.string(), z.record(z.string(), z.unknown()))
     .optional()
     .describe('Every custom field, by camelCase name: { type, label, default?, ... } with type string, number, boolean, enum (options), image, link, richtext, date (YYYY-MM-DD), reference (collection: the ID of the collection whose entries it names; multiple: true for a list of them), gallery (an ordered list of library photos, default []) or audio (an entry\'s recording, which the RSS feed carries as its enclosure; default { url: "" }). Replaces the whole set: a field left out is removed from every entry.'),
-  pageSize: z.number().int().min(1).max(100).optional().describe('How many entries each page of the collection\'s index and category archives lists, newest first (later pages at page/2/, page/3/...). Default 10.'),
+  pageSize: z.number().int().min(1).max(100).optional().describe('How many entries each page of the collection\'s index and category archives lists, in the collection\'s order (later pages at page/2/, page/3/...). Default 10.'),
   rss: z
     .boolean()
     .nullable()
@@ -742,7 +747,7 @@ export const OPERATION_SCHEMAS = {
       owner,
       nodeId: z.string().describe('A collection loop: a repeat over a query or over an archive page\'s entries.'),
       source: z
-        .union([z.object({ $query: z.record(z.string(), z.unknown()).describe(COLLECTION_QUERY_TEXT), browse: BROWSE_LIST }).strict(), z.object({ $archive: z.literal(true) }).strict()])
+        .union([z.object({ $query: z.record(z.string(), z.unknown()).describe(COLLECTION_QUERY_TEXT), browse: BROWSE_LIST, empty: EMPTY_LIST }).strict(), z.object({ $archive: z.literal(true) }).strict()])
         .describe("What it repeats: a query's entries, or (in a collection's archive layout) the entries of the archive page shown.")
     })
     .describe('Change which entries a collection loop repeats, keeping what each row shows.'),
@@ -781,7 +786,8 @@ export const OPERATION_SCHEMAS = {
         .object({
           query: z.record(z.string(), z.unknown()).describe(COLLECTION_QUERY_TEXT),
           fields: z.record(z.string(), z.string()).describe('Which entry field fills each item field, by item field name: "title", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", "field.<name>", "id", "slug" or "entryLink" (a link to the entry\'s page). Every field an item needs must be filled; others left out show their default.'),
-          browse: BROWSE_LIST
+          browse: BROWSE_LIST,
+          empty: EMPTY_LIST
         })
         .strict()
         .nullable()
@@ -979,8 +985,9 @@ export const OPERATION_SCHEMAS = {
       .describe('The host the website is published on, for its HTTP 301 redirect rules: "cloudflare" (default) writes _redirects for Cloudflare Pages, "netlify" for Netlify, "vercel" also writes vercel.json, "apache" writes .htaccess (with the not-found page) for Apache or LiteSpeed, the usual cPanel hosting.'),
     deployTarget: z
       .enum(['static', 'node'])
+      .nullable()
       .optional()
-      .describe('How the website is built and deployed: "static" (default) prerenders every page into plain files for any static host, and fails on an API endpoint that needs a server; "node" builds a Node.js server that answers the project\'s own API endpoints (src/routes/**/+server.js or .ts) while its pages stay prerendered.'),
+      .describe('How the website is built and deployed: "static" prerenders every page into plain files for any static host, and fails on an API endpoint that needs a server; "node" builds a Node.js server that answers the project\'s own API endpoints (src/routes/**/+server.js or .ts) while its pages stay prerendered. null (the default) lets Publish to web pick it from the site\'s own server code, building a static site until then.'),
     crawlerPolicy: z
       .object({
         preset: z

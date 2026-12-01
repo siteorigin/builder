@@ -386,9 +386,14 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     // Its sidebar, panel widths and page, as the outline from a click on its card already drew them (Welcome).
     ...restoreLayout(local),
     previewScheme: 'system',
-    // No saved view, or one this version does not have (a newer one's, a hand-edited file), opens the AI. The host's
-    // project in a live session opens on the Inspector: its AI is the host's (#766).
+    // No saved view, or one this version does not have (a newer one's, a hand-edited file), opens the Inspector. The
+    // host's project in a live session opens on the Inspector, without the AI column: its AI is the host's (#766).
     rightTab: isRemoteOpening(snap.workspaceKey) ? 'inspect' : restoreRightTab(local.rightTab),
+    ...(isRemoteOpening(snap.workspaceKey) ? { aiOpen: false } : {}),
+    // The right panel shows, as the last project's choice is not this one's; the editor puts it away for the AI column
+    // where the window has no room for both (Editor). The outline from the project's card draws it so (EditorSkeleton).
+    dockOpen: true,
+    dockYielded: false,
     // Drafts and the open conversation are this project's own; the conversation follows once it is loaded.
     chatDrafts: cleanDrafts(local.chatDrafts),
     chatImages: cleanImages(local.chatImages),

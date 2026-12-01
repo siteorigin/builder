@@ -1,8 +1,9 @@
 /**
  * The toolbar's page switcher names what the canvas shows (#1110): while a collection's entry layout or index layout
  * is open it names the layout, with no home glyph and no page checked in its menu, and names the page again once the
- * layout is left. Its Mode toggle has the SEO view as a third option (#1583). The real toolbar and store run in a
- * real browser.
+ * layout is left. Its Mode switch offers Edit and Preview only, and the canvas's controls show only while the canvas
+ * does (#2887). Its left end reads App › Project › Page, each its own menu, and the SEO view and Content name
+ * themselves where the page list was (#2888). The real toolbar and store run in a real browser.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -92,7 +93,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
         : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
-    await page.locator('.project-title').waitFor();
+    await page.locator('.toolbar-page').waitFor();
   });
   afterEach(async () => {
     await page.context().close();
@@ -100,8 +101,8 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   });
 
   const set = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
-  const place = () => page.locator('.project-title .page').innerText();
-  const homeGlyphs = () => page.locator('.project-title .page .lucide-house').count();
+  const place = () => page.locator('.toolbar-page .page').innerText();
+  const homeGlyphs = () => page.locator('.toolbar-page .page .lucide-house').count();
 
   it.each([
     ['entry layout', { collectionId: 'posts', entryId: 'en_one' }, `${name} layout`],
@@ -113,7 +114,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await set({ templateMode });
     expect(await place()).toBe(title);
     expect(await homeGlyphs()).toBe(0);
-    expect(await page.locator('.project-title').getAttribute('title')).toContain(`/ ${title}:`);
+    expect(await page.locator('.toolbar-page').getAttribute('title')).toBe(`${title}: switch page`);
     expect(await page.getByRole('button', { name: new RegExp(`${title}$`) }).count()).toBe(1);
     await set({ templateMode: null });
     expect(await place()).toBe(home);
@@ -190,57 +191,111 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await place()).toBe(`${name} layout`);
   });
 
-  it('offers SEO as the Mode toggle’s third option, chosen while the SEO view is open (#1583)', async () => {
-    const mode = page.getByRole('radiogroup', { name: 'Mode' });
-    const radio = (name: string) => mode.getByRole('radio', { name, exact: true });
-    const checked = () => mode.locator('[aria-checked="true"]').getAttribute('aria-label');
-    const leftTab = () => page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { leftTab: string | null; mode: string } } }).__store.getState());
-    const names = async () => Promise.all((await mode.getByRole('radio').all()).map((r) => r.getAttribute('aria-label')));
-    const focused = () => page.evaluate('document.activeElement?.getAttribute("aria-label")');
-    expect(await names()).toEqual(['Edit', 'Preview', 'SEO']);
-    expect(await checked()).toBe('Edit');
-    // The rail's SEO entry (or any other way in) and the toggle agree.
-    await page.evaluate(() => (globalThis as unknown as { storeSet: (p: unknown) => void }).storeSet({ leftTab: 'seo' }));
-    expect(await checked()).toBe('SEO');
-    for (const name of ['Edit', 'Preview']) {
-      expect(await radio(name).isDisabled(), `${name} leaves the view`).toBe(false);
-      expect(await radio(name).getAttribute('title'), `${name} keeps its own tooltip`).toMatch(new RegExp(`^${name}: `));
+  // The canvas's own controls (#2887): the width presets and field, preview colors, zoom and the Mode switch.
+  const mode = () => page.getByRole('radiogroup', { name: 'Mode', exact: true });
+  const modeNames = async () => Promise.all((await mode().getByRole('radio').all()).map((r) => r.getAttribute('aria-label')));
+  const canvasControls = async () => ({
+    mode: await mode().count(),
+    presets: await page.getByRole('radiogroup', { name: 'Preview width' }).count(),
+    width: await page.getByLabel('Preview width in pixels').count(),
+    zoom: await page.locator('.toolbar .zoom-btn').count(),
+    colors: await page.locator('.toolbar .scheme-btn').count()
+  });
+  // Two palettes, so the toolbar offers Preview colors too.
+  const dualPalette = () => set({ snapshot: { state: { ...state, tokens: { ...state.tokens, colorSchemeMode: 'toggle' } }, revision: 1, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } } });
+  const guest = (role: 'collaborator' | 'copy-editor' | 'viewer') =>
+    set({
+      remote: { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role, projectName: 'Host project', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] },
+      snapshot: { state, revision: 1, workspaceKey: 'remote:j1', conflicts: [], history: { canUndo: false, canRedo: false } }
+    });
+
+  it('offers Edit and Preview as the only modes, at every width and for every guest role (#2887)', async () => {
+    const radio = (name: string) => mode().getByRole('radio', { name, exact: true });
+    const checked = () => mode().locator('[aria-checked="true"]').getAttribute('aria-label');
+    const store = () => page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { leftTab: string | null; mode: string } } }).__store.getState());
+    for (const width of [1440, 1200, 1000]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await modeNames(), `at ${width}px`).toEqual(['Edit', 'Preview']);
     }
+    await page.setViewportSize({ width: 1440, height: 800 });
+    expect(await checked()).toBe('Edit');
     await radio('Preview').click();
-    expect(await leftTab()).toMatchObject({ leftTab: 'layers', mode: 'preview' });
+    expect(await store()).toMatchObject({ leftTab: 'layers', mode: 'preview' });
     expect(await checked()).toBe('Preview');
-    await radio('SEO').click();
-    expect(await leftTab()).toMatchObject({ leftTab: 'seo', mode: 'preview' });
-    await radio('Edit').click();
-    expect(await leftTab()).toMatchObject({ leftTab: 'layers', mode: 'edit' });
-    // One radio group: one tab stop, and the arrow keys step through all three and wrap.
-    expect(await mode.locator('[tabindex="0"]').getAttribute('aria-label')).toBe('Edit');
-    await radio('Edit').focus();
+    // One radio group: one tab stop, and the arrow keys step between the two and wrap.
+    await radio('Preview').focus();
+    await page.keyboard.press('ArrowRight');
+    expect(await store()).toMatchObject({ leftTab: 'layers', mode: 'edit' });
     await page.keyboard.press('ArrowLeft');
-    expect(await leftTab()).toMatchObject({ leftTab: 'seo' });
-    expect(await focused()).toBe('SEO');
-    await page.keyboard.press('ArrowRight');
-    expect(await leftTab()).toMatchObject({ leftTab: 'layers', mode: 'edit' });
-    expect(await focused()).toBe('Edit');
-    await page.keyboard.press('ArrowRight');
-    expect(await leftTab()).toMatchObject({ leftTab: 'layers', mode: 'preview' });
-    expect(await focused()).toBe('Preview');
-    expect(await checked()).toBe('Preview');
-    await page.keyboard.press('ArrowRight');
-    expect(await leftTab()).toMatchObject({ leftTab: 'seo' });
-    expect(await focused()).toBe('SEO');
-    // A live session's collaborator and copy editor write search text in the SEO view (#2187); a viewer has no SEO view, so no SEO option.
-    const guest = (role: 'collaborator' | 'copy-editor' | 'viewer') =>
-      set({
-        remote: { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role, projectName: 'Host project', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] },
-        snapshot: { state, revision: 1, workspaceKey: 'remote:j1', conflicts: [], history: { canUndo: false, canRedo: false } }
-      });
-    await guest('collaborator');
-    expect(await names()).toEqual(['Edit', 'Preview', 'SEO']);
-    await guest('copy-editor');
-    expect(await names()).toEqual(['Edit', 'Preview', 'SEO']);
-    await guest('viewer');
-    expect(await names()).toEqual(['Edit', 'Preview']);
+    expect(await store()).toMatchObject({ leftTab: 'layers', mode: 'preview' });
+    for (const role of ['collaborator', 'copy-editor', 'viewer'] as const) {
+      await guest(role);
+      for (const width of [1600, 1200, 1000]) {
+        await page.setViewportSize({ width, height: 800 });
+        expect(await modeNames(), `${role} at ${width}px`).toEqual(['Edit', 'Preview']);
+      }
+    }
+  });
+
+  it('takes the canvas’s controls away while the SEO view or the post writer covers it, and back for an entry previewed (#2887)', async () => {
+    await dualPalette();
+    const all = { mode: 1, presets: 1, width: 1, zoom: 1, colors: 1 };
+    const none = { mode: 0, presets: 0, width: 0, zoom: 0, colors: 0 };
+    expect(await canvasControls()).toEqual(all);
+    await set({ leftTab: 'seo' });
+    expect(await canvasControls(), 'the SEO view').toEqual(none);
+    await set({ leftTab: 'layers' });
+    expect(await canvasControls(), 'the canvas again').toEqual(all);
+    const post = { collectionId: 'posts', entryId: 'en_one' };
+    await set({ leftTab: 'posts', post, postView: 'write', mode: 'edit' });
+    expect(await canvasControls(), 'the post writer').toEqual(none);
+    // A Preview already chosen on another panel changes nothing while the writer is in front.
+    await set({ mode: 'preview' });
+    expect(await canvasControls(), 'the post writer, in Preview').toEqual(none);
+    await set({ postView: 'preview', postPreviewAt: null });
+    expect(await canvasControls(), 'the entry previewed in the site').toEqual(all);
+    expect(await mode().locator('[aria-checked="true"]').getAttribute('aria-label')).toBe('Preview');
+    // The SEO view over the entry's preview covers it too.
+    await set({ leftTab: 'seo' });
+    expect(await canvasControls(), 'the SEO view over the preview').toEqual(none);
+  });
+
+  it('drops More from a narrow window while the canvas is covered, App settings being in the App menu (#2887, #2888)', async () => {
+    await dualPalette();
+    await page.setViewportSize({ width: 1000, height: 800 });
+    const more = page.getByRole('button', { name: 'More', exact: true });
+    const rows = () => page.locator('[role="menu"]').innerText();
+    await more.click();
+    expect(await rows()).toMatch(/Zoom[\s\S]*Fit to window[\s\S]*Preview colors[\s\S]*Dark colors/);
+    expect(await rows()).not.toMatch(/Settings/);
+    await page.keyboard.press('Escape');
+    const post = { collectionId: 'posts', entryId: 'en_one' };
+    for (const [cover, patch] of [
+      ['the SEO view', { leftTab: 'seo' }],
+      ['the post writer', { leftTab: 'posts', post, postView: 'write', mode: 'edit' }]
+    ] as const) {
+      await set(patch);
+      expect(await more.count(), cover).toBe(0);
+      await set({ leftTab: 'layers' });
+    }
+    // An entry previewed in the site shows the canvas, and More has its zoom and colors again.
+    await set({ leftTab: 'posts', post, postView: 'preview', mode: 'preview', postPreviewAt: null });
+    await more.click();
+    expect(await rows()).toMatch(/Fit to window[\s\S]*Dark colors/);
+  });
+
+  it('closes an open Zoom menu and moves focus to the crumbs when the canvas is covered under it (#2887)', async () => {
+    const zoom = page.locator('.toolbar .zoom-btn');
+    await zoom.click();
+    await page.locator('[role="menu"]').waitFor();
+    await set({ leftTab: 'seo' });
+    await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+    await set({ leftTab: 'layers' });
+    // A keyboard user in the width field lands on the Project menu when the field goes (the SEO view's name is text),
+    // not on the page's body.
+    await page.getByLabel('Preview width in pixels').focus();
+    await set({ leftTab: 'seo' });
+    expect(await page.evaluate('document.activeElement?.className')).toContain('toolbar-project');
   });
 
   it('follows the collection being renamed, and goes back to the page when the collection is gone', async () => {
@@ -256,11 +311,205 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   it('checks no page in the menu while a layout is open', async () => {
     const checked = page.locator('[role="menu"] [role="menuitemradio"][aria-checked="true"]');
     await set({ templateMode: { collectionId: 'posts', entryId: 'en_one' } });
-    await page.locator('.project-title').click();
+    await page.locator('.toolbar-page').click();
     await page.locator('[role="menu"]').waitFor();
     expect(await checked.count()).toBe(0);
     // The open menu follows the layout being left.
     await set({ templateMode: null });
     expect(await checked.count()).toBe(1);
+  });
+  // ---- App › Project › Page (#2888) ----
+  const menuRows = async () => (await page.locator('[role="menu"] [role^="menuitem"] .grow').allInnerTexts()).map((t) => t.trim());
+  const openMenu = async (trigger: ReturnType<Page['locator']>) => {
+    await trigger.click();
+    await page.locator('[role="menu"]').waitFor();
+    return menuRows();
+  };
+  const closeMenu = async () => {
+    await page.keyboard.press('Escape');
+    await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+  };
+  const focusedClass = () => page.evaluate<string>("document.activeElement?.className ?? ''");
+  const guestShell = (role: 'collaborator' | 'copy-editor' | 'viewer', readOnly = false) =>
+    set({
+      remote: { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role, projectName: 'Host project', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] },
+      snapshot: { state, revision: 1, workspaceKey: 'remote:j1', conflicts: [], history: { canUndo: false, canRedo: false }, ...(readOnly ? { readOnly: { reason: 'The host paused editing.' } } : {}) }
+    });
+  const mark = () => page.locator('.toolbar-mark');
+  const projectMenu = () => page.locator('button.toolbar-project');
+  const pageMenu = () => page.locator('button.toolbar-page');
+  const pages = state.site.pageOrder.map((id) => state.pages[id].title);
+
+  it('reads App › Project › Page, each its own menu with its own items, and no Settings gear (#2888)', async () => {
+    expect(await mark().getAttribute('aria-label')).toBe('App');
+    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts']);
+    await closeMenu();
+    expect(await openMenu(projectMenu())).toEqual(['Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Close project']);
+    // Headed with the project's full name, which the trigger may shorten.
+    expect(await page.locator('[role="menu"]').innerText()).toContain('Test Studio');
+    await closeMenu();
+    expect(await openMenu(pageMenu())).toEqual([...pages, 'Add page…']);
+    expect(await page.locator('[role="menu"] [role="menuitemradio"][aria-checked="true"] .grow').innerText()).toBe(home);
+    await closeMenu();
+    expect(await page.getByRole('button', { name: 'Settings', exact: true }).count()).toBe(0);
+    expect(await page.locator('.toolbar-settings').count()).toBe(0);
+  });
+
+  it('opens App settings, Version history and Save version from their menus', async () => {
+    const modal = () => page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { modal: unknown } } }).__store.getState().modal);
+    for (const [trigger, row, expected] of [
+      [mark, 'App settings…', { kind: 'settings' }],
+      [mark, 'Keyboard shortcuts', { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' }],
+      [projectMenu, 'Version history…', { kind: 'history' }],
+      [projectMenu, 'Save version…', { kind: 'history', tab: 'versions' }]
+    ] as const) {
+      await set({ modal: null });
+      await trigger().click();
+      await page.locator('[role="menu"] [role^="menuitem"]', { hasText: row }).click();
+      expect(await modal(), row).toEqual(expected);
+    }
+  });
+
+  it('reaches the three menus in order by keyboard, and gives focus back to each one’s trigger on close', async () => {
+    await mark().focus();
+    expect(await focusedClass()).toContain('toolbar-mark');
+    await page.keyboard.press('Tab');
+    expect(await focusedClass()).toContain('toolbar-project');
+    await page.keyboard.press('Tab');
+    expect(await focusedClass()).toContain('toolbar-page');
+    for (const [trigger, cls] of [
+      [mark, 'toolbar-mark'],
+      [projectMenu, 'toolbar-project'],
+      [pageMenu, 'toolbar-page']
+    ] as const) {
+      await trigger().focus();
+      await page.keyboard.press('Enter');
+      await page.locator('[role="menu"]').waitFor();
+      expect(await trigger().getAttribute('aria-expanded'), cls).toBe('true');
+      await closeMenu();
+      await expect.poll(focusedClass, { message: cls }).toContain(cls);
+      expect(await trigger().getAttribute('aria-expanded'), cls).toBe('false');
+    }
+  });
+
+  it('names the SEO view and Content in the Page menu’s place, with no page list', async () => {
+    await set({ leftTab: 'seo' });
+    expect(await place()).toBe('SEO');
+    expect(await pageMenu().count()).toBe(0);
+    expect(await page.locator('span.toolbar-page').count()).toBe(1);
+    // The Content workspace, its writer over the canvas: the collection it lists, or the post open in it.
+    await set({ leftTab: 'posts', postView: 'write', post: null });
+    expect(await place()).toBe(name);
+    expect(await pageMenu().count()).toBe(0);
+    await set({ post: { collectionId: 'posts', entryId: 'en_one' } });
+    expect(await place()).toBe('First post');
+    expect(await pageMenu().count()).toBe(0);
+    // A post's preview that has gone on to one of the site's pages names that page, and lists the pages again.
+    await set({ postView: 'preview', mode: 'preview', postPreviewAt: '/' });
+    expect(await place()).toBe(home);
+    expect(await openMenu(pageMenu())).toEqual([...pages, 'Add page…']);
+    await closeMenu();
+    // Back on the page: the Project and App menus were there throughout.
+    await set({ leftTab: 'layers', postView: 'write', mode: 'edit', post: null, postPreviewAt: null });
+    expect(await place()).toBe(home);
+    expect(await pageMenu().count()).toBe(1);
+    expect(await projectMenu().count()).toBe(1);
+  });
+
+  it('lands a keyboard user on the Project menu when the SEO view takes the Page menu’s place', async () => {
+    await pageMenu().focus();
+    await set({ leftTab: 'seo' });
+    await expect.poll(focusedClass).toContain('toolbar-project');
+  });
+
+  it('offers a guest Leave live session in the App menu, names the host’s project without a menu, and Add page by role', async () => {
+    await guestShell('collaborator');
+    expect(await openMenu(mark())).toEqual(['Leave live session…', 'App settings…', 'Keyboard shortcuts']);
+    await closeMenu();
+    expect(await projectMenu().count()).toBe(0);
+    expect(await page.locator('span.toolbar-project').innerText()).toBe('Test Studio');
+    expect(await openMenu(pageMenu())).toEqual([...pages, 'Add page…']);
+    await closeMenu();
+    // A copy editor (who inserts nothing), a viewer, and a collaborator while the host has paused editing, switch pages
+    // but add none.
+    await guestShell('copy-editor');
+    expect(await openMenu(pageMenu())).toEqual(pages);
+    await closeMenu();
+    await guestShell('viewer', true);
+    expect(await openMenu(pageMenu())).toEqual(pages);
+    await closeMenu();
+    await guestShell('collaborator', true);
+    expect(await openMenu(pageMenu())).toEqual(pages);
+    await closeMenu();
+  });
+
+  it('shows Add page unavailable over a read-only project, saying why, as the command menu does (#2723)', async () => {
+    await set({ snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false }, readOnly: { reason: 'Opened read-only.' } } });
+    expect(await openMenu(pageMenu())).toEqual([...pages, 'Add page…']);
+    const row = page.locator('[role="menu"] [role="menuitem"]', { hasText: 'Add page…' });
+    expect(await row.getAttribute('aria-disabled')).toBe('true');
+    expect(await row.innerText()).toContain('Read-only');
+  });
+
+  it('carries the project’s actions in the App menu while a narrow window lets the Project menu go', async () => {
+    await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
+    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Close project']);
+  });
+  it('opens the Pages list and its Add page form from Add page…, and leaves it out in Content mode', async () => {
+    await page.evaluate("window.__asked = 0; window.addEventListener('builder-add-page', () => window.__asked++)");
+    await set({ leftTab: 'layers' });
+    await pageMenu().click();
+    await page.locator('[role="menu"] [role="menuitem"]', { hasText: 'Add page…' }).click();
+    await expect.poll(() => page.evaluate('window.__asked')).toBe(1);
+    expect(await page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { leftTab: string } } }).__store.getState().leftTab)).toBe('pages');
+    // Content mode (#2403) adds no pages, as the command menu offers none.
+    await set({ snapshot: { state: { ...state, manifest: { ...state.manifest, editingMode: 'content' } }, revision: 2, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } } });
+    expect(await openMenu(pageMenu())).toEqual(pages);
+  });
+
+  it('names a previewed post or an unknown address as text, and checks the page a preview went on to', async () => {
+    const [aboutId, contactId] = state.site.pageOrder.filter((id) => id !== state.site.homePageId);
+    const about = state.pages[aboutId];
+    // Another page open underneath, so the checked row is the one the preview shows.
+    await set({ pageId: contactId, leftTab: 'posts', postView: 'preview', mode: 'preview', post: { collectionId: 'posts', entryId: 'en_one' }, postPreviewAt: null });
+    expect(await place()).toBe('First post');
+    expect(await pageMenu().count()).toBe(0);
+    await set({ postPreviewAt: '/nowhere/' });
+    expect(await place()).toBe('/nowhere/');
+    expect(await pageMenu().count()).toBe(0);
+    await set({ postPreviewAt: about.route });
+    expect(await place()).toBe(about.title);
+    await pageMenu().click();
+    await page.locator('[role="menu"]').waitFor();
+    expect(await page.locator('[role="menu"] [role="menuitemradio"][aria-checked="true"] .grow').innerText()).toBe(about.title);
+    await closeMenu();
+  });
+
+  it('moves a keyboard user off the Project menu once the layout stops drawing it, with no window resize', async () => {
+    await projectMenu().focus();
+    await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
+    await expect.poll(focusedClass).toContain('toolbar-page');
+  });
+
+  it('brings focus back to the crumbs when the browser already dropped it from a Project menu that stopped drawing', async () => {
+    await projectMenu().focus();
+    // As Chromium does with a focused control that stops rendering: focus goes to the page before anything else runs.
+    await page.evaluate("document.activeElement.blur(); const s = document.createElement('style'); s.textContent = '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }'; document.head.append(s)");
+    await expect.poll(focusedClass).toContain('toolbar-page');
+  });
+  it('closes the Project menu when its button stops drawing, and lands on the Page menu', async () => {
+    await projectMenu().focus();
+    await page.keyboard.press('Enter');
+    await page.locator('[role="menu"]').waitFor();
+    await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
+    await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+    await expect.poll(focusedClass).toContain('toolbar-page');
+  });
+
+  it('gives an App menu already open the project’s rows once the Project menu stops drawing', async () => {
+    await openMenu(mark());
+    expect(await menuRows()).not.toContain('Version history…');
+    await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
+    await expect.poll(menuRows).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Close project']);
   });
 });

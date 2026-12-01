@@ -26,7 +26,7 @@ const pill = win.getByRole('group', { name: 'Preview', exact: true });
 const back = pill.getByRole('button', { name: 'Back', exact: true });
 const forward = pill.getByRole('button', { name: 'Forward', exact: true });
 const address = pill.locator('output');
-const pageShown = win.locator('.project-title .page');
+const pageShown = win.locator('.toolbar-page .page');
 const frameAt = () => frame.locator('html').evaluate(() => location.pathname + location.hash);
 const scrollY = () => frame.locator('html').evaluate(() => Math.round(window.scrollY));
 const scrollTo = (y) => frame.locator('html').evaluate((html, y) => window.scrollTo({ top: y, behavior: 'instant' }), y);

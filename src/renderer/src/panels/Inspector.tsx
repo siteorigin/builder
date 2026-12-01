@@ -41,6 +41,7 @@ import {
   Download,
   Repeat,
   SearchCheck,
+  Settings2,
   CheckCheck,
   Lock,
   LockOpen
@@ -627,6 +628,8 @@ function InspectorBody() {
   const st = snap.state;
   // The SEO view covers the canvas: what it has chosen is what is in front, never the page or selection under it (#700).
   if (workspace === 'seo') return <SeoOverview state={st} />;
+  // So does Site settings (#2894): the site's own settings are in front, and nothing here reaches the page under them.
+  if (workspace === 'site') return <SiteSettingsOverview />;
   // The post writer, or a post previewed: the post is what is in front, never the page under it (#578).
   if (workspace) return <PostOverview state={st} workspace={workspace} />;
   // A live session's copy editor (#1318) is shown only what it can change: the words and pictures of what is selected.
@@ -2255,7 +2258,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                   <div key={`${itemId}:${b.item}`} data-field={b.item} {...reveal.handlers}>
                     {/* The same place as this row's field in the section's own list, so text kept there is found here too. */}
                     <FieldHome part={`prop:${listProp}|item:${itemId}:${b.item}`} alive={rowAlive(instOwner, instNodeId, listProp, itemId, b.item!)}>
-                      <ScalarField schema={asCodeTakes(state, def, listProp, field, b.item!)} value={value} state={state} onChange={edit} hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)} placeholder={teaser?.placeholder} onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined} {...flagged(b.kind)} {...(refused(listProp)({ itemId, field: b.item! }) ? { error: refused(listProp)({ itemId, field: b.item! }) } : {})} />
+                      <ScalarField schema={asCodeTakes(state, def, listProp, field, b.item!)} value={value} state={state} onChange={edit} hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)} placeholder={teaser?.placeholder} onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined} onRevert={field.type === 'string' ? reveal.reverted(b.item!) : undefined} {...flagged(b.kind)} {...(refused(listProp)({ itemId, field: b.item! }) ? { error: refused(listProp)({ itemId, field: b.item! }) } : {})} />
                     </FieldHome>
                   </div>
                 );
@@ -4126,6 +4129,19 @@ function SeoOverview({ state }: { state: ProjectState }) {
   );
 }
 
+/** While Site settings covers the canvas (#2894): that the site's settings are in front, and nothing here changes the page under them. */
+function SiteSettingsOverview() {
+  return (
+    <div className="panel-body insp" key="site-settings">
+      <Header title="Site settings" kind="Whole site" icon={<Settings2 />} />
+      <div className="insp-empty">
+        <Settings2 aria-hidden="true" />
+        <p>Site settings shows the website’s own settings in the canvas’s place. Nothing here changes the page under it.</p>
+      </div>
+    </div>
+  );
+}
+
 /** What the writer holds for an entry of this collection, for the note beside it (see PostWriter). */
 function writerNote(collection: ProjectState['collections'][string]): string {
   const { settings } = collection;
@@ -4164,7 +4180,13 @@ function PostOverview({ state, workspace }: { state: ProjectState; workspace: 'w
         <Header title={shown.title} kind={collection ? `No ${noun} open` : 'No collections yet'} icon={!collection ? <Library /> : isArticleCollection(collection) ? <Newspaper /> : <FileText />} />
         <div className="insp-empty">
           {!collection ? <Library aria-hidden="true" /> : isArticleCollection(collection) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
-          <p>{collection && Object.keys(collection.entries).length && !isReadOnlyCollection(collection) ? `${nothingOpenNote(collection)} Its text and details are edited in the writer.` : nothingOpenNote(collection)}</p>
+          <p>
+            {!collection
+              ? 'Nothing to inspect.'
+              : Object.keys(collection.entries).length && !isReadOnlyCollection(collection)
+                ? `${nothingOpenNote(collection)} Its text and details are edited in the writer.`
+                : nothingOpenNote(collection)}
+          </p>
         </div>
       </div>
     );

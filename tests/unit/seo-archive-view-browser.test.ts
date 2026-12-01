@@ -104,4 +104,14 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
     await page.locator('.seo-findings .seo-finding-go', { hasText: 'Edit the description' }).first().click();
     expect(await page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id)).toBe('seo-view-description');
   });
+
+  it('notes collection order when entryOrder applies and newest first otherwise (#2835)', async () => {
+    const unorderedIndex = await open(withJournal, null, 'archive:journal');
+    expect(await unorderedIndex.locator('.seo-note').innerText()).toContain('newest first.');
+    const ordered = run(withJournal, { type: 'entry.reorder', collectionId: 'journal', entryIds: ['en_kiln'] } as EditOperation);
+    const orderedIndex = await open(ordered, null, 'archive:journal');
+    expect(await orderedIndex.locator('.seo-note').innerText()).toContain('in collection order.');
+    const orderedTag = await open(ordered, { taxonomy: 'tags', id: 'news' }, KEY);
+    expect(await orderedTag.locator('.seo-note').innerText()).toContain('in collection order.');
+  });
 });

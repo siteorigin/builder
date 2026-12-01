@@ -45,7 +45,7 @@ async function shot(state, check, themes = LIGHT, { keepPointer = false } = {}) 
     await win.screenshot({ path });
     written.push(path);
     const head = await panel.locator('.panel-head').first().innerText().catch(() => '');
-    const place = await win.locator('.project-title').innerText().catch(() => '');
+    const place = await win.locator('.toolbar-page').innerText().catch(() => '');
     console.log('wrote', path, '| head:', JSON.stringify(head.replace(/\s+/g, ' ').trim()), '| toolbar:', JSON.stringify(place.replace(/\s+/g, ' ').trim()));
   }
   await setTheme('light');
@@ -82,7 +82,7 @@ try {
   await panel.locator('.posts-empty').waitFor({ timeout: 15000 });
   await shot('renamed-empty', '.posts-panel .posts-empty');
   // Its composer: with nothing to open yet, the chip points to the first essay.
-  await win.locator('#dock-tab-chat').click();
+  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
   await win.locator('.composer .scope-chip').waitFor({ timeout: 10000 });
   await shot('renamed-empty-ai', '.composer .scope-chip');
   await openInspector(win);
@@ -152,7 +152,7 @@ try {
 
   // The AI composer, with nothing open: its target chip for the renamed blog, then for another collection.
   await apply([{ type: 'collection.update', collectionId: 'posts', name: 'Journal', singularName: 'Essay' }], 'Name it Journal again');
-  await win.locator('#dock-tab-chat').click();
+  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
   await win.locator('.composer').waitFor({ timeout: 10000 });
   await pause(400);
   await shot('renamed-ai', '.composer .scope-chip');

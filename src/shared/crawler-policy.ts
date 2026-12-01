@@ -14,7 +14,7 @@
  */
 import type { SiteDoc } from './types';
 import type { Checked } from './site-identity';
-import { publicUrl } from './public-url';
+import { publicUrl, siteMount } from './public-url';
 
 export type CrawlerKind = 'search' | 'ai-search' | 'ai-assistant' | 'ai-training';
 export type CrawlerAction = 'allow' | 'disallow';
@@ -507,10 +507,7 @@ export function robotsTxt(rules: CrawlerRules, opts: { mount?: string; sitemap?:
 }
 
 /** The sub-path the site is published under, from its public URL ("https://me.github.io/studio" gives "/studio"). */
-export function siteMount(site: Pick<SiteDoc, 'baseUrl'>): string {
-  const url = publicUrl(site);
-  return url ? new URL(url).pathname.replace(/\/+$/, '') : '';
-}
+export { siteMount };
 
 /**
  * The site's robots.txt: its policy (or `rules`, for a preview), its sub-path and its sitemap. A site hidden from

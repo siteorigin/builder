@@ -46,7 +46,7 @@ export function clearRefusal(opts: { loaded: boolean; configured: boolean; clear
   if (opts.running) return 'The chat can be cleared once the AI finishes. Stop the request first to clear it now.';
   if (opts.sending) return 'Your message is still being sent. Try /clear again once it has started.';
   if (!opts.messages) return 'This conversation is already empty: there is nothing to clear.';
-  if (!opts.configured) return 'Set up an AI provider in Settings to start a new conversation.';
+  if (!opts.configured) return 'Set up an AI provider in App settings to start a new conversation.';
   return null;
 }
 

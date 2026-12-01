@@ -474,8 +474,18 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
     expect(codes(run(state, { type: 'site.update', baseUrl: 'https://notexample.com' }))).toEqual([]);
     expect(codes(run(state, { type: 'site.update', baseUrl: 'https://example.community' }))).toEqual([]);
     const plain = copy(state);
-    plain.site.baseUrl = 'http://localhost';
+    plain.site.baseUrl = 'http://studio.example';
     expect(codes(plain).filter((c) => c.startsWith('SEO_BASE_URL'))).toEqual(['SEO_BASE_URL_INVALID']);
+    // http:// on this computer is an address the site can be built for (#2916), and still this computer's own.
+    plain.site.baseUrl = 'http://localhost';
+    expect(codes(plain).filter((c) => c.startsWith('SEO_BASE_URL'))).toEqual(['SEO_BASE_URL_PLACEHOLDER']);
+  });
+
+  it('says a folder set alone gives the site no address to link to (#2916)', () => {
+    const { state } = auditSite();
+    const found = only(run(state, { type: 'site.update', baseUrl: '/handbook/' }), 'SEO_BASE_URL_MISSING');
+    expect(found).toEqual([expect.objectContaining({ severity: 'warning', site: 'baseUrl', aiFixable: false, message: 'The public site URL names only the folder /handbook, with no address.', destination: { kind: 'site', field: 'baseUrl' } })]);
+    expect(codes(run(state, { type: 'site.update', baseUrl: 'http://intranet.local/handbook' })).filter((c) => c.startsWith('SEO_BASE_URL'))).toEqual([]);
   });
 
   it('says when a link the website shows leads to a placeholder or local address, leading to the link', () => {

@@ -2,6 +2,7 @@ import { dirname } from 'node:path';
 import { promises as fs } from 'node:fs';
 import { z } from 'zod';
 import type { PublishStatus } from '@shared/api';
+import type { HostingProviderId } from '@shared/hosting';
 import { VERSION_NAME_MAX } from '@shared/version-review';
 import { changedParts, type WebsitePrint } from './later-edits';
 import { readRegularFile } from './packs/files';
@@ -51,7 +52,7 @@ export type PublishRecords = Partial<Record<PublishSlot, PublishRecord>>;
 
 /** The project's targets as the app has them bound, and what each binding itself says of its last publish. */
 export interface PublishTargets {
-  host: (BoundTarget & { label: string; siteName: string; url: string | null }) | null;
+  host: (BoundTarget & { provider: HostingProviderId; label: string; siteName: string; url: string | null }) | null;
   git: (BoundTarget & { url: string; branch: string }) | null;
 }
 
@@ -146,12 +147,15 @@ export function publishStatus(targets: PublishTargets, records: PublishRecords, 
   // A stable sort: the host comes first while neither has been published to.
   const by = (['host', 'git'] as const).filter((b) => targets[b]).sort((a, b) => timeOf(b) - timeOf(a))[0];
   if (!by) return null;
-  const { record, newer, at } = known(by);
-  // Publish changes goes to the host, whichever target was published to last (#2650).
-  const bound = targets.host;
-  const hostTarget = bound ? { hostTarget: { bindingId: bound.bindingId, host: bound.label, site: bound.url ? siteHost(bound.url) : bound.siteName } } : {};
   const differs = (then: PublishRecord) => changedParts(then.print, print()).length > 0 || (then.authored !== null && authored !== null && then.authored !== authored);
-  const state = !at ? 'never' : newer || !record || record.unconfirmed || differs(record) ? 'changes' : 'live';
+  const stateOf = ({ record, newer, at }: ReturnType<typeof known>): PublishStatus['state'] => (!at ? 'never' : newer || !record || record.unconfirmed || differs(record) ? 'changes' : 'live');
+  const { record, newer, at } = known(by);
+  const state = stateOf({ record, newer, at });
+  // Publish changes goes to the host, whichever target was published to last (#2650): its own state and last publish,
+  // whatever a Git repository published to since says (#2898).
+  const bound = targets.host;
+  const ofHost = (k: ReturnType<typeof known>) => ({ state: by === 'host' ? state : stateOf(k), ...(k.at ? { publishedAt: k.at } : {}) });
+  const hostTarget = bound ? { hostTarget: { bindingId: bound.bindingId, host: bound.label, site: bound.url ? siteHost(bound.url) : bound.siteName, provider: bound.provider, ...ofHost(by === 'host' ? { record, newer, at } : known('host')) } } : {};
   const when = at ? { publishedAt: at } : {};
   if (by === 'git') {
     const git = targets.git!;

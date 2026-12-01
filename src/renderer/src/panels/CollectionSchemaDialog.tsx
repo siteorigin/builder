@@ -11,11 +11,10 @@ import { useId, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import type { Collection, CollectionFieldSchema, CollectionKind, EntryStructuredType, RssContent } from '@shared/types';
 import { ENTRY_FACT_LABELS, ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, ENTRY_TYPE_FACTS, PRICED_TYPES, PUBLISHER_ROLES, defaultEntryType, typePhrase } from '@shared/entry-structured-data';
-import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { RECORD_CARD_FACTS, isFactField } from '@shared/entry-feed';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
-import { FIELD_TYPE_LABELS, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldSchema, normalizePrefix, retypeField, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CollectionFieldType, type FieldRow, type SchemaDraft } from '../lib/content';
+import { ADDABLE_FIELD_TYPES, FIELD_TYPE_LABELS, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldSchema, normalizePrefix, retypeField, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CollectionFieldType, type FieldRow, type SchemaDraft } from '../lib/content';
 import { isImeComposing } from '../lib/ime';
 import { collectionLanguage, collectionTranslationMembers, inheritedCollectionLanguage, sameLanguage, siteLanguage, translationGroup } from '@shared/languages';
 import { hasArchivePages, hasDetailPages } from '@shared/collections';
@@ -318,7 +317,7 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
             onClick={(e) =>
               addMenu.openAt(
                 e.currentTarget,
-                COLLECTION_FIELD_TYPES.map((t) => ({ label: FIELD_TYPE_LABELS[t], onSelect: () => addField(t) })),
+                ADDABLE_FIELD_TYPES.map((t) => ({ label: FIELD_TYPE_LABELS[t], onSelect: () => addField(t) })),
                 'Add a field'
               )
             }
@@ -479,7 +478,7 @@ function FieldSettings({
         {row.added && (
           <Field label="Kind" controlId={`${uid}-kind`}>
             <select id={`${uid}-kind`} className="select" value={s.type} onChange={(e) => put(retypeField(s, e.target.value as CollectionFieldType, collectionId))}>
-              {COLLECTION_FIELD_TYPES.map((t) => (
+              {ADDABLE_FIELD_TYPES.map((t) => (
                 <option key={t} value={t}>
                   {FIELD_TYPE_LABELS[t]}
                 </option>

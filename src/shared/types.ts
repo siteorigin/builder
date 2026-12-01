@@ -443,8 +443,8 @@ export interface ListProp extends PropBase {
 }
 /**
  * What a computed list holds: the site's dated articles, newest first; the page it is placed on; or the published
- * entries of a collection, newest first, chosen by the placement's own `collection`, `category`, `tag` and `count`
- * properties (see shared/entry-feed.ts).
+ * entries of a collection (in collection order when set, otherwise newest first), chosen by the placement's own
+ * `collection`, `category`, `tag` and `count` properties (see shared/entry-feed.ts).
  */
 export type ListFeed = 'articles' | 'currentPage' | 'entries';
 export const LIST_FEEDS: readonly ListFeed[] = ['articles', 'currentPage', 'entries'];
@@ -669,9 +669,10 @@ export interface DividerNode extends NodeBase {
  * (`$archive`, in a collection's archive layout only). Inside a collection loop, `{ $item: field }` reads a field of
  * the entry (see shared/collection-rows.ts): `title`, `field.<name>`, `featuredImage`, `entryLink`, `terms.<taxonomy>`...
  * A query's loop with `browse: true` lets visitors search, filter and sort the entries it shows (as a connected list's
- * does, see ListConnection), the query alone deciding which those are.
+ * does, see ListConnection), the query alone deciding which those are; `empty` is what it shows in place of its rows
+ * while the query finds none (see ListConnection.empty).
  */
-export type RepeatSource = { $prop: string } | { $query: CollectionQuery; browse?: true } | { $archive: true };
+export type RepeatSource = { $prop: string } | { $query: CollectionQuery; browse?: true; empty?: string } | { $archive: true };
 
 /** The list property a repeat shows, or undefined for a collection loop. */
 export function repeatProp(node: { list?: unknown }): string | undefined {
@@ -780,6 +781,11 @@ export interface ListConnection {
    * Absent: they cannot. Kept apart from the query, so it never changes which entries show.
    */
   browse?: true;
+  /**
+   * What visitors read in the list's place while its query finds no published entry (#2870): plain text, kept per
+   * placement, so each language's page says it in its own words. Absent: the list shows nothing, as it always has.
+   */
+  empty?: string;
 }
 
 /** A slot outlet's fallback: what its design shows while a placement gives the slot nothing (none for a list damaged by hand). */
@@ -1268,11 +1274,13 @@ export interface SiteDoc {
    */
   redirectHost?: RedirectHost;
   /**
-   * How the website is built and deployed (src/shared/deploy-target.ts): absent, a static website of prerendered pages
-   * any static host serves; `node`, a Node.js server (SvelteKit's adapter-node) that also answers the project's own
-   * API endpoints (`src/routes/**\/+server.js` or `.ts`) when visitors ask, while its pages stay prerendered.
+   * How the website is built and deployed (src/shared/deploy-target.ts): `static` or absent, a static website of
+   * prerendered pages any static host serves; `node`, a Node.js server (SvelteKit's adapter-node) that also answers the
+   * project's own API endpoints (`src/routes/**\/+server.js` or `.ts`) when visitors ask, while its pages stay
+   * prerendered. Absent, Publish to web picks it from the site's own server code (#2798); `static` is a developer's
+   * own choice of a static site, which it keeps in Developer mode.
    */
-  deployTarget?: 'node';
+  deployTarget?: 'static' | 'node';
   /**
    * Whether the not-found page has a search box that sends what visitors type to the site's search page (its first
    * published page with a search reading `?q=`, preferring one search engines may list, as the site's SearchAction
@@ -1750,13 +1758,38 @@ export interface GalleryFieldSchema extends PropBase {
 }
 /** The most photos one entry's gallery field holds: as many as a Gallery or a Carousel shows. */
 export const MAX_GALLERY_PHOTOS = 24;
+/** The kinds of value one cell of a collection's list field holds: single values only, never a list inside a list. */
+export type ListFieldCellSchema = StringProp | NumberProp | BooleanProp | EnumProp | ImageProp | LinkProp | RichTextProp | AudioProp;
+export const LIST_FIELD_CELL_TYPES = ['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'audio'] as const;
+/**
+ * An ordered list of rows each entry writes its own of: a project's key facts, a service's FAQ, a course's steps. Each
+ * row is a `ListItem`: its own `id`, given once when the row is added and kept through every edit and move, and one
+ * value for each of `fields`. Empty until an entry adds a row. A layout reads it as a list property of the same shape.
+ */
+export interface ListFieldSchema extends PropBase {
+  type: 'list';
+  /** What one row is called ("Step", "Question"). */
+  itemLabel: string;
+  /** The cell used as a row's readable title. */
+  titleField?: string;
+  fields: Record<string, ListFieldCellSchema>;
+  default: ListItem[];
+  /** The fewest and the most rows an entry's list holds. */
+  min?: number;
+  max?: number;
+}
+/** The most rows one entry's list field holds. */
+export const MAX_LIST_FIELD_ROWS = 50;
+/** The most cells one row of a list field has. */
+export const MAX_LIST_FIELD_CELLS = 20;
 /**
  * The kinds of custom field a collection's entries can fill in: one plain value, a picture, a link, rich text, a date,
- * other entries, photos or a recording (an episode's audio, which the RSS feed carries as its enclosure: #2207).
+ * other entries, photos, a recording (an episode's audio, which the RSS feed carries as its enclosure: #2207), or a
+ * list of rows of such values.
  */
-export type CollectionFieldSchema = StringProp | NumberProp | BooleanProp | EnumProp | ImageProp | LinkProp | RichTextProp | DateFieldSchema | ReferenceFieldSchema | GalleryFieldSchema | AudioProp;
-export const COLLECTION_FIELD_TYPES = ['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'date', 'reference', 'gallery', 'audio'] as const;
-export type CollectionFieldValue = string | number | boolean | ImageValue | LinkValue | RichText | string[] | GalleryItem[] | AudioValue;
+export type CollectionFieldSchema = StringProp | NumberProp | BooleanProp | EnumProp | ImageProp | LinkProp | RichTextProp | DateFieldSchema | ReferenceFieldSchema | GalleryFieldSchema | AudioProp | ListFieldSchema;
+export const COLLECTION_FIELD_TYPES = ['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'date', 'reference', 'gallery', 'audio', 'list'] as const;
+export type CollectionFieldValue = string | number | boolean | ImageValue | LinkValue | RichText | string[] | GalleryItem[] | AudioValue | ListItem[];
 
 /** What a collection holds: dated articles (a blog, news) or structured records (team members, projects, events). */
 export type CollectionKind = 'editorial' | 'structured';
@@ -1997,7 +2030,7 @@ export interface CollectionDoc {
   entryOrder?: string[];
   /**
    * How many entries each page of the collection's index (its own address, then `page/2/`, `page/3/`...) and of each
-   * category's archive lists, newest first. Absent: 10.
+   * category's archive lists, in the collection's order (`entryOrder` when set, otherwise newest first). Absent: 10.
    */
   pageSize?: number;
   /** Whether each category and tag with a published entry gets an archive at `category/<term ID>/` or `tag/<term ID>/`. Absent: it does. */

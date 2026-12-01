@@ -34,40 +34,78 @@ export const HOSTING_PROVIDER_LABELS: Record<HostingProviderId, string> = {
 export const RECOMMENDED_STATIC_HOST: HostingProviderId = 'cloudflare';
 
 /**
- * What someone choosing a host is told of its free plan, in one line, with the host's own page of its plans (the terms
+ * What someone choosing a host is told of it, in one line: what it does, then its free plan, with the host's own page of its plans (the terms
  * change, so the line is never the last word) and where a free account is made.
  */
 export const HOSTING_FREE_PLANS: Record<CloudHostingProviderId, { line: string; plansUrl: string; signUpUrl: string }> = {
   cloudflare: {
-    line: 'Free plan: business sites are allowed, with unlimited visitors to a static site.',
+    line: 'Puts your website online for free. Business sites are allowed, with unlimited visitors.',
     plansUrl: 'https://www.cloudflare.com/plans/developer-platform/',
     signUpUrl: 'https://dash.cloudflare.com/sign-up'
   },
   netlify: {
-    line: 'Free plan with a monthly allowance. Each publish uses part of it, and when it runs out every site on the account is paused until the next monthly billing cycle.',
+    line: 'Puts your website online, free up to a monthly allowance. Each publish uses part of it, and if it runs out every site on the account pauses until the next billing month.',
     plansUrl: 'https://www.netlify.com/pricing/',
     signUpUrl: 'https://app.netlify.com/signup'
   },
   vercel: {
-    line: 'The free plan is for personal, non-commercial sites. Business sites need a paid plan.',
+    line: 'Puts your website online. The free plan is for personal, non-commercial sites: business sites need a paid plan.',
     plansUrl: 'https://vercel.com/pricing',
     signUpUrl: 'https://vercel.com/signup'
   }
 };
 
+/**
+ * Each destination in a few words, for someone who has never heard of it: what choosing it means and, for a hosting
+ * service, what it costs (the free plan's full line, HOSTING_FREE_PLANS, is said once it is chosen).
+ */
+export const HOSTING_SUMMARIES: Record<HostingProviderId, string> = {
+  cloudflare: 'Free, business sites included, with unlimited visitors.',
+  netlify: 'Free plan with a monthly allowance.',
+  vercel: 'Free for personal sites. Business sites need a paid plan.',
+  'web-server': 'Hosting you already have, such as cPanel.'
+};
+
 /** A Pages project's name: lowercase letters, digits and hyphens, starting and ending with a letter or digit. */
 export const PAGES_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/;
 
-/** A project name made of `name`: what Cloudflare accepts, or '' when nothing of it is left. */
-export function pagesProjectName(name: string): string {
+/** One label of an address made of `name`, at most `max` long: lowercase letters, digits and inner hyphens, or ''. */
+function addressLabel(name: string, max: number): string {
   return name
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 58)
+    .slice(0, max)
     .replace(/-+$/, '');
+}
+
+/** A project name made of `name`: what Cloudflare accepts, or '' when nothing of it is left. */
+export function pagesProjectName(name: string): string {
+  return addressLabel(name, 58);
+}
+
+/** Where a Netlify site's Project visibility is set in Netlify's dashboard (#2815). */
+export const netlifyVisibilityUrl = (siteName: string): string => `https://app.netlify.com/projects/${encodeURIComponent(siteName)}/configuration/general#project-visibility`;
+
+/** A Netlify site's name made of `name` (#2815): the start of its address, `{name}.netlify.app`, or '' when nothing of it is left. */
+export function netlifySiteName(name: string): string {
+  return addressLabel(name, 63);
+}
+
+/**
+ * A Netlify site's name as it is being typed (#2815): what netlifySiteName makes of it, except that a hyphen it ends in
+ * is kept, so “M&M Villas” can be typed letter by letter. netlifySiteName finishes it.
+ */
+export function netlifySiteNameTyped(text: string): string {
+  return text
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+/, '')
+    .slice(0, 63);
 }
 
 /** A Cloudflare Worker's name the app makes or publishes to: what workers.dev serves as one label of its address. */
@@ -368,6 +406,11 @@ export interface HostingReceipt {
   /** The provider's own name for the deployment. */
   deployId: string;
   /**
+   * The deployment the host made of this one as the app set a variable on the site (#2868): a Cloudflare Worker is
+   * deployed again with each secret set. Served, it is still this publish, so it is never asked about.
+   */
+  envDeployId?: string;
+  /**
    * The SHA-256 (hex) of everything the publish handed the host, every file's path and bytes (main/hosting/publish.ts,
    * deployDigest): a later build with the same digest, while the host still serves this deployment, is not sent (#2651).
    * Absent from one Check what's live recorded (#2656), which did not see what was handed over: never compared with.
@@ -390,6 +433,12 @@ export interface HostingReceipt {
    */
   forms: Record<string, string>;
 }
+
+/** The deployments a receipt says this project put live: its publish, and the host's redeploy of it as a variable was set (#2868). */
+export const receiptDeployIds = (r: HostingReceipt | null | undefined): string[] => (r ? (r.envDeployId ? [r.deployId, r.envDeployId] : [r.deployId]) : []);
+
+/** What a target's record counts as this project's own there: its last publish's, else what the author agreed to replace as they chose it. */
+export const ownDeployIds = (b: HostingBinding): string[] => (b.receipt ? receiptDeployIds(b.receipt) : b.replaces ? [b.replaces] : []);
 
 /** The most forms a receipt keeps the fingerprints of. */
 export const HOSTING_RECEIPT_FORMS = 500;
@@ -719,12 +768,52 @@ export interface WebServerBindingRequest {
   password?: string;
   privateKey?: string;
   passphrase?: string;
+  /**
+   * The identity the author accepted while browsing the server's folders (#2660), kept with the target so the first
+   * publish doesn't ask again. Taken only when a browse of this very server, from this project, signed in with it.
+   */
+  trustedFingerprint?: string;
 }
+
+/**
+ * Look at the folders on the author's own web server before choosing one (#2660): the connection as the form holds it
+ * (left without a password or key, the one kept for the open project's target on the same account), the folder to list
+ * (`.`, the account's home, when left out), and the identity the author accepted when the server asked.
+ */
+export interface WebServerBrowseRequest {
+  protocol: WebServerProtocol;
+  host: string;
+  port?: number;
+  username: string;
+  auth: 'password' | 'key';
+  password?: string;
+  privateKey?: string;
+  passphrase?: string;
+  /** Below the account's home folder (`public_html/blog`), or absolute; `.` for the home folder itself. */
+  directory?: string;
+  trustedFingerprint?: string;
+}
+
+/** The most folders a browse lists. */
+export const WEB_SERVER_BROWSE_MAX = 500;
+
+/**
+ * The folders in a folder on a web server (#2660), by name and sorted, as `directory` is written (`.` for the account's
+ * home). `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it.
+ */
+export type WebServerBrowseResult = { ok: true; directory: string; folders: string[]; truncated: boolean } | HostingFailure | WebServerTrustFailure;
 
 /** The most bytes of a password, passphrase or private key kept. */
 export const WEB_SERVER_SECRET_MAX = 16 * 1024;
 /** Where the host serves a project's target, or null when it has no address yet. */
 export type HostingProductionUrlResult = { ok: true; url: string | null } | HostingFailure;
+
+/**
+ * Who a target's live address is open to (#2815): anyone, only those signed in to the host's team (Netlify's Project
+ * visibility on a new team, say), or not known. A site behind the host's own password is not known here: #2620 says it.
+ */
+export type HostingVisitorAccess = 'public' | 'team' | 'unknown';
+export type HostingVisitorAccessResult = { ok: true; access: HostingVisitorAccess } | HostingFailure;
 
 /**
  * What Check what's live found at the open project's target (#2656): `recorded`, the publish whose upload had an
@@ -789,6 +878,8 @@ export type HostingPublishResult =
        */
       ok: false;
       code: 'smoke-failed';
+      /** Nothing was sent: the website builds the same as what the host serves, and its visitors were asked again (#2815). */
+      upToDate?: true;
       message: string;
       receipt: HostingReceipt;
       receiptSaved: boolean;

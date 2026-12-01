@@ -3273,7 +3273,7 @@ export class ProjectSession extends EventEmitter {
   appWrites(): (path: string) => boolean {
     const claimed = [...Object.keys(this.generated.files), ...Object.keys(this.generated.pending ?? {})];
     const written = this.writtenFiles(this.state);
-    const hook = ownServerHook(this.dir, Object.hasOwn(this.generated.files, SERVER_HOOK_FILE) || Object.hasOwn(this.generated.pending ?? {}, SERVER_HOOK_FILE));
+    const hook = this.ownServerHook();
     const sources = componentSources(this.state.components);
     const app = new Set([...claimed, ...(written ?? [])].map(foldName));
     return (path) => {
@@ -3281,6 +3281,14 @@ export class ProjectSession extends EventEmitter {
       if (hook !== undefined && foldName(hook) === foldName(path)) return false;
       return app.has(foldName(path)) || sources(path) !== undefined;
     };
+  }
+
+  /**
+   * The project's own server hook (#2798), as publication finds it (ownServerHook): its path, or undefined when the site
+   * runs only the hook SiteOrigin Builder generates, which every site has and which needs no server of its own.
+   */
+  ownServerHook(): string | undefined {
+    return ownServerHook(this.dir, Object.hasOwn(this.generated.files, SERVER_HOOK_FILE) || Object.hasOwn(this.generated.pending ?? {}, SERVER_HOOK_FILE));
   }
 
   /** The files the app writes for `state`, or null when it cannot be generated; kept per state, as states never change. */
@@ -4455,6 +4463,8 @@ export class ProjectSession extends EventEmitter {
         const errors = (
           await checkSvelteSource(def.source, {
             strict: strictCode || installed,
+            // The assistant's own code may call the site's endpoints under /api/ (#2830); a pack's or a package's never.
+            siteApi: opts.source === 'ai' && !installed && !(files && built),
             filename: def.sourcePath,
             tokens: projectTokenVars(next),
             packages: await declared(),
@@ -7273,6 +7283,11 @@ export class ProjectSession extends EventEmitter {
       const { notesPending: _gone, ...rest } = this.history;
       await this.installHistory(left.length ? { ...rest, notesPending: left } : rest);
     });
+  }
+
+  /** The project the active run's checkpoint holds (#2838): where it started, with what the author saved during it. */
+  runStartState(): ProjectState | null {
+    return this.activeRun?.beforeState ?? null;
   }
 
   /** Did the active run change anything? */

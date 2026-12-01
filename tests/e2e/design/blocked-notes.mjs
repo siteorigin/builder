@@ -328,7 +328,7 @@ await pause(1200);
 // ---- 3. The AI conversations manager ----
 {
   const manager = win.getByRole('dialog', { name: 'AI conversations' });
-  await win.locator('.dock-tab', { hasText: 'AI' }).click();
+  if ((await win.locator('.toolbar .ai-toggle').getAttribute('aria-pressed')) !== 'true') await win.locator('.toolbar .ai-toggle').click();
   await pause(400);
   await win.getByRole('button', { name: 'Earlier conversations' }).click();
   await win.getByRole('menuitem', { name: 'Find, rename or delete…' }).click();
@@ -538,9 +538,9 @@ await pause(600);
 // ---- 11. History, Changes ----
 {
   const history = win.getByRole('dialog', { name: 'History' });
-  await win.locator('.project-title').click();
+  await win.locator('.toolbar-project').click();
   await win.locator('[role="menu"]').waitFor();
-  await win.locator('[role="menu"] [role^="menuitem"]', { hasText: 'History…' }).click();
+  await win.locator('[role="menu"] [role^="menuitem"]', { hasText: 'Version history…' }).click();
   await history.waitFor();
   await pause(400);
   await readOnly();

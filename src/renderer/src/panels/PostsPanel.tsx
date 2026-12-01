@@ -1,27 +1,27 @@
 import './PostsPanel.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, FileUp, Globe, LayoutTemplate, Library, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, FileUp, Globe, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
 import { guestHeld, shellRole } from '../lib/remote-session';
-import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
 import { reviewPostImport } from './PostImportReview';
 import type { PostImportKind } from '@shared/api';
 import { isImeComposing } from '../lib/ime';
-import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostStatus } from '../lib/posts';
+import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, postSummaries, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostSummary, type PostStatus } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
+import { AddCollection } from './AddCollection';
 import { SourceSyncNote } from './SourceSyncNote';
 import { exportCollectionCsv, reviewRecordFile } from './RecordImportDialog';
 import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
 import { sourceFingerprint } from '@shared/sources';
-import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, previewShowingNote, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
+import { contentRows, entryNoun, entryNounLower, isReadOnlyCollection, previewShowingNote, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
 import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat } from '../lib/actions';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';
-import type { CollectionKind, ProjectState } from '@shared/types';
+import type { ProjectState } from '@shared/types';
 import { saveOpenPost, startOpenPost } from '../lib/post-draft';
 import { typedAhead, typedAheadSettled } from '../lib/typed-ahead';
 import { trackApply } from '../lib/pending';
@@ -308,120 +308,10 @@ function previewBanner(state: ProjectState, post: PostRef, at: string | null): s
   return previewShowingNote(state.collections[(entry?.ref ?? post).collectionId], !!entry?.draft);
 }
 
-/** Starters and a collection of the author's own, offered with no collection yet and from Add a collection. */
-function AddCollection({ state, onMade, onCancel }: { state: ProjectState; onMade: (collectionId: string) => void; onCancel?: () => void }) {
-  const uid = useId();
-  const [custom, setCustom] = useState(false);
-  const [name, setName] = useState('');
-  const [singular, setSingular] = useState('');
-  const [kind, setKind] = useState<CollectionKind>('structured');
-  const [pages, setPages] = useState(false);
-  const [busy, setBusy] = useState(false);
-  // A blog is offered a link in the header menu, as a new page is: ticked, while the header has a menu to take it.
-  const [toMenu, setToMenu] = useState(true);
-  const make = async (plan: { ops: EditOperation[]; collectionId: string } | null, label: string) => {
-    if (!plan || busy) return;
-    setBusy(true);
-    const r = await commitOps(plan.ops, label);
-    setBusy(false);
-    if (!r?.ok) return;
-    const asked = plan.ops.some((o) => o.type === 'collection.create' && o.addToNavigation);
-    const made = r.results?.find((x, i) => plan.ops[i]?.type === 'collection.create');
-    // Said only when a menu offered didn't take it: otherwise the link is where the offer said.
-    const offered = blogMenuOffer(state);
-    if (asked && made && ((offered.header && made.addedToNavigation === false) || (offered.footer && made.addedToFooter === false))) toast(`Added the blog. ${blogMenuSaid(made, offered)}`, 'info');
-    onMade(plan.collectionId);
-  };
-  const starters = STARTER_COLLECTIONS.filter((c) => c.id !== POSTS_COLLECTION_ID || !Object.hasOwn(state.collections, POSTS_COLLECTION_ID));
-  // The header menu and the footer's links take the blog's link while they can (#1882).
-  const menus = blogMenuOffer(state);
-  const offersBlog = starters.some((c) => c.id === POSTS_COLLECTION_ID) && (menus.header || menus.footer);
-  /** The starter's operations, the blog's with the header link when it is asked for. */
-  const starterPlan = (id: string) => {
-    const plan = starterCollectionOps(getState().snapshot!.state, id);
-    if (!plan || id !== POSTS_COLLECTION_ID || !offersBlog || !toMenu) return plan;
-    return { ...plan, ops: plan.ops.map((o) => (o.type === 'collection.create' ? { ...o, addToNavigation: true } : o)) };
-  };
-  if (custom)
-    return (
-      <form
-        className="content-custom"
-        aria-label="New collection"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const now = getState().snapshot?.state;
-          if (now && name.trim()) void make(customCollectionOps(now, { name, singularName: singular, kind, pages }), `Add the ${name.trim()} collection`);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), setCustom(false));
-        }}
-      >
-        <Field label="Name" controlId={`${uid}-name`}>
-          <input id={`${uid}-name`} className="input" autoFocus maxLength={80} placeholder="Events" value={name} readOnly={busy} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <Field label="One entry is called" controlId={`${uid}-one`}>
-          <input id={`${uid}-one`} className="input" maxLength={80} placeholder="Event" value={singular} readOnly={busy} onChange={(e) => setSingular(e.target.value)} />
-        </Field>
-        <Segmented<CollectionKind>
-          radio
-          full
-          label="Kind"
-          value={kind}
-          onChange={(k) => (setKind(k), k === 'editorial' && setPages(true))}
-          options={[
-            { value: 'structured', label: 'Records', title: 'Entries made of fields, such as people, products or events' },
-            { value: 'editorial', label: 'Articles', title: 'Dated pieces written in a distraction-free editor' }
-          ]}
-        />
-        <label className="content-check">
-          <input type="checkbox" checked={pages} disabled={kind === 'editorial'} onChange={(e) => setPages(e.target.checked)} /> A page for each entry, and one listing them all
-        </label>
-        <div className="posts-add-actions">
-          <button type="submit" className="btn btn-sm btn-primary" disabled={!name.trim() || busy}>
-            Create collection
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => setCustom(false)}>
-            Back
-          </button>
-        </div>
-      </form>
-    );
-  return (
-    <div className="content-add" role="group" aria-label="Add a collection">
-      <ul className="content-starters">
-        {starters.map((c) => (
-          <li key={c.id}>
-            <button className="content-starter" disabled={busy} data-starter={c.id} onClick={() => void make(starterPlan(c.id), `Add the ${c.name} collection`)}>
-              <strong>{c.label}</strong>
-              <span>{c.description}</span>
-            </button>
-            {c.id === POSTS_COLLECTION_ID && offersBlog && (
-              <label className="content-check content-starter-option">
-                <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} /> {blogMenuLabel(menus)}
-              </label>
-            )}
-          </li>
-        ))}
-        <li>
-          <button className="content-starter" disabled={busy} onClick={() => setCustom(true)}>
-            <strong>Custom collection…</strong>
-            <span>Name it, then add the fields each entry fills in.</span>
-          </button>
-        </li>
-      </ul>
-      {onCancel && (
-        <button className="btn btn-sm btn-ghost" onClick={onCancel}>
-          Cancel
-        </button>
-      )}
-    </div>
-  );
-}
-
 /**
  * The Content panel (#675): the project's collections (a blog, a team, projects…), each with its entries found by their
  * words and sorted by date or title, each marked Draft or Published. Choosing one opens it in the writer beside the
- * panel; New <entry> asks for a title and opens the new draft. With no collection yet, it offers ready-made ones.
+ * panel; New <entry> asks for a title and opens the new draft.
  */
 export function PostsPanel() {
   const snap = useStore((s) => s.snapshot);
@@ -542,6 +432,9 @@ export function PostsPanel() {
   });
   const projectCollections = state?.collections;
   const rows = useMemo(() => (collection ? postRows(collection, query, sort, { status, grouping: groupKeyToFilter(groupKey) }, projectCollections) : []), [collection, projectCollections, query, sort, status, groupKey]);
+  // A record's facts under its title (#2869), read once for every entry, so a find or sort only looks them up; an
+  // article's line is its date.
+  const summaries = useMemo(() => (state && collection ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map<string, PostSummary>()), [state, collection]);
   // A pick is of the posts shown: another collection or project starts again, and a post a filter or find hides (or
   // one deleted, or undone away) is let go of, so nothing hidden is ever changed with the rest.
   const pickScope = `${snap?.workspaceKey ?? ''}:${collection?.settings.id ?? ''}`;
@@ -595,6 +488,10 @@ export function PostsPanel() {
     reveal.current = null;
     row.scrollIntoView({ block: 'nearest' });
   });
+  // Clear the inline add-collection chooser if the last collection disappears so it does not reopen on creation.
+  useEffect(() => {
+    if (!collection && addingCollection) setAddingCollection(false);
+  }, [collection, addingCollection]);
   // A form opened from the head or its menu comes into view at the top of the list, wherever the list was scrolled;
   // Add a collection takes focus to its first choice.
   useEffect(() => {
@@ -683,7 +580,8 @@ export function PostsPanel() {
     const overtaken = choosing();
     if (id === collection?.settings.id) return;
     const workspaceKey = getState().snapshot?.workspaceKey;
-    if (post && post.collectionId !== id) {
+    const currentPost = getState().post;
+    if (currentPost && currentPost.collectionId !== id) {
       if (!(await openSaved())) return;
       // Something else chosen meanwhile, or another project opened: that choice stands.
       if (overtaken() || getState().snapshot?.workspaceKey !== workspaceKey) return;
@@ -696,8 +594,9 @@ export function PostsPanel() {
     // A form with a title typed keeps it, still for the collection it was opened for (its heading says which).
     if (!title.trim()) setAdding(false);
   };
-  const made = (id: string) => {
+  const made = (id: string, ctx: { workspaceKey: string | undefined; staleChoice: boolean }) => {
     setAddingCollection(false);
+    if (ctx.staleChoice || getState().snapshot?.workspaceKey !== ctx.workspaceKey) return;
     void choose(id);
   };
 
@@ -1232,7 +1131,7 @@ export function PostsPanel() {
       [
         { heading: 'Collections' },
         ...collections.map((c) => ({ label: c.name, hint: String(c.count), ariaLabel: `${c.name}, ${c.count} ${c.count === 1 ? 'entry' : 'entries'}`, checked: c.id === collection?.settings.id, onSelect: () => void choose(c.id) })),
-        ...(guest ? [] : [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => setAddingCollection(true) }])
+        ...(guest || snap.readOnly ? [] : [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => setAddingCollection(true) }])
       ],
       'Collections'
     );
@@ -1276,7 +1175,7 @@ export function PostsPanel() {
       },
       { separator: true },
       ...sourceItems(id),
-      ...(collections.length === 1 ? [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => setAddingCollection(true) }] : [])
+      ...(collections.length === 1 && !snap.readOnly ? [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => setAddingCollection(true) }] : [])
     );
     menu.openAt(el, items, `${heading} options`);
   };
@@ -1384,13 +1283,13 @@ export function PostsPanel() {
     };
   };
 
-  const importButton = canImport && !guest && (
+  const importButton = canImport && !guest && !snap.readOnly && (
     <button className="btn btn-sm btn-ghost posts-head-menu" {...menu.triggerProps('import')} data-testid="posts-import" aria-label="Import posts" title="Import posts" disabled={reading} onClick={(e) => openImport(e.currentTarget)}>
       <FileDown aria-hidden="true" /> <span className="posts-head-label">{reading ? 'Reading…' : 'Import…'}</span>
     </button>
   );
 
-  // No collection yet: what the project can keep, one click each.
+  // No collection yet: the centre offers the starters; the sidebar keeps its header, neutral status and host-only Import.
   if (!collection)
     return (
       <div className="posts-panel">
@@ -1400,17 +1299,7 @@ export function PostsPanel() {
           {menu.node}
         </div>
         <div className="panel-body">
-          <div className="posts-empty content-empty">
-            <Library aria-hidden="true" />
-            {guest ? (
-              <p>The host’s project has no collections yet. Only the host can add one.</p>
-            ) : (
-              <>
-                <p>Keep collections of things the site shows: articles, people, projects or what clients say. Each starts with the fields it needs.</p>
-                <AddCollection state={state} onMade={made} />
-              </>
-            )}
-          </div>
+          <p className="posts-note">No collections yet.</p>
         </div>
       </div>
     );
@@ -1680,11 +1569,12 @@ export function PostsPanel() {
             const date = dated && r.date ? shortDate(r.date, language) : null;
             // The row's name says the date with its year, which the row itself leaves out for this year's.
             const status = [r.draft && 'draft, left out of the website', dated && r.date && shortDate(r.date, language, { withYear: true })].filter(Boolean).join(', ');
+            const summary = dated ? undefined : summaries.get(r.id);
             const isPicked = !!picked?.has(r.id);
             const cls = ['list-item', 'post-row', r.draft && 'draft', current && 'selected', isPicked && 'picked', rowMenu.isOpen && rowMenuFor === r.id && 'menu-open'].filter(Boolean).join(' ');
             const why = reason(r);
-            const meta = r.draft || !!date;
-            // On a dated row the … sits at the end of the Draft and date line, so the title keeps the row's whole width;
+            const meta = r.draft || !!date || !!summary;
+            // On a dated row (or a record with facts) the … sits at the end of the Draft and date (or facts) line, so the title keeps the row's whole width;
             // a row with no such line keeps it in a slot of its own.
             const actions = (
               <span className="actions">
@@ -1714,10 +1604,10 @@ export function PostsPanel() {
                 aria-selected={picked ? isPicked : current}
                 aria-current={current || undefined}
                 aria-label={status ? `${r.title}, ${status}` : r.title}
-                aria-description={[why?.text, r.route].filter(Boolean).join('. ') || undefined}
+                aria-description={[summary?.spoken, why?.text, r.route].filter(Boolean).join('. ') || undefined}
                 aria-keyshortcuts="Shift+F10"
                 tabIndex={r.id === tabStop ? 0 : -1}
-                title={[r.title, r.route].filter(Boolean).join('\n')}
+                title={[r.title, summary?.text, r.route].filter(Boolean).join('\n')}
                 // Shift's click picks rows, never the page's text between them.
                 onMouseDown={(e) => !readOnly && e.shiftKey && e.preventDefault()}
                 onClick={(e) => {
@@ -1766,6 +1656,7 @@ export function PostsPanel() {
                     <span className="post-meta">
                       {r.draft && <span className="badge amber post-status">Draft</span>}
                       {date && <time dateTime={r.date}>{date}</time>}
+                      {summary && <span className="post-summary">{summary.text}</span>}
                       {actions}
                     </span>
                   )}
