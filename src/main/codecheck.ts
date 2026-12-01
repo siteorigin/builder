@@ -10,6 +10,7 @@
  * project component it imports. It is a guard rail for generated code, not a sandbox for hostile code.
  */
 import { posix } from 'node:path';
+import { parse as parseSvelte } from 'svelte/compiler';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { CodePropsTaken } from '@shared/api';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
@@ -173,16 +174,186 @@ type Node = { type: string; start?: number; end?: number; [k: string]: unknown }
 const nameOf = (n: Node | undefined, computed: unknown): string | null =>
   !n ? null : n.type === 'Identifier' && !computed ? (n.name as string) : n.type === 'Literal' ? String(n.value) : null;
 
-/** `browser`, `typeof window !== 'undefined'` and similar tests mean the guarded code only runs in the browser. */
-function isBrowserGuard(test: Node | undefined): boolean {
-  if (!test) return false;
-  if (test.type === 'Identifier') return test.name === 'browser';
-  if (test.type === 'LogicalExpression' && test.operator === '&&') return isBrowserGuard(test.left as Node) || isBrowserGuard(test.right as Node);
-  if (test.type === 'BinaryExpression' && (test.operator === '!==' || test.operator === '!=')) {
-    const side = (x: Node) => x.type === 'UnaryExpression' && x.operator === 'typeof' && BROWSER_ONLY.has(String((x.argument as Node).name));
-    return side(test.left as Node) || side(test.right as Node);
+/** Objects a `typeof` test tells the browser from the server by: those Node.js has none of (it has `navigator`). */
+const BROWSER_TESTED = new Set(['window', 'document', 'localStorage', 'sessionStorage']);
+
+/**
+ * What a test says of where it runs: `t` when its being true means the code runs in the browser (`browser`, `typeof
+ * window !== 'undefined'`), `f` when its being false does (`typeof window === 'undefined'`, `!browser`). A test of
+ * anything else says neither, and so does a name the code declares itself (`names.own`): only SvelteKit's `browser` is.
+ */
+function browserTest(test: Node | undefined, names: ScriptNames): { t: boolean; f: boolean } {
+  const none = { t: false, f: false };
+  const own = names.own;
+  if (!test) return none;
+  if (test.type === 'Identifier') return names.browser.has(test.name as string) ? { t: true, f: false } : none;
+  if (test.type === 'UnaryExpression' && test.operator === '!') {
+    const inner = browserTest(test.argument as Node, names);
+    return { t: inner.f, f: inner.t };
   }
-  return false;
+  if (test.type === 'LogicalExpression' && (test.operator === '&&' || test.operator === '||')) {
+    const [l, r] = [browserTest(test.left as Node, names), browserTest(test.right as Node, names)];
+    // a && b is true only when both are, and false when either is; a || b the other way round.
+    return test.operator === '&&' ? { t: l.t || r.t, f: l.f && r.f } : { t: l.t && r.t, f: l.f || r.f };
+  }
+  if (test.type === 'BinaryExpression') {
+    const tested = (x: Node) => x.type === 'UnaryExpression' && x.operator === 'typeof' && (x.argument as Node).type === 'Identifier' && BROWSER_TESTED.has(String((x.argument as Node).name)) && !own.has(String((x.argument as Node).name));
+    const [l, r] = [test.left as Node, test.right as Node];
+    const other = tested(l) ? r : tested(r) ? l : null;
+    const kind = other?.type === 'Literal' && typeof other.value === 'string' ? other.value : null;
+    // Defined in the browser (an object or a function), undefined on the server.
+    const defined = kind === 'undefined' ? false : kind === 'object' || kind === 'function' ? true : null;
+    const equal = test.operator === '===' || test.operator === '==' ? true : test.operator === '!==' || test.operator === '!=' ? false : null;
+    if (defined === null || equal === null) return none;
+    return equal === defined ? { t: true, f: false } : { t: false, f: true };
+  }
+  return none;
+}
+
+/** The child of a branch that runs only in the browser, by its key: the arm or operand a browser test leads to. */
+function browserBranch(n: Node, names: ScriptNames): string | null {
+  if (n.type === 'IfStatement' || n.type === 'ConditionalExpression' || n.type === 'IfBlock') {
+    const test = browserTest(n.test as Node, names);
+    return test.t ? 'consequent' : test.f ? 'alternate' : null;
+  }
+  if (n.type === 'LogicalExpression') {
+    const left = browserTest(n.left as Node, names);
+    return (n.operator === '&&' && left.t) || (n.operator === '||' && left.f) ? 'right' : null;
+  }
+  return null;
+}
+
+/** Elements whose event handlers and bind:this the server never reads (an option's and a select's it does). */
+const domElement = (n: Node | null) => (n?.type === 'RegularElement' && !['option', 'select'].includes(String(n.name).toLowerCase())) || n?.type === 'SvelteWindow' || n?.type === 'SvelteDocument' || n?.type === 'SvelteBody';
+
+/**
+ * Markup that only the browser runs: actions, attachments, transitions, and an element's event handlers and bind:this.
+ * A component's props, handlers among them, are passed on the server too.
+ */
+const browserOnlyMarkup = (n: Node, parent: Node | null) =>
+  n.type === 'UseDirective' ||
+  n.type === 'AttachTag' ||
+  n.type === 'TransitionDirective' ||
+  n.type === 'AnimateDirective' ||
+  (domElement(parent) && (n.type === 'OnDirective' || (n.type === 'BindDirective' && n.name === 'this') || (n.type === 'Attribute' && /^on/.test(String(n.name)))));
+
+/** TypeScript that is erased before the code runs: types, interfaces and annotations. */
+const typeOnly = (n: Node) => n.type.startsWith('TS') && !['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'TSInstantiationExpression'].includes(n.type);
+
+/** The names a script can see that are the component's own (`own`), and those that name SvelteKit's `browser`. */
+interface ScriptNames {
+  own: ReadonlySet<string>;
+  browser: ReadonlySet<string>;
+}
+
+/** Where SvelteKit's `browser` comes from. */
+const BROWSER_MODULES = new Set(['$app/env', '$app/environment']);
+
+/**
+ * The names a script declares at its top level (variables, functions, classes, imports), added to those of the script
+ * around it (`outer`: the module script's, for the instance script): the component's own, not the browser's.
+ * Declarations erased with the types (`declare`, type-only imports) are not.
+ */
+function scriptNames(script: Node | null | undefined, outer: ScriptNames = { own: new Set(), browser: new Set() }): ScriptNames {
+  const own = new Set(outer.own);
+  const browser = new Set(outer.browser);
+  const bind = (p: Node | null | undefined) => {
+    if (!p) return;
+    if (p.type === 'Identifier') {
+      own.add(p.name as string);
+      browser.delete(p.name as string);
+    } else if (p.type === 'ObjectPattern') for (const prop of p.properties as Node[]) bind((prop.type === 'RestElement' ? prop.argument : prop.value) as Node);
+    else if (p.type === 'ArrayPattern') for (const e of p.elements as Array<Node | null>) bind(e);
+    else if (p.type === 'AssignmentPattern') bind(p.left as Node);
+    else if (p.type === 'RestElement') bind(p.argument as Node);
+  };
+  for (const raw of ((script?.content as Node | undefined)?.body as Node[] | undefined) ?? []) {
+    const st = raw.type === 'ExportNamedDeclaration' && raw.declaration ? (raw.declaration as Node) : raw;
+    if (st.declare || st.importKind === 'type') continue;
+    if (st.type === 'VariableDeclaration') for (const d of st.declarations as Node[]) bind(d.id as Node);
+    else if (st.type === 'FunctionDeclaration' || st.type === 'ClassDeclaration') bind(st.id as Node);
+    else if (st.type === 'ImportDeclaration')
+      for (const spec of st.specifiers as Node[]) {
+        if (spec.importKind === 'type') continue;
+        bind(spec.local as Node);
+        if (BROWSER_MODULES.has(String((st.source as Node).value)) && spec.type === 'ImportSpecifier' && nameOf(spec.imported as Node, false) === 'browser') browser.add(String((spec.local as Node).name));
+      }
+  }
+  return { own, browser };
+}
+
+/** What a component that touches a browser-only object while its page renders on the server is told. */
+export const BROWSER_GLOBAL_MESSAGE = 'Browser-only objects (window, document, localStorage) must be used inside onMount or $effect, or the page cannot be prerendered.';
+
+/** Is an identifier in this place a reference to a variable, rather than a property name or a label? */
+const isReference = (parent: Node | null, key: string) =>
+  !(
+    (parent?.type === 'MemberExpression' && key === 'property' && !parent.computed) ||
+    ((parent?.type === 'Property' || parent?.type === 'PropertyDefinition' || parent?.type === 'MethodDefinition') && key === 'key' && !parent.computed) ||
+    ((parent?.type === 'LabeledStatement' || parent?.type === 'BreakStatement' || parent?.type === 'ContinueStatement') && key === 'label')
+  );
+
+/** A function called where it is written (an IIFE, or `$derived.by`'s): its body runs as the page renders, not later. */
+const runsWhereWritten = (parent: Node | null, key: string) => {
+  if (parent?.type !== 'CallExpression' && parent?.type !== 'NewExpression') return false;
+  if (key === 'callee') return true;
+  const callee = parent.callee as Node;
+  return key === 'arguments' && callee.type === 'MemberExpression' && (callee.object as Node).type === 'Identifier' && (callee.object as Node).name === '$derived' && nameOf(callee.property as Node, callee.computed) === 'by';
+};
+
+/**
+ * The first browser-only object (window, document, localStorage, …) a component's code touches while its page renders
+ * on the server, where it is not defined, so the page cannot be prerendered: in its scripts or its markup, outside any
+ * function that runs later (an event handler, onMount, $effect), any markup only the browser runs, and any browser-only
+ * guard (`typeof window !== 'undefined'`, `browser`). Names the code declares itself are its own. Null when there is none.
+ */
+function browserGlobalAt(ast: Node): Node | null {
+  let found: Node | null = null;
+  const moduleNames = scriptNames(ast.module as Node | null);
+  const instanceNames = scriptNames(ast.instance as Node | null, moduleNames);
+  let names = moduleNames;
+  const visit = (node: unknown, deferred: number, parent: Node | null, key: string) => {
+    if (found || !node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child, deferred, parent, key);
+      return;
+    }
+    const n = node as Node;
+    if (typeof n.type !== 'string') return;
+    if (n.type === 'Identifier') {
+      const name = n.name as string;
+      if (deferred === 0 && BROWSER_ONLY.has(name) && !names.own.has(name) && isReference(parent, key) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')) found = n;
+      return;
+    }
+    if (typeOnly(n) || n.declare === true || browserOnlyMarkup(n, parent)) return;
+    const fn = n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression';
+    const later = deferred + (fn && !runsWhereWritten(parent, key) ? 1 : 0);
+    // Children whose code runs only in the browser.
+    const guarded = browserBranch(n, names);
+    for (const k of Object.keys(n)) if (!SKIP_KEYS.has(k)) visit(n[k], later + (k === guarded ? 1 : 0), n, k);
+  };
+  visit(ast.module, 0, null, 'module');
+  // The instance script and the markup see the module script's names too.
+  names = instanceNames;
+  visit(ast.instance, 0, null, 'instance');
+  visit(ast.fragment, 0, null, 'fragment');
+  return found;
+}
+
+/**
+ * The line of the first browser-only object a component's source touches while its page renders on the server (see
+ * browserGlobalAt), worked out from the syntax alone, at once: null when there is none or the source does not parse
+ * (the code checks say why).
+ */
+export function browserGlobalLine(source: string): number | null {
+  let ast: Node;
+  try {
+    ast = parseSvelte(source, { modern: true }) as unknown as Node;
+  } catch {
+    return null;
+  }
+  const at = browserGlobalAt(ast);
+  return at ? source.slice(0, at.start ?? 0).split('\n').length : null;
 }
 
 export interface CheckOptions {
@@ -510,23 +681,18 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
     return attr === 'href' || attr === 'xlink:href' ? tag === undefined || tag === 'a' || tag === 'area' : attr === 'cite';
   };
 
-  let browserWarned = false;
   /**
-   * Visit every node. `deferred` counts enclosing functions and browser-only guards (code that does not
-   * run while the page renders on the server); `key` is the property of `parent` holding this node; `scope`
-   * lists the functions and each blocks it is inside, whose names it can see.
+   * Visit every node. `key` is the property of `parent` holding this node; `scope` lists the functions and each
+   * blocks it is inside, whose names it can see.
    */
-  const visit = (node: unknown, deferred: number, parent: Node | null, key: string, scope: Node[]) => {
+  const visit = (node: unknown, parent: Node | null, key: string, scope: Node[]) => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
-      for (const child of node) visit(child, deferred, parent, key, scope);
+      for (const child of node) visit(child, parent, key, scope);
       return;
     }
     const n = node as Node;
     if (typeof n.type !== 'string') return;
-    const childDeferred = deferred + (n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression' ? 1 : 0);
-    // Children whose code runs only in the browser.
-    const guarded = new Set<string>();
     switch (n.type) {
       case 'ImportDeclaration':
       case 'ExportAllDeclaration':
@@ -542,14 +708,6 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
       }
       case 'HtmlTag':
         add('error', 'Raw HTML ({@html}) is not allowed because it can break the page or let unsafe content in. Use normal text and elements instead.', n);
-        break;
-      case 'IfStatement':
-      case 'ConditionalExpression':
-      case 'IfBlock':
-        if (isBrowserGuard(n.test as Node)) guarded.add('consequent');
-        break;
-      case 'LogicalExpression':
-        if (n.operator === '&&' && isBrowserGuard(n.left as Node)) guarded.add('right');
         break;
       case 'CallExpression':
       case 'NewExpression': {
@@ -618,11 +776,6 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
           else if (GLOBAL_OBJECTS.has(name) && !(parent?.type === 'MemberExpression' && key === 'object') && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof'))
             forbid('global object access', n);
         }
-        // Touching window or document while the page renders breaks prerendering (typeof checks are fine).
-        if (!browserWarned && deferred === 0 && BROWSER_ONLY.has(name) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')) {
-          browserWarned = true;
-          add('warning', 'Browser-only objects (window, document, localStorage) must be used inside onMount or $effect, or the page cannot be prerendered.', n);
-        }
         break;
       }
       case 'RegularElement':
@@ -678,11 +831,14 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
     }
     for (const k of Object.keys(n)) {
       if (SKIP_KEYS.has(k)) continue;
-      visit(n[k], childDeferred + (guarded.has(k) ? 1 : 0), n, k, isScope(n, k) ? [...scope, n] : scope);
+      visit(n[k], n, k, isScope(n, k) ? [...scope, n] : scope);
     }
   };
-  visit(ast.instance, 0, null, 'instance', []);
-  visit(ast.fragment, 0, null, 'fragment', []);
+  visit(ast.instance, null, 'instance', []);
+  visit(ast.fragment, null, 'fragment', []);
+  // Touching window or document while the page renders breaks prerendering (typeof checks are fine).
+  const browserOnly = browserGlobalAt(ast);
+  if (browserOnly) add('warning', BROWSER_GLOBAL_MESSAGE, browserOnly);
   // Text markers are held to the properties the contract names, or else to the ones the manifest declares (the
   // Source editor's check gives them there alone): whether a field is a list's or an object's says how it is marked.
   if (opts.contract) for (const p of contractProblems(ast, { ...opts.contract, properties: opts.contract.properties ?? opts.manifest?.properties })) add(p.severity, p.message, p.node);

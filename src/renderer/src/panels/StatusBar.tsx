@@ -1502,10 +1502,12 @@ export function HealthModal() {
     const outlinePage = headingOutlineOf(d, role, st);
     // A page with nothing on it has no element to show: the page itself is opened.
     const blankPage = d.code === 'PAGE_EMPTY' && d.owner?.kind === 'page' ? d.owner.id : null;
+    // A code component that breaks prerendering (#2823): its code, for whoever may edit code here.
+    const code = d.code === 'CODE_BROWSER_GLOBAL' && d.owner?.kind === 'component' && !role && codeEnabled && !readOnly && Object.hasOwn(st.components, d.owner.id) ? d.owner.id : null;
     // A sample contact detail from the starter: replaced everywhere at once, changed in Site settings, or kept.
     const sample = sampleKindOf(d);
     // A form's settings or a site setting: opened where it is fixed, as an export's notes do.
-    const dest = asset || outlinePage ? null : reachable(destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)), role, st);
+    const dest = asset || outlinePage || code ? null : reachable(destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)), role, st);
     const target = asset || outlinePage || dest ? null : reachableTarget(diagnosticTarget(st, d), role, st);
     const lead = rest === undefined ? assetLead(st, d) : null;
     const open = sample ? (
@@ -1524,6 +1526,10 @@ export function HealthModal() {
           ) : blankPage ? (
             <button className="btn btn-sm" onClick={() => showPage(blankPage)}>
               Open page
+            </button>
+          ) : code ? (
+            <button className="btn btn-sm" onClick={() => setState({ modal: { kind: 'source', definitionId: code } })}>
+              Edit code
             </button>
           ) : dest ? (
             <button className="btn btn-sm" onClick={() => openEditorDestination(dest)}>
