@@ -2,9 +2,10 @@
  * Where a project publishes its website directly (#2492): `.siteorigin/deploy.json`, the editor's own state, which no
  * snapshot, publication, export, duplicate or ZIP file carries. It keeps a target for each way of publishing (#2530): one
  * for the static site and one for the full site, each naming the provider, the account, the kind of target and the
- * target, and what the provider last said of a publish that went live there (the receipt), never a token (credentials.ts
- * keeps those, by provider, outside every project). Choosing one never changes the other, so switching between a static
- * and a full site never publishes to the other's target (a Cloudflare Pages project and a Worker stay bound apart).
+ * target, what the provider last said of a publish that went live there (the receipt), and the deployment live there
+ * that the author agreed to replace as they chose it (#2656), never a token (credentials.ts keeps those, by provider,
+ * outside every project). Choosing one never changes the other, so switching between a static and a full site never
+ * publishes to the other's target (a Cloudflare Pages project and a Worker stay bound apart).
  *
  * The file also names the project and the folder it was chosen in. A copy of the folder made outside the app carries
  * the file but is in another folder, so it reads as having no target: it never publishes over the original's site with
@@ -121,7 +122,9 @@ export function bindingOk(v: unknown): v is HostingBinding {
     // A kind of target the provider has, which can take that way of publishing: never a full site to a Pages project.
     hostingKindTakes(v.provider, v.kind, v.mode) &&
     // The receipt of a publish to this target, the same way: one of another kind or way is no receipt of its.
-    (v.receipt === null || (receiptOk(v.receipt) && v.receipt.kind === v.kind && v.receipt.mode === v.mode))
+    (v.receipt === null || (receiptOk(v.receipt) && v.receipt.kind === v.kind && v.receipt.mode === v.mode)) &&
+    // The deployment the author agreed to replace when choosing the target (#2656), or none.
+    (v.replaces === null || opaqueOk(v.replaces))
   );
 }
 
@@ -134,6 +137,7 @@ const plain = (b: HostingBinding): HostingBinding => ({
   siteId: b.siteId,
   siteName: b.siteName,
   mode: b.mode,
+  replaces: b.replaces,
   receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, kind: b.receipt.kind, mode: b.receipt.mode, ...(b.receipt.smoke ? { smoke: plainSmoke(b.receipt.smoke) } : {}), forms: { ...b.receipt.forms } }
 });
 

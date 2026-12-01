@@ -321,6 +321,22 @@ export interface HostingBinding extends HostingTarget {
   /** Opaque and random; a new one each time the target changes, so a publish never records onto another target. */
   id: string;
   receipt: HostingReceipt | null;
+  /**
+   * The deployment live at the target when it was chosen, which the author agreed to replace (#2656): one Builder did
+   * not put there, or the placeholder a new target was made with. Null when nothing was live. A publish goes over it
+   * without asking again; any other deployment live there, without a receipt naming it, is asked about first.
+   */
+  replaces: string | null;
+}
+
+/**
+ * The deployment a target serves now, as its host says (#2656): its ID (the same name a receipt keeps), when it went
+ * live (ISO 8601, when the host says), and the public address it is served at (when it has one).
+ */
+export interface HostingLiveDeployment {
+  deployId: string;
+  deployedAt: string | null;
+  url: string | null;
 }
 
 /**
@@ -387,9 +403,32 @@ export type HostingStatusResult = { ok: true; connections: HostingConnection[] }
 export type HostingConnectResult = { ok: true; connection: HostingConnection; accounts: HostingAccount[]; user?: string } | HostingFailure;
 export type HostingSitesResult = { ok: true; accounts: HostingAccount[]; sites: HostingSite[]; user?: string } | HostingFailure;
 export type HostingSiteResult = { ok: true; site: HostingSite } | HostingFailure;
-export type HostingBindingResult = { ok: true; binding: HostingBinding | null } | HostingFailure;
+/**
+ * A target serving a deployment this project did not put there, as the author is asked about it (#2656):
+ * `live-elsewhere` as it is chosen, `live-changed` as it is published to, changed at the host since the last publish
+ * from here (another publish, a rollback in the host's dashboard). Nothing was changed; the author confirms replacing
+ * that one deployment, by its ID.
+ */
+export interface HostingLiveFailure {
+  ok: false;
+  code: 'live-elsewhere' | 'live-changed';
+  message: string;
+  /** The target's name and the deployment it serves: the author confirms replacing this deployment, by its ID. */
+  siteName: string;
+  live: HostingLiveDeployment;
+}
+
+export type HostingBindingResult = { ok: true; binding: HostingBinding | null } | HostingFailure | HostingLiveFailure;
 /** Where the host serves a project's target, or null when it has no address yet. */
 export type HostingProductionUrlResult = { ok: true; url: string | null } | HostingFailure;
+
+/**
+ * What Check what's live found at the open project's target (#2656): `recorded`, the publish whose upload had an
+ * unknown outcome went live, and is now the target's receipt; `unchanged`, the host still serves what it served
+ * before that upload (or the last receipt), so it can be published again; `other`, it serves a deployment from
+ * somewhere else; `none`, nothing is live there.
+ */
+export type HostingCheckLiveResult = { ok: true; status: 'recorded' | 'unchanged' | 'other' | 'none'; message: string; live: HostingLiveDeployment | null; binding: HostingBinding } | HostingFailure;
 
 /**
  * Where this project published to from the folder it was in before (#2654): the folder moved or was renamed, or this
@@ -449,7 +488,9 @@ export type HostingPublishResult =
       laterEdits?: true;
       formTests: string[];
     }
-  | (HostingFailure & { warnings: string[]; details?: string });
+  | (HostingFailure & { warnings: string[]; details?: string })
+  /** The target serves a deployment this project did not put there: nothing was built or sent (#2656). */
+  | (HostingLiveFailure & { warnings: string[] });
 
 /**
  * What a publish asks for: the target the author confirmed (its binding's ID) and the way of publishing they chose,
@@ -462,6 +503,16 @@ export interface HostingPublishRequest {
   /** Up to 64 characters: its stages carry it, and hostingCancel(id) calls it off. */
   id?: string;
   published?: string[];
+  /**
+   * The deployment live at the target that the author confirmed replacing (HostingLiveFailure.live.deployId, #2656):
+   * the publish goes over that one deployment, and still stops for any other.
+   */
+  replaceLive?: string;
+}
+
+/** Choosing a target (BuilderApi.project.hostingSetBinding): `replaceLive` as a publish's, for what it serves now. */
+export interface HostingSetBindingOptions {
+  replaceLive?: string;
 }
 
 /** What calling off a publish did: asked it to stop, came too late (it is being recorded), or found none by that ID. */

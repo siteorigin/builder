@@ -302,7 +302,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     try {
       // Chosen for the way the website goes out, which Cloudflare keeps in this kind: the other way's target stays.
       const r = await setTarget({ provider: 'cloudflare', accountId: site.accountId, kind: k.kind, siteId: site.id, siteName: site.name, mode });
-      if (n === acts.current && workspace() === at && !r.ok) fail(r, `The ${k.one} could not be chosen.`);
+      // A target serving what this project did not put there is asked about above the hosts (#2656), not said as a problem.
+      if (n === acts.current && workspace() === at && !r.ok && r.code !== 'live-elsewhere') fail(r, `The ${k.one} could not be chosen.`);
     } catch {
       if (n === acts.current) setProblem(`The ${k.one} could not be chosen.`);
     } finally {
