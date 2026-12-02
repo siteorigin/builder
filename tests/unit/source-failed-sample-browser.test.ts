@@ -29,9 +29,10 @@ const ENTRY = [
 const BRIDGE = `
   window.__results = [];
   window.__saves = [];
+  window.__drafts = [];
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
-    apply: () => Promise.resolve(path === 'project.sourceSecretNames' ? [] : path === 'project.testSource' ? window.__results.shift() : path === 'project.saveSource' ? window.__saves.shift() : path === 'on' ? () => {} : undefined)
+    apply: (_, __, args) => (path === 'project.testSource' && window.__drafts.push(args[0]), Promise.resolve(path === 'project.sourceSecretNames' ? [] : path === 'project.testSource' ? window.__results.shift() : path === 'project.saveSource' ? window.__saves.shift() : path === 'on' ? () => {} : undefined))
   });
   window.builder = any('');
 `;
@@ -197,7 +198,7 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     expect(errors).toEqual([]);
   });
   it('shows the reply a Test found no list of records in, and fills the path from it (#3048)', async () => {
-    const reply = { value: { clinic: { name: 'North' }, departments: [...VENDORS, '(37 more not shown here.)'] }, paths: ['departments', 'clinic.wards.open'], clipped: true };
+    const reply = { value: { clinic: { name: 'North', wards: { open: VENDORS } }, departments: [...VENDORS, '(37 more not shown here.)'] }, paths: ['departments', 'clinic.wards.open'], clipped: true };
     await answer({ ok: false, code: 'invalid', message: '“Vendors” could not be tested: the source sent records that cannot be entries (there is no list of records at the reply).', reply });
     await testOnce();
     const shown = page.getByTestId('source-reply');
@@ -209,14 +210,38 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     // The footer takes the person to it.
     await page.getByTestId('source-status').getByRole('button', { name: 'See the reply from the source' }).click();
     await expect.poll(focused).toBe(await shown.getByRole('heading').getAttribute('id'));
-    // A list it names is a click from being where the records are read.
+    expect(await shown.textContent()).not.toContain('It is from the previous test');
+    // A list it names is a click from being where the records are read, and the next Test reads it there.
     await shown.getByRole('button', { name: 'Read the records at clinic.wards.open' }).click();
     const path = page.getByLabel('Where the records are in a reply');
     expect(await path.inputValue()).toBe('clinic.wards.open');
     await expect.poll(focused).toBe(await path.getAttribute('id'));
-    // Kept while the path is put right, said as the previous test's.
+    // Kept while the path is put right, said as the previous test's, with the path in use said so.
     expect(await shown.textContent()).toContain('It is from the previous test');
-    expect(await shown.getByRole('button', { name: 'Read the records at clinic.wards.open' }).isDisabled()).toBe(true);
+    expect(await shown.getByRole('button', { name: 'Read the records at clinic.wards.open' }).count()).toBe(0);
+    expect(await shown.getByText('In use').count()).toBe(1);
+    await answer(refused(VENDORS));
+    await testOnce();
+    const sent = await page.evaluate(() => (globalThis as unknown as { __drafts: { config: { itemsPath?: string } }[] }).__drafts.at(-1)?.config.itemsPath);
+    expect(sent).toBe('clinic.wards.open');
+    expect(errors).toEqual([]);
+  });
+
+  it('offers no path from a reply of another address, and the reply a save’s Test found (#3048)', async () => {
+    const reply = { value: { data: { team: [{ id: 1 }] } }, paths: ['data.team'], clipped: false };
+    const message = '“Vendors” could not be tested: there is no list of records at the reply.';
+    await answer({ ok: true, raw: [{ id: 1, title: 'Acme' }], records: [], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 });
+    await answerSave({ ok: false, message, reply });
+    await testOnce();
+    await page.getByTestId('source-save').click();
+    const shown = page.getByTestId('source-reply');
+    await expect.poll(() => shown.isVisible()).toBe(true);
+    expect(await page.getByTestId('source-status').getByRole('button', { name: 'See the reply from the source' }).isVisible()).toBe(true);
+    expect(await shown.getByRole('button', { name: 'Read the records at data.team' }).isVisible()).toBe(true);
+    // Asked somewhere else now, its lists are only where that reply had them.
+    await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/other');
+    expect(await shown.textContent()).toContain('data.team');
+    expect(await shown.getByRole('button', { name: 'Read the records at data.team' }).count()).toBe(0);
     expect(errors).toEqual([]);
   });
 

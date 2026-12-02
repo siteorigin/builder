@@ -449,7 +449,18 @@ describe('a reply with no list of records where the settings say (#3048)', () =>
     }
     // A sync is never sent it, and records read are shown as records, not as a reply.
     expect(await run({ adapter: 'rest', config: { url: api.origin }, mapping })).not.toHaveProperty('reply');
-    expect(await run({ adapter: 'rest', mode: 'sample', config: { url: api.origin, itemsPath: 'departments' }, mapping: { title: 'missing' } })).not.toHaveProperty('reply');
+    const unmapped = await run({ adapter: 'rest', mode: 'sample', config: { url: api.origin, itemsPath: 'departments' }, mapping: { title: 'missing' } });
+    expect(unmapped).toMatchObject({ ok: false, code: 'invalid', raw: departments.slice(0, 3) });
+    expect(unmapped).not.toHaveProperty('reply');
+  });
+
+  it('is not shown for a later page, whose path the first already read records at', async () => {
+    const api = await server((req, res) => send(res, ['0', '1'].includes(req.url.searchParams.get('page') ?? '') ? { items: people(2) } : { error: 'gone', other: [{ id: 9 }] }));
+    for (const pagination of [{ type: 'page' as const, param: 'page', size: 2 }, { type: 'offset' as const, param: 'page', limit: 2 }]) {
+      const later = await run({ adapter: 'rest', mode: 'sample', config: { url: api.origin, itemsPath: 'items', pagination }, mapping });
+      expect(later).toMatchObject({ ok: false, code: 'invalid', detail: 'there is no list of records at items' });
+      expect(later).not.toHaveProperty('reply');
+    }
   });
 
   it('is shown to a GraphQL sample, its data read for lists with no path, and before its cursor is checked', async () => {
@@ -468,7 +479,9 @@ describe('a reply with no list of records where the settings say (#3048)', () =>
 
   it('is not shown for a kind of source whose records are always in the same place', async () => {
     const api = await server((_req, res) => send(res, { posts: [] }));
-    expect(await run({ adapter: 'wordpress', mode: 'sample', config: { url: api.origin } })).not.toHaveProperty('reply');
+    const fixed = await run({ adapter: 'wordpress', mode: 'sample', config: { url: api.origin } });
+    expect(fixed).toMatchObject({ ok: false, code: 'invalid', detail: 'there is no list of records at the reply' });
+    expect(fixed).not.toHaveProperty('reply');
   });
 });
 

@@ -511,6 +511,8 @@ const REQUIRED_WORDS: Record<string, (adapter: SourceForm['adapter']) => string>
 };
 /** Everything that decides which records a Test reads (not how they become entries), with the secrets kept, as one key. */
 const whereOf = ({ mapping: _m, bodyFormat: _b, converter: _c, shape: _s, removal: _r, name: _n, ...where }: SourceForm, secrets: number) => JSON.stringify([where, secrets]);
+/** What the source is asked, whatever the settings say of where its records are in the reply. */
+const askedOf = (form: SourceForm, secrets: number) => whereOf({ ...form, itemsPath: '' }, secrets);
 const isEmpty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
 
 /**
@@ -540,7 +542,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   const [secretsRead, setSecretsRead] = useState(0);
   const [busy, setBusy] = useState<'test' | 'save' | null>(null);
   /** The last Test: what it read, and the paths each detail was read from as it ran (by mapping key). */
-  const [sample, setSample] = useState<{ key: string; shape: SourceForm['shape']; where: string; paths?: Record<string, string>; result: SourceSampleResult } | null>(null);
+  const [sample, setSample] = useState<{ key: string; shape: SourceForm['shape']; where: string; asked: string; paths?: Record<string, string>; result: SourceSampleResult } | null>(null);
   /** What the source sent at the last Test that passed: kept to read beside a script that then stops on a record. */
   /** The records as the source sent them at the last Test that read any: that Test's result (`of`) and how it read them. */
   const [lastRaw, setLastRaw] = useState<{ raw: unknown[]; where: string; of: SourceSampleResult; passed: boolean; shape: SourceForm['shape']; converter: string } | null>(null);
@@ -654,7 +656,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     const tested = key;
     const result = await api.project.testSource(draft, opening).catch((e: Error) => ({ ok: false as const, message: e.message }));
     setBusy(null);
-    setSample({ key: tested ?? '', shape: form.shape, where: whereOf(form, secretsRead), ...(form.shape === 'mapping' ? { paths: pathsNow() } : {}), result });
+    setSample({ key: tested ?? '', shape: form.shape, where: whereOf(form, secretsRead), asked: askedOf(form, secretsRead), ...(form.shape === 'mapping' ? { paths: pathsNow() } : {}), result });
     // A Test that failed once the source answered still has its records to show: what the mapping or the script must
     // read. One that failed before then keeps the records an earlier Test read.
     const raw = 'raw' in result ? result.raw : undefined;
@@ -675,11 +677,11 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     if (!r.ok) {
       // The Test a save runs first may have failed on what the source sends now: those records are shown, as a Test's are.
       const raw = 'raw' in r ? r.raw : undefined;
-      const result: SourceSampleResult = { ok: false, message: r.message, ...(raw ? { raw } : {}) };
+      const result: SourceSampleResult = { ok: false, message: r.message, ...(raw ? { raw } : {}), ...('reply' in r && r.reply ? { reply: r.reply } : {}) };
       if (raw) setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: false, shape: form.shape, converter: form.converter });
       // A script that stopped on them keeps them shown through its repair, as a Test's own failure does.
       if (form.shape === 'converter' && scriptProblems(r.message)?.some((p) => p.ran)) setCheckAgainst(true);
-      return setSample({ key: key ?? '', shape: form.shape, where: whereOf(form, secretsRead), result });
+      return setSample({ key: key ?? '', shape: form.shape, where: whereOf(form, secretsRead), asked: askedOf(form, secretsRead), result });
     }
     onClose();
     // Synced from the toast in one step (#3064), once the editor shows the settings saved: the action syncs only those.
@@ -746,6 +748,12 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
    * from it, kept on show while the path is put right, until the next Test.
    */
   const reply = sample && !sample.result.ok ? sample.result.reply : undefined;
+  /**
+   * Its lists can be read from while the source is asked as it was: a reply from another address, or another kind of
+   * source, only shows where its own were. The reply itself as the list means only that to a REST source.
+   */
+  const pathsApply = !!sample && sample.asked === askedOf(form, secretsRead) && (form.adapter === 'rest' || form.adapter === 'graphql');
+  const replyPaths = reply?.paths.filter((p) => p !== '' || form.adapter === 'rest') ?? [];
   const seeReply = () => {
     replyHead.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
     replyHead.current?.focus({ preventScroll: true });
@@ -784,18 +792,19 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
       // A failure the records it was refused on explain is a click away from them, as a script's is.
       <span className="field-error">
         {sample.result.message}
-        {showRecords ? (
-          <>
-            {' '}
-            <button type="button" className="link-btn" onClick={seeRecords}>
-              {recordsLink}
-            </button>
-          </>
-        ) : reply ? (
+        {reply ? (
+          // The reply is what this failure is about: records an earlier Test read stay a link away beside the script.
           <>
             {' '}
             <button type="button" className="link-btn" onClick={seeReply}>
               See the reply from the source
+            </button>
+          </>
+        ) : showRecords ? (
+          <>
+            {' '}
+            <button type="button" className="link-btn" onClick={seeRecords}>
+              {recordsLink}
             </button>
           </>
         ) : null}
@@ -1224,21 +1233,21 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                 {!current && ' It is from the previous test: the settings have changed since.'}
               </span>
             </p>
-            {form.adapter !== 'rest' && form.adapter !== 'graphql' ? null : reply.paths.length ? (
+            {replyPaths.length ? (
               <div className="sd-reply-paths">
                 <span className="field-hint">Lists of records in this reply:</span>
                 <ul>
-                  {reply.paths.map((path) => (
+                  {replyPaths.map((path) => (
                     <li key={path}>
-                      <button type="button" className="link-btn" disabled={form.itemsPath === path} onClick={() => usePath(path)}>
-                        {path ? (
-                          <>
-                            Read the records at <code>{path}</code>
-                          </>
+                      {path ? <code className="sd-reply-path">{path}</code> : <span>The reply itself (an empty path)</span>}
+                      {pathsApply &&
+                        (form.itemsPath.trim() === path ? (
+                          <span className="muted">In use</span>
                         ) : (
-                          'Read the reply itself as the list (leave the path empty)'
-                        )}
-                      </button>
+                          <button type="button" className="link-btn" aria-label={path ? `Read the records at ${path}` : 'Read the reply itself as the list'} onClick={() => usePath(path)}>
+                            Use this path
+                          </button>
+                        ))}
                     </li>
                   ))}
                 </ul>
@@ -1246,7 +1255,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
             ) : (
               <p className="field-hint">No list of records was found in it.</p>
             )}
-            <Raw value={reply.value} label="The reply as the source sent it" />
+            <Raw value={reply.value} label="The reply from the source, shortened" />
           </section>
         )}
         {sample?.result.ok && (

@@ -39,16 +39,17 @@ function shortened(body: unknown): { value: unknown; clipped: boolean } {
   let clipped = false;
   const view = (v: unknown, depth: number): unknown => {
     if (v === null || typeof v === 'boolean' || typeof v === 'number') {
-      budget -= String(v).length;
+      budget -= String(v).length + 1;
       return v;
     }
     if (typeof v === 'string') {
       if (v.length > MAX_TEXT) {
         clipped = true;
-        budget -= 40;
+        budget -= 50;
         return `(Text of ${v.length} characters, not shown here.)`;
       }
-      budget -= v.length + 2;
+      // Counted as JSON writes it, escapes and all: what the main process checks the preview's size by.
+      budget -= JSON.stringify(v).length + 1;
       return v;
     }
     if (!v || typeof v !== 'object') return null;
@@ -66,17 +67,24 @@ function shortened(body: unknown): { value: unknown; clipped: boolean } {
       if (v.length > out.length) {
         clipped = true;
         out.push(`(${v.length - out.length} more not shown here.)`);
+        budget -= 40;
       }
       return out;
     }
     const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v)) {
-      if (budget <= 0 || k.length > MAX_KEY) {
+    // Name by name, never all of a wide reply's at once: reading stops where the preview is full.
+    for (const k in v) {
+      if (!Object.hasOwn(v, k)) continue;
+      if (budget <= 0) {
+        clipped = true;
+        break;
+      }
+      if (k.length > MAX_KEY) {
         clipped = true;
         continue;
       }
-      budget -= k.length + 3;
-      put(out, k, view(x, depth + 1));
+      budget -= JSON.stringify(k).length + 1;
+      put(out, k, view((v as Record<string, unknown>)[k], depth + 1));
     }
     return out;
   };
@@ -86,7 +94,8 @@ function shortened(body: unknown): { value: unknown; clipped: boolean } {
 
 /**
  * The paths of the lists of records in `body` (lists that hold objects), nearest the top first, each one the settings
- * can be given and that reads that list back. A reply that is itself the list gives the empty path.
+ * can be given as it is and that reads that list back. A reply that is itself the list gives the empty path. Lists
+ * inside a list are not named: a path through one item would read that item's records alone.
  */
 export function listPaths(body: unknown): string[] {
   if (Array.isArray(body)) return [''];
@@ -98,17 +107,20 @@ export function listPaths(body: unknown): string[] {
     const [v, at] = todo[i];
     if (Array.isArray(v)) {
       if (v.slice(0, REPLY_LIST_ITEMS).some(isRecord) && readPath(body, at) === v) out.push(at);
-      // A list's first item stands for the rest: a list inside it is named as the first one's.
-      if (v.length && todo.length < MAX_VISITS) todo.push([v[0], `${at}[0]`]);
       continue;
     }
     if (!isRecord(v)) continue;
-    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
-      if (!x || typeof x !== 'object' || todo.length >= MAX_VISITS) continue;
+    for (const k in v as object) {
+      // Each name looked at counts, so a reply of a million names is looked through only so far.
+      if (++visits > MAX_VISITS || todo.length >= MAX_VISITS) break;
+      if (!Object.hasOwn(v as object, k)) continue;
+      const x = (v as Record<string, unknown>)[k];
+      if (!x || typeof x !== 'object') continue;
       const path = at ? `${at}.${k}` : k;
-      // Only a name a path can say as it is: a dot or a bracket in it would read as steps.
+      // Only a name a path can say as it is, as the settings keep it: a dot or a bracket in it would read as steps, and
+      // the space around it is trimmed away.
       const steps = pathSteps(k);
-      if (!steps || steps.length !== 1) continue;
+      if (!steps || steps.length !== 1 || k.trim() !== k) continue;
       if (pathSteps(path) === null) continue;
       todo.push([x, path]);
     }
@@ -127,7 +139,7 @@ export function replyPreview(body: unknown): SourceReply {
  * again before anything is shown.
  */
 export function isSourceReply(v: unknown): v is SourceReply {
-  if (!isRecord(v)) return false;
+  if (!isRecord(v) || !Object.hasOwn(v as object, 'value')) return false;
   const r = v as Partial<SourceReply>;
   if (typeof r.clipped !== 'boolean' || !Array.isArray(r.paths) || r.paths.length > MAX_REPLY_PATHS) return false;
   if (!r.paths.every((p) => typeof p === 'string' && (p === '' || pathSteps(p) !== null))) return false;

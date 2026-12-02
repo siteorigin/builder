@@ -9,10 +9,11 @@ import { readPath } from '@shared/source-paths';
 
 describe('a reply with no list of records where the settings say', () => {
   it('names the lists of records in it nearest the top first, each a path that reads it back', () => {
-    const body = { meta: { tags: ['a', 'b'] }, 'with.dot': [{ id: 1 }], groups: [{ members: [{ id: 1 }], deep: { more: [[{ id: 2 }]] } }], '0': { items: [{ id: 3 }] } };
+    const body = { meta: { tags: ['a', 'b'] }, 'with.dot': [{ id: 1 }], ' padded ': [{ id: 1 }], '01': [{ id: 1 }], groups: [{ members: [{ id: 1 }] }], '0': { items: [{ id: 3 }] }, wrap: { inner: { list: [{ id: 4 }] } } };
     const paths = listPaths(body);
-    // Lists of text are no records, and a name a path cannot say is left out.
-    expect(paths).toEqual(['groups', '0.items', 'groups[0].members', 'groups[0].deep.more[0]']);
+    // Lists of text are no records; a name a path cannot say as it is, or as the settings keep it, is left out; and a
+    // list inside a list is not named, since a path through one item reads that item's records alone.
+    expect(paths).toEqual(['groups', '0.items', 'wrap.inner.list']);
     for (const p of paths) expect(Array.isArray(readPath(body, p))).toBe(true);
     expect(listPaths([{ id: 1 }])).toEqual(['']);
     expect(listPaths('text')).toEqual([]);
@@ -29,7 +30,13 @@ describe('a reply with no list of records where the settings say', () => {
     expect(JSON.stringify(replyPreview(deep).value)).toContain('Nested too deeply to show here.');
     const odd = replyPreview(JSON.parse('{"__proto__": {"polluted": true}, "long": "' + 'k'.repeat(200) + '"}'));
     expect(Object.getPrototypeOf(odd.value)).toBe(Object.prototype);
-    expect(Object.hasOwn(odd.value as object, '__proto__')).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(odd.value, '__proto__')?.value).toEqual({ polluted: true });
+    expect(({} as { polluted?: boolean }).polluted).toBeUndefined();
+    // Measured as JSON writes it: text of escapes still fits what the main process takes.
+    const escaped = replyPreview(Object.fromEntries([['items', [{ id: 1 }]], ...Array.from({ length: 40 }, (_, i) => [`s${i}`, '\u0000'.repeat(500)])]));
+    expect(escaped.clipped).toBe(true);
+    expect(escaped.paths).toEqual(['items']);
+    expect(isSourceReply(escaped)).toBe(true);
     expect(replyPreview({ ['k'.repeat(101)]: 1 })).toEqual({ value: {}, paths: [], clipped: true });
     expect(replyPreview({ a: [1, 2] })).toEqual({ value: { a: [1, 2] }, paths: [], clipped: false });
   });
@@ -37,7 +44,7 @@ describe('a reply with no list of records where the settings say', () => {
   it('is taken from the worker only in the shape replyPreview makes', () => {
     expect(isSourceReply(replyPreview({ items: [{ id: 1 }] }))).toBe(true);
     expect(isSourceReply({ value: {}, paths: [''], clipped: false })).toBe(true);
-    for (const wrong of [null, [], { value: {}, paths: [] }, { value: {}, paths: ['a..b'], clipped: false }, { value: {}, paths: [1], clipped: false }, { value: {}, paths: Array(MAX_REPLY_PATHS + 1).fill('a'), clipped: false }, { value: 'x'.repeat(MAX_REPLY_BYTES * 4), paths: [], clipped: true }])
+    for (const wrong of [null, [], { value: {}, paths: [] }, { paths: [], clipped: false }, { value: {}, paths: ['a..b'], clipped: false }, { value: {}, paths: [1], clipped: false }, { value: {}, paths: Array(MAX_REPLY_PATHS + 1).fill('a'), clipped: false }, { value: 'x'.repeat(MAX_REPLY_BYTES * 4), paths: [], clipped: true }])
       expect(isSourceReply(wrong)).toBe(false);
   });
 });
