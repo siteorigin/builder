@@ -264,9 +264,8 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
             <div className="post-scroll content-start-scroll">
               <div className="content-start">
                 <div className="content-start-head">
-                  <Library aria-hidden="true" />
                   <h2>Add a collection</h2>
-                  <p>Keep collections of things the site shows: articles, people, projects or what clients say. Each starts with the fields it needs.</p>
+                  <p>A collection is a list of entries your site shows, such as posts, people or projects. Choose a starter to create and open one, with the fields it needs.</p>
                 </div>
                 <AddCollection state={state} onMade={onCollectionMade} />
               </div>

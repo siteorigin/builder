@@ -145,32 +145,85 @@
   .posts-source-note.is-failed { align-items: flex-start; background: var(--amber-soft); border-color: var(--amber); color: var(--text); }
   .posts-source-note.is-failed > svg { margin-top: 1px; color: var(--amber); }
   .posts-source-sync { flex: none; align-self: center; }
+  /* Add a collection (AddCollection), in the sidebar and, larger, in the centre. A starter is a card: identified by its
+     glyph and words, so it takes .action-card's soft ring and lift, never a control's edge. The card is the list item;
+     its button fills it, and the blog's option sits under the button as its sibling (never inside it), across a
+     divider, so the option reads as part of the blog without being part of its button. The card draws the button's
+     focus, hover and unavailable states, so they take in the option's footer too. */
   .content-add { display: flex; flex-direction: column; gap: 8px; margin: 0 10px 10px; }
   .content-starters { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; width: 100%; }
-  .content-starter { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel); color: var(--text); text-align: left; font-size: 13px; }
-  .content-starter:hover:not(:disabled) { border-color: var(--accent); background: var(--hover); }
-  .content-starter span { font-size: 12px; color: var(--text-3); }
-  .content-custom { display: flex; flex-direction: column; gap: 8px; margin: 0 10px 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel-2); }
-  .content-starter-option { margin: 6px 0 0 10px; }
-  .content-check { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; font-size: 12px; color: var(--text-2); }
-  /* First collection chooser in the centre workspace (#2891): uses the writer's width as a card grid, falling back to
-     one column in narrow views and scrolling inside the writer in short windows. */
+  .content-starter-card { display: flex; flex-direction: column; min-width: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); transition: box-shadow 140ms; }
+  .content-starter-card:has(> .content-starter:hover:not(:disabled)) { box-shadow: var(--card-ring-hover); }
+  .content-starter-card:not(:has(> .content-starter-option)):has(> .content-starter:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* A card with an option: focus outlines the button's own region (2px in), so it never seems to take in the option. */
+  .content-starter:has(+ .content-starter-option) { border-radius: var(--r-md) var(--r-md) 0 0; }
+  .content-starter:has(+ .content-starter-option):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .content-starter-card:has(> .content-starter:disabled) { background: var(--disabled-fill); box-shadow: 0 0 0 1px var(--border-strong); }
+  .content-starter, .content-starter-custom { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-md); color: var(--text); text-align: left; font-size: 13px; }
+  .content-starter { flex: 1; background: transparent; }
+  .content-starter:not(:has(+ .content-starter-option)):focus-visible { outline: none; }
+  .content-starter-ico { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--active); color: var(--text-2); transition: background 140ms, color 140ms; }
+  /* Under the pointer the glyph takes the accent, as an action card's chevron does, beside the card's lift. */
+  .content-starter:hover:not(:disabled) .content-starter-ico { background: var(--accent-soft); color: var(--accent-text); }
+  .content-starter-ico svg { width: 15px; height: 15px; }
+  .content-starter-text { flex: 1; align-self: stretch; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .content-starter strong, .content-starter-custom strong { font-size: 13px; font-weight: 600; line-height: 18px; }
+  .content-starter-about { display: flex; flex-direction: column; gap: 5px; flex: 1; }
+  .content-starter-desc { font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
+  .content-starter-includes { font-size: 12px; line-height: 1.45; color: var(--text-3); text-wrap: pretty; }
+  :is(.content-starter, .content-starter-custom):disabled :is(strong, span, svg) { color: var(--disabled-ink); }
+  :is(.content-starter, .content-starter-custom):disabled .content-starter-ico { background: transparent; }
+  .content-starter-option { padding: 7px 10px 8px; border-top: 1px solid var(--border); border-radius: 0 0 var(--r-md) var(--r-md); transition: background 140ms; }
+  .content-starter-option:hover:not(:has(input:disabled)) { background: var(--hover); }
+  /* Make your own: after the starters, quieter than them, a row rather than a card. */
+  .content-starter-custom { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); transition: background 140ms; }
+  .content-starter-custom:hover:not(:disabled) { background: var(--hover); }
+  .content-starter-custom:disabled { background: var(--disabled-fill); }
+  .content-starter-custom .content-starter-ico { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .content-add-cancel { align-self: flex-start; }
+  .posts-add-collection .content-custom { margin: 0; padding: 0; background: none; box-shadow: none; }
+  /* In the sidebar's width: the glyph beside the title, and what it is for under both, at the card's full width. */
+  .posts-add-collection :is(.content-starter, .content-starter-custom) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 8px; }
+  .posts-add-collection .content-starter-text { display: contents; }
+  .posts-add-collection :is(.content-starter-about, .content-starter-custom .content-starter-desc) { grid-column: 1 / -1; }
+  .posts-add-collection .content-starter-ico { width: 22px; height: 22px; }
+  .posts-add-collection .content-starter-ico svg { width: 14px; height: 14px; }
+  .content-custom { display: flex; flex-direction: column; gap: 12px; margin: 0 10px 10px; padding: 10px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); }
+  .content-custom-head { display: flex; flex-direction: column; gap: 2px; }
+  .content-custom-head > h3 { margin: 0; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--text); }
+  .content-custom-head > p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
+  .content-custom-names { display: flex; flex-direction: column; gap: 12px 14px; }
+  .content-check { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding-block: max(0px, calc((24px - 1lh) / 2)); font-size: 12px; line-height: 18px; color: var(--text-2); text-wrap: pretty; }
+  /* First collection chooser in the centre workspace (#2891): two columns of starters at the writer's width, falling
+     back to one in narrow views and scrolling inside the writer in short windows. */
   .content-start-scroll { display: flex; flex-direction: column; padding: 32px 28px 48px; }
-  .content-start { margin: auto; width: 100%; max-width: 46rem; display: flex; flex-direction: column; gap: 20px; }
-  .content-start-head { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 56ch; }
-  .content-start-head > svg { width: 24px; height: 24px; color: var(--text-3); }
-  .content-start-head > h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.3; color: var(--text); }
-  .content-start-head > p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
-  .content-start .content-add { margin: 0; }
-  .content-start .content-starters { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 10px; align-items: start; }
-  .content-start .content-starters > li { display: flex; flex-direction: column; }
-  .content-start .content-starter { padding: 12px 14px; gap: 4px; border: 1px solid var(--border-control); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--card-ring); }
-  .content-start .content-starter:hover:not(:disabled) { border-color: var(--accent); background: var(--raised); box-shadow: var(--card-ring-hover); }
-  .content-start .content-starter span { line-height: 1.45; color: var(--text-2); }
-  .content-start .content-custom { margin: 0; max-width: 440px; padding: 16px; border: 1px solid var(--border-control); border-radius: var(--r-md); background: var(--panel); }
+  .content-start { margin: auto; width: 100%; max-width: 46rem; display: flex; flex-direction: column; gap: 22px; }
+  .content-start-head { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 64ch; }
+  .content-start-head > h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: -0.005em; color: var(--text); }
+  .content-start-head > p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-2); text-wrap: pretty; }
+  .content-start .content-add { margin: 0; gap: 12px; }
+  .content-start .content-starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .content-start .content-starter { gap: 12px; padding: 14px; }
+  .content-start .content-starter-ico { width: 34px; height: 34px; }
+  .content-start .content-starter-ico svg { width: 18px; height: 18px; }
+  .content-start :is(.content-starter, .content-starter-custom) strong { font-size: 14px; line-height: 20px; }
+  .content-start .content-starter-about { gap: 6px; }
+  .content-start .content-starter-desc { font-size: 13px; }
+  .content-start .content-starter:has(+ .content-starter-option) { padding-bottom: 12px; }
+  .content-start .content-starter-option { padding: 7px 14px 8px; }
+  .content-start .content-starter-custom { align-items: center; gap: 12px; padding: 10px 14px; }
+  .content-start .content-starter-custom .content-starter-ico { width: 34px; height: 34px; }
+  .content-start .content-starter-custom .content-starter-ico svg { width: 18px; height: 18px; }
+  .content-start .content-custom { margin: 0; gap: 16px; padding: 18px; }
+  /* Making a collection of one's own: the column narrows to the form, and the starters' instruction goes with them. */
+  .content-start:has(.content-custom) { max-width: 34rem; }
+  .content-start:has(.content-custom) .content-start-head > p { display: none; }
+  .content-start .content-custom-head > h3 { font-size: 14px; line-height: 20px; }
+  .content-start :is(.content-custom-head > p, .content-custom > .content-check) { font-size: 13px; }
+  .content-start .content-custom-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   @container writer (max-width: 540px) {
     .content-start-scroll { padding: 20px 16px 32px; }
-    .content-start .content-starters { grid-template-columns: 1fr; }
+    .content-start .content-starters, .content-start .content-custom-names { grid-template-columns: 1fr; }
   }
 
   /* An entry's custom fields, in the writer: a form for records, beside the text for articles. */
@@ -231,6 +284,7 @@
   .posts-add-heading { padding: 0 2px; font-size: 12px; font-weight: 600; color: var(--text-2); }
   .posts-add-form .input.inline-edit { height: 30px; padding: 0 9px; }
   .posts-add-collection .content-add { margin: 0; }
+  .posts-add-note { margin: -3px 2px 2px; font-size: 12px; line-height: 16px; color: var(--text-2); }
   .posts-add-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .posts-note { margin: 4px 12px; font-size: 12px; color: var(--text-3); }
   /* What stays put above the list: the find, then the status filter, with a rule under them the list scrolls beneath. */

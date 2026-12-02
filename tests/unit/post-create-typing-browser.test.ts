@@ -387,8 +387,8 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     expect(await page.locator('#panel [data-starter]').count()).toBe(0);
     expect(await page.locator('#panel').getByRole('button', { name: /Custom collection/ }).count()).toBe(0);
     expect(await page.locator('[role="group"][aria-label="Add a collection"]').count()).toBe(1);
-    expect(await page.locator('#writer').getByText(/Keep collections of things the site shows/).count()).toBe(1);
-    expect(await page.locator('#panel').getByText(/Keep collections of things the site shows/).count()).toBe(0);
+    expect(await page.locator('#writer').getByText(/A collection is a list of entries your site shows/).count()).toBe(1);
+    expect(await page.locator('#panel').getByText(/A collection is a list of entries your site shows/).count()).toBe(0);
     expect(await page.getByText(/Add a collection in the Content list/).count()).toBe(0);
     // The sidebar keeps its header, neutral empty status and host-only Import action.
     expect(await page.locator('#panel [data-testid="posts-import"]').count()).toBe(1);

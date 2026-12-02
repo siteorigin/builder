@@ -374,6 +374,8 @@ export function PostsPanel() {
   const formRef = useRef<HTMLDivElement>(null);
   const collectionFormRef = useRef<HTMLDivElement>(null);
   const headOptions = useRef<HTMLButtonElement>(null);
+  // The head control whose menu opened Add a collection (the title switcher or Options): Cancel and Escape go back to it.
+  const collectionOpener = useRef<HTMLElement | null>(null);
   /**
    * The row keyboard focus is on, whose whole title and address show beside the list while it cuts them short (as in
    * Pages). Escape puts the card away until focus moves to another row.
@@ -604,7 +606,14 @@ export function PostsPanel() {
   const made = (id: string, ctx: { workspaceKey: string | undefined; staleChoice: boolean }) => {
     setAddingCollection(false);
     if (ctx.staleChoice || getState().snapshot?.workspaceKey !== ctx.workspaceKey) return;
-    void choose(id);
+    // The chooser that had focus is gone: focus goes on to the new collection's first-entry action once it renders,
+    // as it does from the centre chooser, unless the author has already put it somewhere.
+    void choose(id).then(() =>
+      requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        (document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ?? headAdd.current ?? headOptions.current)?.focus();
+      })
+    );
   };
 
   /** Open a post, once the one being written is saved; never over text that could not be (the writer says why). */
@@ -1138,7 +1147,7 @@ export function PostsPanel() {
       [
         { heading: 'Collections' },
         ...collections.map((c) => ({ label: c.name, hint: String(c.count), ariaLabel: `${c.name}, ${c.count} ${c.count === 1 ? 'entry' : 'entries'}`, checked: c.id === collection?.settings.id, onSelect: () => void choose(c.id) })),
-        ...(guest || snap.readOnly ? [] : [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => setAddingCollection(true) }])
+        ...(guest || snap.readOnly ? [] : [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => ((collectionOpener.current = el), setAddingCollection(true)) }])
       ],
       'Collections'
     );
@@ -1182,7 +1191,7 @@ export function PostsPanel() {
       },
       { separator: true },
       ...sourceItems(id),
-      ...(collections.length === 1 && !snap.readOnly ? [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => setAddingCollection(true) }] : [])
+      ...(collections.length === 1 && !snap.readOnly ? [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => ((collectionOpener.current = el), setAddingCollection(true)) }] : [])
     );
     menu.openAt(el, items, `${heading} options`);
   };
@@ -1475,7 +1484,16 @@ export function PostsPanel() {
         {addingCollection && (
           <div className="posts-add-form posts-add-collection" ref={collectionFormRef}>
             <div className="posts-add-heading">Add a collection</div>
-            <AddCollection state={state} onMade={made} onCancel={() => (setAddingCollection(false), requestAnimationFrame(() => headOptions.current?.focus()))} />
+            <p className="posts-add-note">Choosing a starter creates it right away.</p>
+            <AddCollection
+              state={state}
+              onMade={made}
+              onCancel={() => {
+                setAddingCollection(false);
+                const back = collectionOpener.current;
+                requestAnimationFrame(() => (back?.isConnected ? back : headOptions.current)?.focus());
+              }}
+            />
           </div>
         )}
         {previewing && post && (
@@ -1486,10 +1504,10 @@ export function PostsPanel() {
             </button>
           </div>
         )}
-        {!all && !adding && (
+        {!all && !adding && !addingCollection && (
           <div className="posts-empty">
             {isArticleCollection(collection) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
-            <p>{isBlog ? `Write articles, news and updates. Each ${noun} gets its own page on the site, in the site’s header and footer.` : `${collection.settings.name} has no entries yet.`}</p>
+            <p>{isBlog ? `Write articles, news and updates. Each ${noun} gets a page of its own on the site.` : `${collection.settings.name} has no entries yet.`}</p>
             {canDraft && (
               <button className="btn btn-sm btn-primary" onClick={openForm}>
                 <Plus aria-hidden="true" /> {isBlog ? `Write the first ${noun}` : `Add the first ${noun}`}

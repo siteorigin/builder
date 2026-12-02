@@ -1088,6 +1088,12 @@ export function Segmented<T extends string>({ value, options, onChange, full, la
             <Tooltip key={o.value} {...tip}>
               <button type="button" {...state} {...off} tabIndex={i === current ? 0 : -1} onClick={() => !on && !o.disabled && onChange(o.value)} aria-labelledby={`${cardId}-${i}`} aria-describedby={o.detail ? `${cardId}-${i}-detail` : undefined}>
                 <span className="seg-card-head">
+                  {/* A radio card's own mark, as the New project starters have: the choice never rests on its ring alone. */}
+                  {!tabs && (
+                    <span className="seg-card-mark" aria-hidden="true">
+                      {on && <Check />}
+                    </span>
+                  )}
                   {o.icon}
                   <span className="seg-card-label" id={`${cardId}-${i}`}>
                     {o.name ?? o.label}
