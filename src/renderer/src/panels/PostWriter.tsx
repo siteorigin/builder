@@ -48,6 +48,7 @@ import { visitAddress } from './Canvas';
 import { SeoInlineActions, subjectKey, useDocumentPreview, useTypedSeo } from './SeoPreview';
 import { Hideable, useShownValue } from '../lib/hideable';
 import { PostSearchFields } from './PostSearchFields';
+import { MAX_CAPTION, PostPicturesDialog, placeablePictures, unsaidPictures, type BatchPicture } from './PostPicturesDialog';
 import { EntryValueFields } from './EntryValueFields';
 import { AddCollection } from './AddCollection';
 import { entryNoun, entryNounLower, inSentence, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
@@ -56,7 +57,6 @@ const MAX_EXCERPT = 320;
 /** How long before an action a field's refusal still stops it: the blur its button press caused. */
 const REFUSAL_WINDOW_MS = 1500;
 const MAX_AUTHOR = 80;
-const MAX_CAPTION = 300;
 
 /** A checked write's outcome, as the draft hears it. */
 function draftOutcome(o: CheckedOutcome): DraftSaveOutcome {
@@ -327,6 +327,21 @@ type Dialog =
       tried?: number;
       /** The picture being edited left the text while the dialog was open. */
       stale?: boolean;
+    }
+  | {
+      /** Several pictures dropped at once (#3033), each described before they all go in, in the order dropped. */
+      kind: 'images';
+      pictures: BatchPicture[];
+      /** How many pictures the drop added to Assets, said when none of them go into the text. */
+      added: number;
+      at: HTMLElement | null;
+      before?: boolean;
+      index?: number;
+      caret: SavedSelection | null;
+      /** The pictures Add found neither described nor decorative. */
+      unsaid?: string[];
+      /** How many times it did, so each attempt takes focus to the first of them. */
+      tried?: number;
     }
   | {
       kind: 'link';
@@ -1021,15 +1036,57 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const snap = getState().snapshot;
     if (!arrived || snap?.workspaceKey !== opening) return;
     const assets = snap.state.assets.assets;
-    const asset = r.assetIds.map((id) => (Object.hasOwn(assets, id) ? assets[id] : undefined)).find((a) => a?.kind === 'image');
-    if (!asset) return;
+    // Every picture that arrived, once each, in the order the files were dropped.
+    const pictures = [...new Set(r.assetIds)].flatMap((id) => (Object.hasOwn(assets, id) && assets[id].kind === 'image' ? [assets[id]] : []));
+    if (!pictures.length) return;
     const now = shownRef.current;
     if (!wanted() || now.hidden || now.dialog || now.reviewing || getState().modal || getState().leaving || root.current !== el || !picturesOn()) {
-      toast(`“${asset.name}” was added to Assets.`, 'info');
+      toast(addedNote(pictures), 'info');
       return;
     }
     const still = anchorIn(el, at, index);
-    setDialog({ kind: 'image', fig: null, at: still, index: blockIndex(el, still), before: !!still && before, caret: savedSelection(el), value: { assetId: asset.id, alt: asset.altSuggestion ?? '' }, caption: '' });
+    const place = { at: still, index: blockIndex(el, still), before: !!still && before, caret: savedSelection(el) };
+    // One picture is offered in the picture dialog; several are described together, then go in together (#3033).
+    if (pictures.length === 1) setDialog({ kind: 'image', fig: null, ...place, value: { assetId: pictures[0].id, alt: pictures[0].altSuggestion ?? '' }, caption: '' });
+    else setDialog({ kind: 'images', ...place, added: pictures.length, pictures: pictures.map((a) => ({ assetId: a.id, alt: a.altSuggestion ?? '', caption: '' })) });
+  };
+  /** What a drop added to Assets, said when it goes no further. */
+  const addedNote = (pictures: Array<{ name: string }>) => (pictures.length === 1 ? `“${pictures[0].name}” was added to Assets.` : `${pictures.length} pictures were added to Assets.`);
+  /**
+   * Several dropped pictures put in together (#3033): each described or decorative, consecutive figures at the block
+   * they were dropped on, as one change of the text (one undo step). A picture taken out of the library meanwhile is
+   * left out.
+   */
+  const applyImages = (d: Extract<Dialog, { kind: 'images' }>) => {
+    const el = root.current;
+    if (!el || !picturesOn()) return;
+    const snap = getState().snapshot;
+    const pictures = placeablePictures(d.pictures, snap?.state ?? state, snap?.missingAssets ?? []);
+    if (!pictures.length) return;
+    const unsaid = unsaidPictures(pictures);
+    if (unsaid.length) return setDialog({ ...d, unsaid, tried: (d.tried ?? 0) + 1 });
+    afterDialog(null, () => {
+      const now = getState().snapshot?.state ?? state;
+      let last: HTMLElement | null = null;
+      for (const p of pictures) {
+        const data = { type: 'image' as const, assetId: p.assetId, alt: p.alt, ...(p.caption.trim() ? { caption: p.caption.trim() } : {}), ...(p.decorative ? { decorative: true as const } : {}) };
+        const fig = figureElement(data, now, devUrl);
+        // The first by the block dropped on, each of the rest after the one before it.
+        if (last) insertFigure(el, last, fig);
+        else {
+          const at = anchorIn(el, d.at, d.index);
+          insertFigure(el, at, fig, !!at && !!d.before);
+        }
+        last = fig;
+      }
+      const next = last?.nextElementSibling as HTMLElement | null | undefined;
+      if (next) placeCaret(el, { block: Array.prototype.indexOf.call(el.childNodes, next), offset: 0 });
+    });
+  };
+  /** Several dropped pictures not put in: the text stays as it was, and the pictures in Assets, which a note says. */
+  const cancelImages = (d: Extract<Dialog, { kind: 'images' }>) => {
+    cancelDialog(d);
+    toast(d.added === 1 ? 'The picture was added to Assets, not to the text.' : `The ${d.added} pictures were added to Assets, not to the text.`, 'info');
   };
   /**
    * Import from inside the picture dialog (#1375): through the file chooser (no paths) or files dropped on it, the
@@ -1894,6 +1951,19 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           </Modal>
         );
       })()}
+      {dialog?.kind === 'images' && (
+        <PostPicturesDialog
+          pictures={dialog.pictures}
+          unsaid={dialog.unsaid ?? []}
+          tried={dialog.tried ?? 0}
+          state={state}
+          devUrl={devUrl}
+          missing={snap.missingAssets}
+          onChange={(pictures) => setDialog({ ...dialog, pictures })}
+          onApply={() => applyImages(dialog)}
+          onCancel={() => cancelImages(dialog)}
+        />
+      )}
       {dialog?.kind === 'link' && <LinkDialog dialog={dialog} state={state} self={post.entryId} home={post.collectionId} onChange={setDialog} onApply={applyLink} onCancel={cancelDialog} onRemove={removeLink} />}
     </>
   );
