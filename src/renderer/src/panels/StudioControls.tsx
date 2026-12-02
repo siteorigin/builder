@@ -10,7 +10,7 @@
  * in full ink) and carries the editor's reset dot.
  * The preview's width is the editor's own (Desktop, Tablet and Phone in the toolbar).
  */
-import { useEffect, useId, useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { ComponentDefinition } from '@shared/types';
 import { axesOf } from '@shared/variants';
@@ -188,7 +188,8 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
               label,
               changed ? `Show ${label} ${view.sample === 'defaults' ? 'at its starting value' : 'as the sample fills it'}` : null,
               () => tryProp(name, undefined),
-              (id) => <PropInput id={id} name={name} schema={schema} value={value} onChange={(v) => tryProp(name, v)} />,
+              // A value tried under another sample that this one already shows is still held: committing lets it go.
+              (id) => <PropInput id={id} name={name} schema={schema} value={value} held={!changed && !!view.props && Object.hasOwn(view.props, name)} onChange={(v) => tryProp(name, v)} />,
               schema.description
             );
           })}
@@ -225,11 +226,11 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
 
 /**
  * A preview value for one property: a choice or a switch as a select (its starting value marked "(default)"), a
- * number or a line of text as a field that applies on Enter or on leaving it, Escape putting back what it shows. A
- * value the property would refuse (past its limits, a required one left empty, a date not written YYYY-MM-DD) is not
- * applied and the field goes back to what the preview shows.
+ * number or text as a field that applies on Enter (Cmd or Ctrl+Enter for text over several lines) or on leaving it,
+ * Escape putting back what it shows. A value the property would refuse (past its limits, a required one left empty, a
+ * date not written YYYY-MM-DD) is not applied and the field goes back to what the preview shows.
  */
-function PropInput({ id, name, schema, value, onChange }: { id: string; name: string; schema: StudioPropSchema; value: unknown; onChange: (v: StudioPropValue) => void }) {
+function PropInput({ id, name, schema, value, held, onChange }: { id: string; name: string; schema: StudioPropSchema; value: unknown; held: boolean; onChange: (v: StudioPropValue) => void }) {
   if (schema.type === 'boolean' || schema.type === 'enum') {
     const options = schema.type === 'boolean' ? [{ value: 'true', label: 'On' }, { value: 'false', label: 'Off' }] : schema.options;
     return (
@@ -243,39 +244,49 @@ function PropInput({ id, name, schema, value, onChange }: { id: string; name: st
       </select>
     );
   }
-  return <PropField id={id} name={name} schema={schema} value={value == null ? '' : String(value)} onChange={onChange} />;
+  return <PropField id={id} name={name} schema={schema} value={value == null ? '' : String(value)} held={held} onChange={onChange} />;
 }
 
-function PropField({ id, name, schema, value, onChange }: { id: string; name: string; schema: StudioPropSchema & { type: 'string' | 'number' }; value: string; onChange: (v: StudioPropValue) => void }) {
+function PropField({ id, name, schema, value, held, onChange }: { id: string; name: string; schema: StudioPropSchema & { type: 'string' | 'number' }; value: string; held: boolean; onChange: (v: StudioPropValue) => void }) {
   const [draft, setDraft] = useState(value);
-  // What the preview shows changed from elsewhere (a reset, another sample): the field shows it.
-  useEffect(() => setDraft(value), [value]);
-  const commit = (input: HTMLInputElement) => {
+  const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  // What the preview shows changed from elsewhere (a reset, another sample): the field shows it, unless the author is
+  // typing in it, whose text is kept to apply over the new value.
+  useEffect(() => {
+    if (ref.current !== document.activeElement) setDraft(value);
+  }, [value]);
+  const revert = (field: HTMLInputElement | HTMLTextAreaElement) => {
+    // A half-typed date reads as empty, so the draft may not change: the field itself is cleared of it too.
+    field.value = value;
+    setDraft(value);
+  };
+  const commit = (field: HTMLInputElement | HTMLTextAreaElement) => {
     // A date half typed reads as empty: it is put back, never taken as clearing the date.
-    if (input.validity.badInput) return setDraft(value);
+    if ('validity' in field && field.validity.badInput) return revert(field);
     const next = schema.type === 'number' ? (draft.trim() === '' ? NaN : Number(draft)) : draft;
-    if (studioPropFits(schema, next)) {
-      if (String(next) !== value) onChange(next);
-    } else setDraft(value);
+    if (!studioPropFits(schema, next)) return revert(field);
+    if (String(next) !== value || held) onChange(next);
+  };
+  const keys = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Enter' && (!multiline || e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      commit(e.currentTarget);
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      revert(e.currentTarget);
+    }
   };
   const number = schema.type === 'number';
+  const multiline = schema.type === 'string' && !!schema.multiline;
+  const common = { id, ref, 'data-studio-prop': name, value: draft, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(e.target.value), onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => commit(e.currentTarget), onKeyDown: keys };
+  if (multiline) return <textarea {...common} className="textarea sm studio-prop-input" rows={1} maxLength={schema.maxLength} />;
   return (
     <input
-      id={id}
+      {...common}
       className="input sm studio-prop-input"
-      data-studio-prop={name}
-      type={number ? 'number' : schema.format === 'date' ? 'date' : 'text'}
-      value={draft}
-      {...(number ? { min: schema.min, max: schema.max, step: schema.step ?? 'any' } : { maxLength: schema.maxLength })}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={(e) => commit(e.currentTarget)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') commit(e.currentTarget);
-        else if (e.key === 'Escape') {
-          e.stopPropagation();
-          setDraft(value);
-        }
-      }}
+      type={number ? 'number' : schema.type === 'string' && schema.format === 'date' ? 'date' : 'text'}
+      {...(schema.type === 'number' ? { min: schema.min, max: schema.max, step: schema.step ?? 'any' } : { maxLength: schema.maxLength })}
     />
   );
 }

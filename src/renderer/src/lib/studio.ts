@@ -88,15 +88,14 @@ export function studioStates(def: ComponentDefinition, view: StudioView): Record
 
 /**
  * The properties of a code component the studio offers a preview value for, in their declared order: each choice,
- * switch, number and line of text. Text over several lines is left to the samples (Long copy, Empty fields), and a
- * managed design's properties are filled in where it is placed.
+ * switch, number and piece of text. A managed design's properties are filled in where it is placed.
  */
 export function studioPropSchemas(def: ComponentDefinition): Array<[string, StudioPropSchema]> {
   if (def.kind !== 'code' || !def.properties || typeof def.properties !== 'object') return [];
   const out: Array<[string, StudioPropSchema]> = [];
   for (const [name, schema] of Object.entries(def.properties)) {
     if (!schema || typeof schema !== 'object') continue;
-    if (schema.type === 'boolean' || schema.type === 'number' || (schema.type === 'enum' && Array.isArray(schema.options) && schema.options.length > 0) || (schema.type === 'string' && !schema.multiline)) out.push([name, schema]);
+    if (schema.type === 'boolean' || schema.type === 'number' || schema.type === 'string' || (schema.type === 'enum' && Array.isArray(schema.options) && schema.options.length > 0)) out.push([name, schema]);
   }
   return out;
 }
@@ -110,7 +109,8 @@ export function studioChoices(state: ProjectState, def: ComponentDefinition, vie
   if (axesOf(def).length) out.push('a variant');
   // A placement's content is shown as it is saved, so no property values are offered over it.
   if (!view.placement && studioPropSchemas(def).length) out.push('its properties');
-  if (STUDIO_SAMPLES.some((o) => o.value !== 'defaults' && sampleChanges(def, o.value)) || instancesOf(state, def.id).length) out.push('sample content');
+  // As the Sample select is offered: a sample that changes some field, the one being shown, or a placement.
+  if (view.sample !== 'defaults' || STUDIO_SAMPLES.some((o) => o.value !== 'defaults' && sampleChanges(def, o.value)) || instancesOf(state, def.id).length) out.push('sample content');
   return out;
 }
 
@@ -120,11 +120,11 @@ export function studioPropFits(schema: StudioPropSchema, v: unknown): v is Studi
     case 'boolean':
       return typeof v === 'boolean';
     case 'enum':
-      return typeof v === 'string' && schema.options.some((o) => o.value === v);
+      return typeof v === 'string' && schema.options.some((o) => o.value === v) && !(schema.required && isEmptyPropValue(schema, v));
     case 'number':
       return typeof v === 'number' && Number.isFinite(v) && (schema.min === undefined || v >= schema.min) && (schema.max === undefined || v <= schema.max);
     case 'string':
-      if (typeof v !== 'string' || v.length > (schema.maxLength ?? DEFAULT_TEXT_MAX) || /\n/.test(v)) return false;
+      if (typeof v !== 'string' || v.length > (schema.maxLength ?? DEFAULT_TEXT_MAX) || (!schema.multiline && /\n/.test(v))) return false;
       if (schema.required && isEmptyPropValue(schema, v)) return false;
       return schema.format !== 'date' || v === '' || isCalendarDate(v);
   }
