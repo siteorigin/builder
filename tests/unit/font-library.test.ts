@@ -223,7 +223,7 @@ describe('downloading a family from Fontsource', () => {
   it('lists the variable families under a licence it takes, without icon fonts', () => {
     const rows = lib.parseListing(
       JSON.stringify([
-        { id: 'zeta-sans', family: 'Zeta Sans', variable: true, license: 'OFL-1.1', category: 'sans-serif', subsets: ['latin'], styles: ['normal', 'italic'] },
+        { id: 'zeta-sans', family: 'Zeta Sans', variable: true, license: 'OFL-1.1', category: 'sans-serif', subsets: ['latin'], styles: ['normal', 'italic'], weights: [700, 100, 400, 900] },
         { id: 'alpha-serif', family: 'Alpha Serif', variable: true, license: 'Apache-2.0', category: 'serif', subsets: ['latin'], styles: ['normal'] },
         { id: 'static-only', family: 'Static Only', variable: false, license: 'OFL-1.1', category: 'serif' },
         { id: 'ufl-face', family: 'UFL Face', variable: true, license: 'UFL-1.0', category: 'sans-serif' },
@@ -232,8 +232,8 @@ describe('downloading a family from Fontsource', () => {
       ])
     );
     expect(rows).toEqual([
-      { id: 'alpha-serif', family: 'Alpha Serif', category: 'serif', subsets: ['latin'], italic: false },
-      { id: 'zeta-sans', family: 'Zeta Sans', category: 'sans-serif', subsets: ['latin'], italic: true }
+      { id: 'alpha-serif', family: 'Alpha Serif', category: 'serif', subsets: ['latin'], italic: false, weights: [] },
+      { id: 'zeta-sans', family: 'Zeta Sans', category: 'sans-serif', subsets: ['latin'], italic: true, weights: [100, 400, 700, 900] }
     ]);
   });
 });
@@ -325,7 +325,12 @@ describe('font library previews (#2329)', () => {
     expect(lib.previewSample(['cyrillic', 'korean', 'latin'])).toMatch(/^[\uAC00-\uD7AF ]+$/);
     expect(lib.previewSample(['chinese-traditional', 'latin'])).toMatch(/^[\u4E00-\u9FFF]+$/);
     expect(lib.previewSample(['chinese-traditional', 'latin'])).not.toBe(lib.previewSample(['chinese-simplified', 'latin']));
-    expect(lib.previewSample(['cyrillic-ext', 'greek-ext', 'hebrew', 'latin', 'latin-ext'])).toMatch(/^[\u0590-\u05FF ]+$/);
+    expect(lib.previewSample(['hebrew', 'latin', 'latin-ext'])).toMatch(/^[\u0590-\u05FF ]+$/);
+    // A Latin family that also covers Hebrew, Cyrillic and Greek (Open Sans) is a Latin family; one named for its
+    // script is that script's whatever else it covers.
+    expect(lib.previewSample(['cyrillic-ext', 'greek-ext', 'hebrew', 'latin', 'latin-ext'])).toBe(LIBRARY_SAMPLE);
+    expect(lib.previewSample(['cyrillic', 'devanagari', 'greek', 'latin', 'vietnamese'])).toBe(LIBRARY_SAMPLE);
+    expect(lib.previewSample(['cyrillic', 'hebrew', 'latin'], 'Noto Sans Hebrew')).toMatch(/^[\u0590-\u05FF ]+$/);
     expect(lib.previewSample(['arabic', 'latin'])).toMatch(/^[\u0600-\u06FF ]+$/);
     expect(lib.previewSample(['devanagari', 'latin', 'latin-ext'])).toMatch(/^[\u0900-\u097F ]+$/);
     expect(lib.previewSample(['bengali', 'latin', 'latin-ext'])).toMatch(/^[\u0980-\u09FF]+$/);

@@ -5232,11 +5232,11 @@ export class Controller {
   }
 
   /** The files of a font library family to preview it with, and the words to show (#1916). */
-  async fontLibraryPreview(ref: LibraryFontRef, text = ''): Promise<{ ok: true; files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string }>; sample: string } | { ok: false; message: string }> {
+  async fontLibraryPreview(ref: LibraryFontRef, text = ''): Promise<{ ok: true; files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string; weight: string }>; sample: string; facts: { weights: string; steps?: number[]; italic: boolean; license: string }; missing: string; partial: boolean } | { ok: false; message: string }> {
     if ((ref.source !== 'bundled' && ref.source !== 'fontsource') || typeof ref.id !== 'string' || !FONTSOURCE_ID_RE.test(ref.id)) return { ok: false, message: 'That font is not in the font library.' };
     try {
-      const { files, sample } = await previewFamily(ref, { resources: resourcesDir(), text });
-      return { ok: true, files: files.map((f) => ({ file: f.file, bytes: new Uint8Array(f.bytes), ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) })), sample };
+      const { files, sample, facts, missing, partial } = await previewFamily(ref, { resources: resourcesDir(), text });
+      return { ok: true, files: files.map((f) => ({ file: f.file, bytes: new Uint8Array(f.bytes), weight: f.weight, ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) })), sample, facts, missing, partial };
     } catch (e) {
       return { ok: false, message: e instanceof FontLibraryError ? e.message : 'The preview could not be loaded.' };
     }

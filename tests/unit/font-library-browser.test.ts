@@ -57,17 +57,17 @@ const BRIDGE = `
     },
     fontLibraryPreview: async (ref, text) => {
       window.previews.push([ref.id, text ?? null]);
-      return { ok: true, sample: 'The quick brown fox', files: [{ file: 'a.woff2', bytes: Uint8Array.from(atob('${PREVIEW_FONT}'), (c) => c.charCodeAt(0)) }] };
+      return { ok: true, sample: 'The quick brown fox', files: [{ file: 'a.woff2', bytes: Uint8Array.from(atob('${PREVIEW_FONT}'), (c) => c.charCodeAt(0)), weight: '400' }], facts: { weights: '400', italic: false, license: 'OFL-1.1' }, missing: '', partial: false };
     },
     fontsourceFamilies: async () => ({ ok: true, families: [
-      { id: 'alpha-serif', family: 'Alpha Serif', category: 'serif', subsets: ['latin'], italic: true },
-      { id: 'zeta-sans', family: 'Zeta Sans', category: 'sans-serif', subsets: ['latin'], italic: false },
-      { id: 'noto-sans-jp', family: 'Noto Sans JP', category: 'sans-serif', subsets: ['japanese', 'latin'], italic: false },
-      { id: 'source-code-pro', family: 'Source Code Pro', category: 'monospace', subsets: ['latin', 'greek'], italic: true },
-      { id: 'fira-code', family: 'Fira Code', category: 'monospace', subsets: ['latin', 'latin-ext'], italic: false },
-      { id: 'hand-script', family: 'Hand Script', category: 'handwriting', subsets: ['latin'], italic: false },
-      { id: 'inter', family: 'Inter', category: 'sans-serif', subsets: ['latin', 'cyrillic'], italic: true },
-      { id: 'lora', family: 'Lora', category: 'serif', subsets: ['latin'], italic: true },
+      { id: 'alpha-serif', family: 'Alpha Serif', category: 'serif', subsets: ['latin'], italic: true, weights: [400] },
+      { id: 'zeta-sans', family: 'Zeta Sans', category: 'sans-serif', subsets: ['latin'], italic: false, weights: [400] },
+      { id: 'noto-sans-jp', family: 'Noto Sans JP', category: 'sans-serif', subsets: ['japanese', 'latin'], italic: false, weights: [400] },
+      { id: 'source-code-pro', family: 'Source Code Pro', category: 'monospace', subsets: ['latin', 'greek'], italic: true, weights: [400] },
+      { id: 'fira-code', family: 'Fira Code', category: 'monospace', subsets: ['latin', 'latin-ext'], italic: false, weights: [400] },
+      { id: 'hand-script', family: 'Hand Script', category: 'handwriting', subsets: ['latin'], italic: false, weights: [400] },
+      { id: 'inter', family: 'Inter', category: 'sans-serif', subsets: ['latin', 'cyrillic'], italic: true, weights: [400] },
+      { id: 'lora', family: 'Lora', category: 'serif', subsets: ['latin'], italic: true, weights: [400] },
       ...(window.extraFamilies ?? [])
     ] })
   };
@@ -223,35 +223,36 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
     const dialog = page.getByRole('dialog', { name: 'Font library' });
     const ids = () => dialog.locator('[data-font-library]').evaluateAll((rows) => rows.map((r) => (r as unknown as { getAttribute(name: string): string | null }).getAttribute('data-font-library')));
-    await dialog.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'Monospace' }).click();
+    await dialog.getByRole('radiogroup', { name: 'Kind of font' }).getByRole('radio', { name: 'Monospace' }).click();
     expect(await ids()).toEqual(FONT_LIBRARY.filter((f) => f.category === 'monospace').map((f) => f.id));
     // The sample is the family's own until the author types theirs, and again once it is cleared.
     const sample = dialog.locator('[data-font-library-sample]');
     await expect.poll(() => sample.textContent()).toBe('The quick brown fox');
-    await dialog.getByRole('textbox', { name: 'Sample text' }).fill('Acme & Co. 2026');
+    await dialog.getByRole('textbox', { name: 'Preview text' }).fill('Acme & Co. 2026');
     await expect.poll(() => sample.textContent()).toBe('Acme & Co. 2026');
     // The files those words need are asked for once typing stops, and the family stays drawn meanwhile.
     await expect.poll(() => page.evaluate<Array<[string, string | null]>>('window.previews')).toContainEqual(['jetbrains-mono', 'Acme & Co. 2026']);
     expect(await sample.evaluate((el) => {
       const { document } = globalThis as unknown as { document: { fonts: Iterable<{ family: string; status: string }> } };
-      const family = (el as unknown as { style: { fontFamily: string } }).style.fontFamily.replace(/"/g, '');
+      // The family's own face, first in its stack (the app's font follows for characters it lacks).
+      const family = (el as unknown as { style: { fontFamily: string } }).style.fontFamily.split(',')[0].trim().replace(/"/g, '');
       return [...document.fonts].some((f) => f.family.replace(/"/g, '') === family && f.status === 'loaded');
     })).toBe(true);
-    await dialog.getByRole('textbox', { name: 'Sample text' }).fill('');
+    await dialog.getByRole('textbox', { name: 'Preview text' }).fill('');
     await expect.poll(() => sample.textContent()).toBe('The quick brown fox');
     // Fontsource's handwriting families; a filter and a search together.
     await dialog.getByRole('radio', { name: 'All of Fontsource' }).click();
-    await dialog.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'Handwriting' }).click();
+    await dialog.getByRole('radiogroup', { name: 'Kind of font' }).getByRole('radio', { name: 'Handwriting' }).click();
     await expect.poll(ids).toEqual(['hand-script']);
     await dialog.getByRole('searchbox', { name: 'Search fonts' }).fill('zeta');
-    await expect.poll(() => dialog.locator('.font-library-state').textContent()).toBe('No handwriting families match “zeta”.');
+    await expect.poll(() => dialog.locator('.font-library-none strong').textContent()).toBe('No handwriting families match “zeta”');
     await dialog.getByRole('searchbox', { name: 'Search fonts' }).fill('');
-    await dialog.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'All' }).click();
+    await dialog.getByRole('radiogroup', { name: 'Kind of font' }).getByRole('radio', { name: 'All', exact: true }).click();
     // A shipped family whose included copy has every script Fontsource lists is the app's own, offline.
-    await expect.poll(() => dialog.locator('[data-font-library="fira-code"] .font-library-detail').textContent()).toContain('included, works offline');
-    expect(await dialog.locator('[data-font-library="source-code-pro"] .font-library-detail').textContent()).toContain('more scripts than the included copy');
-    // The theme's own Inter is in the project's fonts already: choosing it uses the theme's stack and adds nothing.
-    await expect.poll(() => dialog.locator('[data-font-library="inter"] .badge').textContent()).toBe('In your fonts');
+    await expect.poll(() => dialog.locator('[data-font-library="fira-code"] .font-library-detail').textContent()).toContain('Works offline');
+    expect(await dialog.locator('[data-font-library="source-code-pro"] .font-library-detail').textContent()).toContain('More scripts online');
+    // The theme's own Inter is served already, and says so: choosing it uses the theme's stack and adds nothing.
+    await expect.poll(() => dialog.locator('[data-font-library="inter"] .badge').textContent()).toBe('In your theme');
     await dialog.locator('[data-font-library="inter"]').click();
     await dialog.getByRole('button', { name: 'Use for Display font' }).click();
     await dialog.waitFor({ state: 'hidden' });
@@ -265,7 +266,7 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     const dialog = page.getByRole('dialog', { name: 'Font library' });
     const ids = () => dialog.locator('[data-font-library]').evaluateAll((rows) => rows.map((r) => (r as unknown as { getAttribute(name: string): string | null }).getAttribute('data-font-library')));
     const search = dialog.getByRole('searchbox', { name: 'Search fonts' });
-    const kinds = dialog.getByRole('group', { name: 'Kind of font' });
+    const kinds = dialog.getByRole('radiogroup', { name: 'Kind of font' });
     const serifs = FONT_LIBRARY.filter((f) => f.category === 'serif').map((f) => f.id);
     const sans = FONT_LIBRARY.filter((f) => f.category === 'sans-serif').map((f) => f.id);
     // `serif` is a kind of its own, not the end of `Sans-serif`; `sans` and `sans serif` still find the sans-serif families.
@@ -286,14 +287,17 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await search.fill('code, specs');
     await expect.poll(ids).toEqual(['jetbrains-mono']);
     // A family the app does not ship is one click from Fontsource, still searched for, whatever kind was chosen.
-    await kinds.getByRole('button', { name: 'Serif', exact: true }).click();
+    await kinds.getByRole('radio', { name: 'Serif', exact: true }).click();
     await search.fill('zeta');
-    await expect.poll(() => dialog.locator('.font-library-state').textContent()).toContain('No serif families match “zeta”.');
-    await dialog.getByRole('button', { name: 'Search all of Fontsource' }).click();
+    await expect.poll(() => dialog.locator('.font-library-none strong').textContent()).toContain('No serif families match “zeta”');
+    await dialog.getByRole('button', { name: 'Search Fontsource for “zeta”' }).click();
     await expect.poll(ids).toEqual(['zeta-sans']);
     expect(await dialog.getByRole('radio', { name: 'All of Fontsource' }).isChecked()).toBe(true);
-    expect(await kinds.getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed')).toBe('true');
+    expect(await kinds.getByRole('radio', { name: 'All', exact: true }).isChecked()).toBe(true);
     expect(await search.evaluate((el) => (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement === el)).toBe(true);
+    // Listed by name rather than by popularity, so the rows below are in the listing's own order.
+    await dialog.getByRole('combobox', { name: 'Order' }).selectOption('name');
+    await search.focus();
     // Lora is a serif by its kind alone.
     await search.fill('serif');
     await expect.poll(ids).toEqual(['alpha-serif', 'lora']);
@@ -332,7 +336,9 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await page.keyboard.press('ArrowUp');
     expect(await pressed()).toBe('alpha-serif');
     expect(await stops()).toEqual(['alpha-serif']);
-    // One Tab leaves the list for the dialog's buttons.
+    // One Tab leaves the list for the family's Preview text, then the dialog's buttons.
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate<string | null>('document.activeElement?.getAttribute("placeholder") ?? null')).toBe('Type your own words');
     await page.keyboard.press('Tab');
     expect(await focused()).toBe('Cancel');
     await page.keyboard.press('Tab');
@@ -349,11 +355,11 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
 
   it('chooses and focuses the first family Show more lists (#2285)', async () => {
     await open();
-    await page.evaluate("window.extraFamilies = Array.from({ length: 130 }, (_, i) => ({ id: 'bulk-' + (i + 100), family: 'Bulk ' + (i + 100), category: 'display', subsets: ['latin'], italic: false }))");
+    await page.evaluate("window.extraFamilies = Array.from({ length: 130 }, (_, i) => ({ id: 'bulk-' + (i + 100), family: 'Bulk ' + (i + 100), category: 'display', subsets: ['latin'], italic: false, weights: [400] }))");
     await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
     const dialog = page.getByRole('dialog', { name: 'Font library' });
     await dialog.getByRole('radio', { name: 'All of Fontsource' }).click();
-    const more = dialog.getByRole('button', { name: /^Show 18 more of 18$/ });
+    const more = dialog.getByRole('button', { name: /^Show 18 more$/ });
     await more.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => dialog.locator('[data-font-library]').count()).toBe(138);

@@ -7,7 +7,7 @@
  */
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef, LIBRARY_SAMPLE, SCRIPT_SAMPLES } from '@catalogue/font-library';
+import { familyScript, FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef, LIBRARY_SAMPLE, SCRIPT_SAMPLES } from '@catalogue/font-library';
 import { FONT_SCRIPTS } from '@shared/font-scripts';
 import { FONT_FAMILY_RE, isUnicodeRange, unicodeRangeHas } from '@shared/fonts';
 import type { FontCategory, FontSource } from '@shared/types';
@@ -284,18 +284,15 @@ export async function acquireFamily(ref: LibraryFontRef, opts: { resources: stri
   return { family: plan.family, ...(plan.category ? { category: plan.category } : {}), files };
 }
 
-/** Scripts a family covers beside the one it is for: a Japanese family's Latin and Cyrillic, say. */
-const COMPANION_SCRIPTS = new Set(['latin', 'latin-ext', 'cyrillic', 'cyrillic-ext', 'greek', 'greek-ext', 'vietnamese', 'math', 'symbols', 'emoji']);
-
 /** Words in a script, by its Fontsource subset name, when the library has some. */
 const scriptSample = (subset: string) => SCRIPT_SAMPLES[subset] ?? FONT_SCRIPTS.find((s) => s.id === subset)?.sample;
 
 /**
- * The words to preview a family in, from the scripts it covers: those of the script it is for (Japanese, Arabic),
- * else Latin's, else those of the first script it has.
+ * The words to preview a family in, from the scripts it covers: those of the script it is for (Japanese, Arabic; see
+ * `familyScript`), else Latin's, else those of the first script it has.
  */
-export function previewSample(subsets: readonly string[]): string {
-  const own = subsets.find((s) => !COMPANION_SCRIPTS.has(s) && scriptSample(s)) ?? (subsets.includes('latin') || !subsets.length ? undefined : subsets.find(scriptSample));
+export function previewSample(subsets: readonly string[], family = ''): string {
+  const own = familyScript(subsets, family, (s) => !!scriptSample(s)) ?? (subsets.includes('latin') || !subsets.length ? undefined : subsets.find(scriptSample));
   return (own && scriptSample(own)) || LIBRARY_SAMPLE;
 }
 
@@ -324,11 +321,48 @@ export function previewFaces<T extends LibraryFace>(faces: readonly T[], id: str
   return out.length ? out : pool.slice(0, 1);
 }
 
+/**
+ * The characters of `text` none of a family's files has, at most a dozen, so a preview can say they show in a fallback
+ * font rather than pass them off as the family's. A file that names no characters is taken to have them all.
+ */
+export function missingCharacters(faces: readonly LibraryFace[], text: string): string {
+  const has = (f: LibraryFace, cp: number) => !f.unicodeRange || unicodeRangeHas(f.unicodeRange, cp);
+  const out: string[] = [];
+  for (const ch of new Set(text.replace(/[\s\p{Cc}]+/gu, ''))) {
+    if (out.length >= 12) break;
+    if (!faces.some((f) => has(f, ch.codePointAt(0)!))) out.push(ch);
+  }
+  return out.join('');
+}
+
 /** A file to draw a preview with, and the characters it is for. */
 export interface PreviewFile {
   file: string;
   bytes: Buffer;
   unicodeRange?: string;
+  /** The weight or range of weights the file draws ("300 700"), so a variable file draws each of them. */
+  weight: string;
+}
+
+/** What a preview says about the whole family beside its files: the weights it draws, whether it has italics, its licence. */
+export interface PreviewFacts {
+  /** The lightest and heaviest weight of its upright files ("100 900"), or one weight ("400"). */
+  weights: string;
+  /** Each weight it has, when its files are each one weight (Noto Sans JP's 400 and 700), not a range. */
+  steps?: number[];
+  italic: boolean;
+  license: string;
+}
+
+/** The facts of a family, from all of its faces. */
+function previewFacts(faces: readonly LibraryFace[], license: string): PreviewFacts {
+  const upright = faces.filter((f) => f.style === 'normal');
+  const ws = (upright.length ? upright : faces).flatMap((f) => f.weight.split(' ').map(Number)).filter((n) => Number.isFinite(n));
+  const lo = ws.length ? Math.min(...ws) : 400;
+  const hi = ws.length ? Math.max(...ws) : 400;
+  const fixed = (upright.length ? upright : faces).every((f) => !f.weight.includes(' '));
+  const steps = fixed ? [...new Set(ws)].sort((a, b) => a - b) : [];
+  return { weights: lo === hi ? String(lo) : `${lo} ${hi}`, ...(steps.length > 1 ? { steps } : {}), italic: faces.some((f) => f.style === 'italic'), license };
 }
 
 /** Preview files fetched this session, by package and file. */
@@ -338,15 +372,15 @@ const previews = new Map<string, Promise<Buffer>>();
  * The files of a family to draw a preview with, and the words to draw: its sample's files, or with `text`, the
  * author's own words, the files those need (the editor has the sample's already), every one of the twelve for them.
  */
-export async function previewFamily(ref: LibraryFontRef, opts: { resources: string; fetch?: Fetcher; text?: string }): Promise<{ files: PreviewFile[]; sample: string }> {
+export async function previewFamily(ref: LibraryFontRef, opts: { resources: string; fetch?: Fetcher; text?: string }): Promise<{ files: PreviewFile[]; sample: string; facts: PreviewFacts; /** The author's characters the family has no file for. */ missing: string; /** Whether a file the preview needed could not be fetched, so some characters draw in a fallback. */ partial: boolean }> {
   const own = (opts.text ?? '').slice(0, 200);
-  const range = (f: LibraryFace) => (f.unicodeRange ? { unicodeRange: f.unicodeRange } : {});
+  const range = (f: LibraryFace) => ({ weight: f.weight, ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) });
   if (ref.source === 'bundled') {
     const family = libraryFamily(ref.id);
     const dir = libraryDir(opts.resources);
     const entry = family && (await readBundledLibrary(dir).catch(() => null))?.[ref.id];
     if (!family || !entry) throw new FontLibraryError('That font is not in the font library.');
-    const sample = previewSample(family.subsets);
+    const sample = previewSample(family.subsets, family.name);
     const faces = previewFaces(entry.faces, ref.id, own || sample);
     if (!faces.length || faces.some((f) => !WOFF2_NAME.test(f.file) || f.bytes > FILE_MAX)) throw new FontLibraryError(`${family.name} has no file to preview.`);
     const files: PreviewFile[] = [];
@@ -356,11 +390,11 @@ export async function previewFamily(ref: LibraryFontRef, opts: { resources: stri
       if (!bytes || sha(bytes) !== face.sha256) throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
       files.push({ file: face.file, bytes, ...range(face) });
     }
-    return { files, sample };
+    return { files, sample, facts: previewFacts(entry.faces, entry.license), missing: own ? missingCharacters(entry.faces, own) : '', partial: false };
   }
   const fetcher = opts.fetch ?? platformFetch;
   const plan = await cachedPlan(ref.id, fetcher);
-  const sample = previewSample(plan.subsets);
+  const sample = previewSample(plan.subsets, plan.family);
   const faces = previewFaces(plan.faces, ref.id, own || sample);
   if (!faces.length) throw new FontLibraryError(`${plan.family} has no file to preview.`);
   // The files that arrive draw what they can: one that fails leaves its characters to a fallback, not the rest.
@@ -379,7 +413,7 @@ export async function previewFamily(ref: LibraryFontRef, opts: { resources: stri
   );
   const files = got.flatMap((g) => (g.status === 'fulfilled' ? [g.value] : []));
   if (!files.length) throw (got.find((g) => g.status === 'rejected') as PromiseRejectedResult).reason;
-  return { files, sample };
+  return { files, sample, facts: previewFacts(plan.faces, plan.license), missing: own ? missingCharacters(plan.faces, own) : '', partial: got.some((g) => g.status === 'rejected') };
 }
 
 /** Fontsource's variable families, fetched once a session (again after a failure). */
@@ -406,7 +440,8 @@ export function parseListing(text: string): FontsourceListing[] {
     if (!r || typeof r.id !== 'string' || !FONTSOURCE_ID_RE.test(r.id) || typeof r.family !== 'string' || !FONT_FAMILY_RE.test(r.family.trim())) continue;
     if (r.variable !== true || typeof r.license !== 'string' || !LICENSES.has(r.license) || r.category === 'icons') continue;
     const subsets = Array.isArray(r.subsets) ? r.subsets.filter((s): s is string => typeof s === 'string') : [];
-    out.push({ id: r.id, family: r.family.trim().slice(0, 80), category: typeof r.category === 'string' ? r.category : 'other', subsets, italic: Array.isArray(r.styles) && r.styles.includes('italic') });
+    const weights = Array.isArray(r.weights) ? [...new Set(r.weights.filter((w): w is number => typeof w === 'number' && w >= 1 && w <= 1000))].sort((a, b) => a - b) : [];
+    out.push({ id: r.id, family: r.family.trim().slice(0, 80), category: typeof r.category === 'string' ? r.category : 'other', subsets, italic: Array.isArray(r.styles) && r.styles.includes('italic'), weights });
   }
   return out.sort((a, b) => (a.family < b.family ? -1 : a.family > b.family ? 1 : 0));
 }
