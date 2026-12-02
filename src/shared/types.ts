@@ -1664,6 +1664,12 @@ export interface ProjectManifest {
    * editing. It travels with the project folder and an editable export; a website export and a publication leave it out.
    */
   editingMode?: 'content';
+  /**
+   * Update the live site when publishing posts (#3069): while the project publishes to a host in one click, Publish
+   * and Move to drafts in the writer go on to publish the whole site (Publish changes), as a CMS would. Off when
+   * absent. Like `editingMode`, it is this working copy's and travels with an editable export, never with the website.
+   */
+  publishPostsLive?: true;
   createdAt: string;
   template: { id: string; version: string };
   generator: string;

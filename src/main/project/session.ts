@@ -4122,6 +4122,28 @@ export class ProjectSession extends EventEmitter {
     });
   }
 
+  /**
+   * Turn on or off updating the live site when publishing posts (#3069), kept in the manifest as Content mode is:
+   * saved outside History, so no Undo changes it, and never while the AI works (its checkpoint holds the manifest).
+   */
+  setPublishPostsLive(on: boolean): Promise<ApplyResult> {
+    return this.serialize(async () => {
+      if (this.activeRun) return { ok: false, revision: this.revision, error: { code: 'BUSY', message: 'Stop the AI before changing how posts are published.', recoverable: true } };
+      const blocked = await this.writeBlocked();
+      if (blocked) return blocked;
+      if (!!this.state.manifest.publishPostsLive === on) return { ok: true, revision: this.revision };
+      const { publishPostsLive: _was, ...manifest } = this.state.manifest;
+      void _was;
+      try {
+        await this.persist({ ...this.state, manifest: on ? { ...manifest, publishPostsLive: true } : manifest }, { label: on ? 'Update the live site when publishing posts' : 'Stop updating the live site when publishing posts', history: false, source: 'user' });
+      } catch (e) {
+        if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
+        throw e;
+      }
+      return { ok: true, revision: this.revision };
+    });
+  }
+
   /** Commands run one at a time, each (unless it only reads) holding the lock generation's claim throughout. */
   private serialize<T>(fn: () => Promise<T>, writes = true): Promise<T> {
     const run = writes ? () => this.fenced(fn) : fn;

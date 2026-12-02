@@ -191,6 +191,7 @@ const api: BuilderApi = {
     restoreSavedCopy: invoke('project:restoreSavedCopy'),
     unlock: opening('project:unlock'),
     setEditingMode: invoke('project:setEditingMode'),
+    setPublishPostsLive: invoke('project:setPublishPostsLive'),
     saveLocalState: invoke('project:saveLocalState'),
     validateSource: invoke('project:validateSource'),
     flush: invoke('project:flush'),
