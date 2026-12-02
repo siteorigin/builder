@@ -931,7 +931,7 @@ describe('the labels a page rename leaves behind (#28)', () => {
     const { about, session } = await setup([]);
     const stale = session.revision;
     await elsewhere(session, [{ type: 'page.update', pageId: about, title: 'Team' }]);
-    store.setState({ toasts: [{ id: -1, text: 'Something else went wrong.', kind: 'error' }] as StoreState['toasts'] });
+    store.setState({ toasts: [{ id: -1, text: 'Something else went wrong.', kind: 'error' }] as unknown as StoreState['toasts'] });
     expect(await store.commitOps([{ type: 'page.update', pageId: about, title: 'Our story' }], 'Rename', undefined, stale)).toBeNull();
     const refusal = () => store.getState().toasts.filter((t) => t.text === STALE);
     expect(refusal()).toMatchObject([{ kind: 'error', here: true }]);
