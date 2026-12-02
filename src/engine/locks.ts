@@ -248,7 +248,7 @@ const SITE_WIDE = new Set<EditOperation['type']>([
   'token.set', 'token.setColorScheme', 'token.resetAll', 'token.create', 'token.rename', 'token.remove', 'token.replace',
   'theme.apply', 'theme.refresh',
   'asset.add', 'asset.update', 'asset.remove', 'asset.replace', 'asset.relink', 'asset.edit',
-  'component.create', 'component.createCode', 'component.upsert', 'component.updateSource', 'component.rename', 'component.setInsertAs',
+  'storefront.customize', 'component.create', 'component.createCode', 'component.upsert', 'component.updateSource', 'component.rename', 'component.setInsertAs',
   'component.duplicate', 'component.fork', 'component.remove', 'component.setPropSchema', 'component.removePropSchema', 'component.orderProperties',
   'component.setPropDefault', 'component.setState', 'component.removeState', 'component.setPart', 'component.removePart', 'component.setVariant',
   'component.removeVariant', 'component.setSlot', 'component.removeSlot', 'component.containerToSlot',

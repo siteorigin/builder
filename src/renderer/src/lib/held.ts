@@ -305,6 +305,8 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
           })
         );
       }
+      // The storefront's settings, each on its own: never its templates, which are no field's.
+      if (op.storefront) fields.storefront = partsRead(state.site.storefront, op.storefront);
       // Each verification code on its own: one typed for Bing never waits on, or replaces, a change to Google's.
       if (op.verification) fields.verification = partsRead(state.site.verification, op.verification);
       return found(fields);
@@ -660,6 +662,8 @@ export function fieldKey(operations: EditOperation[]): string {
           }
           // So is the crawler policy, part by part: its paths and the crawlers it names are separate fields.
           if (op.type === 'site.update' && k === 'crawlerPolicy') return [k, op.crawlerPolicy ? identityKeys(op.crawlerPolicy) : null];
+          // And the storefront's settings.
+          if (op.type === 'site.update' && k === 'storefront' && op.storefront) return [k, identityKeys(op.storefront)];
           // And each search engine's verification code.
           if (op.type === 'site.update' && k === 'verification' && op.verification) return [k, identityKeys(op.verification)];
           // And what a page is, fact by fact; choosing its type is a field of its own.
@@ -720,7 +724,7 @@ export function typedText(op: EditOperation): string | null {
       const text = SITE_TEXT_KEYS.map((k) => patch?.[k]).filter((v) => v !== undefined);
       return text.length === 1 ? shownValue(text[0]) : null;
     }
-    if (key === 'identity' || key === 'structuredData' || key === 'verification') {
+    if (key === 'identity' || key === 'structuredData' || key === 'verification' || key === 'storefront') {
       const given = Object.values((o[key] ?? {}) as Record<string, unknown>).filter((v) => v !== undefined);
       return given.length === 1 ? shownValue(listText(given[0])) : null;
     }

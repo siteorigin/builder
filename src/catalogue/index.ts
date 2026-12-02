@@ -165,6 +165,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   content: 'Content',
   'social-proof': 'Social proof',
   conversion: 'Conversion',
+  commerce: 'Shop',
   media: 'Media',
   layout: 'Layout',
   custom: 'Project components',

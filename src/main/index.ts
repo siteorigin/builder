@@ -75,7 +75,7 @@ import { installHostingTestHook } from './hosting/test-hook';
 import { sweepSpools } from './sources/spool';
 import { installAiJournal } from './ai-journal';
 import { aboutIcon, windowIcon } from './window-icon';
-import { createEditorCodeCache, type V8CachePolicy } from './code-cache';
+import { createEditorCodeCache, keepsMainCode, mainCodeBuild, mainCodeCacheDir, pruneMainCodeCache, type V8CachePolicy } from './code-cache';
 import { createEditorRecovery, crashQuestion, type EditorRecovery } from './editor-recovery';
 import { createMainErrorReporter, errorText } from './main-errors';
 import { fixComponentSource } from '@agent/fixer';
@@ -86,9 +86,18 @@ import { historyChanges, LearningRecorder, readLearningConfig, type HistoryStep 
 import { redact } from '@agent/types';
 import type { Diagnostic } from '@engine/validate';
 import { declareCodeNames } from '@engine/definitions';
+import { svelteCompiler } from './lazy-packages';
 import type { ComponentDefinition } from '@shared/types';
 
 const here = dirname(fileURLToPath(import.meta.url));
+/** Load the Svelte compiler ahead of the first open; a failure here is left for the check that needs it to report. */
+const warmSvelteCompiler = () => {
+  try {
+    svelteCompiler();
+  } catch {
+    // Reported by whatever asks for it next.
+  }
+};
 // Timing marks (scripts/perf/README.md): when this process was created, and that every static import has now run. A
 // driver reaches the hooks through a global, to mark the edges of what it measures.
 if (perf.on) {
@@ -1124,9 +1133,21 @@ function registerIpc() {
   handle('project:publicEnv', (opening: unknown) => controller.publicEnv(opening));
   handle('project:sendEndpointRequest', (req: unknown, opening: unknown, id: unknown) => controller.sendEndpointRequest(req, opening, id));
   handle('project:stopEndpointRequest', (id: unknown) => controller.stopEndpointRequest(id));
+  handle('project:shopifyCatalogue', (req: unknown, opening: unknown, id: unknown) => controller.shopifyCatalogue(req, opening, id));
+  handle('project:stopShopifyCatalogue', (id: unknown) => controller.stopShopifyCatalogue(id));
   handle('project:endpointEnvironment', (opening: unknown) => controller.endpointEnvironment(opening));
   handle('project:changeEndpointVariable', (change: unknown, opening: unknown) => controller.changeEndpointVariable(change, opening));
   handle('project:reloadEndpointEnvironment', (opening: unknown) => controller.reloadEndpointEnvironment(opening));
+  // Site settings > Shopify (#3218): every argument is checked in the controller, which tests a store in this process.
+  handle('project:shopifyStatus', (opening: unknown) => controller.shopifyStatus(opening));
+  handle('project:shopifyTest', (request: unknown, opening: unknown) => controller.shopifyTest(request, opening));
+  handle('project:shopifyCancel', () => controller.shopifyCancel());
+  handle('project:shopifySave', (request: unknown, opening: unknown) => controller.shopifySave(request, opening));
+  handle('project:shopifyDisconnect', (request: unknown, opening: unknown) => controller.shopifyDisconnect(request, opening));
+  handle('project:shopifyInstallEndpoints', (request: unknown, opening: unknown) => controller.shopifyInstallEndpoints(request, opening));
+  handle('project:shopifySetPrivateToken', (request: unknown, opening: unknown) => controller.shopifySetPrivateToken(request, opening));
+  handle('project:shopifyAllowDemo', (allow: unknown, opening: unknown) => controller.shopifyAllowDemo(allow, opening));
+  handle('project:shopifyRemap', (request: unknown, opening: unknown) => controller.shopifyRemap(request, opening));
   // What the Endpoints editor marks as an endpoint is typed (#3050): it reads only the text it is given, never the disk.
   handle('project:checkEndpoint', (text: unknown, language: unknown, declared: unknown) => {
     // Text larger than an endpoint may be is refused as it is saved: it is not parsed here.
@@ -1846,7 +1867,19 @@ async function createWindow() {
   const loading = first.loadURL(editorUrl());
   // The theme packs are verified while the editor loads, once per run: it renders nothing until it has their
   // catalogue. A failure is logged by the verification and given to every request that waits for it.
-  void packs.verify().catch(() => undefined);
+  // Then the Svelte compiler, which a project's checks need as it opens (lazy-packages.ts): loaded once the editor has
+  // its catalogue, so it costs neither the window nor the first open, which is never sooner than a click on Welcome.
+  void packs
+    .verify()
+    .then(() =>
+      setImmediate(() => {
+        warmSvelteCompiler();
+        // The compiled scripts other builds kept (boot.ts), which this one never reads.
+        const userData = app.getPath('userData');
+        void pruneMainCodeCache(userData, keepsMainCode(process.env) ? mainCodeCacheDir(userData, mainCodeBuild(app.getVersion())) : '');
+      })
+    )
+    .catch(() => undefined);
   await loading.catch((e: unknown) => {
     if ((e as { code?: unknown }).code === 'ERR_ABORTED' || first.isDestroyed() || first.webContents.isCrashed()) console.error('The editor did not finish its first load:', e);
     else {

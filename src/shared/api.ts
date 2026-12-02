@@ -1,12 +1,14 @@
 import type { PaletteScheme } from './color-scheme';
 import type { EndpointDelete, EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
 import type { EndpointEnvironment, EndpointVariableChange, PublicEnvResult } from './endpoint-env';
+import type { ShopifyChange, ShopifyDraft, ShopifyEndpointsChange, ShopifySaved, ShopifyStatus, ShopifyTestOutcome } from './shopify-setup';
+import type { ShopifyBinding } from './shopify/connection';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
 import type { RecordTable } from './record-table';
 import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
-import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
+import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
 import type { ImageEdit } from './image-edit';
 import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
@@ -48,6 +50,20 @@ export interface InspectLayoutOptions {
    */
   scheme?: PaletteScheme;
 }
+
+/** What the Inspector's picker asks of the project's Shopify store: never an address, a token or a query of its own. */
+export interface ShopifyCatalogueRequest {
+  kind: ShopifyBinding['kind'];
+  /** Words of the title, or none for everything. */
+  search?: string;
+  /** Where the page starts: the last one's `cursor`. */
+  after?: string | null;
+}
+
+export type ShopifyCatalogueResult =
+  /** `connectionId` is the store it came from; `cursor` is where the next page starts, or null for the last. */
+  | { ok: true; connectionId: string; items: Array<{ id: string; handle: string; title: string }>; cursor: string | null }
+  | { ok: false; message: string; /** The asker called it off. */ stopped?: true };
 
 export interface RecentProject {
   dir: string;
@@ -1178,7 +1194,7 @@ export type SiteStylesSection = 'tok-basics' | 'tok-color' | 'tok-text' | 'tok-b
  * The groups of the Site settings workspace (#2894, #2896), in the order its list shows them: the website's own, and
  * Project (#2897), the project's private brief, handover note and design lock, which never reach the website.
  */
-export type SiteSettingsGroup = 'details' | 'project' | 'visibility' | 'search' | 'redirects' | 'code' | 'deployment' | 'text';
+export type SiteSettingsGroup = 'details' | 'project' | 'visibility' | 'search' | 'redirects' | 'code' | 'commerce' | 'deployment' | 'text';
 
 /** The collapsible sections inside Site settings' groups other than Site details (#2896). */
 export type SiteSettingsSection =
@@ -1190,6 +1206,7 @@ export type SiteSettingsSection =
   | 'site-redirects'
   | 'site-integrations'
   | 'site-code'
+  | 'site-shopify'
   | 'site-deployment'
   | 'site-endpoints'
   | 'site-visitor-text'
@@ -2419,7 +2436,7 @@ export interface BuilderApi {
      */
     addLibraryFont(ref: LibraryFontRef, opening: string): Promise<{ ok: boolean; family?: string; stack?: string; assetIds?: string[]; message?: string; note?: string }>;
     /** A file of a font library family to draw its preview with, and the words to draw. */
-    fontLibraryPreview(ref: LibraryFontRef, /** The author's own words, whose characters' files come too. */ text?: string): Promise<{ ok: true; /** The files to draw it with, each for its own characters. */ files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string }>; sample: string } | { ok: false; message: string }>;
+    fontLibraryPreview(ref: LibraryFontRef, /** The author's own words, whose characters' files come too. */ text?: string): Promise<{ ok: true; /** The files to draw it with, each for its own characters. */ files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string; /** "300 700" for a variable file. */ weight: string }>; sample: string; /** The family's weights ("100 900"), each of them when its files are one weight each, whether it has italics, and its licence. */ facts: { weights: string; steps?: number[]; italic: boolean; license: string }; /** The characters of `text` the family has no file for. */ missing: string; /** Whether a file it needed could not be fetched. */ partial: boolean } | { ok: false; message: string }>;
     /** Fontsource's variable families the font library can add, for its search. */
     fontsourceFamilies(): Promise<{ ok: true; families: FontsourceListing[] } | { ok: false; message: string }>;
     /** Test an external source's settings against what it has now (#678): nothing is written and no picture fetched. */
@@ -2503,12 +2520,37 @@ export interface BuilderApi {
     sendEndpointRequest(req: EndpointRequest, opening: string, id?: string): Promise<EndpointResponse>;
     /** Call off the test request under way: only the one sent with `id`, when given (#3056). */
     stopEndpointRequest(id?: string): Promise<void>;
+    /**
+     * A page of the open project's own Shopify store's products or collections, for the Inspector's picker (#3220):
+     * the connection is the project's, never the caller's. `id` names it to stop.
+     */
+    shopifyCatalogue(req: ShopifyCatalogueRequest, opening: string, id?: string): Promise<ShopifyCatalogueResult>;
+    /** Call off the store's listing asked for with `id`. */
+    stopShopifyCatalogue(id: string): Promise<void>;
     /** The endpoints' environment variables: their names and whether each has a local value in .env, never a value. */
     endpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Declare a variable or take it away, and set or remove its local value; the preview starts again after a change. */
     changeEndpointVariable(change: EndpointVariableChange, opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Start the preview again so endpoints read .env as it is now, after it was changed outside the app. */
     reloadEndpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
+    /** Site settings > Shopify (#3218): the endpoints on disk (a site with a server, Developer mode) and whether a demo website is allowed. */
+    shopifyStatus(opening: string): Promise<{ ok: true; status: ShopifyStatus } | { ok: false; message: string }>;
+    /** Test a store the author is setting up (`draft`), or the site's own connection (no draft), with its endpoints' private token. */
+    shopifyTest(request: { draft?: ShopifyDraft }, opening: string): Promise<ShopifyTestOutcome>;
+    /** End the test under way. */
+    shopifyCancel(): Promise<void>;
+    /** Connect the site to the store `draft` names once a test of it passes; another store gets a new connection ID. */
+    shopifySave(request: { draft: ShopifyDraft }, opening: string): Promise<ShopifySaved>;
+    /** Disconnect the site from its store, with the endpoints installed for it while they are unchanged. */
+    shopifyDisconnect(request: { connectionId: string; endpoints: boolean }, opening: string): Promise<ShopifyChange>;
+    /** Install /api/shopify/products, /product and /cart (a site with a server, Developer mode), with the private token tested first. */
+    shopifyInstallEndpoints(request: { connectionId: string; privateToken?: string }, opening: string): Promise<ShopifyEndpointsChange>;
+    /** Replace the endpoints' private token in .env once a test with it passes; null removes it. Never read back. */
+    shopifySetPrivateToken(request: { connectionId: string; privateToken: string | null }, opening: string): Promise<ShopifyEndpointsChange>;
+    /** Allow a demo store's website, labelled a demo, to be exported, published and pushed in this opening of the project. */
+    shopifyAllowDemo(allow: boolean, opening: string): Promise<{ ok: true; demoAllowed: boolean } | { ok: false; message: string }>;
+    /** Choose again, by its exact ID in the connected store, a product or collection a component named from another store. */
+    shopifyRemap(request: { connectionId: string; place: ValuePlace; from: ShopifyBinding; id: string }, opening: string): Promise<ShopifyChange>;
     /**
      * What the Endpoints editor marks in an endpoint's text as it is typed (#3050): the syntax error that stops it
      * parsing, or the variables its static imports from $app/env/private read that `declared` leaves out (null: the

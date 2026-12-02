@@ -15,6 +15,7 @@ import { marketProblem, type ShopifyConnection, type ShopifyMarket } from './con
 import {
   DOCUMENTS,
   MUTATIONS,
+  operationName,
   type Cart,
   type CartBuyerIdentityInput,
   type CartInput,
@@ -31,8 +32,10 @@ import {
   type PredictiveSearchResults,
   type Product,
   type ProductFilter,
+  type ProductPurchase,
   type ProductSortKey,
   type ProductSummary,
+  type ProductVariant,
   type SearchResults,
   type SearchSortKey,
   type SelectedOption
@@ -55,6 +58,13 @@ export interface PageOptions extends RequestOptions {
   after?: string | null;
 }
 
+/** Where a cart is checked out, and the store's primary domain (see StorefrontClient.getCheckout). */
+export interface Checkout {
+  url: string;
+  /** The host of the store's primary domain, lower case: its Online Store's address, where Shopify puts its checkout. */
+  primaryDomain: string | null;
+}
+
 /** A product or collection by its handle or its ID. */
 export type Lookup = { handle: string; id?: never } | { id: string; handle?: never };
 
@@ -62,6 +72,18 @@ export interface StorefrontClient {
   listProducts(opts?: PageOptions & { sortKey?: ProductSortKey; reverse?: boolean; query?: string }): Promise<Page<ProductSummary>>;
   /** A product, or null when the store has none by that handle or ID (or it is not for sale on this channel). */
   getProduct(lookup: Lookup & RequestOptions & { selectedOptions?: SelectedOption[] }): Promise<Product | null>;
+  /**
+   * The variant one exact combination of options makes (a value for every option), however many the product has: null
+   * when the product has no such combination, and 'no-product' when the store has no such product. A sold-out variant
+   * is returned, `availableForSale` false.
+   */
+  getProductVariant(opts: RequestOptions & { id: string; selectedOptions: SelectedOption[] }): Promise<ProductVariant | null | 'no-product'>;
+  /** A product's first two variants, for a Quick add; null when the store has no such product. */
+  getProductPurchase(opts: RequestOptions & { id: string }): Promise<ProductPurchase | null>;
+  /** Products by their IDs, in that order; null where the store has none (or it is not for sale on this channel). At most 250. */
+  getProductsById(ids: string[], opts?: RequestOptions): Promise<Array<ProductSummary | null>>;
+  /** Collections by their IDs, the same way. */
+  getCollectionsById(ids: string[], opts?: RequestOptions): Promise<Array<CollectionSummary | null>>;
   listCollections(opts?: PageOptions & { sortKey?: CollectionSortKey; reverse?: boolean; query?: string }): Promise<Page<CollectionSummary>>;
   /** A collection with a page of its products, or null when the store has none by that handle or ID. */
   getCollection(lookup: Lookup & PageOptions & { sortKey?: CollectionProductSortKey; reverse?: boolean; filters?: ProductFilter[] }): Promise<Collection | null>;
@@ -77,8 +99,11 @@ export interface StorefrontClient {
   /** Replaces the cart's discount codes with these (none removes them all). Check each code's `applicable` after. */
   applyDiscounts(cartId: string, discountCodes: string[], opts?: RequestOptions): Promise<CartMutationResult>;
   setBuyerIdentity(cartId: string, buyerIdentity: CartBuyerIdentityInput, opts?: RequestOptions): Promise<CartMutationResult>;
-  /** The cart's checkout address, read afresh, or null when the cart is gone. Always an https address. */
-  getCheckoutUrl(cartId: string, opts?: RequestOptions): Promise<string | null>;
+  /**
+   * The cart's checkout address, read afresh, and the host of the store's primary domain as Shopify names it in the
+   * same answer (which a checkout address is on), or null when the cart is gone. The address is always https.
+   */
+  getCheckout(cartId: string, opts?: RequestOptions): Promise<Checkout | null>;
 }
 
 const MAX_PAGE = 250;
@@ -110,8 +135,13 @@ function quantities<L extends { quantity?: number }>(lines: L[], least: number):
   return lines;
 }
 
-function cartResult(payload: unknown): CartMutationResult {
-  const p = (payload && typeof payload === 'object' ? payload : {}) as Partial<CartMutationResult>;
+/**
+ * A change's result, from the field Shopify answers it in. An answer without that field is not Shopify's answer to the
+ * change, so it is never taken for a change made, or for a cart that is gone.
+ */
+function cartResult(operation: string, payload: unknown): CartMutationResult {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !('cart' in payload)) throw new StorefrontError('invalid-response', operation, `Shopify ${operation}: the answer has no result for the change.`);
+  const p = payload as Partial<CartMutationResult>;
   return { cart: p.cart ?? null, userErrors: Array.isArray(p.userErrors) ? p.userErrors : [], warnings: Array.isArray(p.warnings) ? p.warnings : [] };
 }
 
@@ -121,8 +151,17 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
   if (wrong) throw new TypeError(`This market cannot be used: ${wrong}`);
   const context = market ? { country: market.country, language: market.language } : {};
   const run = <T>(name: OperationName, vars: Record<string, unknown>, opts: RequestOptions = {}) =>
-    transport<T>({ document: DOCUMENTS[name], variables: variables({ ...vars, ...(name === 'getCheckoutUrl' ? {} : context) }), mutation: MUTATIONS.has(name), signal: opts.signal });
-  const mutate = async (name: OperationName, field: string, vars: Record<string, unknown>, opts?: RequestOptions) => cartResult((await run<Record<string, unknown>>(name, vars, opts))[field]);
+    transport<T>({ document: DOCUMENTS[name], variables: variables({ ...vars, ...(name === 'getCheckout' ? {} : context) }), mutation: MUTATIONS.has(name), signal: opts.signal });
+  const mutate = async (name: OperationName, field: string, vars: Record<string, unknown>, opts?: RequestOptions) => cartResult(operationName(DOCUMENTS[name]), (await run<Record<string, unknown>>(name, vars, opts))[field]);
+
+  /** What each ID names, in the order asked: a resource of another type answers with no fields, and counts as none. */
+  const byId = async <T extends { id: string }>(name: OperationName, ids: string[], opts?: RequestOptions): Promise<Array<T | null>> => {
+    if (!ids.length) return [];
+    if (ids.length > MAX_PAGE) throw new RangeError(`At most ${MAX_PAGE} at a time.`);
+    const { nodes } = await run<{ nodes: Array<T | null> }>(name, { ids }, opts);
+    const found = new Map((nodes ?? []).flatMap((n) => (n && typeof n.id === 'string' ? [[n.id, n] as const] : [])));
+    return ids.map((id) => found.get(id) ?? null);
+  };
 
   return {
     async listProducts(opts = {}) {
@@ -133,6 +172,15 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
       const data = await run<{ product: Product | null }>('getProduct', { ...lookupVariables(lookup), selectedOptions: lookup.selectedOptions }, lookup);
       return data.product ?? null;
     },
+    async getProductVariant(opts) {
+      const data = await run<{ product: { variantBySelectedOptions: ProductVariant | null } | null }>('getProductVariant', { id: opts.id, selectedOptions: opts.selectedOptions }, opts);
+      return data.product ? (data.product.variantBySelectedOptions ?? null) : 'no-product';
+    },
+    async getProductPurchase(opts) {
+      return (await run<{ product: ProductPurchase | null }>('getProductPurchase', { id: opts.id }, opts)).product ?? null;
+    },
+    getProductsById: (ids, opts) => byId<ProductSummary>('getProductsById', ids, opts),
+    getCollectionsById: (ids, opts) => byId<CollectionSummary>('getCollectionsById', ids, opts),
     async listCollections(opts = {}) {
       const data = await run<{ collections: Page<CollectionSummary> }>('listCollections', { first: pageSize(opts.first), after: opts.after ?? undefined, sortKey: opts.sortKey, reverse: opts.reverse, query: opts.query }, opts);
       return data.collections;
@@ -155,7 +203,10 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
       return (await run<{ localization: Localization }>('getLocalization', {}, opts)).localization;
     },
     async getCart(cartId, opts = {}) {
-      return (await run<{ cart: Cart | null }>('getCart', { cartId, linesAfter: opts.linesAfter ?? undefined }, opts)).cart ?? null;
+      const data = await run<{ cart?: Cart | null }>('getCart', { cartId, linesAfter: opts.linesAfter ?? undefined }, opts);
+      // Only Shopify's own \`cart: null\` says the cart is gone: an answer without the field says nothing of it.
+      if (!('cart' in data)) throw new StorefrontError('invalid-response', 'GetCart', 'Shopify GetCart: the answer has no cart field.');
+      return data.cart ?? null;
     },
     createCart: async (input = {}, opts) => mutate('createCart', 'cartCreate', { input: { ...input, ...(input.lines ? { lines: quantities(input.lines, 1) } : {}) } }, opts),
     addLines: async (cartId, lines, opts) => mutate('addLines', 'cartLinesAdd', { cartId, lines: quantities(lines, 1) }, opts),
@@ -164,8 +215,10 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
     removeLines: (cartId, lineIds, opts) => mutate('removeLines', 'cartLinesRemove', { cartId, lineIds }, opts),
     applyDiscounts: (cartId, discountCodes, opts) => mutate('applyDiscounts', 'cartDiscountCodesUpdate', { cartId, discountCodes }, opts),
     setBuyerIdentity: (cartId, buyerIdentity, opts) => mutate('setBuyerIdentity', 'cartBuyerIdentityUpdate', { cartId, buyerIdentity }, opts),
-    async getCheckoutUrl(cartId, opts = {}) {
-      const cart = (await run<{ cart: { checkoutUrl?: unknown } | null }>('getCheckoutUrl', { cartId }, opts)).cart;
+    async getCheckout(cartId, opts = {}) {
+      const data = await run<{ cart?: { checkoutUrl?: unknown } | null; shop?: { primaryDomain?: { host?: unknown } | null } | null }>('getCheckout', { cartId }, opts);
+      if (!('cart' in data)) throw new StorefrontError('invalid-response', 'GetCheckout', 'Shopify GetCheckout: the answer has no cart field.');
+      const cart = data.cart;
       if (!cart) return null;
       const url = cart.checkoutUrl;
       let parsed: URL | null = null;
@@ -174,8 +227,9 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
       } catch {
         parsed = null;
       }
-      if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new StorefrontError('invalid-response', 'GetCheckoutUrl', 'Shopify GetCheckoutUrl: the checkout address is not an https address.');
-      return parsed.href;
+      if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new StorefrontError('invalid-response', 'GetCheckout', 'Shopify GetCheckout: the checkout address is not an https address.');
+      const host = data.shop?.primaryDomain?.host;
+      return { url: parsed.href, primaryDomain: typeof host === 'string' && host ? host.toLowerCase() : null };
     }
   };
 }

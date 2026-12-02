@@ -1803,7 +1803,7 @@ const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolea
  */
 export function shippedCode(state: ProjectState, def: ComponentDefinition): string | undefined {
   if (def.owner === 'theme') {
-    const foundationCode = FOUNDATION_PACKS.includes(def.provenance?.pack ?? '') && ['content.text', 'content.media', 'intro.page', 'contact.details', 'shell.footer'].includes(def.componentId);
+    const foundationCode = FOUNDATION_PACKS.includes(def.provenance?.pack ?? '') && ['content.text', 'content.media', 'intro.page', 'contact.details', 'shell.footer', 'shop.product-grid'].includes(def.componentId);
     return def.componentId === 'shell.header' || def.componentId === 'data.table' || foundationCode || isVideoContract(def.componentId) || isMapContract(def.componentId) || isEmbedContract(def.componentId) || (isAudioContract(def.componentId) && FOUNDATION_PACKS.includes(def.provenance?.pack ?? '')) || (isFormContract(def.componentId) && namesFormFields(def)) ? def.componentId : undefined;
   }
   // Back through every copy (a copy of a copy) to where it started.
@@ -1890,6 +1890,8 @@ function shippedCodeShows(state: ProjectState, which: string, props: Record<stri
   if (which === 'intro.page') return new Set(['eyebrow', 'heading', 'lead']);
   if (which === 'contact.details') return new Set(['eyebrow', 'heading', 'lead', 'items.label', 'items.value', 'items.link', ...(words(props.actionLabel) ? ['actionLabel', 'actionLink'] : [])]);
   if (which === 'shell.footer') return new Set(['siteName', 'tagline', 'linksHeading', 'links.label', 'links.link', 'contactHeading', 'contact.label', 'contact.link', 'copyright', 'legal.label', 'legal.link', 'social.label', 'social.link']);
+  // The grid's words of its own; its products are the store's, and its filters are in its slot.
+  if (which === 'shop.product-grid') return new Set(['heading', 'lead', 'moreLabel', 'quickAddLabel', 'emptyMessage', 'loadingMessage', 'errorMessage', 'retryLabel']);
   if (isFormContract(which)) return new Set(['eyebrow', 'heading', 'lead', 'fields.label', 'fields.placeholder', 'fields.hint', 'privacyNotice', 'submitLabel', 'successMessage', 'errorMessage']);
   // The table's words around it. Its cells are a table value, edited in the inspector's table editor.
   if (which === 'data.table') return new Set(['eyebrow', 'heading', 'lead', 'caption']);
@@ -3898,7 +3900,7 @@ function linksOfSite(state: ProjectState): SiteLink[] {
   };
   // A link that goes nowhere renders as no link at all, as does an entry's term without an archive to go to, or the
   // site's feed while it has none.
-  const leads = (link: LinkValue) => link.type !== 'none' && typeof link.target === 'string' && !!link.target.trim() && ((!link.term && link.type !== 'feed') || !!resolveLink(link, { state: live }));
+  const leads = (link: LinkValue) => link.type !== 'none' && typeof link.target === 'string' && !!link.target.trim() && ((!link.term && link.type !== 'feed' && link.type !== 'storefront') || !!resolveLink(link, { state: live }));
   const sources: Array<{ owner: SiteLink['owner']; tree: NodeTree; entryId?: string }> = [
     ...published.map((p) => ({ owner: { kind: 'page' as const, id: p.id }, tree: p as NodeTree })),
     ...SHELL_PARTS.filter((part) => entries.length > 0 || archived || published.some((p) => showsPart(p, part))).map((part) => ({ owner: { kind: 'shell' as const, id: part }, tree: live.site.shell[part] })),
@@ -4413,11 +4415,11 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         // Packed Foundation introductions and content sections expose their heading level as a property.
         const packedHeading = which === 'intro.page' || which === 'content.text' || which === 'content.media';
         if (packedHeading) return heading(props.heading, levelOf(props.headingLevel));
-        const fixed = which === 'block.signup' ? 3 : which === 'contact.form' || which === 'data.table' || which === 'media.video' || which === 'media.map' || which === 'media.embed' || which === 'media.audio' ? 2 : 0;
+        const fixed = which === 'block.signup' ? 3 : which === 'contact.form' || which === 'shop.product-grid' || which === 'data.table' || which === 'media.video' || which === 'media.map' || which === 'media.embed' || which === 'media.audio' ? 2 : 0;
         // The release's forms, table, video, map and embed take their heading's level from their placement, set from the outline
         // where the placement is the page's own. Another theme's form keeps the level its code gives it.
         // Left out where its placement inside a design hides it at every size, as the Markdown copy leaves it out.
-        if (fixed && codePartsHidden(def, n, ['root'])) return;
+        if (fixed && codePartsHidden(def, n, which === 'shop.product-grid' ? ['root', 'heading'] : ['root'])) return;
         if (fixed && rendersAsShipped(def)) {
           return heading(props.heading, levelOf(props.headingLevel) || fixed, inDef ? {} : { levelSource: { kind: 'prop', prop: 'headingLevel' }, levels: [1, 2, 3, 4, 5, 6] });
         }

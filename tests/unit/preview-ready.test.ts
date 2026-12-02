@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForEndpointRoute, waitForPreviewPage } from '../../src/runtime/preview-ready';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForEndpointRoute, waitForPreviewPage } from '../../src/runtime/preview-ready';
 
 describe('generated preview client URLs', () => {
   it.each(['Workshop 50% café', 'Workshop 50%20 café'])('preserves the literal folder name in %s', (folder) => {
@@ -115,3 +117,39 @@ describe('a new API endpoint in the preview’s route list (#2234)', () => {
     expect(request.mock.calls.length).toBe(calls + 2);
   });
 });
+
+describe('the home page’s modules the preview transforms ahead of the canvas', () => {
+  const routes = join('/projects', 'Site', '.siteorigin', 'cache', 'dev', 'src', 'routes');
+  const files = new Set(['+layout.svelte', '+page.svelte', 'about/+page.svelte', 'team/people/+page.svelte'].map((f) => join(routes, ...f.split('/'))));
+  const exists = (file: string) => files.has(file);
+
+  it('names the root layout and the home page’s own file, as the browser asks for them', () => {
+    expect(homeClientModules(routes, '/', exists)).toEqual(['/src/routes/+layout.svelte', '/src/routes/+page.svelte']);
+    expect(homeClientModules(routes, '/about', exists)).toEqual(['/src/routes/+layout.svelte', '/src/routes/about/+page.svelte']);
+    expect(homeClientModules(routes, '/team/people/', exists)).toEqual(['/src/routes/+layout.svelte', '/src/routes/team/people/+page.svelte']);
+  });
+
+  it('leaves out a page whose file is not in the generated routes', () => {
+    expect(homeClientModules(routes, '/missing', exists)).toEqual(['/src/routes/+layout.svelte']);
+    expect(homeClientModules(routes, '/', () => false)).toEqual([]);
+  });
+
+  it('never names a file outside the generated routes, whatever the route says', () => {
+    const anything = () => true;
+    for (const route of ['/../../secrets', '/./about', '/.siteorigin/x', '/a\\..\\b', '/%2e%2e/x', '/a?b', '/a#b'])
+      expect(homeClientModules(routes, route, anything)).toEqual(['/src/routes/+layout.svelte']);
+  });
+});
+
+describe('the preview worker’s start', () => {
+  it('says it is ready before it transforms the home page’s modules, so the canvas never waits on them', () => {
+    const worker = readFileSync('src/runtime/worker.ts', 'utf8');
+    const ready = worker.indexOf("post({ type: 'ready', url });");
+    const warm = worker.indexOf('warmHomeClient(s, dir, home.route, quiet);');
+    expect(ready).toBeGreaterThan(0);
+    expect(warm).toBeGreaterThan(ready);
+    // Asked as the browser asks, under the server's file rules: never Vite's warm-up, which skips them.
+    expect(worker).not.toMatch(/warmupRequest\(/);
+  });
+});
+

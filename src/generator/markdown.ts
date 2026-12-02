@@ -504,6 +504,12 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     // As the compact map shows them: the map's address and link, then its caption.
     if (which === 'block.map') return void (place(), addPlain(props.caption));
     if (which === 'block.embed') return void addPlain(props.caption);
+    // A product grid's own words; its products are the store's, read as the page opens.
+    if (which === 'shop.product-grid') {
+      if (!codePartsHidden(def, n, ['root', 'heading'])) addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || 2);
+      if (!codePartsHidden(def, n, ['root', 'lead'])) addPlain(props.lead);
+      return;
+    }
     const audio = which === 'media.audio' || which === 'block.audio';
     if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video' && which !== 'media.map' && which !== 'media.embed' && !audio) return;
     const words = (key: string) => (Array.isArray(props[key]) ? addRich(props[key]) : addPlain(props[key]));

@@ -185,7 +185,7 @@ describe('a build that stops at an endpoint', () => {
 
   it('names the endpoints and the two ways on, on a static website', () => {
     const r = explainBuildFailure(starter(), failed);
-    expect(r.message).toBe('The website is set to Static site, which cannot answer API endpoints that need a server: src/routes/api/search and src/routes/api/posts/[id]. Choose Site with server under Deployment in Site settings (with Developer mode on) to publish them to a host or export them as a Node.js server, then publish or export again.');
+    expect(r.message).toBe('The website is set to Static site, which cannot answer pages or API endpoints that need a server: src/routes/api/search and src/routes/api/posts/[id]. Choose Site with server under Deployment in Site settings (with Developer mode on) to publish them to a host or export them as a Node.js server, then publish or export again.');
     // Another failure of a static build is said as before.
     expect(explainBuildFailure(starter(), { error: 'Something else broke', logs: ['  - src/routes/api/search'] }).message).not.toContain('Node.js server');
     expect(r.warnings[0]).toContain('export const prerender = true');

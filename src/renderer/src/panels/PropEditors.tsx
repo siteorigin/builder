@@ -7,6 +7,8 @@ import { isEntryBinding, refKey } from '@shared/types';
 import { copiesWrong } from '@shared/api';
 import { ICONS } from '@shared/icons';
 import { ICON_GROUPS, ICON_ORDER, iconName, searchIcons, searchSvgIcons, svgIconOptions, type SvgIconOption } from '../lib/icon-search';
+import { hasStorefront } from '@engine/storefront-templates';
+import { storefrontPath } from '@shared/storefront/routes';
 import { resolveAssetIcon } from '@shared/asset-icons';
 import { api, copyTextAction, getState, markDraft, setState, toast, useStore, type PendingEdit } from '../store';
 import { isImeComposing } from '../lib/ime';
@@ -55,6 +57,7 @@ import { openPost, selectPage } from '../lib/actions';
 import { placedFeedRows, resolveRef, sampleQuery } from '../lib/model';
 import { groupFields, listItemImage, listRowTitle, type PropGroup } from '@shared/fields';
 import type { TableEdit } from '@engine/table';
+import { ShopifyBindingField } from './ShopifyBindingField';
 import { TableEditor } from './TableEditor';
 import { menuGroups, menuRoom, shownUnder } from '@engine/tree';
 import { suppliedDescription } from '@engine/sample-content';
@@ -645,6 +648,8 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
     if (t === v.type) return setPending(null);
     if (t === 'none') onChange({ type: 'none', target: '' });
     else if (t === 'collection' && indexes.length) onChange({ type: t, target: indexes.find((x) => x.id === lastIndex.current)?.id ?? indexes[0].id, ...(v.newTab ? { newTab: true } : {}) });
+    // The storefront starts at the shop's own page; which page it goes to is then typed beside it (#3219).
+    else if (t === 'storefront') onChange({ type: t, target: 'shop', ...(v.newTab ? { newTab: true } : {}) });
     else if (t === 'feed') onChange({ type: t, target: RSS_HREF, ...(v.newTab ? { newTab: true } : {}) });
     else if (t === 'entry' && lastEntry.current && linkableEntries(state).some((e) => e.id === lastEntry.current)) onChange({ type: t, target: lastEntry.current, ...(v.newTab ? { newTab: true } : {}) });
     else if (t === 'document' && lastDocument.current && Object.hasOwn(state.assets.assets, lastDocument.current) && isLibraryDocument(state.assets.assets[lastDocument.current])) onChange({ type: t, target: lastDocument.current });
@@ -678,7 +683,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
   const still = pending && v.type !== 'none' ? `Until you choose where it goes, the link still ${saved}.` : problem && v.type === type && v.target ? `Until it’s corrected, the link still ${saved}.` : null;
   const kindId = givenKindId ?? `${pendingId}-kind`;
   const destId = `${pendingId}-dest`;
-  const destLabel = type === 'page' ? 'Page' : type === 'collection' ? 'Collection' : type === 'entry' ? 'Entry' : type === 'document' ? 'Document' : type === 'feed' ? 'Feed' : type === 'anchor' ? 'Section' : type === 'tel' ? 'Number' : 'Address';
+  const destLabel = type === 'page' ? 'Page' : type === 'collection' ? 'Collection' : type === 'entry' ? 'Entry' : type === 'document' ? 'Document' : type === 'feed' ? 'Feed' : type === 'storefront' ? 'Page' : type === 'anchor' ? 'Section' : type === 'tel' ? 'Number' : 'Address';
   const destMissing = !pending && v.type === 'collection' && !indexes.some((x) => x.id === v.target);
   // An entry link whose entry is gone, or has no page of its own any more.
   const linkedEntry = v.type === 'entry' ? findEntry(state, v.target) : undefined;
@@ -699,6 +704,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
             {(anyLinkable || type === 'entry' || v.type === 'entry') && <option value="entry">Entry</option>}
             <option value="document">Document</option>
             {(anyFeed || type === 'feed' || v.type === 'feed') && <option value="feed">RSS feed</option>}
+            {(hasStorefront(state.site) || type === 'storefront') && <option value="storefront">Shopify storefront</option>}
           </optgroup>
           <optgroup label="Elsewhere">
             <option value="url">Web address</option>
@@ -843,14 +849,17 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
                     return wrong ? { message: wrong } : null;
                   }}
                   onProblem={(p) => setProblem(p?.message ?? null)}
-                  ariaLabel={named(type === 'url' ? 'Web address' : type === 'email' ? 'Email address' : 'Phone number')}
-                  placeholder={type === 'url' ? 'https://example.com' : type === 'email' ? 'hello@example.com' : '+1 555 0100'}
+                  ariaLabel={named(type === 'storefront' ? 'Storefront page' : type === 'url' ? 'Web address' : type === 'email' ? 'Email address' : 'Phone number')}
+                  placeholder={type === 'storefront' ? 'products/handle' : type === 'url' ? 'https://example.com' : type === 'email' ? 'hello@example.com' : '+1 555 0100'}
                   onCommit={(t) => {
                     if (!t.trim()) return;
                     // A web address typed over another keeps what the author said about the site; any other kind has none.
-                    onChange(withRels({ type, target: t.trim(), newTab: type === 'url' ? v.newTab : undefined }, v.type === type ? v.rel : undefined));
+                    onChange(withRels({ type, target: t.trim(), newTab: type === 'url' || type === 'storefront' ? v.newTab : undefined }, v.type === type ? v.rel : undefined));
                   }}
                 />
+              )}
+              {type === 'storefront' && !problem && (
+                <div className="field-hint">{hasStorefront(state.site) ? 'shop, search, cart, products/handle or collections/handle.' : 'The site is no longer connected to a Shopify store, so the link shows its words alone.'}</div>
               )}
               {/* Mounted with a page link, so the note a page change leaves is announced. */}
               {type === 'page' && (
@@ -948,7 +957,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
         )}
       </div>
       {/* A new tab only means something for pages and web addresses; mail and phone links open their own apps. */}
-      {!pending && !sameTab && (v.type === 'page' || v.type === 'url' || v.type === 'collection' || v.type === 'entry' || v.type === 'feed') && <SwitchRow checked={!!v.newTab} onChange={(n) => onChange({ ...v, newTab: n })} label="Open in a new tab" />}
+      {!pending && !sameTab && (v.type === 'page' || v.type === 'url' || v.type === 'collection' || v.type === 'entry' || v.type === 'feed' || v.type === 'storefront') && <SwitchRow checked={!!v.newTab} onChange={(n) => onChange({ ...v, newTab: n })} label="Open in a new tab" />}
       {/* A form's next page is gone to by script, never by a link: nothing there is read by search engines. */}
       {!pending && !sameTab && v.type === 'url' && <LinkRelDisclosure value={v.rel} onChange={(rel) => onChange(withRels(v, rel))} />}
     </div>
@@ -1158,6 +1167,7 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
   }
   if (v.type === 'document') return Object.hasOwn(state.assets.assets, v.target) && isLibraryDocument(state.assets.assets[v.target]) ? `downloads ${state.assets.assets[v.target].name}` : 'goes nowhere';
   if (v.type === 'feed') return siteFeedGap(state) ? 'goes nowhere' : 'goes to the RSS feed';
+  if (v.type === 'storefront') return hasStorefront(state.site) ? `goes to ${storefrontPath(v.target) ?? v.target}` : 'goes nowhere';
   if (v.type === 'email') return `emails ${v.target}`;
   if (v.type === 'tel') return `calls ${v.target}`;
   // In a shared header or footer, a section some of its pages lack still works on the ones that have it.
@@ -2380,6 +2390,8 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
       return <IconPicker id={id} describedBy={describedBy} value={String(value ?? schema.default)} onChange={onChange} label={label ?? schema.label} />;
     case 'choices':
       return <ChoicesEditor schema={schema} value={value} onChange={onChange} label={label} />;
+    case 'shopify':
+      return <ShopifyBindingField schema={schema} value={value} onChange={onChange} state={state} label={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} everywhere={everywhere} />;
     case 'token': {
       // The site's tokens of the property's group, by name. One a theme switch took away stays shown until changed.
       const ref = value && typeof value === 'object' ? (value as { token?: unknown }).token : undefined;

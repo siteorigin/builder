@@ -17,6 +17,8 @@ import type { CollectionDoc, CollectionFieldSchema, CollectionStructuredData, En
 import { POSTS_COLLECTION_ID, collectionKind, entryRoute, findEntry, isDraftEntry, isEntryPath } from './collections';
 import { publicUrl } from './public-url';
 import { routeUrl } from './routes';
+import { isShopifyConnection } from './shopify/connection';
+import { storefrontPath } from './storefront/routes';
 import { linkQuery } from './richtext';
 import { checkAvailability, checkCurrency, checkEventDate, checkPrice, endsBeforeStart, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
 import { checkProfileUrl, checkTelephone, type Checked } from './site-identity';
@@ -283,6 +285,12 @@ function checkEntryFact(fact: EntryStructuredFact, value: unknown, site: EntrySi
       if (url === null) return no('The offer address links to a page the site doesn’t publish: link to a published page or entry instead.');
       // The site's own address for it, as its pages name it: no limit an address typed by hand is held to.
       return ok(url);
+    }
+    if (value.type === 'storefront') {
+      // A page of the connected store's storefront (#3219).
+      const base = publicUrl(site.site);
+      const path = isShopifyConnection(site.site.shopify) ? storefrontPath(value.target) : null;
+      return base === null ? ok('') : path ? ok(base + path) : no('The offer address links to a store page the site doesn’t have: connect the site to its store, or link to a published page instead.');
     }
     if (value.type !== 'url') return no('The offer address is a web page: link to a page or entry of this site, or to a full web address (https://…).');
     return checkProfileUrl(value.target, 'The offer address');

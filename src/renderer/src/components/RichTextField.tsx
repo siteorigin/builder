@@ -242,7 +242,7 @@ interface LinkDraft {
 }
 
 /** Whether a link can open a new tab: one that takes a visitor to a page. Mail and phone links open their own apps. */
-const tabbed = (l: LinkValue | null): boolean => !!l && (l.type === 'page' || l.type === 'url' || l.type === 'collection' || l.type === 'entry' || l.type === 'feed');
+const tabbed = (l: LinkValue | null): boolean => !!l && (l.type === 'page' || l.type === 'url' || l.type === 'collection' || l.type === 'entry' || l.type === 'feed' || l.type === 'storefront');
 
 /**
  * A rich text field: its text form in a textarea, with buttons for bold, italic, links, subheadings, quotes and lists, so none needs typed
@@ -526,7 +526,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
     const snapshot = getState();
     const live = snapshot.snapshot?.state;
     const preview = snapshot.runtime.state === 'ready' ? snapshot.runtime.url : null;
-    const read = pastedRichText(html, pages, preview, live ? collectionIndexRoutes(live) : {});
+    const read = pastedRichText(html, pages, preview, live ? collectionIndexRoutes(live) : {}, live ? linkRoutes(live) : {});
     // Where the field shows no subheadings or quotes, they are paragraphs.
     const blocks = paragraphs ? read.blocks.map((b) => (b.type === 'h3' || b.type === 'h4' || b.type === 'blockquote' ? { type: 'p' as const, spans: b.spans } : b)) : read.blocks;
     const made = pasteEdit(now, blocks, pages);

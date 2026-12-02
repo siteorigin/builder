@@ -147,13 +147,17 @@ describe('operation documents', () => {
   const NAMES: Record<OperationName, string> = {
     listProducts: 'ListProducts',
     getProduct: 'GetProduct',
+    getProductVariant: 'GetProductVariant',
+    getProductPurchase: 'GetProductPurchase',
+    getProductsById: 'GetProductsById',
+    getCollectionsById: 'GetCollectionsById',
     listCollections: 'ListCollections',
     getCollection: 'GetCollection',
     search: 'Search',
     predictiveSearch: 'PredictiveSearch',
     getLocalization: 'GetLocalization',
     getCart: 'GetCart',
-    getCheckoutUrl: 'GetCheckoutUrl',
+    getCheckout: 'GetCheckout',
     createCart: 'CreateCart',
     addLines: 'AddCartLines',
     updateLines: 'UpdateCartLines',
@@ -205,9 +209,43 @@ describe('operation documents', () => {
   it('asks catalogue and cart requests in the market, and sends cart changes as mutations', () => {
     for (const [name, text] of Object.entries(DOCUMENTS) as Array<[OperationName, string]>) {
       expect(text.startsWith('mutation '), name).toBe(MUTATIONS.has(name));
-      expect(text.includes('@inContext(country: $country, language: $language)'), name).toBe(name !== 'getCheckoutUrl');
+      expect(text.includes('@inContext(country: $country, language: $language)'), name).toBe(name !== 'getCheckout');
     }
     expect([...MUTATIONS].sort()).toEqual(['addLines', 'applyDiscounts', 'createCart', 'removeLines', 'setBuyerIdentity', 'updateLines']);
+  });
+});
+
+describe('what the shop components ask', () => {
+  const ID = 'gid://shopify/Product/1';
+  const options = [{ name: 'Size', value: 'S' }];
+
+  it('asks for one exact combination, and tells a missing one from a missing product', async () => {
+    const { c, sent } = client([
+      reply('GetProductVariant', { data: { product: { id: ID, variantBySelectedOptions: { id: 'gid://shopify/ProductVariant/9', availableForSale: false } } } }),
+      reply('GetProductVariant', { data: { product: { id: ID, variantBySelectedOptions: null } } }),
+      reply('GetProductVariant', { data: { product: null } })
+    ]);
+    expect(await c.getProductVariant({ id: ID, selectedOptions: options })).toMatchObject({ availableForSale: false });
+    expect(await c.getProductVariant({ id: ID, selectedOptions: options })).toBeNull();
+    expect(await c.getProductVariant({ id: ID, selectedOptions: options })).toBe('no-product');
+    expect(sent[0].body.variables).toMatchObject({ id: ID, selectedOptions: options });
+  });
+
+  it('gives what each ID names in the order asked, null where the store has none, and asks nothing for no IDs', async () => {
+    const { c, calls } = client([reply('GetProductsById', { data: { nodes: [{ id: 'gid://shopify/Product/2' }, null, {}] } })]);
+    const found = await c.getProductsById(['gid://shopify/Product/1', 'gid://shopify/Product/2', 'gid://shopify/Collection/3']);
+    expect(found.map((p) => p?.id ?? null)).toEqual([null, 'gid://shopify/Product/2', null]);
+    expect(await c.getCollectionsById([])).toEqual([]);
+    expect(calls()).toBe(1);
+    await expect(c.getProductsById(Array(251).fill(ID))).rejects.toThrow(RangeError);
+  });
+
+  it('reads a product’s first two variants for a Quick add', async () => {
+    const bought = { id: ID, requiresSellingPlan: false, variants: { nodes: [{ id: 'gid://shopify/ProductVariant/1' }, { id: 'gid://shopify/ProductVariant/2' }], pageInfo: { hasNextPage: true, endCursor: 'x' } } };
+    const { c } = client([reply('GetProductPurchase', { data: { product: bought } }), reply('GetProductPurchase', { data: { product: null } })]);
+    expect((await c.getProductPurchase({ id: ID }))?.variants.nodes).toHaveLength(2);
+    expect(DOCUMENTS.getProductPurchase).toMatch(/variants\(first: 2\)/);
+    expect(await c.getProductPurchase({ id: ID })).toBeNull();
   });
 });
 
@@ -341,10 +379,10 @@ describe('requests and answers', () => {
   });
 
   it('asks in the connection’s market, or the one given, and never for the checkout address', async () => {
-    const { c, sent } = client([reply('ListProducts', productsPage1), reply('CreateCart', cartCreate), reply('GetCheckoutUrl', cartCheckoutUrl)], { ...LIVE, market: { country: 'CA', language: 'FR' } });
+    const { c, sent } = client([reply('ListProducts', productsPage1), reply('CreateCart', cartCreate), reply('GetCheckout', cartCheckoutUrl)], { ...LIVE, market: { country: 'CA', language: 'FR' } });
     await c.listProducts({ first: 1 });
     await c.createCart({ buyerIdentity: { countryCode: 'CA' } });
-    await c.getCheckoutUrl(CART_ID);
+    await c.getCheckout(CART_ID);
     expect(sent.map((s) => s.body.variables)).toEqual([
       { first: 1, country: 'CA', language: 'FR' },
       { input: { buyerIdentity: { countryCode: 'CA' } }, country: 'CA', language: 'FR' },
@@ -424,19 +462,37 @@ describe('carts', () => {
     expect(discounted.warnings).toEqual([{ code: 'DISCOUNT_NOT_FOUND', message: 'Enter a valid discount code', target: CART_ID }]);
   });
 
-  it('reads a cart that is gone as null, and the checkout address only as https', async () => {
+  it('reads a cart that is gone as null, and the checkout address only as https, with the store’s primary domain', async () => {
+    const shop = { primaryDomain: { host: 'candles.hydrogen.mock.shop' } };
     const { c } = client([
       reply('GetCart', cartNotFound),
-      reply('GetCheckoutUrl', cartCheckoutUrl),
-      reply('GetCheckoutUrl', cartNotFound),
-      reply('GetCheckoutUrl', { data: { cart: { checkoutUrl: 'http://candles.hydrogen.mock.shop/checkout' } } }),
-      reply('GetCheckoutUrl', { data: { cart: { checkoutUrl: 'javascript:alert(1)' } } })
+      reply('GetCheckout', cartCheckoutUrl),
+      reply('GetCheckout', cartNotFound),
+      reply('GetCheckout', { data: { cart: { checkoutUrl: 'http://candles.hydrogen.mock.shop/checkout' }, shop } }),
+      reply('GetCheckout', { data: { cart: { checkoutUrl: 'javascript:alert(1)' }, shop } }),
+      reply('GetCheckout', { data: { cart: { checkoutUrl: 'https://Shop.Example.com/cart/c/1' }, shop: { primaryDomain: { host: 'Shop.Example.com' } } } }),
+      reply('GetCheckout', { data: { cart: { checkoutUrl: 'https://shop.example.com/cart/c/1' }, shop: null } })
     ]);
     expect(await c.getCart(CART_ID)).toBeNull();
-    expect(await c.getCheckoutUrl(CART_ID)).toBe('https://candles.hydrogen.mock.shop/checkout');
-    expect(await c.getCheckoutUrl(CART_ID)).toBeNull();
-    expect((await failure(c.getCheckoutUrl(CART_ID))).kind).toBe('invalid-response');
-    expect((await failure(c.getCheckoutUrl(CART_ID))).kind).toBe('invalid-response');
+    expect(await c.getCheckout(CART_ID)).toEqual({ url: 'https://candles.hydrogen.mock.shop/checkout', primaryDomain: 'candles.hydrogen.mock.shop' });
+    expect(await c.getCheckout(CART_ID)).toBeNull();
+    expect((await failure(c.getCheckout(CART_ID))).kind).toBe('invalid-response');
+    expect((await failure(c.getCheckout(CART_ID))).kind).toBe('invalid-response');
+    // The host is compared in lower case, as a URL reads it.
+    expect(await c.getCheckout(CART_ID)).toEqual({ url: 'https://shop.example.com/cart/c/1', primaryDomain: 'shop.example.com' });
+    expect(await c.getCheckout(CART_ID)).toEqual({ url: 'https://shop.example.com/cart/c/1', primaryDomain: null });
+  });
+
+  it('takes an answer without the field Shopify answers in for an invalid one, never for a cart gone or a change made', async () => {
+    const { c, sent } = client([reply('GetCart', { data: {} }), reply('CreateCart', { data: {} }), reply('AddCartLines', { data: { cartLinesAdd: null } }), reply('GetCheckout', { data: { shop: null } })]);
+    expect((await failure(c.getCart(CART_ID))).kind).toBe('invalid-response');
+    expect((await failure(c.createCart({ lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] }))).kind).toBe('invalid-response');
+    expect((await failure(c.addLines(CART_ID, [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }]))).kind).toBe('invalid-response');
+    expect((await failure(c.getCheckout(CART_ID))).kind).toBe('invalid-response');
+    // Each was asked once: none is sent again for it.
+    expect(sent.map((s) => operationName(s.body.query))).toEqual(['GetCart', 'CreateCart', 'AddCartLines', 'GetCheckout']);
+    // The checkout's question names the store's primary domain, so the address can be checked against it.
+    expect(sent[3].body.query).toMatch(/shop\s*\{\s*primaryDomain\s*\{\s*host/);
   });
 });
 

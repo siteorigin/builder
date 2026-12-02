@@ -17,6 +17,7 @@ let page: Page;
 let script = '';
 
 const state = {
+  site: {},
   pages: { about: { id: 'about', route: '/about/' } },
   collections: {
     posts: {

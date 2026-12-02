@@ -98,7 +98,7 @@ export type StyleProps = Record<string, StyleValue>;
  */
 export type ResponsiveStyles = Partial<Record<StyleScopeKey, StyleProps>>;
 
-export type LinkType = 'none' | 'page' | 'url' | 'email' | 'tel' | 'anchor' | 'document' | 'entry' | 'collection' | 'feed';
+export type LinkType = 'none' | 'page' | 'url' | 'email' | 'tel' | 'anchor' | 'document' | 'entry' | 'collection' | 'feed' | 'storefront';
 /** The relationships an author can declare on a link to another site, in the order they are stored and written. */
 export const LINK_RELS = ['nofollow', 'sponsored', 'ugc'] as const;
 export type LinkRel = (typeof LINK_RELS)[number];
@@ -106,7 +106,7 @@ export interface LinkValue {
   type: LinkType;
   /**
    * Page ID, URL, email address, telephone number, anchor ID, a document's asset ID, a collection entry's ID or (for
-   * a link to a collection's index, the first page of its list) the collection's ID, depending on `type`. A `feed` link's target is the site's RSS feed's address, `/rss.xml`. Entry IDs are
+   * a link to a collection's index, the first page of its list) the collection's ID, depending on `type`. A `feed` link's target is the site's RSS feed's address, `/rss.xml`. A `storefront` link's is a page of the connected Shopify store's storefront: `shop`, `search`, `cart`, `products/{handle}` or `collections/{handle}`. Entry IDs are
    * unique across the project, so an entry link names no collection.
    */
   target: string;
@@ -409,6 +409,22 @@ export interface TokenProp extends PropBase {
   tokenGroup: TokenGroup;
   default: { token: string };
 }
+/**
+ * A product or collection of the site's Shopify store, chosen per placement (#3220): its store, its ID and its handle
+ * when it was chosen (shared/shopify/connection.ts), or null for none. A design never starts with one, since it would
+ * name one store's catalogue. A value that names a store other than the site's stays until it is chosen again.
+ */
+export interface ShopifyBindingProp extends PropBase {
+  type: 'shopify';
+  bindingKind: import('./shopify/connection').ShopifyBinding['kind'];
+  default: null;
+}
+/**
+ * Whether two property types hold the same kind of value: the same type, and for a token the same group, for a Shopify
+ * property both products or both collections. A list's or an object's fields are compared on their own.
+ */
+export const sameValueType = (a: PropSchema | ScalarPropSchema, b: PropSchema | ScalarPropSchema): boolean =>
+  a.type === b.type && (a.type !== 'token' || a.tokenGroup === (b as TokenProp).tokenGroup) && (a.type !== 'shopify' || a.bindingKind === (b as ShopifyBindingProp).bindingKind);
 export type ScalarPropSchema =
   | StringProp
   | RichTextProp
@@ -421,7 +437,8 @@ export type ScalarPropSchema =
   | AudioProp
   | IconProp
   | ChoicesProp
-  | TokenProp;
+  | TokenProp
+  | ShopifyBindingProp;
 export interface ListProp extends PropBase {
   type: 'list';
   itemLabel: string;
@@ -905,7 +922,7 @@ export interface VariantAxis {
 /** Kinds of element a slot can take besides placed components, as stored: a heading and a paragraph are both text. */
 export type SlotPrimitive = 'element' | 'text' | 'image' | 'link' | 'icon' | 'divider';
 export const SLOT_PRIMITIVES: readonly SlotPrimitive[] = ['element', 'text', 'image', 'link', 'icon', 'divider'];
-export const COMPONENT_CATEGORIES: readonly ComponentCategory[] = ['hero', 'content', 'social-proof', 'conversion', 'media', 'layout', 'shell', 'primitive', 'custom'];
+export const COMPONENT_CATEGORIES: readonly ComponentCategory[] = ['hero', 'content', 'social-proof', 'conversion', 'commerce', 'media', 'layout', 'shell', 'primitive', 'custom'];
 
 /**
  * A place in a component where each placement puts content of its own. With none of `categories`, `componentIds` and
@@ -1037,7 +1054,7 @@ export interface ComponentDefinition {
   insertAs?: 'section' | 'element';
 }
 
-export type ComponentCategory = 'hero' | 'content' | 'social-proof' | 'conversion' | 'media' | 'layout' | 'shell' | 'primitive' | 'custom';
+export type ComponentCategory = 'hero' | 'content' | 'social-proof' | 'conversion' | 'commerce' | 'media' | 'layout' | 'shell' | 'primitive' | 'custom';
 
 // ---------------------------------------------------------------------------
 // Tokens
@@ -1406,6 +1423,13 @@ export interface SiteDoc {
    * src/lib/siteorigin/shopify/. Absent: the site sells nothing.
    */
   shopify?: import('./shopify/connection').ShopifyConnection;
+  /**
+   * How the website's storefront is made while the site is connected to a store (#3219): the project components that
+   * are its Product and Collection templates (absent: the default design, engine/storefront-templates.ts), how many
+   * seconds a site with a server keeps a catalogue answer (absent: 30, 0: none), and whether a static website builds
+   * the pages of the products and collections it finds (absent: it does).
+   */
+  storefront?: { productTemplate?: string; collectionTemplate?: string; cacheSeconds?: number; prerender?: false };
 }
 
 /** The site's name and default search description in one of its other languages; a piece left out is the site's own. */

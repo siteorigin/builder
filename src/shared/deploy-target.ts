@@ -12,6 +12,7 @@
  * the app's own builds never carry.
  */
 import type { DeployTarget, SiteDoc } from './types';
+import { isShopifyConnection } from './shopify/connection';
 
 export const DEPLOY_TARGETS: readonly DeployTarget[] = ['static', 'node'];
 
@@ -53,13 +54,19 @@ export interface ServerCode {
 export const pickedDeployTarget = (code: ServerCode): DeployTarget => (code.routes.length || code.hook ? 'node' : 'static');
 
 /**
- * How Publish to web publishes the site (#2798): always with a server while an API endpoint needs one; else, in
- * Developer mode, as the developer set it under Deployment; and otherwise as SiteOrigin Builder picks from what the site
+ * Whether the author chooses how the site is published: in Developer mode, and on a site connected to a Shopify store
+ * (#3219), whose product pages a server makes on each visit and a static website builds ahead.
+ */
+export const choosesDeployTarget = (site: Pick<SiteDoc, 'shopify'>, developer: boolean): boolean => developer || isShopifyConnection(site.shopify);
+
+/**
+ * How Publish to web publishes the site (#2798): always with a server while an API endpoint needs one; else, where the
+ * author chooses (choosesDeployTarget), as they set it under Deployment; and otherwise as SiteOrigin Builder picks from what the site
  * contains (pickedDeployTarget).
  */
-export function publishDeployTarget(site: Pick<SiteDoc, 'deployTarget'>, code: ServerCode, developer: boolean): DeployTarget {
+export function publishDeployTarget(site: Pick<SiteDoc, 'deployTarget' | 'shopify'>, code: ServerCode, developer: boolean): DeployTarget {
   if (code.routes.length) return 'node';
-  if (developer && site.deployTarget) return site.deployTarget;
+  if (choosesDeployTarget(site, developer) && site.deployTarget) return site.deployTarget;
   return pickedDeployTarget(code);
 }
 
@@ -68,7 +75,7 @@ export function publishDeployTarget(site: Pick<SiteDoc, 'deployTarget'>, code: S
  * look everywhere settles it either way; one that couldn't only when what it did find already needs a server, since
  * anything more it missed could only add server code. Null while it isn't settled.
  */
-export function settledDeployTarget(site: Pick<SiteDoc, 'deployTarget'>, code: ServerCode & { complete: boolean }, developer: boolean): DeployTarget | null {
+export function settledDeployTarget(site: Pick<SiteDoc, 'deployTarget' | 'shopify'>, code: ServerCode & { complete: boolean }, developer: boolean): DeployTarget | null {
   const target = publishDeployTarget(site, code, developer);
   return code.complete || target === 'node' ? target : null;
 }

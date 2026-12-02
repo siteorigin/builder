@@ -22,6 +22,7 @@ import { sha256Hex } from '@shared/sha256';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { usesThemeToggle } from './color-scheme';
+import { sellsOnline } from './shopify-cart';
 import { searchesSite } from './search';
 import { playsVideo } from './video';
 import { archiveFile } from './archive';
@@ -183,6 +184,8 @@ export type StaticHtmlBlocker =
   | 'theme-toggle'
   /** The site offers its search to AI agents (WebMCP) on every page. */
   | 'search-tool'
+  /** The site sells from a Shopify store: its cart and Cart button are on every page. */
+  | 'cart'
   | 'form'
   | 'search'
   | 'video'
@@ -259,7 +262,7 @@ class Checker {
   /** What keeps every page's scripts, whatever the page shows. */
   private siteBlocker(): Blocked | null {
     if (this.site === undefined) {
-      this.site = usesThemeToggle(this.state) ? { static: false, blocker: 'theme-toggle' } : offersSearchTool(this.state) ? { static: false, blocker: 'search-tool' } : null;
+      this.site = usesThemeToggle(this.state) ? { static: false, blocker: 'theme-toggle' } : offersSearchTool(this.state) ? { static: false, blocker: 'search-tool' } : sellsOnline(this.state) ? { static: false, blocker: 'cart' } : null;
     }
     return this.site;
   }
@@ -461,6 +464,8 @@ export function staticHtmlReason(v: Blocked): string {
       return 'The site’s Light/Dark switch needs JavaScript on every page.';
     case 'search-tool':
       return 'The site offers its search to AI agents, which needs JavaScript on every page.';
+    case 'cart':
+      return 'The site’s cart, from its Shopify store, needs JavaScript on every page.';
     case 'form':
       return `${who} needs JavaScript to send.`;
     case 'search':

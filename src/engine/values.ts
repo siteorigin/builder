@@ -2,11 +2,13 @@ import type { AudioValue, ChoiceOption, Collection, ImageValue, LinkRel, LinkVal
 import { MAX_FILE_URL } from '@shared/video';
 import { canonicalRels } from '@shared/link-rel';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
-import { asPlainLine, articleLines, articleOnly, cleanBlocks, cleanSpans, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, isTableBlock, startsAfresh, tableFits, type ArticleLinesState, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns, type RichRoutes } from '@shared/richtext';
+import { asPlainLine, articleLines, articleOnly, cleanBlocks, cleanSpans, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, isTableBlock, startsAfresh, tableFits, type ArticleLinesState, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, STOREFRONT_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns, type RichRoutes } from '@shared/richtext';
 import { collectionRoutes, findEntry, isArchiveGrouping, isTermId } from '@shared/collections';
 import { archivePages, collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
 import { RSS_HREF } from '@shared/rss-files';
+import { isShopifyConnection } from '@shared/shopify/connection';
+import { storefrontPath, storefrontTarget } from '@shared/storefront/routes';
 import { newId } from '@shared/ids';
 import { isCalendarDate } from '@shared/dates';
 import { fail, topLevelCount } from './tree';
@@ -16,6 +18,7 @@ import { ASSET_ICON_PREFIX, assetIconProblem, parseAssetIcon } from '@shared/ass
 import { normalizeTable, TABLE_LIMITS, type CellReader } from './table';
 import { declaredTokens } from './tokens';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
+import { shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';
 import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from '@shared/required';
 
 const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.hasOwn(rec, key) ? rec[key] : undefined);
@@ -82,6 +85,8 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     if (v.startsWith(DOCUMENT_LINK_PREFIX)) return normalizeLink({ type: 'document', target: v.slice(DOCUMENT_LINK_PREFIX.length) }, state, label);
     // An entry's page by the entry's ID, with an optional ?query.
     if (v.startsWith(ENTRY_LINK_PREFIX)) return normalizeLink({ type: 'entry', ...entryTarget(v.slice(ENTRY_LINK_PREFIX.length)) }, state, label);
+    // A page of the store's storefront (#3219): storefront:shop, storefront:products/<handle>.
+    if (v.startsWith(STOREFRONT_LINK_PREFIX)) return normalizeLink({ type: 'storefront', target: v.slice(STOREFRONT_LINK_PREFIX.length) }, state, label);
     // The site's RSS feed, at its address on this site (#3139).
     if (v.toLowerCase() === RSS_HREF) return { type: 'feed', target: RSS_HREF };
     // A page by its ID or route, with an optional #anchor for a section on it, as rich text links take one.
@@ -94,7 +99,10 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     // Or a collection's index, by its address (the list of posts at /blog/), or one of its terms' archive.
     const archive = hash < 0 ? archiveAt(state, path) : undefined;
     if (archive) return archive;
-    fail(`${label}: "${v}" is not a page ID, route (with an optional #anchor), the address of a collection's index, entry:<entry ID>, /rss.xml (the site's RSS feed), https URL, mailto:, tel: or #anchor.`);
+    // Or of the storefront, while the site is connected to a store.
+    const store = hash < 0 && isShopifyConnection(state.site.shopify) && v.startsWith('/') ? storefrontTarget(route) : null;
+    if (store) return { type: 'storefront', target: store };
+    fail(`${label}: "${v}" is not a page ID, route (with an optional #anchor), the address of a collection's index, entry:<entry ID>, /rss.xml (the site's RSS feed), storefront:<page> (a connected Shopify store's), https URL, mailto:, tel: or #anchor.`);
   }
   if (typeof v !== 'object') fail(`${label}: expected a link object.`);
   const l = v as Partial<LinkValue>;
@@ -153,6 +161,11 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       if (target.toLowerCase() !== RSS_HREF) fail(`${label}: a feed link goes to "${RSS_HREF}", the site's RSS feed.`);
       // A file to read, from its top: no section or query, and a tab of its own when asked for.
       return { type, target: RSS_HREF, ...(l.newTab ? { newTab: true } : {}) };
+    case 'storefront':
+      // A page of the connected store's storefront: what it names is the store's to have, and only its form is checked.
+      if (!isShopifyConnection(state.site.shopify)) fail(`${label}: the site is not connected to a Shopify store, so it has no storefront to link to.`);
+      if (!storefrontPath(target)) fail(`${label}: a storefront link goes to shop, search, cart, products/<handle> or collections/<handle>.`);
+      return { type, target, ...(l.newTab ? { newTab: true } : {}) };
     case 'entry': {
       if (!findEntry(state, target)) fail(`${label}: entry "${target.slice(0, 60)}" does not exist.`);
       // An entry has no sections to jump to yet.
@@ -325,7 +338,7 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     const local = /^\/(?!\/)/.test(t);
     const found = linkFromTarget(target, state.pages, newTab, rel, local ? (indexes ??= collectionIndexRoutes(state)) : {}, local ? (routes ??= linkRoutes(state)) : {});
     // A collection or entry named by its ID is checked as any other link to one: it must be in the project.
-    const out = found?.type === 'collection' || found?.type === 'entry' ? normalizeLink(found, state, label, scope) : found;
+    const out = found?.type === 'collection' || found?.type === 'entry' || found?.type === 'storefront' ? normalizeLink(found, state, label, scope) : found;
     if (!out && target.startsWith('/')) fail(`${label}: no page or entry has the route "${target.slice(0, 60)}".`);
     // A number that dials nothing (one saved before numbers needed three digits) is refused, never kept as its markup.
     if (!out && /^tel:/i.test(t)) fail(`${label}: "${t.slice(4, 44)}" is not a valid telephone number.`);
@@ -640,7 +653,23 @@ function scalarValue(schema: ScalarPropSchema, v: unknown, state: ProjectState, 
       return normalizeChoices(v, label, stored);
     case 'token':
       return normalizeTokenRef(schema.tokenGroup, v, state, label, stored);
+    case 'shopify':
+      return normalizeShopifyBinding(schema.bindingKind, v, label);
   }
+}
+
+/**
+ * A Shopify property's value: a product or collection of the kind it takes, or null for none. Only its form is checked:
+ * one that names a store the site is not (or no longer) connected to is kept for its author to choose again, and the
+ * project reports it (engine/validate.ts).
+ */
+export function normalizeShopifyBinding(kind: ShopifyBinding['kind'], v: unknown, label: string): ShopifyBinding | null {
+  if (v === null || v === undefined) return null;
+  const problem = shopifyBindingProblem(v);
+  if (problem) fail(`${label}: expected a Shopify ${kind} chosen from the store, or null for none, but ${problem}`);
+  const b = v as ShopifyBinding;
+  if (b.kind !== kind) fail(`${label}: expected a Shopify ${kind}, not a ${b.kind}.`);
+  return { kind: b.kind, connectionId: b.connectionId, id: b.id, handle: b.handle } as ShopifyBinding;
 }
 
 /**

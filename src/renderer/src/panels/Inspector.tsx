@@ -81,6 +81,7 @@ import { FormChoiceSource } from './FormChoiceSource';
 import { anchorCapable, codeImportantProps, displayName, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
 import { lockCommand, selectionLock, type SelectionLock } from '../lib/locks';
 import type { TableEdit } from '@engine/table';
+import { templateKindOf } from '@engine/storefront-templates';
 import { stateActionRuns } from '@engine/schema';
 import { inferredRole, placementRole, type InsertRole } from '@engine/insert-role';
 import { previewedState, studioChoices } from '../lib/studio';
@@ -3092,10 +3093,13 @@ function styleLook(def: ComponentDefinition, target: StyleTarget) {
 /** Who a change made while editing a component everywhere reaches. */
 function EverywhereScope({ state, def, aside }: { state: ProjectState; def: ComponentDefinition; aside?: ReactNode }) {
   const uses = instancesOf(state, def.id).length;
+  const template = templateKindOf(state, def.id);
   return (
     <Scope tone="definition" icon={<Pencil />} aside={aside}>
       <strong>Editing everywhere.</strong>{' '}
-      {uses === 0
+      {template
+        ? `The storefront’s ${template} pages all show this design.`
+        : uses === 0
         ? 'Not placed on any page yet. Changes apply wherever you add it.'
         : uses === 1
           ? `Used on ${placesText(state, def)} and wherever you add it later. A placement’s own changes still win.`
