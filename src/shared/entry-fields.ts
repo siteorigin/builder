@@ -4,6 +4,9 @@
  * rich text), so a template's elements and the sections placed in it take them where they would take such a property.
  *
  * - `title`, `slug`, `author`, `excerpt`: the entry's own text (`slug` is its address segment, read-only).
+ * - `externalId`: the ID of the record a synced entry was written from in its external source, as the source gives it
+ *   (read-only): what a component on the entry's page or a list's card passes to the source's own API. Offered only in
+ *   a synced collection, but read in any, as empty for an entry no source wrote, so a binding outlives a detach.
  * - `publishedAt`, `updatedAt`: the dates, written as readers of the site's language write them; a text's `datetime`
  *   reads the date itself (YYYY-MM-DD).
  * - `featuredImage`: the entry's library picture, with its own description of it, else the library's suggested alt text.
@@ -33,7 +36,7 @@
  * A collection whose entries have no text of their own (`hasBody: false`) has no `body` or `readingTime`.
  */
 import type { AudioValue, Collection, CollectionFieldSchema, EntryDoc, ImageValue, LinkValue, ListFieldSchema, ListItem, PropSchema, ProjectState, ReferenceFieldSchema, RichText } from './types';
-import { collectionHasBody, hasDetailPages } from './collections';
+import { collectionHasBody, hasDetailPages, isSyncedCollection } from './collections';
 import { libraryAlt } from './asset-alt';
 import { formatCalendarDate, isCalendarDate } from './dates';
 import { collectionLanguage } from './languages';
@@ -47,6 +50,7 @@ import { EMPTY_AUDIO, audioAssetPath, audioUrlProblem, isAudioValue } from './au
 export const ENTRY_FIELD_NAMES = [
   'title',
   'slug',
+  'externalId',
   'publishedAt',
   'updatedAt',
   'author',
@@ -79,6 +83,9 @@ export const ENTRY_DATE_FIELDS: ReadonlySet<string> = new Set(['publishedAt', 'u
 /** The fields an entry without text of its own does not have. */
 const BODY_FIELDS: ReadonlySet<string> = new Set(['body', 'readingTime']);
 
+/** The fields only a synced collection offers: a binding to one still reads in any collection (empty), but a local one is not cluttered with it. */
+const SYNCED_FIELDS: ReadonlySet<string> = new Set(['externalId']);
+
 /** The taxonomy `categories` reads. */
 const CATEGORIES = 'categories';
 
@@ -89,6 +96,8 @@ const BUILT_IN: Record<(typeof ENTRY_FIELD_NAMES)[number], PropSchema> = {
   title: { ...text('Title'), required: true },
   // Every entry has a slug: a layout can pass it on to a property that requires one.
   slug: { ...text('Slug', 'The last segment of the entry\'s address.'), required: true },
+  // Empty for an entry no source wrote, so never one a required property can count on.
+  externalId: text('External ID', "The ID of the record this entry was synced from, in its external source."),
   publishedAt: text('Publication date'),
   updatedAt: text('Last updated'),
   author: text('Author'),
@@ -164,12 +173,13 @@ function linkedReference(collection: Pick<Collection, 'settings'>, field: string
 const hasBuiltIn = (collection: Pick<Collection, 'settings'>, field: string) => Object.hasOwn(BUILT_IN, field) && (!BODY_FIELDS.has(field) || collectionHasBody(collection.settings));
 
 /**
- * Every field a collection's template can read, by the name a binding gives it, with the property schema it
- * behaves as: the built-in fields, one per grouping (`terms.<id>`) and one per custom field (`field.<name>`).
+ * Every field a collection's template offers, by the name a binding gives it, with the property schema it
+ * behaves as: the built-in fields (`externalId` only in a synced collection), one per grouping (`terms.<id>`) and one
+ * per custom field (`field.<name>`). entryFieldSchema reads every field a binding may name, `externalId` in any collection.
  */
 export function entryFieldSchemas(collection: Pick<Collection, 'settings'>): Record<string, PropSchema> {
   const out: Record<string, PropSchema> = {};
-  for (const name of ENTRY_FIELD_NAMES) if (hasBuiltIn(collection, name)) out[name] = BUILT_IN[name];
+  for (const name of ENTRY_FIELD_NAMES) if (hasBuiltIn(collection, name) && (!SYNCED_FIELDS.has(name) || isSyncedCollection(collection.settings))) out[name] = BUILT_IN[name];
   for (const [id, t] of Object.entries(collection.settings.taxonomies ?? {})) {
     const label = typeof t?.label === 'string' ? t.label : id;
     out[`terms.${id}`] = text(label);
@@ -376,6 +386,9 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
       return str(entry.title);
     case 'slug':
       return str(entry.slug);
+    case 'externalId':
+      // As the source gives it, never trimmed: an API matches it exactly.
+      return typeof entry.source?.externalId === 'string' ? entry.source.externalId : '';
     case 'publishedAt':
       return date(entry.publishedAt);
     case 'updatedAt':
