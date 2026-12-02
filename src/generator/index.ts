@@ -111,8 +111,8 @@ import { copyMime, MODERN_FORMATS } from '@shared/picture-formats';
 import { itemOverrideClass, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { effectiveItem } from '@shared/page-teasers';
 import { propBindingSchema } from '@shared/bindings';
-import { feedLimit, isArticleDate, pageArticle } from '@shared/articles';
-import { NO_QUERY, codeEntryQueries, entryQuery, entryQueryKey, feedRowFields, feedRows, type EntryQuery } from '@shared/entry-feed';
+import { isCalendarDate } from '@shared/dates';
+import { NO_QUERY, codeEntryQueries, entryQuery, entryQueryKey, feedLimit, feedRowFields, feedRows, type EntryQuery } from '@shared/entry-feed';
 import { entryRoute, findEntry, isDraftEntry, isEntryPath, orderedEntries, siteEntries, type SiteEntry } from '@shared/collections';
 import { listEmptyMessage } from '@shared/collection-rows';
 import { entryNeighbours, materializeTemplate } from './entry-template';
@@ -313,12 +313,6 @@ export interface ResolveContext {
   state: ProjectState;
   /** The value goes to a code component, which takes each rich text property in the form it declares. */
   forCode?: boolean;
-  /**
-   * The page whose own content is being written, which computed lists (news, an article's header) are worked out
-   * for. Absent in the shared header and footer and inside component designs, which every page shares: a design
-   * gets its page's rows handed down as `so_pages` instead.
-   */
-  pageId?: string;
   /** The collection entry whose page is being written: an entry feed there defaults to its collection and leaves it out. */
   entry?: { collectionId: string; entryId: string };
   /** The archive page being written: the collection whose page it is, and the entries it lists, in order. */
@@ -326,12 +320,12 @@ export interface ResolveContext {
 }
 
 /**
- * The rows a computed list holds where it is placed (see shared/entry-feed.ts), `query` being what an entry feed's
- * placement chose. In a cached run an entry feed's rows are worked out once per state, so a page depends on the rows
- * it lists and not on every entry of the project.
+ * The rows a computed list holds where it is placed (see shared/entry-feed.ts), `query` being what the placement
+ * chose. In a cached run the rows are worked out once per state, so a page depends on the rows it lists and not on
+ * every entry of the project.
  */
 function placedRows(ctx: ResolveContext, schema: Pick<ListProp, 'feed' | 'max'>, query?: EntryQuery): Array<Record<string, unknown>> {
-  if (schema.feed !== 'entries') return feedRows(ctx.state, schema, { pageId: ctx.pageId });
+  if (schema.feed !== 'entries') return [];
   const q = query ?? NO_QUERY;
   const limit = feedLimit(schema);
   const max = Number.isFinite(limit) ? limit : undefined;
@@ -616,8 +610,8 @@ export function resolveValue(schema: PropSchema | undefined, value: unknown, ctx
         ? richTextToParagraphs(toRichText(value ?? schema.default, schema.plainAs))
         : resolveRichText(value ?? schema.default, ctx, schema.plainAs);
     case 'list': {
-      // A computed list holds what the site's pages (or a collection's entries) give it where it is placed, whatever
-      // is stored; an entry feed, what its placement's `query` chose.
+      // A computed list holds what a collection's entries give it where it is placed, whatever is stored: what its
+      // placement's `query` chose.
       const items: Array<Record<string, unknown>> = schema.feed
         ? placedRows(ctx, schema, query)
         : Array.isArray(value)
@@ -3965,7 +3959,7 @@ function overlayScript(ctx: EmitCtx): string {
 function timeContent(ctx: EmitCtx, node: GraphNode & { kind: 'text' }, val: string): string {
   const dt = node.datetime;
   if (dt === undefined || node.rich) return `{${val}}`;
-  if (!isBinding(dt)) return typeof dt === 'string' && isArticleDate(dt.trim()) ? `<time datetime={${js(dt.trim())}}>{${val}}</time>` : `{${val}}`;
+  if (!isBinding(dt)) return typeof dt === 'string' && isCalendarDate(dt.trim()) ? `<time datetime={${js(dt.trim())}}>{${val}}</time>` : `{${val}}`;
   // A bound value is only a date when it is one: a placement's text that is not leaves the words plain.
   useImport(ctx, '{ isDate }', `${RUNTIME_DIR}/util.js`);
   const expr = bindExpr(ctx, dt);
@@ -4491,7 +4485,7 @@ function renderImports(imports: Map<string, string>): string {
 // ---------------------------------------------------------------------------
 
 function propDefaultExpr(name: string, schema: PropSchema, ctx: ResolveContext): string {
-  // A computed list is filled by each placement, for its page; the component's own file never holds articles.
+  // A computed list is filled by each placement, for its page; the component's own file never holds its rows.
   if (schema.type === 'list' && schema.feed) return '[]';
   return valueExpr(name, schema, schema.default, ctx);
 }
@@ -4550,21 +4544,16 @@ function treeTakesEager(state: ProjectState, def: ComponentDefinition, memo: Map
   return found;
 }
 
-/**
- * What a design needs of its page's rows: how many of the newest articles (Infinity: all, 0: none), the page itself,
- * and each entry feed inside it, by the key of what its placement chose (see shared/entry-feed.ts).
- */
+/** What a design needs of its page's rows: each entry feed inside it, by the key of what its placement chose (see shared/entry-feed.ts). */
 interface RowNeeds {
-  articles: number;
-  currentPage: boolean;
   entries: Map<string, { query: EntryQuery; max?: number }>;
 }
 
 /**
- * What of its page's rows a definition needs handed down (`so_pages`), or null for none: the computed lists placed
- * anywhere in its tree (a News list or Article header inside a group made into a component), and what any design or
- * converted code inside it needs in turn. Code that reads `so_pages` gets every article and the page, since its source
- * decides; entry feeds are chosen by a placement's properties, which code does not have, so it gets none.
+ * What of its page's rows a definition needs handed down (`so_pages`), or null for none: the entry feeds placed
+ * anywhere in its tree (a list of posts inside a group made into a component), and what any design or converted code
+ * inside it needs in turn. Code gets the entry feeds its source reads by key (code converted from a design keeps its
+ * design's reads), since a placement's properties, which choose a feed's entries, are not code's to read.
  */
 function pageRowNeeds(state: ProjectState, def: ComponentDefinition, memo: Map<string, RowNeeds | null> = new Map(), path: Set<string> = new Set()): RowNeeds | null {
   // A design's file converted to code needs the rows the design's file needed, given as the design's were (a design
@@ -4593,7 +4582,7 @@ function pageRowNeeds(state: ProjectState, def: ComponentDefinition, memo: Map<s
       for (const [k, q] of pageRowNeeds(state, d, memo, path)?.entries ?? []) entries.set(k, q);
     }
     path.delete(def.id);
-    const needs = { articles: Infinity, currentPage: true, entries };
+    const needs = entries.size ? { entries } : null;
     memo.set(def.id, needs);
     return needs;
   }
@@ -4613,11 +4602,9 @@ function treeRowNeeds(state: ProjectState, def: ComponentDefinition, memo: Map<s
   if (!def.tree || path.has(def.id)) return null;
   if (memo.has(def.id)) return memo.get(def.id)!;
   path.add(def.id);
-  const out: RowNeeds = { articles: 0, currentPage: false, entries: new Map() };
+  const out: RowNeeds = { entries: new Map() };
   const add = (n: RowNeeds | null) => {
     if (!n) return;
-    out.articles = Math.max(out.articles, n.articles);
-    out.currentPage ||= n.currentPage;
     for (const [key, q] of n.entries) out.entries.set(key, q);
   };
   for (const n of Object.values(def.tree.nodes)) {
@@ -4625,21 +4612,17 @@ function treeRowNeeds(state: ProjectState, def: ComponentDefinition, memo: Map<s
     const child = state.components[n.definitionId];
     if (!child) continue;
     for (const p of Object.values(child.properties)) {
-      if (p.type !== 'list' || !p.feed) continue;
+      if (p.type !== 'list' || p.feed !== 'entries') continue;
       if (feedLimit(p) === 0) continue;
-      if (p.feed === 'currentPage') out.currentPage = true;
-      else if (p.feed === 'articles') out.articles = Math.max(out.articles, feedLimit(p));
-      else if (p.feed === 'entries') {
-        // What the placement inside the design chose: its own values, the same on every page that places the design.
-        const query = entryQuery(child.properties, n.props);
-        const max = Number.isFinite(feedLimit(p)) ? feedLimit(p) : undefined;
-        out.entries.set(entryQueryKey(query, max), { query, ...(max !== undefined ? { max } : {}) });
-      }
+      // What the placement inside the design chose: its own values, the same on every page that places the design.
+      const query = entryQuery(child.properties, n.props);
+      const max = Number.isFinite(feedLimit(p)) ? feedLimit(p) : undefined;
+      out.entries.set(entryQueryKey(query, max), { query, ...(max !== undefined ? { max } : {}) });
     }
     add(pageRowNeeds(state, child, memo, path));
   }
   path.delete(def.id);
-  const found = out.articles > 0 || out.currentPage || out.entries.size ? out : null;
+  const found = out.entries.size ? out : null;
   memo.set(def.id, found);
   return found;
 }
@@ -4649,11 +4632,8 @@ function treeRowNeeds(state: ProjectState, def: ComponentDefinition, memo: Map<s
  * the files to show), and no more than it needs: entry feeds' rows by the key of each query.
  */
 function pageRows(rctx: ResolveContext, needs: RowNeeds): Record<string, unknown> {
-  const resolve = (feed: 'articles' | 'currentPage', max?: number) => placedRows(rctx, { feed, ...(max !== undefined ? { max } : {}) }).map((r) => ({ ...r, pageLink: resolveLink(r.pageLink as LinkValue, rctx) }));
   const entries = [...needs.entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return {
-    ...(needs.articles > 0 ? { articles: resolve('articles', Number.isFinite(needs.articles) ? needs.articles : undefined) } : {}),
-    ...(needs.currentPage ? { currentPage: resolve('currentPage') } : {}),
     ...(entries.length
       ? {
           entries: Object.fromEntries(
@@ -4680,7 +4660,7 @@ function designRowsExpr(schema: ListProp, rctx: ResolveContext, query: EntryQuer
   // Each row as a directly placed list's item: its ID and the list's own fields, a row's value or the field's default.
   const filled = feedRowFields(feed);
   const fields = Object.entries(schema.fields).filter(([k]) => k !== 'id').map(([k, f]) => `${js(k)}: ${Object.hasOwn(filled, k) ? `row[${js(k)}]` : js(resolveValue(f, f.default, rctx))}`);
-  let expr = feed === 'entries' ? `(so_pages?.entries?.[${js(entryQueryKey(query, Number.isFinite(limit) ? limit : undefined))}] ?? [])` : `(so_pages?.[${js(feed)}] ?? [])`;
+  let expr = `(so_pages?.entries?.[${js(entryQueryKey(query, Number.isFinite(limit) ? limit : undefined))}] ?? [])`;
   if (Number.isFinite(limit)) expr += `.slice(0, ${limit})`;
   return `${expr}.map((row) => ({ id: row.id${fields.map((f) => `, ${f}`).join('')} }))`;
 }
@@ -4991,7 +4971,7 @@ export function generatePage(state: ProjectState, page: PageDoc, opts: GenerateO
 
 function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): string {
   const file = pageFile(page);
-  const { tree, loops } = prepareLoops(state, page, { state, pageId: page.id });
+  const { tree, loops } = prepareLoops(state, page, { state });
   const ctx: EmitCtx = {
     state,
     file,
@@ -5002,7 +4982,7 @@ function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): 
     loops,
     ctxExpr: `page:${page.id}`,
     items: [],
-    rctx: { state, pageId: page.id },
+    rctx: { state },
     indent: 0,
     locals: new Map()
   };
@@ -5020,12 +5000,10 @@ function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): 
   const site = state.site;
   // What the page says about itself when its link is shared, as the SEO audit and the editor's preview read it.
   const meta = pageMetadata(state, page)!;
-  // A dated article says so, with its publication date in a form other sites and readers can use.
-  const article = pageArticle(page);
   const base = publicUrl(site);
   const alternates = pageAlternates(state, page);
   // Open Graph names every published language, whether or not search engines may list that version.
-  const head = seoHead(state, meta, { article: !!article, alternates: translationVersions(state, page).map((a) => a.language) });
+  const head = seoHead(state, meta, { article: false, alternates: translationVersions(state, page).map((a) => a.language) });
   // The eager section's main picture, asked for straight after the title so it starts loading first.
   const hero = heroPreload(eager.hero);
   if (hero) head.splice(1, 0, hero);
@@ -5053,8 +5031,8 @@ function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): 
  * One instance on its own, as the editor's isolated preview shows it: a Svelte module at `file` that renders the
  * instance inside a <main> of its own, as a page renders its first section, with no header or footer. Its props,
  * variants and identity attributes are emitted as a page placement's are, under the identity context `ctx`.
- * Editor-only: generateProject never makes one. Its computed lists (news, an article's header) are worked out for
- * `pageId` when it shows a placement of that page.
+ * Editor-only: generateProject never makes one. Its breadcrumb shows the trail of `pageId` when it shows a placement
+ * of that page.
  */
 export function generateIsolatedInstance(state: ProjectState, file: string, node: InstanceNode, ctx: string, pageId?: string): string {
   const ectx: EmitCtx = {
@@ -5066,7 +5044,7 @@ export function generateIsolatedInstance(state: ProjectState, file: string, node
     tree: { rootIds: [node.id], nodes: { [node.id]: node } },
     ctxExpr: ctx,
     items: [],
-    rctx: pageId ? { state, pageId } : { state },
+    rctx: { state },
     indent: 1,
     locals: new Map(),
     firstSection: true,
@@ -6432,7 +6410,7 @@ export function generateSitemap(state: ProjectState): string | null {
   if (!base || siteNoindex(state.site)) return null;
   // The pages and entries the sitemap lists by the shared visibility rule: published, not hidden from search engines,
   // and their own canonical address. Pages come first in site order, then entries. Each says the day it last changed when that is known: its
-  // revision date, or else the day it was published (an entry's, or a dated article's).
+  // revision date, or else the day it was published (an entry's).
   const listed = createSeoResolver(state)
     .published()
     .filter((meta): meta is EffectiveSeo & { url: string } => meta.visibility.sitemap && !!meta.url);

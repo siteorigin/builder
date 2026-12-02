@@ -378,9 +378,9 @@ export function listDestinationProblem(state: ProjectState, node: InstanceNode, 
   const connected = !!node.listSources && Object.hasOwn(node.listSources, prop);
   // Asked last: a list filled by hand never needs the walk over the project's designs.
   if ((!connected && !schema.feed && !schema.pageTeaser) || !destination(def.id, prop)) return null;
-  const pages = !connected && schema.feed !== 'entries';
+  const pages = !connected && !schema.feed;
   // A page list's items take what they leave empty from the pages they link to (shared/page-teasers.ts).
-  const from = connected ? "a collection's entries" : schema.feed ? `the site's ${pages ? 'pages' : 'entries'}` : 'the pages its items link to';
+  const from = connected ? "a collection's entries" : schema.feed ? "the site's entries" : 'the pages its items link to';
   return `fills where it sends what visitors write (“${schema.label}”) from ${from}; ${pages ? "a form's destination is set on the form, never read from a page." : NEVER_FROM_ENTRY}`;
 }
 

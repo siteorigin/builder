@@ -299,14 +299,14 @@ describe('Convert to code within what a copy can keep', () => {
     };
     managed(
       'project.news',
-      { news: { type: 'list', label: 'News', itemLabel: 'Story', feed: 'articles', default: [], fields: { title: { type: 'string', label: 'Title', default: '' }, note: { type: 'richtext', label: 'Note', default: normalizeRichText(`[about](${about.route})`, s, 'Note') } } } },
+      { news: { type: 'list', label: 'News', itemLabel: 'Story', feed: 'entries', default: [], fields: { title: { type: 'string', label: 'Title', default: '' }, note: { type: 'richtext', label: 'Note', default: normalizeRichText(`[about](${about.route})`, s, 'Note') } } } },
       { root: { kind: 'element', tag: 'section', children: ['each'] }, each: { kind: 'repeat', list: { $prop: 'news' }, children: ['note'] }, note: { kind: 'text', tag: 'div', rich: true, text: { $item: 'note' } } }
     );
     const outer = managed('project.outernews', {}, { root: { kind: 'element', tag: 'section', children: ['inner'] }, inner: { kind: 'instance', definitionId: 'project.news', props: {} } });
     const node = makeInstance(outer, {});
     home(s).nodes[node.id] = node;
     home(s).rootIds.push(node.id);
-    expect(() => applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'page', id: s.site.homePageId }, nodeId: node.id }])).toThrow(/a list filled in from pages, with a page link in a field's default/);
+    expect(() => applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'page', id: s.site.homePageId }, nodeId: node.id }])).toThrow(/a list that fills itself from a collection's entries, with a page link in a field's default/);
     // A field every row supplies itself never shows its default, and text written before blocks holds no link.
     const news = s.components['project.news'].properties.news as unknown as { fields: Record<string, unknown> };
     news.fields.note = { type: 'richtext', label: 'Note', default: ['Written as a string'] };

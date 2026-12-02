@@ -153,7 +153,7 @@ export function studioContent(state: ProjectState | undefined, def: ComponentDef
   if (!view.placement) return studioSampleProps(def, view.sample);
   const own = chosenContent(state, def, view);
   if (!own || !state) return undefined;
-  // A list connected to a collection, or one that fills itself (news, an article's header), holds the rows the
+  // A list connected to a collection, or one that fills itself (a list of posts), holds the rows the
   // preview shows where it is placed, not the ones saved: those are worked out as the page works them out.
   const computed = Object.entries(def.properties).filter(([name, schema]) => schema.type === 'list' && (schema.feed || (own.listSources && Object.hasOwn(own.listSources, name))));
   if (!computed.length) return own.props;
@@ -162,7 +162,7 @@ export function studioContent(state: ProjectState | undefined, def: ComponentDef
   const props = Object.fromEntries(computed.flatMap(([name]) => (Object.hasOwn(own.props, name) ? [[name, own.props[name]]] : [])));
   const node = { id: '', kind: 'instance' as const, definitionId: def.id, props, ...(own.listSources ? { listSources: own.listSources } : {}) };
   try {
-    const resolved = resolveInstanceProps({ ...def, properties: Object.fromEntries(computed) }, node, own.pageId ? { state, pageId: own.pageId } : { state });
+    const resolved = resolveInstanceProps({ ...def, properties: Object.fromEntries(computed) }, node, { state });
     return { ...own.props, ...Object.fromEntries(computed.map(([name]) => [name, resolved[name]])) };
   } catch {
     return own.props;

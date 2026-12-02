@@ -7,17 +7,20 @@ import { emptySections } from '@generator/checks';
 import { emptySectionWarnings } from '../../src/main/export';
 import { withManagedLists } from './fixtures/empty-sections-designs';
 import { projectDesign } from './fixtures/packs';
-import { addArticleList, ARTICLE_LIST } from './fixtures/articles-designs';
+import { addEntryList, addPosts } from './fixtures/entry-list-design';
 import { P, item, prop } from '@catalogue/dsl';
+
+/** The tests' list of a collection's posts, which fills itself. */
+const ENTRY_LIST = 'test.entry-list';
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 
-/** A blank site with each of the given catalogue components (or the tests' article list) placed on Home with its defaults. */
+/** A blank site with each of the given catalogue components (or the tests' entry list) placed on Home with its defaults. */
 function blankWith(...componentIds: string[]) {
   const s = createStarterState('blank', 'Test Studio', false);
   const placed: InstanceNode[] = [];
   for (const componentId of componentIds) {
-    const id = componentId === ARTICLE_LIST ? addArticleList(s) : installComponent(s, componentId);
+    const id = componentId === ENTRY_LIST ? addEntryList(s) : installComponent(s, componentId);
     const node = makeInstance(s.components[id], {}) as InstanceNode;
     home(s).nodes[node.id] = node;
     home(s).rootIds.push(node.id);
@@ -41,7 +44,6 @@ function managedWith(...componentIds: string[]) {
 function addPage(s: ProjectState, title: string) {
   const id = `p_${title.toLowerCase().replace(/\W+/g, '_')}`;
   const page = { ...structuredClone(home(s)), id, title, route: `/${id}/`, nodes: {}, rootIds: [] };
-  delete (page as { article?: unknown }).article;
   s.pages[id] = page;
   s.site.pageOrder.push(id);
   return page;
@@ -49,7 +51,7 @@ function addPage(s: ProjectState, title: string) {
 
 const health = (s: ProjectState) => validateState(s).filter((d) => d.code === 'SECTION_EMPTY');
 
-const FIVE = ['media.gallery', 'media.carousel', 'media.video', ARTICLE_LIST, 'content.pages'];
+const FIVE = ['media.gallery', 'media.carousel', 'media.video', ENTRY_LIST, 'content.pages'];
 
 describe('sections with no content (#881)', () => {
   it('reports every section inserted with its defaults in Project health, leading to it, and in the export notes', () => {
@@ -61,7 +63,7 @@ describe('sections with no content (#881)', () => {
       'Home: the Gallery “Recent projects” has no images to show visitors. Choose its images from Assets, or remove the section.',
       'Home: the Carousel “Featured projects” has no slides to show visitors. Choose its slides from Assets, or remove the section.',
       'Home: the Video “Take a look around” has no video to show visitors. Choose a video from Assets, or paste the address of one, or remove the section.',
-      'Home: the Article list “Latest news” has no articles to show visitors. Replace it with a blog section that lists posts, or remove the section.',
+      'Home: the Entry list “Latest news” has no posts to show visitors. It fills itself from the site’s posts: add some, or remove the section.',
       'Home: the Page list “Selected work” has no pages to show visitors. Choose the pages it links to, or remove the section.'
     ]);
     expect(emptySectionWarnings(s)).toEqual([
@@ -69,7 +71,7 @@ describe('sections with no content (#881)', () => {
       'Home · Gallery: “Recent projects” has no images',
       'Home · Carousel: “Featured projects” has no slides',
       'Home · Video: “Take a look around” has no video',
-      'Home · Article list: “Latest news” has no articles',
+      'Home · Entry list: “Latest news” has no posts',
       'Home · Page list: “Selected work” has no pages'
     ]);
   });
@@ -120,19 +122,11 @@ describe('sections with no content (#881)', () => {
     expect(emptySections(s, home(s))).toEqual([]);
   });
 
-  it('reports a news list while every article is a draft or hidden from news lists, and not once one shows', () => {
-    const { s } = managedWith(ARTICLE_LIST);
-    const story = addPage(s, 'Our new studio');
-    story.article = { date: '2026-11-01' };
-    story.draft = true;
-    const quiet = addPage(s, 'Quiet news');
-    quiet.article = { date: '2026-10-01', hidden: true };
-    expect(emptySections(s, home(s)).map((e) => e.what)).toEqual(['articles']);
-    // Shown in news lists while the other stays a draft.
-    delete quiet.article.hidden;
-    expect(emptySections(s, home(s))).toEqual([]);
-    quiet.article.hidden = true;
-    delete story.draft;
+  it('reports a list of posts while every post is a draft, and not once one is published', () => {
+    const { s: blank } = managedWith(ENTRY_LIST);
+    const s = addPosts(blank, [{ entryId: 'en_studio', title: 'Our new studio', publishedAt: '2026-11-01', draft: true }]);
+    expect(emptySections(s, home(s)).map((e) => e.what)).toEqual(['posts']);
+    s.collections.posts.entries.en_studio.draft = false;
     expect(emptySections(s, home(s))).toEqual([]);
   });
 

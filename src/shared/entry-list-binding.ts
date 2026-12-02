@@ -113,7 +113,7 @@ export function listBindingProblem(field: ListFieldSchema, to: PropSchema | unde
   const label = typeof field.label === 'string' ? field.label : '';
   if (!to || to.type !== 'list') return `“${label}” is a list of rows, which only a list shows.`;
   // A list of page cards (a Page list) takes rows: each card's own words, and its page's where it leaves them empty.
-  if (to.feed) return `“${to.label}” fills itself from the site's pages, so it takes no rows.`;
+  if (to.feed) return `“${to.label}” fills itself from a collection's entries, so it takes no rows.`;
   // An entry's list may have no rows, so a list that must have items never shows one.
   if (to.required) return `“${to.label}” is required, but an entry's “${label}” can have no rows, so it cannot fill it.`;
   if (!isListMap(map)) return `the rows of “${label}” are matched to the items of “${to.label}” in a form that cannot be read: name the cell that fills each item field.`;

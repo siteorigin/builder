@@ -94,10 +94,10 @@ export const GUEST_OWNER_KINDS = ['page', 'shell'] as const;
 
 /**
  * The page settings a collaborator may change: its name, address, search text and image, its shared parts, whether it
- * prefers plain HTML (which never overrides what the page needs), an article's byline and excerpt (copy the page
- * shows), and marking it up to date with its versions in other languages. Whether and when a page is published, indexed, listed in News or dated stays with the host.
+ * prefers plain HTML (which never overrides what the page needs), and marking it up to date with its versions in
+ * other languages. Whether and when a page is published or indexed stays with the host.
  */
-export const COLLABORATOR_PAGE_FIELDS = ['title', 'navLabel', 'route', 'seoTitle', 'description', 'socialImage', 'showHeader', 'showFooter', 'preferStaticHtml', 'byline', 'excerpt', 'translationUpToDate'] as const;
+export const COLLABORATOR_PAGE_FIELDS = ['title', 'navLabel', 'route', 'seoTitle', 'description', 'socialImage', 'showHeader', 'showFooter', 'preferStaticHtml', 'translationUpToDate'] as const;
 
 /**
  * The details of an entry a collaborator may write (#2187): its words, pictures, groupings, custom fields and search
@@ -131,11 +131,8 @@ function beyondGuestGrant(op: EditOperation): string | null {
     const fields = Object.keys(op).filter((k) => k !== 'type' && k !== 'pageId' && !(COLLABORATOR_PAGE_FIELDS as readonly string[]).includes(k));
     if (fields.length) return `Only the host can change a page’s ${fields.join(', ')}.`;
   }
-  // A new page is held to the same: dating it or keeping it out of News is the host's.
-  if (op.type === 'page.create') {
-    const fields = (['articleDate', 'newsHidden', 'draft'] as const).filter((k) => op[k] !== undefined);
-    if (fields.length) return `Only the host can set a new page’s ${fields.join(', ')}.`;
-  }
+  // A new page is held to the same: keeping it out of the website is the host's.
+  if (op.type === 'page.create' && op.draft !== undefined) return 'Only the host can set a new page’s draft.';
   // A draft copy keeps a page out of the website, which is the host's call as much as drafting it.
   if (op.type === 'page.duplicate' && op.draft !== undefined) return 'Only the host can set a copy’s draft.';
   if (op.type === 'entry.create' || op.type === 'entry.update') {

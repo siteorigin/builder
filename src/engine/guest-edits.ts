@@ -1,7 +1,7 @@
 /**
  * What a live session's guests may not do to the project, checked against the project as a guest's batch would leave
  * it (#765), where the operations alone cannot show it: change where a contact form sends visitors' messages, through
- * whatever design passes its settings on, or add a dated article. The form's own destinations
+ * whatever design passes its settings on. The form's own destinations
  * (FORM_DESTINATIONS) are also refused by name before a guest's batch runs (shared/live/capabilities.ts).
  */
 import type { GraphNode, OwnerKind, ProjectState } from '@shared/types';
@@ -71,12 +71,10 @@ export function guestDestinationChange(before: ProjectState, after: ProjectState
 
 /**
  * Why a guest's batch, leaving the project as `after`, does something only the host may, or null when it does not:
- * adds a dated article (whether and when the site publishes news is the host's), adds more
- * than GUEST_BATCH_MAX_NEW_ELEMENTS elements, changes what only the host decides of a collection's entries
+ * adds more than GUEST_BATCH_MAX_NEW_ELEMENTS elements, changes what only the host decides of a collection's entries
  * (guestEntryChange), or changes where a contact form sends its messages (guestDestinationChange).
  */
 export function guestEditProblem(before: ProjectState, after: ProjectState): string | null {
-  for (const [id, page] of Object.entries(after.pages)) if (!Object.hasOwn(before.pages, id) && page.article) return 'Only the host can add an article.';
   if (elements(after) - elements(before) > GUEST_BATCH_MAX_NEW_ELEMENTS) return `One edit may add at most ${GUEST_BATCH_MAX_NEW_ELEMENTS} elements.`;
   return guestEntryChange(before, after) ?? guestDestinationChange(before, after);
 }

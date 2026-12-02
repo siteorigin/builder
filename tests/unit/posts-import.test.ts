@@ -33,7 +33,7 @@ import { findEntry } from '@shared/collections';
 import { readWordPress, wordpressDay } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
 import { checkPlan, importedPageId, knownPosts, planOperations, planPostImport, selectPlan, readerPages } from '../../src/main/posts-import/plan';
-import { todayArticleDate } from '../../src/shared/articles';
+import { todayDate } from '../../src/shared/dates';
 import { NOT_IN_FOLDER } from '../../src/shared/api';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 import { createSourceReader, type ReadReply, type ReadRequest, type ReaderHandle } from '../../src/main/posts-import/client';
@@ -3625,7 +3625,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       mdFolder({
         'a-later.md': post('title: Later\ndate: 2999-08-15'),
         'b-publish-later.md': post('title: Publish later\ndate: 2020-01-01\npublishDate: 2999-08-15'),
-        'c-today.md': post(`title: Today\ndate: ${todayArticleDate()}`),
+        'c-today.md': post(`title: Today\ndate: ${todayDate()}`),
         'd-own-draft.md': post('title: Own draft\ndate: 2999-08-15\ndraft: true'),
         '2999-08-15-named.md': 'Text'
       }),

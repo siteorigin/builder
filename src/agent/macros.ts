@@ -81,9 +81,6 @@ const SHOW_HEADER_DESCRIPTION = 'false hides the shared header on this page.';
 const SHOW_FOOTER_DESCRIPTION = 'false hides the shared footer on this page.';
 const STATIC_HTML_DESCRIPTION = 'Plain HTML without scripts while nothing on it needs them.';
 
-/** A dated article's fields, which the page tool no longer takes (#2318): news is posts (see retired-articles.ts). */
-export const RETIRED_PAGE_ARGS = ['articleDate', 'byline', 'excerpt', 'newsHidden'] as const;
-
 /** Long enough for any valid route, also escaped as a browser copies it: four segments of up to 120 bytes, each
  *  escaped as three characters, and their slashes. */
 const SLUG_CHARS = 1500;
@@ -115,7 +112,7 @@ export const UPSERT_ARGS = z.object({
   sections: z.array(SECTION_ARGS).min(1).max(MAX_SECTIONS).optional(),
   placements: PLACEMENT_LIST.max(MAX_SECTIONS).optional(),
   repair: z.boolean().optional().describe('After an error: sections holds only the failed sections, each with its index.')
-});
+}).strict();
 export type UpsertArgs = z.infer<typeof UPSERT_ARGS>;
 
 const UPSERT_HEAD =
@@ -430,14 +427,11 @@ export function checkProps(
       continue;
     }
     if (schema.type === 'list' && schema.feed) {
-      // Filled from the site's pages: an empty list is what it stores anyway, and items are never kept.
+      // Filled from a collection's entries: an empty list is what it stores anyway, and items are never kept.
       if (Array.isArray(v) && !v.length) continue;
       issues.push({
         field: `${path}.${k}`,
-        message:
-          schema.feed === 'entries'
-            ? `"${k}" fills itself from a collection's published entries. Leave it out; choose which with collection, category, tag and count instead.`
-            : `"${k}" fills itself from the site's ${schema.feed === 'articles' ? 'dated articles' : 'page'}. Leave it out.`
+        message: `"${k}" fills itself from a collection's published entries. Leave it out; choose which with collection, category, tag and count instead.`
       });
       continue;
     }

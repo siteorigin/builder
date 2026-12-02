@@ -19,7 +19,7 @@ import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { entryQuery, feedRows } from '@shared/entry-feed';
 import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder, websiteShellMarks } from '@engine/tree';
 import { englishLanguageName, shellLanguages, shellMarkFor } from '@shared/shell-languages';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import type { Diagnostic } from '@shared/api';
 import { collectionLanguage, siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
@@ -83,7 +83,7 @@ export interface Scope {
   slots?: string[];
   /** Shown through a code component's slot: counted as shown more than once, though its markup may show it once. */
   codeSlot?: boolean;
-  /** Inside a computed list's item (a News card, an article header): words that come from a page's settings. */
+  /** Inside a computed list's item (a post card): words that come from an entry. */
   computed?: boolean;
   /** The definition's computed lists, by property: a binding to one is never a field of the placement. */
   feedProps?: Set<string>;
@@ -204,7 +204,7 @@ export interface Visit {
    */
   prune?: (n: GraphNode, scope: Scope, reportId: string, def: ComponentDefinition | undefined) => boolean;
   /**
-   * Which documents the walk may show of others: the rows of a computed list (news, posts) and the cards of a page
+   * Which documents the walk may show of others: the rows of a computed list (posts) and the cards of a page
    * list whose link fails it are left out where the list is filled, before any design hands the list on.
    */
   listed?: (link: unknown) => boolean;
@@ -254,7 +254,6 @@ export function effectiveProps(
   def: ComponentDefinition,
   n: GraphNode & { kind: 'instance' },
   scope: Scope,
-  pageId?: string,
   entry?: { collectionId: string; entryId: string },
   listed?: (link: unknown) => boolean,
   archive?: { collectionId: string }
@@ -273,11 +272,11 @@ export function effectiveProps(
       continue;
     }
     const own = Object.hasOwn(n.props, name);
-    // A computed list holds what the site's pages (or a collection's entries) give it where it is placed, as the
-    // generator writes it: it is never bound or stored. An entry feed shows what the placement's own values chose.
+    // A computed list holds what a collection's entries give it where it is placed, as the generator writes it: it is
+    // never bound or stored. It shows what the placement's own values chose.
     if (schema.type === 'list' && schema.feed) {
       // Shaped as the list's own items, as the generator writes them: its ID and declared fields only.
-      const rows = feedRows(state, schema, { pageId, entry, query: entryQuery(def.properties, n.props) });
+      const rows = feedRows(state, schema, { entry, query: entryQuery(def.properties, n.props) });
       props[name] = (listed ? rows.filter((row) => listed(row.pageLink)) : rows).map((row) => ({
         ...Object.fromEntries(Object.entries(schema.fields).map(([k, f]) => [k, Object.hasOwn(row, k) ? row[k] : f.default])),
         id: row.id
@@ -311,7 +310,7 @@ export function effectiveProps(
  * report against the page node (the outermost instance for anything inside a component).
  */
 
-/** Whether a property is a computed list (a News list, an article header). */
+/** Whether a property is a computed list (a list of posts). */
 const isFeed = (schema: PropSchema | undefined) => schema?.type === 'list' && !!schema.feed;
 
 /** Whether a `when` or `unless` condition holds in a scope, as the generated `{#if}` decides it. */
@@ -503,7 +502,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         const def = placed?.kind === 'code' ? (visit.outline?.(placed) ?? placed) : placed;
         if (!def || frame.defs.has(def.id)) break;
         // Designs placed from a page get that page's rows handed down (`so_pages`), as the generator writes them.
-        const props = effectiveProps(state, def, n, frame.scope, pageId, entry, visit.listed, archive);
+        const props = effectiveProps(state, def, n, frame.scope, entry, visit.listed, archive);
         if (def.kind === 'managed' && def.tree) {
           const trail = `${frame.scope.trail ?? ''}/${n.id}${frame.scope.item ? `[${String(frame.scope.item.id ?? '')}]` : ''}`;
           // A component inside a design reads the placement's own fields only through the bindings it is given.
@@ -1321,7 +1320,6 @@ const PICTURE_ROWS: Readonly<Record<string, { node: string; field: string }>> = 
 function listFix(n: GraphNode & { kind: 'instance' }, prop: string, schema: Extract<PropSchema, { type: 'list' }>, pictures = true): { what: string; fix: string } {
   const what = ((typeof schema.label === 'string' && schema.label.trim()) || 'items').toLowerCase();
   if (n.listSources && Object.hasOwn(n.listSources, prop)) return { what: 'entries', fix: 'Add entries to the collection it shows, or show another one' };
-  if (schema.feed === 'articles') return { what: 'articles', fix: 'Replace it with a blog section that lists posts' };
   if (schema.feed) return { what, fix: `It fills itself from the site’s ${what}: add some` };
   if (schema.pageTeaser) return { what, fix: 'Choose the pages it links to' };
   if (pictures && Object.values(schema.fields).some((f) => f.type === 'image')) return { what, fix: `Choose its ${what} from Assets` };
@@ -1655,7 +1653,7 @@ export interface RenderedContent {
   /** Stored as rich text (blocks of spans), and whether the links inside it render as links. */
   rich?: boolean;
   richLinks?: boolean;
-  /** Words a computed list shows (a News card, an article header): changed in the page settings they come from. */
+  /** Words a computed list shows (a post card): changed in the entry they come from. */
   computed?: boolean;
 }
 
@@ -1791,10 +1789,10 @@ export const HEADER_NOTICE_EXPIRED = 'HEADER_NOTICE_EXPIRED';
  * of the header the website shows (each language with one of its own), on the Header placement, at its end date, so
  * Project health and the Export dialog lead to that field. The end date is the notice's last day: it is due the day
  * after. A notice with no end date, an end date that is not a date, or no words to show is left alone, as is one the
- * site hides at every size. `today` is this computer's date (todayArticleDate).
+ * site hides at every size. `today` is this computer's date (todayDate).
  */
 export function expiredHeaderNotices(state: ProjectState, today: string): Diagnostic[] {
-  if (!isArticleDate(today)) return [];
+  if (!isCalendarDate(today)) return [];
   const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
   const published = pages.filter((p) => !isDraftPage(state, p));
   // An entry's or an archive's page shows the header too, as the not-found page does (websiteShellMarks).
@@ -1815,7 +1813,7 @@ export function expiredHeaderNotices(state: ProjectState, today: string): Diagno
       const value = (k: string) => (Object.hasOwn(n.props, k) ? n.props[k] : Object.hasOwn(def.properties, k) ? def.properties[k].default : undefined);
       const props = { notice: value('notice') };
       const ends = value(HEADER_NOTICE_END);
-      if (!headerNoticeShown(props) || !isArticleDate(ends) || ends >= today || hiddenInTree(version.tree, n.id, parents)) continue;
+      if (!headerNoticeShown(props) || !isCalendarDate(ends) || ends >= today || hiddenInTree(version.tree, n.id, parents)) continue;
       const where = marked && version.mark ? `Header (${englishLanguageName(version.mark)})` : 'Header';
       const words = String(props.notice).trim();
       const quoted = words.length > 60 ? `${words.slice(0, 57).trimEnd()}…` : words;
@@ -1932,7 +1930,7 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
     return { ...(f ? { source: { kind: 'prop' as const, ...f } } : { at }), defNodeId, direct, ...(direct && scope.path?.length ? { itemPath: scope.path } : {}) };
   };
   /**
-   * A value read from a computed list's row: an item field inside a News card or article header, or what a design is
+   * A value read from a computed list's row: an item field inside a post card, or what a design is
    * handed from a connected list or one of its rows.
    */
   const fromRow = (b: unknown, scope: Scope) => isBinding(b) && ((!!scope.computed && '$item' in b) || ('$prop' in b && !!scope.fedLists?.has(b.$prop)));

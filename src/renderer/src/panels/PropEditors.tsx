@@ -2,7 +2,7 @@ import './PropEditors.css';
 import { createElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Copy, CornerDownRight, FilePlus, Hash, Image as ImageIcon, ImageOff, ImagePlus, Images, List, Plus, Search, Trash2, TriangleAlert, Upload } from 'lucide-react';
-import type { AssetRecord, ChoiceOption, ChoicesProp, ElementRef, PageDoc, GraphNode, ImageValue, LinkRel, LinkValue, ListItem, ListProp, NumberProp, ObjectProp, ProjectState, PropSchema, ScalarPropSchema } from '@shared/types';
+import type { AssetRecord, ChoiceOption, ChoicesProp, ElementRef, GraphNode, ImageValue, LinkRel, LinkValue, ListItem, ListProp, NumberProp, ObjectProp, ProjectState, PropSchema, ScalarPropSchema } from '@shared/types';
 import { isEntryBinding, refKey } from '@shared/types';
 import { copiesWrong } from '@shared/api';
 import { ICONS } from '@shared/icons';
@@ -44,8 +44,8 @@ import { SECTION_NODE, sectionOptions } from '../lib/sections';
 import { pagesToAdd, teaserFieldNote } from '../lib/page-teasers';
 import type { PictureStandIn } from '../lib/sharing';
 import { effectiveItem, teaserPage } from '@shared/page-teasers';
-import { articleListedOn, articleRows, feedLimit, isArticleDate, pageArticle } from '@shared/articles';
-import { entryQuery, feedCollection, hasCollections, listedEntries, publishedEntries, termsNamed, type EntryQuery } from '@shared/entry-feed';
+import { isCalendarDate } from '@shared/dates';
+import { entryQuery, feedCollection, feedLimit, hasCollections, listedEntries, publishedEntries, termsNamed, type EntryQuery } from '@shared/entry-feed';
 import { findEntry, hasDetailPages } from '@shared/collections';
 import { linkIndexes } from '../lib/link-indexes';
 import { linkableEntries } from '../lib/linkable-entries';
@@ -2252,7 +2252,7 @@ function NumberInput({ schema, value, onChange, id, describedBy, invalid, ariaLa
 function DateProp({ wired, value, onChange, name }: { wired: { id?: string; 'aria-describedby'?: string; 'aria-invalid'?: true }; value: string; onChange: (v: unknown) => unknown; name?: string }) {
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const unfinished = () => !!(input.current as HTMLInputElement | null)?.validity?.badInput;
-  return <DraftInput {...wired} type="date" inputRef={input} className={value ? 'input' : 'input date-empty'} value={value} ariaLabel={name} onCommit={(v) => (unfinished() || v === value || !(v === '' || isArticleDate(v)) ? undefined : onChange(v))} />;
+  return <DraftInput {...wired} type="date" inputRef={input} className={value ? 'input' : 'input date-empty'} value={value} ariaLabel={name} onCommit={(v) => (unfinished() || v === value || !(v === '' || isCalendarDate(v)) ? undefined : onChange(v))} />;
 }
 
 /**
@@ -2966,7 +2966,8 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   /** For a text property of a code placement: the placement, so what is typed shows on the page before it is saved. */
   typedAt?: ElementRef;
 }) {
-  if (schema.type === 'list' && schema.feed) return <ComputedList name={name} schema={schema} state={state} place={place} setProps={setProps} />;
+  // Any feed set at all, even a hand-edited one this version does not have, is never offered as items to write.
+  if (schema.type === 'list' && schema.feed !== undefined) return <ComputedList name={name} schema={schema} state={state} place={place} setProps={setProps} />;
   // Fields inside belong to this property of the node around them (see FieldHome).
   if (schema.type === 'list')
     return (
@@ -3060,20 +3061,6 @@ function ObjectEditor({ name, schema, value, onField, state, label, everywhere, 
     </fieldset>
   );
 }
-
-/** The page a placement's computed lists are worked out for: the page it is on, or none (the shared header and footer). */
-export function placedOnPage(ref: ElementRef | undefined): string | undefined {
-  return ref && ref.owner.kind === 'page' ? ref.owner.id : undefined;
-}
-
-/** Open a page's settings in the inspector, where its title is changed. */
-export function openPageSettings(pageId: string) {
-  selectPage(pageId, null);
-  setState({ rightTab: 'inspect', dockOpen: true });
-}
-
-/** What a News list or Article header says of dated articles, which nothing makes or edits any more (#2318). */
-const RETIRED_ARTICLES = 'Dated articles are no longer made: write news as posts in Content, and list them with a blog section.';
 
 /** Open the Content panel, where a collection's entries are written and published, or a blog is started. */
 function openContentPanel() {
@@ -3254,12 +3241,10 @@ function ComputedRows({ label, rows, total, source, opens, rule, empty, single }
 const rowMeta = (...parts: Array<string | undefined>) => parts.filter((p) => p && p.trim()).join(' · ') || undefined;
 
 /**
- * A computed list (a post feed, a news list, an article header): what it shows where it is placed, and where each of
- * those things is changed. It holds nothing of its own to edit; `setProp` changes the placement's other settings,
+ * A computed list (a post feed): what it shows where it is placed, and where each of those things is changed. It holds nothing of its own to edit; `setProp` changes the placement's other settings,
  * so an empty list can offer the one change that fills it (show every category, use the blog).
  */
 function ComputedList({ name, schema, state, place, setProps }: { name: string; schema: ListProp; state: ProjectState; place?: ListPlace; setProps?: (patch: Record<string, unknown>, label: string) => void }) {
-  const pageId = placedOnPage(place?.ref);
   const limit = feedLimit(schema);
   const node = place ? resolveRef(state, place.ref).node : undefined;
   const instance = node?.kind === 'instance' ? node : undefined;
@@ -3270,7 +3255,6 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
   const inLayout = place?.ref.owner.kind === 'template';
   const sample = templateMode && inLayout && !place!.ref.instancePath.length ? { entryId: templateMode.entryId, nodeId: place!.ref.nodeId } : undefined;
   const raw = placedFeedRows(state, schema, place?.ref.owner, properties, props, sample) as unknown as Array<{ id: string; title: string; date?: string; dateLabel?: string; byline?: string; excerpt?: string }>;
-  const page = pageId && Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   const single = limit === 1;
   if (schema.feed === 'entries') {
     // In a layout, the entry the canvas shows it on: the rows, the count and the summary all read the query as the
@@ -3375,69 +3359,8 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
       </div>
     );
   }
-  if (schema.feed === 'currentPage') {
-    const row = raw[0];
-    const dated = !!row?.date;
-    return (
-      <div className="field computed-list" data-list={name}>
-        <div className="field-label">{schema.label}</div>
-        {page ? (
-          <div className="computed-page">
-            <div className="computed-page-title">{row?.title || page.title}</div>
-            <div className="computed-page-meta">{dated ? rowMeta(row.dateLabel, row.byline) : 'Not a dated article, so only its title shows.'}</div>
-            {dated && row.excerpt?.trim() && <div className="computed-page-excerpt">{row.excerpt}</div>}
-            <button type="button" className="btn btn-sm" onClick={() => openPageSettings(page.id)}>
-              Open page settings
-            </button>
-          </div>
-        ) : (
-          <div className="computed-empty">
-            <p>Shows the title and date of the page it is on. In the shared header or footer there is no page, so it shows nothing.</p>
-          </div>
-        )}
-      </div>
-    );
-  }
-  // Every dated article that could show here, before the list's limit.
-  const total = articleRows(state, schema.feed!, pageId).length;
-  // Why no article shows, from what keeps each one out (a draft, hidden from news lists, this page itself), and the
-  // one step that would show one, when a single step would.
-  const openPages: ComputedEmpty['action'] = { label: 'Open Pages', run: () => setState({ leftTab: 'pages' }) };
-  const openPosts: ComputedEmpty['action'] = { label: 'Open Content', run: openContentPanel };
-  const newsEmpty = (): ComputedEmpty => {
-    const articles = Object.values(state.pages).filter((p) => pageArticle(p));
-    if (!articles.length) return { text: `This site has no dated articles. ${RETIRED_ARTICLES}`, action: openPosts };
-    // A news list shows the articles in its page's language only.
-    const inLanguage = articles.filter((p) => articleListedOn(state, p, pageId));
-    if (!inLanguage.length) return { text: 'No dated article is in this page’s language. A news list shows only the articles in the language of the page it is on.', action: openPages };
-    // Named when other languages have articles this list leaves out.
-    const lang = inLanguage.length < articles.length ? ' in this page’s language' : '';
-    const others = inLanguage.filter((p) => p.id !== pageId);
-    if (!others.length) return { text: `The only dated article${lang} is this page, and a news list leaves its own page out. ${RETIRED_ARTICLES}`, action: openPosts };
-    const draft = (p: PageDoc) => p.draft === true && p.id !== state.site.homePageId;
-    const hidden = (p: PageDoc) => pageArticle(p)!.hidden === true;
-    const one = others.length === 1;
-    // “Other” only when this page is an article too.
-    const other = others.length < inLanguage.length ? ' other' : '';
-    if (others.every((p) => draft(p) && !hidden(p))) return { text: `${one ? `The one${other} dated article${lang} is a draft. Publish it` : `All ${others.length}${other} dated articles${lang} are drafts. Publish one`} to show it here.`, action: one ? { label: 'Open page settings', run: () => openPageSettings(others[0].id) } : openPages };
-    if (others.every((p) => hidden(p) && !draft(p))) return { text: `${one ? `The one${other} dated article${lang} is hidden from news lists.` : `All ${others.length}${other} dated articles${lang} are hidden from news lists.`} ${RETIRED_ARTICLES}`, action: openPosts };
-    return { text: 'No dated article can show here: drafts, articles hidden from news lists and this page itself are left out.', action: openPages };
-  };
-  const rows: ComputedRow[] = raw.map((r) => ({ id: r.id, title: r.title, meta: rowMeta(r.dateLabel, r.byline), open: () => openPageSettings(r.id) }));
-  return (
-    <div className="field computed-list" data-list={name}>
-      <ComputedRows
-        label={schema.label}
-        rows={rows}
-        total={total}
-        single={single}
-        source={raw.length ? 'Fills itself from the site’s dated articles, newest first.' : 'Fills itself from the site’s dated articles.'}
-        opens={single ? 'Select the article to open its page settings.' : 'Select one to open its page settings.'}
-        rule="Drafts and articles hidden from news lists are left out."
-        empty={newsEmpty()}
-      />
-    </div>
-  );
+  // A feed this version does not have (a hand edit) fills nothing; Project health reports it (FEED_INVALID).
+  return <p className="faint insp-note">“{schema.label}” fills itself from a feed this version does not have, so it shows nothing. Project health says what to change.</p>;
 }
 
 /** Names the field it holds, so a search result can open the inspector at that field. Takes no space of its own. */

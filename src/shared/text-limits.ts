@@ -8,8 +8,6 @@ export const TEXT_LIMITS = {
   navLabel: 40,
   seoTitle: 120,
   pageDescription: 320,
-  byline: 80,
-  excerpt: 320,
   siteDescription: 320,
   /** A placed image's description (its alt text). */
   imageAlt: 300,

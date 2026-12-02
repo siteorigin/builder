@@ -145,15 +145,10 @@ describe('where a contact form sends its messages', () => {
     expect(guestEditProblem(state, grown(GUEST_BATCH_MAX_NEW_ELEMENTS + 1))).toMatch(/at most/);
   });
 
-  it('keeps adding dated articles to the host; a copy of one is an ordinary page (#2318)', () => {
+  it('lets a guest add or copy a page', () => {
     const { state } = project();
-    expect(guestEditProblem(state, run(state, [{ type: 'page.create', title: 'Spring news', articleDate: '2027-03-02' }]).state)).toMatch(/Only the host can add an article/);
-    const article = run(state, [{ type: 'page.create', title: 'Spring news', articleDate: '2027-03-02' }]);
-    const withArticle = article.state;
-    const articleId = article.results[0].pageId as string;
-    expect(guestEditProblem(withArticle, run(withArticle, [{ type: 'page.duplicate', pageId: articleId }]).state)).toBeNull();
-    expect(guestEditProblem(withArticle, run(withArticle, [{ type: 'page.duplicate', pageId: withArticle.site.homePageId }]).state)).toBeNull();
-    expect(guestEditProblem(withArticle, run(withArticle, [{ type: 'page.create', title: 'Workshops' }]).state)).toBeNull();
+    expect(guestEditProblem(state, run(state, [{ type: 'page.create', title: 'Workshops' }]).state)).toBeNull();
+    expect(guestEditProblem(state, run(state, [{ type: 'page.duplicate', pageId: state.site.homePageId }]).state)).toBeNull();
   });
 
   it('leaves swapping a placement into or out of a design that routes a form to the host', () => {

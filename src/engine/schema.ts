@@ -94,17 +94,16 @@ function pageTeaserSchema(raw: unknown, fields: Record<string, ScalarPropSchema>
 }
 
 /**
- * A computed list (see shared/articles.ts and shared/entry-feed.ts): which pages or entries it holds, and fields of
- * the right type for the row values it fills by name. Its items come and go with the site's pages and entries, so it
- * cannot ask for a minimum.
+ * A computed list (see shared/entry-feed.ts): which entries it holds, and fields of the right type for the row values
+ * it fills by name. Its items come and go with the site's entries, so it cannot ask for a minimum.
  */
 function feedSchema(raw: unknown, fields: Record<string, ScalarPropSchema>, min: number | undefined, label: string, required: boolean): ListFeed {
-  if (typeof raw !== 'string' || !(LIST_FEEDS as readonly string[]).includes(raw)) fail(`${label}: feed must be one of ${LIST_FEEDS.map((f) => `"${f}"`).join(', ')}.`);
-  if (min) fail(`${label}: a computed list cannot have a minimum, since its items come from the site's pages.`);
-  // Its items and what they hold come from the site's pages or entries, which may have none or leave a value empty.
-  if (required) fail(`${label}: a computed list cannot be required, since its items come from the site's pages.`);
+  if (typeof raw !== 'string' || !(LIST_FEEDS as readonly string[]).includes(raw)) fail(`${label}: feed must be ${LIST_FEEDS.map((f) => `"${f}"`).join(' or ')}, not ${JSON.stringify(raw)}.`);
+  if (min) fail(`${label}: a computed list cannot have a minimum, since its items come from a collection's entries.`);
+  // Its items and what they hold come from a collection's entries, which may have none or leave a value empty.
+  if (required) fail(`${label}: a computed list cannot be required, since its items come from a collection's entries.`);
   const req = Object.keys(fields).find((f) => fields[f].required);
-  if (req) fail(`${label}: the field "${req}" of a computed list cannot be required, since the site's pages fill it.`);
+  if (req) fail(`${label}: the field "${req}" of a computed list cannot be required, since a collection's entries fill it.`);
   const filled = feedRowFields(raw);
   for (const [f, type] of Object.entries(filled)) {
     if (Object.hasOwn(fields, f) && fields[f].type !== type) fail(`${label}: the field "${f}" of a computed list must be a ${type} field.`);
@@ -258,7 +257,7 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
         out.feed = feedSchema(r.feed, fields, min, label, !!out.required);
         const sample = sampleDefaultProblem({ type, feed: out.feed, fields });
         if (sample) fail(`${label}: ${sample}.`);
-        if (out.pageTeaser) fail(`${label}: a list is either computed from the site's pages (feed) or a page list (pageTeaser), not both.`);
+        if (out.pageTeaser) fail(`${label}: a list is either computed from a collection's entries (feed) or a page list (pageTeaser), not both.`);
         // A computed list stores nothing: whatever default was sent would never show.
         out.default = [];
         break;

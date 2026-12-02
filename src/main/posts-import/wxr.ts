@@ -6,7 +6,7 @@
 import { promises as fs } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { decodeEntities } from '@shared/html-entities';
@@ -30,13 +30,13 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export function wordpressDay(...dates: string[]): string | null {
   for (const raw of dates) {
     const d = raw.trim();
-    if (/^\d{4}-\d{2}-\d{2}/.test(d) && isArticleDate(d.slice(0, 10))) return d.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}/.test(d) && isCalendarDate(d.slice(0, 10))) return d.slice(0, 10);
     // The day as the site wrote it, in its own time zone: never moved across midnight by a conversion.
     const rss = /^[A-Z][a-z]{2}, (\d{1,2}) ([A-Z][a-z]{2}) (\d{4}) \d{2}:\d{2}(?::\d{2})? (?:[+-]\d{4}|[A-Z]{1,5})$/.exec(d);
     const month = rss ? MONTHS.indexOf(rss[2]) + 1 : 0;
     if (rss && month && Number.isFinite(Date.parse(d))) {
       const day = `${rss[3]}-${String(month).padStart(2, '0')}-${rss[1].padStart(2, '0')}`;
-      if (isArticleDate(day)) return day;
+      if (isCalendarDate(day)) return day;
     }
   }
   return null;

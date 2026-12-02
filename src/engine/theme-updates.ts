@@ -57,7 +57,7 @@ export function contractConflicts(state: ProjectState, def: ComponentDefinition,
       // Which fields follow the linked page is part of what placements' empty fields mean.
       if ((['link', 'title', 'description', 'image'] as const).some((k) => was.pageTeaser?.[k] !== now.pageTeaser?.[k])) conflicts.push(`${def.name}: "${p}" fills different fields from its pages.`);
       // A computed list's placements store no items; a list that stops (or starts) being computed changes what they show.
-      if (was.feed !== now.feed) conflicts.push(`${def.name}: "${p}" is filled from the site's pages differently.`);
+      if (was.feed !== now.feed) conflicts.push(`${def.name}: "${p}" is filled from a collection's entries in one version and not the other.`);
       for (const [f, field] of Object.entries(was.fields)) {
         const nf = own(now.fields, f);
         if (!nf || nf.type !== field.type || (nf.type === 'token' && field.type === 'token' && nf.tokenGroup !== field.tokenGroup)) conflicts.push(`${def.name}: "${p}" item field "${f}" is not compatible.`);

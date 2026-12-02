@@ -14,7 +14,7 @@ import { imageUses } from '@engine/image-uses';
 import { validateState } from '@engine/validate';
 import { cleanBlocks, escapeLineStart, isRichBlock, parseRichText, richTextToMarkdown, richTextToPlain, spanRuns, toRichText } from '@shared/richtext';
 import { generateEntry, resolveRichText } from '@generator/index';
-import { todayArticleDate } from '@shared/articles';
+import { todayDate } from '@shared/dates';
 import { RICHTEXT_SVELTE } from '@generator/runtime-files';
 import { blocksFromDom } from '../../src/renderer/src/lib/richtext';
 import { readField, fieldKey, placeOf } from '../../src/renderer/src/lib/held';
@@ -639,7 +639,7 @@ describe('the Posts list', () => {
     const copy = t.collections.posts.entries[plan.ref.entryId];
     expect(copy).toMatchObject({ title: 'Spring open studio (copy)', draft: true, author: 'Ana', excerpt: 'Doors open', featuredImage: 'img_b', body: ARTICLE, terms: { categories: ['news'] }, values: { mood: 'Warm' } });
     // Dated the day it is made, not the day of the post it copies.
-    expect(copy.publishedAt).toBe(todayArticleDate());
+    expect(copy.publishedAt).toBe(todayDate());
     expect(copy.slug).not.toBe(s.collections.posts.entries.en_spring.slug);
     expect(assetUsages(t).img_a).toBe(2);
   });

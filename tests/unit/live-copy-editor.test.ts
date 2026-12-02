@@ -256,10 +256,10 @@ describe('what a copy editor may change', () => {
       named.tree!.nodes.heading = { ...(named.tree!.nodes.heading as TextNode), text: { $prop: prop } };
       expect(copyEditableLookup({ ...state, components: { [def.id]: named } })(def.id, prop), prop).toBe(false);
     }
-    // A list of the site's articles is worked out from the page it is on, never from these properties.
-    const articles = structuredClone(def);
-    (articles.properties.cards as { feed: string }).feed = 'articles';
-    expect(copyEditableLookup({ ...state, components: { [def.id]: articles } })(def.id, 'category')).toBe(true);
+    // A list filled by hand reads nothing by name: its design's category is copy like any other.
+    const own = structuredClone(def);
+    delete (own.properties.cards as { feed?: string }).feed;
+    expect(copyEditableLookup({ ...state, components: { [def.id]: own } })(def.id, 'category')).toBe(true);
   });
 
   it('does not count a marked property its design shows once for each item of a list', () => {

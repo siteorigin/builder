@@ -10,7 +10,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
-import { todayArticleDate } from '@shared/articles';
+import { todayDate } from '@shared/dates';
 import { createStarterState } from '@catalogue/starters';
 import { run } from './fixtures/seo-site';
 
@@ -153,7 +153,7 @@ describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)'
     expect(await page.locator('#writer .field-warning').count()).toBe(0);
     expect(await badge().count()).toBe(0);
     expect(await announced()).toBe('');
-    await change(site(todayArticleDate(), true));
+    await change(site(todayDate(), true));
     expect(await note()).toBe(BACKDATE);
     await change(site('2099-01-01', true));
     expect(await note()).toBe(DRAFT);
@@ -163,7 +163,7 @@ describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)'
 
   it.each([
     ['a draft dated before today', () => site('2001-06-01', true)],
-    ['a published post dated today', () => site(todayArticleDate())]
+    ['a published post dated today', () => site(todayDate())]
   ])('says nothing of the future for %s', async (_, state) => {
     const made = state();
     await mount(made);

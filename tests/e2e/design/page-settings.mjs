@@ -1,5 +1,5 @@
-// Design capture for Page settings in the Inspector: the Page section (title, address, Inside, draft), Article,
-// Language and translations, Header & footer, Advanced and the Site styles card at its foot. Opt-in only, never part
+// Design capture for Page settings in the Inspector: the Page section (title, address, Inside, draft), Language
+// and translations, Header & footer, Advanced and the Site styles card at its foot. Opt-in only, never part
 // of `npm run test:e2e`:
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/page-settings.mjs
@@ -107,7 +107,7 @@ const setOpen = async (title, open) => {
     await pause(300);
   }
 };
-const TITLES = ['Page', 'Article', 'Language', 'Header & footer', 'Search & sharing', 'Structured data', 'Advanced'];
+const TITLES = ['Page', 'Language', 'Header & footer', 'Search & sharing', 'Structured data', 'Advanced'];
 const only = async (...open) => {
   for (const t of TITLES) if (await head(t).count()) await setOpen(t, open.includes(t));
 };
@@ -146,9 +146,9 @@ await mustApply([{ type: 'page.update', pageId: de, linkTranslationTo: about }],
 // A page to link: in English, so it clashes with About's own language.
 await mustApply([{ type: 'page.duplicate', pageId: about, title: 'About the founders' }], 'Clash');
 state = (await snapshot()).state;
-const news = Object.values(state.pages).find((p) => p.id !== about && p.id !== state.site.homePageId && !p.route.startsWith('/about/') && !p.route.startsWith('/fr/') && !p.route.startsWith('/de/'));
-if (!news) throw new Error('no page to make an article');
-await mustApply([{ type: 'page.update', pageId: news.id, articleDate: '2026-03-14', byline: 'By Ana Ruiz', excerpt: 'The studio’s spring open day: tours of the workshop, new kitchen samples and a talk on reclaimed timber.' }], 'Article');
+// A page in the site language with no translations, for when the starter has no Contact page.
+const plain = Object.values(state.pages).find((p) => p.id !== about && p.id !== state.site.homePageId && !p.route.startsWith('/about/') && !p.route.startsWith('/fr/') && !p.route.startsWith('/de/'));
+if (!plain) throw new Error('no page in the site language');
 
 // Developer mode, through Settings as an author turns it on, so Advanced shows.
 await openAppSettings(win);
@@ -186,7 +186,7 @@ if ((await linker.count()) && (await linker.evaluate((el) => el.tagName)) !== 'S
 }
 
 // ---- Language for a page in the site language, with no translations ----
-await pageSettings('Contact').catch(async () => pageSettings(news.title));
+await pageSettings('Contact').catch(async () => pageSettings(plain.title));
 await only('Language');
 await shot('language-empty', `${PANEL} [aria-label="Page language"]`, { before: () => scrollToEl(`${PANEL} [aria-label="Page language"]`, 140) });
 // Its link menu: pages in its language, and pages linked to one in its language.
@@ -198,33 +198,6 @@ if (await linker2.count()) {
   await win.keyboard.press('Escape');
   await pause(200);
 }
-
-// ---- The article: Article open, date, byline, excerpt; and the date field focused by keyboard ----
-await pageSettings(news.title);
-await only('Article');
-const dateSel = `${PANEL} input[type="date"], ${PANEL} [aria-label="Article date"]`;
-await shot('article', dateSel, { themes: ['light', 'dark'], before: () => scrollToEl(`${PANEL} .section-head[aria-expanded="true"]`, 120) });
-await shot('article-date-focus', dateSel, {
-  themes: ['light', 'dark'],
-  before: async () => {
-    await scrollToEl(`${PANEL} .section-head[aria-expanded="true"]`, 120);
-    const field = win.locator(dateSel).first();
-    await field.focus();
-    // A keyboard focus, so :focus-visible matches as it does for Tab.
-    await win.keyboard.press('Shift+Tab');
-    await win.keyboard.press('Tab');
-  },
-  keepMouse: true
-});
-
-// ---- The article date left incomplete: the saved date back, and a note saying so ----
-await scrollToEl(`${PANEL} .section-head[aria-expanded="true"]`, 120);
-await win.locator(dateSel).first().focus();
-await win.keyboard.press('Backspace');
-// Tab moves between the date's own parts; leave the field for the next one, as Tab does from its last part.
-await win.locator(`${PANEL} input[placeholder="By Ana Ruiz"]`).first().focus();
-await pause(400);
-await shot('article-date-error', `${PANEL} [role="status"], ${PANEL} .field-error`, { keepMouse: true });
 
 // ---- Inside, for a page inside About: the field, then its choices open ----
 await pageSettings('Our team');

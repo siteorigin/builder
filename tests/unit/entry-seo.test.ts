@@ -293,7 +293,7 @@ describe('an entry’s generated page', () => {
     const s = run(state, updatePost({ noindex: true }));
     const meta = post(s);
     expect(meta.noindex).toBe(true);
-    expect(meta.visibility).toEqual({ website: true, indexable: false, sitemap: false, siteSearch: true, jsonLd: false, llms: false, news: false });
+    expect(meta.visibility).toEqual({ website: true, indexable: false, sitemap: false, siteSearch: true, jsonLd: false, llms: false });
     expect(headOf(generateEntry(s, 'posts', 'en_spring'))).toContain('<meta name="robots" content="noindex" />');
     expect(headOf(generateEntry(state, 'posts', 'en_spring')).some((l) => l.includes('robots'))).toBe(false);
     expect(sitemapUrls(s)).not.toContain(SPRING);
@@ -397,7 +397,7 @@ describe('a page’s canonical URL, revision date and complete tags', () => {
     expect(headOf(generatePage(s, s.pages[s.site.homePageId], {})).some((l) => l.includes('canonical'))).toBe(false);
   });
 
-  it('dates the page in the sitemap once its revision date is set, and an article says when it changed and who wrote it', () => {
+  it('dates the page in the sitemap once its revision date is set, and never calls a page an article', () => {
     const { state, services } = seoSite();
     const s = run(state, { type: 'page.update', pageId: services, updatedAt: '2027-02-01' });
     expect(s.pages[services].updatedAt).toBe('2027-02-01');
@@ -409,16 +409,10 @@ describe('a page’s canonical URL, revision date and complete tags', () => {
     expect(generateSitemap(state)).toContain('<loc>https://example.com/studio/services/</loc></url>');
     expect(run(s, { type: 'page.update', pageId: services, updatedAt: null }).pages[services]).not.toHaveProperty('updatedAt');
     expect(refused(state, [{ type: 'page.update', pageId: services, updatedAt: '2027-02-30' }])).toMatch(/calendar date/);
-    const article = run(state, { type: 'page.create', pageId: 'pg_opening', title: 'Opening day', route: '/opening-day/', articleDate: '2027-01-10', byline: 'Ana Ruiz' }, { type: 'page.update', pageId: 'pg_opening', updatedAt: '2027-01-12' });
-    const head = headOf(generatePage(article, article.pages.pg_opening, {}));
-    expect(head.slice(2, 6)).toEqual([
-      '<meta property="og:type" content="article" />',
-      '<meta property="article:published_time" content={"2027-01-10"} />',
-      '<meta property="article:modified_time" content={"2027-01-12"} />',
-      '<meta property="article:author" content={"Ana Ruiz"} />'
-    ]);
-    // An ordinary page says nothing of articles, revision date or not.
-    expect(headOf(generatePage(s, s.pages[services], {})).some((l) => l.includes('article:'))).toBe(false);
+    // A page is a website's page, revision date or not: dated content is a post (#2320).
+    const head = headOf(generatePage(s, s.pages[services], {}));
+    expect(head.filter((l) => l.includes('og:type'))).toEqual(['<meta property="og:type" content="website" />']);
+    expect(head.some((l) => l.includes('article:'))).toBe(false);
   });
 
   it('names each page’s locale, and on a page with versions in other languages, theirs', () => {

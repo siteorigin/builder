@@ -440,7 +440,7 @@ describe('the Required switch of a property or one of its fields', () => {
       perks: { type: 'choices', label: 'Perks' },
       prices: { type: 'table', label: 'Prices' },
       plans: { type: 'list', label: 'Plans', itemLabel: 'Plan', fields: { name: { type: 'string', label: 'Name', default: 'Plan' }, featured: { type: 'boolean', label: 'Featured' } }, default: [{ name: 'Basic' }, { name: 'Pro' }] },
-      news: { type: 'list', label: 'News', itemLabel: 'Article', feed: 'articles', fields: { title: { type: 'string', label: 'Title' } } },
+      news: { type: 'list', label: 'News', itemLabel: 'Article', feed: 'entries', fields: { title: { type: 'string', label: 'Title' } } },
       pages: { type: 'list', label: 'Pages', itemLabel: 'Card', pageTeaser: { link: 'link', title: 'title' }, fields: { link: { type: 'link', label: 'Link' }, title: { type: 'string', label: 'Title' }, note: { type: 'string', label: 'Note' } } },
       action: { type: 'object', label: 'Action', fields: { label: { type: 'string', label: 'Label', default: 'Go' }, link: { type: 'link', label: 'Link' } } },
       flagged: { type: 'object', label: 'Flagged', fields: { label: { type: 'string', label: 'Label' }, on: { type: 'boolean', label: 'On' } } }

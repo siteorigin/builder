@@ -52,7 +52,7 @@
   .pages-list .page-row.after-section { margin-top: 6px; }
   /* A section's title is a step heavier than its pages', so the groups read from their heads. */
   .pages-list .page-row.branch .page-title { font-weight: 500; }
-  /* The glyph says what the page is (home, draft, article, page); on the current page it sits in a filled tile. */
+  /* The glyph says what the page is (home, draft, page); on the current page it sits in a filled tile. */
   /* A page with subpages: its 24px toggle hangs in the lane before the row's box, centred 12px in (8px left of the
      box), level with the title, where the guide to its subpages runs. */
   .page-fold { position: absolute; top: 1px; left: -20px; width: 24px; height: 24px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); cursor: pointer; }
@@ -81,8 +81,8 @@
      centre, so it stays inside the ring a menu-open or current row draws; on a one-line row it is centred. */
   .page-head > .actions { position: absolute; top: 50%; right: -2px; transform: translateY(calc(-50% + 1px)); }
   .pages-list .page-row.solo .page-head > .actions { transform: translateY(-50%); }
-  /* The second line: Draft and Needs review, the address, then an article's date. It never wraps: the address gives way
-     first, down to a few characters of its own, and only then the date. */
+  /* The second line: Draft and Needs review, then the address. It never wraps: the address gives way, down to a few
+     characters of its own. */
   .page-meta { display: flex; align-items: center; gap: 5px; min-width: 0; height: 16px; overflow: hidden; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--text-3); }
   .pages-list .page-row.selected .page-meta { color: var(--text-2); }
   .page-route { display: flex; flex: 0 10000 auto; min-width: min(32px, calc(var(--route-ch, 4) * 1ch)); overflow: hidden; white-space: nowrap; }
@@ -100,8 +100,6 @@
   .pages-list.finding .page-meta { flex-wrap: wrap; align-items: flex-start; height: auto; }
   .pages-list.finding .page-route { display: block; white-space: normal; overflow-wrap: anywhere; }
   .pages-list.finding :is(.page-route-dir, .page-route-leaf) { display: inline; overflow: visible; max-width: none; direction: ltr; }
-  .page-date { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-  .page-date::before { content: '·'; margin-right: 5px; }
   /* The badge size (11px, 600) on the meta line's 16px. Its amber sits on an opaque ground, so a hovered row's tint
      cannot thin it. */
   .page-draft.badge,
@@ -198,8 +196,6 @@
      a title never changes length as the pointer reaches it. */
   @container pages (max-width: 232px) {
     .pages-panel .pages-list { --pages-indent: 16px; padding-inline: 4px; }
-    /* An article's date gives way to a status badge's: the address keeps its room, and the date is in the row's card. */
-    .pages-panel .page-meta:has(.badge) .page-date { display: none; }
     /* A title takes up to two lines here rather than ending in an ellipsis after a few letters; the … stays on the
        first. Past two lines it is cut, and the row's card has the rest. */
     .pages-panel .pages-list:not(.finding) .page-head { height: auto; align-items: flex-start; }

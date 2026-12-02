@@ -11,7 +11,7 @@
 import { promises as fs } from 'node:fs';
 import { basename, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
-import { isArticleDate, todayArticleDate } from '@shared/articles';
+import { isCalendarDate, todayDate } from '@shared/dates';
 import { checkCanonicalUrl } from '@shared/seo';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { emptyReport, htmlToPlain, htmlToRichText } from './html';
@@ -268,7 +268,7 @@ const text = (v: FrontValue | undefined): string | undefined => {
 /** A date as frontmatter writes one (`2019-03-01`, `2019-03-01T10:00:00Z`, `2019-03-01 10:00`), as a calendar day. */
 function day(v: FrontValue | undefined): string | null {
   const t = typeof v === 'string' ? v.trim() : '';
-  return /^\d{4}-\d{2}-\d{2}/.test(t) && isArticleDate(t.slice(0, 10)) ? t.slice(0, 10) : null;
+  return /^\d{4}-\d{2}-\d{2}/.test(t) && isCalendarDate(t.slice(0, 10)) ? t.slice(0, 10) : null;
 }
 
 /** The settings a post's date is read from, first to last. */
@@ -359,7 +359,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
   const { found, over } = await findPosts(root, realRoot, skipped);
   if (!found.length) throw new Error(`${label} has no Markdown posts (.md or .mdx files) in it. Choose the site’s folder, or the folder that holds its posts.`);
   const media = new MediaTable(root, realRoot);
-  const today = todayArticleDate();
+  const today = todayDate();
   let total = 0;
   const read: Array<{ f: Found; key: string; text: string; notUtf8: boolean }> = [];
   for (const [n, f] of found.entries()) {
@@ -392,7 +392,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     const fm = readFrontmatter(r.text);
     const named = DATED_NAME.exec(r.f.stem);
     // A day the calendar has, or none: `2023-02-30-notes.md` is named, not dated.
-    const dated = named && isArticleDate(named[1]) ? named : null;
+    const dated = named && isCalendarDate(named[1]) ? named : null;
     const slug = text(fm.data.slug) ?? (named ? named[2] : r.f.stem);
     const s = slug.toLowerCase();
     slugs.set(s, slugs.has(s) ? null : r.key);

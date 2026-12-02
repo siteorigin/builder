@@ -19,7 +19,8 @@ import { STYLES_DIR, defFile, generateProject, pageFile, resolveInstanceProps } 
 import { applyOperations } from '@engine/apply';
 import { getTheme } from '@catalogue/index';
 import { checkSvelteSource } from '../../src/main/codecheck';
-import { addArticleHeader, addArticleList } from './fixtures/articles-designs';
+import { addEntryList, addPosts } from './fixtures/entry-list-design';
+import { entryRoute } from '@shared/collections';
 
 const COMPONENTS = [
   'stats.row',
@@ -196,10 +197,10 @@ function html(componentId: ComponentId, props: Record<string, unknown> = {}): st
 }
 
 /** The HTML for a placement holding these authored (stored) property values, resolved the way the export resolves them. */
-function authoredHtml(componentId: ComponentId, props: Record<string, unknown>, pageId?: string): string {
+function authoredHtml(componentId: ComponentId, props: Record<string, unknown>): string {
   const def = bundle.defs[componentId];
   const node: InstanceNode = { id: 'n_test', kind: 'instance', definitionId: def.id, props };
-  return html(componentId, resolveInstanceProps(def, node, { state: bundle.state, pageId }));
+  return html(componentId, resolveInstanceProps(def, node, { state: bundle.state }));
 }
 
 
@@ -946,7 +947,7 @@ describe('shell.header', () => {
       (globalThis as { soTestRouteId?: string }).soTestRouteId = '/contact';
       let out: string;
       try {
-        out = nav(authoredHtml('shell.header', { links }, pageAt('/contact/')));
+        out = nav(authoredHtml('shell.header', { links }));
       } finally {
         delete (globalThis as { soTestRouteId?: string }).soTestRouteId;
       }
@@ -1077,8 +1078,8 @@ describe('content.pages', () => {
   });
 });
 
-describe('dated articles', () => {
-  /** Each card of the article list headed `heading`: its link, title and machine-readable date. */
+describe('dated posts in a list of them', () => {
+  /** Each card of the list headed `heading`: its link, title and machine-readable date. */
   const cards = (out: string, heading: string) => {
     const at = out.indexOf(`>${heading}<`);
     expect(at).toBeGreaterThan(-1);
@@ -1088,48 +1089,38 @@ describe('dated articles', () => {
       return [a?.[1], a?.[2], t?.[1], t?.[2]];
     });
   };
-  /** The article header whose Heading 1 is `title`, as the route renders it. */
-  const header = (out: string, title: string) => {
-    const at = out.indexOf(`>${title}</h1>`);
-    expect(at).toBeGreaterThan(-1);
-    return out.slice(out.lastIndexOf('<header', at), out.indexOf('</header>', at));
-  };
 
   it('renders the generated Home route newest first, and again after a redating, with each date as a time element', async () => {
     let s = createStarterState('business', 'Riverside Market', false);
     s.site.language = 'en-GB';
-    // Foundation ships no section that reads the article feeds (#2319): an article list and header of the test's own do.
-    const list = addArticleList(s);
-    const head = addArticleHeader(s);
-    s = applyOperations(s, [
-      { type: 'page.create', pageId: 'pg_spring', title: 'Spring makers announced', route: '/news/spring-makers/', articleDate: '2027-03-02', byline: 'Market team', excerpt: 'Twenty new stallholders.' },
-      { type: 'page.create', pageId: 'pg_winter', title: 'Winter opening hours', route: '/news/winter-hours/', articleDate: '2026-11-14' },
-      { type: 'node.insert', owner: { kind: 'page', id: 'pg_spring' }, definitionId: head },
-      { type: 'node.insert', owner: { kind: 'page', id: 'pg_winter' }, definitionId: head },
-      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: list, props: { heading: 'Market news' } }
-    ]).state;
+    // Foundation's own post sections are tested with the theme; a list of the test's own shows the feed alone.
+    const list = addEntryList(s);
+    // The blog holds these posts alone: the later one added first, and a newer draft the list leaves out.
+    if (s.collections?.posts) s.collections.posts.entries = {};
+    s = addPosts(s, [
+      { entryId: 'en_spring', title: 'Spring makers announced', publishedAt: '2099-03-02', author: 'Market team', excerpt: 'Twenty new stallholders.' },
+      { entryId: 'en_winter', title: 'Winter opening hours', publishedAt: '2098-11-14' },
+      { entryId: 'en_plans', title: 'Summer plans', publishedAt: '2099-06-01', draft: true }
+    ]);
+    s = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: list, props: { heading: 'Market news' } }]).state;
+    const route = (id: string, st: ProjectState) => entryRoute(st.collections.posts, st.collections.posts.entries[id]);
     const home = await renderRoute(s, s.site.homePageId);
     expect(cards(home, 'Market news')).toEqual([
-      ['/news/spring-makers/', 'Spring makers announced', '2027-03-02', '2 March 2027'],
-      ['/news/winter-hours/', 'Winter opening hours', '2026-11-14', '14 November 2026']
+      [route('en_spring', s), 'Spring makers announced', '2099-03-02', '2 March 2099'],
+      [route('en_winter', s), 'Winter opening hours', '2098-11-14', '14 November 2098']
     ]);
-    expect(home).toContain('>Market team<');
-    expect(home).toContain('>Twenty new stallholders.<');
-    const later = applyOperations(s, [{ type: 'page.update', pageId: 'pg_winter', articleDate: '2027-04-01' }]).state;
+    expect(home).not.toContain('Summer plans');
+    const cardOf = (out: string, title: string) => tags(out.slice(out.indexOf('>Market news<')), 'li').find((card) => card.includes(title))!;
+    expect(cardOf(home, 'Spring makers announced')).toContain('>Market team<');
+    expect(cardOf(home, 'Spring makers announced')).toContain('>Twenty new stallholders.<');
+    const later = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', publishedAt: '2099-04-01' }]).state;
     expect(cards(await renderRoute(later, later.site.homePageId), 'Market news')).toEqual([
-      ['/news/winter-hours/', 'Winter opening hours', '2027-04-01', '1 April 2027'],
-      ['/news/spring-makers/', 'Spring makers announced', '2027-03-02', '2 March 2027']
+      [route('en_winter', later), 'Winter opening hours', '2099-04-01', '1 April 2099'],
+      [route('en_spring', later), 'Spring makers announced', '2099-03-02', '2 March 2099']
     ]);
-    // The article's own route shows its title as its Heading 1, then its date, byline and excerpt.
-    const spring = await renderRoute(later, 'pg_spring');
-    expect(tags(spring, 'h1')).toEqual(['Spring makers announced']);
-    const top = header(spring, 'Spring makers announced');
-    expect(top).toContain('<time datetime="2027-03-02">2 March 2027</time>');
-    const order = ['Spring makers announced', '2 March 2027', 'Market team', 'Twenty new stallholders.'].map((t) => top.indexOf(t));
-    expect(order.every((n, k) => n > -1 && (k === 0 || n > order[k - 1]))).toBe(true);
-    // One with no byline or excerpt shows neither, nor an empty element for them.
-    const winter = header(await renderRoute(later, 'pg_winter'), 'Winter opening hours');
-    expect(winter).toContain('<time datetime="2027-04-01">1 April 2027</time>');
+    // A post with no author or excerpt shows neither, nor an empty element for them.
+    const winter = cardOf(home, 'Winter opening hours');
+    expect(winter).not.toContain('Market team');
     expect(winter).not.toMatch(/<(p|span)\b[^>]*>\s*<\/\1>/);
   }, 60_000);
 });

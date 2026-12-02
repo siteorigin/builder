@@ -22,7 +22,7 @@ import { hostFormNotes, withHostFormNotes } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
 import { holdingStatus, isPasswordHost, passwordProtected, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { destinationLabel, entryTextDestination } from '../lib/destinations';
-import { todayArticleDate } from '@shared/articles';
+import { todayDate } from '@shared/dates';
 import { showProjectTasks } from '../lib/project-tasks';
 import { unexportedSentences } from '../lib/unexported';
 import { openEditorDestination, SITE_SECTION_NAMES } from '../lib/open-destination';
@@ -683,7 +683,7 @@ function BrowserCheckPages({ check, record, disabled }: { check: ExportBrowserCh
  */
 function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: readonly Diagnostic[]): FixLine[] {
   // A header notice past its end date (#2136) is worked out here, on this computer's today, not in the project's findings.
-  const notes = healthNotesOf(state, [...diagnostics, ...expiredHeaderNotices(state, todayArticleDate())]);
+  const notes = healthNotesOf(state, [...diagnostics, ...expiredHeaderNotices(state, todayDate())]);
   return dialogFixLines({ samples: sampleGroups(state).flatMap((g) => (kept.includes(g.value) ? [] : [g.value])), seo: notes.seo, other: notes.otherDue, content: notes.samples });
 }
 
@@ -788,7 +788,7 @@ export function ExportModal() {
   const state = useStore((s) => s.snapshot?.state);
   // What stops the website or should be seen to before it goes out, worked out as Publish changes works it out (#2650).
   // The header notices shown past their end date are those on this computer's today (#2136).
-  const today = todayArticleDate();
+  const today = todayDate();
   const readiness = useMemo(() => (state ? websiteReadiness(state, today) : null), [state, today]);
   // The sources whose last sync failed (#2812), kept on this computer: a sync that succeeds since clears its note here.
   const syncStatus = useStore((s) => s.snapshot?.sourceSyncStatus);

@@ -9,7 +9,7 @@
  * the website is built from a file edited by hand, which uses only what passes.
  */
 import type { PageStructuredData, PageStructuredType, ProductAvailability } from './types';
-import { isArticleDate } from './articles';
+import { isCalendarDate } from './dates';
 import { checkProfileUrl, type Checked } from './site-identity';
 
 export const PAGE_STRUCTURED_TYPES = ['WebPage', 'AboutPage', 'ContactPage', 'Service', 'Product', 'Event'] as const satisfies readonly PageStructuredType[];
@@ -119,7 +119,7 @@ const DATE_TIME = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?(Z|[+-
 /** A date or time as its parts, when it is one: its day, its time of day, and its offset from UTC in minutes. */
 function dateParts(text: string): { day: string; time?: string; seconds?: number; offset?: number } | null {
   const m = DATE_TIME.exec(text);
-  if (!m || !isArticleDate(m[1])) return null;
+  if (!m || !isCalendarDate(m[1])) return null;
   const [, day, h, min, s, zone, zh, zm] = m;
   if (h === undefined) return { day };
   if (+h > 23 || +min > 59 || (s !== undefined && +s > 59)) return null;

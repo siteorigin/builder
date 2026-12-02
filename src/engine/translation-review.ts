@@ -40,7 +40,6 @@ function pageContent(page: PageDoc, choices: boolean): Record<string, unknown> {
   const out = without(page as unknown as Record<string, unknown>, NOT_CONTENT);
   const node = choices ? NOT_CONTENT_NODE : [...NOT_CONTENT_NODE, 'variants'];
   if (isRecord(page.seo)) out.seo = without(page.seo as unknown as Record<string, unknown>, NOT_CONTENT_SEO);
-  if (isRecord(page.article)) out.article = without(page.article as unknown as Record<string, unknown>, ['hidden']);
   if (isRecord(page.nodes)) out.nodes = Object.fromEntries(Object.entries(page.nodes).map(([id, n]) => [id, isRecord(n) ? without(n, node) : n]));
   return out;
 }

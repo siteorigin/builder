@@ -1,6 +1,5 @@
 import type { ChatCheck } from '@shared/api';
-import { pageArticle } from '@shared/articles';
-import { linkedGroup, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationMembers, translationPeers } from '@shared/languages';
+import { linkedGroup, pageDirection, pageLanguage, siteDirection, siteLanguage, translationMembers, translationPeers } from '@shared/languages';
 import { pageShowing, pagesShowing as partPages, showsPart, type ShellPart } from '@shared/page-shell';
 import { codeImports } from '@engine/code-imports';
 import { shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
@@ -193,8 +192,8 @@ const LOOK: Record<OperationType, Look> = {
 const PAGE_METADATA = new Set(['type', 'pageId', 'preferStaticHtml', 'seoTitle', 'noindex', 'searchHidden', 'canonical', 'updatedAt', 'structuredData', 'linkTranslationTo', 'language', 'translationUpToDate']);
 /** page.update fields page lists elsewhere show when a card follows the page (see page-teasers.ts). */
 const PAGE_LISTED = new Set(['description', 'socialImage']);
-/** page.update fields other pages show too: navigation, links to the page and News lists. */
-const PAGE_ELSEWHERE = new Set(['title', 'route', 'navLabel', 'articleDate', 'byline', 'excerpt', 'article', 'newsHidden']);
+/** page.update fields other pages show too: navigation and links to the page. */
+const PAGE_ELSEWHERE = new Set(['title', 'route', 'navLabel']);
 /** site.update fields every page shows: the site's name, what the site says itself (a language counts once it turns the text), its own CSS and the header's language switcher. */
 const SITE_SHOWN = new Set(['name', 'visitorText', 'globalCss', 'languageSwitcher']);
 /** site.update fields of the not-found page's ways on (its search box and recovery links), which no page check reaches. */
@@ -266,7 +265,6 @@ function shellMenusDiffer(a: ProjectState, b: ProjectState): boolean {
  */
 export function visibleReach(ops: EditOperation[], before: ProjectState, after?: ProjectState): Reach {
   const reach: Reach = { pages: new Set(), shared: false, everywhere: false, lists: false, phone: false, components: new Set(), unreachable: new Set() };
-  const article = (pageId: string) => !!pageArticle(Object.hasOwn(before.pages, pageId) ? before.pages[pageId] : undefined);
   // A component placed nowhere shows on no page yet: building one costs nothing until it is placed, which is a page edit.
   // Code can be imported by other code rather than placed, so a code component always counts.
   let counts: Record<string, number> | undefined;
@@ -324,7 +322,7 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
         break;
       }
       case 'fields':
-        fieldsReach(op, reach, before, article, changedComponent);
+        fieldsReach(op, reach, before, changedComponent);
         break;
     }
   }
@@ -335,24 +333,20 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
   return reach;
 }
 
-function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, article: (pageId: string) => boolean, changedComponent: (definitionId: string) => void) {
+function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, changedComponent: (definitionId: string) => void) {
   const set = (o: object) => Object.entries(o).filter(([, v]) => v !== undefined).map(([k]) => k);
   if (op.type === 'page.create') {
-    // The page itself is found from the state it led to; a linked or dated page also shows on the others.
-    if (op.addToNavigation || op.articleDate !== undefined) reach.shared = reach.everywhere = true;
+    // The page itself is found from the state it led to; a linked page also shows on the others.
+    if (op.addToNavigation) reach.shared = reach.everywhere = true;
   } else if (op.type === 'page.duplicate') {
-    // A copy is an ordinary page, even of an article (#2318): no other page lists it.
+    // A copy is an ordinary page: no other page lists it.
   } else if (op.type === 'page.update') {
     const page = Object.hasOwn(before.pages, op.pageId) ? before.pages[op.pageId] : undefined;
     // A field written with the value it has changes nothing: a search title sent with the page's own title is search only.
     const same = (k: string) => !!page && Object.hasOwn(page, k) && (page as unknown as Record<string, unknown>)[k] === (op as Record<string, unknown>)[k];
     // A language written the other way round turns the page's text and layout.
     const turned = op.language !== undefined && !!page && pageDirection(before.site, page) !== pageDirection(before.site, { language: op.language });
-    // On a site with dated articles, any other language moves the page's own News lists and article date to that
-    // language, and an article to the News lists on that language's pages (#2212).
-    const relisted = op.language !== undefined && !!page && Object.keys(before.pages).some(article) && !sameLanguage(pageLanguage(before.site, page), pageLanguage(before.site, { language: op.language }));
-    if (relisted && article(op.pageId)) reach.shared = reach.everywhere = true;
-    const fields = [...set(op).filter((k) => !PAGE_METADATA.has(k) && !same(k)), ...(turned || relisted ? ['language'] : [])];
+    const fields = [...set(op).filter((k) => !PAGE_METADATA.has(k) && !same(k)), ...(turned ? ['language'] : [])];
     // While the site shows visitors a language selector, a version linked or unlinked, published or not, or put in
     // another language changes the bar on itself and on its other versions, and on the versions of a page it is
     // linked to (generator/language-selector.ts): those pages are checked.
@@ -365,7 +359,7 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     const shown = fields.filter((k) => !PAGE_LISTED.has(k));
     if (!shown.length) return;
     reach.pages.add(op.pageId);
-    if (shown.some((k) => PAGE_ELSEWHERE.has(k)) || (shown.includes('draft') && article(op.pageId))) reach.shared = reach.everywhere = true;
+    if (shown.some((k) => PAGE_ELSEWHERE.has(k))) reach.shared = reach.everywhere = true;
   } else if (op.type === 'site.update') {
     const direction = op.direction === undefined ? before.site.direction : op.direction === 'auto' ? undefined : op.direction;
     const turned = (op.language !== undefined || op.direction !== undefined) && siteDirection(before.site) !== siteDirection({ language: op.language ?? before.site.language, direction });

@@ -90,7 +90,7 @@ function onHome(s: ProjectState, componentId: string, props: Record<string, unkn
 /** The feed's items as the website resolves them where it is placed. */
 function items(s: ProjectState, pageId: string, nodeId: string) {
   const n = s.pages[pageId].nodes[nodeId] as InstanceNode;
-  return resolveInstanceProps(s.components[n.definitionId], n, { state: s, pageId }).items as Array<Record<string, unknown>>;
+  return resolveInstanceProps(s.components[n.definitionId], n, { state: s }).items as Array<Record<string, unknown>>;
 }
 
 const titles = (rows: Array<Record<string, unknown>>) => rows.map((r) => r.title);

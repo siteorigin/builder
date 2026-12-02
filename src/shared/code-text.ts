@@ -57,7 +57,7 @@ export type CodeTextField = { rich: boolean; label: string; list?: ListProp & { 
 /**
  * What a marker's path names in a code component's properties, when that is text the canvas can be typed into: a
  * string, or rich text the code receives as blocks (which RichText.svelte shows as it is edited); for a field, one of
- * an object property, or of the items of a list that stores them (not one worked out from the site's pages), which
+ * an object property, or of the items of a list that stores them (not one that fills itself from a collection's entries), which
  * the marker names by its item. Otherwise why it is not.
  */
 export function codeTextField(properties: ComponentDefinition['properties'], path: { prop: string; field?: string }): CodeTextField | { problem: string } {
@@ -75,7 +75,7 @@ export function codeTextField(properties: ComponentDefinition['properties'], pat
     return 'problem' in text ? text : { ...text, label: `${schema.label} ${text.label.toLowerCase()}`, object: { ...schema, id: path.prop } };
   }
   if (schema.type !== 'list') return { problem: `“${path.prop}” is not a list or an object, so it has no “${path.field}” field to show.` };
-  if (schema.feed) return { problem: `“${path.prop}” is worked out from the site’s pages, so its words are changed there, not typed on the page.` };
+  if (schema.feed) return { problem: `“${path.prop}” is worked out from a collection’s entries, so its words are changed there, not typed on the page.` };
   const field = own(schema.fields, path.field);
   if (!field) return { problem: `“${path.prop}” items have no “${path.field}” field.` };
   const text = textOf(field, `The “${path.field}” field of “${path.prop}”`);

@@ -1,7 +1,7 @@
 import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, MoreHorizontal, Newspaper, PanelTop, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages, Menu } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, MoreHorizontal, PanelTop, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages, Menu } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
@@ -27,14 +27,13 @@ import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { isDraftPage } from '@generator/index';
-import { pageArticle } from '@shared/articles';
 import { catalogueComponent } from '@catalogue/index';
 import { pageStarterComponents, type PageStarter } from '@engine/page-starters';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
 import { followsPageOrder, pageHeaderMenu } from '@engine/header-order';
 import { setHeaderMenuOrder } from '../lib/header-menu-order';
 import { listPageClicks, pageClicks } from '../lib/page-clicks';
-import { ListPeek, Marked, Runs, fold, found, shortDate } from '../components/ListText';
+import { ListPeek, Marked, Runs, fold, found } from '../components/ListText';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { saveOpenPost } from '../lib/post-draft';
 import { ancestorsOf, blockOf, dropOn, moved, outline, stepped, visiblePages, type Outline } from '../lib/page-outline';
@@ -94,9 +93,9 @@ function newPageRoute(st: ProjectState, title: string, parent = '/'): { route: s
 }
 
 const levels = (route: string) => route.split('/').filter(Boolean).length;
-/** Whether a row cuts its title, its address or its date short (or leaves the date out, in a narrow sidebar). */
+/** Whether a row cuts its title or its address short. */
 const rowClipped = (row: HTMLElement) =>
-  [...row.querySelectorAll<HTMLElement>('.page-title, .page-route-dir, .page-route-leaf, .page-date')].some(
+  [...row.querySelectorAll<HTMLElement>('.page-title, .page-route-dir, .page-route-leaf')].some(
     (el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || !el.getClientRects().length
   );
 
@@ -166,7 +165,7 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
 
 /**
  * The site's pages drawn as an outline (a tree to assistive technology): each under the page its address is inside,
- * siblings in page order (lib/page-outline.ts). Each row is the page's title over a line with its status, address and any date; the current page carries
+ * siblings in page order (lib/page-outline.ts). Each row is the page's title over a line with its status and address; the current page carries
  * a filled glyph tile (and the ring while the page itself is in the inspector). Row actions live in the … menu, which
  * shows on the current, hovered, focused and menu-open rows, and is reachable from any row by keyboard (Shift+F10).
  * Type a page's first letters to jump to it; on a long site, the find field matches words anywhere in a title or
@@ -541,11 +540,6 @@ export function PagesPanel() {
   }
   const subpages = (id: string) => blockOf(order, place, id).length - 1;
   const hasSubpages = order.some((id) => !!place.get(id)?.parent);
-  /** The date a page's row may cut short, for its card. */
-  const peekNote = (id: string) => {
-    const article = pageArticle(st.pages[id]);
-    return article ? shortDate(article.date, st.pages[id].language ?? st.site.language, { withYear: true }) : '';
-  };
   const countOf = (n: number) => `${n} ${n === 1 ? 'subpage' : 'subpages'}`;
   /** Fold a page's subpages away, or show them again. The page open and what is selected stay as they are. */
   const setFold = (id: string, away: boolean) => {
@@ -918,7 +912,6 @@ export function PagesPanel() {
     findInput.current?.select();
   };
 
-  const language = st.site.language;
   // The files a site is imported from are the project's own computer's (#1964).
   const canImport = !snap.readOnly && !guest;
   /**
@@ -1193,11 +1186,6 @@ export function PagesPanel() {
               const selected = id === pageId;
               const isHome = id === homeId;
               const draft = isDraftPage(st, p);
-              const article = pageArticle(p);
-              // The row shows it as Posts does, this year's left off, to leave the address room; the name, the tooltip
-              // and a screen reader have it with its year.
-              const date = article ? shortDate(article.date, p.language ?? language) : null;
-              const fullDate = article ? shortDate(article.date, p.language ?? language, { withYear: true }) : null;
               const d = depthOf(id);
               // While finding: a section shown only because a match sits in it.
               const isContext = !!context?.has(id);
@@ -1207,7 +1195,7 @@ export function PagesPanel() {
               const behind = p.translationReview ? translationsToReview(st, p) : [];
               // Home with nothing else to say is one line: its house glyph says what "/" would. A find's context rows
               // are one line too, unless it is the open page or has a status to show.
-              const solo = (isContext && !selected && !draft && !behind.length) || (isHome && !draft && !date && !behind.length && !finding);
+              const solo = (isContext && !selected && !draft && !behind.length) || (isHome && !draft && !behind.length && !finding);
               const cls = [
                 'list-item',
                 'page-row',
@@ -1226,10 +1214,10 @@ export function PagesPanel() {
               ]
                 .filter(Boolean)
                 .join(' ');
-              const status = [isHome && 'home page', draft && 'draft, left out of the website', article && `article dated ${fullDate}`, behind.length && 'translation needs review'].filter(Boolean).join(', ');
+              const status = [isHome && 'home page', draft && 'draft, left out of the website', behind.length && 'translation needs review'].filter(Boolean).join(', ');
               const section = d > 0 ? place.get(id)?.parent : undefined;
-              // Beside another mark or a date, "Needs review" is an icon, so the address keeps its room on the one line.
-              const crowded = draft || !!date;
+              // Beside another mark, "Needs review" is an icon, so the address keeps its room on the one line.
+              const crowded = draft;
               // Each level's guide stops at the last page of its section: the levels the next row does not reach.
               const nextId = shown[shown.indexOf(id) + 1];
               const kids = kidsOf(id);
@@ -1357,7 +1345,7 @@ export function PagesPanel() {
                     </Tooltip>
                   ) : null}
                   <span className="page-glyph" aria-hidden="true">
-                    {isHome ? <House /> : draft ? <FilePen /> : article ? <Newspaper /> : <FileText />}
+                    {isHome ? <House /> : draft ? <FilePen /> : <FileText />}
                   </span>
                   <span className="page-text">
                     <span className="page-head">
@@ -1401,11 +1389,6 @@ export function PagesPanel() {
                           </Tooltip>
                         )}
                         <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
-                        {date && (
-                          <Tooltip side="right" label={fullDate !== date ? fullDate! : undefined}>
-                            <span className="page-date">{date}</span>
-                          </Tooltip>
-                        )}
                       </span>
                     )}
                   </span>
@@ -1432,7 +1415,7 @@ export function PagesPanel() {
             </div>
           )}
           {peeked && st.pages[peeked.id] && !menu.isOpen && !renaming && !dragId && (
-            <ListPeek key={peeked.id} row={() => rowEl(peeked.id)} cut={rowClipped} title={st.pages[peeked.id].title} route={st.pages[peeked.id].route} note={peekNote(peeked.id)} />
+            <ListPeek key={peeked.id} row={() => rowEl(peeked.id)} cut={rowClipped} title={st.pages[peeked.id].title} route={st.pages[peeked.id].route} />
           )}
           {renaming && st.pages[renaming] && (
             <input

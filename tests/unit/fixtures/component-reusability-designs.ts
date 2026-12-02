@@ -87,14 +87,14 @@ export const pageList = (): ComponentDefinition =>
       ])
   });
 
-/** Article cards: an article named Card per dated article, with only a gap of its own. */
+/** Article cards: an article named Card per post, with only a gap of its own. */
 export const articleCards = (): ComponentDefinition =>
   foundationDesign({
     componentId: 'test.article-cards',
     name: 'Article cards',
     properties: {
       heading: P.str('Heading', 'Latest news'),
-      items: P.list('Articles', 'Article', { pageLink: P.link('Article'), title: P.str('Title', ''), dateLabel: P.str('Date as shown', ''), excerpt: P.text('Excerpt', '') }, [], { titleField: 'title', min: 0, feed: 'articles' })
+      items: P.list('Articles', 'Article', { pageLink: P.link('Article'), title: P.str('Title', ''), dateLabel: P.str('Date as shown', ''), excerpt: P.text('Excerpt', '') }, [], { titleField: 'title', min: 0, feed: 'entries' })
     },
     parts: {
       ...sectionParts,

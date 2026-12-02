@@ -7,7 +7,7 @@ import type { SeoSubject } from '@shared/seo';
 import { collectionHasBody, collectionKind, entryRoute, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
 import { collectionLanguage, entryTranslationMembers, languageKey, translationGroup } from '@shared/languages';
 import { languageName } from './VisitorText';
-import { formatArticleDate, isArticleDate, todayArticleDate } from '@shared/articles';
+import { formatCalendarDate, isCalendarDate, todayDate } from '@shared/dates';
 import { COLLECTION_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, linkFromTarget, linkToTarget, sameRichText } from '@shared/richtext';
 import { linkIndexes } from '../lib/link-indexes';
 import { linkableEntries as linkablePosts } from '../lib/linkable-entries';
@@ -1171,7 +1171,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const saved = now ? postAt(now.state, post) : undefined;
       if (!now || !saved || saved.draft === false) return;
       revision = now.revision;
-      const question = futurePublishQuestion(saved.publishedAt, noun, now.state.site.language, todayArticleDate());
+      const question = futurePublishQuestion(saved.publishedAt, noun, now.state.site.language, todayDate());
       if (question) {
         const choice = futurePublishChoice(await confirmDialog(question));
         if (choice === 'stay') return;
@@ -1302,9 +1302,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     edit && (value as { type?: unknown } | null)?.type !== 'anchor' ? follow(applyWith(edit, [{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, values: { [name]: value } } as never], label), tentativeCommit()) : update({ values: { [name]: value } }, label);
   // A published entry dated ahead is still on the website: said under its date, and in the bar, which shows with the
   // details closed. Read from the saved entry, so it follows a change made anywhere (#1317).
-  const futureDate = futureDateWarning(entry, nounLower, state.site.language, todayArticleDate());
+  const futureDate = futureDateWarning(entry, nounLower, state.site.language, todayDate());
   // A draft dated ahead stays a draft: the date schedules nothing, said under it in place of the backdating note (#2808).
-  const futureDraft = futureDraftNote(entry, nounLower, todayArticleDate());
+  const futureDraft = futureDraftNote(entry, nounLower, todayDate());
   // What cards and entry pages are made of: in a record's own form, in view (#2745), and in an article's details.
   const excerptField = (
     <div data-entry-field="excerpt" className="post-field-wide">
@@ -1355,7 +1355,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           )
         }
       >
-        <DraftInput type="date" value={entry.publishedAt} onCommit={(v) => (isArticleDate(v) ? (v !== entry.publishedAt ? update({ publishedAt: v }, `Change ${nounLower} date`) : undefined) : refuse())} />
+        <DraftInput type="date" value={entry.publishedAt} onCommit={(v) => (isCalendarDate(v) ? (v !== entry.publishedAt ? update({ publishedAt: v }, `Change ${nounLower} date`) : undefined) : refuse())} />
       </Field>
       <div data-entry-field="updatedAt" style={{ display: 'contents' }}>
         <RevisionDateField
@@ -1463,7 +1463,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     setFieldEditing(true);
   };
   // A short scope for the closed details: when, by whom, and what it is filed under. The address is inside.
-  const detailsScope = [formatArticleDate(entry.publishedAt, collectionLanguage(state, collection.settings)), entry.author || '', filedUnder.join(', ')].filter(Boolean).join(' · ');
+  const detailsScope = [formatCalendarDate(entry.publishedAt, collectionLanguage(state, collection.settings)), entry.author || '', filedUnder.join(', ')].filter(Boolean).join(' · ');
   const hasFields = Object.keys(collection.settings.fields ?? {}).length > 0;
 
   return (
@@ -1648,7 +1648,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           {/* Settings stay closed under the title, each heading saying what it holds, so the text starts high on the page. */}
           <div className="post-sections">
             <div className="post-details">
-              <Section id={structured ? 'post-record-publishing' : 'post-details'} title={structured ? 'Publishing' : `${noun} details`} scope={structured ? [formatArticleDate(entry.publishedAt, state.site.language), paged ? route : ''].filter(Boolean).join(' · ') : detailsScope} defaultOpen={false} keepMounted>
+              <Section id={structured ? 'post-record-publishing' : 'post-details'} title={structured ? 'Publishing' : `${noun} details`} scope={structured ? [formatCalendarDate(entry.publishedAt, state.site.language), paged ? route : ''].filter(Boolean).join(' · ') : detailsScope} defaultOpen={false} keepMounted>
                 <fieldset className="post-fieldset" disabled={readOnly || gone} aria-label={structured ? 'Publishing' : `${noun} details`}>
                   {!structured && hasFields && <div className="post-custom">{values}</div>}
                   {details}

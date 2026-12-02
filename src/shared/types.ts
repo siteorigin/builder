@@ -439,20 +439,19 @@ export interface ListProp extends PropBase {
   /** Items are cards for pages of the site: fields left empty show the linked page's own values (see shared/page-teasers.ts). */
   pageTeaser?: PageTeaser;
   /**
-   * Items are not stored: they are worked out from the site's pages (or a collection's entries) where the list is
-   * placed, each time the site is generated (see shared/articles.ts and shared/entry-feed.ts). Fields named like a
-   * row's (`pageLink`, `title`, `date`, `dateLabel`, `byline`, `excerpt`, and for entries `image` and `category`) are
-   * filled from it; the stored value is ignored.
+   * Items are not stored: they are worked out from a collection's entries where the list is placed, each time the
+   * site is generated (see shared/entry-feed.ts). Fields named like a row's (`pageLink`, `title`, `date`,
+   * `dateLabel`, `byline`, `excerpt`, `image` and `category`) are filled from it; the stored value is ignored.
    */
   feed?: ListFeed;
 }
 /**
- * What a computed list holds: the site's dated articles, newest first; the page it is placed on; or the published
- * entries of a collection (in collection order when set, otherwise newest first), chosen by the placement's own
- * `collection`, `category`, `tag` and `count` properties (see shared/entry-feed.ts).
+ * What a computed list holds: the published entries of a collection (in collection order when set, otherwise newest
+ * first), chosen by the placement's own `collection`, `category`, `tag` and `count` properties (see
+ * shared/entry-feed.ts).
  */
-export type ListFeed = 'articles' | 'currentPage' | 'entries';
-export const LIST_FEEDS: readonly ListFeed[] = ['articles', 'currentPage', 'entries'];
+export type ListFeed = 'entries';
+export const LIST_FEEDS: readonly ListFeed[] = ['entries'];
 /**
  * Which item fields of a page list follow the linked page. `link` names the item's link field; `title` (a text
  * field) shows the page's title, `description` (a text field) its description and `image` (an image field) its
@@ -1215,8 +1214,6 @@ export interface PageDoc extends NodeTree {
    * this page has been edited since. Cleared when the page is marked up to date. Absent: nothing to review.
    */
   translationReview?: Record<string, TranslationReviewState>;
-  /** Makes the page a dated article, such as a news item or an announcement (see shared/articles.ts). */
-  article?: PageArticle;
   /**
    * When the page's content was last revised, as the author states it (YYYY-MM-DD), as an entry's `updatedAt` is.
    * It is the sitemap's last-modified date for the page. Absent on pages stored before it existed: no date is made up.
@@ -1227,21 +1224,6 @@ export interface PageDoc extends NodeTree {
    * otherwise have been imported as, so a later import of the site knows this page as it.
    */
   importedFrom?: string;
-}
-
-/**
- * What makes a page a dated article. News lists show the site's articles newest first, by `date`, with the page's
- * title; the page's own Article header shows the same values.
- */
-export interface PageArticle {
-  /** Publication date, a calendar day written YYYY-MM-DD. It may be in the past (a backdated piece). */
-  date: string;
-  /** Who wrote it, shown as written ("By Ana Ruiz", "Market team"). */
-  byline?: string;
-  /** A short summary for news lists and the article's introduction. */
-  excerpt?: string;
-  /** Left out of news lists, while the page itself stays published. */
-  hidden?: boolean;
 }
 
 export interface SiteDoc {

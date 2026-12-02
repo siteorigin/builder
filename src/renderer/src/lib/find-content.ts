@@ -85,7 +85,7 @@ export interface ContentField {
   source?: ContentSource;
   /** A custom code component's property: found and opened, but changed in the inspector. */
   custom?: boolean;
-  /** Shown by a News list or Article header from a page's article settings, and changed there. */
+  /** Shown by a list of posts from a collection entry, and changed there. */
   computed?: boolean;
   defNodeId?: string;
   itemPath?: string[];
@@ -743,7 +743,7 @@ function blockedReason(f: ContentField, part: Part, start: number, end: number):
   if (f.entry?.synced) return `The ${f.section} collection is synced from an external source, so its entries are read-only here. Change this in the source, or detach the collection from it.`;
   // An entry's text is changed in the post writer, not the inspector.
   if (f.entry) return f.entry.problem ?? (f.rich || f.kind === 'link' ? partBlocked(part, start, end)?.replace('in the inspector', 'in the writer') : undefined);
-  if (f.computed) return 'This is shown from a dated article page or a collection entry. Change a post’s title, date, author or excerpt in Content; an article page’s title in its page settings.';
+  if (f.computed) return 'This is shown from a collection entry. Change a post’s title, date, author or excerpt in Content.';
   if (!f.source) return 'This is part of a component’s design. Open it to change it everywhere, or to make this placement its own.';
   if (f.custom) return 'This belongs to a custom code component, which may use it as a setting. Change it in the inspector.';
   return partBlocked(part, start, end);

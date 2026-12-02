@@ -86,15 +86,6 @@ const SAMPLE_POSTS = [
   { title: 'How we plan a first visit', excerpt: 'The questions we ask before anything is drawn, and why they matter.', publishedAt: '2025-05-09' }
 ];
 
-/**
- * What an article's page says about itself, for a section that reads its own page (an article header): kept out of
- * article lists, so the post sections beside it list the sample posts alone.
- */
-const SAMPLE_ARTICLE = { title: 'Notes from the studio', article: { date: '2025-06-12', byline: 'By the studio team', excerpt: 'A closer look at the materials and small details that shape our work.', hidden: true } };
-
-/** Whether a component reads the page it is placed on (an article's title, date and byline). */
-const readsOwnPage = (def: { properties: Record<string, { type?: string; feed?: string }> }) => Object.values(def.properties).some((prop) => prop.type === 'list' && prop.feed === 'currentPage');
-
 /** A project holding one page per thumbnail, each with a single section. */
 export function previewProject(pack: ThemePack): { state: ProjectState; cases: Case[] } {
   const state = createStarterState('blank', 'Studio', false);
@@ -106,14 +97,6 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
     for (const [i, post] of SAMPLE_POSTS.entries()) entryCreate(state, { type: 'entry.create', collectionId: POSTS_COLLECTION_ID, entryId: `en_preview${i}`, ...post, author: 'Studio team', draft: false });
   }
   const template = state.pages[state.site.homePageId];
-  // Article lists draw their rows from the site's dated article pages: a few, published and listed, that no case shows.
-  if (pack.components.some((def) => Object.values(def.properties).some((prop) => prop.type === 'list' && prop.feed === 'articles'))) {
-    for (const [i, post] of SAMPLE_POSTS.entries()) {
-      const pageId = `pg_article${i}`;
-      state.pages[pageId] = { ...structuredClone(template), id: pageId, title: post.title, route: `/article-${i}/`, rootIds: [], nodes: {}, article: { date: post.publishedAt, byline: 'Studio team', excerpt: post.excerpt } };
-      state.site.pageOrder.push(pageId);
-    }
-  }
   const cases: Case[] = [];
   // Every section and block the pack ships.
   for (const entry of pack.components.filter((c) => c.category !== 'shell')) {
@@ -122,8 +105,7 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
     for (const o of options) {
       const pageId = `pg_preview${cases.length}`;
       const node = makeInstance(def, {}, o ? { [o.axis]: o.option } : undefined);
-      const own = readsOwnPage(def) ? structuredClone(SAMPLE_ARTICLE) : { title: entry.name };
-      state.pages[pageId] = { ...structuredClone(template), id: pageId, ...own, route: `/preview-${cases.length}/`, rootIds: [node.id], nodes: { [node.id]: node } };
+      state.pages[pageId] = { ...structuredClone(template), id: pageId, title: entry.name, route: `/preview-${cases.length}/`, rootIds: [node.id], nodes: { [node.id]: node } };
       state.site.pageOrder.push(pageId);
       cases.push({ componentId: entry.componentId, block: def.insertAs === 'element', ...o, pageId });
     }

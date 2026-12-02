@@ -1935,19 +1935,6 @@ describe('a duplicated page says which page it is, not the original (#1942)', ()
     expect(r.state.pages[r.results[0].pageId as string].navLabel).toBeUndefined();
   });
 
-  it('makes a copy of an article an ordinary page, leaving the original its details (#2318)', () => {
-    const { s, about } = calibres();
-    about.article = { date: '2020-03-14', byline: 'Ana Ruiz', excerpt: 'A new movement.' };
-    about.updatedAt = '2021-06-01';
-    const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about.id }]);
-    const copy = r.state.pages[r.results[0].pageId as string];
-    // Dated articles are no longer made: the copy takes no date, byline or excerpt.
-    expect(copy.article).toBeUndefined();
-    // Its revision date was the original's, from before the copy was published.
-    expect(copy.updatedAt).toBeUndefined();
-    expect(r.state.pages[about.id].article?.date).toBe('2020-03-14');
-    expect(r.state.pages[about.id].updatedAt).toBe('2021-06-01');
-  });
 });
 
 describe('making another page Home keeps its old address working (#37)', () => {
@@ -2667,7 +2654,7 @@ describe('load validation (#205)', () => {
     expect(found.every((d) => d.severity === 'error')).toBe(true);
   });
 
-  it('leaves the stored items of a computed list alone: the site’s pages fill it', () => {
+  it('leaves the stored items of a computed list alone: a collection’s entries fill it', () => {
     const s = fresh();
     s.assets.assets.a_doc = { id: 'a_doc', name: 'guide.pdf', file: 'static/a_doc', mime: 'application/pdf', bytes: 10, hash: 'a_doc', kind: 'document', createdAt: '2026-01-01T00:00:00.000Z' };
     const grid = firstInstance(s, 'features.grid');
@@ -2676,7 +2663,8 @@ describe('load validation (#205)', () => {
     items.fields.image = { type: 'image', label: 'Image' };
     grid.props.items = [{ id: 'x', image: { assetId: 'a_doc', alt: '' } }];
     expect(codes(s, 'ASSET_NOT_IMAGE').map((d) => d.nodeId)).toEqual([grid.id]);
-    items.feed = 'articles';
+    items.feed = 'entries';
     expect(codes(s, 'ASSET_NOT_IMAGE')).toEqual([]);
+    expect(codes(s, 'FEED_INVALID')).toEqual([]);
   });
 });

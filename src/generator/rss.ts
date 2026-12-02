@@ -28,7 +28,7 @@
  * same project always gives the same bytes.
  */
 import type { Collection, EntryDoc, NodeTree, ProjectState, ResponsiveStyles } from '@shared/types';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { compareSameDayEntries, entryTitleKey, inSiteFeed, siteEntries } from '@shared/collections';
 import { collectionLanguage, isLanguageCode, siteLanguage } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
@@ -160,8 +160,8 @@ function buildFeed(state: ProjectState, only?: string): Feed | null {
   const items = listed.map(({ collection, entry, route }) => {
     const item: FeedItem = { title: oneLine(entry.title) || entry.slug, link: base + routeUrl(route), guid: project ? `${project}:${entry.id}` : entry.id, categories: entryCategories(collection, entry), collectionId: collection.settings.id };
     titles.set(item, entryTitleKey(entry));
-    if (isArticleDate(entry.publishedAt)) item.published = entry.publishedAt;
-    for (const day of [entry.publishedAt, entry.updatedAt]) if (isArticleDate(day)) days.push(day);
+    if (isCalendarDate(entry.publishedAt)) item.published = entry.publishedAt;
+    for (const day of [entry.publishedAt, entry.updatedAt]) if (isCalendarDate(day)) days.push(day);
     const author = oneLine(entry.author);
     if (author) item.author = author;
     const description = entrySummary(live, collection, entry);

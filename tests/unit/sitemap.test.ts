@@ -33,12 +33,12 @@ function sitemapOf(s: ProjectState) {
   return { xml: xml!, urls, at: (loc: string) => urls.find((u) => u.loc === SITE + loc) };
 }
 
-/** The fixture's site with a dated article, a hidden page, a page that copies another site, and a draft. */
+/** The fixture's site with a new page, a hidden page, a page that copies another site, and a draft. */
 function singleLanguage() {
   const { state, services, home } = seoSite();
   const s = run(
     state,
-    { type: 'page.create', pageId: 'pg_opening', title: 'Opening day', route: '/opening-day/', articleDate: '2027-01-10' },
+    { type: 'page.create', pageId: 'pg_opening', title: 'Opening day', route: '/opening-day/' },
     { type: 'page.create', pageId: 'pg_hidden', title: 'Thank you', route: '/thank-you/' },
     { type: 'page.update', pageId: 'pg_hidden', noindex: true },
     { type: 'page.create', pageId: 'pg_copied', title: 'Press', route: '/press/' },
@@ -74,8 +74,8 @@ describe('sitemap.xml', () => {
     const { xml, urls, at } = sitemapOf(s);
     expect(xml).not.toContain('xmlns:xhtml');
     expect(xml).not.toContain('xhtml:link');
-    // A dated article is dated by its publication day until it is revised; a page with neither date has none made up.
-    expect(at('/opening-day/')).toMatchObject({ lastmod: '2027-01-10', links: [] });
+    // A page is dated by its revision date alone; one without it has none made up.
+    expect(at('/opening-day/')).toMatchObject({ lastmod: null, links: [] });
     expect(at('/')?.lastmod).toBeNull();
     expect(at('/services/')?.lastmod).toBeNull();
     expect(at('/blog/spring-pottery-classes/')?.lastmod).toBe('2027-03-02');

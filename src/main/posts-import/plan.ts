@@ -11,7 +11,7 @@ export { postImportTargetProblem } from '@shared/collections';
 import { POSTS_COLLECTION_ID, archiveFolders, archiveRouteOwner, postImportTargetProblem, collectionHasBody, collectionKind, findEntry, hasArchivePages, hasTermArchives, hasDetailPages, isDeviceName, isSyncedCollection, isTermId, routeOwners, underArchiveFolder, type RouteOwner } from '@shared/collections';
 import { archivePathTail, archiveRoute, collectionIndexRoutes } from '@shared/archives';
 import { hasTerm, publishedEntries } from '@shared/entry-feed';
-import { isArticleDate, todayArticleDate } from '@shared/articles';
+import { isCalendarDate, todayDate } from '@shared/dates';
 import { addressSlug, normalizeRoute, numberedSlug, slugify, validateRoute, validateSegment, isFileAddress } from '@shared/routes';
 import { cleanBlocks, isImageBlock, isListBlock, isRuleBlock, isTableBlock, mapRuns, spanRuns, withoutArticleForms, type RichPages } from '@shared/richtext';
 import { newId } from '@shared/ids';
@@ -601,7 +601,7 @@ function termLinksFor(plan: PostImportPlan, posts: PlannedPost[], pages: Planned
  * read's posts and their plan are never both held whole. With `check: false`, what the engine would refuse is left
  * for checkPlan to find, against the same state.
  */
-export function planPostImport(state: ProjectState, source: ParsedSource, today = todayArticleDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string | null; frontPage?: 'home' } = {}): PostImportPlan {
+export function planPostImport(state: ProjectState, source: ParsedSource, today = todayDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string | null; frontPage?: 'home' } = {}): PostImportPlan {
   const problems: string[] = [];
   const collectionId = opts.collectionId ?? POSTS_COLLECTION_ID;
   const existing = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
@@ -1078,12 +1078,12 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       route: entryRoute,
       ...(wanted ? { wantedSlug: wanted } : {}),
       // A post already here keeps its own date when the source has none.
-      date: p.date ?? (isArticleDate(was?.publishedAt) ? was.publishedAt : today),
-      ...(p.date || isArticleDate(was?.publishedAt) ? {} : { dateAssigned: true }),
+      date: p.date ?? (isCalendarDate(was?.publishedAt) ? was.publishedAt : today),
+      ...(p.date || isCalendarDate(was?.publishedAt) ? {} : { dateAssigned: true }),
       draft,
       ...(draftReason ? { draftReason } : {}),
       ...(author ? { author } : {}),
-      ...(p.updatedAt && isArticleDate(p.updatedAt) ? { updatedAt: p.updatedAt } : {}),
+      ...(p.updatedAt && isCalendarDate(p.updatedAt) ? { updatedAt: p.updatedAt } : {}),
       ...(excerpt ? { excerpt: excerpt.text } : {}),
       terms,
       body,

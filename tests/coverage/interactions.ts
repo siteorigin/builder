@@ -608,7 +608,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'unit fixtures · none',
     proof: [
       { test: 'tests/unit/draft-pages.test.ts', kind: 'unit', step: 'keeps a duplicated draft a draft' },
-      { test: 'tests/unit/articles.test.ts', kind: 'unit', step: 'makes a duplicate a draft on request, and otherwise keeps the original publication' },
+      { test: 'tests/unit/no-page-articles.test.ts', kind: 'unit', step: 'makes a duplicate a draft on request, and otherwise keeps the original publication' },
       { test: 'tests/unit/live-capabilities.test.ts', kind: 'unit', step: 'keeps a draft duplicate to the host' },
       { test: 'tests/unit/draft-pages.test.ts', kind: 'unit', step: 'never makes the Home page a draft' },
       { test: 'tests/unit/draft-pages.test.ts', kind: 'unit', step: 'lists the pages to publish, the drafts left out, and published links that go to a draft' },

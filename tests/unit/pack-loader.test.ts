@@ -128,8 +128,8 @@ const sampleProperties = () => ({
   sampleAction: P.object('Action', { label: P.sample(P.str('Label', 'Book a visit')), link: P.link('Link') }),
   sampleSpecs: P.sample({ type: 'table' as const, label: 'Specs', default: { columns: [{ id: 'col_a', label: 'Size' }], rows: [{ id: 'row_a', cells: { col_a: [{ text: 'Large' }] } }] } })
 });
-/** A computed list of the site's articles (or the page it is on), with fields the feed fills and none marked. */
-const computedList = (feed: 'articles' | 'currentPage'): Record<string, unknown> => ({
+/** A computed list of a collection's entries (or of a feed named `feed`), with fields the feed fills and none marked. */
+const computedList = (feed = 'entries'): Record<string, unknown> => ({
   type: 'list',
   label: 'Posts',
   itemLabel: 'Post',
@@ -203,14 +203,12 @@ describe('loading a theme pack release', () => {
   it('loads a computed list with no sample-content marks beside the marked properties (issue #1639)', async () => {
     const root = tmp();
     const dir = await release(root, sampled());
-    for (const feed of ['articles', 'currentPage'] as const) {
-      // A field the pages leave alone shows its own default on every row, so it may be marked.
-      const list = computedList(feed);
-      (list.fields as Record<string, unknown>).readMore = { type: 'string', label: 'Read more', default: 'Keep reading', sampleDefault: true };
-      editSampled(dir, (props) => (props.posts = list));
-      const { pack } = await loadPackDir(dir, user(root));
-      expect(pack.components.find((c) => c.componentId === 'hero.centered')!.properties.posts).toEqual(list);
-    }
+    // A field the entries leave alone shows its own default on every row, so it may be marked.
+    const list = computedList();
+    (list.fields as Record<string, unknown>).readMore = { type: 'string', label: 'Read more', default: 'Keep reading', sampleDefault: true };
+    editSampled(dir, (props) => (props.posts = list));
+    const { pack } = await loadPackDir(dir, user(root));
+    expect(pack.components.find((c) => c.componentId === 'hero.centered')!.properties.posts).toEqual(list);
   });
 
   const refusals: Array<[string, (dir: string) => void | Promise<void>, RegExp]> = [
@@ -437,22 +435,19 @@ describe('loading a theme pack release', () => {
     ['a sample-content mark on a switch (issue #1639)', (d) => editSampled(d, (props) => {
       props.sampleSwitch = { type: 'boolean', label: 'Show', default: true, sampleDefault: true };
     }), /the property "sampleSwitch" is marked wrongly: only a text, rich text, list or table property/],
-    ['a sample-content mark on a computed list of articles (issue #1639)', (d) => editSampled(d, (props) => {
-      props.posts = { ...computedList('articles'), sampleDefault: true };
+    ['a sample-content mark on a computed list (issue #1639)', (d) => editSampled(d, (props) => {
+      props.posts = { ...computedList(), sampleDefault: true };
     }), /the property "posts" is marked wrongly: a computed list has no items of its own/],
-    ['a sample-content mark on a field of a computed list of articles (issue #1639)', (d) => editSampled(d, (props) => {
-      const list = computedList('articles');
+    ['a sample-content mark on a field of a computed list (issue #1639)', (d) => editSampled(d, (props) => {
+      const list = computedList();
       (list.fields as Record<string, Record<string, unknown>>).title.sampleDefault = true;
       props.posts = list;
-    }), /the property "posts" is marked wrongly: the field "title" of a computed list is filled from the site's pages/],
-    ['a sample-content mark on a computed list of currentPage (issue #1639)', (d) => editSampled(d, (props) => {
-      props.posts = { ...computedList('currentPage'), sampleDefault: true };
-    }), /the property "posts" is marked wrongly: a computed list has no items of its own/],
-    ['a sample-content mark on a field of a computed list of currentPage (issue #1639)', (d) => editSampled(d, (props) => {
-      const list = computedList('currentPage');
-      (list.fields as Record<string, Record<string, unknown>>).title.sampleDefault = true;
-      props.posts = list;
-    }), /the property "posts" is marked wrongly: the field "title" of a computed list is filled from the site's pages/],
+    }), /the property "posts" is marked wrongly: the field "title" of a computed list is filled from a collection's entries/],
+    // Pages are no longer dated articles (#2320): a list of them, or of the page it is on, is a feed no project has.
+    ['a computed list of dated article pages (issue #2320)', (d) => editSampled(d, (props) => (props.posts = computedList('articles'))), /the list property "posts" fills itself from "articles", which this app does not have\. A computed list's feed is "entries"/],
+    ['a computed list of the page it is on (issue #2320)', (d) => editSampled(d, (props) => (props.posts = computedList('currentPage'))), /the list property "posts" fills itself from "currentPage", which this app does not have/],
+    ['a computed list whose feed is not a name (issue #2320)', (d) => editSampled(d, (props) => (props.posts = computedList(7 as never))), /the list property "posts" fills itself from 7, which this app does not have/],
+    ['a computed list whose feed is a falsy value (issue #2320)', (d) => editSampled(d, (props) => (props.posts = computedList(0 as never))), /the list property "posts" fills itself from 0, which this app does not have/],
     ['a sample-content mark on a link field of an object (issue #1639)', (d) => editSampled(d, (props) => {
       (props.sampleAction.fields as Record<string, Record<string, unknown>>).link.sampleDefault = true;
     }), /the field "link" of "sampleAction" is marked wrongly: only a text or rich text field/],

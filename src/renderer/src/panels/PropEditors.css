@@ -35,13 +35,8 @@
   .computed-row:hover .computed-row-go { color: var(--text-2); }
   .computed-opens { margin: 0; line-height: 1.45; text-wrap: pretty; }
   /* Why the list shows nothing here, and the one thing that changes that. */
-  .computed-empty, .computed-page { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
+  .computed-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
   .computed-empty > p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
-  .computed-page { gap: 2px; }
-  .computed-page-title { font-size: 13px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
-  .computed-page-meta { font-size: 12px; line-height: 1.45; color: var(--text-3); }
-  .computed-page-excerpt { margin-top: 4px; font-size: 12px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  .computed-page > .btn { margin-top: 8px; }
   .list-editor-item { border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); overflow: hidden; }
   /* A menu link shown under the link above it, in that link’s submenu. */
   .list-editor-item.nested { margin-left: 18px; }

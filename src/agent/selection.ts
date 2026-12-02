@@ -325,7 +325,7 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
         additionalProperties: false
       }
     });
-  // A computed list (news, an article header) is filled from the site's pages: it has no items to edit.
+  // A computed list (a feed of posts) is filled from a collection's entries: it has no items to edit.
   const lists = Object.entries(r.properties).filter(([k, s]) => s.type === 'list' && !s.feed && (!reach || placementWide(k) || reach.itemFields.has(k))) as Array<[string, ListSchema]>;
   if (lists.length) {
     const fields = listFields(lists);
@@ -491,10 +491,7 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
         [
           {
             field: 'prop',
-            message:
-              schema.feed === 'entries'
-                ? `"${a.prop}" fills itself from a collection's published entries; choose which with the collection, category, tag and count properties instead`
-                : `"${a.prop}" fills itself from the site's existing dated article pages, whose details are no longer changed; news is written as posts`
+            message: `"${a.prop}" fills itself from a collection's published entries; choose which with the collection, category, tag and count properties instead`
           }
         ],
         note

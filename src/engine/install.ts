@@ -70,7 +70,7 @@ export function placedItemIndex(list: readonly ListItem[], owner: OwnerRef, node
 export function defaultProps(def: ComponentDefinition): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, s] of Object.entries(def.properties)) {
-    // A computed list stores nothing: its items come from the site's pages wherever it is placed.
+    // A computed list stores nothing: its items come from a collection's entries wherever it is placed.
     if (s.type === 'list' && s.feed) continue;
     out[k] = clone(s.default);
   }

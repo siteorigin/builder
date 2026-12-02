@@ -711,12 +711,12 @@ describe('component.upsert: building a managed component in one operation (#358)
     // An object whose fields change no longer takes what the wrapper passes it.
     const reshaped = { ...base, definitionId: id, properties: { ...base.properties, cta: { ...(base.properties.cta as object), fields: { label: { type: 'string', label: 'Label', default: 'Go' } } } } };
     expect(() => applyOperations(st, [reshaped])).toThrow(/"Wrapper" places "Pricing table" as .*whose fields differ/);
-    // A list that now fills itself from the site's pages takes nothing passed to it.
+    // A list that now fills itself from a collection's entries takes nothing passed to it.
     // A list passed on whole must keep the kind of value of each field the two lists share.
     const pictured = { ...base, definitionId: id, properties: { ...base.properties, extras: { type: 'list', label: 'Extras', itemLabel: 'Extra', fields: { title: { type: 'number', label: 'Title', default: 0 } }, default: [] } } };
     expect(() => applyOperations(st, [pictured])).toThrow(/"Wrapper" places "Pricing table" as .*whose "title" takes a number, not a string/);
-    const fed = { ...base, definitionId: id, properties: { ...base.properties, extras: { type: 'list', label: 'Extras', itemLabel: 'Extra', feed: 'articles', fields: { title: { type: 'string', label: 'Title', default: '' } } } } };
-    expect(() => applyOperations(st, [fed])).toThrow(/fills itself from the site's pages and cannot take a property/);
+    const fed = { ...base, definitionId: id, properties: { ...base.properties, extras: { type: 'list', label: 'Extras', itemLabel: 'Extra', feed: 'entries', fields: { title: { type: 'string', label: 'Title', default: '' } } } } };
+    expect(() => applyOperations(st, [fed])).toThrow(/fills itself from a collection's entries and cannot take a property/);
   });
 
   it('forgets an option saved under an ID no variant can have', () => {

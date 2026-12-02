@@ -1,6 +1,6 @@
 /**
  * A blog asked of the assistant is the app's own blog (#1423): the ready-made "posts" collection, its posts written as
- * entries, never a /blog/ page with dated article pages under it. A small model is offered the tool that makes it, a
+ * entries, never a /blog/ page with a page for each post under it. A small model is offered the tool that makes it, a
  * run limited to one page asks to widen first, and a question says where the author writes a post.
  */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -102,7 +102,7 @@ describe('a request for a blog (#1423)', () => {
     // One instruction line names the posts collection, how define_collection makes it, and that a blog is never pages.
     expect(req.system).toMatch(/^(?=[^\n]*\bblog\b)(?=[^\n]*define_collection)(?=[^\n]*"posts")(?=[^\n]*never[^\n]*pages)[^\n]*$/im);
     expect(toolText(req, 'define_collection')).toMatch(/blog[^\n]*"posts"|"posts"[^\n]*blog/i);
-    // The page tool's dated articles say they are not a blog's posts.
+    // The page tool says a blog's posts are entries.
     expect(toolText(req, 'upsert_page_with_sections')).toMatch(/blog posts? (are|is) (entries|an entry)/i);
   });
 
@@ -234,7 +234,6 @@ describe('a request for news or announcements (#2318)', () => {
     ]);
     expect(entries.find((e) => e.title === 'We Reopen on 3 March')?.publishedAt).toBe('2027-03-03');
     expect(Object.keys(session.state.pages)).toEqual(Object.keys(start.pages));
-    expect(Object.values(session.state.pages).filter((p) => p.article)).toEqual([]);
   });
 
   it('writes into the posts collection the site already has', async () => {
@@ -247,11 +246,12 @@ describe('a request for news or announcements (#2318)', () => {
     expect(Object.keys(session.state.pages)).toEqual(Object.keys(start.pages));
   });
 
-  it('refuses a dated article page the model makes anyway, saying news is posts, and changes nothing', async () => {
+  it('refuses a dated article page the model makes anyway, naming the field, and changes nothing', async () => {
     const start = blank();
     const { session, adapter } = await run(start, NEWS, { scope: 'site' }, {
       turns: [
-        () => [call('a1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'We reopen', route: '/news/reopen/', articleDate: '2027-03-01' }] })],
+        // A valid edit first: the batch is refused whole, the edit before the refused operation included.
+        () => [call('a1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.update', pageId: start.site.homePageId, title: 'Welcome' }, { type: 'page.create', title: 'We reopen', route: '/news/reopen/', articleDate: '2027-03-01' }] })],
         () => [call('a2', 'upsert_page_with_sections', { slug: 'news/kiln', title: 'Our new kiln', articleDate: '2027-03-03', sections: [{ componentId: 'content.text', props: { heading: '', body: 'A bigger kiln.' } }] })],
         () => [{ type: 'done', stopReason: 'end', text: 'Could not add them.', toolCalls: [] }]
       ]
@@ -259,9 +259,10 @@ describe('a request for news or announcements (#2318)', () => {
     for (const [i, id] of [[1, 'a1'], [2, 'a2']] as const) {
       const r = adapter.requests[i].items.find((it) => it.kind === 'tool_result' && it.callId === id) as { content: string; isError: boolean };
       expect(r.isError, id).toBe(true);
-      expect(r.content, id).toMatch(/upsert_collection_entry/);
+      expect(r.content, id).toMatch(/Unrecognized key.*articleDate/);
     }
-    expect(Object.keys(session.state.pages)).toEqual(Object.keys(start.pages));
+    expect(session.state.pages).toEqual(start.pages);
+    expect(session.revision).toBe(0);
   });
 
   it.each([

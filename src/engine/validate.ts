@@ -1,5 +1,5 @@
 import type { ExportNote } from '@shared/api';
-import { isArticleDate, pageArticle } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { storedCanonical } from '@shared/seo';
 import { findEntry } from '@shared/collections';
 import { collectionDiagnostics } from './collections';
@@ -277,11 +277,8 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
     routes.set(key, p.title);
     if (p.language !== undefined && !isLanguageCode(p.language))
       out.push({ severity: 'warning', code: 'LANGUAGE_INVALID', message: `${p.title}: “${shownValue(p.language)}” is not a language code, so the page uses the site language.`, owner: { kind: 'page', id } });
-    // A hand-edited article with no readable date would otherwise vanish from the news lists without a word.
-    if (p.article !== undefined && !pageArticle(p))
-      out.push({ severity: 'warning', code: 'ARTICLE_DATE_INVALID', message: `${p.title}: its publication date is not a calendar date written YYYY-MM-DD, so news lists leave it out.`, owner: { kind: 'page', id } });
-    if (p.updatedAt !== undefined && !isArticleDate(p.updatedAt))
-      out.push({ severity: 'warning', code: 'PAGE_DATE_INVALID', message: `${p.title}: its revision date is not a calendar date written YYYY-MM-DD, so the sitemap gives none (an article gives its publication date instead).`, owner: { kind: 'page', id }, site: 'updatedAt' });
+    if (p.updatedAt !== undefined && !isCalendarDate(p.updatedAt))
+      out.push({ severity: 'warning', code: 'PAGE_DATE_INVALID', message: `${p.title}: its revision date is not a calendar date written YYYY-MM-DD, so the sitemap gives none.`, owner: { kind: 'page', id }, site: 'updatedAt' });
     const canonical = p.seo && typeof p.seo === 'object' ? p.seo.canonical : undefined;
     if (canonical !== undefined && !storedCanonical(canonical))
       out.push({ severity: 'warning', code: 'CANONICAL_INVALID', message: `${p.title}: its canonical URL is not a full http(s) address, so its own public URL is used.`, owner: { kind: 'page', id }, site: 'canonical' });
@@ -380,7 +377,7 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
     for (const [k, p] of Object.entries(def.properties ?? {})) {
       if (p?.type !== 'list' || p.feed === undefined) continue;
       if (!(LIST_FEEDS as readonly unknown[]).includes(p.feed) || (p.max !== undefined && !(Number.isInteger(p.max) && p.max >= 0)))
-        out.push({ severity: 'error', code: 'FEED_INVALID', message: `${def.name}: "${p.label ?? k}" is filled from the site's pages in a way this version cannot read. Check its feed and its limit.`, owner: { kind: 'component', id: def.id } });
+        out.push({ severity: 'error', code: 'FEED_INVALID', message: `${def.name}: "${p.label ?? k}" is filled from a collection's entries in a way this version cannot read. Its feed must be "entries", and its limit a whole number.`, owner: { kind: 'component', id: def.id } });
     }
   }
   // Component definitions: one root to carry the component, bindings that resolve in scope, and declared parts.
@@ -568,7 +565,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       // A table changed by hand into a shape it cannot have shows only the rows it can, so it is reported.
       else
         for (const [k, schema] of Object.entries(def.properties)) {
-          // A computed list shows what the site's pages give it, whatever is stored.
+          // A computed list shows what a collection's entries give it, whatever is stored.
           if (schema.type === 'list' && !schema.feed && Object.hasOwn(n.props, k))
             for (const id of duplicateItemIds(n.props[k]))
               out.push({ severity: 'error', code: 'LIST_ITEM_DUPLICATE', message: `${label}: ${duplicateItemMessage(displayName(state, n), schema, id)}`, owner, nodeId: n.id, site: `${n.id}|${k}|${id}` });
@@ -597,7 +594,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     if (!seen.has(n.id)) out.push({ severity: 'warning', code: 'NODE_DETACHED', message: `${label}: ${displayName(state, n)} is not attached to the tree.`, owner, nodeId: n.id });
   }
   // References inside literal values
-  // A computed list's stored items are never shown (the site's pages fill it), so what they hold is not a picture.
+  // A computed list's stored items are never shown (a collection's entries fill it), so what they hold is not a picture.
   let ignored = new Set<unknown>();
   // An audio property's values (#1945), by reference: a recording, never a picture, and with nothing to describe.
   let recordings = new Set<unknown>();
@@ -1612,7 +1609,7 @@ function nodeStructure(styles: StyleContext, lookups: Map<string, (nodeId: strin
     // A carousel's buttons go beside its list, which only a plain list can have.
     if ((n as { carousel?: unknown }).carousel !== undefined && !isCarouselTrack(n))
       out.push({ severity: 'error', code: 'CAROUSEL_INVALID', message: `${label}: ${nodeLabel(n)} is marked as a carousel, which only a bulleted list (ul) that is not itself a link can be.`, owner, nodeId: n.id, site: `${n.id}|carousel` });
-    if (n.kind === 'text' && n.datetime !== undefined && (n.rich || (!isBinding(n.datetime) && (typeof n.datetime !== 'string' || (n.datetime.trim() !== '' && !isArticleDate(n.datetime.trim()))))))
+    if (n.kind === 'text' && n.datetime !== undefined && (n.rich || (!isBinding(n.datetime) && (typeof n.datetime !== 'string' || (n.datetime.trim() !== '' && !isCalendarDate(n.datetime.trim()))))))
       out.push({ severity: 'error', code: 'DATETIME_INVALID', message: `${label}: ${nodeLabel(n)} ${n.rich ? 'is rich text, which cannot state a date' : 'states a date that is not written YYYY-MM-DD'}.`, owner, nodeId: n.id });
     // A page or the shared header and footer has no UI state to open a dialog with (a design's are checked with its state).
     if (!def && (n as { overlay?: unknown }).overlay !== undefined)

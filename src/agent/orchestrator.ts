@@ -1,5 +1,4 @@
 import type { PaletteScheme } from '@shared/color-scheme';
-import { retiredArticleProblem } from './retired-articles';
 import { installedFonts } from '@catalogue/fonts';
 import { projectFontFamilies } from '@shared/fonts';
 import { libraryFamiliesToAdd } from './brand';
@@ -883,11 +882,10 @@ const blogOf = (state: ProjectState) => (Object.hasOwn(state.collections ?? {}, 
 
 /**
  * Where the author writes a blog post, a news item or an announcement themselves (#1423, #2318): in the blog, the
- * ready-made "posts" collection under Content, never as a page: dated article pages are no longer made. The steps are
- * said in words: an answer with arrows and no located field is sent back as made-up Inspector labels.
+ * ready-made "posts" collection under Content, never as a page. The steps are said in words: an answer with arrows and no located field is sent back as made-up Inspector labels.
  */
 function blogWhere(state: ProjectState): string {
-  const never = 'never as pages (dated article pages are no longer made)';
+  const never = 'never as pages';
   const blog = blogOf(state);
   if (!blog) return `\n- News, announcements and blog posts are posts, and the site has no blog yet: the author starts one by opening Content in the left rail and choosing Blog posts (with Add a collection… once it lists another), then writes each post with New post, ${never}. Say these steps in words, without arrows.`;
   const name = JSON.stringify(blog.settings.name?.trim() || 'Posts');
@@ -1178,15 +1176,15 @@ function layoutGuidance(run: RunTools): string {
 
 /**
  * What a site or page run is told about a blog (#1423) and news (#2318): the ready-made "posts" collection, its posts
- * (blog posts, news items, announcements) written as entries, never a /blog/ page or dated article pages, which the
- * Posts workspace, categories and the feed never reach. A run that cannot make the blog or write its posts asks to
+ * (blog posts, news items, announcements) written as entries, never a /blog/ page or pages under it, which the Posts
+ * workspace, categories and the feed never reach. A run that cannot make the blog or write its posts asks to
  * widen first; a small site run not asked for one hears nothing.
  */
 function blogGuidance(state: ProjectState, run: RunTools): string {
   const blog = blogOf(state);
   const has = !!blog;
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  const never = 'never pages (no /blog/ page, no dated article pages: those are no longer made)';
+  const never = 'never pages (no /blog/ page, and no page for each post)';
   // A blog synced from an external source is written there: no tool here writes it, and widening makes none.
   if (blog && isSyncedCollection(blog.settings)) return `\n- News, announcements to publish and blog posts are posts of the blog, the "posts" collection, which is synced from an external source (readOnly), so its posts are written there, ${never}: say so rather than writing one here. (A notice shown on every page is the header's, not a post.)`;
   if (has && offered('upsert_collection_entry')) return `\n- A blog post, news item or announcement to publish is an entry of the blog, the "posts" collection, ${never}: write each one with upsert_collection_entry. (A notice shown on every page is the header's, not a post.)`;
@@ -3807,9 +3805,6 @@ export class Orchestrator {
           const r = contentModeBatchRefusal(session.state, operations, locked.message);
           return { ok: false as const, revision: readRevision(), error: { code: 'SCOPE_MISMATCH' as const, message: r.message, recoverable: r.recoverable, author: 'The site’s design is protected in Content mode, so nothing was changed.', details: CONTENT_MODE_DETAILS } };
         }
-        // Dated article pages are no longer made (#2318): news is posts.
-        const retired = retiredArticleProblem(operations);
-        if (retired) return refused('INVALID_ARGUMENT', `${retired} Nothing in this batch was applied.`, true, 'News and announcements are written as posts now, not as dated article pages, so nothing was changed.');
         // A collaborator's request changes only what that collaborator could change by hand, checked as its own edits
         // are, and first: its limits on copies hold before anything below copies the project to check the batch.
         if (delegation) {

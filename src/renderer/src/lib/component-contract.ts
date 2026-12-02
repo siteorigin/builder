@@ -287,7 +287,7 @@ export function canBeEmpty(schema: PropSchema | ScalarPropSchema): boolean {
       return true;
     case 'enum':
       return Array.isArray(schema.options) && schema.options.some((o) => typeof o?.value === 'string' && !o.value.trim());
-    // Computed from the site's pages, or one item per linked page: never the author's to fill in.
+    // Computed from a collection's entries, or one item per linked page: never the author's to fill in.
     case 'list':
       return !schema.feed && !schema.pageTeaser;
     // Empty only while every field is.

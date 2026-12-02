@@ -56,7 +56,7 @@ import { checkSiteUrl, publicUrl } from '@shared/public-url';
 import { patchIdentity } from '@shared/site-identity';
 import { patchPageStructuredData } from '@shared/page-structured-data';
 import { blocksAiReaders, crawlerRules, patchCrawlerPolicy } from '@shared/crawler-policy';
-import { isArticleDate, pageArticle } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { checkCanonicalUrl } from '@shared/seo';
 import { isSitePassword, shownPageMode } from '@shared/site-visibility';
 import { isWebMcpForm, toolOverrides, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX, webMcpToolName } from '@shared/webmcp';
@@ -891,12 +891,10 @@ function instanceTarget(state: ProjectState, owner: OwnerRef, nodeId: string): {
   return { node, def, tree };
 }
 
-/** A computed list's items are pages of the site: they change with those pages, never one at a time here. */
+/** A computed list's items are a collection's entries: they change with those entries, never one at a time here. */
 function refuseFeed(schema: PropSchema) {
   if (schema.type !== 'list' || !schema.feed) return;
-  if (schema.feed === 'entries') fail(`${schema.label} shows a collection’s published entries (in collection order when set, otherwise newest first) and changes with them. Edit a post in Posts, or choose which posts show with the section’s Collection, Category, Tag and Number of entries.`);
-  const what = schema.feed === 'articles' ? 'the site’s dated articles, newest first' : 'the page it is on';
-  fail(`${schema.label} shows ${what} and changes with them. Change an article page’s title in its page settings; new news is written as posts.`);
+  fail(`${schema.label} shows a collection’s published entries (in collection order when set, otherwise newest first) and changes with them. Edit a post in Posts, or choose which posts show with the section’s Collection, Category, Tag and Number of entries.`);
 }
 
 /**
@@ -1488,8 +1486,6 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
   if (language) page.language = language;
   // The starter's sections, from the components the theme has (see page-starters).
   if (op.starter) addPageStarter(state, page, op.starter);
-  // An article is dated when it is made with a date.
-  applyArticle(page, { articleDate: op.articleDate, byline: op.byline, excerpt: op.excerpt, newsHidden: op.newsHidden });
   state.pages[id] = page;
   // Listed after the page named, else at the end of the section of the page it is inside (#2693), so the Pages list
   // draws it there and not apart from it; a page inside none (or in one not listed) goes last.
@@ -1712,7 +1708,7 @@ function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: ApplyContex
   }
   if (op.updatedAt === null) delete page.updatedAt;
   else if (op.updatedAt !== undefined) {
-    if (!isArticleDate(op.updatedAt)) fail(`The revision date "${op.updatedAt}" is not a calendar date written YYYY-MM-DD.`);
+    if (!isCalendarDate(op.updatedAt)) fail(`The revision date "${op.updatedAt}" is not a calendar date written YYYY-MM-DD.`);
     page.updatedAt = op.updatedAt;
   }
   if (op.structuredData !== undefined) {
@@ -1721,7 +1717,6 @@ function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: ApplyContex
     else if (next.value) page.seo.structuredData = next.value;
     else delete page.seo.structuredData;
   }
-  applyArticle(page, op);
   return moved ? { route: page.route, moved } : { route: page.route };
 }
 
@@ -1818,40 +1813,6 @@ function leaveTranslations(state: ProjectState, page: PageDoc) {
     if (review && typeof review === 'object' && !Array.isArray(review) && Object.hasOwn(review, page.id)) delete (review as Record<string, unknown>)[page.id];
   }
   if (rest.length === 1) delete rest[0].translationGroup;
-}
-
-type ArticleFields = Pick<Op<'page.update'>, 'articleDate' | 'byline' | 'excerpt' | 'article' | 'newsHidden'>;
-
-/**
- * An op's article fields on a page. A publication date makes the page a dated article (or redates it); the byline,
- * excerpt and news-list visibility belong to an article, so a page that is not one takes them only with a date.
- * `article: false` makes it an ordinary page again and drops what only an article has.
- */
-function applyArticle(page: PageDoc, op: ArticleFields) {
-  const details = op.byline !== undefined || op.excerpt !== undefined || op.newsHidden !== undefined;
-  if (op.article === false) {
-    if (op.articleDate !== undefined || details) fail('An article cannot be turned into an ordinary page and given article details in the same change.');
-    delete page.article;
-    return;
-  }
-  if (op.articleDate !== undefined) {
-    if (!isArticleDate(op.articleDate)) fail(`"${op.articleDate}" is not a calendar date. Write it as YYYY-MM-DD, such as 2026-11-14.`);
-    // A stored article whose date was unreadable keeps its byline and excerpt when it is given a real date.
-    page.article = { ...(page.article && typeof page.article === 'object' ? page.article : {}), date: op.articleDate };
-  }
-  if (!details) return;
-  const article = pageArticle(page) ?? fail(`"${page.title}" is not an article. Give it a publication date first.`);
-  const text = (v: string | undefined, key: 'byline' | 'excerpt') => {
-    if (v === undefined) return;
-    if (v.trim()) article[key] = v.trim();
-    else delete article[key];
-  };
-  text(op.byline, 'byline');
-  text(op.excerpt, 'excerpt');
-  if (op.newsHidden !== undefined) {
-    if (op.newsHidden) article.hidden = true;
-    else delete article.hidden;
-  }
 }
 
 /**
@@ -2013,11 +1974,6 @@ function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult 
   delete page.seo.title;
   delete page.seo.canonical;
   if (title !== src.title) delete page.navLabel;
-  // A copy is an ordinary page: dated articles are no longer made (#2318), so a copied article leaves its date, byline
-  // and excerpt with the original, and stays out of News lists. Its revision date is the original's too, so the copy
-  // has none until its author gives it one.
-  if (pageArticle(page)) delete page.updatedAt;
-  delete page.article;
   // The copy keeps the original's publication unless the caller asks for a working draft copy.
   if (op.draft) page.draft = true;
   const groups = new Map<string, string>();
@@ -5123,10 +5079,10 @@ function promotePageLinks(state: ProjectState, def: ComponentDefinition) {
     }
     if (n.kind === 'instance' && nested)
       for (const [k, schema] of Object.entries(nested.properties)) {
-        // A list worked out from the site's pages takes no value, so its fields' defaults would be written into the code.
+        // A list worked out from a collection's entries takes no value, so its fields' defaults would be written into the code.
         // Fields every row supplies itself (a story's own page link) never show their default.
         if (schema.type === 'list' && schema.feed && Object.entries(schema.fields).some(([f, fs]) => !Object.hasOwn(feedRowFields(schema.feed), f) && showsPageLink(fs, fs.default, code)))
-          fail(`"${def.name}" shows “${schema.label}”, a list filled in from pages, with a page link in a field's default. A code copy would keep that page's address of today: remove the link first.`);
+          fail(`"${def.name}" shows “${schema.label}”, a list that fills itself from a collection's entries, with a page link in a field's default. A code copy would keep that page's address of today: remove the link first.`);
         if (!Object.hasOwn(n.props, k) && showsPageLink(schema, schema.default, code)) n.props[k] = promote(schema, k, schema.default);
       }
   }
@@ -5313,7 +5269,7 @@ function inheritedValues(state: ProjectState, node: InstanceNode, was: Component
   };
   for (const [name, schema] of Object.entries(was.properties)) {
     const now = own(next.properties, name);
-    // A list that fills itself (articles, the current page) ignores what is stored, so nothing is kept for it.
+    // A list that fills itself (a collection's entries) ignores what is stored, so nothing is kept for it.
     if (!now || isBinding(node.props[name]) || (schema.type === 'list' && schema.feed)) continue;
     const inherited = showsDefault(schema, Object.hasOwn(node.props, name), node.props[name]);
     let value = inherited ? schema.default : node.props[name];

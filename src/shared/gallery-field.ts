@@ -64,7 +64,8 @@ export function galleryAssetIds(value: unknown): string[] {
  */
 export function galleryFitProblem(from: Pick<ListProp, 'label' | 'fields'>, to: PropSchema | undefined): string | null {
   if (!to || to.type !== 'list') return `“${from.label}” is a list of photos, which only a list of pictures takes.`;
-  if (to.feed || to.pageTeaser) return `“${to.label}” fills itself from the site's pages, so it takes no photos.`;
+  if (to.feed) return `“${to.label}” fills itself from a collection's entries, so it takes no photos.`;
+  if (to.pageTeaser) return `“${to.label}” fills itself from the site's pages, so it takes no photos.`;
   const fields = to.fields && typeof to.fields === 'object' ? to.fields : {};
   const image = Object.hasOwn(fields, 'image') ? fields.image : undefined;
   if (image?.type !== 'image') return `“${to.label}” has no picture (“image”) for each photo, so it cannot show “${from.label}”.`;

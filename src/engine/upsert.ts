@@ -12,7 +12,7 @@ import { ELEMENT_ACTIONS, ICON_POSITIONS, SCHEMA_VERSION, isCollectionLoop, isAp
 import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, isStylePropRef, partStyleControls, styleSetFor } from '@shared/styles';
 import { slugify } from '@shared/routes';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { placementItems, repeatedPartList } from '@shared/item-styles';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { findVariant } from '@shared/variants';
@@ -475,7 +475,7 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
       if (s.datetime !== undefined) {
         const d = s.datetime;
         if (bound(d)) n.datetime = clone(d);
-        else if (d.trim() && !isArticleDate(d.trim())) refuse('a date is written YYYY-MM-DD.');
+        else if (d.trim() && !isCalendarDate(d.trim())) refuse('a date is written YYYY-MM-DD.');
         else if (d.trim()) n.datetime = d.trim();
       }
       return n;
@@ -709,8 +709,8 @@ function checkBindings(state: ProjectState, def: ComponentDefinition, sites: Bin
       fail(enclosingList(def, node.id) ? `${at} shows the item field "${b.$item}", which the list it repeats does not have.` : `${at} shows the item field "${b.$item}" outside any repeat.`);
     }
     const nested = field === 'prop' && node.kind === 'instance' ? own(state.components[node.definitionId]?.properties, site.prop!) : undefined;
-    // A computed list is filled from the site's pages where it is placed; items handed to it would be ignored.
-    if (nested?.type === 'list' && nested.feed) fail(`${at} passes "${'$prop' in b ? b.$prop : b.$item}" to "${nested.label}", which fills itself from the site's pages and cannot take a property.`);
+    // A computed list is filled from a collection's entries where it is placed; items handed to it would be ignored.
+    if (nested?.type === 'list' && nested.feed) fail(`${at} passes "${'$prop' in b ? b.$prop : b.$item}" to "${nested.label}", which fills itself from a collection's entries and cannot take a property.`);
     const ok = acceptedTypes(node, field, nested);
     if (ok && !ok.includes(schema.type)) fail(`${at} cannot show a ${schema.type} as its ${field === 'prop' ? quoted(site.prop!) : field}: it needs a ${ok.join(' or ')}.`);
     // A whole list passed on: each field the two lists share must hold the same kind of value at both ends.

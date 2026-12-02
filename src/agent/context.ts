@@ -536,7 +536,7 @@ export function projectSummary(state: ProjectState, revision: number) {
     pages: state.site.pageOrder.map((id) => {
       const p = state.pages[id];
       const parent = parents.get(id);
-      return { id, title: p.title, route: p.route, ...(parent ? { parentPageId: parent } : {}), sections: p.rootIds.length, showHeader: p.showHeader, showFooter: p.showFooter, ...(p.preferStaticHtml === true ? { preferStaticHtml: true } : {}), ...(isDraftPage(state, p) ? { draft: true } : {}), ...pageLanguageSummary(state, p), ...pageSeoSummary(p), ...(p.article ? { article: p.article } : {}) };
+      return { id, title: p.title, route: p.route, ...(parent ? { parentPageId: parent } : {}), sections: p.rootIds.length, showHeader: p.showHeader, showFooter: p.showFooter, ...(p.preferStaticHtml === true ? { preferStaticHtml: true } : {}), ...(isDraftPage(state, p) ? { draft: true } : {}), ...pageLanguageSummary(state, p), ...pageSeoSummary(p) };
     }),
     shell: {
       header: state.site.shell.header.rootIds.map((id) => compactNode(state, state.site.shell.header, id)),
@@ -836,8 +836,6 @@ export function pageDetail(state: ProjectState, pageId: string) {
     language: pageLanguage(state.site, p),
     // A version that changed since this page was last updated is marked: this page may need its changes (#2127).
     ...(translationPeers(state, p).length ? { translations: translationPeers(state, p).map((t) => ({ id: t.id, title: t.title, route: t.route, language: pageLanguage(state.site, t), ...(reviewRecords(p)[t.id] === 'pending' ? { changedSinceThisPage: true } : {}) })) } : {}),
-    // A dated article: News lists show it by this date, with its byline and excerpt.
-    ...(p.article ? { article: p.article } : {}),
     owner: { kind: 'page', id: p.id },
     sections: p.rootIds.map((id) => compactNode(state, p, id))
   };
@@ -934,7 +932,7 @@ function sectionGlance(state: ProjectState, tree: NodeTree, id: string, texts: b
     .filter((p) => def.properties[p].type === 'string')
     .map((p) => value(p))
     .find((v): v is string => typeof v === 'string' && !!v.trim());
-  // A computed list (a News feed, say) fills itself from the site: what it stores says nothing of what it shows.
+  // A computed list (a feed of posts, say) fills itself from a collection: what it stores says nothing of what it shows.
   const lists = props
     .filter((p) => { const schema = def.properties[p]; return schema.type === 'list' && !schema.feed && Array.isArray(value(p)); })
     .slice(0, 2)
@@ -1060,11 +1058,7 @@ export function propSchemaSummary(schema: Record<string, PropSchema>) {
         type: 'list',
         label: s.label,
         computed:
-          s.feed === 'articles'
-            ? "Filled automatically from the site's existing dated article pages, newest first. Never send it. Dated articles are no longer made or changed: news, announcements and blog posts are entries of the \"posts\" collection, which a blog section (blog.grid) lists."
-            : s.feed === 'entries'
-              ? "Filled automatically from a collection's published entries (in the collection's order when set, otherwise newest first by publication date); drafts never show, and on an entry's own page that entry is left out. Never send it: choose what shows with the placement's collection (collection ID, empty for the blog), category and tag (term ID or name, empty for all) and count properties."
-              : "Filled automatically from the page it is on: its title, and the date, byline and excerpt of an existing dated article. Never send it: the title changes with page.update; article details are no longer changed."
+          "Filled automatically from a collection's published entries (in the collection's order when set, otherwise newest first by publication date); drafts never show, and on an entry's own page that entry is left out. Never send it: choose what shows with the placement's collection (collection ID, empty for the blog), category and tag (term ID or name, empty for all) and count properties."
       };
     else if (s.type === 'list')
       out[k] = {
@@ -1262,7 +1256,7 @@ function propSignature(s: PropSchema): string {
 function propType(s: PropSchema): string {
   if (s.type === 'enum') return `enum(${s.options.map((o) => o.value).join('|')})`;
   if (s.type === 'table') return TABLE_SIGNATURE;
-  if (s.type === 'list' && s.feed) return `computed from ${s.feed === 'articles' ? "the site's dated articles" : s.feed === 'entries' ? "a collection's published entries, chosen by collection, category, tag and count" : "the site's page"}: never send`;
+  if (s.type === 'list' && s.feed) return "computed from a collection's published entries, chosen by collection, category, tag and count: never send";
   if (s.type === 'list') return `list<${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}>${s.max ? ` max ${s.max}` : ''}${s.maxTopLevel !== undefined ? ` (top level max ${s.maxTopLevel})` : ''}`;
   if (s.type === 'object') return `object{${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}}`;
   if (s.type === 'token') return `token(${s.tokenGroup})`;
@@ -1471,7 +1465,7 @@ export function describeSelection(state: ProjectState, ref: ElementRef | null, o
     else if (defNode.kind === 'image') binding = defNode.image;
     else if (defNode.kind === 'link') binding = { link: defNode.link, label: defNode.label };
   }
-  // A News card or article header shows a page's article details, which change on that page, never here.
+  // A card in a list of posts shows an entry's details, which change in that entry, never here.
   const repeated = def ? enclosingRepeatProp(def, ref.nodeId) : undefined;
   const fromRow = (b: unknown) => isBinding(b) && '$item' in b;
   const shown = defNode?.kind === 'text' ? defNode.text : defNode?.kind === 'link' ? defNode.label : defNode?.kind === 'image' ? defNode.image : undefined;
@@ -1502,13 +1496,6 @@ export function describeSelection(state: ProjectState, ref: ElementRef | null, o
     ...(feed === 'entries'
       ? {
           note: `This shows a collection entry's details (a blog post's title, date, author, excerpt, picture or categories), filled in from entry ${itemId ?? '(the post)'}: they change in that entry, not here. Which entries show is chosen by the placement's collection, category, tag and count properties.${opts.operations === false ? ' Style the part with style_selected_element.' : ' Style the part with node.setStyle using partId.'}`
-        }
-      : feed
-      ? {
-          note:
-            opts.operations === false
-              ? `This shows a page's article details, filled in from that page: they change on page ${itemId ?? '(the article)'}, not here. Style the part with style_selected_element.`
-              : `This shows a page's article details, filled in from that page: its title changes with page.update on pageId ${itemId ?? '(the article)'}, never instance.setProp; its date, byline and excerpt are no longer changed. Style the part with node.setStyle using partId.`
         }
       : opts.operations === false
         ? itemReach

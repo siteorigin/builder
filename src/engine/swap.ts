@@ -99,8 +99,6 @@ function groupIn(rec: Record<string, PropSchema>, name: string, items: boolean):
 /** Kinds that hold what a visitor reads or follows. Yes/no, number, choice and token settings are design choices, not content. */
 const CONTENT_TYPES: ReadonlySet<string> = new Set(['string', 'richtext', 'link', 'image', 'video', 'audio', 'icon', 'choices', 'table', 'list', 'object']);
 
-const FEED_WORDS: Record<NonNullable<ListProp['feed']>, string> = { articles: 'dated articles', currentPage: 'page it is on', entries: 'published posts' };
-
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
 /** Whether a value holds something a visitor would miss if it went. */
@@ -368,10 +366,10 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
   for (const [key, schema] of Object.entries(source.properties)) {
     if (carried.has(key)) continue;
     if (schema.type === 'list' && schema.feed) {
-      // A list the site fills (its articles, this page, a collection's posts) goes unless the new design fills one the same way.
+      // A list the site fills (a collection's posts) goes unless the new design fills one the same way.
       // Connected to a collection, it goes where the connection does (planListSources says when it cannot).
       const connected = !!node.listSources && typeof node.listSources === 'object' && Object.hasOwn(node.listSources, key);
-      if (!connected && !Object.values(target.properties).some((t) => t.type === 'list' && t.feed === schema.feed)) dropped.push({ label: schema.label, reason: `the new design does not fill it from the site's ${FEED_WORDS[schema.feed]}` });
+      if (!connected && !Object.values(target.properties).some((t) => t.type === 'list' && t.feed === schema.feed)) dropped.push({ label: schema.label, reason: "the new design does not fill it from the site's published posts" });
       continue;
     }
     const v = effectiveValue(node, key, schema);

@@ -102,14 +102,6 @@ describe('Content mode’s check', () => {
     expect(contentModeRefusal(own, [edit('')])?.message).toMatch(/clearing them/);
   });
 
-  it('gives article details only to a page that is already an article', () => {
-    const article = { ...state, pages: { ...state.pages, [draftId]: { ...state.pages[draftId], article: { date: '2026-11-01' } } } } as ProjectState;
-    const op: EditOperation = { type: 'page.update', pageId: draftId, articleDate: '2026-11-30', byline: 'By Ana' };
-    expect(contentModeRefusal(article, [op])).toBeNull();
-    expect(contentModeRefusal(state, [op])?.message).toMatch(/News lists/);
-    expect(contentModeRefusal(state, [{ type: 'page.update', pageId: draftId, byline: 'By Ana' }])?.message).toMatch(/News lists/);
-  });
-
   it.each<[string, EditOperation]>([
     ['a brand color', { type: 'token.set', tokenId: 'color.brand', value: '#123456' }],
     ['another theme', { type: 'theme.apply', themeId: 'foundation' } as EditOperation],

@@ -378,7 +378,7 @@ function menuAmong(state: ProjectState, shell: NodeTree, ids: readonly string[])
     const n = Object.hasOwn(shell.nodes, id) ? shell.nodes[id] : undefined;
     if (n?.kind !== 'instance') continue;
     const schema = state.components[n.definitionId]?.properties.links;
-    // A computed list fills itself from the site's pages: a menu link stored in it would never show.
+    // A computed list fills itself from a collection's entries: a menu link stored in it would never show.
     if (schema?.type === 'list' && !schema.feed && schema.fields.label?.type === 'string' && schema.fields.link?.type === 'link') return { node: n, schema };
   }
   return null;
@@ -621,7 +621,7 @@ function readsElsewhere(v: unknown): boolean {
 export interface PlacementContent {
   props: Record<string, unknown>;
   listSources?: InstanceNode['listSources'];
-  /** The page it is on, which computed lists (news, an article's header) are worked out for. */
+  /** The page it is on, whose trail a breadcrumb in it shows. */
   pageId?: string;
 }
 

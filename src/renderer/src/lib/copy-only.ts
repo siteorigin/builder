@@ -57,7 +57,7 @@ export function copyEditablePropsOf(state: ProjectState, grant: CopyOnlyGrant, r
 /**
  * The lists of this placement whose items a copy editor may reword (#2191), in the design's order, each with the
  * fields of an item the grant names for its design (`list.field`): a list the placement holds itself, or shows from
- * its design, never one that comes from elsewhere, is filled from a collection or is worked out from the site's pages.
+ * its design, never one that comes from elsewhere, is filled from a collection or fills itself from one.
  * Its items stay as they are: none is added, removed or moved.
  */
 export function copyEditableListsOf(state: ProjectState, grant: CopyOnlyGrant, ref: ElementRef): { prop: string; fields: string[] }[] {

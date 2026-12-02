@@ -221,7 +221,7 @@ function listSchema(s: Extract<PropSchema, { type: 'list' }>): JsonSchema {
 }
 
 /** The closed object of a component's properties. */
-/** Whether the model may write a property: a computed list (news, an article header) is filled from the site's pages. */
+/** Whether the model may write a property: a computed list (a feed of posts) is filled from a collection's entries. */
 export function writableProp(s: PropSchema): boolean {
   return !(s.type === 'list' && s.feed);
 }

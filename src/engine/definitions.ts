@@ -6,7 +6,7 @@ import { parseAssetIcon } from '@shared/asset-icons';
 import type { Collection, ComponentDefinition, Comparison, EntryBinding, GraphNode, InstanceNode, ListItem, ListProp, NodeTree, ObjectProp, OwnerRef, ProjectState, PropSchema, ScalarPropSchema, SlotDef, StateAction } from '@shared/types';
 import { slotDecl, slotDeclProblem, slotFill } from './slots';
 import { propBindingName, propBindingSchema } from '@shared/bindings';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { repeatProp, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, TEXT_TAGS, conditionRef, isBinding, isBindingRef, isEntryBinding, isEntryListLoop, isStateRef, slotChildren } from '@shared/types';
 import { rowFieldSchema } from '@shared/collection-rows';
 import { loopMembers, loopScope, type RowScope } from './collection-sources';
@@ -245,7 +245,7 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
     }
     return placedDefaultItems(owner, node, schema.default);
   };
-  // A computed list showed the site's pages whatever a placement held for it: an empty list held there is not content.
+  // A computed list showed a collection's entries whatever a placement held for it: an empty list held there is not content.
   const fromFeed = prev?.type === 'list' && !!prev.feed;
   const placeholder = (v: unknown) => fromFeed && !isBinding(v) && (!Array.isArray(v) || !v.length);
   for (const { node, label, owner } of instancesOf(state, def.id)) {
@@ -909,7 +909,7 @@ function literalFor(field: BindField, node: GraphNode, schema: PropSchema | unde
       return typeof d === 'string' && d.trim() ? d : undefined;
     // The date the text stated by default stays its date; anything else leaves the text undated.
     case 'datetime':
-      return isArticleDate(typeof d === 'string' ? d.trim() : d) ? (d as string).trim() : undefined;
+      return isCalendarDate(typeof d === 'string' ? d.trim() : d) ? (d as string).trim() : undefined;
     case 'iconPosition':
       return (ICON_POSITIONS as unknown[]).includes(d) ? d : undefined;
     case 'action':
@@ -1055,8 +1055,8 @@ export function nodeSetBinding(state: ProjectState, op: Op<'node.setBinding'>): 
     if (!op.prop) fail('Name the nested property to bind with "prop".');
     const nd = state.components[(node as InstanceNode).definitionId];
     nested = own(nd?.properties, op.prop) ?? fail(`"${nd?.name ?? 'This component'}" has no property "${op.prop}".`);
-    // A computed list is filled from the site's pages where it is placed; handing it items would replace them.
-    if (op.binding !== null && nested.type === 'list' && nested.feed) fail(`"${nested.label}" of "${nd!.name}" fills itself from the site's pages and cannot be bound to a property.`);
+    // A computed list is filled from a collection's entries where it is placed; handing it items would replace them.
+    if (op.binding !== null && nested.type === 'list' && nested.feed) fail(`"${nested.label}" of "${nd!.name}" fills itself from a collection's entries and cannot be bound to a property.`);
   }
   const nestedDef = node.kind === 'instance' ? state.components[node.definitionId] : undefined;
   const axis = field === 'variant' ? (op.axis ?? fail('Name the variant axis to bind with "axis".')) : undefined;

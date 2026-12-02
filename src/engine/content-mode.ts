@@ -1,7 +1,7 @@
 /**
  * Content mode (#2403): a project-level setting (ProjectManifest.editingMode) that protects a site's design while its
  * content stays editable, for a client handed the project. It lets through the words, pictures and links on the pages
- * and in the shared header and footer, a page's title and search details, a dated article's details, the posts of a
+ * and in the shared header and footer, a page's title and search details, the posts of a
  * collection (written, published, removed, ordered), new pictures in the library (and one used in one place replaced
  * there) and the project's private brief and
  * to-do list; it refuses everything that shapes
@@ -28,7 +28,7 @@ import { normalizeRichText } from './values';
 
 export { contentModeOn, CONTENT_MODE_UNLOCK };
 
-/** A page's own details a client may change: its title, menu label, search details and a dated article's details. */
+/** A page's own details a client may change: its title, menu label and search details. */
 const PAGE_FIELDS: ReadonlySet<string> = new Set([
   'type',
   'pageId',
@@ -42,14 +42,8 @@ const PAGE_FIELDS: ReadonlySet<string> = new Set([
   'canonical',
   'updatedAt',
   'structuredData',
-  'articleDate',
-  'byline',
-  'excerpt',
   'translationUpToDate'
 ]);
-
-/** A dated article's own details, which a page that is not one never takes. */
-const ARTICLE_FIELDS = ['articleDate', 'byline', 'excerpt'] as const;
 
 /** What an element shows that is content: its words, its picture, where it links and how it is read aloud. */
 const NODE_CONTENT_FIELDS: ReadonlySet<string> = new Set(['text', 'label', 'image', 'link', 'ariaLabel']);
@@ -122,10 +116,7 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
       const field = Object.keys(op).find((k) => !PAGE_FIELDS.has(k));
       if (field === 'route') return 'A page’s address is part of how the site is arranged.';
       if (field === 'draft') return 'Publishing or unpublishing a page changes how the site is arranged.';
-      if (field) return STRUCTURE;
-      // A dated article's details are its content; a date makes an ordinary page an article, which News lists show.
-      const article = ARTICLE_FIELDS.some((k) => op[k] !== undefined);
-      return article && !own(state.pages, op.pageId)?.article ? 'Making a page a dated article adds it to the site’s News lists.' : null;
+      return field ? STRUCTURE : null;
     }
     case 'node.setContent': {
       if (op.owner.kind !== 'page' && op.owner.kind !== 'shell') return DESIGN;

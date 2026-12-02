@@ -26,7 +26,7 @@ import type { ProjectState } from '@shared/types';
 import { saveOpenPost, startOpenPost } from '../lib/post-draft';
 import { typedAhead, typedAheadSettled } from '../lib/typed-ahead';
 import { trackApply } from '../lib/pending';
-import { todayArticleDate } from '@shared/articles';
+import { todayDate } from '@shared/dates';
 
 /** A term of a grouping as the list's grouping filter names it in its value: `grouping/term` (neither ID has a slash). */
 const groupKeyOf = (taxonomyId: string, termId: string) => `${taxonomyId}/${termId}`;
@@ -1006,7 +1006,7 @@ export function PostsPanel() {
     bulk(async () => {
       const at = await ready(ids);
       if (!at) return;
-      const today = todayArticleDate();
+      const today = todayDate();
       let s = at.s;
       let plan = bulkStatusOps(s.state, at.collectionId, ids, draft, today);
       if (!plan.ops.length) return;

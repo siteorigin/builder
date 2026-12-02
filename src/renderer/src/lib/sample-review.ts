@@ -9,7 +9,7 @@ import type { OwnerRef, ProjectState } from '@shared/types';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { isSampleFinding, samplePlace } from '@engine/sample-content';
 import { expiredHeaderNotices } from '@generator/checks';
-import { todayArticleDate } from '@shared/articles';
+import { todayDate } from '@shared/dates';
 import { sampleContactMatches, type ContentField, type SampleContactGroup } from './find-content';
 import { breadcrumb, treeFor } from './model';
 
@@ -73,7 +73,7 @@ let last: { state?: ProjectState; diagnostics?: readonly Diagnostic[]; kept?: re
  * same array) while the project, its findings, the day and the kept details are, so a store selector reading it is
  * stable, and an editor left open overnight finds a notice that ended yesterday.
  */
-export function healthDiagnostics(state: ProjectState | undefined, diagnostics: readonly Diagnostic[] | undefined, kept: readonly string[], today = todayArticleDate()): Diagnostic[] {
+export function healthDiagnostics(state: ProjectState | undefined, diagnostics: readonly Diagnostic[] | undefined, kept: readonly string[], today = todayDate()): Diagnostic[] {
   if (last.state === state && last.diagnostics === diagnostics && last.kept === kept && last.today === today) return last.out;
   const ended = state ? expiredHeaderNotices(state, today) : NONE;
   const samples = state ? sampleDiagnostics(sampleGroups(state), kept) : NONE;

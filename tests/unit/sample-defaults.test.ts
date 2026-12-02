@@ -67,14 +67,14 @@ describe('checking a sample-default mark', () => {
     for (const v of [false, 'true', 1, null]) expect(sampleDefaultProblem({ type: 'string', sampleDefault: v }), String(v)).toMatch(/must be true, or left out/);
     for (const type of ['number', 'boolean', 'enum', 'link', 'image', 'icon', 'choices', 'token']) expect(sampleDefaultProblem({ type, sampleDefault: true }), type).toMatch(/only a text, rich text, list or table property/);
     expect(sampleDefaultProblem({ type: 'object', sampleDefault: true })).toMatch(/mark its text fields instead/);
-    expect(sampleDefaultProblem({ type: 'list', sampleDefault: true, feed: 'articles' })).toMatch(/computed list has no items/);
-    expect(sampleDefaultProblem({ type: 'list', feed: 'articles', fields: { title: { type: 'string', sampleDefault: true } } })).toMatch(/the field "title" of a computed list/);
-    expect(sampleDefaultProblem({ type: 'list', feed: 'articles', fields: { title: { type: 'string' } } })).toBeNull();
+    expect(sampleDefaultProblem({ type: 'list', sampleDefault: true, feed: 'entries' })).toMatch(/computed list has no items/);
+    expect(sampleDefaultProblem({ type: 'list', feed: 'entries', fields: { title: { type: 'string', sampleDefault: true } } })).toMatch(/the field "title" of a computed list/);
+    expect(sampleDefaultProblem({ type: 'list', feed: 'entries', fields: { title: { type: 'string' } } })).toBeNull();
     // Found past an earlier marked field the pages leave alone, which shows its own default on every row and may be marked.
-    expect(sampleDefaultProblem({ type: 'list', feed: 'currentPage', fields: { '': { type: 'string', sampleDefault: true }, readMore: { type: 'string', sampleDefault: true }, excerpt: { type: 'string', sampleDefault: true } } })).toMatch(/the field "excerpt" of a computed list/);
+    expect(sampleDefaultProblem({ type: 'list', feed: 'entries', fields: { '': { type: 'string', sampleDefault: true }, readMore: { type: 'string', sampleDefault: true }, excerpt: { type: 'string', sampleDefault: true } } })).toMatch(/the field "excerpt" of a computed list/);
     expect(sampleDefaultProblem({ type: 'list', feed: 'entries', fields: { readMore: { type: 'string', sampleDefault: true }, title: { type: 'string' } } })).toBeNull();
     // A feed setting means nothing on any other type, so it never stands in the way of a mark there.
-    for (const type of ['string', 'richtext', 'table']) expect(sampleDefaultProblem({ type, sampleDefault: true, feed: 'articles' }), type).toBeNull();
+    for (const type of ['string', 'richtext', 'table']) expect(sampleDefaultProblem({ type, sampleDefault: true, feed: 'entries' }), type).toBeNull();
     for (const type of ['boolean', 'number', 'image', 'link', 'list', 'table']) expect(sampleDefaultProblem({ type, sampleDefault: true }, true), type).toMatch(/only a text or rich text field/);
   });
 });
@@ -113,8 +113,8 @@ describe('a sample-default mark in an authored property schema', () => {
     refuses({ type: 'string', label: 'Headline', sampleDefault: 'yes' }, /sampleDefault must be true or false/);
     refuses({ type: 'number', label: 'Count', sampleDefault: true }, /only a text, rich text, list or table property/);
     refuses({ type: 'object', label: 'Action', sampleDefault: true, fields: { label: { type: 'string', label: 'Label' } } }, /mark its text fields instead/);
-    const posts = (title: Record<string, unknown> = {}) => ({ type: 'list', label: 'Posts', feed: 'articles', fields: { title: { type: 'string', label: 'Title', ...title }, pageLink: { type: 'link', label: 'Link' } } });
-    expect(normalizePropSchema(posts(), state(), 'posts')).toMatchObject({ feed: 'articles' });
+    const posts = (title: Record<string, unknown> = {}) => ({ type: 'list', label: 'Posts', feed: 'entries', fields: { title: { type: 'string', label: 'Title', ...title }, pageLink: { type: 'link', label: 'Link' } } });
+    expect(normalizePropSchema(posts(), state(), 'posts')).toMatchObject({ feed: 'entries' });
     refuses({ ...posts(), sampleDefault: true }, /computed list has no items/);
     refuses(posts({ sampleDefault: true }), /the field "title" of a computed list/);
     const withLabel = normalizePropSchema({ ...posts(), fields: { ...posts().fields, readMore: { type: 'string', label: 'Read more', default: 'Keep reading', sampleDefault: true } } }, state(), 'posts') as ListProp;
