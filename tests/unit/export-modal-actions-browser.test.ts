@@ -2257,7 +2257,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   const publishButton = () => page.getByTestId('publish-target').getByRole('button', { name: /^Publish/ });
   /** The publish asked for last: its ID is what its stages and Cancel publish carry. */
   const lastPublish = () => page.evaluate<{ bindingId: string; mode: string; id: string; published?: string[]; force?: boolean }>('window.__publishes.at(-1)');
-  /** Opens the fold under a live receipt (its notes, and a first publish's next steps), named by its summary: whether it opened. */
+  /** Opens the fold of notes under a live receipt, named by its summary: whether it opened. */
   const unfold = async (summary: string) => {
     const fold = page.getByTestId('publish-outcome').getByTestId('publish-more');
     expect(await fold.locator('summary').innerText()).toBe(summary);
@@ -2652,33 +2652,57 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   it('lists what to do after a first publish, with a test inquiry only for a site with a contact form (#2664)', async () => {
     await open();
     await settle(live({ firstPublish: true, form: 'contact', formTests: ['Contact (/contact/)'] }));
-    // Folded under the receipt, whose own buttons open the live site and copy its address to share.
+    // Open under the receipt, whose own buttons open the live site and copy its address: no fold to open, and one heading (#3110).
     const receipt = page.getByTestId('publish-outcome').getByTestId('publish-receipt');
     expect(await receipt.getByRole('button', { name: 'Open live site' }).count()).toBe(1);
     expect(await receipt.getByRole('button', { name: 'Copy address' }).count()).toBe(1);
-    expect(await unfold('Next steps')).toBe(true);
+    expect(await page.getByTestId('publish-more').count()).toBe(0);
     const next = page.getByTestId('publish-next');
+    expect(await next.isVisible()).toBe(true);
+    expect(await page.getByTestId('publish-outcome').getByText('Next steps', { exact: true }).count()).toBe(1);
     expect(await next.getByRole('listitem').allInnerTexts()).toEqual([
       expect.stringContaining('Look through the live site'),
       expect.stringContaining('Send a test inquiry'),
-      expect.stringContaining('Use your own domain')
+      expect.stringContaining('Use your own domain'),
+      expect.stringContaining('Share your website’s address')
     ]);
-    await next.getByRole('button', { name: 'Go to the website’s address' }).click();
+    expect(await next.getByRole('button', { name: 'Copy address' }).count()).toBe(1);
+    await next.getByRole('button', { name: 'Set the website’s address in Site settings' }).click();
     await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
 
     await page.context().close();
     await open();
     await settle(live({ firstPublish: true, form: null }));
-    expect(await unfold('Next steps')).toBe(true);
-    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(2);
+    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
     expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
+
+    // The notes stay folded under their own count, the steps open beside them (#3110).
+    await page.context().close();
+    await open();
+    await settle(live({ firstPublish: true, form: null, notes: [{ message: 'One image has not been chosen yet and shows a placeholder.' }] }));
+    expect(await page.getByTestId('publish-next').isVisible()).toBe(true);
+    expect(await unfold('1 note about this publish')).toBe(true);
+
+    // A Public URL note folds away with the notes: the step still leads to the setting.
+    await page.context().close();
+    await open();
+    await settle(live({ firstPublish: true, form: null, notes: [{ message: 'No public site URL is set.', destination: { kind: 'site', field: 'baseUrl' } }] }));
+    expect(await page.getByTestId('publish-next').getByRole('button', { name: 'Set the website’s address in Site settings' }).count()).toBe(1);
+
+    // A publish whose check at the host failed asks for no sharing.
+    await page.context().close();
+    await open();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBeGreaterThan(0);
+    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: 'The live site answered HTTP 500 at /.', receipt: RECEIPT, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: null })})`);
+    await expect.poll(() => page.getByTestId('publish-next').count()).toBe(1);
+    expect(await page.getByTestId('publish-next').innerText()).not.toContain('Share your website');
 
     // A contact form that can't send there (no service yet, or Netlify Forms on another host) is no test to send (#2657).
     await page.context().close();
     await open();
     await settle(live({ firstPublish: true, form: 'contact', formTests: [] }));
-    expect(await unfold('Next steps')).toBe(true);
-    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(2);
+    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
     expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
   });
 
@@ -3123,7 +3147,6 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: 'contact', formTests: ['Contact (/contact/)'] })`);
     await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
-    expect(await unfold('Next steps')).toBe(true);
     const next = page.getByTestId('publish-next');
     await expect.poll(() => next.innerText()).toContain('Send a test inquiry from Contact (/contact/) on the live site, and check that it reaches you.');
     expect(await page.getByTestId('publish-form-test').count()).toBe(0);
