@@ -9,7 +9,7 @@ import './RenameOffer.css';
  * After the author renames a page: the labels visitors read that still say its old name (its heading, its menu
  * links), each with a checkbox, to update together or keep. It stays until the author answers, and goes by itself once
  * nothing is left to offer (the labels were changed another way, the rename was undone, the page is gone), or the
- * author leaves the workspace the rename was made in (store.ts). It shows with the notifications, so it is there
+ * author leaves the page editor (store.ts). It shows with the notifications, so it is there
  * whichever panel the rename came from, and it never takes focus.
  */
 export function RenameOffer() {
