@@ -2820,7 +2820,9 @@ export class ProjectSession extends EventEmitter {
       if (h === d.before) continue;
       const before = d.before === null ? null : await this.getBlob(d.before).catch(() => undefined);
       const runWrote = h === d.after || (Array.isArray(d.written) && d.written.includes(h));
-      if (runWrote && before !== undefined && (await putRunFile(this.dir, path, h, before))) restored++;
+      // An endpoint the run deleted is never brought back beside another made for its route since (#3062).
+      const taken = disk === null && typeof before === 'string' && isApiEndpointFile(path) && (await this.routeTaken(path)) !== null;
+      if (runWrote && !taken && before !== undefined && (await putRunFile(this.dir, path, h, before))) restored++;
       else keptFiles.push(path);
     }
     if (keptFiles.length) this.recoveryNotes.push(`An interrupted AI change left ${keptFiles.join(', ')} as ${keptFiles.length === 1 ? 'it is' : 'they are'}: changed outside the app since the AI wrote ${keptFiles.length === 1 ? 'it' : 'them'}.`);
@@ -7556,7 +7558,9 @@ export class ProjectSession extends EventEmitter {
       const disk = await readRunFile(this.dir, path).catch((e: unknown) => (isAuthorShaped(e) ? undefined : Promise.reject(e)));
       if (disk === f.before) continue;
       const h = disk === undefined ? undefined : runFileHash(disk);
-      if (h !== undefined && (disk === f.after || f.written.has(h)) && (await putRunFile(this.dir, path, h, f.before))) restored.push(path);
+      // An endpoint the run deleted is never brought back beside another made for its route since (#3062).
+      const taken = disk === null && f.before !== null && isApiEndpointFile(path) && (await this.routeTaken(path)) !== null;
+      if (h !== undefined && !taken && (disk === f.after || f.written.has(h)) && (await putRunFile(this.dir, path, h, f.before))) restored.push(path);
       else kept.push(path);
     }
     if (restored.length) this.emit('run-files', restored);

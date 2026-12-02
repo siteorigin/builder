@@ -473,7 +473,8 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
   const wrote = () => {
     if (--writing.current || !readLater.current) return;
     readLater.current = false;
-    readNow.current();
+    // Once the author's own answer has been shown, never before it.
+    setTimeout(() => readNow.current(), 0);
   };
   useEffect(() => {
     const read = () => {
@@ -484,10 +485,8 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
         .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
         .then((r) => {
           if (current.current !== at || asked.current !== n) return;
-          if (r.ok) {
-            setEnv(r.environment);
-            setError(null);
-          } else setError(r.message);
+          if (r.ok) setEnv(r.environment);
+          else setError(r.message);
         });
     };
     readNow.current = read;
