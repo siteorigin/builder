@@ -160,6 +160,25 @@ describe.skipIf(!browserInstalled)('going back to the shared header or footer (#
     }
   }
 
+  it('isolates each page name in the shared-part banner, so an RTL title cannot reorder its neighbours (#3124)', async () => {
+    const [first, second] = ['الصفحة الرئيسية!', 'اتصل بنا؟'];
+    const about = Object.values(s.pages).find((p) => p.title === 'About')!.id;
+    const contact = Object.values(s.pages).find((p) => p.title === 'Contact')!.id;
+    const named = applyOperations(s, [
+      { type: 'page.update', pageId: about, title: first },
+      { type: 'page.update', pageId: contact, title: second }
+    ]).state;
+    await page.evaluate(
+      ([st, patch]) => (globalThis as unknown as Editor).show(st, patch),
+      [named, { leftTab: null, pageId: es, selection: refTo('header', shared.header) }] as const
+    );
+    const banner = page.locator('.insp-scope-pages');
+    await banner.locator('bdi').first().waitFor();
+    // Every name sits in its own isolate, in site order, with the joining words outside them.
+    expect(await banner.locator('bdi').allTextContents()).toEqual(['Home', first, second]);
+    expect(await banner.textContent()).toBe(`Home, ${first} and ${second}`);
+  });
+
   /** Mexican Spanish given a header of its own beside the Spanish one, and its button back to the shared one pressed. */
   const useSharedFromMexican = async (delivery?: string) => {
     const localized = applyOperations(applyOperations(s, [{ type: 'page.update', pageId: es, language: 'es-MX' }]).state, [{ type: 'shell.localize', part: 'header', language: 'es-MX' }]);

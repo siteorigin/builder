@@ -737,7 +737,7 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
     .filter((t) => !NEVER_OFFERED.has(t) && (codeEnabled || !CODE_OPERATIONS.has(t)) && (definitionOps || !DEFINITION_OPERATIONS.has(t) || (layout && t === 'node.setBinding')) && (!only || only.has(t)))
     .map((t) =>
       t === 'page.create'
-        ? OPERATION_SCHEMAS[t].omit({ pageId: true }).extend({ starter: MODEL_PAGE_STARTER })
+        ? OPERATION_SCHEMAS[t].omit({ pageId: true, liveAddress: true }).extend({ starter: MODEL_PAGE_STARTER })
         : t === 'node.insert'
           ? OPERATION_SCHEMAS[t].omit({ newNodeId: true })
           : t === 'node.duplicate'
@@ -2564,6 +2564,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       }
       // Page IDs are allocated by the app; only its own page tool may pass one through.
       if (ops.some((o) => o.type === 'page.create' && o.pageId !== undefined)) return toolError('INVALID_ARGUMENT', 'page.create does not take a pageId.');
+      // Only a posts import knows a page was live at its address on another website.
+      if (ops.some((o) => o.type === 'page.create' && o.liveAddress !== undefined)) return toolError('INVALID_ARGUMENT', 'page.create does not take a liveAddress.');
       // Node IDs too: the result of each node.insert names the node it made.
       if (ops.some((o) => o.type === 'node.insert' && o.newNodeId !== undefined)) return toolError('INVALID_ARGUMENT', 'node.insert does not take a newNodeId.');
       // So are new components' IDs: the result of each component.create names the component it made.

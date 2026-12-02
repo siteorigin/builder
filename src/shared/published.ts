@@ -42,8 +42,48 @@ export function publishedOwnerAt(state: Pick<ProjectState, 'published'>, address
   return entryId !== undefined ? { entryId } : undefined;
 }
 
-/** Whether `address` was exported as the address of the page `pageId`, so it is kept working when the page leaves it. */
-export const wasPublishedFor = (state: Pick<ProjectState, 'published'>, address: string, pageId: string): boolean => publishedPageAt(state, address) === pageId;
+/** The parts of a project an address the page `pageId` was live at before any export is read from. */
+type LiveSite = { pages?: Record<string, { liveAddress?: unknown } | undefined>; site?: { droppedAddresses?: unknown } };
+
+/**
+ * Whether the page `pageId` was live at `address` on the website a WordPress import brought it from (PageDoc.liveAddress,
+ * #3092), an address visitors and search engines had before any export, and the author has not stopped keeping it.
+ */
+export function wasLiveFor(state: LiveSite, address: string, pageId: string): boolean {
+  const live = state.pages && Object.hasOwn(state.pages, pageId) ? state.pages[pageId]?.liveAddress : undefined;
+  if (typeof live !== 'string' || live !== address.toLowerCase()) return false;
+  return !state.site || !isDroppedAddress({ site: state.site }, address, { pageId });
+}
+
+/** Whether `address` is kept working for `owner` once it leaves it: an export delivered it for it, or (a page) it was live there before it was imported. */
+function keptFor(state: Pick<ProjectState, 'published'> & LiveSite, address: string, owner: AddressOwner): boolean {
+  const recorded = publishedOwnerAt(state, address);
+  return (!!recorded && sameOwner(recorded, owner)) || ('pageId' in owner && wasLiveFor(state, address, owner.pageId));
+}
+
+/**
+ * What `address` is kept working for once its owner leaves it: `prefer` (the page or entry a redirect there leads to)
+ * when it is kept for that, else what an export last delivered there, else the page that was live there before it was
+ * imported (wasLiveFor). Undefined for an address none of them had.
+ */
+export function keptOwnerAt(state: Pick<ProjectState, 'published'> & LiveSite, address: string, prefer?: AddressOwner): AddressOwner | undefined {
+  if (prefer && keptFor(state, address, prefer)) return prefer;
+  const recorded = publishedOwnerAt(state, address);
+  if (recorded || !state.pages) return recorded;
+  const key = address.toLowerCase();
+  const page = Object.entries(state.pages).find(([id, p]) => p?.liveAddress === key && wasLiveFor(state, address, id));
+  return page ? { pageId: page[0] } : undefined;
+}
+
+/**
+ * Whether `address` was published as the address of the page `pageId`, so it is kept working when the page leaves it:
+ * an export delivered it for the page, or the page was live there before it was imported (wasLiveFor), and the author
+ * has not stopped keeping it (SiteDoc.droppedAddresses), which stays so however the page leaves it later.
+ */
+export function wasPublishedFor(state: Pick<ProjectState, 'published'> & LiveSite, address: string, pageId: string): boolean {
+  if (publishedPageAt(state, address) !== pageId) return wasLiveFor(state, address, pageId);
+  return !state.site || !isDroppedAddress({ site: state.site }, address, { pageId });
+}
 
 const sameOwner = (a: { pageId?: unknown; entryId?: unknown }, b: AddressOwner) => ('pageId' in b ? a.pageId === b.pageId : a.entryId === b.entryId);
 
@@ -58,10 +98,10 @@ export function isDroppedAddress(state: { site: { droppedAddresses?: unknown } }
  * The site's dropped addresses once the author stops keeping `address` working for `owner`, when an export delivered
  * it for that page or entry (any other address was never kept for it here); undefined when that changes nothing.
  */
-export function withDroppedAddress(state: Pick<ProjectState, 'site' | 'published'>, address: string, owner: AddressOwner | undefined): NonNullable<ProjectState['site']['droppedAddresses']> | undefined {
+export function withDroppedAddress(state: Pick<ProjectState, 'site' | 'published'> & LiveSite, address: string, owner: AddressOwner | undefined): NonNullable<ProjectState['site']['droppedAddresses']> | undefined {
   if (owner === undefined || isDroppedAddress(state, address, owner)) return undefined;
-  const recorded = publishedOwnerAt(state, address);
-  if (!recorded || !sameOwner(recorded, owner)) return undefined;
+  // One an imported page was live at before any export is kept for it the same way (wasLiveFor).
+  if (!keptFor(state, address, owner)) return undefined;
   const list: unknown = state.site.droppedAddresses;
   return [...(Array.isArray(list) ? list : []), { from: address.toLowerCase(), ...owner }];
 }

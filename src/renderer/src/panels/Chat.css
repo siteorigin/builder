@@ -6,7 +6,8 @@
   .chat { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   /* A conversation action that cannot run yet is drawn in the disabled ink at rest, not on a fill that reads as pressed. */
   .chat-head .icon-btn:is(:disabled, [aria-disabled='true']) { background: none; }
-  .chat-head { flex: none; display: flex; align-items: center; gap: 2px; height: 38px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--border); }
+  /* The column's sub-row (the same 36px as Site styles' jump links), its buttons on the column head's 10px right inset. */
+  .chat-head { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--border); }
   .chat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--text-2); }
   /* The log and, when the reader has scrolled back, a Jump to latest row under it. */
   .chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -15,7 +16,7 @@
      clears it on its own: words and cards never sit under the thumb, whichever kind the system shows.
      Its edges fade over a few pixels, so a turn passing under the header or the composer is cut softly, not mid-glyph. */
   .chat-log { flex: 1; min-height: 0; overflow: auto; padding: 14px 14px 10px 12px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; scrollbar-gutter: stable; user-select: text; scroll-padding: 12px 0; mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 10px), transparent); }
-  .chat-log:has(> .chat-empty) { scrollbar-gutter: auto; padding-right: 12px; mask-image: none; }
+  .chat-log:has(> .chat-empty) { mask-image: none; }
   /* A log with turns is a Tab stop for keyboard scrolling. Its edges fade, which would fade a ring drawn on it too, so the
      ring is the body's around it, drawn inside, where the panel cannot clip it. */
   .chat-log:focus-visible { outline: none; }

@@ -171,10 +171,18 @@ export interface HostSiteRow {
 }
 
 /**
+ * Whether the site the handover note names (#2655) is among `rows`, as shown: its Use this site is then what the host's
+ * card leads with (#3070), and Create site, which would make a second site, waits as a plain button.
+ */
+export function leadsWithHandedOver(rows: readonly HostSiteRow[], boundId: string): boolean {
+  return rows.some((r) => !!r.note && r.id !== boundId);
+}
+
+/**
  * The sites the token reaches, for a website that may go to one of them instead of a new one (#2866): folded under "Use
  * a site already on {host} (n)", since making a new site is what most websites want. Opened, it says that choosing one
  * replaces it, then lists each site with its address: the one this project publishes to is marked, one it published to
- * before offers Use this site (and opens the list), and every other offers Replace this site…, whose answer (what is
+ * before offers Use this site (and opens the list, as the card's primary action, #3070), and every other offers Replace this site…, whose answer (what is
  * live there, and that nothing changes until Publish) the destination asks before anything is chosen. "Don't see your
  * site? Check again" reads them again.
  */
@@ -213,7 +221,7 @@ export function HostSiteList({ headId, host, rows, boundId, onUse, disabled, emp
             <CircleCheck aria-hidden /> Publishing here
           </span>
         ) : s.note ? (
-          <button type="button" className="btn" aria-disabled={disabled || undefined} aria-describedby={s.url ? `${nameId} ${nameId}-url` : nameId} onClick={() => !disabled && onUse(s.id)}>
+          <button type="button" className="btn btn-primary" aria-disabled={disabled || undefined} aria-describedby={s.url ? `${nameId} ${nameId}-url` : nameId} onClick={() => !disabled && onUse(s.id)}>
             Use this site
           </button>
         ) : (

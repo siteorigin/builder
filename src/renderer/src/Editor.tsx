@@ -1,7 +1,7 @@
 import './Editor.css';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
-import { Check, Component, LockOpen, NotebookPen, ShieldCheck, Sparkles, SquareDashed } from 'lucide-react';
+import { Check, Component, LockOpen, MessageCircleQuestion, NotebookPen, ShieldCheck, SquareDashed } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { openDialogs, openMenus, useMenu, useWindowWidth, type MenuItem } from './components/ui';
 import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, leaveSiteSettings, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleSidebar, useStore, aiOpenAsked, layoutChange, layoutDrivenNow, type LeftTab, type RightTab, type State } from './store';
@@ -431,7 +431,7 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
   return (
     // The AI column's seam is drawn as the right panel's is: on its left edge, facing the canvas.
     <div className={`seam ${side === 'ai' ? 'right ai' : side}${collapsed ? ' collapsed' : ''}`} style={side === 'left' ? { left: at } : { right: at }}>
-      <Tooltip state={collapsed ? undefined : 'Drag to resize. Double-click for the default width, or right-click for more.'}>
+      <Tooltip state={collapsed ? 'Hidden. Press Enter to show it.' : 'Drag to resize. Double-click for the default width, or right-click for more. From the keyboard: arrow keys resize, Enter hides and shows, Shift+F10 for width options.'}>
         <div
           ref={splitter}
           className={`resizer${lit ? ' dragging' : ''}`}
@@ -599,6 +599,11 @@ export function Editor() {
   // they give way, and get the room back when it grows. The right side has one width, whichever of the AI, the Inspector
   // and Site styles shows, so switching between them never moves the canvas (#3021).
   const aiShown = aiOpen && aiOffered;
+  // The right seam acts for the view the right side shows, or, while it is hidden, for the one it showed last.
+  const lastRight = useRef<'ai' | 'right'>('right');
+  if (aiShown) lastRight.current = 'ai';
+  else if (dockOpen) lastRight.current = 'right';
+  const rightSeam = aiShown ? 'ai' : dockOpen || !aiOffered ? 'right' : lastRight.current;
   const prefs: PanelPrefs = { left: leftTab ? leftWidth : null, right: dockOpen || aiShown ? rightWidth : null };
   const shown = fitPanels(windowWidth, prefs);
   // The Posts panel's writer takes the canvas's place, except while its post is previewed there, and so does the SEO
@@ -990,7 +995,7 @@ export function Editor() {
   };
 
   return (
-    <div className={`editor${defining ? ' defining' : ''}${pageInspected ? '' : ' page-quiet'}${leftTab ? '' : ' no-sidebar'}`} inert={leaving || undefined}>
+    <div className={`editor${defining ? ' defining' : ''}${pageInspected ? '' : ' page-quiet'}${leftTab ? '' : ' no-sidebar'}${dockOpen || aiShown ? '' : ' no-right'}`} inert={leaving || undefined}>
       <Toolbar />
       {defining && defInfo && (
         <div className={`mode-band${studio ? ' studio' : ''}`} role="region" aria-label={studio ? `${defInfo.name} in Component Studio` : `Editing ${defInfo.name} everywhere`}>
@@ -1105,35 +1110,41 @@ export function Editor() {
             )
           )}
         </div>
-        {/* While the AI column holds the right side the dock has no seam of its own: the rail brings it forward (#3008). */}
-        {!aiShown && <Seam side="right" width={shown.right} max={panelMax('right', windowWidth, prefs)} at={RAIL_WIDTH + shown.right} restore={() => setState({ dockOpen: true })} />}
+        {/* The right side's one seam, whichever of the AI, the Inspector and Site styles shows (#3008): kept mounted, so
+            Enter hides the view and Enter again brings the same one back, with focus staying on the seam. */}
+        <Seam key="right" side={rightSeam} width={shown.right} max={panelMax('right', windowWidth, prefs)} at={RAIL_WIDTH + shown.right} restore={() => setState(rightSeam === 'ai' ? { aiOpen: true } : { dockOpen: true })} />
         <aside id="editor-dock" className="dock" style={{ width: shown.right, display: dockOpen ? undefined : 'none' }} aria-label="Right panel">
           {/* Every dock panel is built the first time it shows, and each stays mounted from then on, so the inspector
               keeps its state while hidden. The right rail switches them (#2965). */}
           {rightTabs.map((v) => (
             <div key={v} id={`dock-panel-${v}`} className="dock-panel" role="region" aria-label={dockViews[v].label} hidden={dockView !== v}>
+              {/* The column's one head, the same for every view (the AI's below): its name, level with the sidebar's. */}
+              <div className="col-head">
+                <h2 className="col-title" tabIndex={-1}>
+                  {dockViews[v].label}
+                </h2>
+              </div>
               {dockViews[v].panel()}
             </div>
           ))}
         </aside>
         {aiOffered && (
           <>
-            {/* Only while the column shows: hidden, its toggle brings it back, and a second hidden seam would sit on the dock's. */}
-            {aiShown && <Seam side="ai" width={shown.right} max={panelMax('right', windowWidth, prefs)} at={RAIL_WIDTH + shown.right} restore={() => setState({ aiOpen: true })} />}
             {/* The AI column (#2895), at the window's right edge. Built at once, shown or not, and never unmounted while
                 hidden: it announces a run's progress, which can start while it is hidden, and its conversation, draft
                 and waiting question are all there when it shows again. In the remote shell the AI is the host's, asked
                 for this collaborator's own requests (#769). */}
             <aside id="editor-ai" className="ai-column" style={{ width: shown.right, display: aiShown ? undefined : 'none' }} aria-label="AI">
-              <div className="ai-column-head">
-                <h2 className="ai-column-title" tabIndex={-1}>
-                  <Sparkles aria-hidden="true" />
+              <div className="ai-column-head col-head">
+                <h2 className="ai-column-title col-title" tabIndex={-1}>
                   AI
                 </h2>
+                {/* The run's state in words beside the name, with its mark: the rail's mark says it while the column is hidden. */}
                 {aiRun && (
-                  <Tooltip label={`AI: ${aiRun.label}`}>
-                    <span className={`live${aiRun.phase === 'asking' ? ' asking' : ''}`} role="img" aria-label={aiRun.label} />
-                  </Tooltip>
+                  <span className={`col-status${aiRun.phase === 'asking' ? ' asking' : ''}`}>
+                    {aiRun.phase === 'asking' ? <MessageCircleQuestion className="live-ask" aria-hidden="true" /> : <span className="live" aria-hidden="true" />}
+                    {aiRun.label}
+                  </span>
                 )}
                 {/* The working notes the AI reads on every request (#2897), in Site settings' Project group: this
                     computer's own project's alone, never a guest's. */}

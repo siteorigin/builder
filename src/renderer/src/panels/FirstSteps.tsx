@@ -177,7 +177,13 @@ export function FirstSteps() {
             {all ? 'All set' : 'Get started'}
           </span>
           <span className="get-started-count">
-            {count} of {FIRST_STEPS.length}
+            {/* "0 of 5", or "0/5" in a narrow sidebar (FirstSteps.css), read as "0 of 5" either way. */}
+            {count}
+            <span className="gs-count-of"> of </span>
+            <span className="gs-count-slash" aria-hidden="true">
+              /
+            </span>
+            {FIRST_STEPS.length}
           </span>
         </button>
         {(!all || folded) && (

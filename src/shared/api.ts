@@ -2072,8 +2072,22 @@ export interface SourceDroppedLinks {
 /** What a Test of a source's settings found: the first few records as the source sent them and as entries, and what a sync would do. */
 export type SourceSampleResult =
   | { ok: true; raw: unknown[]; records: unknown[]; total: number; created: number; updated: number; unchanged: number; unpublished: number; removed: number; kept: number; droppedLinks?: SourceDroppedLinks }
-  /** `raw`: the first few records as the source sent them, when it answered before the Test failed. */
-  | { ok: false; message: string; code?: string; raw?: unknown[] };
+  /**
+   * `raw`: the first few records as the source sent them, when it answered before the Test failed. `reply`: a REST or
+   * GraphQL source's reply, when it had no list of records where the settings say.
+   */
+  | { ok: false; message: string; code?: string; raw?: unknown[]; reply?: SourceReply };
+
+/**
+ * A reply a source sent with no list of records where its settings say (#3048), shortened to read (`clipped` when
+ * anything was left out) and with every secret taken out, and the paths of the lists of records in it ('' for a reply
+ * that is itself one).
+ */
+export interface SourceReply {
+  value: unknown;
+  paths: string[];
+  clipped: boolean;
+}
 
 /**
  * How a source's syncs in the editor last went (#1859): when one last brought its records in, and the failure of any
@@ -2377,8 +2391,8 @@ export interface BuilderApi {
      * Save an external source's settings, once a Test of them passes now, over `base` (sourceFingerprint of the settings
      * the dialog was opened on; null for a new source) and nothing later.
      */
-    /** A failure from the Test it runs first carries that Test's `raw`, as testSource's does. */
-    saveSource(draft: SourceSettingsDraft, opening: string, base: string | null): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[] }>;
+    /** A failure from the Test it runs first carries that Test's `raw` and `reply`, as testSource's does. */
+    saveSource(draft: SourceSettingsDraft, opening: string, base: string | null): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }>;
     /** Sync external source `sourceId` into its collection now. */
     syncSource(sourceId: string, opening: string): Promise<SourceSyncResult>;
     /** The names of the secrets the open project's sources can sign in with, never their values. */
@@ -2439,6 +2453,12 @@ export interface BuilderApi {
     changeEndpointVariable(change: EnvChange, opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Start the preview again so endpoints read .env as it is now, after it was changed outside the app. */
     reloadEndpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
+    /**
+     * What the Endpoints editor marks in an endpoint's text as it is typed (#3050): the syntax error that stops it
+     * parsing, or the variables its static imports from $app/env/private read that `declared` leaves out (null: the
+     * project's declarations are not the panel's, so none is checked). Line from 1, column from 0.
+     */
+    checkEndpoint(text: string, language: EndpointLanguage, declared: string[] | null): Promise<{ diagnostics: Array<{ message: string; line: number; column: number; severity: 'error' }> }>;
     /** What the project of the opening `workspaceKey` takes on disk; null once another opening is current. */
     storage(workspaceKey: string): Promise<StorageInfo | null>;
     /** Carry out the reclaim `planKey` (from `storage`) in the opening `workspaceKey`, dropping the undo steps it named. */

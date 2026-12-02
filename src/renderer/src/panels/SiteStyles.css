@@ -6,8 +6,9 @@
      the left, the name (with its reset when changed) and a plain-words line, the value on the right. Anything a row
      needs to say beyond that (a link, a contrast flag, details) sits below it under the name, never squeezed beside
      the value. Changed values follow the inspector's rule: the reset beside the name is the mark. */
-  /* The dock tab names the panel, so the sticky head carries only the jump links, wrapping rather than clipping in a narrow dock. */
-  .ss-head { padding-top: 8px; padding-bottom: 8px; }
+  /* The column's head names the panel, so this sticky row carries only the jump links: the same 36px sub-row as the AI's
+     conversation row, wrapping rather than clipping in a narrow column. */
+  .insp-head.ss-head { padding-top: 5px; padding-bottom: 6px; }
   .ss-head .insp-jump { flex-wrap: wrap; gap: 2px 3px; margin: 0 -4px; }
   .ss-head .insp-jump button { padding: 0 4px; color: var(--text-2); }
   .ss-head .insp-jump button:focus-visible { outline-offset: 1px; }

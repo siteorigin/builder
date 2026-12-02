@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { Palette, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { MessageCircleQuestion, Palette, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { Tooltip, TooltipProvider } from '../components/Tooltip';
 import { openSiteStyles } from '../lib/actions';
 import { useAiRunMark } from '../lib/ai-run-mark';
@@ -57,15 +57,19 @@ export function RightRail() {
     const shortcut = id === 'ai' ? (on ? undefined : 'askAi') : id === remembered ? 'toggleRightPanel' : undefined;
     return (
       // Beside the rail, past its edge, never over the next button.
-      <Tooltip key={id} label={b.label} shortcut={shortcut} state={live ? `AI: ${live.label}` : undefined} side="left" offset={RAIL_TIP_OFFSET}>
-        <button data-rail={id} className={`icon-btn${id === 'ai' ? ' rail-ai' : ''}`} tabIndex={current === id ? 0 : -1} aria-pressed={on} aria-controls={on ? b.panel : undefined} aria-label={b.label} data-run={live?.phase} onFocus={() => setStop(id)} onClick={() => pressRightRail(id)}>
+      <Tooltip key={id} label={b.label} shortcut={shortcut} state={[live?.label, on && 'Press again to hide'].filter(Boolean).join('. ') || undefined} side="left" offset={RAIL_TIP_OFFSET}>
+        <button data-rail={id} className={`icon-btn${id === 'ai' ? ' rail-ai' : ''}`} tabIndex={current === id ? 0 : -1} aria-pressed={on} aria-controls={on ? b.panel : undefined} aria-label={b.label} aria-description={live ? live.label : undefined} data-run={live?.phase} onFocus={() => setStop(id)} onClick={() => pressRightRail(id)}>
           {b.icon}
-          {live && <span className={`live${live.phase === 'asking' ? ' asking' : ''}`} aria-hidden="true" />}
+          {/* The sparkle stays (it says which view this is); its corner says the run: an arc turning while it works, a
+              solid question bubble while it waits for the author's answer. */}
+          {live && (live.phase === 'asking' ? <MessageCircleQuestion className="live-ask" aria-hidden="true" /> : <span className="live" aria-hidden="true" />)}
         </button>
       </Tooltip>
     );
   };
 
+  // The run is announced by the AI's own live region (it stays in the page while the column is hidden) and its outcome by
+  // the toolbar's: the button carries the phase as its description, and announces nothing of its own.
   return (
     <TooltipProvider>
       <div ref={ref} className="rail rail-right" role="toolbar" aria-orientation="vertical" aria-label="Right panels" onKeyDown={onKey}>

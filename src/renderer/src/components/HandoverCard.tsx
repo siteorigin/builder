@@ -2,10 +2,11 @@
  * The welcome card for a handed-over project (#2406): the note its author left for whoever opens it next, shown once
  * on this computer when the project opens (useHandoverWelcome), and again whenever asked from Site settings' Project
  * group (#2897), where the note is kept. It
- * offers the three things a new owner most likely came to do: edit the site, connect an AI provider, export it.
+ * offers the three things a new owner most likely came to do: edit the site, connect an AI provider, and publish it to
+ * where the note says it is published (#3070), or with no such place, export it.
  */
 import { useEffect, useRef } from 'react';
-import { Bot, Download, Handshake, PencilLine } from 'lucide-react';
+import { Bot, Download, Handshake, PencilLine, Upload } from 'lucide-react';
 import { handoverNote, handoverPublication } from '@shared/handover-note';
 import { HOSTING_KIND_LABELS, HOSTING_PROVIDER_LABELS } from '@shared/hosting';
 import { getState, setState, useStore } from '../store';
@@ -108,7 +109,9 @@ export function HandoverCard() {
                 </>
               ) : null}
             </span>
-            <span>To publish there rather than make a second site, connect {HOSTING_PROVIDER_LABELS[published.provider]} under Export › Publish and choose it.</span>
+            <span>
+              {published.provider === 'web-server' ? 'To publish there, choose Publish, then Web server, and enter that server’s details.' : `To publish there rather than make a second site, choose Publish, connect ${HOSTING_PROVIDER_LABELS[published.provider]} and choose that site.`}
+            </span>
           </div>
         )}
         {/* Where the note is kept (#2897): the card closes, and Site settings opens at it. */}
@@ -147,15 +150,30 @@ export function HandoverCard() {
             </span>
           </button>
           <Tooltip state={readOnly ?? undefined}>
-          <button className="action-card" disabled={!!readOnly} onClick={() => setState({ modal: { kind: 'export' } })}>
-            <span className="ico">
-              <Download size={18} aria-hidden="true" />
-            </span>
-            <span className="grow">
-              <strong>Export the site</strong>
-              <span>To publish your changes</span>
-            </span>
-          </button>
+          {published ? (
+            // Where the note says the site is published (#3070): Publish to web, where that site is chosen, not Export files.
+            <button className="action-card" disabled={!!readOnly} onClick={() => setState({ modal: { kind: 'export', tab: 'publish' } })}>
+              <span className="ico">
+                <Upload size={18} aria-hidden="true" />
+              </span>
+              <span className="grow">
+                <strong>Publish</strong>
+                <span>
+                  To <bdi dir="ltr">{published.url ?? published.siteName}</bdi>
+                </span>
+              </span>
+            </button>
+          ) : (
+            <button className="action-card" disabled={!!readOnly} onClick={() => setState({ modal: { kind: 'export' } })}>
+              <span className="ico">
+                <Download size={18} aria-hidden="true" />
+              </span>
+              <span className="grow">
+                <strong>Export the site</strong>
+                <span>To publish your changes</span>
+              </span>
+            </button>
+          )}
           </Tooltip>
         </div>
       </div>

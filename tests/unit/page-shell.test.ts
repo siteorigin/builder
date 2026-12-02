@@ -285,8 +285,8 @@ describe('choosing the shared header and footer per page', () => {
 
   it('names the pages a selected header or footer reaches, in site order, marking drafts', () => {
     const { s, home, about, contact, kitchen } = site();
-    expect(shellPageNames(s, 'header')).toEqual({ text: 'Home and About', all: 'Home and About' });
-    expect(shellPageNames(s, 'footer')).toEqual({ text: 'Home and Kitchen', all: 'Home and Kitchen' });
+    expect(shellPageNames(s, 'header')).toEqual({ text: 'Home and About', all: 'Home and About', listed: ['Home', 'About'] });
+    expect(shellPageNames(s, 'footer')).toEqual({ text: 'Home and Kitchen', all: 'Home and Kitchen', listed: ['Home', 'Kitchen'] });
     // Every page in the business starter shows the header: all three are named, and a draft says it is left out.
     let all = applyOperations(s, [
       { type: 'page.update', pageId: kitchen, showHeader: true, draft: true },
@@ -302,13 +302,13 @@ describe('choosing the shared header and footer per page', () => {
       { type: 'page.update', pageId: home, showHeader: false },
       { type: 'page.update', pageId: about, showHeader: false }
     ]).state;
-    expect(shellPageNames(none, 'header')).toEqual({ text: '', all: '' });
+    expect(shellPageNames(none, 'header')).toEqual({ text: '', all: '', listed: [] });
     // Home is never a draft, whatever its document says; a page with no title goes by its address.
     const odd = structuredClone(s);
     odd.pages[home].draft = true;
     odd.pages[about].title = '  ';
     expect(shellPageNames(odd, 'header').text).toBe('Home and /about/');
-    expect(shellPageNames(s, 'sidebar')).toEqual({ text: '', all: '' });
+    expect(shellPageNames(s, 'sidebar')).toEqual({ text: '', all: '', listed: [] });
   });
 
   it('tells the assistant what each page shows', () => {

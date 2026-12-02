@@ -67,6 +67,9 @@ import { PastedImages } from './pasted-images';
 import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
 import { saveGeneratedFile } from './chat-downloads';
 import { atomicWrite } from './project/fsutil';
+import { endpointDiagnostics } from './project/agent-endpoints';
+import { MAX_ENDPOINT_BYTES } from '@shared/endpoints';
+import { MAX_ENV_NAMES } from '@shared/endpoint-env';
 import { installSourceTestHosts } from './sources/test-hosts';
 import { installHostingTestHook } from './hosting/test-hook';
 import { sweepSpools } from './sources/spool';
@@ -1109,6 +1112,13 @@ function registerIpc() {
   handle('project:endpointEnvironment', (opening: unknown) => controller.endpointEnvironment(opening));
   handle('project:changeEndpointVariable', (change: unknown, opening: unknown) => controller.changeEndpointVariable(change, opening));
   handle('project:reloadEndpointEnvironment', (opening: unknown) => controller.reloadEndpointEnvironment(opening));
+  // What the Endpoints editor marks as an endpoint is typed (#3050): it reads only the text it is given, never the disk.
+  handle('project:checkEndpoint', (text: unknown, language: unknown, declared: unknown) => {
+    // Text larger than an endpoint may be is refused as it is saved: it is not parsed here.
+    if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_ENDPOINT_BYTES || (language !== 'ts' && language !== 'js')) return { diagnostics: [] };
+    const names = Array.isArray(declared) ? declared.filter((n): n is string => typeof n === 'string').slice(0, MAX_ENV_NAMES) : null;
+    return { diagnostics: endpointDiagnostics(language, text, names) };
+  });
   handle('project:storage', (key: unknown) => (typeof key === 'string' ? controller.storageInfo(key) : null));
   handle('project:reclaimStorage', (plan: unknown, key: unknown) =>
     typeof plan === 'string' && typeof key === 'string' ? controller.reclaimStorage(plan, key) : { ok: false, message: 'Nothing to free.' }

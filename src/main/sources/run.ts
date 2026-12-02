@@ -8,6 +8,7 @@
 import { promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { SourceReply } from '@shared/api';
 import { redactSecrets } from './redact';
 import { effectiveMapping, graphqlReadProblem, holdsSecretValue } from '@shared/sources';
 import { fillSecrets, fillSecretsJson } from '@shared/source-paths';
@@ -16,6 +17,7 @@ import { AdapterError, type AdapterEnv, type SourceAdapter } from './registry';
 import { createTransport, type Fetch } from './transport';
 import { mappingFieldsProblem, mapRecord, MappingError, missingTermsDetail, MissingTermsError, shapeConverted } from './mapping';
 import { ConverterError, runConverter } from './converter';
+import { replyPreview } from './reply-preview';
 import { contentfulRichText, htmlRichText, markdownRichText, portableText, strapiBlocks, type LinkRead } from './richtext';
 import {
   DROPPED_LINK_RECORDS,
@@ -184,14 +186,27 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       return {};
     }
   };
-  const failed = (code: SyncFailure, detail?: string): SyncReply => ({
+  const failed = (code: SyncFailure, detail?: string, more: { reply?: SourceReply } = {}): SyncReply => ({
     id: req.id,
     ok: false,
     code,
     // Taken out before it is cut short, so no part of a secret is left at the cut.
     ...(detail ? { detail: redactSecrets(detail, secrets).slice(0, MAX_DETAIL) } : {}),
-    ...fetchedView()
+    ...fetchedView(),
+    ...more
   });
+  /**
+   * A REST or GraphQL reply with no list of records where the settings say, shortened, for a sample to show (#3048):
+   * where the records are is then told from the reply itself. Its secrets are taken out in the main process.
+   */
+  const replyView = (e: AdapterError): { reply?: SourceReply } => {
+    if (req.mode !== 'sample' || fetched || e.reply === undefined || (req.adapter !== 'rest' && req.adapter !== 'graphql')) return {};
+    try {
+      return { reply: replyPreview(e.reply) };
+    } catch {
+      return {};
+    }
+  };
   const signal = deps.signal ?? new AbortController().signal;
   const adapter = Object.hasOwn(deps.adapters, req.adapter) ? deps.adapters[req.adapter] : undefined;
   if (!adapter) return failed('adapter-unavailable');
@@ -324,7 +339,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     // What a reader throws is never passed on as it is: it may hold what the server echoed back.
     if (e instanceof ConverterError) return failed('converter', e.message);
     if (e instanceof MappingError) return failed('invalid', e.message);
-    return e instanceof AdapterError ? failed(e.code, e.detail) : failed('failed');
+    return e instanceof AdapterError ? failed(e.code, e.detail, replyView(e)) : failed('failed');
   }
   if (!Array.isArray(records)) return failed('invalid', 'the reader gave no list of records');
   if (records.length > MAX_RECORDS) return failed('too-large', `it has more than ${MAX_RECORDS} records`);

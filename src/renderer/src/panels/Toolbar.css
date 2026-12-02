@@ -7,13 +7,14 @@
     /* What the start column needs to show the mark, an ordinary project and page name in full ("Harbour Lane
        Studio / Home") and the save status's slot, plus the traffic lights on macOS. */
     --start-need: 536px;
-    display: grid; align-items: center; gap: 8px; min-height: var(--toolbar-h); padding: 1px 12px 0; background: var(--panel); border-bottom: 1px solid var(--border); position: relative; z-index: var(--z-chrome);
+    /* 14px between the three groups, so they still read as three where the centre group cannot sit centred. */
+    display: grid; align-items: center; gap: 14px; min-height: var(--toolbar-h); padding: 1px 12px 0; background: var(--panel); border-bottom: 1px solid var(--border); position: relative; z-index: var(--z-chrome);
     /* The centre group is centred on the window whenever both sides fit beside it. When they do not, it moves only as
        far as it has to: the start column takes what it needs (--start-need), but never more than the centre and end
        groups leave (--toolbar-rest, their measured width, set by Toolbar.tsx), so the identity gives way before
        anything overlaps, and the end column takes the rest. Only the controls' widths enter the tracks, never what the
        start column holds, so a status changing length never moves the centre group. */
-    grid-template-columns: minmax(max(0px, min(var(--start-need), 100% - var(--toolbar-rest, 760px) - 16px)), 1fr) auto minmax(max-content, 1fr);
+    grid-template-columns: minmax(max(0px, min(var(--start-need), 100% - var(--toolbar-rest, 760px) - 28px)), 1fr) auto minmax(max-content, 1fr);
   }
   .toolbar.mac { --start-need: 604px; }
   .toolbar.mac .toolbar-start { padding-left: 68px; }
@@ -36,7 +37,7 @@
      status need, and the preview controls, then the actions, wrap onto rows under it, the actions to the right.
      Nothing is drawn over anything else or runs out of the window; the bar grows instead (the editor's first row is
      the bar's height). */
-  .toolbar[data-tier='overflow'] { display: flex; flex-wrap: wrap; align-items: center; column-gap: 18px; row-gap: 8px; padding-top: 12px; padding-bottom: 11px; }
+  .toolbar[data-tier='overflow'] { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; row-gap: 8px; padding-top: 12px; padding-bottom: 11px; }
   /* The identity grows to what it needs and no further, so the room beyond it centres the canvas controls; its floor
      is where everything in it has given way (the switcher down to the page and chevron, a status that needs the author
      down to its glyph, a few letters and its chevron), so the bar stays one row wherever that fits. */
@@ -92,6 +93,12 @@
     .save-state:is(.saved, .pending) .save-text { display: none; }
   }
   .toolbar .segmented button { transition: background 120ms, color 120ms, box-shadow 120ms; }
+  /* The checked preview width and mode carry a short neutral bar as well as their raised face, which alone sits under 3:1
+     against the tray: with the labels gone (the compact bar) it is what tells Edit from Preview, and always the
+     device icons. A labelled mode's bolder words say it, where the bar would read as an underline. */
+  /* Labelled, the checked mode's face takes the 3:1 control edge instead. */
+  .toolbar[data-tier='full'] .segmented[aria-label='Mode'] button:is([aria-checked='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true']) { box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border-control); }
+  :is(.toolbar .segmented[aria-label='Preview width'], .toolbar:not([data-tier='full']) .segmented) button:is([aria-checked='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true'])::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 12px; height: 2px; margin-left: -6px; border-radius: 1px; background: var(--text-2); }
   .toolbar-start, .toolbar-end { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .toolbar-end { justify-content: flex-end; }
   /* 6px between neighbouring controls: a 2px focus ring drawn 2px out still clears the next control's edge. */
@@ -112,7 +119,7 @@
   @media (forced-colors: active) { .toolbar-mark { forced-color-adjust: none; border: 1px solid ButtonText; } .toolbar-mark:focus-visible { outline-color: Highlight; } }
   .toolbar-center { display: flex; align-items: center; gap: 6px; }
   /* Dividers mark sub-groups inside a region (viewport | mode, history | panels); regions themselves are set apart by
-     the wider 18px grid gap, so a region boundary always reads wider than a divider (6px, the rule, 6px). */
+     the wider 14px gap, so a region boundary always reads wider than a divider (6px, the rule, 6px). */
   .toolbar-divider { flex: none; width: 1px; height: 18px; background: var(--border-strong); margin: 0; }
   /* The Project and Page crumbs (#2888), two menus side by side, with the separator between them. Never narrower than
      their parts at their floors: the Project menu (padding 8, the project name's 48, a 4px gap and its 12px chevron),

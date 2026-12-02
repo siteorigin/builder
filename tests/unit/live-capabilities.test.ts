@@ -159,6 +159,7 @@ const HOST_ONLY_METHODS = [
   'project.endpointEnvironment',
   'project.changeEndpointVariable',
   'project.reloadEndpointEnvironment',
+  'project.checkEndpoint',
   'project.undo',
   'project.redo',
   'project.copy',
