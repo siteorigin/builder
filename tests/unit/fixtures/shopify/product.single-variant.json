@@ -74,7 +74,7 @@
       "variants": {
         "pageInfo": {
           "hasNextPage": false,
-          "endCursor": "fixture-cart-lines-end"
+          "endCursor": "fixture-product.single-variant-end"
         },
         "nodes": [
           {

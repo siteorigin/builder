@@ -3,7 +3,7 @@
     "products": {
       "pageInfo": {
         "hasNextPage": true,
-        "endCursor": "fixture-cart-lines-end"
+        "endCursor": "fixture-products-after-page-1"
       },
       "nodes": [
         {

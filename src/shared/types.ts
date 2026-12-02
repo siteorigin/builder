@@ -1393,6 +1393,13 @@ export interface SiteDoc {
    * published website writes each one's <meta> tag. Kept only while one is set.
    */
   verification?: SiteVerification;
+  /**
+   * The Shopify store the website sells from (#3217): its address, the Storefront API version every request is pinned
+   * to, its public token and market (src/shared/shopify/connection.ts). Never a private token, which lives in the
+   * website's server environment. While it can be used, the website has the Storefront library in
+   * src/lib/siteorigin/shopify/. Absent: the site sells nothing.
+   */
+  shopify?: import('./shopify/connection').ShopifyConnection;
 }
 
 /** A site's search engine verification codes, each the bare code its service gave. */

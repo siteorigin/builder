@@ -136,7 +136,7 @@ export function storefrontEndpoint(connection: Pick<ShopifyConnection, 'mode' | 
 /** What is wrong with a market, or null. */
 export function marketProblem(market: unknown): string | null {
   if (!isPlain(market)) return 'its market is not a country and a language.';
-  for (const k of Object.keys(market)) if (k !== 'country' && k !== 'language') return `its market has a setting it does not use (${k.slice(0, 40)}).`;
+  for (const k of Object.keys(market)) if (k !== 'country' && k !== 'language') return 'its market has a setting a market does not have.';
   if (typeof market.country !== 'string' || !COUNTRY.test(market.country)) return 'its market’s country is not a two-letter country code, such as US.';
   if (typeof market.language !== 'string' || !LANGUAGE.test(market.language)) return 'its market’s language is not a Shopify language code, such as EN or PT_BR.';
   return null;
@@ -144,14 +144,15 @@ export function marketProblem(market: unknown): string | null {
 
 /**
  * What is wrong with a connection as a project keeps it, or null when it can be used. Read strictly: a setting it does
- * not have (a private token above all) is a problem, not something to pass over.
+ * not have (a private token above all) is a problem, not something to pass over. The words never repeat what the
+ * connection holds, so they are safe to show and log whatever was written into it.
  */
 export function shopifyConnectionProblem(connection: unknown): string | null {
   if (!isPlain(connection)) return 'it is not a set of settings.';
   for (const k of Object.keys(connection)) {
     if (CONNECTION_KEYS.has(k)) continue;
-    if (/private|secret|password|admin/i.test(k)) return `it holds a private setting (${k.slice(0, 40)}), which belongs in the website’s server environment, never in the project.`;
-    return `it has a setting it does not use (${k.slice(0, 40)}).`;
+    if (/private|secret|password|admin/i.test(k)) return 'it holds a private setting, which belongs in the website’s server environment, never in the project.';
+    return 'it has a setting a Shopify connection does not have.';
   }
   if (!isConnectionId(connection.connectionId)) return 'its ID is not a lowercase name of letters, digits and hyphens.';
   if (connection.provider !== 'shopify') return 'it is not a Shopify connection.';
@@ -188,7 +189,7 @@ export const isShopifyHandle = (handle: unknown): handle is string => typeof han
 /** What is wrong with a binding to a product or collection, or null. */
 export function shopifyBindingProblem(binding: unknown): string | null {
   if (!isPlain(binding)) return 'it is not a product or collection.';
-  for (const k of Object.keys(binding)) if (!BINDING_KEYS.has(k)) return `it has a setting it does not use (${k.slice(0, 40)}).`;
+  for (const k of Object.keys(binding)) if (!BINDING_KEYS.has(k)) return 'it has a setting a binding does not have.';
   if (binding.kind !== 'product' && binding.kind !== 'collection') return 'it is neither a product nor a collection.';
   if (!isConnectionId(binding.connectionId)) return 'it names no store connection.';
   const type = binding.kind === 'product' ? 'Product' : 'Collection';

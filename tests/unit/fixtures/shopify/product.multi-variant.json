@@ -138,7 +138,7 @@
       "variants": {
         "pageInfo": {
           "hasNextPage": false,
-          "endCursor": "fixture-cart-lines-end"
+          "endCursor": "fixture-product.multi-variant-end"
         },
         "nodes": [
           {
