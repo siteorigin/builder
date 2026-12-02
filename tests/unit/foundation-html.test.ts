@@ -683,6 +683,49 @@ describe('team.grid', () => {
   });
 });
 
+describe('features.grid (#3284)', () => {
+  const cards = (out: string) => [...out.matchAll(/<li class="[^"]*features__card[^"]*">([\s\S]*?)<\/li>/g)].map((m) => m[1]);
+  const mark = (card: string) => /<div class="features__mark[^"]*">([\s\S]*?)<\/div>/.exec(card)![1].trim();
+  const card = (id: string, image?: unknown) => ({ id, icon: 'compass', title: `Card ${id}`, description: 'Text.', linkLabel: '', link: { type: 'none', target: '' }, ...(image === undefined ? {} : { image }) });
+
+  it('shows a card’s own picture in its colours where the icon was: a wide one across the card, any other as a mark', () => {
+    const asset = (id: string, file: string, mime: string, width: number, height: number) =>
+      (bundle.state.assets.assets[id] = { id, name: id, file, mime, bytes: 1, width, height, hash: id, kind: 'image', createdAt: '' } as never);
+    asset('as_app', 'static/media/app.svg', 'image/svg+xml', 64, 64);
+    asset('as_shot', 'static/media/shot.jpg', 'image/jpeg', 1600, 900);
+    asset('as_tall', 'static/media/tall.png', 'image/png', 300, 400);
+    const out = authoredHtml('features.grid', {
+      items: [card('a', { assetId: 'as_app', alt: 'Acme Forms' }), card('b', { assetId: 'as_shot', alt: 'The dashboard' }), card('c', { assetId: 'as_tall', alt: 'A phone' }), card('d')]
+    });
+    const [app, shot, tall, plain] = cards(out).map(mark);
+    expect(app).toMatch(/^<img\b[^>]*src="\/media\/app\.svg"[^>]*alt="Acme Forms"[^>]*\/?>$/);
+    expect(app).toMatch(classed('features__image'));
+    expect(app).not.toMatch(classed('features__image--wide'));
+    expect(shot).toMatch(/^<img\b[^>]*src="\/media\/shot\.jpg"[^>]*alt="The dashboard"[^>]*\/?>$/);
+    expect(shot).toMatch(classed('features__image--wide'));
+    expect(tall).not.toMatch(classed('features__image--wide'));
+    // No icon beside a picture, and the card without one keeps its icon.
+    for (const m of [app, shot, tall]) expect(m).not.toContain('<svg');
+    expect(plain).toMatch(/^<svg\b/);
+    expect(plain).toMatch(classed('features__icon'));
+  });
+
+  it('keeps the icon, and no picture or placeholder, for a card whose picture is unset or no longer in Assets', () => {
+    const icon = mark(cards(authoredHtml('features.grid', { items: [card('a')] }))[0]);
+    const out = authoredHtml('features.grid', { items: [card('a', { assetId: null, alt: '' }), card('b', { assetId: 'as_gone', alt: 'Gone' })] });
+    expect(out).not.toContain('<img');
+    expect(out).not.toContain('so-img--placeholder');
+    expect(cards(out).map(mark)).toEqual([icon, icon]);
+  });
+
+  it('takes a picture of unknown size as a mark', () => {
+    const out = html('features.grid', { items: [card('a', { src: '/media/logo.svg', alt: 'Logo' })] });
+    const m = mark(cards(out)[0]);
+    expect(m).toMatch(classed('features__image'));
+    expect(m).not.toMatch(classed('features__image--wide'));
+  });
+});
+
 describe('logos.strip', () => {
   const logo = (name: string, image: Record<string, unknown> | null) => ({ id: name, name, logo: image ?? { src: null, alt: '' } });
   const items = (out: string) => [...out.matchAll(/<li class="[^"]*logos__item[^"]*">([\s\S]*?)<\/li>/g)].map((m) => m[1].trim());
