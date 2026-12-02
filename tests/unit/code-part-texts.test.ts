@@ -519,6 +519,9 @@ describe('a selected container part of a code component (#2739)', () => {
     const pack = JSON.parse(readFileSync(resolve(__dirname, '../../resources/packs/foundation/pack.json'), 'utf8')) as { components: Array<{ name: string; source?: string }> };
     const hero = pack.components.find((c) => c.name === 'Split hero')!.source!;
     expect((await codePartTexts(hero))!.container.parts).toEqual(['action', 'actions', 'eyebrow', 'heading', 'lead', 'media', 'secondaryAction']);
+    // The snippet that sets a clock range apart in the callout's words reads its own parameter, never the property (#3184).
+    const callout = pack.components.find((c) => c.name === 'Callout box')!.source!;
+    expect((await paths(callout))?.text).toEqual(['text']);
   });
 
   it('leaves out a part any of whose hooks may land outside, and every part when the hooks are read as a whole', async () => {

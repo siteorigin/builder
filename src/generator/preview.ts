@@ -131,6 +131,8 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec): Comp
       node.props = settleRows(def, { ...node.props, ...structuredClone(own.props) });
       // A list connected to a collection shows the entries it finds, and a breadcrumb its page's trail.
       if (own.listSources) node.listSources = structuredClone(own.listSources);
+      // So does a form question that takes its choices from one.
+      if (own.choiceSources) node.choiceSources = structuredClone(own.choiceSources);
       pageId = own.pageId;
     }
   }

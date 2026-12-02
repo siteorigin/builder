@@ -1,6 +1,6 @@
 /**
  * Collection archives: the pages that list a collection's published entries in the collection's order (`entryOrder`
- * when set, otherwise newest first), a page size at a time.
+ * when set, otherwise newest first), or by the field its archive sort chooses (shared/archive-sort.ts), a page size at a time.
  * Each collection has an index at its own address (`/blog/`, then `/blog/page/2/`, `/blog/page/3/`...) and, unless it
  * says otherwise, each term of its groupings with a published entry has an archive (`/blog/category/news/`, then
  * `/blog/category/news/page/2/`...; `/blog/tag/nitrogen/`...; `/routes/massif/valais/` for a grouping of its own, in
@@ -11,7 +11,8 @@
 import type { Collection, EntryDoc, LinkValue, ProjectState } from './types';
 import type { RichRoutes } from './richtext';
 import { ARCHIVE_FOLDERS, archivePageSize, findEntry, groupingFolder, hasArchivePages, hasTermArchives, isArchiveGrouping, isDraftEntry, isTermId, siteEntries } from './collections';
-import { hasTerm, publishedEntries } from './entry-feed';
+import { hasTerm } from './entry-feed';
+import { archiveEntries } from './archive-sort';
 import { validateRoute } from './routes';
 import { collectionLanguage } from './languages';
 import { visitorTextFor } from './visitor-text';
@@ -133,7 +134,7 @@ export function archivePages(state: ProjectState): ArchivePage[] {
     const prefix: unknown = collection?.settings?.route;
     if (!collection?.entries || collection.settings?.id !== id || !hasArchivePages(collection.settings) || typeof prefix !== 'string' || prefix === '/' || validateRoute(prefix)) continue;
     const size = archivePageSize(collection.settings);
-    const all = publishedEntries(state, collection);
+    const all = archiveEntries(state, collection);
     const series = (term: ArchiveTerm | undefined, entries: EntryDoc[]) => {
       const wanted = Math.max(1, Math.ceil(entries.length / size));
       // The series ends before the first address something else holds.

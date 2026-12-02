@@ -52,6 +52,40 @@ function markup(source: string): { root: Seen; problems: string[] } {
     return tag?.type === 'ExpressionTag' ? (tag.expression as AstNode) : undefined;
   };
   const attr = (n: AstNode, name: string) => (n.attributes as AstNode[]).find((a) => a.type === 'Attribute' && a.name === name);
+  /** The section's own snippets of one parameter, declared beside its root: read where they are rendered. */
+  const snippets = new Map<string, AstNode>();
+  for (const n of ast.fragment.nodes) {
+    const params = n.parameters as AstNode[] | undefined;
+    if (n.type === 'SnippetBlock' && (n.expression as AstNode).type === 'Identifier' && params?.length === 1 && params[0].type === 'Identifier') snippets.set(String((n.expression as AstNode).name), n);
+  }
+  /**
+   * Whether a snippet only lays out the words it is given: it shows its parameter, or the pieces a list of its own
+   * repeats, as words, through `{#if}`s and `{#each}`es and elements that carry nothing but a direction, which paint
+   * nothing of their own. tests/unit/shipped-copy.test.ts reads that the pieces are the same words.
+   */
+  const laysOut = (snippet: AstNode): boolean => {
+    const shown = new Set([String((snippet.parameters as AstNode[])[0].name)]);
+    const plain = (nodes: AstNode[]): boolean =>
+      nodes.every((n) => {
+        if (n.type === 'Text') return true;
+        if (n.type === 'ExpressionTag') return (n.expression as AstNode).type === 'Identifier' && shown.has(String((n.expression as AstNode).name));
+        if (n.type === 'IfBlock') return plain(((n.consequent as AstNode).nodes as AstNode[]) ?? []) && (!n.alternate || plain(((n.alternate as AstNode).nodes as AstNode[]) ?? []));
+        if (n.type === 'EachBlock' && (n.context as AstNode | null)?.type === 'Identifier' && !n.fallback) {
+          shown.add(String((n.context as AstNode).name));
+          return plain((n.body as AstNode).nodes as AstNode[]);
+        }
+        const attrs = (n.attributes as AstNode[] | undefined) ?? [];
+        return (n.type === 'RegularElement' && (n.name === 'bdo' || n.name === 'bdi') && attrs.every((a) => a.type === 'Attribute' && a.name === 'dir') && plain((n.fragment as AstNode).nodes as AstNode[])) || (n.type === 'RegularElement' && n.name === 'wbr' && !attrs.length);
+      });
+    return plain((snippet.body as AstNode).nodes as AstNode[]);
+  };
+  /** The words an element shows: a property, an item's field, or something else. */
+  const words = (e: AstNode | undefined, into: Seen) => {
+    const read =
+      e?.type === 'Identifier' ? { prop: String(e.name) } : e?.type === 'MemberExpression' && isId(e.object, 'item') && !e.computed ? { field: String((e.property as AstNode).name) } : { other: true };
+    if (into.text !== undefined && !into.component) problems.push(`.${into.classes[0]} shows more than one value.`);
+    into.text = read as Seen['text'];
+  };
   const read = (nodes: AstNode[], into: Seen, depth: number, each?: string) => {
     for (const n of nodes) {
       if (n.type === 'IfBlock') {
@@ -64,14 +98,19 @@ function markup(source: string): { root: Seen; problems: string[] } {
       } else if (n.type === 'RenderTag') {
         const call = member(n.expression as AstNode)!;
         const name = String((member(call.callee as AstNode) as AstNode | undefined)?.name ?? '');
+        const snippet = (call.callee as AstNode).type === 'Identifier' ? snippets.get(name) : undefined;
+        if (snippet) {
+          // A snippet of the section's own given words to lay out shows them as its element's words.
+          if (!laysOut(snippet) || (call.arguments as AstNode[]).length !== 1) problems.push(`{@render ${name}()} at ${n.start} shows more than the words it is given.`);
+          words(((call.arguments as AstNode[]) ?? [])[0], into);
+          continue;
+        }
         if (into.slot !== undefined) problems.push(`.${into.classes[0]} renders more than one slot.`);
         into.slot = name.replace(/^slot_/, '');
       } else if (n.type === 'ExpressionTag') {
-        const e = n.expression as AstNode;
-        const read =
-          e.type === 'Identifier' ? { prop: String(e.name) } : e.type === 'MemberExpression' && isId(e.object, 'item') && !e.computed ? { field: String((e.property as AstNode).name) } : { other: true };
-        if (into.text !== undefined && !into.component) problems.push(`.${into.classes[0]} shows more than one value.`);
-        into.text = read as Seen['text'];
+        words(n.expression as AstNode, into);
+      } else if (n.type === 'SnippetBlock' && depth === 0 && nodes === ast.fragment.nodes && snippets.get(String((n.expression as AstNode).name)) === n) {
+        // Read where it is rendered.
       } else if (n.type === 'ConstTag' || n.type === 'SnippetBlock' || n.type === 'HtmlTag' || n.type === 'KeyBlock' || n.type === 'AwaitBlock') {
         problems.push(`${n.type} at ${n.start} is not read.`);
       } else if (n.type === 'RegularElement' || n.type === 'SvelteElement' || n.type === 'Component') {
@@ -378,6 +417,27 @@ describe('how Foundation’s sections paint their text, held to each release’s
       ["class={['hero__lead', so_o?.lead]}", "class={['hero__lead', so_o?.lead]} class:washed={true}"]
     ])
       expect(edit(from, to), to).not.toEqual([]);
+  });
+
+  it('reads a snippet of the section’s own where it is rendered, only while it lays out the words it is given (#3184)', () => {
+    const d = def('foundation', 'features.grid');
+    const problemsOf = (source: string) => {
+      const { root, problems } = markup(source);
+      return [...problems, ...markupProblems(d, FOUNDATION_PAINT['features.grid'], root, 'features.grid')];
+    };
+    expect(problemsOf(d.source!)).toEqual([]);
+    for (const [from, to] of [
+      // A piece painted by a class of its own, or in an element that is more than a direction.
+      ['<bdo dir="ltr">{part}</bdo>', '<bdo dir="ltr" class="features__time">{part}</bdo>'],
+      ['<bdo dir="ltr">{part}</bdo>', '<strong>{part}</strong>'],
+      // Words beside the ones it is given, or more given to it, or another field.
+      ['{:else}{copy}{/if}{/snippet}', '{:else}{copy}{CLOCK_RANGE}{/if}{/snippet}'],
+      ['{@render prose(item.description)}', '{@render prose(item.description, item.title)}'],
+      ['{@render prose(item.description)}', '{@render prose(item.title)}']
+    ]) {
+      expect(d.source!.includes(from), from).toBe(true);
+      expect(problemsOf(d.source!.replace(from, to)), to).not.toEqual([]);
+    }
   });
 
   it('describes nothing for a section changed from what Foundation ships', () => {
