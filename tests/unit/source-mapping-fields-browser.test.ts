@@ -193,4 +193,28 @@ describe.skipIf(!browserInstalled)('the mapping of groupings, search settings an
     expect(errors).toEqual([]);
     await page.close();
   });
+  it('leaves Address (slug) out of the sample of a collection with no page for each entry (#3150)', async () => {
+    const result = { ok: true, raw: [{ id: 1, title: 'Library' }], records: [{ externalId: '1', title: 'Library' }], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 };
+    const sampled = async (pages?: { detail: boolean; archive: boolean }) => {
+      const s = project();
+      if (pages) s.collections.projects.settings.pages = pages;
+      const { page, errors } = await open(s);
+      await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/projects');
+      await page.getByLabel('Address (slug)', { exact: true }).fill('slug');
+      await page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]), result);
+      await page.getByTestId('source-test').click();
+      await expect.poll(() => page.locator('table.sd-entry').count()).toBeGreaterThan(0);
+      const out = { rows: await page.locator('table.sd-entry').first().getByRole('rowheader').allTextContents(), flagged: await page.locator('.sd-fold-note').allTextContents(), errors };
+      await page.close();
+      return out;
+    };
+    // With entry pages the unread slug is an empty detail; without them it is neither a row nor a warning.
+    const routed = await sampled();
+    expect(routed.rows).toContain('Address (slug)');
+    const listOnly = await sampled({ detail: false, archive: false });
+    expect(listOnly.rows).not.toContain('Address (slug)');
+    expect(listOnly.rows).toContain('Title');
+    expect(listOnly.flagged.join(' ')).not.toMatch(/empty/);
+    expect(listOnly.errors).toEqual([]);
+  });
 });
