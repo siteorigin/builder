@@ -426,6 +426,31 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     expect(await page.evaluate('window.__checked.at(-1)')).toEqual({ language: 'ts', declared: ['SEARCH_KEY'] });
   });
 
+  it('keeps public variables apart from private ones, saying a public value goes to every visitor before it is saved (#3041)', async () => {
+    await openPanel("window.__declared = ['SEARCH_KEY']");
+    const note = page.getByTestId('ep-var-public-note');
+    await page.getByRole('textbox', { name: 'Variable name' }).fill('PUBLIC_MAP_KEY');
+    await note.waitFor();
+    expect(await note.innerText()).toContain('PUBLIC_MAP_KEY is public: its value is sent to every visitor’s browser');
+    // Not for a private name, nor for one a public variable can't take.
+    for (const typed of ['MAP_KEY', 'public_map_key']) {
+      await page.getByRole('textbox', { name: 'Variable name' }).fill(typed);
+      expect(await note.count(), typed).toBe(0);
+    }
+    await page.getByRole('textbox', { name: 'Variable name' }).fill('PUBLIC_MAP_KEY');
+    await page.getByRole('button', { name: 'Add variable' }).click();
+    const publicVars = page.getByRole('list', { name: 'Public environment variables' });
+    await publicVars.locator('.ep-var-name', { hasText: 'PUBLIC_MAP_KEY' }).waitFor();
+    const privateVars = page.getByRole('list', { name: 'Private environment variables' });
+    expect(await privateVars.locator('.ep-var-name').allInnerTexts()).toEqual(['SEARCH_KEY']);
+    expect(await publicVars.locator('.ep-var-name').allInnerTexts()).toEqual(['PUBLIC_MAP_KEY']);
+    expect(await page.getByTestId('ep-vars-public').innerText()).toContain('sent to every visitor’s browser');
+    // The intro says how each is read.
+    const intro = await page.locator('.ep-env .ep-intro').innerText();
+    expect(intro).toContain("from '$app/env/private'");
+    expect(intro).toContain("from '$app/env/public'");
+  });
+
   it('leaves imports to a project that declares its variables itself (#3050)', async () => {
     await openPanel("window.__declarations = 'own'");
     await choose('/api/pricing-quote');
