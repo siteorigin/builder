@@ -1,8 +1,8 @@
 /**
- * The AI assistant has a column of its own at the window's right edge (#2895), apart from the right panel's Inspector,
- * Site styles and Project. In a window with room for both (1728px) they show side by side; without it (1600px and under, #2964) the AI
- * puts the right panel away and gives it back when it is hidden; in the one-panel compact layout the AI is the right
- * side's one panel. Every way into the AI opens the column, with the same context and draft as the tab had.
+ * The AI assistant has a column of its own at the window's right edge (#2895), apart from the right panel's Inspector
+ * and Site styles. The right side holds one of them at a time, at every width (#3008): the one brought forward takes the
+ * other's place, and the one put away stays away. In the one-panel compact layout it is the window's one panel. Every
+ * way into the AI opens the column, with the same context and draft as the tab had.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
@@ -11,13 +11,14 @@ import { createStarterState } from '@catalogue/starters';
 const EDITOR = '../../src/renderer/src/Editor';
 const STORE = '../../src/renderer/src/store';
 const ACTIONS = '../../src/renderer/src/lib/actions';
+const RAIL = '../../src/renderer/src/lib/right-rail';
+const RIGHT_RAIL = '../../src/renderer/src/panels/RightRail';
 
 interface Shown {
   leftTab: string | null;
   workspace: string | null;
   dockOpen: boolean;
   aiOpen: boolean;
-  dockYielded: boolean;
   rightTab: string;
   selection: { nodeId: string } | null;
   chatMode: string;
@@ -30,7 +31,9 @@ type Patch = Record<string, unknown>;
 let handleShortcut: (key: string, mod: boolean, shift: boolean, askAi?: boolean) => boolean;
 let getState: () => Shown;
 let setState: (patch: Patch) => void;
-let aiDockRoom: (before: Patch, p: Patch, room: boolean) => Patch;
+let oneRightPanel: (before: Patch, p: Patch) => Patch;
+let rail: { rightRailIds: (s: unknown) => string[]; rightRailPressed: (s: unknown, id: string) => boolean };
+let pressRightRail: (id: 'ai' | 'inspect' | 'styles') => void;
 let attachToChat: (opening: string, assetId: string) => void;
 let restoreLayout: (saved: Patch) => { aiOpen: boolean; aiWidth: number };
 let aiOpenAsked: () => boolean;
@@ -40,6 +43,8 @@ let actions: {
   writePageWithAi: (pageId: string) => void;
   aiConversationCommand: (kind: 'new' | 'manage') => void;
   aiChatMode: (mode: 'ask' | 'site') => void;
+  inspectElement: (ref: unknown) => void;
+  openSiteStyles: () => void;
 };
 /** Focus as the shortcut reads it: inside the AI column, or elsewhere. */
 let focusInAi = false;
@@ -57,9 +62,11 @@ beforeAll(async () => {
   vi.stubGlobal('window', win);
   ({ handleShortcut } = await import(/* @vite-ignore */ EDITOR));
   let useStore: { subscribe: typeof subscribe };
-  ({ getState, setState, aiDockRoom, attachToChat, restoreLayout, aiOpenAsked, useStore } = await import(/* @vite-ignore */ STORE));
+  ({ getState, setState, oneRightPanel, attachToChat, restoreLayout, aiOpenAsked, useStore } = await import(/* @vite-ignore */ STORE));
   subscribe = useStore.subscribe;
   actions = await import(/* @vite-ignore */ ACTIONS);
+  rail = await import(/* @vite-ignore */ RAIL);
+  ({ pressRightRail } = await import(/* @vite-ignore */ RIGHT_RAIL));
   // Where focus is, as the shortcut reads it when pressed (stubbed once the modules have loaded: some read the page as
   // they load).
   vi.stubGlobal('document', { activeElement: { closest: (sel: string) => (focusInAi && sel.includes('#editor-ai') ? {} : null) }, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null });
@@ -69,63 +76,84 @@ beforeAll(async () => {
 beforeEach(() => {
   win.innerWidth = 1728;
   focusInAi = false;
-  setState({ snapshot, pageId: home, modal: null, leaving: false, mode: 'edit', leftTab: 'pages', workspace: null, dockOpen: true, aiOpen: false, dockYielded: false, rightTab: 'inspect', selection: null, layerSet: null, definitionMode: null, templateMode: null, conversation: { id: 'c_1', messages: [] }, chatImages: {}, chatMode: 'ask', chatCommand: null, toasts: [] });
+  setState({ snapshot, pageId: home, modal: null, leaving: false, mode: 'edit', leftTab: 'pages', workspace: null, dockOpen: true, aiOpen: false, rightTab: 'inspect', selection: null, layerSet: null, definitionMode: null, templateMode: null, conversation: { id: 'c_1', messages: [] }, chatImages: {}, chatMode: 'ask', chatCommand: null, toasts: [] });
 });
 
 const panels = () => {
   const s = getState();
-  return { left: s.leftTab, dock: s.dockOpen, ai: s.aiOpen, yielded: s.dockYielded, tab: s.rightTab };
+  return { left: s.leftTab, dock: s.dockOpen, ai: s.aiOpen, tab: s.rightTab };
 };
+/** The right rail's pressed buttons. */
+const pressed = () => rail.rightRailIds(getState()).filter((id) => rail.rightRailPressed(getState(), id));
 
-describe('the AI column beside the right panel', () => {
-  it('shows beside the Inspector at 1728px, each opened and closed on its own', () => {
-    setState({ aiOpen: true });
-    expect(panels()).toEqual({ left: 'pages', dock: true, ai: true, yielded: false, tab: 'inspect' });
-    setState({ rightTab: 'styles' });
-    expect(panels()).toMatchObject({ dock: true, ai: true, tab: 'styles' });
-    setState({ dockOpen: false });
-    expect(panels()).toMatchObject({ dock: false, ai: true });
-    setState({ dockOpen: true });
-    setState({ aiOpen: false });
-    expect(panels()).toEqual({ left: 'pages', dock: true, ai: false, yielded: false, tab: 'styles' });
+const WIDTHS = [1100, 1280, 1440, 1600, 1728, 1920, 2560];
+
+describe('one panel on the right (#3008)', () => {
+  it.each(WIDTHS)('switches between AI, the Inspector and Site styles from the rail at %ipx, one pressed at a time', (width) => {
+    win.innerWidth = width;
+    expect(pressed()).toEqual(['inspect']);
+    pressRightRail('ai');
+    expect(panels()).toEqual({ left: 'pages', dock: false, ai: true, tab: 'inspect' });
+    expect(pressed()).toEqual(['ai']);
+    pressRightRail('styles');
+    expect(panels()).toEqual({ left: 'pages', dock: true, ai: false, tab: 'styles' });
+    expect(pressed()).toEqual(['styles']);
+    pressRightRail('ai');
+    pressRightRail('inspect');
+    expect(panels()).toEqual({ left: 'pages', dock: true, ai: false, tab: 'inspect' });
+    expect(pressed()).toEqual(['inspect']);
+    // The button of the panel on screen hides the right side, and nothing comes back in its place.
+    pressRightRail('inspect');
+    expect(panels()).toMatchObject({ dock: false, ai: false });
+    expect(pressed()).toEqual([]);
+    pressRightRail('ai');
+    pressRightRail('ai');
+    expect(panels()).toMatchObject({ dock: false, ai: false });
+    expect(pressed()).toEqual([]);
   });
 
-  it.each([1100, 1280, 1440, 1600])('puts the right panel away at %ipx, and gives it back on the view it showed when the AI is hidden', (width) => {
+  it.each(WIDTHS)('brings a panel forward from the other ways in, in place of the one showing, at %ipx', (width) => {
+    win.innerWidth = width;
+    actions.askAiAbout(ref);
+    expect(panels()).toMatchObject({ dock: false, ai: true });
+    actions.inspectElement(ref);
+    expect(panels()).toMatchObject({ dock: true, ai: false, tab: 'inspect' });
+    actions.writePageWithAi(home);
+    expect(panels()).toMatchObject({ dock: false, ai: true });
+    actions.openSiteStyles();
+    expect(panels()).toMatchObject({ dock: true, ai: false, tab: 'styles' });
+    attachToChat('w1', asset.id);
+    expect(panels()).toMatchObject({ dock: false, ai: true });
+    // Shift+Cmd/Ctrl+\ shows the right panel on its view.
+    handleShortcut('\\', true, true);
+    expect(panels()).toMatchObject({ dock: true, ai: false, tab: 'styles' });
+    expect(pressed()).toEqual(['styles']);
+  });
+
+  it.each(WIDTHS)('hides the AI with nothing brought back in its place, at %ipx', (width) => {
     win.innerWidth = width;
     setState({ rightTab: 'styles' });
     setState({ aiOpen: true });
-    expect(panels()).toEqual({ left: 'pages', dock: false, ai: true, yielded: true, tab: 'styles' });
+    expect(panels()).toEqual({ left: 'pages', dock: false, ai: true, tab: 'styles' });
     setState({ aiOpen: false });
-    expect(panels()).toEqual({ left: 'pages', dock: true, ai: false, yielded: false, tab: 'styles' });
+    expect(panels()).toEqual({ left: 'pages', dock: false, ai: false, tab: 'styles' });
   });
 
-  it('leaves a right panel the author had closed closed when the AI is hidden at 1100px', () => {
-    win.innerWidth = 1100;
-    setState({ dockOpen: false });
-    setState({ aiOpen: true });
-    setState({ aiOpen: false });
-    expect(panels()).toMatchObject({ dock: false, ai: false, yielded: false });
-  });
-
-  it('hides the AI at 1100px when the right panel is brought forward (its toggle, Inspect), which is then the author’s', () => {
-    win.innerWidth = 1100;
-    setState({ aiOpen: true });
-    setState({ selection: ref, rightTab: 'inspect', dockOpen: true });
-    expect(panels()).toMatchObject({ dock: true, ai: false, yielded: false });
-    // Brought forward again, the AI puts it away again, and gives it back once more.
-    setState({ aiOpen: true });
-    expect(panels()).toMatchObject({ dock: false, ai: true, yielded: true });
-    // Closed by the author meanwhile (its seam's Enter never applies while yielded; Shift+Cmd/Ctrl+\\ opens it).
-    handleShortcut('\\', true, true);
-    expect(panels()).toMatchObject({ dock: true, ai: false, yielded: false });
-  });
-
-  it('gives back a right panel it put away when the AI is hidden in a window grown since', () => {
-    win.innerWidth = 1100;
-    setState({ aiOpen: true });
-    win.innerWidth = 1728;
-    setState({ aiOpen: false });
-    expect(panels()).toMatchObject({ dock: true, ai: false, yielded: false });
+  it('follows the same rule as a pure step', () => {
+    const dock = { aiOpen: false, dockOpen: true };
+    const ai = { aiOpen: true, dockOpen: false };
+    expect(oneRightPanel(dock, { aiOpen: true })).toEqual({ aiOpen: true, dockOpen: false });
+    expect(oneRightPanel(ai, { dockOpen: true })).toEqual({ dockOpen: true, aiOpen: false });
+    expect(oneRightPanel(ai, { rightTab: 'styles', dockOpen: true })).toEqual({ rightTab: 'styles', dockOpen: true, aiOpen: false });
+    // Hiding either brings nothing back.
+    expect(oneRightPanel(ai, { aiOpen: false })).toEqual({ aiOpen: false });
+    expect(oneRightPanel(dock, { dockOpen: false })).toEqual({ dockOpen: false });
+    // Both asked for at once (a project left with the AI showing opens on it): the AI.
+    expect(oneRightPanel(dock, { aiOpen: true, dockOpen: true })).toEqual({ aiOpen: true, dockOpen: false });
+    // Asked again while it already shows, or nothing about either: nothing changes.
+    expect(oneRightPanel(ai, { aiOpen: true })).toEqual({ aiOpen: true });
+    expect(oneRightPanel(dock, { dockOpen: true })).toEqual({ dockOpen: true });
+    expect(oneRightPanel(dock, { leftTab: 'layers' })).toEqual({ leftTab: 'layers' });
   });
 
   it('is the right side’s one panel in the compact layout, taking the sidebar’s room as the right panel does', () => {
@@ -136,26 +164,15 @@ describe('the AI column beside the right panel', () => {
     // The sidebar brought back gives it the room again.
     setState({ leftTab: 'layers' });
     expect(panels()).toMatchObject({ left: 'layers', dock: false, ai: false });
-    // And from the right panel: the AI takes its place, and gives it back.
+    // And from the right panel: the AI takes its place, and hidden, gives nothing back.
     setState({ dockOpen: true });
     expect(panels()).toMatchObject({ left: null, dock: true, ai: false });
     setState({ aiOpen: true });
-    expect(panels()).toMatchObject({ left: null, dock: false, ai: true, yielded: true });
+    expect(panels()).toMatchObject({ left: null, dock: false, ai: true });
+    expect(pressed()).toEqual(['ai']);
     setState({ aiOpen: false });
-    expect(panels()).toMatchObject({ left: null, dock: true, ai: false });
-  });
-
-  it('follows the same rule as a pure step', () => {
-    const open = { aiOpen: false, dockOpen: true, dockYielded: false };
-    expect(aiDockRoom(open, { aiOpen: true }, true)).toEqual({ aiOpen: true });
-    expect(aiDockRoom(open, { aiOpen: true }, false)).toEqual({ aiOpen: true, dockOpen: false, dockYielded: true });
-    // Asked again while it already shows (both still open, the window just narrowed): the resize puts the dock away, not this.
-    expect(aiDockRoom({ aiOpen: true, dockOpen: true, dockYielded: false }, { aiOpen: true }, false)).toEqual({ aiOpen: true });
-    expect(aiDockRoom({ aiOpen: true, dockOpen: false, dockYielded: true }, { aiOpen: false }, false)).toEqual({ aiOpen: false, dockOpen: true, dockYielded: false });
-    expect(aiDockRoom({ aiOpen: true, dockOpen: false, dockYielded: true }, { aiOpen: false }, true)).toEqual({ aiOpen: false, dockOpen: true, dockYielded: false });
-    expect(aiDockRoom({ aiOpen: true, dockOpen: false, dockYielded: true }, { dockOpen: true }, false)).toEqual({ dockOpen: true, dockYielded: false, aiOpen: false });
-    // A dock closed by the author with the AI shown is no longer the AI's to give back.
-    expect(aiDockRoom({ aiOpen: true, dockOpen: true, dockYielded: true }, { dockOpen: false }, true)).toEqual({ dockOpen: false, dockYielded: false });
+    expect(panels()).toMatchObject({ left: null, dock: false, ai: false });
+    expect(pressed()).toEqual([]);
   });
 });
 
@@ -168,17 +185,31 @@ describe('the author’s choice, as subscribers see it', () => {
     const off2 = subscribe((s, prev) => void (s.aiOpen !== prev.aiOpen && seen.push(aiOpenAsked())));
     try {
       setState({ aiOpen: true });
-      // The right panel brought forward hides the AI: no choice about the AI.
+      // The right panel brought forward in its place hides the AI as the author's choice too (#3008): the project opens
+      // on the right panel next time.
       setState({ dockOpen: true });
+      setState({ aiOpen: true });
+      // The compact layout's sidebar taking the right side's room is no choice about the AI.
+      win.innerWidth = 900;
+      setState({ leftTab: 'layers' });
     } finally {
       off1();
       off2();
     }
-    expect(seen).toEqual([true, false]);
+    expect(seen).toEqual([true, true, true, false]);
   });
 });
 
 describe('a project opening', () => {
+  it.each([1100, 1728, 2560])('opens on the Inspector, or on the AI alone where the project was left with it, at %ipx (#3008)', (width) => {
+    win.innerWidth = width;
+    setState({ screen: 'editor', dockOpen: true, aiOpen: false });
+    expect(panels()).toMatchObject({ dock: true, ai: false });
+    setState({ screen: 'editor', dockOpen: true, aiOpen: true });
+    expect(panels()).toMatchObject({ dock: false, ai: true });
+    expect(pressed()).toEqual(['ai']);
+  });
+
   it.each([900, 1100, 1280, 1440, 1600, 1728, 2560])('shows the Inspector alone the first time, AI closed, at %ipx (#2964)', (width) => {
     win.innerWidth = width;
     expect(restoreLayout({}).aiOpen).toBe(false);
@@ -196,23 +227,25 @@ describe('Cmd/Ctrl+J', () => {
   it('opens the AI column about what is selected, and hides it from inside the column', () => {
     setState({ selection: ref });
     handleShortcut('j', true, false, true);
-    expect(panels()).toMatchObject({ dock: true, ai: true });
+    expect(panels()).toMatchObject({ dock: false, ai: true });
     expect(getState()).toMatchObject({ chatMode: 'edit', chatContextEnabled: { scope: 'selection' }, selection: { nodeId } });
     // From the canvas or the Inspector, with the column open, it brings the column forward about the selection.
     handleShortcut('j', true, false, true);
     expect(panels()).toMatchObject({ ai: true });
     focusInAi = true;
     handleShortcut('j', true, false, true);
-    expect(panels()).toMatchObject({ dock: true, ai: false });
+    expect(panels()).toMatchObject({ dock: false, ai: false });
   });
 
-  it('gives back the right panel it put away at 1100px', () => {
-    win.innerWidth = 1100;
+  it.each(WIDTHS)('shows the AI in the right panel’s place at %ipx, and hides it with nothing brought back', (width) => {
+    win.innerWidth = width;
     handleShortcut('j', true, false, true);
-    expect(panels()).toMatchObject({ dock: false, ai: true, yielded: true });
+    expect(panels()).toMatchObject({ dock: false, ai: true });
+    expect(pressed()).toEqual(['ai']);
     focusInAi = true;
     handleShortcut('j', true, false, true);
-    expect(panels()).toMatchObject({ dock: true, ai: false, yielded: false });
+    expect(panels()).toMatchObject({ dock: false, ai: false });
+    expect(pressed()).toEqual([]);
   });
 });
 
@@ -245,7 +278,7 @@ describe('every way into the AI opens the column', () => {
 
   it('Edit with AI about an element, from its menu', () => {
     actions.askAiAbout(ref);
-    expect(panels()).toMatchObject({ ai: true, dock: true });
+    expect(panels()).toMatchObject({ ai: true, dock: false });
     expect(getState()).toMatchObject({ chatMode: 'edit', chatContextEnabled: { scope: 'selection' }, selection: { nodeId } });
   });
 });

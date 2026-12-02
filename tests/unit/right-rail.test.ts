@@ -50,10 +50,11 @@ describe('the right rail’s buttons', () => {
 });
 
 describe('the right rail’s pressed buttons', () => {
-  it('press the right panel’s view and the AI while each shows, and nothing while both are hidden', () => {
+  it('press the one panel the right side shows, and nothing while it is hidden (#3008)', () => {
     expect(pressed(at())).toEqual(['inspect']);
     expect(pressed(at({ rightTab: 'styles' }))).toEqual(['styles']);
-    expect(pressed(at({ aiOpen: true }))).toEqual(['ai', 'inspect']);
+    // Never two at once, whatever the state says: the AI is the one drawn.
+    expect(pressed(at({ aiOpen: true }))).toEqual(['ai']);
     expect(pressed(at({ aiOpen: true, dockOpen: false }))).toEqual(['ai']);
     expect(pressed(at({ dockOpen: false, rightTab: 'styles' }))).toEqual([]);
   });
@@ -87,7 +88,7 @@ describe('pressing a right rail button', () => {
     expect(rail.rightRailPress(at({ rightTab: 'styles' }), 'inspect')).toEqual({ rightTab: 'inspect', dockOpen: true });
   });
 
-  it('shows and hides the AI column on its own, leaving the right panel as it is', () => {
+  it('shows and hides the AI column, the store putting the right panel away for it', () => {
     expect(rail.rightRailPress(at(), 'ai')).toEqual({ aiOpen: true });
     expect(rail.rightRailPress(at({ aiOpen: true }), 'ai')).toEqual({ aiOpen: false });
     expect(rail.rightRailPress(at({ role: 'collaborator', aiOpen: true }), 'ai')).toEqual({ aiOpen: false });

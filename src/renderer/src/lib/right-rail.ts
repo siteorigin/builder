@@ -38,18 +38,18 @@ export function rightRailIds(s: RailState): RightRailId[] {
   return [...(aiChatOffered(s) ? (['ai'] as const) : []), ...offeredRightTabs(s)];
 }
 
-/** Whether a rail button is pressed: its panel is what the window shows. */
-export const rightRailPressed = (s: RailState, id: RightRailId): boolean => (id === 'ai' ? aiShown(s) : shownDockView(s) === id);
+/** Whether a rail button is pressed: its panel is what the right side shows, one of them at a time (#3008), the AI first. */
+export const rightRailPressed = (s: RailState, id: RightRailId): boolean => (id === 'ai' ? aiShown(s) : !aiShown(s) && shownDockView(s) === id);
 
 /**
- * What pressing a rail button asks for: the panel it shows is hidden, and a hidden one shown (the Inspector and Site styles
- * share the right panel, so one brings the panel forward on its view). Site styles is opened by name (`'styles'`), through
- * openSiteStyles, so Content mode's and the workspaces' rules apply to it as to every other way there. Null for a button
- * no longer offered.
+ * What pressing a rail button asks for: the panel it shows is hidden, and a hidden one shown in place of the one showing
+ * (#3008, store oneRightPanel). The Inspector and Site styles share the right panel, so one brings the panel forward on
+ * its view. Site styles is opened by name (`'styles'`), through openSiteStyles, so Content mode's and the workspaces'
+ * rules apply to it as to every other way there. Null for a button no longer offered.
  */
 export function rightRailPress(s: RailState, id: RightRailId): Partial<State> | 'styles' | null {
   if (!rightRailIds(s).includes(id)) return null;
   if (id === 'ai') return { aiOpen: !aiShown(s) };
-  if (shownDockView(s) === id) return { dockOpen: false };
+  if (rightRailPressed(s, id)) return { dockOpen: false };
   return id === 'styles' ? 'styles' : { rightTab: id, dockOpen: true };
 }

@@ -2,7 +2,7 @@ import './EditorSkeleton.css';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { api, useStore } from '../store';
 import { useWindowWidth } from './ui';
-import { aiBesideDock, compactSidePanels, fitPanels, toolbarTier } from '../lib/layout';
+import { compactSidePanels, fitPanels, toolbarTier } from '../lib/layout';
 import { workspaceFor } from '../lib/workspace';
 import { useToolbarChrome } from '../lib/window-chrome';
 
@@ -148,14 +148,13 @@ export function EditorSkeleton({ name }: { name: string | null }) {
   const rightWidth = useStore((s) => s.rightWidth);
   const aiOpen = useStore((s) => s.aiOpen);
   const aiWidth = useStore((s) => s.aiWidth);
-  // As the editor will draw them: the AI column beside the dock where both fit, in its place where they don't (#2895),
-  // and one panel in all in a compact window.
-  const compact = !!leftTab && compactSidePanels(windowWidth);
-  const showAi = aiOpen && !compact;
-  // A project opens with the right panel showing (App), whatever the last one did with it, unless it opens into the SEO
-  // view or the writer, which the panel steps aside for (#2899).
-  const showDock = !compact && !workspaceFor(leftTab) && !(showAi && !aiBesideDock(windowWidth));
-  const shown = fitPanels(windowWidth, { left: leftTab ? leftWidth : null, right: showDock ? rightWidth : null, ai: showAi ? aiWidth : null });
+  // As the editor will draw them (#3008): the AI column where the project was left with it, else the right panel, which
+  // a project opens with whatever the last one did with it (App), unless it opens into the SEO view or the writer, which
+  // the panel steps aside for (#2899). A compact window holds one panel in all, and the right side's keeps it (Editor).
+  const showAi = aiOpen;
+  const showDock = !showAi && !workspaceFor(leftTab);
+  const showLeft = !!leftTab && !((showAi || showDock) && compactSidePanels(windowWidth));
+  const shown = fitPanels(windowWidth, { left: showLeft ? leftWidth : null, right: showDock ? rightWidth : null, ai: showAi ? aiWidth : null });
   const mac = api.platform === 'darwin';
   const chrome = useToolbarChrome();
   return (
@@ -187,7 +186,7 @@ export function EditorSkeleton({ name }: { name: string | null }) {
             <span key={i} className="sk-bar sk-rail-btn" />
           ))}
         </div>
-        {leftTab && (
+        {showLeft && (
           <div className="sk-side" style={{ width: shown.left }}>
             <div className="sk-head">
               <span className="sk-bar sk-head-title" />
