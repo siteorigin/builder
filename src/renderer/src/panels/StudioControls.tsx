@@ -232,7 +232,8 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
  */
 function PropInput({ id, name, schema, value, held, onChange }: { id: string; name: string; schema: StudioPropSchema; value: unknown; held: boolean; onChange: (v: StudioPropValue) => void }) {
   if (schema.type === 'boolean' || schema.type === 'enum') {
-    const options = schema.type === 'boolean' ? [{ value: 'true', label: 'On' }, { value: 'false', label: 'Off' }] : schema.options;
+    // A required choice is never offered empty, which the preview would refuse.
+    const options = schema.type === 'boolean' ? [{ value: 'true', label: 'On' }, { value: 'false', label: 'Off' }] : schema.options.filter((o) => studioPropFits(schema, o.value) || o.value === String(value));
     return (
       <select id={id} className="select sm" data-studio-prop={name} value={String(value)} onChange={(e) => onChange(schema.type === 'boolean' ? e.target.value === 'true' : e.target.value)}>
         {options.map((o) => (
@@ -249,20 +250,25 @@ function PropInput({ id, name, schema, value, held, onChange }: { id: string; na
 
 function PropField({ id, name, schema, value, held, onChange }: { id: string; name: string; schema: StudioPropSchema & { type: 'string' | 'number' }; value: string; held: boolean; onChange: (v: StudioPropValue) => void }) {
   const [draft, setDraft] = useState(value);
-  const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
-  // What the preview shows changed from elsewhere (a reset, another sample): the field shows it, unless the author is
-  // typing in it, whose text is kept to apply over the new value.
+  // Whether the author has typed in the field since it last showed what the preview shows.
+  const typed = useRef(false);
+  // What the preview shows changed from elsewhere (a reset, another sample): the field shows it, unless the author has
+  // typed in it, whose text is kept to apply over the new value.
   useEffect(() => {
-    if (ref.current !== document.activeElement) setDraft(value);
+    if (!typed.current) setDraft(value);
   }, [value]);
   const revert = (field: HTMLInputElement | HTMLTextAreaElement) => {
+    typed.current = false;
     // A half-typed date reads as empty, so the draft may not change: the field itself is cleared of it too.
     field.value = value;
     setDraft(value);
   };
-  const commit = (field: HTMLInputElement | HTMLTextAreaElement) => {
+  /** Apply what was typed; with Enter (`asked`), also let go of a value held from another sample that this one shows. */
+  const commit = (field: HTMLInputElement | HTMLTextAreaElement, asked: boolean) => {
     // A date half typed reads as empty: it is put back, never taken as clearing the date.
     if ('validity' in field && field.validity.badInput) return revert(field);
+    if (!typed.current && !(asked && held)) return;
+    typed.current = false;
     const next = schema.type === 'number' ? (draft.trim() === '' ? NaN : Number(draft)) : draft;
     if (!studioPropFits(schema, next)) return revert(field);
     if (String(next) !== value || held) onChange(next);
@@ -271,15 +277,26 @@ function PropField({ id, name, schema, value, held, onChange }: { id: string; na
     if (e.nativeEvent.isComposing) return;
     if (e.key === 'Enter' && (!multiline || e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      commit(e.currentTarget);
+      commit(e.currentTarget, true);
     } else if (e.key === 'Escape') {
       e.stopPropagation();
       revert(e.currentTarget);
     }
   };
   const number = schema.type === 'number';
-  const multiline = schema.type === 'string' && !!schema.multiline;
-  const common = { id, ref, 'data-studio-prop': name, value: draft, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(e.target.value), onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => commit(e.currentTarget), onKeyDown: keys };
+  // A date is one date, whatever else its schema says.
+  const multiline = schema.type === 'string' && !!schema.multiline && schema.format !== 'date';
+  const common = {
+    id,
+    'data-studio-prop': name,
+    value: draft,
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      typed.current = true;
+      setDraft(e.target.value);
+    },
+    onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => commit(e.currentTarget, false),
+    onKeyDown: keys
+  };
   if (multiline) return <textarea {...common} className="textarea sm studio-prop-input" rows={1} maxLength={schema.maxLength} />;
   return (
     <input
