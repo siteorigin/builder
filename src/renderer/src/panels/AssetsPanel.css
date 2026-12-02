@@ -15,8 +15,12 @@
   .panel-head .asset-add svg { width: 14px; height: 14px; }
   .side-panel.narrow .panel-head.asset-head > .btn { font-size: 12px; gap: 5px; padding: 0 9px 0 7px; }
   .panel-head .asset-lib { flex: none; }
-  /* At the narrowest, the icon (Font library, Import from URL) and Add close up so both stay whole. */
-  .side-panel.narrow .panel-head.asset-head { gap: 3px; padding: 0 8px 0 12px; }
+  /* At the narrowest, the icon (Font library, Import from URL) and Add close up so both stay whole, with room for wider
+     system fonts (Linux's). Should the words still not fit, the title gives way, never the buttons or the sidebar's edge. */
+  .side-panel.narrow .panel-head.asset-head { gap: 2px; padding: 0 8px 0 12px; }
+  .side-panel.narrow .panel-head.asset-head > .asset-lib { width: 24px; height: 26px; }
+  .side-panel.narrow .panel-head.asset-head > .btn.asset-add { gap: 4px; padding: 0 7px 0 5px; }
+  .panel-head.asset-head h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* Images, Videos, Fonts, Documents and Audio, each its own view: a long grid never buries the others. All five are
      whole at every width, down to the sidebar's narrowest: the tabs spread across the bar, their faces on the toolbar's
      10px edge (the words on the head's 14px one), and close up and drop to 12px as the bar narrows. The longest word

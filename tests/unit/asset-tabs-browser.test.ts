@@ -206,6 +206,27 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     });
   }
 
+  // Linux's system font sets the head's words wider than macOS's: widened past that, both buttons stay whole and inside
+  // the 200px sidebar, and the title is what gives way.
+  it('keeps Import from URL and Add images whole in the 200px sidebar with wider type', async () => {
+    const { page, close } = await open(200, true);
+    try {
+      await page.addStyleTag({ content: '.panel-head.asset-head { letter-spacing: 1px; }' });
+      const head = page.locator('.panel-head');
+      const panel = (await page.locator('.side-panel').boundingBox())!;
+      const url = (await head.getByRole('button', { name: 'Import from URL' }).boundingBox())!;
+      const add = head.getByRole('button', { name: 'Add images' });
+      const box = (await add.boundingBox())!;
+      expect(url.x + url.width, 'the buttons overlap').toBeLessThanOrEqual(box.x + 0.5);
+      expect(box.x + box.width, 'Add images is clipped').toBeLessThanOrEqual(panel.x + panel.width);
+      expect(await add.evaluate((e) => (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (e as unknown as { clientWidth: number }).clientWidth), 'Add images is cut short').toBe(true);
+      const title = (await head.locator('h3').boundingBox())!;
+      expect(title.x + title.width, 'the title runs under the buttons').toBeLessThanOrEqual(url.x + 0.5);
+    } finally {
+      await close();
+    }
+  });
+
   it('imports what an address gave, and keeps each address that failed with why (#3283)', async () => {
     const { page, close } = await open(260, false);
     const calls = <T>(path: string) => page.evaluate<T>(`window.calls[${JSON.stringify(path)}] ?? []`);
