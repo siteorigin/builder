@@ -212,6 +212,11 @@ describe('reading a list of words or numbers into a list field (#3046)', () => {
     expect(fails(['dairy', { name: 'sesame' }])).toBe('record 1’s notes row 2’s text at . is not text');
     expect(fails(['dairy', ['sesame']])).toBe('record 1’s notes row 2’s text at . is not text');
     expect(fails(['dairy', null])).toBe('record 1’s notes row 2’s text at . is not text');
+    // A blank or false picture or link is the cell's default, as at any other path; nothing at all is still said.
+    const photos: SourceMapping = { ...WORDS, values: { members: { path: 'allergens', fields: { photo: '.' } } } };
+    expect((map(dish(['https://cdn.example/a.png', '', false]), photos).values!.members as Array<Record<string, unknown>>).map((r) => r.photo)).toEqual([{ $image: { url: 'https://cdn.example/a.png' } }, undefined, undefined]);
+    expect(fails(['https://cdn.example/a.png', null], photos)).toBe('record 1’s members row 2’s photo at . is not a picture’s web address');
+    expect(fails([' dairy', 'dairy '], { ...WORDS, values: { notes: { path: 'allergens', rowId: '.', fields: { text: '.' } } } })).toBe('record 1’s notes has two rows with the same key at .');
     // A word and a number that read alike are one key.
     expect(fails([1, '1'], { ...WORDS, values: { notes: { path: 'allergens', rowId: '.', fields: { text: '.' } } } })).toBe('record 1’s notes has two rows with the same key at .');
     // A mapping that reads inside an item still needs it to be an object.
@@ -227,6 +232,9 @@ describe('reading a list of words or numbers into a list field (#3046)', () => {
     expect(mappingProblem({ values: { notes: { path: '.', fields: { text: '.' } } } })).toMatch(/rows are read from is not a path/);
     expect(mappingProblem({ values: { lead: '.' } })).toMatch(/lead field is read from is not a path/);
     expect(mappingProblem({ values: { notes: { path: 'allergens', fields: { text: '..' } } } })).toMatch(/notes field’s text is read from is not a path/);
+    // Keyed by the item itself, a row has nothing else to read inside it; the other way round, an object's cell can be the item.
+    expect(mappingProblem({ values: { members: { path: 'team', rowId: '.', fields: { name: '.', years: 'years' } } } })).toMatch(/keyed by the item itself, so each cell is read at \. too/);
+    expect(mappingProblem({ values: { members: { path: 'team', rowId: 'id', fields: { photo: '.' } } } })).toBeNull();
     const state = project(WORDS);
     const form = sourceForm(state, state.collections.team.settings, sourceOfCollection(state, 'team'));
     expect(form.mapping).toMatchObject({ 'values.notes': 'allergens', 'cells.notes.text': '.' });
@@ -386,6 +394,9 @@ describe('reconciling a list field’s rows', () => {
     const after = s.collections.team.entries[id].values.notes as Array<{ id: string; text: string }>;
     expect(after.map((r) => r.text)).toEqual(['sesame', 'gluten', 'dairy']);
     expect([after[0].id, after[2].id]).toEqual([before[1].id, before[0].id]);
+    // The same words in another order are an update: the rows move.
+    const moved = planSourceSync(s, s.sources!.people, [dish(['dairy', 'sesame', 'gluten'])], LATER);
+    expect(moved.updates).toHaveLength(1);
   });
 
   it('moves and edits rows in place when the source does, their IDs kept, and leaves a list it does not read alone', () => {

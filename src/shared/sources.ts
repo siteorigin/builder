@@ -7,7 +7,7 @@
 import { MAX_LIST_FIELD_CELLS, type ProjectState, type SourceConfig, type SourceDoc, type SourceListMapping, type SourceMapping, type SourcePagination, type SourceRemoval } from './types';
 import type { SourceDroppedLinks } from './api';
 import { isCollectionId, isTermId } from './collections';
-import { interpolatedSecretNames, isItemPath, isPath, secretTemplateProblem } from './source-paths';
+import { interpolatedSecretNames, isItemPath, isPath, ITEM_PATH, secretTemplateProblem } from './source-paths';
 
 /** A source's ID and folder name: a lowercase slug, like a collection's. */
 export const isSourceId = (id: unknown): id is string => isCollectionId(id);
@@ -402,6 +402,8 @@ function listMappingProblem(f: string, m: Record<string, unknown>): string | nul
     if (!FIELD_NAME.test(cell) || cell in Object.prototype || cell === 'id') return `one of its ${f} field’s cells has a name no cell can have.`;
     if (!isItemPath(path)) return `where its ${f} field’s ${cell} is read from is not a path ("name"), or . for the item itself.`;
   }
+  // An item that is its own key is a word or number, which has no cells to read inside it.
+  if (m.rowId === ITEM_PATH && Object.values(m.fields).some((p) => p !== ITEM_PATH)) return `its ${f} field’s rows are keyed by the item itself, so each cell is read at . too.`;
   return null;
 }
 

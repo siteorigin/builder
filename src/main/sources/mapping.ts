@@ -396,8 +396,8 @@ function listRows(item: unknown, field: string, m: SourceListMapping, kind: List
       if (value !== undefined && (cellKind !== 'image' || isImageRef(value))) row[cell] = value;
       // Nothing there is the cell's default, and so, for a picture or a link, is the blank or `false` WordPress gives
       // one left empty. Anything else that is no value of its kind (a number left blank among them) is said.
-      // An item read as itself is the row's whole value: one that is none (a null in a list of words) is said too.
-      else if (path === ITEM_PATH || (v !== undefined && v !== null && !((cellKind === 'image' || cellKind === 'link') && (v === false || (typeof v === 'string' && !v.trim())))))
+      // An item read as itself is the row's whole value: one that is nothing (a null in a list of words) is said too.
+      else if ((path === ITEM_PATH || (v !== undefined && v !== null)) && !((cellKind === 'image' || cellKind === 'link') && (v === false || (typeof v === 'string' && !v.trim()))))
         throw new MappingError(`${rowAt}’s ${cell.slice(0, 60)} at ${path.slice(0, 60)} is not ${KIND_WORDS[cellKind] ?? 'text'}`);
     }
     return row;

@@ -320,7 +320,7 @@ function shown(v: unknown, rows = false): string {
   if (v && typeof v === 'object' && '$image' in v) return String((v as { $image?: { url?: unknown } }).$image?.url ?? '');
   // A list field's rows: each by its cells' words and pictures.
   if (rows && Array.isArray(v) && v.length)
-    return `${v.map((r) => (r && typeof r === 'object' ? Object.entries(r).flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)])).join(', ') : shown(r))).join(' · ')} (${v.length} ${v.length === 1 ? 'row' : 'rows'})`;
+    return `${v.map((r) => (r && typeof r === 'object' ? Object.entries(r).flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)])).join(', ') || 'Empty' : shown(r))).join(' · ')} (${v.length} ${v.length === 1 ? 'row' : 'rows'})`;
   if (Array.isArray(v)) return v.length && typeof v[0] === 'object' ? `${richWords(v)} (formatted, ${v.length} ${v.length === 1 ? 'block' : 'blocks'})` : v.join(', ');
   return JSON.stringify(v);
 }
