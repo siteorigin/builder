@@ -239,7 +239,7 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
       const e = el as unknown as { querySelectorAll(s: string): ArrayLike<{ getAttribute(n: string): string | null }> };
       return Array.from(e.querySelectorAll('.seo-ov-name > span:not(.badge), .seo-ov-words')).map((n) => n.getAttribute('dir'));
     });
-    expect(dirs.length).toBeGreaterThanOrEqual(2);
+    expect(dirs).toHaveLength(3); // the name, the search title and the description
     expect(dirs.every((d) => d === 'auto')).toBe(true);
     await page.context().close();
   });
