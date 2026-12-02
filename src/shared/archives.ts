@@ -312,3 +312,8 @@ export function linkableIndexes(state: ProjectState): Array<{ id: string; name: 
     .sort()
     .map((id) => ({ id, name: typeof state.collections[id]?.settings?.name === 'string' && state.collections[id].settings.name.trim() ? state.collections[id].settings.name.trim() : id, route: routes[id] }));
 }
+
+/** The archive pages an export of `live` (the published project) delivers, by address and collection, for its record (#3093). */
+export function deliveredArchives(live: ProjectState): Array<{ collectionId: string; route: string }> {
+  return archivePages(live).map((p) => ({ collectionId: p.collectionId, route: p.route }));
+}

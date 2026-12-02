@@ -491,6 +491,8 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     expect(await c.repository(dir).resolveRef(PUBLISH_BRANCH)).toBe(published.commit);
     expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'current', tip: published.commit });
     expect(await c.gitRemoteStatus()).toMatchObject({ ok: true, remote: { bindingId, branch: 'main', acknowledged: { commit: published.commit } } });
+    // The addresses it delivered are recorded, so a page or post that moves from one keeps it working (#3093).
+    expect(c.snapshot()!.state.published?.pages).toMatchObject({ '/': c.snapshot()!.state.site.homePageId });
     // Nothing changed: nothing is sent.
     const posts = h.requests.filter((r) => r.method === 'POST').length;
     expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId })).toEqual({ ok: true, commit: published.commit, uploaded: false, reconciled: false });

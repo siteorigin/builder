@@ -16,8 +16,9 @@ import { validateState } from '@engine/validate';
 import { generateProject, publishedState, resolveLink } from '@generator/index';
 import { entryNeighbours, materializeTemplate, showsBody } from '@generator/entry-template';
 import { publicationPlan } from '@generator/checks';
-import { archivePages } from '@shared/archives';
-import { collectionHasBody, collectionKind, hasArchivePages, hasDetailPages, isDataOnly, siteEntries } from '@shared/collections';
+import { archivePages, deliveredArchives } from '@shared/archives';
+import { collectionHasBody, collectionKind, deliveredEntries, hasArchivePages, hasDetailPages, isDataOnly, siteEntries } from '@shared/collections';
+import { withPublished } from '@shared/published';
 import { entryFieldSchemas, entryFieldValue } from '@shared/entry-fields';
 import { syncedEntryChange } from '@engine/collections';
 import { isDefaultLayout, themeArticleTemplate } from '@engine/collection-layouts';
@@ -149,16 +150,22 @@ describe('a data-only structured collection', () => {
     expect(routeFiles(routed)).toContain('src/routes/people/ana-ruiz/+page.svelte');
     // Entry pages without an archive: nothing at the collection's own address.
     expect(routeFiles(routed)).not.toContain('src/routes/people/+page.svelte');
-    // Turned off and on again at another address in one change, a published record's address keeps working.
-    const work = run(s, { type: 'collection.update', collectionId: 'projects', pages: { detail: false, archive: false } }, { type: 'collection.update', collectionId: 'projects', route: '/projects/', pages: { detail: true, archive: false } });
+    // Turned off and on again at another address in one change, an exported record's address keeps working (#3093).
+    const live = publishedState(s);
+    const work = run({ ...s, published: withPublished(s.published, live, deliveredEntries(live), deliveredArchives(live)) }, { type: 'collection.update', collectionId: 'projects', pages: { detail: false, archive: false } }, { type: 'collection.update', collectionId: 'projects', route: '/projects/', pages: { detail: true, archive: false } });
     expect(work.site.redirects).toEqual([{ from: '/work/town-hall/', entryId: 'en_hall' }]);
     // Never at an address another collection's archive pages took meanwhile.
-    const journal = run(
+    const made = run(
       site(),
       { type: 'collection.create', collectionId: 'journal', route: '/journal/', pages: { detail: true, archive: false } },
       { type: 'collection.create', collectionId: 'notes', route: '/journal/category/', pages: { detail: true, archive: false } },
       { type: 'entry.create', collectionId: 'notes', entryId: 'en_news', title: 'News', draft: false }
     );
+    // Exported, so the record's address is one visitors know (#3093).
+    const journalLive = publishedState(made);
+    const journal = { ...made, published: withPublished(made.published, journalLive, deliveredEntries(journalLive), deliveredArchives(journalLive)) };
+    // Kept when nothing else takes it.
+    expect(run(journal, { type: 'collection.update', collectionId: 'notes', pages: { detail: false, archive: false } }, { type: 'collection.update', collectionId: 'notes', route: '/notes/', pages: { detail: true, archive: false } }).site.redirects).toEqual([{ from: '/journal/category/news/', entryId: 'en_news' }]);
     const archived = run(
       journal,
       { type: 'collection.update', collectionId: 'notes', pages: { detail: false, archive: false } },

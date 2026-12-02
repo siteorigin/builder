@@ -34,6 +34,9 @@ export const publishedPageAt = (state: Pick<ProjectState, 'published'>, address:
 /** The entry an export last delivered its own page at `address` for, or undefined. */
 export const publishedEntryAt = (state: Pick<ProjectState, 'published'>, address: string): string | undefined => recordedAt(state.published?.entries, address);
 
+/** The collection an export last delivered one of its archive pages at `address` for, or undefined (#3093). */
+export const publishedArchiveAt = (state: Pick<ProjectState, 'published'>, address: string): string | undefined => recordedAt(state.published?.archives, address);
+
 /** What an export last delivered at `address`, or undefined for an address no export has had. */
 export function publishedOwnerAt(state: Pick<ProjectState, 'published'>, address: string): AddressOwner | undefined {
   const pageId = publishedPageAt(state, address);
@@ -157,30 +160,39 @@ export function addressesLeft(state: LeftSite, entryRoutes?: ReadonlyMap<string,
 /**
  * The record once `live` (the published project an export delivered) is added to `current`: every page address it
  * delivered, with the page there, every address of an entry's own page it delivered (`entries`, from deliveredEntries
- * in shared/collections), with the entry, and every address recorded before kept. An address recorded for a page
- * before and delivered for an entry now is the entry's from then on, and the other way round. Undefined when that
- * changes nothing.
+ * in shared/collections), with the entry, every address of a collection's archive page it delivered (`archives`, from
+ * deliveredArchives), with the collection, and every address recorded before kept. An address recorded for one kind
+ * before and delivered for another now is the other's from then on. Undefined when that changes nothing.
  */
-export function withPublished(current: PublishedDoc | undefined, live: Pick<ProjectState, 'pages'>, entries: ReadonlyArray<{ id: string; route: string }> = []): PublishedDoc | undefined {
+export function withPublished(
+  current: PublishedDoc | undefined,
+  live: Pick<ProjectState, 'pages'>,
+  entries: ReadonlyArray<{ id: string; route: string }> = [],
+  archives: ReadonlyArray<{ collectionId: string; route: string }> = []
+): PublishedDoc | undefined {
   const pages: Record<string, string> = { ...(current?.pages ?? {}) };
   const byEntry: Record<string, string> = { ...(current?.entries ?? {}) };
+  const byArchive: Record<string, string> = { ...(current?.archives ?? {}) };
   let changed = !current?.entries;
-  const record = (into: Record<string, string>, other: Record<string, string>, route: unknown, id: unknown) => {
+  const maps = [pages, byEntry, byArchive];
+  const record = (into: Record<string, string>, route: unknown, id: unknown) => {
     if (typeof route !== 'string' || typeof id !== 'string') return;
     const key = route.toLowerCase();
-    if (Object.hasOwn(other, key)) {
-      delete other[key];
-      changed = true;
-    }
+    for (const other of maps)
+      if (other !== into && Object.hasOwn(other, key)) {
+        delete other[key];
+        changed = true;
+      }
     if (into[key] === id) return;
     into[key] = id;
     changed = true;
   };
-  for (const p of Object.values(live.pages)) record(pages, byEntry, p?.route, p?.id);
-  for (const e of entries) record(byEntry, pages, e.route, e.id);
+  for (const p of Object.values(live.pages)) record(pages, p?.route, p?.id);
+  for (const e of entries) record(byEntry, e.route, e.id);
+  for (const a of archives) record(byArchive, a.route, a.collectionId);
   if (!changed) return undefined;
   const sorted = (m: Record<string, string>) => Object.fromEntries(Object.keys(m).sort().map((k) => [k, m[k]]));
-  return { pages: sorted(pages), entries: sorted(byEntry) };
+  return { pages: sorted(pages), entries: sorted(byEntry), ...(Object.keys(byArchive).length ? { archives: sorted(byArchive) } : {}) };
 }
 
 /** A stored record, checked: an object whose `pages` map addresses to page IDs. Null when it is not one. */
@@ -194,6 +206,13 @@ export function publishedDocProblem(doc: unknown): string | null {
   for (const [address, id] of Object.entries(entries)) {
     if (!address.startsWith('/') || typeof id !== 'string') return `has an entry for ${JSON.stringify(address)} that is not an address and an entry ID`;
     if (Object.hasOwn(pages, address)) return `records ${JSON.stringify(address)} as both a page’s address and a post’s`;
+  }
+  const archives = (doc as { archives?: unknown }).archives;
+  if (archives === undefined) return null;
+  if (!archives || typeof archives !== 'object' || Array.isArray(archives)) return 'has a list of exported archive addresses that is not one';
+  for (const [address, id] of Object.entries(archives)) {
+    if (!address.startsWith('/') || typeof id !== 'string') return `has an entry for ${JSON.stringify(address)} that is not an address and a collection ID`;
+    if (Object.hasOwn(pages, address) || Object.hasOwn(entries, address)) return `records ${JSON.stringify(address)} as both an archive page’s address and a page’s or post’s`;
   }
   return null;
 }

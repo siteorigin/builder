@@ -35,7 +35,7 @@ import { basePath, generateManagedComponent, generatePage, defFile, liveRedirect
 import { changedParts, endpointParts, laterWebsiteEdits, unexportedChanges, websitePrint, withEndpoints, type WebsitePrint } from './later-edits';
 import { PUBLISH_HISTORY_FILE, publishSlot, publishStatus, publishVersionName, readPublishRecords, writePublishRecords, type PublishBy, type PublishRecord, type PublishRecords, type PublishSlot, type PublishTargets } from './publish-status';
 import { EXPORT_HISTORY_FILE, keptExports, readExportHistory, writeExportHistory, type ExportHistory, type WebsiteBaseline } from './export-history';
-import { archivePages } from '@shared/archives';
+import { archivePages, deliveredArchives } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
 import { onHost, redirectHost, redirectHostOf, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
@@ -7635,7 +7635,7 @@ export class Controller {
       // The project handed over knows the addresses this export publishes, as this one does once it records them: added
       // to the record the copied folder holds, which is the project's as it is on disk. A published-only copy starts a
       // record of its own, naming no draft: the addresses earlier exports delivered are its redirects already.
-      const record = clean ? withPublished(undefined, handed, deliveredEntries(handed)) : withPublished(await copiedRecord(folder, snap.state.published), live, deliveredEntries(live));
+      const record = clean ? withPublished(undefined, handed, deliveredEntries(handed), deliveredArchives(handed)) : withPublished(await copiedRecord(folder, snap.state.published), live, deliveredEntries(live), deliveredArchives(live));
       if (record) await fs.writeFile(join(folder, PUBLISHED_FILE), toJson(record));
       // Its README and notices say what it has now: no drafts, no originals, no sources to sync.
       if (clean) await finishExportedSource(folder, handed, starterNotice(), null, await this.handoverHost(s));
@@ -7961,12 +7961,14 @@ export class Controller {
    * copy, its root files held still too, turned into the publication (projectPublication).
    */
   /** `publishing`: the publish it is staged for, which keeps what it sends (#2649). */
-  private async stagePublication(s: ProjectSession, staging: string, publishing?: { held: Array<() => void>; sent?: PublishCapture; warnings: string[] }): Promise<Projection> {
+  private async stagePublication(s: ProjectSession, staging: string, publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] }): Promise<Projection> {
     const project = join(staging, 'project');
     const snap = await this.snapshotSource(s, project, { forBuild: true, roots: SNAPSHOT_ROOT_FILES, ...(publishing ? { milestone: PUBLISHED_VERSION, held: publishing.held, publishing: true } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     if (publishing) {
       publishing.sent = { print: websitePrint(snap.state), authored: snap.authored ?? null, ...(snap.milestone ? { milestone: snap.milestone } : {}) };
+      // The website the push delivers, whose addresses it records once it lands (#3093): none while it is held.
+      publishing.live = holdingMode(snap.state.site) ? undefined : publishedState(snap.state);
       if (snap.unsaved) publishing.warnings.push(snap.unsaved);
     }
     return projectPublication(project, snap.state);
@@ -8005,7 +8007,7 @@ export class Controller {
    * holds, which this one follows in place of the last prepared here (commitPublication's `after`). `author`: who it
    * is by (#2662; null: the app).
    */
-  private async preparePublicationNow(s: ProjectSession | null, signal?: AbortSignal, follows?: { commit: Oid; tree: Oid } | null, author?: GitPublicationAuthor | null, publishing?: { held: Array<() => void>; sent?: PublishCapture; warnings: string[] }): Promise<PreparedPublication> {
+  private async preparePublicationNow(s: ProjectSession | null, signal?: AbortSignal, follows?: { commit: Oid; tree: Oid } | null, author?: GitPublicationAuthor | null, publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] }): Promise<PreparedPublication> {
     const closed = { ok: false as const, message: 'The project was closed before the publication was prepared.', warnings: [] };
     if (s && this.session !== s) return closed;
     const blocked = this.exportBlocked();
@@ -8467,7 +8469,7 @@ export class Controller {
     this.gitPublishRun = run;
     const stopped = (): GitRemoteFailure => (run.signal.reason === STOPPED ? { ok: false, code: 'cancelled', message: 'Pushing was stopped, so nothing was sent.' } : closed);
     // What it sends is captured as it is staged, and kept until it is recorded or given up.
-    const publishing: { held: Array<() => void>; sent?: PublishCapture; warnings: string[] } = { held: [], warnings: [] };
+    const publishing: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] } = { held: [], warnings: [] };
     const publish = async (): Promise<GitRemotePublishResult> => {
       if (run.signal.aborted) return stopped();
       const blocked = await this.remoteBlocked(s);
@@ -8516,6 +8518,8 @@ export class Controller {
       if (publishing.sent) {
         const delivered = { bindingId, url: binding.url, delivery: pushed.commit, publishedAt: new Date().toISOString() };
         await this.recordPublished(s, 'git', 'Git', delivered, publishing.sent, (...said) => warnings.push(...said));
+        // The addresses it delivered, so a page, post or archive that moves from one keeps it working (#890, #3093).
+        if (publishing.live) await this.notePublished(s, publishing.live, (...said) => warnings.push(...said));
       }
       await this.refreshPublishing(s);
       return { ok: true, commit: pushed.commit, uploaded: pushed.uploaded, reconciled: pushed.reconciled, ...(warnings.length ? { warnings } : {}) };

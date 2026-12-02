@@ -12,6 +12,7 @@ import { HANDOVER_FILE } from '@shared/handover-note';
 import { isTaskOp, TASKS_FILE, taskWriteRefusal, type TaskWriteGrant } from '@shared/tasks';
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';
+import { deliveredArchives } from '@shared/archives';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import { sourceConnectRefusal, sourceRemoveRefusal, sourceWriteRefusal } from '../sources/grant';
@@ -4069,7 +4070,7 @@ export class ProjectSession extends EventEmitter {
    */
   recordPublished(live: ProjectState): Promise<string | null> {
     return this.serialize(async () => {
-      const published = withPublished(this.state.published, live, deliveredEntries(live));
+      const published = withPublished(this.state.published, live, deliveredEntries(live), deliveredArchives(live));
       if (!published) return null;
       const blocked = await this.writeBlocked();
       if (blocked) return blocked.error?.message ?? 'The project can’t be saved right now.';

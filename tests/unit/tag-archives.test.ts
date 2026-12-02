@@ -12,8 +12,16 @@ import { generateProject, liveRedirects, publishedState } from '@generator/index
 import { archivePages, archiveWords, termArchiveKey, termArchiveRoutes } from '@shared/archives';
 import { entryFieldValue, isLinkedForm } from '@shared/entry-fields';
 import { siteLinks } from '@generator/checks';
+import { withPublished } from '@shared/published';
+import { deliveredEntries } from '@shared/collections';
+import { deliveredArchives } from '@shared/archives';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
+/** The project once the website has been exported as it is now: only addresses it delivered are kept when they move (#3093). */
+function exported(s: ProjectState): ProjectState {
+  const live = publishedState(s);
+  return { ...s, published: withPublished(s.published, live, deliveredEntries(live), deliveredArchives(live)) ?? s.published };
+}
 const route = (f: string) => `src/routes/${f.replace(/^\/|\/$/g, '')}/+page.svelte`;
 const post = (entryId: string, title: string, publishedAt: string, terms: Record<string, string[]>, extra: Record<string, unknown> = {}): EditOperation =>
   ({ type: 'entry.create', collectionId: 'posts', entryId, title, publishedAt, draft: false, body: [`${title}.`], terms, ...extra }) as EditOperation;
@@ -97,11 +105,11 @@ describe('tag archives', () => {
     expect(() => run(s, { type: 'page.create', pageId: 'pg_tag', title: 'Tag', route: '/blog/tag/glaze/' } as EditOperation)).toThrow(/archive pages/);
     // The folder's own address stays free.
     expect(() => run(s, { type: 'page.create', pageId: 'pg_tags', title: 'Tags', route: '/blog/tag/' } as EditOperation)).not.toThrow();
-    const moved = run(run(s, { type: 'collection.update', collectionId: 'posts', pageSize: 2 } as EditOperation), { type: 'collection.update', collectionId: 'posts', route: '/journal/' } as EditOperation);
+    const moved = run(exported(run(s, { type: 'collection.update', collectionId: 'posts', pageSize: 2 } as EditOperation)), { type: 'collection.update', collectionId: 'posts', route: '/journal/' } as EditOperation);
     const sent = Object.fromEntries(liveRedirects(publishedState(moved)).map((r) => [r.from, r.to]));
     expect(sent).toMatchObject({ '/blog/tag/glaze/': '/journal/tag/glaze/', '/blog/tag/cover-crops/page/2/': '/journal/tag/cover-crops/page/2/' });
     // Moved again, the old addresses go straight to the newest.
-    const again = run(moved, { type: 'collection.update', collectionId: 'posts', route: '/notes/' } as EditOperation);
+    const again = run(exported(moved), { type: 'collection.update', collectionId: 'posts', route: '/notes/' } as EditOperation);
     expect(Object.fromEntries(liveRedirects(publishedState(again)).map((r) => [r.from, r.to]))).toMatchObject({ '/blog/tag/glaze/': '/notes/tag/glaze/', '/journal/tag/cover-crops/page/2/': '/notes/tag/cover-crops/page/2/' });
     expect(validateState(again).filter((d) => d.code.startsWith('REDIRECT') || d.code.startsWith('ROUTE'))).toEqual([]);
   });

@@ -32,6 +32,7 @@ import {
 } from '@shared/collections';
 import { isCalendarDate, todayDate } from '@shared/dates';
 import { archivePages, archivePathTail, archiveRoute, type ArchivePage } from '@shared/archives';
+import { publishedArchiveAt, publishedOwnerAt } from '@shared/published';
 import { customFieldName, entryFieldLabel, entryFieldSchema, linkedTermsGrouping } from '@shared/entry-fields';
 import { cellFills, cellFitProblem, entryListField, listBindingMap } from '@shared/entry-list-binding';
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
@@ -285,14 +286,23 @@ function claimOwnAddresses(state: ProjectState, routes: ReadonlyMap<string, stri
   if (rest.length !== list.length) setKeptAddresses(state, rest);
 }
 
+/** Whether visitors may know `from`, an address `entry` has just left: one an export delivered, or one it was imported at. */
+function wasLive(state: ProjectState, entry: EntryDoc, from: string): boolean {
+  return publishedOwnerAt(state, from) !== undefined || publishedArchiveAt(state, from) !== undefined || entry.imported?.address === from.toLowerCase();
+}
+
 /**
  * Whether `from`, an address an entry has just left, is one to keep working for it: an address visitors reached that
  * entry at when the batch began, or that an entry removed in the batch handed on to it (`atStart`), whatever the
  * entry's draft flag says in between. Without a batch to go by, an address the entry had while published. Never one
  * an address cannot be, or one anything else holds now.
  */
-function keepsAddress(state: ProjectState, entryId: string, from: string, published: boolean, atStart: ReadonlyMap<string, EntryAddress> | undefined, holder: ReturnType<typeof routeIndex>): boolean {
+function keepsAddress(state: ProjectState, entry: EntryDoc, from: string, published: boolean, atStart: ReadonlyMap<string, EntryAddress> | undefined, holder: ReturnType<typeof routeIndex>): boolean {
   if (from === '/' || validateRoute(from)) return false;
+  // Only an address visitors may have been given, as a page's (#890, #3093): one an export delivered, or the post's own
+  // address on the site it was imported from. One the entry only had in the editor was never given to anyone.
+  if (!wasLive(state, entry, from)) return false;
+  const entryId = entry.id;
   // An address an export delivered for the entry is kept working for it already once it leaves (#1888): kept as a
   // redirect of the site's own too, as a move's are. One the site keeps already stops it, whoever it is for.
   const held = holder(from);
@@ -413,6 +423,9 @@ function keepArchiveAddresses(state: ProjectState, collectionId: string, from: s
   for (const p of before) {
     const to = archiveRoute(prefix, p.term, p.page);
     if (!after.has(to.toLowerCase()) || (visited && !visited.has(archiveAddressKey(collectionId, p.route)))) continue;
+    // Only an address an export delivered for this collection's archive (#3093): one it only had in the editor, before
+    // the website was ever exported with it there, was never given to anyone.
+    if (publishedArchiveAt(state, p.route) !== collectionId) continue;
     if (after.has(p.route.toLowerCase()) || underArchiveFolder(prefix, p.route, folders) || holder(p.route) || archiveRouteOwner(state, p.route, collectionId)) continue;
     list.push({ from: p.route, to, archiveOf: collectionId });
   }
@@ -892,7 +905,7 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     const holder = routeIndex(state);
     // Never one another collection's archive pages have by now (one turned on in the same batch).
     const kept = left
-      .filter(({ e, from }) => keepsAddress(state, e.id, from, e.draft === false, atStart, holder) && !archiveRouteOwner(state, from, c.settings.id))
+      .filter(({ e, from }) => keepsAddress(state, e, from, e.draft === false, atStart, holder) && !archiveRouteOwner(state, from, c.settings.id))
       .map(({ e, from }): SiteRedirect => ({ from, entryId: e.id }));
     // An address kept working is never in the archive folders the move gives the collection: it would stop its index there.
     const folders = archiveFolders({ taxonomies: op.taxonomies ?? c.settings.taxonomies });
@@ -1467,7 +1480,7 @@ function applyEntryFields(state: ProjectState, c: Collection, entry: EntryDoc, o
       const to = entryRoute(c, entry);
       if (from !== undefined && to !== undefined) {
         claimOwnAddresses(state, new Map([[to.toLowerCase(), entry.id]]));
-        if (keepsAddress(state, entry.id, from, wasPublished, atStart, routeIndex(state))) setKeptAddresses(state, [...keptAddresses(state), { from, entryId: entry.id }]);
+        if (keepsAddress(state, entry, from, wasPublished, atStart, routeIndex(state))) setKeptAddresses(state, [...keptAddresses(state), { from, entryId: entry.id }]);
       }
     }
   }
@@ -1623,7 +1636,8 @@ export function entryUpdate(state: ProjectState, op: Op<'entry.update'>, atStart
 /** Record the WordPress post or Markdown file an entry was imported from. */
 function setImported(entry: EntryDoc, imported: EntryImport) {
   if (entryImportProblem(imported)) fail(`“${entry.title}”: where it was imported from is not a WordPress site and post ID, or a folder and a Markdown file in it.`);
-  entry.imported = imported.kind === 'wordpress' ? { kind: 'wordpress', site: imported.site, postId: imported.postId } : { kind: 'markdown', folder: imported.folder, file: imported.file };
+  const address = imported.address !== undefined ? { address: imported.address } : {};
+  entry.imported = imported.kind === 'wordpress' ? { kind: 'wordpress', site: imported.site, postId: imported.postId, ...address } : { kind: 'markdown', folder: imported.folder, file: imported.file, ...address };
 }
 
 export function entryReorder(state: ProjectState, op: Op<'entry.reorder'>, sync?: { collectionId: string }): OpResult {
@@ -2124,6 +2138,7 @@ const isArticleBlock = (b: unknown) => !!b && typeof b === 'object' && ((b as { 
 /** Whether a stored or given origin is neither a WordPress site's address and a post ID nor a folder and a file in it. */
 function entryImportProblem(imported: unknown): boolean {
   const i = (imported && typeof imported === 'object' ? imported : {}) as Record<string, unknown>;
+  if (i.address !== undefined && (typeof i.address !== 'string' || i.address !== i.address.toLowerCase() || !!validateRoute(i.address))) return true;
   if (i.kind === 'wordpress') return typeof i.site !== 'string' || !i.site || i.site.length > 400 || typeof i.postId !== 'string' || !/^\d{1,20}$/.test(i.postId);
   if (i.kind === 'markdown') return typeof i.folder !== 'string' || !/^[0-9a-f]{24}$/.test(i.folder) || !isImportedFile(i.file);
   return true;

@@ -355,7 +355,8 @@ const blogSetup = await win.evaluate((mark) =>
     {
       operations: [
         { type: 'collection.create', collectionId: 'posts' },
-        { type: 'entry.create', collectionId: 'posts', entryId: 'en_hours01', title: 'Opening hours', publishedAt: '2026-01-12', draft: false, author: 'Ana Ruiz', excerpt: 'When the studio is open.', body: ['Open **Tuesday to Saturday**.'] },
+        // Brought over from the studio's old site, where visitors knew it at /blog/opening-hours/ before any export (#3093).
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_hours01', title: 'Opening hours', publishedAt: '2026-01-12', draft: false, author: 'Ana Ruiz', excerpt: 'When the studio is open.', body: ['Open **Tuesday to Saturday**.'], imported: { kind: 'wordpress', site: 'https://old.example', postId: '1', address: '/blog/opening-hours/' } },
         { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring01', title: 'Spring open studio', publishedAt: '2026-03-02', updatedAt: '2026-03-09', draft: false, body: ['Check [our hours](entry:en_hours01) first.'] },
         { type: 'entry.create', collectionId: 'posts', entryId: 'en_secret01', title: 'Secret plans', publishedAt: '2026-04-01', body: [mark] }
       ]
@@ -365,7 +366,7 @@ const blogSetup = await win.evaluate((mark) =>
   DRAFT_MARK
 );
 assert.equal(blogSetup.ok, true, `the blog is started: ${blogSetup.error?.message}`);
-// Renamed in a change of its own, after it was published: its first address must keep working.
+// Renamed in a change of its own, after it was published on the old site: its first address must keep working.
 const renamed = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_hours01', slug: 'opening-times' }] }, { label: 'Rename the post' }));
 assert.equal(renamed.ok, true, `the post is renamed: ${renamed.error?.message}`);
 const blogState = (await win.evaluate(() => window.builder.project.snapshot())).state;
