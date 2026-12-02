@@ -3,17 +3,28 @@
  * a publish and the warning beside Publish read a visitor's answer the same way.
  */
 
-/** Whether `location`, as a reply to `asked`, is Netlify's or Vercel's own sign-in. */
-export function hostSignInAddress(location: string | null, asked: string): boolean {
-  if (!location) return false;
+/** `location`, as a reply to `asked`, when it is an HTTPS address; else null. */
+function httpsUrl(location: string | null, asked: string): URL | null {
+  if (!location) return null;
   try {
     const url = new URL(location, asked);
-    if (url.protocol !== 'https:') return false;
-    if (url.hostname === 'app.netlify.com') return /^\/(edge-access|login|authorize)(\/|$)/.test(url.pathname);
-    return url.hostname === 'vercel.com' && /^\/(sso-api|sso|login)(\/|$)/.test(url.pathname);
+    return url.protocol === 'https:' ? url : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Whether `location`, as a reply to `asked`, is Netlify's own sign-in. */
+export function netlifySignInAddress(location: string | null, asked: string): boolean {
+  const url = httpsUrl(location, asked);
+  return url?.hostname === 'app.netlify.com' && /^\/(edge-access|login|authorize)(\/|$)/.test(url.pathname);
+}
+
+/** Whether `location`, as a reply to `asked`, is Netlify's or Vercel's own sign-in. */
+export function hostSignInAddress(location: string | null, asked: string): boolean {
+  if (netlifySignInAddress(location, asked)) return true;
+  const url = httpsUrl(location, asked);
+  return url?.hostname === 'vercel.com' && /^\/(sso-api|sso|login)(\/|$)/.test(url.pathname);
 }
 
 /**

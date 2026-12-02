@@ -26,7 +26,7 @@ import { Resolver } from 'node:dns/promises';
 import { hostingDomainName, netlifySiteName, type HostingAccount, type HostingDomain, type HostingSite, type HostingVisitorAccess } from '@shared/hosting';
 import { HostingError, HostingUnreachable, UnconfirmedAddressError, withDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { firstServing, hostName, httpsProbe, type HttpsProbe } from './production-address';
-import { hostSignInAddress } from './host-sign-in';
+import { netlifySignInAddress } from './host-sign-in';
 import { DeployListError } from './publish';
 import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
 import { attachedDomain, certificateFor, certificateNames, challengeRecord, domainRefusal, domainSite, isNetlifyAddress, netlifyDomainName, registrableDomain, siteDomains, type NetlifyDomainSite } from './netlify-domains';
@@ -281,11 +281,17 @@ const VISIT_MS = 8_000;
 /** The most moves a visitor's request is followed through: on to the site's primary domain, and within it. */
 const MAX_VISIT_MOVES = 3;
 
+/** The moves a browser follows to the address in their Location. */
+const MOVES = new Set([301, 302, 303, 307, 308]);
+
+/** A host name as compared: lowercase, without the trailing dot a fully qualified name may carry. */
+const bareHost = (name: string): string => name.toLowerCase().replace(/\.$/, '');
+
 /** `location`, as a reply to `asked`, when it is an HTTPS address at one of `hosts`; else null. */
 function onwardWithin(location: string, asked: string, hosts: ReadonlySet<string>): string | null {
   try {
     const url = new URL(location, asked);
-    return url.protocol === 'https:' && !url.port && hosts.has(url.hostname) ? url.href : null;
+    return url.protocol === 'https:' && !url.port && hosts.has(bareHost(url.hostname)) ? url.href : null;
   } catch {
     return null;
   }
@@ -294,44 +300,50 @@ function onwardWithin(location: string, asked: string, hosts: ReadonlySet<string
 /** The names a Netlify site answers at: its own netlify.app address, and its custom domain and aliases (#2648). */
 function siteHosts(site: Record<string, unknown>): string[] {
   const aliases = Array.isArray(site.domain_aliases) ? site.domain_aliases : [];
-  return [ownAddress(site), hostName(site.custom_domain), ...aliases.map(hostName)].filter((h): h is string => !!h);
+  const names = [site.custom_domain, ...aliases].map((n) => hostName(typeof n === 'string' ? n.replace(/\.$/, '') : n));
+  return [ownAddress(site), ...names].filter((h): h is string => !!h);
 }
 
 /**
  * Who a site's live address is open to (#2815), from what a visitor asking for `address` gets (#2990): a site's Project
  * visibility can follow its team's default, which its own record (`sso_login`) does not say, so only asking as a visitor
  * would, with nothing of the author's, tells. Netlify's sign-in (HTTP 401, or a move to its sign-in) before anything of
- * the site's is `team`, and a page is `public`. A few moves are followed, among the site's own `hosts` alone (on to its
- * primary domain, say), so its sign-in there is seen: a page elsewhere may be another service's sign-in. Anything else
- * (Basic-Auth the author set in `_headers`, a site with nothing published, a refusal, a move off the site, no answer in
- * time) is `unknown`: never said to be public. Throws only when `signal` called it off.
+ * the site's is `team`, and its page (HTTP 200) is `public`. A few moves are followed, among the site's own `hosts` alone
+ * (on to its primary domain, say), so its sign-in there is seen: a page elsewhere may be another service's sign-in. Any
+ * other answer (Basic-Auth the author set in `_headers`, a site with nothing published, a refusal, a move off the site)
+ * is `unknown`: never said to be public. No answer in time throws, as the host not answering, so a warning already
+ * shown stays; and so does `signal` calling it off.
  */
 export async function netlifyVisitorAccess(address: string, hosts: readonly string[], visit: NetlifyFetch, signal?: AbortSignal, timeoutMs = VISIT_MS): Promise<HostingVisitorAccess> {
-  const within = new Set([new URL(address).hostname, ...hosts]);
+  const site = new URL(address).hostname;
+  const within = new Set([site, ...hosts].map(bareHost));
   const limit = AbortSignal.timeout(timeoutMs);
   const stop = signal ? AbortSignal.any([signal, limit]) : limit;
+  const silent = () => new HostingError('failed', `${site} did not answer, so who can see the site is not known. Try again in a few minutes.`);
   let asked = address;
-  try {
-    for (let move = 0; ; move++) {
+  for (let move = 0; ; move++) {
+    signal?.throwIfAborted();
+    let res: Response;
+    try {
+      res = await visit(asked, { method: 'GET', redirect: 'manual', credentials: 'omit', headers: { 'cache-control': 'no-cache' }, signal: stop });
+    } catch {
       signal?.throwIfAborted();
-      const res = await visit(asked, { method: 'GET', redirect: 'manual', credentials: 'omit', headers: { 'cache-control': 'no-cache' }, signal: stop });
-      void res.body?.cancel().catch(() => undefined);
-      // An answer that came in as it was called off is not waited on, nor given.
-      signal?.throwIfAborted();
-      if (res.status === 401) return res.headers.has('www-authenticate') ? 'unknown' : 'team';
-      if (res.status >= 300 && res.status < 400) {
-        const to = res.headers.get('location');
-        if (hostSignInAddress(to, asked)) return 'team';
-        const next = to && move < MAX_VISIT_MOVES ? onwardWithin(to, asked, within) : null;
-        if (!next) return 'unknown';
-        asked = next;
-        continue;
-      }
-      return res.status >= 200 && res.status < 300 ? 'public' : 'unknown';
+      throw silent();
     }
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    return 'unknown';
+    void res.body?.cancel().catch(() => undefined);
+    // An answer that came in as it was called off, or after its time ran out, is not given.
+    signal?.throwIfAborted();
+    if (limit.aborted) throw silent();
+    if (res.status === 401) return res.headers.has('www-authenticate') ? 'unknown' : 'team';
+    if (MOVES.has(res.status)) {
+      const to = res.headers.get('location');
+      if (netlifySignInAddress(to, asked)) return 'team';
+      const next = to && move < MAX_VISIT_MOVES ? onwardWithin(to, asked, within) : null;
+      if (!next) return 'unknown';
+      asked = next;
+      continue;
+    }
+    return res.status === 200 ? 'public' : 'unknown';
   }
 }
 
@@ -692,8 +704,9 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       if (!own) return 'unknown';
       try {
         return await netlifyVisitorAccess(`https://${own}/`, siteHosts(site), visit, signal, visitMs);
-      } catch {
-        throw new HostingError('cancelled', 'Stopped before Netlify answered.');
+      } catch (e) {
+        if (signal?.aborted) throw new HostingError('cancelled', 'Stopped before Netlify answered.');
+        throw failure(e);
       }
     },
 
