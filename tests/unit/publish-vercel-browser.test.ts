@@ -136,7 +136,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}${setup}window.__project = ${project}; if (window.__protect) Object.assign(window.__project.site, { visibility: 'password', baseUrl: 'https://harbour-lane.vercel.app' });</script><script src="/app.js"></script>` });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}${setup}window.__project = ${project}; if (window.__protect) Object.assign(window.__project.site, { visibility: 'password', baseUrl: 'https://harbour-lane.vercel.app' }); if (window.__address) window.__project.site.baseUrl = window.__address;</script><script src="/app.js"></script>` });
     });
     await page.goto(`${SITE}/`);
     // Not chosen: the card may be folded away behind the target's Change, with Publish on the target (#2866).
@@ -367,6 +367,68 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await page.context().close();
     await open(CONNECTED + BOUND + 'window.__sites = window.__sites.slice(0, 1);');
     await expect.poll(() => page.getByTestId('vercel-missing').innerText()).toContain('harbour-lane');
+  });
+
+  /** Publish to the project bound, stopped before building with `answer`. The site's address is set, so none is asked for. */
+  const publishStopped = async (answer: object) => {
+    await page.evaluate(`window.__published = ${JSON.stringify({ warnings: [], ...answer, ok: false })}`);
+    await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
+    await publish().click();
+    await expect.poll(async () => (await calls('publish')).length).toBe(1);
+  };
+  const ADDRESS = "window.__address = 'https://harbour-lane.vercel.app';";
+  const REFUSED = { code: 'auth-rejected', message: 'Vercel refused the token: it may have expired or been revoked.' };
+
+  it('says a refused token once, in the account row with Replace token and Try again, never as connected (#3073)', async () => {
+    await open(CONNECTED + BOUND + ADDRESS, false);
+    await publishStopped(REFUSED);
+    await expect.poll(account).toBe('Vercel refused the saved token');
+    expect(await card().locator('.host-panel-state.is-connected').count()).toBe(0);
+    expect(await publish().getAttribute('aria-disabled')).toBe('true');
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+    expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
+    expect(await card().innerText()).not.toContain('revoked');
+    // A new token takes the refused one's place, for the same account: nothing of the refusal is left.
+    await button('Replace token').click();
+    await card().getByLabel('Access token').fill(TOKEN);
+    await button('Test and connect').click();
+    await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
+    expect((await calls('connect')).at(-1)).toEqual(['vercel', TOKEN, 'hc_0e0123456789abcdef012345']);
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+    expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|revoked/);
+  });
+
+  it('leaves no word of a refused token once Try again finds it works again (#3073)', async () => {
+    await open(CONNECTED + BOUND + ADDRESS, false);
+    await publishStopped(REFUSED);
+    await expect.poll(account).toBe('Vercel refused the saved token');
+    await page.evaluate(`window.__listFails = ${JSON.stringify({ ok: false, ...REFUSED })}`);
+    await button('Try again').click();
+    await expect.poll(() => card().getByRole('alert').innerText()).toContain('revoked');
+    expect(await publish().getAttribute('aria-disabled')).toBe('true');
+    await page.evaluate('window.__listFails = undefined');
+    await button('Try again').click();
+    await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+    expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|revoked/);
+  });
+
+  it('drops a project Vercel deleted from the list and from Publish, opening the projects to choose another (#3073)', async () => {
+    await open(CONNECTED + BOUND + ADDRESS, false);
+    await page.evaluate("window.__sites = window.__sites.filter((s) => s.id !== 'prj_harbour')");
+    await publishStopped({ code: 'not-found', message: 'Vercel no longer has harbour-lane, or the saved token can’t reach it, so nothing was built. Choose the site again, then publish.' });
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('harbour-lane was deleted on Vercel. Choose another site or create one.');
+    expect(await publish().getAttribute('aria-disabled')).toBe('true');
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+    // Said once: not again in the card below.
+    expect(await page.getByTestId('vercel-missing').count()).toBe(0);
+    await expect.poll(projectNames).toEqual(['harbour-docs']);
+    expect(await projects().locator('li.is-bound').count()).toBe(0);
+    expect(await card().getByTestId('vercel-projects-fold').getAttribute('open')).not.toBeNull();
+    await useButton('harbour-docs').click();
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-docs');
+    await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
+    expect(await page.getByTestId('publish-target').innerText()).not.toContain('deleted');
   });
 
   it('makes a project named from the website and publishes to it', async () => {
