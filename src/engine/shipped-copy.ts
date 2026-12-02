@@ -28,7 +28,7 @@ export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
   'hero.screenshot': [...INTRO, ...BUTTONS, 'frameTitle', 'caption', 'image'],
   'intro.page': INTRO,
   'logos.strip': ['heading', 'logos.logo'],
-  'features.grid': [...INTRO, 'items.title', 'items.description', 'items.linkLabel'],
+  'features.grid': [...INTRO, 'items.image', 'items.title', 'items.description', 'items.linkLabel'],
   'features.bento': [...INTRO, 'items.title', 'items.description', 'items.image', 'items.linkLabel'],
   'features.alternating': [...INTRO, 'items.eyebrow', 'items.title', 'items.text', 'items.image', 'items.linkLabel'],
   'content.media': ['eyebrow', 'heading', 'body', 'image', 'points.text', 'actionLabel', 'linkLabel'],
