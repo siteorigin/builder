@@ -93,7 +93,7 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   // The browser's own audio player and transcript disclosure (#1945) need no script.
   'foundation.media.audio': ['866cf15259267d9b73e3988a494d7dca2f06ec23796ac2ca15f608d845d788b6', 'eae326dd1087c30e8ee8dcbbc2fdd9de9665de6588d5ccf05b9322d10eb8fcf3'],
   'foundation.block.audio': ['f1967c8e302b63feea10e6614f4ec597be1e35ed947fed6fd929a8b80f969f2d', 'd5e83bbd5d24bfc4092a842969b5252fc3e8adeddd25a287af9b278d86a61fc4'],
-  'foundation.shell.footer': ['c243e0f9211faaef0192c83bf7ecca5898efa049871617f243f9aa628e3f9572', '22b261477de485310b693f722ec6a766d95426b53d835ba13d965847ff77171a']
+  'foundation.shell.footer': ['c4d9d6891ed9dbb68e6494145aa056ab7a2cb97508173a5a902eaaad3751c5a8', 'd673111fbf2e0259b92d005bf260abf0db3368fe65690ff7849ce1f1e7263d5c']
 };
 
 /**

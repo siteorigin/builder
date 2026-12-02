@@ -1909,7 +1909,9 @@ function shippedCodeShows(state: ProjectState, which: string, props: Record<stri
   }
   if (which === 'intro.page') return new Set(['eyebrow', 'heading', 'lead']);
   if (which === 'contact.details') return new Set(['eyebrow', 'heading', 'lead', 'items.label', 'items.value', 'items.link', ...(words(props.actionLabel) ? ['actionLabel', 'actionLink'] : [])]);
-  if (which === 'shell.footer') return new Set(['siteName', 'tagline', ...footerColumnHeadings(props.links), 'links.label', 'links.link', 'contactHeading', 'contact.label', 'contact.link', 'copyright', 'legal.label', 'legal.link', 'social.label', 'social.link']);
+  // The first column's heading always names the footer's navigation (its one-row layout's too); the others show over
+  // their columns' links.
+  if (which === 'shell.footer') return new Set(['siteName', 'tagline', 'linksHeading', ...footerColumnHeadings(props.links), 'links.label', 'links.link', 'contactHeading', 'contact.label', 'contact.link', 'copyright', 'legal.label', 'legal.link', 'social.label', 'social.link']);
   // The grid's words of its own; its products are the store's, and its filters are in its slot.
   if (which === 'shop.product-grid') return new Set(['heading', 'lead', 'moreLabel', 'quickAddLabel', 'emptyMessage', 'loadingMessage', 'errorMessage', 'retryLabel']);
   if (isFormContract(which)) return new Set(['eyebrow', 'heading', 'lead', 'fields.label', 'fields.placeholder', 'fields.hint', 'privacyNotice', 'submitLabel', 'successMessage', 'errorMessage']);

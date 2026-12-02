@@ -340,7 +340,12 @@ describe('heading outline', () => {
       { type: 'instance.setProp', owner, nodeId: placed, prop: 'links4Heading', value: 'Policies' }
     ]).state;
     // Account heads no links, so the footer shows no heading for it.
-    expect(headingOutline(r, pageAt(r, '/about/').id).filter((h) => h.owner.kind === 'shell' && h.owner.id === 'footer').map((h) => h.text)).toEqual(['Company', 'Products', 'Policies', 'Contact']);
+    expect(headingOutline(r, pageAt(r, '/about/').id).filter((h) => h.owner.kind === 'shell' && h.owner.id === 'footer').map((h) => [h.level, h.text])).toEqual([
+      [2, 'Company'],
+      [2, 'Products'],
+      [2, 'Policies'],
+      [2, 'Contact']
+    ]);
   });
 
   it('leaves out a heading whose words are cleared, as the site does', () => {

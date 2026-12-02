@@ -407,7 +407,18 @@ describe('shell.footer', () => {
       ['nav', 'Policies', ['l4']],
       ['div', undefined, ['email']]
     ]);
-    expect(four).toMatch(/class="[^"]*\bfooter--columns\b/);
+    expect(four).toMatch(/class="[^"]*\bfooter--columns footer--groups-5\b/);
+    // Two columns alone take two tracks on a tablet, four groups four.
+    expect(html('shell.footer', { links: [at('a', '1'), at('b', '3')], contact: [] })).toMatch(/\bfooter--groups-2\b/);
+    expect(html('shell.footer', { links: [at('a', '1'), at('b', '2'), at('c', '3')], contact: [link('email')] })).toMatch(/\bfooter--groups-4\b/);
+    // The page being shown is marked in whichever column holds its link.
+    const route = globalThis as { soTestRouteId?: string };
+    try {
+      route.soTestRouteId = '/privacy';
+      expect(html('shell.footer', { links, contact: [] })).toMatch(/<a\b[^>]*aria-current="page"[^>]*>privacy</);
+    } finally {
+      delete route.soTestRouteId;
+    }
     // One column stays the compact footer it always was.
     expect(html('shell.footer', { links: [at('about'), at('team', '1')], contact: [link('email')], ...headings })).not.toContain('footer--columns');
   });
@@ -420,6 +431,13 @@ describe('shell.footer', () => {
       ['Links, column 2', undefined],
       ['Links, column 3', undefined]
     ]);
+    expect(groups(html('shell.footer', { links: [at('help', '4')], contact: [] }))[0].label).toBe('Links, column 4');
+  });
+
+  it('marks each column’s heading as its own property, so the editor can type into it and Make unique keeps the code valid (#3274)', async () => {
+    const def = bundle.defs['shell.footer'];
+    const problems = await checkSvelteSource(def.source!, { contract: { parts: def.parts, properties: def.properties } });
+    expect(problems.filter((p) => p.severity === 'error').map((p) => p.message)).toEqual([]);
   });
 
   it('shows every link in one row, in list order, as one navigation in its one-row layout (#3274)', () => {

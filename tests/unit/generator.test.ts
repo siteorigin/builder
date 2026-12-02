@@ -557,7 +557,9 @@ describe('links and buttons', () => {
     // A cleared heading is not rendered, so the landmark falls back to a name of its own: the first column's heading's
     // default, or its column's number.
     expect(footer).toMatch(/<nav [^>]*aria-label=\{has\(column\.heading\) \? column\.heading : column\.name\}>/);
-    expect(footer).toContain("{ key: '1', prop: 'linksHeading', heading: linksHeading, name: 'Explore' }");
+    expect(footer).toContain("{ key: '1', heading: linksHeading, name: 'Explore' }");
+    // Each column shows its own heading property.
+    expect(footer).toMatch(/column\.key === '2'\}<h2 [^>]*>\{links2Heading\}<\/h2>/);
   });
 });
 
