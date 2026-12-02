@@ -1716,6 +1716,8 @@ function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: ApplyContex
   // A draft published takes over an old address kept where it is now (one it moved to has been taken over already).
   if (wasDraft && !isDraftPage(state, page)) claimRoute(state, page.route);
   if (op.importedFrom !== undefined) page.importedFrom = op.importedFrom;
+  // An imported page's address, live on the website it came from (#3092), as a new one's is on page.create (#3097).
+  if (op.liveAddress) page.liveAddress = page.route.toLowerCase();
   if (op.navLabel !== undefined) page.navLabel = op.navLabel || undefined;
   // A page whose search settings were written by hand as something else starts them afresh before any is set, so what
   // this edit saves there (its structured data, and a search setting beside it) keeps.
@@ -2159,6 +2161,12 @@ function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult {
   // Its translations stay linked to each other; they are never handed to the replacement page.
   delete state.pages[page.id];
   leaveTranslations(state, page);
+  // Its starter mark goes with it (#3097): a removed page leaves no reference behind.
+  const marks = state.manifest.starterPages;
+  if (marks && typeof marks === 'object' && Object.hasOwn(marks, page.id)) {
+    delete marks[page.id];
+    if (!Object.keys(marks).length) delete state.manifest.starterPages;
+  }
   // The blank Home stands where the removed Home stood in the list.
   state.site.pageOrder = state.site.pageOrder.flatMap((id) => (id !== page.id ? [id] : blank ? [blank.id] : []));
   // Where each removed card was, for the change summary: what this removal did, not what the batch started with.

@@ -565,7 +565,8 @@ export const OPERATION_SCHEMAS = {
       .optional()
       .describe('Only once the author has checked this page against the newer changes of its versions in other languages: marks it up to date, clearing its translation review.'),
     structuredData: STRUCTURED_DATA_PATCH.optional().describe('What the page is for search engines: one of the publisher\'s own services, products or events, with its facts. Only from facts the author gave or the page shows, never invented. Only the fields given change; "" clears one.'),
-    importedFrom: z.string().regex(/^pg_wp[0-9a-f]{24}$/).optional().describe('Internal: the WordPress page a posts import filled this page with.')
+    importedFrom: z.string().regex(/^pg_wp[0-9a-f]{24}$/).optional().describe('Internal: the WordPress page a posts import filled this page with.'),
+    liveAddress: z.literal(true).optional().describe('Internal: a posts import filled the page from a website where its route was already live, so the route keeps working once the page moves. Not offered to the model.')
   }).strict(),
   'page.duplicate': z.object({ type: z.literal('page.duplicate'), pageId: z.string(), title: z.string().optional(), draft: z.boolean().optional() }),
   'page.reorder': z.object({ type: z.literal('page.reorder'), pageIds: z.array(z.string()) }),

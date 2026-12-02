@@ -2,6 +2,7 @@ import type { GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, PageDoc,
 import { SCHEMA_VERSION, GENERATOR_VERSION } from '@shared/types';
 import { installComponent, makeInstance } from '@engine/install';
 import { newId } from '@shared/ids';
+import { sha256Hex } from '@shared/sha256';
 import { defaultTheme, findTheme, getTheme, themeLockEntry } from './index';
 import { canonicalRich } from './dsl';
 import { contractConflicts } from '@engine/theme-updates';
@@ -50,6 +51,30 @@ function page(id: string, title: string, route: string, nodes: GraphNode[], seo:
   const rootIds = nodes.filter((n) => !(n as { _child?: boolean })._child).map((n) => n.id);
   for (const n of nodes) delete (n as { _child?: boolean })._child;
   return { schemaVersion: SCHEMA_VERSION, id, title, route, seo, showHeader: true, showFooter: true, rootIds, nodes: map };
+}
+
+/** JSON with object keys in order and absent values left out, as a page is saved and read back. */
+const canonicalJson = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x)) ?? 'null';
+
+/** What a page is as a whole: its title, address, settings and every section, by their own IDs (#3097). */
+export const starterPageMark = (page: PageDoc): string => `sha256:${sha256Hex(canonicalJson(page))}`;
+
+/**
+ * Whether page `pageId` is one the project's starter made, still exactly as it made it (#3097): nothing on it written,
+ * moved, added or taken away since. Home is never one: an import fills it in its own way (#2155).
+ */
+export function isUntouchedStarterPage(state: ProjectState, pageId: string): boolean {
+  const marks = state.manifest.starterPages;
+  if (!marks || typeof marks !== 'object' || !Object.hasOwn(marks, pageId) || pageId === state.site.homePageId) return false;
+  const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+  return !!page && marks[pageId] === starterPageMark(page);
+}
+
+/** Records the starter's pages other than Home as it made them, so an import knows one nobody has touched since. */
+function markStarterPages(s: ProjectState): void {
+  const marks = Object.fromEntries(s.site.pageOrder.filter((id) => id !== s.site.homePageId && Object.hasOwn(s.pages, id)).map((id) => [id, starterPageMark(s.pages[id])]));
+  if (Object.keys(marks).length) s.manifest.starterPages = marks;
 }
 
 function emptyState(name: string, themeId?: string): ProjectState {
@@ -207,6 +232,7 @@ export function createStarterState(starter: StarterId, siteName: string, withSam
     };
     s.site.shell.header = tree(inst(s, 'shell.header', { siteName, links: links(header) }));
     s.site.shell.footer = tree(inst(s, 'shell.footer', { siteName, links: links(footer), copyright: `© {year} ${siteName}.` }));
+    markStarterPages(s);
     return s;
   }
 
@@ -317,5 +343,6 @@ export function createStarterState(starter: StarterId, siteName: string, withSam
       copyright: `© {year} ${siteName}. All rights reserved.`
     })
   );
+  markStarterPages(s);
   return s;
 }

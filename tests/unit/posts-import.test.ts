@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { ProjectState, RichText } from '@shared/types';
-import { createStarterState } from '@catalogue/starters';
+import { createStarterState, isUntouchedStarterPage } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { pageRows } from '@shared/page-tree';
@@ -3080,6 +3080,135 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       ['News', '/news/', '/news/', false, ['Its old address (/news/) can’t keep working, because it is the Home page.']]
     ]);
     expect(postImportPreview('r', root).pageAddresses).toEqual({ kept: 0, pending: 0, lost: 2 });
+  });
+
+  /** Plans `file` into `s` with the starter pages of `keys` replaced, and applies it as the commit does. */
+  const replacing = async (s: ProjectState, file: string, keys: string[]) => {
+    const plan = selectPlan(planPostImport(s, await read(file, s), '2026-11-24', { replaceStarter: keys }), 'skip');
+    expect(plan.problems).toEqual([]);
+    const ops = planOperations(plan, new Map()).map((op) => {
+      const v = validateOperation(op);
+      expect(v).toMatchObject({ ok: true });
+      return (v as { op: EditOperation }).op;
+    });
+    return { plan, after: applyOperations(s, ops).state };
+  };
+
+  it('offers to put an imported page in the place of an untouched starter page at its address, and does when asked (#3097)', async () => {
+    const s = site();
+    const about = at(s, '/about/')!;
+    const contact = at(s, '/contact/')!;
+    // Its marks survive the project being saved and read back.
+    expect([isUntouchedStarterPage(JSON.parse(JSON.stringify(s)), about.id), isUntouchedStarterPage(s, contact.id), isUntouchedStarterPage(s, s.site.homePageId)]).toEqual([true, true, false]);
+    const file = wxr([
+      page(11, live('About us', 'about', 'https://old.example/about/'), '<p>Our story.</p>'),
+      page(12, live('Contact', 'contact', 'https://old.example/contact/'), '<p>Call us. <a href="https://old.example/about/">About</a>.</p>'),
+      page(13, live('Menu', 'menu', 'https://old.example/menu/'), '<p>Bread.</p>')
+    ]);
+    const aboutId = importedPageId('https://old.example', '11');
+    const contactId = importedPageId('https://old.example', '12');
+    // Each offer is known by the imported page and the starter page both.
+    const aboutKey = `${aboutId}>${about.id}`;
+    const contactKey = `${contactId}>${contact.id}`;
+
+    // Offered, and not taken unless chosen: each goes beside the starter's page, its old address lost.
+    const asked = planPostImport(s, await read(file, s), '2026-11-24');
+    expect(asked.starterPages).toEqual([
+      { key: aboutKey, title: 'About us', route: '/about/', starter: 'About', into: false },
+      { key: contactKey, title: 'Contact', route: '/contact/', starter: 'Contact', into: false }
+    ]);
+    expect(asked.pages.map((p) => [p.title, p.route, p.lostAddress ?? null])).toEqual([
+      ['About us', '/about-2/', '/about/'],
+      ['Contact', '/contact-2/', '/contact/'],
+      ['Menu', '/menu/', null]
+    ]);
+
+    // Chosen for About: it takes the starter page's ID and address, nothing sent on and nothing lost.
+    const { plan, after } = await replacing(s, file, [aboutKey]);
+    expect(plan.starterPages!.map((p) => p.into)).toEqual([true, false]);
+    expect(plan.pages.map((p) => [p.title, p.pageId === about.id, p.route, p.redirectFrom ?? null, p.lostAddress ?? null, !!p.liveAddress])).toEqual([
+      ['About us', true, '/about/', null, null, true],
+      ['Contact', false, '/contact-2/', null, '/contact/', false],
+      ['Menu', false, '/menu/', null, null, true]
+    ]);
+    expect(plan.pages[0].notes).toContain('It takes the place of the starter’s page “About” at /about/, whose sections it replaces. Every link to that page leads here.');
+    expect(postImportPreview('r', plan)).toMatchObject({ pageAddresses: { kept: 2, pending: 0, lost: 1 }, starterPages: plan.starterPages });
+    // A choice made for another starter page, or for none, puts nothing in its place.
+    expect((await replacing(s, file, [`${aboutId}>${contact.id}`, aboutId])).plan.pages.map((p) => p.route)).toEqual(['/about-2/', '/contact-2/', '/menu/']);
+
+    const page2 = after.pages[about.id];
+    expect([page2.title, page2.route, page2.importedFrom, page2.liveAddress, page2.seo.description]).toEqual(['About us', '/about/', aboutId, '/about/', undefined]);
+    expect(sectionsOf(after, '/about/')).toEqual([['intro.page', 'About us', null], ['content.text', '', ['Our story.']]]);
+    // None of the starter's sections is left on it, and the starter's other page is as it was.
+    expect(about.rootIds.some((id) => Object.hasOwn(page2.nodes, id))).toBe(false);
+    expect(after.pages[contact.id]).toEqual(contact);
+    expect(Object.keys(after.pages)).not.toContain(aboutId);
+    // Listed where the starter page was, ahead of the new pages.
+    expect(after.site.pageOrder.slice(0, 3)).toEqual(s.site.pageOrder);
+    // The menus and the imported page's link lead to it, where it was.
+    const header = Object.values(after.site.shell.header.nodes)[0] as unknown as { props: { links: Array<{ label: string; link: { target: string } }> } };
+    expect(header.props.links.find((l) => l.label === 'About')!.link.target).toBe(about.id);
+    expect(JSON.stringify(at(after, '/contact-2/')!.nodes)).toContain(`"target":"${about.id}"`);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    // It is no starter page now: a later import knows it as the page it was imported as, as it does Contact at its
+    // own address, and offers nothing.
+    expect(isUntouchedStarterPage(after, about.id)).toBe(false);
+    const again = planPostImport(after, await read(file, after), '2026-11-24', { replaceStarter: [aboutKey, contactKey] });
+    expect(again.pages.map((p) => [p.title, p.pageId === about.id, p.route, !!p.existing])).toEqual([['About us', true, '/about/', true], ['Contact', false, '/contact-2/', true], ['Menu', false, '/menu/', true]]);
+    expect(again.starterPages).toBeUndefined();
+    const updated = commit(after, await read(wxr([page(11, live('About us', 'about', 'https://old.example/about/'), '<p>New story.</p>')]), after), 'update').after;
+    expect(sectionsOf(updated, '/about/')).toEqual([['intro.page', 'About us', null], ['content.text', '', ['New story.']]]);
+
+    // Both chosen: neither address is lost.
+    const both = await replacing(s, file, [aboutKey, contactKey]);
+    expect(both.plan.pages.map((p) => [p.route, p.lostAddress ?? null])).toEqual([['/about/', null], ['/contact/', null], ['/menu/', null]]);
+    expect(Object.keys(both.after.pages).sort()).toEqual([...Object.keys(s.pages), importedPageId('https://old.example', '13')].sort());
+  });
+
+  it('never offers to replace a starter page anyone changed, a page of the author’s, Home, or for a page that can’t stand published there (#3097)', async () => {
+    const s = site();
+    const about = at(s, '/about/')!;
+    const aboutPage = (fields: Record<string, string> = {}, body = '<p>Our story.</p>') => page(11, { ...live('About us', 'about', 'https://old.example/about/'), ...fields }, body);
+    const offered = async (state: ProjectState, items: string[]) => planPostImport(state, await read(wxr(items), state), '2026-11-24', { replaceStarter: [`${importedPageId('https://old.example', '11')}>${about.id}`] });
+
+    expect((await offered(s, [aboutPage()])).starterPages).toHaveLength(1);
+    // Its search description written, a section's words changed, or a section moved: the author's page now.
+    for (const ops of [
+      [{ type: 'page.update', pageId: about.id, description: 'Who we are.' }],
+      [{ type: 'instance.setProp', owner: { kind: 'page', id: about.id }, nodeId: about.rootIds[0], prop: 'heading', value: 'Hello' }],
+      [{ type: 'node.move', owner: { kind: 'page', id: about.id }, nodeId: about.rootIds[0], index: 1 }]
+    ] as EditOperation[][]) {
+      const edited = applyOperations(s, ops).state;
+      const plan = await offered(edited, [aboutPage()]);
+      expect(plan.starterPages).toBeUndefined();
+      expect(plan.pages[0]).toMatchObject({ route: '/about-2/', lostAddress: '/about/' });
+      expect(plan.pages[0].pageId).not.toBe(about.id);
+    }
+    // Changed and changed back, it is the starter's again.
+    const undone = applyOperations(applyOperations(s, [{ type: 'page.update', pageId: about.id, title: 'Us' }] as EditOperation[]).state, [{ type: 'page.update', pageId: about.id, title: 'About' }] as EditOperation[]).state;
+    expect((await offered(undone, [aboutPage()])).starterPages).toHaveLength(1);
+    // A page of the author's at the address, which the starter never made.
+    const blank = applyOperations(createStarterState('blank', 'Riverside Bakery', false), [{ type: 'page.create', title: 'About', route: '/about/', starter: 'intro' }] as EditOperation[]).state;
+    expect((await offered(blank, [aboutPage()])).starterPages).toBeUndefined();
+    // A draft there, one whose text was too long and is made a draft, or two pages of the export with that address.
+    expect((await offered(s, [aboutPage({ 'wp:status': 'draft' })])).starterPages).toBeUndefined();
+    expect((await offered(s, [aboutPage({}, Array.from({ length: 90 }, (_, i) => `<p>${`Paragraph ${i} `.padEnd(1990, 'x')}</p>`).join(''))])).starterPages).toBeUndefined();
+    const twice = await offered(s, [aboutPage(), page(14, live('About again', 'about-again', 'https://old.example/about/'), '<p>Again.</p>')]);
+    expect(twice.starterPages).toBeUndefined();
+    expect(twice.pages.every((p) => p.pageId !== about.id)).toBe(true);
+    // Its old address spelled otherwise than the starter page's, which the website would not keep.
+    expect((await offered(s, [page(11, live('About us', 'About', 'https://old.example/About/'), '<p>Our story.</p>')])).starterPages).toBeUndefined();
+    // A link to one of its sections, which would go with them.
+    const anchored = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: s.site.homePageId }, nodeId: s.pages[s.site.homePageId].rootIds[0], prop: 'primaryLink', value: { type: 'page', target: about.id, anchor: 'team' } }] as EditOperation[]).state;
+    expect(isUntouchedStarterPage(anchored, about.id)).toBe(true);
+    expect((await offered(anchored, [aboutPage()])).starterPages).toBeUndefined();
+    // Exported before as a page of its own and since undone: it takes its own ID back, and with it the addresses it had.
+    const exported = structuredClone(s);
+    exported.published = { ...exported.published, pages: { '/about-2/': importedPageId('https://old.example', '11') } } as ProjectState['published'];
+    expect((await offered(exported, [aboutPage()])).starterPages).toBeUndefined();
+    // Home is filled only as the old front page (#2155).
+    const home = await offered(s, [page(11, live('Welcome', 'welcome', 'https://old.example/'), '<p>Hi.</p>')]);
+    expect([home.starterPages, home.pages[0].pageId === s.site.homePageId]).toEqual([undefined, false]);
   });
 
   it('takes a page’s old address as routes spell it, and keeps a draft’s working once it is published', async () => {
