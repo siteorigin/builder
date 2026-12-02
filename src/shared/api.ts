@@ -1,6 +1,6 @@
 import type { PaletteScheme } from './color-scheme';
 import type { EndpointDelete, EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
-import type { EndpointEnvironment, EnvChange } from './endpoint-env';
+import type { EndpointEnvironment, EndpointVariableChange } from './endpoint-env';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
 import type { RecordTable } from './record-table';
@@ -2410,8 +2410,22 @@ export interface BuilderApi {
     syncSource(sourceId: string, opening: string): Promise<SourceSyncResult>;
     /** The names of the secrets the open project's sources can sign in with, never their values. */
     sourceSecretNames(opening: string): Promise<string[]>;
-    /** Keep `value` as the open project's source secret `name`, outside the project, or forget it (null). */
+    /**
+     * Keep `value` as the open project's source secret `name`, outside the project, or forget it (null). For a secret
+     * linked to an endpoint variable, a new value is the variable's, in .env, which needs Developer mode (#3045).
+     */
     setSourceSecret(name: string, value: string | null, opening: string): Promise<{ ok: boolean; message?: string }>;
+    /**
+     * The open project's source secrets linked to an endpoint variable (#3045), each with why it cannot sign in now if it
+     * cannot, and the variables .env gives a value that a secret can be linked to (null without Developer mode, or in a
+     * project that cannot be changed). Never a value.
+     */
+    sourceSecretLinks(opening: string): Promise<{ links: Array<{ name: string; env: string; problem: string | null }>; variables: string[] | null }>;
+    /**
+     * Link the open project's source secret `name` to endpoint variable `env`, whose value in .env it then signs in with,
+     * or (null) give it a copy of that value as its own again.
+     */
+    linkSourceSecret(name: string, env: string | null, opening: string): Promise<{ ok: boolean; message?: string }>;
     /** What a web-sized copy of a large library image would be (see WebCopyPlan). */
     webCopyPlan(assetId: string): Promise<WebCopyPlan>;
     /**
@@ -2463,7 +2477,7 @@ export interface BuilderApi {
     /** The endpoints' environment variables: their names and whether each has a local value in .env, never a value. */
     endpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Declare a variable or take it away, and set or remove its local value; the preview starts again after a change. */
-    changeEndpointVariable(change: EnvChange, opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
+    changeEndpointVariable(change: EndpointVariableChange, opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Start the preview again so endpoints read .env as it is now, after it was changed outside the app. */
     reloadEndpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /**

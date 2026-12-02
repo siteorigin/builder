@@ -65,6 +65,7 @@ import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSION
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
+import { linkedValue } from './sources/secrets';
 import { gitClient, remoteGitClient } from './git/process';
 import { approveEndpoint, GitError, MIN_REMOTE_TOKEN, type GitRepository, type Oid } from './git/protocol';
 import { opaqueOk, readRemoteState, receiptOk, RemoteStateError, writeRemoteState, type DeploymentStatus, type PushPublicationResult, type RemoteBinding, type RemoteFailure, type RemoteResult, type RemoteState } from './remote/binding';
@@ -178,7 +179,7 @@ import { redactSecrets } from './sources/redact';
 import { sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from './sources/sync';
 import { keptSyncResult, readSourceSyncStatus, SOURCE_SYNC_FILE, withSyncResult, writeSourceSyncStatus } from './sources/sync-status';
 import { createAgentSources } from './sources/agent';
-import { holdsSecretValue, sourceFingerprint } from '@shared/sources';
+import { holdsSecretValue, isSecretName, MIN_SECRET_LENGTH, sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
 import { createAgentEndpoints, staticExportEndpoints } from './project/agent-endpoints';
@@ -245,10 +246,10 @@ import { fitNotePlace, NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type GuestNotes, type Live
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, endpointDigests, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
-import { changeEndpointVariable, LocalEnvReferenceError, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, type EnvChange } from './project/endpoint-env';
+import { changeEndpointVariable, LocalEnvReferenceError, localEnvOverride, publicEnvAlias, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
-import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, type EndpointEnvironment } from '@shared/endpoint-env';
+import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, type EndpointEnvironment, type EndpointVariableChange } from '@shared/endpoint-env';
 import { defaultAssetName } from '@shared/asset-name';
 import { newId } from '@shared/ids';
 import { MAX_PACKAGE_BYTES, packageFileName, type ComponentPackage } from '@shared/component-package';
@@ -6403,7 +6404,78 @@ export class Controller {
     // A project open only to look at changes nothing it signs in with, as it saves and syncs no source.
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     try {
-      await sourceStores(s).secrets.set(s.state.manifest.projectId, name, value);
+      const secrets = sourceStores(s).secrets;
+      // A secret linked to an endpoint variable has its value there (#3045): a new one changes the variable, so the
+      // source and the endpoints keep signing in with the same credential.
+      const env = typeof value === 'string' ? (await secrets.entries(s.state.manifest.projectId)).find((e) => e.name === name)?.env : undefined;
+      if (env !== undefined && typeof value === 'string') {
+        const v = value.trim();
+        if (v.length < MIN_SECRET_LENGTH) return { ok: false, message: `A secret is at least ${MIN_SECRET_LENGTH} characters.` };
+        const over = await this.envOverrideProblem(s, env, name, false);
+        if (over) return { ok: false, message: over };
+        const r = await this.changeEndpointVariable({ name: env, value: v }, opening);
+        return r.ok ? { ok: true } : { ok: false, message: r.message };
+      }
+      await secrets.set(s.state.manifest.projectId, name, value);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
+    }
+  }
+
+  /**
+   * The open project's source secrets linked to an endpoint variable (#3045), each with why it cannot sign in now, if
+   * it cannot; and the variables a secret can be linked to: those .env gives a value, while Developer mode is on and the
+   * project can be changed (null otherwise). Never a value.
+   */
+  async sourceSecretLinks(opening: string): Promise<{ links: Array<{ name: string; env: string; problem: string | null }>; variables: string[] | null }> {
+    const s = this.session;
+    if (!s || opening !== this.workspaceKey || this.closing) return { links: [], variables: null };
+    const entries = await sourceStores(s)
+      .secrets.entries(s.state.manifest.projectId)
+      .catch(() => []);
+    const links = entries.flatMap((e) => (e.env === undefined ? [] : [{ name: e.name, env: e.env, problem: e.problem }]));
+    const at = await this.endpointsSession(opening, { write: true });
+    if ('message' in at) return { links, variables: null };
+    const environment = await readEndpointEnvironment(at.s.dir).catch(() => null);
+    return { links, variables: environment ? environment.variables.filter((v) => v.local).map((v) => v.name) : [] };
+  }
+
+  /**
+   * Link the open project's source secret `name` to endpoint variable `env` (#3045): it then signs in with the value
+   * the project's .env gives the variable, kept once, there, so changing it for the endpoints changes it for the source
+   * too. Any value of its own is forgotten. With `env` null, the secret keeps a copy of the variable's value as its own
+   * instead, from then on apart from the variable; or none, when the variable has no value it can sign in with. Linking
+   * needs Developer mode, as the variable's value is changed in the Endpoints panel; keeping a copy does not.
+   */
+  async linkSourceSecret(name: string, env: string | null, opening: string): Promise<{ ok: boolean; message?: string }> {
+    const s = this.session;
+    if (!s || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'No project is open.' };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    if (!isSecretName(name)) return { ok: false, message: 'That secret cannot be linked.' };
+    const projectId = s.state.manifest.projectId;
+    const secrets = sourceStores(s).secrets;
+    try {
+      if (env === null) {
+        const kept = (await secrets.entries(projectId)).find((e) => e.name === name);
+        if (kept?.env === undefined) return { ok: true };
+        // A .env that cannot be read now leaves the link as it is: once it can be, the secret signs in with it again.
+        const linked = await linkedValue(s.dir, name, kept.env);
+        if (linked.value === null && 'unreadable' in linked) return { ok: false, message: linked.problem };
+        if (this.session !== s || this.closing) return { ok: false, message: 'No project is open.' };
+        // With no value to copy, the link goes and the secret is not saved: a value of its own can then be given.
+        await secrets.set(projectId, name, linked.value);
+        return { ok: true };
+      }
+      const problem = typeof env === 'string' ? envNameProblem(env) : 'Name the endpoint variable.';
+      if (problem) return { ok: false, message: problem };
+      const at = await this.endpointsSession(opening, { write: true });
+      if ('message' in at) return { ok: false, message: at.message };
+      // Only to a variable whose value it can sign in with now: one it could not would leave the source unable to sync.
+      const linked = await linkedValue(s.dir, name, env);
+      if (linked.problem !== null) return { ok: false, message: linked.problem };
+      if (this.session !== s || this.closing) return { ok: false, message: 'No project is open.' };
+      await secrets.set(projectId, name, { env });
       return { ok: true };
     } catch (e) {
       return { ok: false, message: (e as Error).message };
@@ -6589,23 +6661,90 @@ export class Controller {
     const at = await this.endpointsSession(opening);
     if ('message' in at) return { ok: false, message: at.message };
     try {
-      return { ok: true, environment: await readEndpointEnvironment(at.s.dir) };
+      return { ok: true, environment: await this.withSourceSecrets(at.s, await readEndpointEnvironment(at.s.dir)) };
     } catch (e) {
       return { ok: false, message: (e as Error).message };
     }
   }
 
   /**
+   * Why source secret `secret`'s value cannot go into endpoint variable `env` in `s`'s folder, or null: a local
+   * environment file the preview reads in place of .env sets it too, so the source and the endpoints would sign in with
+   * two different values; or a public variable is made from it, which would send the source's credential to browsers.
+   */
+  private async envOverrideProblem(s: ProjectSession, env: string, secret: string, copied: boolean): Promise<string | null> {
+    try {
+      // The project's own declarations decide which variables are public, which nothing here can tell: a saved value is
+      // not copied there. A new one typed for a shared secret goes there as one typed in the Endpoints panel would.
+      if (copied && (await readEndpointEnvironment(s.dir)).declarations === 'own')
+        return `This project declares its variables itself (in its own src/env.js or src/env.ts), which decides whether ${env}’s value is sent to browsers, so "${secret}" is not given to ${env} from here. Give ${env} its value in the Endpoints panel.`;
+      const over = await localEnvOverride(s.dir, env);
+      if (over) return `${over} sets ${env} too, and the preview reads that value in place of the one in .env, so "${secret}" cannot share it. Remove ${env} from ${over} first.`;
+      const alias = await publicEnvAlias(s.dir, env);
+      return alias ? `${alias} is made from ${env}, and a public variable’s value is sent to browsers, so "${secret}" is not given to ${env}.` : null;
+    } catch (e) {
+      return `The files that could set ${env} could not be read, so "${secret}" cannot share it: ${(e as Error).message}`;
+    }
+  }
+
+  /**
+   * `environment` with the project's source secrets beside it (#3045): those with values of their own, which a variable
+   * can be given, and those linked to a variable. Without them when they cannot be read: the variables are still shown.
+   */
+  private async withSourceSecrets(s: ProjectSession, environment: EndpointEnvironment): Promise<EndpointEnvironment> {
+    const entries = await sourceStores(s)
+      .secrets.entries(s.state.manifest.projectId)
+      .catch(() => null);
+    if (!entries) return environment;
+    return { ...environment, sourceSecrets: { own: entries.filter((e) => e.env === undefined).map((e) => e.name), linked: entries.flatMap((e) => (e.env === undefined ? [] : [{ name: e.name, env: e.env }])) } };
+  }
+
+  /**
    * Declare a variable, or take its declaration away, and set or remove its local value in .env. The preview starts
-   * again after a change, since the server reads its environment only as it starts.
+   * again after a change, since the server reads its environment only as it starts. With `fromSourceSecret`, the value
+   * is that source secret's own (#3045), never sent through the editor, and the secret is then linked to the variable,
+   * so the credential is kept once, in .env, and changing it here changes what the source signs in with too.
    */
   async changeEndpointVariable(change: unknown, opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
     const at = await this.endpointsSession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
-    const r = await changeEndpointVariable(at.s.dir, change as EnvChange, this.writeFence(at.s));
+    const { fromSourceSecret: from, ...rest } = (change && typeof change === 'object' ? change : {}) as EndpointVariableChange;
+    if (from === undefined) {
+      const r = await changeEndpointVariable(at.s.dir, change as EnvChange, this.writeFence(at.s));
+      if (!r.ok) return r;
+      if (r.changed) this.restartForEnvironment(at.s);
+      return { ok: true, environment: await this.withSourceSecrets(at.s, r.environment) };
+    }
+    if (!isSecretName(from) || rest.value !== undefined) return { ok: false, message: 'That source secret cannot be used here.' };
+    const projectId = at.s.state.manifest.projectId;
+    const secrets = sourceStores(at.s).secrets;
+    let value: string;
+    try {
+      const kept = (await secrets.entries(projectId)).find((e) => e.name === from);
+      if (!kept) return { ok: false, message: `The source secret "${from}" is not saved for this project’s folder.` };
+      if (kept.env !== undefined) return { ok: false, message: `The source secret "${from}" already takes its value from ${kept.env}.` };
+      value = (await secrets.resolve(projectId, [from]))[from];
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
+    }
+    // Refused before anything is written: shared with a variable the preview reads from elsewhere, the secret could
+    // not sign in with it, and its own value would be gone.
+    const over = typeof rest.name === 'string' && !envNameProblem(rest.name) ? await this.envOverrideProblem(at.s, rest.name, from, true) : null;
+    if (over) return { ok: false, message: over };
+    // Added as a new variable, it never replaces the value of one already there, which the panel may not have shown yet:
+    // checked as .env is written, so two added at once cannot both.
+    const r = await changeEndpointVariable(at.s.dir, { ...rest, value }, this.writeFence(at.s), rest.declare === true ? { ifUnset: `${rest.name} already has a value here: give it ${from}’s value with its Change value instead.` } : {});
     if (!r.ok) return r;
     if (r.changed) this.restartForEnvironment(at.s);
-    return { ok: true, environment: r.environment };
+    const partly = (why: string) => ({ ok: false as const, message: `${rest.name} has the value of "${from}" now, but "${from}" was not linked to it, so it keeps its own copy: ${why}` });
+    try {
+      // Linked only while it still holds the value copied and the project is still open, both checked as the link is
+      // written: a value saved meanwhile is kept, and a project closed meanwhile is left as it was.
+      await secrets.set(projectId, from, { env: rest.name }, { expected: value, still: () => this.session === at.s && !this.closing });
+    } catch (e) {
+      return partly((e as Error).message);
+    }
+    return { ok: true, environment: await this.withSourceSecrets(at.s, r.environment) };
   }
 
   /**

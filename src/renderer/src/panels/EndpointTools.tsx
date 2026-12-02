@@ -8,7 +8,9 @@
 import './EndpointsPanel.css';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ENDPOINT_METHODS, exampleAddress, parseHeaderLines, shownBody, type EndpointMethod, type EndpointResponse } from '@shared/endpoints';
-import { envNameProblem, envValueProblem, type EndpointEnvironment } from '@shared/endpoint-env';
+import { envNameProblem, envValueProblem, type EndpointEnvironment, type EndpointVariableChange } from '@shared/endpoint-env';
+import { secretEnvName } from '@shared/sources';
+import { credentialsChanged, onCredentialsChanged } from '../lib/credentials';
 import { api, confirmDialog, setState } from '../store';
 import { ENDPOINTS_SHOWN } from '../lib/site-settings';
 import { Field } from '../components/ui';
@@ -213,6 +215,9 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
   const [value, setValue] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
+  /** The source secret whose value a variable is given, in place of a value typed (#3045): '' for a typed one. */
+  const [editFrom, setEditFrom] = useState('');
+  const [addFrom, setAddFrom] = useState('');
   const [busy, setBusy] = useState(false);
   const current = useRef(opening);
   current.current = opening;
@@ -257,11 +262,25 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
     const changed = (e: Event) => (e as CustomEvent<string>).detail !== ownId && shown();
     window.addEventListener(ENDPOINTS_SHOWN, shown);
     window.addEventListener(ENV_CHANGED, changed);
+    // And as a source secret is linked to a variable, or kept apart from it, in Connect external source (#3045).
+    const off = onCredentialsChanged((origin) => origin !== asked && shown());
     return () => {
       window.removeEventListener(ENDPOINTS_SHOWN, shown);
       window.removeEventListener(ENV_CHANGED, changed);
+      off();
     };
   }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The external sources' secrets beside the variables (#3045): those with values of their own, and those sharing a variable's. */
+  const own = env?.sourceSecrets?.own ?? [];
+  const linked = env?.sourceSecrets?.linked ?? [];
+  const usedBy = (name: string) => linked.filter((l) => l.env === name).map((l) => l.name);
+  const names = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0]);
+  const stopsSigningIn = (name: string) => {
+    const used = usedBy(name);
+    return used.length ? ` The source secret${used.length > 1 ? 's' : ''} ${names(used)} sign${used.length > 1 ? '' : 's'} in with its value: ${used.length > 1 ? 'their sources' : 'its source'} can’t sync until ${name} has a value again.` : '';
+  };
+  // Linked to a variable no longer here: the source cannot sign in until it is again.
+  const gone = linked.filter((l) => !env?.variables.some((v) => v.name === l.env));
   // Asked to read again: after a change of the author's under way, never in its place (its answer would be dropped).
   useEffect(() => {
     if (!readAgain) return;
@@ -286,7 +305,7 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
       setError(null);
     } else setError(r.message);
   };
-  const change = async (c: { name: string; declare?: boolean; value?: string | null }) => {
+  const change = async (c: EndpointVariableChange) => {
     setBusy(true);
     const at = opening;
     const n = ++asked.current;
@@ -301,20 +320,31 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
     if (current.current !== at) return false;
     if (!r.ok) {
       setError(r.message);
+      // Part of it may have been made (a value given, its secret not linked): what is there now is read again, once
+      // no other change of the author's is under way.
+      if (writing.current) readLater.current = true;
+      else readNow.current();
       return false;
     }
     if (asked.current === n) setEnv(r.environment);
     setError(null);
     window.dispatchEvent(new CustomEvent(ENV_CHANGED, { detail: ownId }));
+    // Connect external source shows which secrets share a variable, and whether they can sign in with it.
+    credentialsChanged(asked);
     return true;
   };
+  const addFromOwn = own.includes(addFrom) ? addFrom : '';
   const add = async () => {
-    const n = name.trim();
-    const problem = envNameProblem(n) ?? (value ? envValueProblem(value) : null);
+    const n = name.trim() || (addFromOwn ? secretEnvName(addFromOwn) : '');
+    const problem = envNameProblem(n) ?? (!addFromOwn && value ? envValueProblem(value) : null);
     if (problem) return setError(problem);
-    if (await change({ name: n, declare: true, ...(value ? { value } : {}) })) {
+    // Never a variable's value replaced by adding it again: that is its own Change value, which says what it replaces.
+    const there = env?.variables.find((v) => v.name === n);
+    if (addFromOwn && there) return setError(`${n} is already a variable here: give it ${addFromOwn}’s value with its ${there.local ? 'Change value' : 'Set value'} instead.`);
+    if (await change({ name: n, declare: true, ...(addFromOwn ? { fromSourceSecret: addFromOwn } : value ? { value } : {}) })) {
       setName('');
       setValue('');
+      setAddFrom('');
     }
   };
   return (
@@ -342,50 +372,95 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
       )}
       {env && env.variables.length > 0 && (
         <ul className="ep-vars" aria-label="Environment variables">
-          {env.variables.map((v) => (
-            <li key={v.name} className="ep-var">
-              <code className="ep-var-name">{v.name}</code>
-              <span className="faint ep-var-state">{!v.declared ? 'In .env, not declared' : v.local ? 'Set on this computer' : 'Not set on this computer'}</span>
-              {!readOnly && (
-                <span className="ep-var-actions">
-                  {!v.declared && (
-                    <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void change({ name: v.name, declare: true })}>
-                      Declare
+          {env.variables.map((v) => {
+            const used = usedBy(v.name);
+            const from = own.includes(editFrom) ? editFrom : '';
+            return (
+              <li key={v.name} className="ep-var">
+                <code className="ep-var-name">{v.name}</code>
+                <span className="faint ep-var-state">{!v.declared ? 'In .env, not declared' : v.local ? 'Set on this computer' : 'Not set on this computer'}</span>
+                {used.length > 0 && <span className="faint ep-var-state ep-var-shared">{`Shared with source secret${used.length > 1 ? 's' : ''} ${names(used)}`}</span>}
+                {!readOnly && (
+                  <span className="ep-var-actions">
+                    {!v.declared && (
+                      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void change({ name: v.name, declare: true })}>
+                        Declare
+                      </button>
+                    )}
+                    <button type="button" className="btn btn-sm" disabled={busy} onClick={() => (setEditing(editing === v.name ? null : v.name), setEditValue(''), setEditFrom(''))} aria-expanded={editing === v.name}>
+                      {v.local ? 'Change value' : 'Set value'}
                     </button>
-                  )}
-                  <button type="button" className="btn btn-sm" disabled={busy} onClick={() => (setEditing(editing === v.name ? null : v.name), setEditValue(''))} aria-expanded={editing === v.name}>
-                    {v.local ? 'Change value' : 'Set value'}
-                  </button>
-                  {v.local && (
-                    <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void change({ name: v.name, value: null })}>
-                      Clear value
+                    {v.local && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={busy}
+                        onClick={() =>
+                          void (used.length ? confirmDialog({ title: `Clear ${v.name}’s value?`, body: `Its value on this computer goes.${stopsSigningIn(v.name)}`, subject: v.name, confirmLabel: 'Clear value', tone: 'caution' }) : Promise.resolve(true)).then(
+                            (ok) => ok === true && change({ name: v.name, value: null })
+                          )
+                        }
+                      >
+                        Clear value
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={busy}
+                      aria-label={`Remove ${v.name}`}
+                      onClick={() =>
+                        void confirmDialog({ title: `Remove ${v.name}?`, body: `Its declaration goes, and so does its value on this computer. Endpoints that read it get nothing.${stopsSigningIn(v.name)}`, subject: v.name, confirmLabel: 'Remove', tone: 'caution' }).then(
+                          (ok) => ok === true && change({ name: v.name, declare: false, value: null })
+                        )
+                      }
+                    >
+                      Remove
                     </button>
-                  )}
-                  <button type="button" className="btn btn-sm" disabled={busy} aria-label={`Remove ${v.name}`} onClick={() => void confirmDialog({ title: `Remove ${v.name}?`, body: 'Its declaration goes, and so does its value on this computer. Endpoints that read it get nothing.', subject: v.name, confirmLabel: 'Remove', tone: 'caution' }).then((ok) => ok === true && change({ name: v.name, declare: false, value: null }))}>
-                    Remove
-                  </button>
-                </span>
-              )}
-              {editing === v.name && !readOnly && (
-                <form
-                  className="ep-var-edit"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const problem = envValueProblem(editValue);
-                    if (problem) return setError(problem);
-                    void change({ name: v.name, value: editValue }).then((ok) => ok && setEditing(null));
-                  }}
-                >
-                  <input className="input" type="password" autoComplete="off" aria-label={`Value of ${v.name}`} value={editValue} onChange={(e) => setEditValue(e.target.value)} />
-                  <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
-                    Save value
-                  </button>
-                </form>
-              )}
-            </li>
-          ))}
+                  </span>
+                )}
+                {editing === v.name && !readOnly && (
+                  <form
+                    className="ep-var-edit"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (from) return void change({ name: v.name, fromSourceSecret: from }).then((ok) => ok && setEditing(null));
+                      const problem = envValueProblem(editValue);
+                      if (problem) return setError(problem);
+                      void change({ name: v.name, value: editValue }).then((ok) => ok && setEditing(null));
+                    }}
+                  >
+                    {own.length > 0 && (
+                      <select className="select" aria-label={`Where ${v.name}’s value comes from`} value={from} onChange={(e) => setEditFrom(e.target.value)}>
+                        <option value="">A value typed here</option>
+                        {own.map((s) => (
+                          <option key={s} value={s}>
+                            {`Source secret ${s}`}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {!from && <input className="input" type="password" autoComplete="off" aria-label={`Value of ${v.name}`} value={editValue} onChange={(e) => setEditValue(e.target.value)} />}
+                    <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
+                      Save value
+                    </button>
+                    {from ? (
+                      <p className="faint ep-var-hint">{`${v.name} is given ${from}’s value, kept once, here: ${from} then signs in with ${v.name}’s value, and changing it changes both.`}</p>
+                    ) : (
+                      used.length > 0 && <p className="faint ep-var-hint">{`${names(used)} sign${used.length > 1 ? '' : 's'} in with this value too: changing it here changes it for ${used.length > 1 ? 'their sources' : 'its source'}.`}</p>
+                    )}
+                  </form>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
+      {gone.map((l) => (
+        <p key={l.name} className="ep-note" role="note">
+          The source secret <code>{l.name}</code> shares the value of <code>{l.env}</code>, which this project no longer has: its source can’t sync until <code>{l.env}</code> is added again with a value, or it is given a value of its own in Connect external source.
+        </p>
+      ))}
       {!readOnly && (
         <form
           className="ep-var-add"
@@ -394,9 +469,26 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
             void add();
           }}
         >
-          <input className="input" aria-label="Variable name" placeholder="SEARCH_API_KEY" spellCheck={false} value={name} onChange={(e) => (setError(null), setName(e.target.value))} />
-          <input className="input" type="password" autoComplete="off" aria-label="Value on this computer (optional)" placeholder="Value (optional)" value={value} onChange={(e) => setValue(e.target.value)} />
-          <button type="submit" className="btn btn-sm" disabled={busy || !name.trim()}>
+          <input
+            className="input"
+            aria-label="Variable name"
+            placeholder={addFromOwn ? secretEnvName(addFromOwn) : 'SEARCH_API_KEY'}
+            spellCheck={false}
+            value={name}
+            onChange={(e) => (setError(null), setName(e.target.value))}
+          />
+          {own.length > 0 && (
+            <select className="select" aria-label="Where its value comes from" value={addFromOwn} onChange={(e) => (setError(null), setAddFrom(e.target.value))}>
+              <option value="">A value typed here</option>
+              {own.map((s) => (
+                <option key={s} value={s}>
+                  {`Source secret ${s}`}
+                </option>
+              ))}
+            </select>
+          )}
+          {!addFromOwn && <input className="input" type="password" autoComplete="off" aria-label="Value on this computer (optional)" placeholder="Value (optional)" value={value} onChange={(e) => setValue(e.target.value)} />}
+          <button type="submit" className="btn btn-sm" disabled={busy || (!name.trim() && !addFromOwn)}>
             Add variable
           </button>
         </form>

@@ -77,6 +77,14 @@ export interface EnvVariable {
   declared: boolean;
 }
 
+/** The external sources' secrets in the project's folder, as the Endpoints panel shows them beside its variables (#3045). */
+export interface EndpointSourceSecrets {
+  /** The secrets saved with a value of their own, which a variable can take as its value. */
+  own: string[];
+  /** The secrets linked to a variable, which sign in with its value in .env: changing it changes what they sign in with. */
+  linked: Array<{ name: string; env: string }>;
+}
+
 /** What the panel shows of the project's environment. */
 export interface EndpointEnvironment {
   variables: EnvVariable[];
@@ -85,6 +93,8 @@ export interface EndpointEnvironment {
    * own, which the panel never replaces: names added here are then theirs to declare there too.
    */
   declarations: 'managed' | 'own';
+  /** The external sources' secrets beside the variables, when they could be read. */
+  sourceSecrets?: EndpointSourceSecrets;
 }
 
 /** One line of a dotenv file that sets a variable: `NAME=value`, optionally after `export `. */
@@ -187,3 +197,9 @@ export interface EnvChange {
   declare?: boolean;
   value?: string | null;
 }
+
+/**
+ * A change the Endpoints panel asks for: an EnvChange, or the variable given the value of the external source secret
+ * `fromSourceSecret` (#3045), which is then linked to the variable, so the credential is kept once, in .env.
+ */
+export type EndpointVariableChange = EnvChange & { fromSourceSecret?: string };

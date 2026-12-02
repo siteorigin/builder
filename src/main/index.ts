@@ -1091,6 +1091,10 @@ function registerIpc() {
   handle('project:setSourceSecret', (name: unknown, value: unknown, opening: unknown) =>
     typeof name === 'string' && (typeof value === 'string' || value === null) && typeof opening === 'string' ? controller.setSourceSecret(name, value, opening) : { ok: false, message: 'That secret cannot be saved.' }
   );
+  handle('project:sourceSecretLinks', (opening: unknown) => (typeof opening === 'string' ? controller.sourceSecretLinks(opening) : { links: [], variables: null }));
+  handle('project:linkSourceSecret', (name: unknown, env: unknown, opening: unknown) =>
+    typeof name === 'string' && (typeof env === 'string' || env === null) && typeof opening === 'string' ? controller.linkSourceSecret(name, env, opening) : { ok: false, message: 'That secret cannot be linked.' }
+  );
   handle('project:webCopyPlan', (assetId: unknown) => (typeof assetId === 'string' ? controller.webCopyPlan(assetId) : null));
   handle('project:makeWebCopy', (assetId: unknown, opts: unknown) => {
     const o = (opts ?? {}) as { replace?: unknown; opening?: unknown };
