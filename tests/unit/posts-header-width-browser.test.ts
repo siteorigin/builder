@@ -193,8 +193,10 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
       const cs = (node: El) =>
         (globalThis as unknown as { getComputedStyle(e: unknown): { display: string; fontSize: string; textOverflow: string; overflowX: string } }).getComputedStyle(node);
       const hr = el.getBoundingClientRect();
-      const titleWrap = el.querySelector('.posts-head-title')!;
-      const titleText = el.querySelector('.posts-head-title h3, .posts-head-title .posts-switch .ellipsis')!;
+      // Two lines: ‹ Content with the collection's options, then its title with New.
+      const titleWrap = el.querySelector('.posts-head-main h3')!;
+      const titleText = titleWrap;
+      const back = el.querySelector('.posts-back')!;
       const add = el.querySelector('.posts-head-add')!;
       const label = el.querySelector('.posts-head-label');
       const opts = el.querySelector('.posts-head-options')!;
@@ -202,6 +204,7 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
       const ar = add.getBoundingClientRect();
       const lr = label ? label.getBoundingClientRect() : null;
       const or = opts.getBoundingClientRect();
+      const br = back.getBoundingClientRect();
       const labelStyle = label ? cs(label) : null;
       const addStyle = cs(add);
       const addLabelVisible = !!label && labelStyle!.display !== 'none' && parseFloat(addStyle.fontSize) > 0 && lr!.width > 0;
@@ -223,9 +226,9 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
         addAriaLabel: add.getAttribute('aria-label'),
         addTitle: add.getAttribute('title'),
         optionsWidth: or.width,
-        aligned: Math.abs(mid(tr) - mid(ar)) < 4 && Math.abs(mid(ar) - mid(or)) < 4,
-        noOverlap: tr.right <= ar.left + 0.5 && ar.right <= or.left + 0.5,
-        allInside: tr.left >= hr.left - 0.5 && or.right <= hr.right + 0.5
+        aligned: Math.abs(mid(tr) - mid(ar)) < 4 && Math.abs(mid(br) - mid(or)) < 4,
+        noOverlap: tr.right <= ar.left + 0.5 && br.right <= or.left + 0.5,
+        allInside: tr.left >= hr.left - 0.5 && br.left >= hr.left - 0.5 && ar.right <= hr.right + 0.5 && or.right <= hr.right + 0.5
       };
     });
   }
@@ -262,7 +265,18 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
   });
 
   it('keeps single-collection title readable at default 260px sidebar width and opens the add form from the compact button', async () => {
+    // At 260px the title has its own line, so New committee member keeps its words.
     await mount(singleCollection('Committee', 'committee member'), 'committee', 260);
+    const wide = await measureHeader();
+    expect(wide.headOverflow).toBe(false);
+    expect(wide.aligned).toBe(true);
+    expect(wide.noOverlap).toBe(true);
+    expect(wide.allInside).toBe(true);
+    expect(wide.titleCut, `Committee cut (${wide.titleScrollWidth}px > ${wide.titleWidth}px)`).toBe(false);
+    expect(wide.addLabelVisible).toBe(true);
+    expect(wide.addLabelInside).toBe(true);
+    // 233px sidebar has a 232px container (1px border-right), the inclusive compact cutoff: New is its icon.
+    await mount(singleCollection('Committee', 'committee member'), 'committee', 233);
     const m = await measureHeader();
     expect(m.headOverflow).toBe(false);
     expect(m.aligned).toBe(true);
@@ -279,13 +293,13 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
     await expect.poll(() => page.getByLabel('New committee member title').isVisible()).toBe(true);
   });
 
-  it('keeps single-collection and multi-collection headers aligned across sidebar widths and exact 280px container cutoff', async () => {
+  it('keeps single-collection and multi-collection headers aligned across sidebar widths and exact 232px container cutoff', async () => {
     for (const [label, state] of [
       ['single', singleCollection('Committee', 'committee member')],
       ['multi', multiCollection('Committee', 'committee member')]
     ] as const) {
-      // 281px sidebar has a 280px container (1px border-right), the inclusive compact cutoff; 282px has a 281px container.
-      for (const width of [200, 232, 248, 260, 280, 281, 282, 320, 420]) {
+      // 233px sidebar has a 232px container (1px border-right), the inclusive compact cutoff; 234px has a 233px container.
+      for (const width of [200, 232, 233, 234, 248, 260, 281, 320, 420]) {
         await mount(state, 'committee', width);
         const m = await measureHeader();
         expect(m.headOverflow, `${label} overflow at ${width}px`).toBe(false);
@@ -296,7 +310,7 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
         expect(m.addLabelInside, `${label} label inside button at ${width}px`).toBe(true);
         expect(m.addAriaLabel).toBe('New committee member');
         expect(m.addTitle).toBeNull();
-        if (m.containerWidth <= 280) {
+        if (m.containerWidth <= 232) {
           expect(m.addLabelVisible, `${label} compact icon at ${width}px (container ${m.containerWidth}px)`).toBe(false);
           expect(m.addWidth, `${label} icon width at ${width}px`).toBe(26);
         } else {
@@ -309,7 +323,8 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
   });
 
   it('shows short labels in full at 320px, ellipsizes 80-char nouns above 280px, and grows longer titles up to 420px', async () => {
-    await mount(multiCollection('Committee', 'committee member'), 'posts', 320);
+    // With a post in it: an empty collection offers its first post in its body, not its head.
+    await mount(run(multiCollection('Committee', 'committee member'), { type: 'entry.create', collectionId: 'posts', entryId: 'en_post', title: 'Hello', draft: false } as EditOperation), 'posts', 320);
     const postsAt320 = await measureHeader();
     expect(postsAt320.headOverflow).toBe(false);
     expect(postsAt320.titleCut).toBe(false);
@@ -380,7 +395,7 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
       expect(m.titleCut, `Posts title cut at ${width}px`).toBe(false);
       expect(m.addAriaLabel).toBe(resumeName);
       expect(m.addTitle).toBeNull();
-      expect(m.addLabelVisible).toBe(m.containerWidth > 280);
+      expect(m.addLabelVisible).toBe(m.containerWidth > 232);
       // Where the draft is rides as the button's description (its tooltip stays shut while the form it opens is open).
       expect(await page.locator('.posts-head-add').getAttribute('aria-description')).toBe(`New ${longNoun} in Committee`);
     }
@@ -422,13 +437,14 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
         type El = { scrollWidth: number; clientWidth: number; getBoundingClientRect(): Rect; querySelector(s: string): El | null };
         const el = head as unknown as El;
         const hr = el.getBoundingClientRect();
-        const title = el.querySelector('.posts-head-title')!.getBoundingClientRect();
+        const title = el.querySelector('.posts-head-main h3')!.getBoundingClientRect();
         const badge = el.querySelector('.posts-readonly')!.getBoundingClientRect();
+        const back = el.querySelector('.posts-back')!.getBoundingClientRect();
         const opts = el.querySelector('.posts-head-options')!.getBoundingClientRect();
         return {
           overflow: el.scrollWidth > el.clientWidth + 1,
-          noOverlap: title.right <= badge.left + 0.5 && badge.right <= opts.left + 0.5,
-          allInside: title.left >= hr.left - 0.5 && opts.right <= hr.right + 0.5
+          noOverlap: title.right <= badge.left + 0.5 && back.right <= opts.left + 0.5,
+          allInside: title.left >= hr.left - 0.5 && badge.right <= hr.right + 0.5 && opts.right <= hr.right + 0.5
         };
       });
       expect(syncedHead, `synced header at ${width}px`).toEqual({ overflow: false, noOverlap: true, allInside: true });

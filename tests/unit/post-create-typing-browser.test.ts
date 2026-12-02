@@ -10,6 +10,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { assetUsages } from '@engine/apply';
@@ -128,6 +129,15 @@ function site(): ProjectState {
 
 const BEFORE = { 'Post 0': 'The oldest post.', 'Post 1': 'The first post.' };
 
+/** The blog with four more posts: enough for the list to offer its Find (it shows from six). */
+const MORE = { 'Post A': 'An extra post.', 'Post B': 'An extra post.', 'Post C': 'An extra post.', 'Post D': 'An extra post.' };
+function longSite(): ProjectState {
+  return run(
+    site(),
+    ...Object.entries(MORE).map(([title, text], i) => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_more${i}`, title, publishedAt: `2026-0${i + 1}-02`, body: [{ type: 'p', spans: [{ text }] }] }) as EditOperation)
+  );
+}
+
 describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394)', { timeout: 30_000 }, () => {
   let browser: Browser;
   let script: string;
@@ -147,9 +157,9 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await so('release');
   }
   const set = (key: string, value: unknown) => page.evaluate(([key, value]) => ((globalThis as unknown as Record<string, unknown>)[key] = value), [key, value] as const);
-  /** The New post form (or New `noun`), opened from the panel's head, with `title` typed in it. */
+  /** The New post form (or New `noun`), opened from the panel's head (an empty collection's own button), with `title` typed in it. */
   async function typeTitle(title: string, noun = 'post') {
-    await page.locator('#panel').getByRole('button', { name: `New ${noun}` }).click();
+    await page.locator('#panel').getByRole('button', { name: new RegExp(`^(New|Add the first|Write the first) ${noun}$`) }).click();
     const field = page.getByLabel(`New ${noun} title`);
     // Focused by the form once it is drawn: typed into only then, so that focus never comes after the Enter that follows.
     await expect.poll(focused).toBe(`New ${noun} title`);
@@ -296,7 +306,8 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
   });
 
   it('leaves typing in Find where it is, and saves what was typed ahead in the new post, waiting in the list', async () => {
-    await mountBlog();
+    await mount(longSite(), 'en_one', 'posts');
+    await page.locator('#writer .post-body p').first().waitFor();
     await typeTitle('Post 2');
     await page.keyboard.press('Enter');
     await page.keyboard.type('MARKER-8', { delay: 20 });
@@ -305,7 +316,7 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     // A find the new post does not match: opening it would take the find away.
     await page.keyboard.type('oldest');
     await release();
-    await expect.poll(bodies).toEqual({ ...BEFORE, 'Post 2': 'MARKER-8' });
+    await expect.poll(bodies).toEqual({ ...BEFORE, ...MORE, 'Post 2': 'MARKER-8' });
     await expect.poll(toasts).toContain('What you typed is saved in “Post 2”.');
     // Find kept its words and its focus, and the post open stays.
     expect(await find.inputValue()).toBe('oldest');
