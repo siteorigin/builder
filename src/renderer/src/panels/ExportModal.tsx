@@ -52,6 +52,9 @@ type ExportKind = 'static' | 'source';
 const NO_EXPORTS: RecentExport[] = [];
 const NO_ROUTES: string[] = [];
 const NO_NOTES: ExportNote[] = [];
+/** A host's account row saying it refused the token for a publish (#3073): its first action, Replace token or Try again. */
+const refusedRow = (root: HTMLElement | null): HTMLElement | null => root?.querySelector<HTMLElement>('[data-testid="publish-host"] .host-panel-refused button:not([aria-disabled="true"])') ?? null;
+
 /** Where each thing Publish changes found in its way is shown in the dialog (#2650), but the target, the Public URL and the outcome. */
 const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'>, string> = {
   'read-only': '#export-blocked-read-only',
@@ -1223,7 +1226,7 @@ export function ExportModal() {
     const at = focusAsked.current;
     const root = rootRef.current;
     if (!at || !root) return;
-    const found = at === 'outcome' ? publishOutcomeRef.current : at === 'target' ? (publishRef.current ?? (hosting.connections && !hosting.binding && !hosting.problem ? root.querySelector<HTMLElement>('[data-testid="publish-hosts"]') : null)) : at === 'public-url' ? publicUrlFocus(root) : root.querySelector<HTMLElement>(FOCUS_AT[at]);
+    const found = at === 'outcome' ? (publishOutcomeRef.current ?? refusedRow(root)) : at === 'target' ? (publishRef.current ?? (hosting.connections && !hosting.binding && !hosting.problem ? root.querySelector<HTMLElement>('[data-testid="publish-hosts"]') : null)) : at === 'public-url' ? publicUrlFocus(root) : root.querySelector<HTMLElement>(FOCUS_AT[at]);
     const item = found?.closest<HTMLElement>('.export-blocker, .export-review, li') ?? found;
     // Not shown yet (a tab put away, a list still folded): it waits until it is.
     if (!item || item.offsetParent === null) return;
@@ -1369,8 +1372,9 @@ export function ExportModal() {
     // is followed at once, and the tab says where Publish goes now.
     void checkServerEndpoints();
     // Refused before it started for an endpoint that needs a server: to the tab's own note saying Static site is
-    // unavailable. Stopped to ask for the website's address, or to say its Public URL is another: to what does.
-    (publishOutcomeRef.current ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-ask-url"] :is(input, button)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"] button:not(:disabled)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-mode-picked"]') ?? publishRef.current)?.focus();
+    // unavailable. Stopped to ask for the website's address, or to say its Public URL is another: to what does. Refused
+    // the token: to the host's account row, which says so in place of a result (#3073).
+    (publishOutcomeRef.current ?? refusedRow(rootRef.current) ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-ask-url"] :is(input, button)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"] button:not(:disabled)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-mode-picked"]') ?? publishRef.current)?.focus();
   }, [hosting.busy]);
   // What asks to publish once a save has landed publishes as the dialog stands then, not as it did when it was asked.
   const publishLatest = useRef(publishNow);

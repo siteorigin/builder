@@ -86,7 +86,7 @@ type Editor = { modal: unknown; publishOpen: false | 'focus' | 'quiet'; hostingR
 type Stop = { at: string; kind: 'blocker' | 'review' };
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
 let store: { getState: () => Editor & Record<string, unknown>; setState: (p: Partial<Editor> | Record<string, unknown>) => void };
-let run: { hostingRunBusy: () => boolean; cancelHostingRun: () => void; releaseDialogRun: () => void; keepOutcome: (o: string, x: unknown, provider?: string) => void; keptOutcome: (o: string) => unknown; keptRefusal: (o: string) => unknown };
+let run: { hostingRunBusy: () => boolean; cancelHostingRun: () => void; releaseDialogRun: () => void; keepOutcome: (o: string, x: unknown, provider?: string) => void; keptOutcome: (o: string) => unknown; keptRefusal: (o: string) => unknown; heldGone: (bindingId: string | undefined) => Record<string, unknown> | null; settleHeldGone: (report: unknown, deleted: boolean, bindingId: string) => boolean; releaseHeldGone: (bindingId: string) => boolean };
 let changes: { publishChanges: () => void; publishesInOneClick: (s: unknown) => boolean; openPublishDialog: (f?: string) => void };
 let readiness: {
   publishStops: (f: Record<string, unknown>) => Stop[];
@@ -421,6 +421,42 @@ describe('Publish changes', () => {
     expect(host.publishes).toHaveLength(0);
   });
 
+  it('opens the dialog, publishing nothing, at a target a publish found its host no longer has, until a list finds it (#3073)', async () => {
+    open();
+    changes.publishChanges();
+    await until(() => host.publishes.length === 1);
+    host.settle!({ ok: false, code: 'not-found', message: 'Netlify no longer has bookshop, or the saved token can’t reach it, so nothing was built.', warnings: [] });
+    await until(() => !run.hostingRunBusy());
+    const stopped = store.getState().hostingRun!.outcome!;
+    expect(run.heldGone(BINDING.id)).toEqual({ bindingId: BINDING.id, mode: 'static', provider: 'netlify', report: stopped.report, deleted: false });
+    open();
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'target' });
+    expect(host.publishes).toHaveLength(1);
+    // A list read for another target says nothing of it.
+    expect(run.settleHeldGone(stopped.report, false, 'hb_ffffffffffffffffffffffff')).toBe(false);
+    expect(run.heldGone(BINDING.id)).not.toBeNull();
+    // Deleted: still held, and said so.
+    expect(run.settleHeldGone(stopped.report, true, BINDING.id)).toBe(true);
+    expect(run.heldGone(BINDING.id)).toMatchObject({ deleted: true });
+    // Chosen again (made again under the same name, say): published to in one click.
+    expect(run.releaseHeldGone(BINDING.id)).toBe(true);
+    expect(run.heldGone(BINDING.id)).toBeNull();
+    open();
+    changes.publishChanges();
+    await until(() => host.publishes.length === 2);
+    host.settle!({ ok: false, code: 'not-found', message: 'Netlify no longer has bookshop.', warnings: [] });
+    await until(() => !run.hostingRunBusy());
+    // A list read since still has it: published to again in one click.
+    const again = store.getState().hostingRun!.outcome!;
+    expect(run.settleHeldGone(again.report, false, BINDING.id)).toBe(true);
+    expect(run.heldGone(BINDING.id)).toBeNull();
+    open();
+    changes.publishChanges();
+    await until(() => host.publishes.length === 3);
+  });
+
   it('names the account and the site it publishes to (#2653)', async () => {
     // The account the site publishes with is neither the first connected nor the latest.
     host.accounts = [
@@ -503,7 +539,7 @@ describe('Publish changes', () => {
     const refused = store.getState().hostingRun!.outcome!;
     expect(refused).toMatchObject({ kind: 'failed', code: 'auth-rejected', mode: 'static' });
     run.keepOutcome('w1', refused, 'netlify');
-    expect(run.keptRefusal('w1')).toEqual({ provider: 'netlify', mode: 'static' });
+    expect(run.keptRefusal('w1')).toEqual({ provider: 'netlify', mode: 'static', report: refused.report });
     run.keepOutcome('w1', outcome, 'netlify');
     expect(run.keptRefusal('w1')).toBeNull();
   });

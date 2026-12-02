@@ -16,7 +16,7 @@ import { handoverPublication } from '@shared/handover-note';
 import { websiteFormNotes, websiteTrees } from '@engine/validate';
 import { publishedState } from '@generator/index';
 import { api, getState, useStore } from '../store';
-import { cancelHostingRun, forgetHostingOutcome, hostingRunBusy, keepOutcome, keptOutcome, keptRefusal, nextReport, publishModeOf, releaseDialogRun, startHostingRun, targetChanges, targetPublishable, type HostingRunView, type PublishOutcome, type ShownOutcome } from '../lib/hosting-run';
+import { cancelHostingRun, forgetHostingOutcome, heldGone, hostingRunBusy, keepOutcome, keptOutcome, keptRefusal, nextReport, releaseHeldGone, settleHeldGone, publishModeOf, releaseDialogRun, startHostingRun, targetChanges, targetPublishable, type GoneTarget, type HostingRunView, type PublishOutcome, type ShownOutcome } from '../lib/hosting-run';
 import { openEditorDestination } from '../lib/open-destination';
 import { openSiteSettings, siteSectionShown, siteSettingsGroups, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { Segmented } from '../components/ui';
@@ -78,7 +78,16 @@ export interface HostPanelProps {
   subfolderTaken?(): void;
   /** A site chosen here waits on the author's answer (it serves something else, #2656): that answer is the one primary. */
   asking?: boolean;
+  /**
+   * The target a publish found this host no longer has (#3073), by that publish's report: the sites are read again, and
+   * `deleted` once a list read since leaves it out. Never marked as where it publishes meanwhile.
+   */
+  gone?: GoneTarget | null;
+  /** Say what a list read since the publish found of the target it stopped at: deleted, or still there. */
+  settleGone?(report: string, deleted: boolean, bindingId: string): void;
 }
+
+export type { GoneTarget };
 
 /**
  * Each host's own controls, by host: connecting it, and choosing its account and site (#2499, #2500, #2501). A host with
@@ -246,6 +255,9 @@ export interface HostingState {
   checkLive(): Promise<void>;
   /** Put the last outcome away: the author kept the live site as it is. */
   dismiss(): void;
+  /** The target of the way the website goes out, when a publish found its host no longer has it (#3073): Publish waits. */
+  gone: GoneTarget | null;
+  settleGone(report: string, deleted: boolean, bindingId: string): void;
 }
 
 /**
@@ -270,18 +282,26 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
   // By way of publishing: a token may be refused for a full site's target and not a static site's (Cloudflare's Workers).
   const [refusedBy, setRefusedHosts] = useState<Record<HostingPublishMode, readonly HostingProviderId[]>>(NOT_REFUSED);
   const refused = refusedBy[mode];
-  const setRefused = useCallback(
-    (provider: HostingProviderId, is: boolean, only?: HostingPublishMode) =>
-      // A web server has no saved token to refuse: a refused password is said, and corrected in its own controls (#2659).
-      provider === 'web-server'
-        ? undefined
-        : setRefusedHosts((now) => {
-        const next = { ...now };
-        for (const m of only ? [only] : HOSTING_PUBLISH_MODES) next[m] = now[m].includes(provider) === is ? now[m] : is ? [...now[m], provider] : now[m].filter((p) => p !== provider);
-        return HOSTING_PUBLISH_MODES.every((m) => next[m] === now[m]) ? now : next;
-      }),
-    []
-  );
+  // The publish whose refusal the host's account row says (#3073): its outcome is put away once the host takes the token
+  // again, so nothing of the refusal is left.
+  const refusalSaid = useRef<{ provider: HostingProviderId; report: string; mode?: HostingPublishMode } | null>(null);
+  const setRefused = useCallback((provider: HostingProviderId, is: boolean, only?: HostingPublishMode) => {
+    // A web server has no saved token to refuse: a refused password is said, and corrected in its own controls (#2659).
+    if (provider === 'web-server') return;
+    const said = refusalSaid.current;
+    if (!is && said?.provider === provider && (!only || !said.mode || said.mode === only)) {
+      refusalSaid.current = null;
+      setOutcome((o) => (o?.report === said.report ? null : o));
+      forgetHostingOutcome();
+    }
+    setRefusedHosts((now) => {
+      const next = { ...now };
+      for (const m of only ? [only] : HOSTING_PUBLISH_MODES) next[m] = now[m].includes(provider) === is ? now[m] : is ? [...now[m], provider] : now[m].filter((p) => p !== provider);
+      return HOSTING_PUBLISH_MODES.every((m) => next[m] === now[m]) ? now : next;
+    });
+  }, []);
+  // Drawn again once a list says what became of a target a publish found gone (#3073), which hosting-run keeps.
+  const [, regone] = useState(0);
   const [pendingTarget, setPendingTarget] = useState<PendingTarget | null>(null);
   const [checking, setChecking] = useState(false);
   // The targets have been read for this opening: until then, what a kept outcome was said of is not checked against them.
@@ -344,7 +364,9 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     const was = keptRefused.current;
     keptRefused.current = null;
     // Only where the host has controls here to replace the token or try again with, for the way it was refused.
-    setRefusedHosts(was && HOST_PANELS[was.provider] ? { ...NOT_REFUSED, [was.mode ?? mode]: [was.provider] } : NOT_REFUSED);
+    const refusedThen = was && HOST_PANELS[was.provider] ? was : null;
+    refusalSaid.current = refusedThen;
+    setRefusedHosts(refusedThen ? { ...NOT_REFUSED, [refusedThen.mode ?? mode]: [refusedThen.provider] } : NOT_REFUSED);
     setPendingTarget(null);
     setChecking(false);
     void refresh();
@@ -377,17 +399,23 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     if (run?.outcome) {
       setEnded(run);
       setOutcome(run.outcome);
+      // Said in the same render, so the host's controls show it as the outcome is shown (and focus can go to them):
+      // only where the host has controls here, and for this way of publishing (the other way's target may take the
+      // token: a Pages project, where a Worker did not).
+      const said = run.outcome;
+      // A target the host no longer has is held by hosting-run, whoever started the publish (#3073).
+      if (said.kind === 'failed' && said.code === 'auth-rejected' && run.provider && run.provider !== 'web-server' && HOST_PANELS[run.provider]) {
+        refusalSaid.current = { provider: run.provider, report: said.report, ...(said.mode ? { mode: said.mode } : {}) };
+        setRefused(run.provider, true, said.mode);
+      }
     }
   }
   useEffect(() => {
     const said = ended?.outcome;
     if (!said) return;
-    // Only where the host has controls here to replace the token or try again with, and for this way of publishing:
-    // the other way's target may take the token (a Pages project, where a Worker did not).
-    if (said.kind === 'failed' && said.code === 'auth-rejected' && ended.provider && HOST_PANELS[ended.provider]) setRefused(ended.provider, true, said.mode);
     // The receipt kept with the target, or a target that changed meanwhile, read again: what the next publish goes to.
     if (said.kind === 'live' || (said.kind === 'failed' && said.code === 'not-bound')) void refresh();
-  }, [ended, refresh, setRefused]);
+  }, [ended, refresh]);
 
   const setTarget = useCallback(
     async (target: HostingTarget | null, options?: HostingSetBindingOptions): Promise<HostingBindingResult> => {
@@ -411,6 +439,8 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
           setOutcome((o) => (o?.mode && target && o.mode !== target.mode ? o : null));
           forgetHostingOutcome();
           if (target) setRefused(target.provider, false, target.mode);
+          // Chosen again, a target a publish found gone (re-created under the same name, say) is published to (#3073).
+          if (r.binding && releaseHeldGone(r.binding.id)) regone((n) => n + 1);
           // Read again, in place of any read still on its way, which would bring the target as it was.
           void refresh();
         }
@@ -447,7 +477,22 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
 
   const binding = bindings[mode];
   const bound = binding ? connections?.find((c) => c.provider === binding.provider) : undefined;
-  const publishable = !choosing && targetPublishable(binding, bound, mode, refused);
+  // Only while it is the target of the way the website goes out: another chosen since is published to.
+  const goneHeld = heldGone(binding?.id);
+  const gone = goneHeld && goneHeld.mode === mode && HOST_PANELS[goneHeld.provider] ? goneHeld : null;
+  const publishable = !choosing && targetPublishable(binding, bound, mode, refused) && !gone;
+  /**
+   * What a list of the host's sites read since a publish stopped at `report`'s target found: still there, and Publish
+   * goes to it again; or deleted, said on the target card where another is chosen, in place of the stop's own message,
+   * which could only say it was gone or out of reach.
+   */
+  const settleGone = useCallback((report: string, deleted: boolean, bindingId: string) => {
+    if (!settleHeldGone(report, deleted, bindingId)) return;
+    regone((n) => n + 1);
+    if (!deleted) return;
+    setOutcome((o) => (o?.report === report ? null : o));
+    forgetHostingOutcome();
+  }, []);
 
   const publish = useCallback(
     async ({ published, ready, replaceLive, force, replaceSite, hostProtected }: Parameters<HostingState['publish']>[0]) => {
@@ -535,7 +580,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     }
   }, [binding?.id, hold, outcome, refresh]);
 
-  return { connections, binding, bindings, publishable, problem, busy, host: run?.host ?? '', progress: run?.progress ?? null, stopping: !!run?.stopping, finalizing: !!run?.finalizing, outcome, publish, cancel: cancelHostingRun, keep, refresh, setTarget, held, hold, refused, setRefused, pendingTarget, confirmTarget, checking, checkLive, dismiss, trustServer };
+  return { connections, binding, bindings, publishable, problem, busy, host: run?.host ?? '', progress: run?.progress ?? null, stopping: !!run?.stopping, finalizing: !!run?.finalizing, outcome, publish, cancel: cancelHostingRun, keep, refresh, setTarget, held, hold, refused, setRefused, pendingTarget, confirmTarget, checking, checkLive, dismiss, trustServer, gone, settleGone };
 }
 
 /** Where the files a publish to a web server replaced were backed up (#2659), with a way to show them. */
@@ -789,8 +834,14 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
         ? `Connect ${label} below to publish to this site.`
         : !boundAccount && !binding.server
           ? `The ${label} account this website published with is no longer connected. Choose a connected account below, then choose the site again.`
+          : hosting.gone
+          ? // Said once, here, with the sites to choose from open below it (#3073).
+            hosting.gone.deleted
+            ? `${binding.siteName} was deleted on ${HOSTING_PROVIDER_LABELS[binding.provider]}. Choose another site or create one.`
+            : 'Choose another site or create one.'
           : hosting.refused.includes(binding.provider)
-          ? `${label} refused the saved token. Replace it below to publish to this site.`
+          ? // The refusal itself is said once, in the host's account row, with what fixes it (#3073).
+            `Publishing waits until ${HOSTING_PROVIDER_LABELS[binding.provider]} accepts the account again.`
           : !hostingCan(bound.capabilities, binding.kind, mode)
             ? `${label} can’t take a ${modeSite(mode)} in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from SiteOrigin Builder yet.`
             : mode === 'static' && staticBlocked
@@ -855,6 +906,18 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
     }
     wasOpen.current = open;
   });
+  // A publish the host refused the token for, while its account row says so with Replace token and Try again (#3073):
+  // said there alone, not again above it. It is put away once the host takes the token again.
+  const refusalInRow = outcome?.kind === 'failed' && outcome.code === 'auth-rejected' && !!binding && outcome.bindingId === binding.id && hosting.refused.includes(binding.provider);
+  // A target found deleted, said on the card in place of the stop that found it: the focus that stop had goes to the
+  // sites to choose from, unless the author has moved it.
+  const goneDeleted = hosting.gone?.deleted ? hosting.gone.report : null;
+  useEffect(() => {
+    if (!goneDeleted) return;
+    const at = document.activeElement;
+    if (at && at !== document.body && (at as HTMLElement).offsetParent) return;
+    destRef.current?.querySelector<HTMLElement>('.publish-host .host-panel-create input, .publish-host .host-panel-sites button:not([aria-disabled="true"])')?.focus();
+  }, [goneDeleted]);
   // A decision a publish or a choice left to make (replace what a site serves, check what is live): it alone is primary.
   const recovering = !!pendingTarget || outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' || (outcome?.kind === 'failed' && outcome.code === 'outcome-unknown');
   const settled = !!binding && hosting.publishable && !pendingTarget && !working && !hosting.held;
@@ -922,7 +985,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
       <div className="sr-only" role="alert" data-testid="publish-alert">
         {outcome?.kind === 'failed' || outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? outcome.message : outcome?.kind === 'live' && outcome.unverified ? outcome.unverified : outcome?.kind === 'checked' && outcome.status === 'other' ? outcome.message : ''}
       </div>
-      {outcome && (
+      {outcome && !refusalInRow && (
         <div
           ref={outcomeRef}
           tabIndex={-1}
@@ -1119,7 +1182,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 Cancel
               </button>
             ) : (
-              <button ref={publishRef} type="button" className={`btn ${(live && !live.laterEdits) || changing || recovering ? '' : 'btn-primary '}publish-go`} aria-disabled={publishOff || hosting.checking || !!pendingTarget || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked && choice.developer ? [`${targetId}-static`] : []), ...((mode === 'static' && staticBlocked) || choice.pending ? [`${targetId}-picked`] : []), ...(unconfirmed ? [`${targetId}-password`] : []), ...describedBy].join(' ')} onClick={() => !publishOff && !hosting.checking && !pendingTarget && onPublish()}>
+              <button ref={publishRef} type="button" className={`btn ${(live && !live.laterEdits) || changing || recovering || hosting.gone ? '' : 'btn-primary '}publish-go`} aria-disabled={publishOff || hosting.checking || !!pendingTarget || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked && choice.developer ? [`${targetId}-static`] : []), ...((mode === 'static' && staticBlocked) || choice.pending ? [`${targetId}-picked`] : []), ...(unconfirmed ? [`${targetId}-password`] : []), ...describedBy].join(' ')} onClick={() => !publishOff && !hosting.checking && !pendingTarget && onPublish()}>
                 {hosting.busy ? 'Publishing…' : live && !live.laterEdits ? 'Publish again' : 'Publish'}
               </button>
             )}
@@ -1243,6 +1306,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               subfolder={subfolder}
               subfolderTaken={() => setSubfolder(0)}
               asking={!!pendingTarget}
+              gone={hosting.gone?.provider === shown ? hosting.gone : null}
+              settleGone={hosting.settleGone}
             />
           ) : (
             <p className="publish-host-status">

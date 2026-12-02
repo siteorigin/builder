@@ -147,7 +147,7 @@ export interface HostingProviderAdapter {
   /** Check `token` with the provider, and the accounts or teams it reaches; throws `auth-rejected` when it refuses it. `user`: who it belongs to. */
   verifyToken(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[]; user?: string; userId?: string }>;
   /** The accounts `token` reaches, every one of them even without sites, and their sites of every kind it can publish to. */
-  listSites(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[]; sites: HostingSite[]; user?: string }>;
+  listSites(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[]; sites: HostingSite[]; user?: string; /** More sites than are read: one left out may still be there. */ partial?: true }>;
   /**
    * Make a target of `kind` in account `accountId` named `name`; without a name, one the provider chooses (or `invalid`
    * when it needs one).

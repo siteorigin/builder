@@ -360,9 +360,10 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
 
   /**
    * Every page of `path` (a list Vercel pages by `pagination.next`), each page's `key` array. Stops at a page that does
-   * not move on, so a list that keeps naming the same page is read once.
+   * not move on, so a list that keeps naming the same page is read once. `capped`, when given, is marked when the last
+   * page read still named another: more may follow past it.
    */
-  async function pages(token: string, path: string, key: string, signal?: AbortSignal): Promise<unknown[]> {
+  async function pages(token: string, path: string, key: string, signal?: AbortSignal, capped?: { more: boolean }): Promise<unknown[]> {
     const all: unknown[] = [];
     let until: number | null = null;
     const join = path.includes('?') ? '&' : '?';
@@ -374,6 +375,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       const next = isRecord(got) && isRecord(got.pagination) ? got.pagination.next : null;
       if (typeof next !== 'number' || !Number.isFinite(next) || next === until || !list.length) break;
       until = next;
+      if (capped && page === MAX_PAGES - 1) capped.more = true;
     }
     return all;
   }
@@ -433,11 +435,12 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         const seen = new Set<string>();
         const reached: HostingAccount[] = [];
         let refused: unknown = null;
+        const capped = { more: false };
         for (const account of all) {
           const scope = account.id === user.id && !user.defaultTeamId ? '' : `teamId=${encodeURIComponent(account.id)}`;
           let listed: unknown[];
           try {
-            listed = await pages(token, withScope('/v10/projects', scope), 'projects', signal);
+            listed = await pages(token, withScope('/v10/projects', scope), 'projects', signal, capped);
           } catch (e) {
             // A team the token is not scoped to (or that asks for SSO) is left out; the others are still listed.
             if (e instanceof VercelHttpError && (e.status === 403 || e.status === 404) && account.id !== user.id) {
@@ -457,7 +460,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         }
         // Every team refused: the token reaches none of them, which is said rather than listed as nothing.
         if (!reached.length && refused) throw refused;
-        return { accounts: reached, sites };
+        return { accounts: reached, sites, ...(capped.more ? { partial: true as const } : {}) };
       } catch (e) {
         throw failure(e, token, MESSAGES.teamGone);
       }
@@ -961,7 +964,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
           done += bySha.get(sha)!.length;
           request.onProgress?.(done, total);
         } catch (e) {
-          fail(e);
+          // A file's upload names no project: one it can't find says nothing of the project being gone (#3073).
+          fail(e instanceof VercelHttpError && e.status === 404 ? new HostingError('failed', 'Vercel could not take a file of the website (error 404). Try again in a few minutes.') : e);
         }
       }
     };

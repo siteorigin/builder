@@ -362,6 +362,18 @@ describe('Vercel: connecting', () => {
 });
 
 describe('Vercel: projects', () => {
+  it('says a list of projects cut short by the pages it reads is partial, so one left out may still be there (#3073)', async () => {
+    const net = fakeVercel();
+    net.projectsPerPage = 1;
+    for (let i = 0; i < 100; i++) net.projects.team_sam!.push({ id: `prj_more_${i}`, name: `more-${i}` });
+    const listed = await adapterFor(net).listSites(TOKEN);
+    expect(listed.partial).toBe(true);
+    expect(listed.sites.filter((s) => s.accountId === 'team_sam')).toHaveLength(100);
+    // Exactly a hundred pages, the last with nothing after it: every one read.
+    net.projects.team_sam!.pop();
+    expect((await adapterFor(net).listSites(TOKEN)).partial).toBeUndefined();
+  });
+
   it('lists every page of projects in every account, with its production address, and every account, projects or not', async () => {
     const net = fakeVercel();
     net.projectsPerPage = 1;
@@ -373,6 +385,8 @@ describe('Vercel: projects', () => {
       { id: 'prj_books', name: 'bookshop', accountId: 'team_books', kind: 'site', url: 'https://books.example/' },
       { id: 'prj_draft', name: 'draft-site', accountId: 'team_books', kind: 'site', url: null }
     ]);
+    // Every page read: nothing past them (#3073).
+    expect(listed.partial).toBeUndefined();
     const pages = net.requests.filter((r) => r.path === '/v10/projects' && r.query.get('teamId') === 'team_books').map((r) => r.query.get('until'));
     expect(pages).toEqual([null, '1']);
   });
@@ -700,6 +714,11 @@ describe('Vercel: deploying', () => {
     expect(await rejection(adapterFor(refused).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringContaining('File too large') });
     // Nothing was asked for after the refusal: no deployment was made.
     expect(refused.deployments.size).toBe(0);
+
+    // A file Vercel can't find names no project: never said as the project being gone (#3073).
+    const lostFile = fakeVercel();
+    lostFile.intercept = (r) => (r.path === '/v2/files' ? { status: 404, json: { error: { code: 'not_found' } } } : undefined);
+    expect(await rejection(adapterFor(lostFile).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringContaining('error 404') });
   });
 
   it('says a file changed after it was checked, and uploads none of it', async () => {

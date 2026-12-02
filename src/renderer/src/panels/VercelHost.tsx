@@ -5,10 +5,11 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { sameConnection, withConnection, type HostingAccount, type HostingSite } from '@shared/hosting';
+import { HOSTING_PUBLISH_MODES, sameConnection, withConnection, type HostingAccount, type HostingSite } from '@shared/hosting';
 import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { vercelProjectName } from '@shared/vercel-name';
 import { api, useStore } from '../store';
+import { goneFromList } from '../lib/hosting-run';
 import { Spinner } from '../components/ui';
 import { HostSignUp } from '../components/HostPlan';
 import { connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
@@ -26,7 +27,7 @@ interface Listed {
   sites: HostingSite[];
 }
 
-export function VercelHost({ connection, binding, mode, disabled, refresh, setTarget, hold, refused, setRefused, asking }: HostPanelProps) {
+export function VercelHost({ connection, binding, bindings, mode, disabled, refresh, setTarget, hold, refused: refusedHost, setRefused, asking, gone, settleGone }: HostPanelProps) {
   const ids = useId();
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const siteName = useStore((s) => s.snapshot?.state.site.name ?? '');
@@ -59,16 +60,48 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
   // The connected account the projects are listed, made and chosen with (#2653).
   const who = useHostAccount(connection, binding);
   const connectionId = who.account?.id;
+  // A refusal is of the account the target publishes with (#2653): another account shown neither says nor clears it.
+  const refused = refusedHost && !!connectionId && binding?.connectionId === connectionId;
+  // A new token for the account Vercel refused, in place of the saved one.
+  const [replacing, setReplacing] = useState(false);
+  const bindingNow = useRef(binding);
+  bindingNow.current = binding;
+  const bindingsNow = useRef(bindings);
+  bindingsNow.current = bindings;
+  const refusedNow = useRef(setRefused);
+  refusedNow.current = setRefused;
+  // A publish found Vercel no longer has the target (#3073): the report a list read since says it of, once one is read.
+  const goneAsked = useRef<string | null>(null);
+  const settleGoneNow = useRef(settleGone);
+  settleGoneNow.current = settleGone;
 
-  const load = useCallback(async () => {
+  /** Read the projects; `retry`: Try again, whose answer says whether Vercel takes a token it refused again. */
+  const load = useCallback(async (retry = false) => {
     if (!connectionId) return;
     const n = ++reads.current;
+    // Asked since a publish found the target gone: the target this read is of, as it was asked.
+    const asked = goneAsked.current;
+    const askedOf = bindingNow.current;
     setLoading(true);
     setProblem((p) => (p?.at === 'list' ? null : p));
     const r = await api.project.hostingListSites('vercel', connectionId).catch(() => null);
     if (n !== reads.current || !mounted.current) return;
     setLoading(false);
     if (r?.ok) {
+      // Taken again: a publish of each way whose target publishes with it, to a team it still reads (Vercel leaves out
+      // a team that refuses it), is no longer held, nor its refusal said.
+      if (retry) {
+        for (const m of HOSTING_PUBLISH_MODES) {
+          const b = bindingsNow.current[m];
+          if (b?.connectionId === r.connectionId && r.accounts.some((a) => a.id === b.accountId)) refusedNow.current(false, m);
+        }
+        setReplacing(false);
+      }
+      const deleted = asked && askedOf && goneAsked.current === asked ? goneFromList(askedOf, r) : null;
+      if (asked && askedOf && deleted !== null) {
+        goneAsked.current = null;
+        settleGoneNow.current?.(asked, deleted, askedOf.id);
+      }
       rowsWith.current = new Map(r.sites.map((s) => [`${s.accountId} ${s.id}`, r.connectionId]));
       setListed({ accounts: r.accounts, sites: r.sites });
     }
@@ -76,6 +109,22 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
   }, [connectionId]);
 
   const connected = !!connectionId;
+  // A publish found the target gone (#3073): the projects are read again, and that read says whether it was deleted.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const goneReport = gone?.report;
+  useEffect(() => {
+    goneAsked.current = goneReport ?? null;
+    if (goneReport) void loadRef.current();
+  }, [goneReport]);
+  // A publish refused or found its target gone: the account it publishes with is the one shown, with what it can do,
+  // once for each stop (another chosen since is the author's).
+  const stopped = refusedHost || goneReport ? `${refusedHost ? (binding?.id ?? '') : ''} ${goneReport ?? ''}` : '';
+  useEffect(() => {
+    if (stopped) who.choose('');
+  }, [stopped]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Another account shown: a token typed to replace one is not that account's.
+  useEffect(() => setReplacing(false), [connectionId]);
   // Another account (or none): nothing listed with the one before is shown, and its projects are read.
   useEffect(() => {
     reads.current++;
@@ -123,7 +172,8 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
     e.preventDefault();
     if (!token.trim()) return setProblem({ at: 'connect', message: 'Paste your Vercel access token, then test it.' });
     void run('connect', async () => {
-      const r = await api.project.hostingConnect('vercel', token);
+      // A token replacing a refused one takes that account's place; any other is another account's, beside it.
+      const r = replacing && connectionId ? await api.project.hostingConnect('vercel', token, connectionId) : await api.project.hostingConnect('vercel', token);
       if (!r.ok) {
         if (mounted.current) focusNext.current = 'token';
         return r.message;
@@ -133,10 +183,11 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
         // The account just connected is the one shown, beside any connected before it.
         if (r.connectionId) who.choose(r.connectionId);
         who.setAdding(false);
+        // A token in place of a refused one: its projects say which teams it reaches, and only their targets go out again.
+        if (replacing) void loadRef.current(true);
+        setReplacing(false);
         focusNext.current = 'scope';
         setVerified('The token works.');
-        // A token Vercel had refused for a publish, replaced: the site can be published to again.
-        setRefused(false);
       }
       // Publish stays held until the shell shows the connection as it is now.
       await refresh();
@@ -155,6 +206,7 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
         // Another account still connected is shown next; with none, the token field.
         if (connectionId) who.forget(connectionId);
         who.choose('');
+        setReplacing(false);
         focusNext.current = 'token';
       }
       await refresh();
@@ -178,12 +230,14 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
   const account = listed ? (listed.accounts.find((a) => a.id === scope) ?? listed.accounts.find((a) => a.id === binding?.accountId) ?? listed.accounts.find((a) => a.id === wasPublished?.accountId) ?? listed.accounts[0]) : undefined;
   const projects = listed && account ? listed.sites.filter((s) => s.accountId === account.id).sort((a, b) => Number(b === wasPublished) - Number(a === wasPublished) || a.name.localeCompare(b.name)) : [];
   // Only of the account the target publishes with: another account's projects never have it.
-  const missing = !!listed && !!binding && binding.connectionId === connectionId && !listed.sites.some((s) => s.id === binding.siteId && s.accountId === binding.accountId);
+  // A target a publish found deleted is said on the dialog's target card instead (#3073).
+  const missing = !gone?.deleted && !!listed && !!binding && binding.connectionId === connectionId && !listed.sites.some((s) => s.id === binding.siteId && s.accountId === binding.accountId);
   // The website's own name until one is typed, unless the site the handover names is shown: that one is to be used instead (#3070).
   const typed = name ?? (wasPublished && projects.includes(wasPublished) ? '' : vercelProjectName(siteName));
   const off = disabled || !!work;
   const rows = projects.map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s === wasPublished ? { note: <span data-testid="vercel-was-published">Published here before</span> } : {}) }));
-  const boundId = projects.find((s) => !!binding && binding.siteId === s.id && binding.accountId === s.accountId && binding.mode === mode && sameConnection(binding.connectionId, rowsWith.current.get(`${s.accountId} ${s.id}`)))?.id ?? '';
+  // Never one a publish found gone (#3073): it is not where Publish goes.
+  const boundId = projects.find((s) => !gone && !!binding && binding.siteId === s.id && binding.accountId === s.accountId && binding.mode === mode && sameConnection(binding.connectionId, rowsWith.current.get(`${s.accountId} ${s.id}`)))?.id ?? '';
   // The site the handover names, shown and not yet chosen: its Use this site leads, not Create site (#3070).
   const handedOver = leadsWithHandedOver(rows, boundId);
 
@@ -213,7 +267,7 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
 
   return (
     <div className="host-panel" role="group" aria-labelledby={`${ids}-title`} data-testid="vercel-host" ref={root}>
-      <HostHead mark={<HeadMark provider="vercel" />} title="Vercel" titleId={`${ids}-title`} statusTestId="vercel-account" connected={connected} status={!connected ? 'Not connected' : who.accounts.length > 1 ? connectedAs(who) : account ? `Connected as ${account.name}` : 'Connected'}>
+      <HostHead mark={<HeadMark provider="vercel" />} title="Vercel" titleId={`${ids}-title`} statusTestId="vercel-account" connected={connected && !replacing} refused={refused} status={!connected ? 'Not connected' : refused ? 'Vercel refused the saved token' : who.accounts.length > 1 ? connectedAs(who) : account ? `Connected as ${account.name}` : 'Connected'}>
         {connected && (
           <button type="button" className="btn btn-ghost" aria-disabled={off || undefined} onClick={disconnect}>
             {work === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}
@@ -222,18 +276,18 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
       </HostHead>
       {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
       {connected && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="vercel" host={who} boundId={binding?.connectionId} disabled={off} />}
-      {!connected || who.adding ? (
+      {!connected || who.adding || replacing ? (
         <HostTokenForm
           inputId={`${ids}-token`}
           hintId={`${ids}-hint`}
           labelledBy={`${ids}-connect`}
           label="Access token"
-          intro={who.adding ? 'Paste an access token from the other Vercel account or team.' : 'Connect your Vercel account in three steps. A token lets SiteOrigin Builder publish there for you.'}
+          intro={replacing ? 'Paste a new access token from Vercel to test it and use it in place of the saved one.' : who.adding ? 'Paste an access token from the other Vercel account or team.' : 'Connect your Vercel account in three steps. A token lets SiteOrigin Builder publish there for you.'}
           input={<input ref={tokenRef} id={`${ids}-token`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the token here" value={token} readOnly={off} aria-invalid={problem?.at === 'connect' || undefined} aria-describedby={`${problem?.at === 'connect' ? `${ids}-problem ` : ''}${ids}-hint`} onChange={(e) => setToken(e.target.value)} />}
           testing={work === 'connect'}
           submitDisabled={off}
           problem={said('connect', 'disconnect')}
-          {...(who.adding
+          {...(who.adding || replacing
             ? { links: <HostLink url={VERCEL_TOKENS_URL}>Create a token in Vercel</HostLink> }
             : { account: <HostSignUp provider="vercel" />, token: <HostLink url={VERCEL_TOKENS_URL}>Create a token in Vercel</HostLink>, tokenNote: 'Choose Create, give it access to the account or team you publish to, then copy the token Vercel shows.' })}
           onSubmit={connect}
@@ -241,11 +295,25 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
       ) : (
         <>
           {verified && !problem && listed && <HostVerified>{verified} {projects.length ? 'Name your website’s address below, or use a site already on Vercel.' : 'Name your website’s address below to create its site.'}</HostVerified>}
-          {refused && !problem && <HostProblem>Vercel refused the saved token for a publish. Disconnect, then test and connect a new token.</HostProblem>}
           {said('list', 'disconnect')}
-          {problem?.at === 'list' && (
-            <div className="host-panel-actions">
-              <button type="button" className="btn" aria-disabled={off || loading || undefined} onClick={() => !off && !loading && void load()}>
+          {/* A refusal is said once, in the account row above (#3073), with what fixes it here. */}
+          {(problem?.at === 'list' || refused) && (
+            <div className={`host-panel-actions${refused ? ' host-panel-refused' : ''}`}>
+              {refused && (
+                <button
+                  type="button"
+                  className="btn"
+                  aria-disabled={off || undefined}
+                  onClick={() => {
+                    if (off) return;
+                    setReplacing(true);
+                    focusNext.current = 'token';
+                  }}
+                >
+                  Replace token
+                </button>
+              )}
+              <button type="button" className="btn" aria-disabled={off || loading || undefined} onClick={() => !off && !loading && void load(true)}>
                 <RefreshCw size={12} aria-hidden /> Try again
               </button>
             </div>
@@ -316,6 +384,7 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
                 onRefresh={() => void load()}
                 refreshDisabled={off || loading}
                 testId="vercel-projects"
+                open={!!gone?.deleted}
               />
             </>
           )}

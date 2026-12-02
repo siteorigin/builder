@@ -11,7 +11,7 @@ import { hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public
 import { settledDeployTarget } from '@shared/deploy-target';
 import { isPasswordHost, passwordProtected } from '@shared/site-visibility';
 import { api, getState, setState, type State } from '../store';
-import { hostingRunBusy, publishModeOf, startHostingRun, targetChanges, targetPublishable, type RunStop } from './hosting-run';
+import { heldGone, hostingRunBusy, publishModeOf, startHostingRun, targetChanges, targetPublishable, type RunStop } from './hosting-run';
 import { firstBlocker, publishStopsNow, type PublishFocus } from './publish-readiness';
 import { isRemoteShell } from './remote-session';
 
@@ -41,7 +41,8 @@ async function readTarget(bindingId: string, mode: NonNullable<ReturnType<typeof
   const connection = status?.ok ? status.connections.find((c) => c.provider === binding?.provider) : null;
   // Only the site the toolbar names: one changed since it said so is checked in the dialog first, and so is one whose
   // account is no longer connected, where the dialog asks for one (#2653).
-  if (!binding || binding.id !== bindingId || !targetPublishable(binding, connection, mode)) return { stop: 'target' };
+  // Nor one a publish found its host no longer has (#3073): the dialog says what a list of its sites finds.
+  if (!binding || binding.id !== bindingId || !targetPublishable(binding, connection, mode) || heldGone(binding.id)) return { stop: 'target' };
   return { ...binding, env: !!connection?.capabilities.targets[binding.kind]?.env, accountName: namedAccount(connection, binding.connectionId) };
 }
 

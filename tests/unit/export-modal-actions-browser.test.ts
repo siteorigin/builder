@@ -353,8 +353,8 @@ const HOSTING_BRIDGE = `
   // window.__calls. A call held by window.__cf.hold[name] waits for window.__cf.release[name](answer?).
   // Netlify's stubs below answer every other host; a call for Cloudflare comes here.
   const cf = {
-    hostingConnect: async (provider, token) => {
-      window.__calls.push(['connect', provider, token]);
+    hostingConnect: async (provider, token, replace) => {
+      window.__calls.push(['connect', provider, token, ...(replace ? [replace] : [])]);
       const held = await window.__cf.wait('connect');
       if (held) return held;
       if (window.__cf.refuse) return { ok: false, code: 'auth-rejected', message: window.__cf.refuse };
@@ -3987,11 +3987,89 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
       await page.evaluate("window.__settlePublish({ ok: false, code: 'auth-rejected', message: 'Cloudflare refused the API token. It may be mistyped, rolled or expired: create a new token, then connect again.', warnings: [] })");
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
-      expect(await page.getByTestId('publish-target').innerText()).toContain('refused the saved token');
+      expect(await page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Cloudflare accepts the account again.');
       await host().getByRole('button', { name: 'Disconnect' }).click();
       await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
       await host().getByRole('button', { name: 'Test and connect' }).click();
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    });
+
+    const CF_BOUND = "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];";
+    const CF_REFUSED = { code: 'auth-rejected', message: 'Cloudflare refused the API token. It may be mistyped, rolled or expired: create a new token, then connect again.' };
+    /** A publish of the target as it stands, stopped before building with `answer`. */
+    const cfStopped = async (answer: object) => {
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      await page.evaluate(`window.__settlePublish(${JSON.stringify({ warnings: [], ...answer, ok: false })})`);
+    };
+
+    it('says a refused token once, in the account row, and replaces it for the same account (#3073)', async () => {
+      await open({ setup: CF_BOUND });
+      await cfStopped(CF_REFUSED);
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token');
+      expect(await host().locator('.host-panel-state.is-connected').count()).toBe(0);
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+      expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
+      expect(await host().innerText()).not.toContain('rolled');
+      expect(await host().getByRole('button', { name: 'Try again' }).count()).toBe(1);
+      await host().getByRole('button', { name: 'Replace token' }).click();
+      await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
+      await host().getByRole('button', { name: 'Test and connect' }).click();
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      expect((await calls()).filter((c) => c[0] === 'connect').at(-1)).toEqual(['connect', 'cloudflare', 'cf-token-0123456789abcdef', 'hc_0f0123456789abcdef012345']);
+      expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+      expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|rolled/);
+    });
+
+    it('leaves no word of a refused token once Try again finds it works again (#3073)', async () => {
+      await open({ setup: CF_BOUND });
+      await cfStopped(CF_REFUSED);
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token');
+      await page.evaluate(`window.__cf.listAnswer = ${JSON.stringify({ ok: false, ...CF_REFUSED })}`);
+      await host().getByRole('button', { name: 'Try again' }).click();
+      await expect.poll(() => host().getByTestId('cloudflare-problem').innerText()).toContain('rolled');
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      await page.evaluate('window.__cf.listAnswer = undefined');
+      await host().getByRole('button', { name: 'Try again' }).click();
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+      expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|rolled/);
+    });
+
+    it('keeps a refused token held when a list asked before the refusal answers after it (#3073)', async () => {
+      // The list read on opening, still on its way as the publish is refused.
+      await open({ setup: CF_BOUND + ' window.__cf.hold.list = true;' });
+      await expect.poll(() => page.evaluate('(window.__cf.held.list ?? []).length')).toBe(1);
+      await page.evaluate('window.__cf.hold.list = false');
+      await cfStopped(CF_REFUSED);
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token');
+      await page.evaluate('window.__cf.release.list()');
+      await expect.poll(() => page.evaluate('window.__cf.held.list.length')).toBe(1);
+      // Read before Cloudflare refused it, the list says nothing of the token now.
+      await new Promise((r) => setTimeout(r, 200));
+      expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token');
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      // Try again, asked since: it works again.
+      await host().getByRole('button', { name: 'Try again' }).click();
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    });
+
+    it('drops a project Cloudflare deleted from the list and from Publish, opening the projects to choose another (#3073)', async () => {
+      await open({ setup: CF_BOUND + " window.__cf.sites = [...window.__cf.sites, { id: 'shop-site', name: 'shop-site', accountId: 'acc-a', kind: 'pages', url: 'https://shop-site.pages.dev' }];" });
+      await page.evaluate("window.__cf.sites = window.__cf.sites.filter((s) => !(s.accountId === 'acc-a' && s.id === 'studio-site'))");
+      await cfStopped({ code: 'not-found', message: 'Cloudflare no longer has studio-site, or the saved token can’t reach it, so nothing was built. Choose the site again, then publish.' });
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('studio-site was deleted on Cloudflare. Choose another site or create one.');
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+      await expect.poll(() => host().getByTestId('cloudflare-projects').locator('li strong').allTextContents()).toEqual(['shop-site']);
+      expect(await host().getByTestId('cloudflare-projects').locator('li.is-bound').count()).toBe(0);
+      expect(await host().getByTestId('cloudflare-projects-fold').getAttribute('open')).not.toBeNull();
+      await row('shop-site.pages.dev').getByRole('button', { name: SITE_ACTION }).click();
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to shop-site');
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      expect(await page.getByTestId('publish-target').innerText()).not.toContain('deleted');
     });
 
     it('holds Publish while another project of the account is being chosen', async () => {
@@ -4178,7 +4256,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await host().waitFor();
         await expect.poll(() => host().getByTestId('cloudflare-permission').innerText()).toContain('Account › Workers Scripts › Edit');
         // Cloudflare already said no: nothing is built for it.
-        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Cloudflare refused the saved token.');
+        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Cloudflare accepts the account again.');
         expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
         await publishButton().click({ force: true });
         expect(await page.evaluate('window.__publishes.length')).toBe(0);
@@ -4199,7 +4277,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await chooseDestination(page, 'Netlify');
         await radio('Site with server').click();
         await expect.poll(() => radio('Site with server').getAttribute('aria-checked')).toBe('true');
-        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Cloudflare refused the saved token.');
+        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Cloudflare accepts the account again.');
         expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
         // A Worker in an account the token may use is chosen: the full site publishes there.
         await showCloudflare();
@@ -4221,7 +4299,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await radio('Site with server').click();
         await expect.poll(() => radio('Site with server').getAttribute('aria-checked')).toBe('true');
         await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-api on Studio’s Cloudflare');
-        expect(await page.getByTestId('publish-target').innerText()).toContain('Cloudflare refused the saved token.');
+        expect(await page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Cloudflare accepts the account again.');
         expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
       });
 
@@ -4593,7 +4671,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await netlify().getByRole('button', { name: 'Try again' }).click();
     await page.waitForTimeout(200);
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
-    expect(await page.getByTestId('publish-target').innerText()).toContain('refused the saved token');
+    expect(await page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Netlify accepts the account again.');
   });
 
   it('holds Publish once Netlify refuses the saved token, on whichever host is shown, until it is replaced', async () => {
@@ -4601,7 +4679,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('it may have been revoked');
     await chooseDestination(page, 'Vercel');
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
-    expect(await page.getByTestId('publish-target').innerText()).toContain('refused the saved token');
+    expect(await page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Netlify accepts the account again.');
     await chooseDestination(page, 'Netlify');
     await netlify().getByRole('button', { name: 'Replace token' }).click();
     await page.evaluate('window.__listAnswer = undefined');
@@ -4677,6 +4755,85 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
     await netlify().getByRole('button', { name: 'Try again' }).click();
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  /** A publish of the target as it stands, stopped before building with `answer`. */
+  const publishStopped = async (answer: object) => {
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settlePublish(${JSON.stringify({ warnings: [], ...answer, ok: false })})`);
+  };
+  const REVOKED = { code: 'auth-rejected', message: 'Netlify refused the token: it may have been revoked or expired.' };
+
+  it('says a refused token once, in the account row, never as connected (#3073)', async () => {
+    await open();
+    await publishStopped(REVOKED);
+    await expect.poll(() => netlify().getByTestId('netlify-account').innerText()).toBe('Netlify refused the saved token');
+    expect(await netlify().locator('.host-panel-state.is-connected').count()).toBe(0);
+    expect(await netlify().getByRole('button', { name: 'Replace token' }).count()).toBe(1);
+    expect(await netlify().getByRole('button', { name: 'Try again' }).count()).toBe(1);
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    // Not again in a banner above it, nor on the target card: the account row is where it is fixed.
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+    expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
+    expect(await netlify().innerText()).not.toContain('revoked');
+    // The focus a result would have taken goes to what fixes it.
+    expect(await page.evaluate('document.activeElement?.textContent')).toBe('Replace token');
+  });
+
+  it('leaves no word of a refused token once Try again finds it works again (#3073)', async () => {
+    await open();
+    await publishStopped(REVOKED);
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+    // Still refused when tried again: nothing changes.
+    await page.evaluate(`window.__listAnswer = ${JSON.stringify({ ok: false, ...REVOKED })}`);
+    await netlify().getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('revoked');
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    expect(await netlify().getByTestId('netlify-account').innerText()).toBe('Netlify refused the saved token');
+    await page.evaluate('window.__listAnswer = undefined');
+    await netlify().getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+    expect(await page.getByTestId('publish-alert').innerText()).toBe('');
+    expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|revoked/);
+  });
+
+  it('drops a site Netlify deleted from the list and from Publish, opening the sites to choose another (#3073)', async () => {
+    await open();
+    // Gone at Netlify: its list no longer has it.
+    await page.evaluate("window.__sites = window.__sites.filter((s) => s.id !== 'site-1')");
+    await publishStopped({ code: 'not-found', message: 'Netlify no longer has test-studio, or the saved token can’t reach it, so nothing was built. Choose the site again, then publish.' });
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('test-studio was deleted on Netlify. Choose another site or create one.');
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    // Said once, on the card: not as the stop's own message above it.
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+    await expect.poll(netlifySiteNames).toEqual(['other-site']);
+    expect(await netlifyInUse()).toEqual([]);
+    expect(await netlify().getByTestId('netlify-sites-fold').getAttribute('open')).not.toBeNull();
+    // The focus the stop took goes on to the sites to choose from: the new site's address leads them (#2866).
+    await expect.poll(() => newSite().evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
+    // Closed and opened again, it is still held, and said the same way.
+    await page.evaluate('window.__reopen()');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('test-studio was deleted on Netlify. Choose another site or create one.');
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    await expect.poll(netlifySiteNames).toEqual(['other-site']);
+    await siteButton(netlifySites(), 'other-site').click();
+    await page.evaluate('window.__settleBind()');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site');
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    expect(await page.getByTestId('publish-target').innerText()).not.toContain('deleted');
+  });
+
+  it('keeps Publish for a site Netlify still lists after it could not be reached, saying only the stop (#3073)', async () => {
+    await open();
+    await publishStopped({ code: 'not-found', message: 'Netlify no longer has test-studio, or the saved token can’t reach it, so nothing was built. Choose the site again, then publish.' });
+    // Read again, the list still has it: not said to be deleted, and Publish is back.
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    await expect.poll(netlifyInUse).toEqual(['test-studio']);
+    expect(await page.getByTestId('publish-target').innerText()).not.toContain('deleted');
+    expect(await page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('not-found');
   });
 
   describe('browser sign-in on the host cards (#2636)', () => {

@@ -5,7 +5,7 @@
  * however it was started. Everything that comes back is checked against the project and the run it was asked for: an
  * answer for a project closed meanwhile, or for an earlier run, changes nothing.
  */
-import { connectedAccount, HOSTING_CANCELLED, hostingCan, hostWithAccount, type HostingBinding, type HostingCheckLiveResult, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt, type WebServerBackup, type WebServerIdentityShown } from '@shared/hosting';
+import { connectedAccount, HOSTING_CANCELLED, hostingCan, hostWithAccount, type HostingAccount, type HostingBinding, type HostingCheckLiveResult, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt, type HostingSite, type WebServerBackup, type WebServerIdentityShown } from '@shared/hosting';
 import { runsOnNode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { api, getState, setState } from '../store';
@@ -65,6 +65,56 @@ export function targetPublishable(binding: HostingBinding | null, connection: Ho
   // A web server folder has no account at the host: it signs in with the credential kept for it (#2659).
   return !!binding && !!connection?.available && (!!binding.server || !!connectedAccount(connection, binding.connectionId)) && !refused.includes(binding.provider) && binding.mode === mode && hostingCan(connection.capabilities, binding.kind, mode);
 }
+
+/**
+ * Whether a list of the host's sites, read after a publish found it no longer has `binding` (#3073), says the target was
+ * deleted: true when the list leaves it out of an account it reads with the same connection, false when it still has
+ * it. Null when it can't say: another connection's list, an account (or a kind of target in it) the token can't read,
+ * or a list cut short that leaves it out.
+ */
+export function goneFromList(binding: HostingBinding, listed: { connectionId?: string; accounts: readonly HostingAccount[]; sites: readonly HostingSite[]; partial?: true }): boolean | null {
+  if (listed.connectionId && binding.connectionId && listed.connectionId !== binding.connectionId) return null;
+  const account = listed.accounts.find((a) => a.id === binding.accountId);
+  if (!account || account.denied?.includes(binding.kind)) return null;
+  // A list cut short by the host's pages may have left it out: only one that has it says anything.
+  return listed.sites.some((s) => s.id === binding.siteId && s.accountId === binding.accountId && s.kind === binding.kind) ? false : listed.partial ? null : true;
+}
+
+/** A target a publish stopped at because its host no longer has it, or the token can't reach it (#3073). */
+export interface GoneTarget {
+  bindingId: string;
+  mode: HostingPublishMode;
+  provider: HostingProviderId;
+  /** The report of the publish that stopped. */
+  report: string;
+  /** A list of the host's sites read since leaves it out of an account the token still reads: it was deleted. */
+  deleted: boolean;
+}
+
+/**
+ * Targets publishes found gone (#3073), by binding ID, for as long as the app runs: from whichever start, a dialog
+ * opened then or later, and Publish changes, hold them until a list read since finds them still there. Another target
+ * chosen is another binding, never held.
+ */
+const goneTargets = new Map<string, GoneTarget>();
+
+/** The target `bindingId` names, while a publish found it gone and nothing since found it still there. */
+export const heldGone = (bindingId: string | undefined): GoneTarget | null => (bindingId ? (goneTargets.get(bindingId) ?? null) : null);
+
+/**
+ * What a list read since the publish that stopped at `report` found of its target, `bindingId`: deleted, or still there
+ * (let go). A list read for another target says nothing of it.
+ */
+export function settleHeldGone(report: string, deleted: boolean, bindingId: string): boolean {
+  const g = goneTargets.get(bindingId);
+  if (!g || g.report !== report) return false;
+  if (!deleted) goneTargets.delete(bindingId);
+  else if (!g.deleted) goneTargets.set(bindingId, { ...g, deleted: true });
+  return true;
+}
+
+/** The target `bindingId` names, chosen again (re-created under the same name, say): no longer held. */
+export const releaseHeldGone = (bindingId: string): boolean => goneTargets.delete(bindingId);
 
 /** Connections and targets being changed, by a dialog open now or one closed since: no publish starts meanwhile. */
 export const targetChanges = new Set<Promise<void>>();
@@ -161,7 +211,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     } else patch(j, { progress: p });
   });
   const current = () => job === j && getState().snapshot?.workspaceKey === j.opening && (o.alive?.() ?? true);
-  const say = (outcome: PublishOutcome) => void (current() && patch(j, { outcome: { ...outcome, mode: j.mode, report: nextReport() } as ShownOutcome }));
+  const say = (outcome: PublishOutcome, report = nextReport()) => void (current() && patch(j, { outcome: { ...outcome, mode: j.mode, report } as ShownOutcome }));
   const cancelled = (): HostingPublishResult => ({ ok: false, code: 'cancelled', message: HOSTING_CANCELLED, warnings: [] });
   let stopped: RunStop | null = null;
   try {
@@ -218,7 +268,13 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     // A web server asks first: its identity to accept, or what to do about the website in its folder (#2659).
     else if (r.code === 'untrusted-server' && 'identity' in r) say({ kind: 'trust', identity: r.identity, message: r.message, bindingId: binding.id, ...(r.backup ? { backup: r.backup } : {}) });
     else if (r.code === 'existing-site' && 'found' in r) say({ kind: 'existing-site', found: r.found, message: r.message, bindingId: binding.id, ...(r.backup ? { backup: r.backup } : {}) });
-    else say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, bindingId: binding.id, ...('details' in r && r.details ? { details: r.details } : {}), ...('backup' in r && r.backup ? { backup: r.backup } : {}) });
+    else {
+      const report = nextReport();
+      // The host no longer has the target, or the token can't reach it (#3073): held, whoever sees it next, until a list
+      // of its sites read since says which. A web server's folder is corrected in its own controls (#2659).
+      if (r.code === 'not-found' && binding.provider !== 'web-server' && current()) goneTargets.set(binding.id, { bindingId: binding.id, mode: j.mode, provider: binding.provider, report, deleted: false });
+      say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, bindingId: binding.id, ...('details' in r && r.details ? { details: r.details } : {}), ...('backup' in r && r.backup ? { backup: r.backup } : {}) }, report);
+    }
     return current() ? { kind: 'done', binding, result: r } : { kind: 'gone' };
   } catch (e) {
     say({ kind: 'failed', code: 'failed', message: UNEXPECTED, warnings: [], details: (e as Error).message });
@@ -302,7 +358,10 @@ export const keepOutcome = (opening: string | undefined, outcome: ShownOutcome |
 /** What was kept for a dialog opening on `opening`: the dialog takes it once (keepOutcome(.., null) after). */
 export const keptOutcome = (opening: string | undefined): ShownOutcome | null => (kept && kept.opening === opening ? kept.outcome : null);
 
-/** The host a kept outcome says refused its token, and for which way of publishing, for the dialog opening on `opening`. */
-export const keptRefusal = (opening: string | undefined): { provider: HostingProviderId; mode?: HostingPublishMode } | null =>
+/**
+ * The host a kept outcome says refused its token, for which way of publishing, and that outcome's report (put away once
+ * the host takes the token again, #3073), for the dialog opening on `opening`.
+ */
+export const keptRefusal = (opening: string | undefined): { provider: HostingProviderId; report: string; mode?: HostingPublishMode } | null =>
   // A web server has no saved token to refuse: a refused password is corrected in its own controls (#2659).
-  kept && kept.opening === opening && kept.provider && kept.provider !== 'web-server' && kept.outcome.kind === 'failed' && kept.outcome.code === 'auth-rejected' ? { provider: kept.provider, ...(kept.outcome.mode ? { mode: kept.outcome.mode } : {}) } : null;
+  kept && kept.opening === opening && kept.provider && kept.provider !== 'web-server' && kept.outcome.kind === 'failed' && kept.outcome.code === 'auth-rejected' ? { provider: kept.provider, report: kept.outcome.report, ...(kept.outcome.mode ? { mode: kept.outcome.mode } : {}) } : null;
