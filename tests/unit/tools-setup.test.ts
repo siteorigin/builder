@@ -131,8 +131,9 @@ vi.mock('node:child_process', async (importOriginal) => {
   };
 });
 
-const { WARMER_LIMITS, dependenciesReady, prepareDependencies, stageDependencies, starterTools, stopWarmers } = await import('../../src/main/runtime/manager');
+const { WARMER_LIMITS, dependenciesReady, keepToolsLocal, prepareDependencies, stageDependencies, starterTools, stopWarmers } = await import('../../src/main/runtime/manager');
 const { ToolsDownloadError, lockedPackages } = await import('../../src/main/runtime/availability');
+const { darwinCloudFiles, setCloudFiles, SYNC_IGNORE_ATTRIBUTE } = await import('../../src/main/runtime/cloud-files');
 
 const require = createRequire(import.meta.url);
 const npmDir = dirname(require.resolve('npm/package.json'));
@@ -371,6 +372,76 @@ describe('a development build, with no tools shipped', () => {
     abort.abort();
     await expect(done).rejects.toThrow('Canceled');
     expect(npm.runs).toEqual([]);
+  });
+});
+
+describe('tools a cloud drive left in the cloud only (macOS)', () => {
+  /** A cloud drive standing in for iCloud: the folders it was told to leave unsynced, and those with files it evicted. */
+  const drive = { kept: new Set<string>(), evicted: new Set<string>(), looks: 0, refuses: false };
+  beforeEach(() => {
+    drive.kept.clear();
+    drive.evicted.clear();
+    drive.looks = 0;
+    drive.refuses = false;
+    setCloudFiles({
+      cloudOnly: async (dir) => (drive.looks++, drive.evicted.has(dir) && !drive.kept.has(dir)),
+      keepLocal: async (dir) => (drive.refuses ? false : (drive.kept.add(dir), true))
+    });
+  });
+  afterEach(() => setCloudFiles(null));
+  const modules = () => join(project, 'node_modules');
+  const readMarker = () => JSON.parse(readFileSync(marker(), 'utf8'));
+
+  it('sets up again tools set up before they were kept local whose files are now in the cloud only, and keeps them local', async () => {
+    // Set up where they could not be marked then (the stall a reopened project hit: the preview's start waited on a
+    // download for every file it loaded).
+    drive.refuses = true;
+    await install();
+    expect(readMarker().local).toBeUndefined();
+    expect(await dependenciesReady(project)).toBe(true);
+    drive.evicted.add(modules());
+    expect(await dependenciesReady(project)).toBe(false);
+    // Set up again, they are marked never to be synced, and need no look after.
+    drive.refuses = false;
+    await install();
+    expect(drive.kept.has(modules())).toBe(true);
+    expect(readMarker().local).toBe(true);
+    drive.looks = 0;
+    expect(await dependenciesReady(project)).toBe(true);
+    expect(drive.looks).toBe(0);
+  });
+
+  it('marks tools found set up and whole local once, and looks no more after', async () => {
+    drive.refuses = true;
+    await install();
+    drive.refuses = false;
+    expect(await dependenciesReady(project)).toBe(true);
+    expect(drive.looks).toBe(1);
+    await keepToolsLocal(project);
+    expect(drive.kept.has(modules())).toBe(true);
+    expect(readMarker()).toMatchObject({ local: true, lockHash: expect.any(String) });
+    expect(await dependenciesReady(project)).toBe(true);
+    expect(drive.looks).toBe(1);
+  });
+
+  it('leaves the marker as it was when the tools cannot be marked, or there is none', async () => {
+    await keepToolsLocal(project);
+    expect(existsSync(marker())).toBe(false);
+    drive.refuses = true;
+    await install();
+    const before = readFileSync(marker(), 'utf8');
+    await keepToolsLocal(project);
+    expect(readFileSync(marker(), 'utf8')).toBe(before);
+  });
+
+  it.runIf(process.platform === 'darwin')('marks a folder with the attribute macOS leaves unsynced, and finds no file in the cloud only in a local one', async () => {
+    const dir = join(root, 'node_modules');
+    mkdirSync(join(dir, 'vite'), { recursive: true });
+    writeFileSync(join(dir, 'vite', 'package.json'), '{}');
+    expect(await darwinCloudFiles.cloudOnly(dir)).toBe(false);
+    expect(await darwinCloudFiles.keepLocal(dir)).toBe(true);
+    const { execFileSync } = await import('node:child_process');
+    expect(execFileSync('/usr/bin/xattr', ['-p', SYNC_IGNORE_ATTRIBUTE, dir], { encoding: 'utf8' }).trim()).toBe('1');
   });
 });
 

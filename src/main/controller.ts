@@ -211,7 +211,7 @@ import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFo
 import { LibraryImageReader } from './project/library-image';
 import { watchTree, type FolderWatch } from './folder-watch';
 import { importSamples, type SampleCache } from './project/starter-samples';
-import { DevServer, buildProject, dependenciesReady, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, type BuildOutcome, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
+import { DevServer, buildProject, dependenciesReady, keepToolsLocal, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, type BuildOutcome, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
 import { declaredTestScript, runProjectTests } from './runtime/project-tests';
 import { codeFilePath, createCodeFile, deleteCodeFile, listCodeFiles, projectFile, readCodeFile, renameCodeFile, saveCodeFile, type CodeChangeOptions } from './project/code-files';
@@ -3185,6 +3185,8 @@ export class Controller {
     if (this.session !== session) return;
     // Found set up; tools that are not are looked at once the install below has ended, and until then are being set up.
     if (ready) this.toolsLooked.add(session);
+    // Tools set up before they were marked never to be synced by a cloud drive are marked now, off the start's path.
+    if (ready && !session.readOnly) void keepToolsLocal(session.dir);
     if (!ready) {
       if (session.readOnly) {
         this.status({ state: 'error', message: 'The preview is not available while this project is read-only, because its website tools are not set up.' });

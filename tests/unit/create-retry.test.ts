@@ -57,6 +57,7 @@ vi.mock('../../src/main/runtime/manager', async () => {
   };
   return {
     dependenciesReady: async () => deps.ready,
+    keepToolsLocal: async () => {},
     prepareDependencies,
     stageDependencies: (dir: string, files: Record<string, string>, signal?: AbortSignal) => {
       const staged = { dir, held: readdirSync(dir).sort(), discarded: false, files };
