@@ -4,7 +4,7 @@ import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
 import { Check, Component, LockOpen, MessageCircleQuestion, NotebookPen, ShieldCheck, SquareDashed } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { openDialogs, openMenus, useMenu, useWindowWidth, type MenuItem } from './components/ui';
-import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, leaveSiteSettings, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleSidebar, useStore, aiOpenAsked, layoutChange, layoutDrivenNow, type LeftTab, type RightTab, type State } from './store';
+import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, leaveSiteSettings, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleRightPanel, toggleSidebar, useStore, aiOpenAsked, layoutChange, layoutDrivenNow, type LeftTab, type RightTab, type State } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
@@ -12,6 +12,7 @@ import { Canvas, showEditedPage, stepVisitor, visitAddress } from './panels/Canv
 import { entryRoute } from '@shared/collections';
 import { saveOpenPost } from './lib/post-draft';
 import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from './lib/workspace';
+import { focusWritingShown } from './lib/focus-writing';
 import { waitingPreview } from './lib/posts';
 import { followSmallWindowEdits } from './lib/small-window-pages';
 import { entryNounLower, inSentence } from './lib/content';
@@ -167,7 +168,7 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   }
   // With Shift held, macOS reports the backslash key as "|".
   if (mod && (key === '\\' || key === '|')) {
-    if (shift) setState({ dockOpen: !s.dockOpen });
+    if (shift) toggleRightPanel();
     // Inside the SEO view or the writer, its own list: the workspace stays either way (#2886).
     else toggleSidebar();
     return true;
@@ -578,16 +579,17 @@ export function Editor() {
   // not opened one meanwhile (below).
   useLayoutEffect(() => {
     const s = getState();
+    // The window's room, not the author: focus writing mode stays through it (#3028).
     if (!onePanel) {
       const from = beforeZoom.current;
       beforeZoom.current = null;
       // Only in the same workspace: one entered or left since (#2886) is the author's own choice of list.
-      if (from && from.opening === opening && !s.leftTab && s.workspace === from.workspace) setState({ leftTab: from.leftTab });
+      if (from && from.opening === opening && !s.leftTab && s.workspace === from.workspace) setState({ leftTab: from.leftTab, focusWriting: s.focusWriting });
       return;
     }
     if (!s.leftTab || !(s.dockOpen || s.aiOpen)) return;
     beforeZoom.current = { opening, leftTab: s.leftTab, workspace: s.workspace };
-    setState({ leftTab: null });
+    setState({ leftTab: null, focusWriting: s.focusWriting });
   }, [onePanel, opening]);
   // A list the author opens meanwhile is their choice: widening brings back nothing over it, or after they close it.
   useEffect(
@@ -616,6 +618,9 @@ export function Editor() {
   const siteSetting = workspace === 'site';
   const siteOffered = leftTabs.some((t) => t.id === 'site');
   const covered = canvasCovered(workspace);
+  // Focus writing mode (#3028): the rails and the side panels are out of sight, still mounted and as they were, and the
+  // writer takes the window's width.
+  const focusing = useStore(focusWritingShown);
   // A field with focus in the Inspector is left as the SEO view comes in front, the first time too (it is built then).
   useLeaveInspectorForSeo();
   // What the AI column's mark says while a run goes on: a solid pulse while it works, a ring while it waits for you.
@@ -700,6 +705,13 @@ export function Editor() {
       // no typing: it leaves the SEO view or Site settings all the same. Held down, it
       // acts once, so the repeats never reach the page the view has just given back.
       if (e.key === 'Escape' && e.repeat) return;
+      // Escape in the writer leaves focus writing mode (#3028), once nothing in it took the key first: a tooltip, a field
+      // putting its saved text back, a popover or menu (above), a dialog (above).
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && !getState().modal && focusWritingShown(getState()) && (e.target as Element | null)?.closest?.('.post-writer-holder')) {
+        e.preventDefault();
+        setState({ focusWriting: null });
+        return;
+      }
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
       const typing = isTyping(e) && !(e.key === 'Escape' && (getState().workspace === 'seo' || getState().workspace === 'site') && ((e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) || (getState().workspace === 'site' && e.target instanceof HTMLSelectElement))) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
       // F6 is the capture listener's alone (onPaneKey), with or without a modifier.
@@ -1057,7 +1069,7 @@ export function Editor() {
         {modeAnnouncement}
       </span>
       {!remoteShell && <GetStartedStatus />}
-      <div className="workspace">
+      <div className={`workspace${focusing ? ' focus-writing' : ''}`}>
         <Rail tabs={leftTabs} />
         {/* Each view is built the first time it shows, and stays mounted while hidden from then on, so a search,
             expanded layers or scroll position survive switching; it is held while hidden, so it does no work for what
@@ -1088,7 +1100,7 @@ export function Editor() {
         <div className="canvas-holder" inert={covered || undefined}>
           <Canvas />
         </div>
-        <div className="post-writer-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }} hidden={!writing}>
+        <div className="post-writer-holder" tabIndex={-1} style={focusing ? { left: 0, right: 0 } : { left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }} hidden={!writing}>
           {timedPanel('postWriter', <PostWriter hidden={!writing} />)}
         </div>
         <div className="seo-view-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }} hidden={!seoing}>
