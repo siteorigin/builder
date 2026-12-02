@@ -8,7 +8,7 @@
      the value. Changed values follow the inspector's rule: the reset beside the name is the mark. */
   /* The column's head names the panel, so this sticky row carries only the jump links: the same 36px sub-row as the AI's
      conversation row, wrapping rather than clipping in a narrow column. */
-  .insp-head.ss-head { box-sizing: border-box; min-height: 36px; padding: 5px 14px; justify-content: center; }
+  .insp-head.ss-head { padding-top: 5px; padding-bottom: 6px; }
   .ss-head .insp-jump { flex-wrap: wrap; gap: 2px 3px; margin: 0 -4px; }
   .ss-head .insp-jump button { padding: 0 4px; color: var(--text-2); }
   .ss-head .insp-jump button:focus-visible { outline-offset: 1px; }
