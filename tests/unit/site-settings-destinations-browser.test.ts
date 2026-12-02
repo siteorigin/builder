@@ -213,7 +213,8 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     ['description', 'project-summary'],
     ['notes', 'project-notes'],
     ['handover', 'project-handover'],
-    ['contentMode', 'project-content-mode']
+    ['contentMode', 'project-content-mode'],
+    ['publishPostsLive', 'project-publish-posts-live']
   ];
 
   for (const [field, focused] of PROJECT_FIELDS) {
@@ -252,6 +253,10 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     expect(await group.getByLabel('Project summary').count()).toBe(1);
     expect(await group.getByLabel('AI working notes').count()).toBe(1);
     expect(await group.getByRole('switch', { name: /Lock design \(Content mode\)/ }).count()).toBe(1);
+    // Off by default, saying what it publishes (#3069).
+    const live = group.getByRole('switch', { name: /Update live site when publishing posts/ });
+    expect(await live.getAttribute('aria-checked')).toBe('false');
+    expect(await group.getByText('Updating it publishes every saved change to the site, not just the post.', { exact: false }).count()).toBe(1);
     await page.keyboard.type('A pottery studio in Hobart.');
     await page.keyboard.press('Tab');
     await expect.poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)')).toEqual([{ type: 'brief.update', description: 'A pottery studio in Hobart.' }]);
@@ -267,6 +272,9 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await page.evaluate("window.open('baseUrl')");
     await page.evaluate("window.project('notes')");
     await landed('project-notes');
+    // Set up for a client before the handover, as the lock is (#3069).
+    await page.evaluate("window.project('publishPostsLive')");
+    await landed('project-publish-posts-live');
     await page.evaluate('window.content(false)');
     await expect.poll(() => page.evaluate('window.offered()')).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'text']);
   });
@@ -277,7 +285,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       await page.evaluate("window.open('name')");
       await landed('site-name');
       expect(await page.evaluate('window.offered()')).toEqual(['details', 'visibility', 'search', 'redirects', 'code', 'text']);
-      expect(await page.locator('#project-summary, #project-notes, #project-handover, #project-content-mode').count()).toBe(0);
+      expect(await page.locator('#project-summary, #project-notes, #project-handover, #project-content-mode, #project-publish-posts-live').count()).toBe(0);
       expect(await page.evaluate("window.project('notes')")).toBe(false);
     });
   }

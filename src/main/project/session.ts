@@ -912,6 +912,24 @@ export interface SessionEvent {
 /** A canonical file changed on disk since the app last read or wrote it. */
 const MANIFEST = 'siteorigin.project.json';
 
+/**
+ * The manifest's fields saved outside History: how the working copy opens for editing (Content mode, #2403) and whether
+ * its writer updates the live site (#3069). A step is told apart from the manifest it left without them, and puts back
+ * a manifest that keeps them as they are now, so turning one on never stops an earlier rename being undone.
+ */
+const OUTSIDE_HISTORY = ['editingMode', 'publishPostsLive'] as const;
+const historyManifest = (text: string): Record<string, unknown> => {
+  const m = JSON.parse(text) as Record<string, unknown>;
+  for (const k of OUTSIDE_HISTORY) delete m[k];
+  return m;
+};
+/** The manifest text `text` with the fields saved outside History as `now` has them. */
+const manifestKeeping = (text: string, now: ProjectState['manifest']): string => {
+  const m = historyManifest(text);
+  for (const k of OUTSIDE_HISTORY) if (now[k] !== undefined) m[k] = now[k];
+  return toJson(m);
+};
+
 export class DiskConflictError extends Error {
   constructor(public path: string) {
     super(`${path} was changed outside SiteOrigin Builder. Your edit was not saved so the external change is kept.`);
@@ -6542,6 +6560,29 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
+   * Whether the document at `path`, `cur` now, is the one a step left (`hash`) as History sees it: for the manifest,
+   * whatever the fields saved outside History (OUTSIDE_HISTORY) say.
+   */
+  private async sameInHistory(path: string, cur: string | undefined, hash: string | null): Promise<boolean> {
+    if (path !== MANIFEST_FILE || cur === undefined || hash === null) return false;
+    try {
+      return sameValue(historyManifest(cur), historyManifest(await this.getBlob(hash)));
+    } catch {
+      return false;
+    }
+  }
+
+  /** A document a step puts back, `text`: the manifest keeps the fields saved outside History as they are now. */
+  private inHistoryNow(path: string, text: string): string {
+    if (path !== MANIFEST_FILE) return text;
+    try {
+      return manifestKeeping(text, this.state.manifest);
+    } catch {
+      return text;
+    }
+  }
+
+  /**
    * Move history to `to`, an undo position: restore the documents of every entry between it and the current one, as
    * one change however many entries that is. Each entry's documents must still be as it left them (once the entries
    * nearer the present are taken back, or the ones before it redone), or nothing changes. Only where it arrives is
@@ -6565,13 +6606,13 @@ export class ProjectSession extends EventEmitter {
       for (const [path, d] of Object.entries(entry.docs)) {
         const cur = docs.get(path);
         const curHash = cur === undefined ? null : sha(cur);
-        if (curHash !== d[expect])
+        if (curHash !== d[expect] && !(await this.sameInHistory(path, cur, d[expect])))
           return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} "${entry.label}" because ${path} has changed since.`, recoverable: false } };
       }
       for (const [path, d] of Object.entries(entry.docs)) {
         const blob = d[target];
         if (blob === null) docs.delete(path);
-        else docs.set(path, await this.getBlob(blob));
+        else docs.set(path, this.inHistoryNow(path, await this.getBlob(blob)));
       }
     }
     // The project files AI steps wrote besides their documents (#1974), from where the steps start to where they end.
@@ -7112,9 +7153,9 @@ export class ProjectSession extends EventEmitter {
       const cur = docs.get(path);
       // A page whose translation review alone was changed since (an edit of another version flagged it) is put back
       // all the same: its records are taken back one by one below.
-      if ((cur === undefined ? null : sha(cur)) !== d.after && !reviewOnlyChange(stepOf.get(path)?.after, now(path))) return refuse(`${this.docName(path)} has changed since.`);
+      if ((cur === undefined ? null : sha(cur)) !== d.after && !reviewOnlyChange(stepOf.get(path)?.after, now(path)) && !(await this.sameInHistory(path, cur, d.after))) return refuse(`${this.docName(path)} has changed since.`);
       if (d.before === null) docs.delete(path);
-      else docs.set(path, await this.getBlob(d.before));
+      else docs.set(path, this.inHistoryNow(path, await this.getBlob(d.before)));
     }
     // The same gates as an Undo (see travel): a project that could not be saved or opened again is never made.
     const restored = collectionsFromDocs([...docs].filter(([p]) => collectionPathOf(p)).map(([p, c]) => [p, JSON.parse(c)]));

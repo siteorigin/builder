@@ -23,6 +23,7 @@ import { holdingWriterPlace } from '../lib/writer-place';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow } from '../components/ui';
 import { guestHeld, shellRole } from '../lib/remote-session';
+import { canSetPublishPostsLive, liveBinding, publishPostsLive, PUBLISH_POSTS_LIVE_CUE, updateLiveAfterPublish } from '../lib/publish-posts-live';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { RevisionDateField } from '../components/SeoFields';
 import { seoSlugKept, seoSlugUnsaved } from '../lib/post-seo';
@@ -528,6 +529,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // Focus writing mode (#3028): the rails and side panels out of sight while this article is written.
   const focusing = useStore(focusWritingShown);
   const focusToggle = useRef<HTMLButtonElement>(null);
+  // The bound site Publish and Move to drafts go on to update (#3069), while the project's setting says to.
+  const liveSite = useStore((s) => (liveBinding(s) ? s.snapshot?.publishStatus?.hostTarget?.site || 'the live site' : null));
+  // Off, with a live site this computer's own project can update: Publish's tooltip says how to have it update the site
+  // too, never on a save. Its notice's action is Update live site (#3068), so the cue is not there.
+  const offerSetting = useStore((s) => !!liveUpdateTarget(s) && !publishPostsLive(s.snapshot) && canSetPublishPostsLive(s.snapshot));
   /** The latest drop of image files, and whether this writer is still mounted: a late import is checked against both. */
   const dropRun = useRef(0);
   const mounted = useRef(true);
@@ -1391,7 +1397,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const noun = entryNounLower(collection);
     // The project it is published in: a reply landing once another is open says nothing there, nor offers its site.
     const opening = getState().snapshot?.workspaceKey;
+    // The site the bar said Publish would update, as it was clicked (#3069): only that one is published after it.
+    const bound = liveBinding(getState());
     if (!(await saveAll()) || slugHeld()) return notSaved(draftOn ? `Part of the ${noun} is not saved yet, so it stays as it is.` : `Part of the ${noun} is not saved yet, so it was not published.`);
+    // Another project open now: nothing of this one is changed, nor anything of that one.
+    if (getState().snapshot?.workspaceKey !== opening) return;
     // Publishing is written at the revision whose date was checked: a date changed since (here, in another window, or
     // in the file itself) refuses it, so a post never goes on the website on a date it was not checked at (#1115).
     let revision: number | undefined;
@@ -1426,8 +1436,17 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     }
     // Tracked so Save and leaving wait for it, but not counted as a field's refusal: a stale revision says so itself.
     const op = { type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, draft: draftOn } as never;
-    const r = await track(applyOps([op], draftOn ? `Move ${noun} to drafts` : `Publish ${noun}`, undefined, revision));
+    const r = await track(commitOps([op], draftOn ? `Move ${noun} to drafts` : `Publish ${noun}`, undefined, revision));
     if (!r) return;
+    // The project's setting on (#3069): the site is published at once, its progress, any blocker and the result in the
+    // toolbar's popover as for Publish changes. The entry's change is saved whatever that publish comes to.
+    if (bound && opening && r.workspaceKey === opening) {
+      const site = getState().snapshot?.publishStatus?.hostTarget?.site || 'the live site';
+      const live = await updateLiveAfterPublish(opening, bound, r.revision);
+      if (live === 'started') return toast(draftOn ? `Moved to drafts: updating ${site}.` : `Published: updating ${site}.`, 'success');
+      if (live === 'review') return toast(`${draftOn ? 'Moved to drafts' : 'Published'}. ${site} isn’t updated yet: see what the Publish dialog asks first.`, 'info');
+      if (live === 'busy') return toast(`${draftOn ? 'Moved to drafts' : 'Published'}. ${site} is being published already: publish changes again once that finishes, so it has this change too.`, 'info');
+    }
     // A record without a page of its own is on the website wherever a list of its collection shows it. With a host the
     // project publishes to in one click, it gets there once the live site is updated, which the notice offers (#3068).
     if (!opening || getState().snapshot?.workspaceKey !== opening) return;
@@ -1790,7 +1809,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         {!gone && (
           <div className="post-bar-actions">
             {!readOnly && !guest && published && (
-              <Tooltip state={`Takes the ${nounLower} off the website ${websiteUpdate(site).at} and keeps it as a draft`}>
+              <Tooltip state={liveSite ? `Takes the ${nounLower} off the website and updates ${liveSite} now, with every saved change to the site` : `Takes the ${nounLower} off the website ${websiteUpdate(site).at} and keeps it as a draft`}>
                 <button className="btn btn-sm btn-ghost" disabled={held} onClick={() => void publish(true)}>
                   Move to drafts
                 </button>
@@ -1846,7 +1865,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                   Save draft
                 </button>
                 {!guest && (
-                  <Tooltip state={`Publishes the ${nounLower}: it is on the website ${websiteUpdate(site).from}`}>
+                  <Tooltip state={liveSite ? `Publishes the ${nounLower} and updates ${liveSite} now, with every saved change to the site` : `Publishes the ${nounLower}: it is on the website ${websiteUpdate(site).from}${offerSetting ? `. ${PUBLISH_POSTS_LIVE_CUE}` : ''}`}>
                     <button className="btn btn-sm btn-primary" disabled={held} onClick={() => void publish(false)}>
                       <Send aria-hidden="true" /> Publish {nounLower}
                     </button>

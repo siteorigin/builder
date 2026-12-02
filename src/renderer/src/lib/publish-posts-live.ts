@@ -6,7 +6,7 @@
  * and only on this computer's own project, opened to edit, bound to a host and not already publishing.
  */
 import type { ProjectSnapshot } from '@shared/api';
-import { api, getState, toast, type State } from '../store';
+import { api, getState, shownAt, toast, type State } from '../store';
 import { hostingRunBusy } from './hosting-run';
 import { publishChanges, publishesInOneClick } from './publish-changes';
 import { isRemoteOpening } from './remote-snapshot';
@@ -23,23 +23,31 @@ export const canSetPublishPostsLive = (snap: Snap): boolean => !!snap && !!snap.
 /** What the setting does, in a line, wherever it can be turned on. */
 export const PUBLISH_POSTS_LIVE_HINT = 'When the site is connected to a host, Publish and Move to drafts in the writer also update the live site. Updating it publishes every saved change to the site, not just the post.';
 
-/**
- * Whether Publish and Move to drafts in the writer update the live site now: the setting on, for this computer's own
- * project opened to edit, bound to a host it publishes to in one click, with no publish under way and no dialog open.
- */
-export const updatesLiveOnPublish = (s: Pick<State, 'snapshot' | 'remote' | 'modal'>): boolean =>
-  publishPostsLive(s.snapshot) && publishesInOneClick(s) && !s.snapshot?.readOnly && !isRemoteShell(s) && !s.modal && !hostingRunBusy();
+/** How to turn the setting on, said in the writer's Publish tooltip while it is off and a host is bound. */
+export const PUBLISH_POSTS_LIVE_CUE = 'To update the live site with each Publish, turn on Update live site when publishing posts in Site settings › Project.';
 
 /**
- * After an entry of `opening` was published or moved to drafts: publish the site, as Publish changes does, when the
- * setting says to and nothing stands in its way. Whether it started; the publish's progress, a blocker (which opens the
- * Publish dialog) and its result are the toolbar's, as for Publish changes.
+ * The bound site the writer's Publish and Move to drafts go on to update, by its binding: the setting on, for this
+ * computer's own project opened to edit, bound to a host it publishes to in one click. Null otherwise.
  */
-export function updateLiveAfterPublish(opening: string): boolean {
+export const liveBinding = (s: Pick<State, 'snapshot' | 'remote'>): string | null =>
+  s.snapshot && publishPostsLive(s.snapshot) && publishesInOneClick(s) && !s.snapshot.readOnly && !isRemoteShell(s) ? (s.snapshot.publishStatus?.hostTarget?.bindingId ?? null) : null;
+
+/**
+ * After an entry of `opening` was published or moved to drafts at `revision`, with `bindingId` the site the writer said
+ * it would update when it was clicked: publish the site, as Publish changes does, once that revision is shown and while
+ * the same site is still the one to update. Its progress, a blocker (which opens the Publish dialog) and its result are
+ * the toolbar's popover's, and the entry's change is saved whatever it comes to. `busy`: a publish already under way,
+ * which is never interrupted or queued behind; `skipped`: the project, its target or the setting changed meanwhile, or
+ * a dialog is open.
+ */
+export async function updateLiveAfterPublish(opening: string, bindingId: string, revision: number): Promise<'started' | 'busy' | 'skipped'> {
+  if (!(await shownAt(revision, opening))) return 'skipped';
   const s = getState();
-  if (s.snapshot?.workspaceKey !== opening || !updatesLiveOnPublish(s)) return false;
+  if (s.snapshot?.workspaceKey !== opening || liveBinding(s) !== bindingId || s.modal) return 'skipped';
+  if (hostingRunBusy()) return 'busy';
   publishChanges();
-  return true;
+  return 'started';
 }
 
 /** Turn the setting on or off for the project shown. Whether it changed: a save refused says so in a toast. */
