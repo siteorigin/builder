@@ -476,7 +476,7 @@ function VisitorReview({ forms, search, groups, kept, disabled, readOnly, onSett
  * author may mean to leave a notice up a while longer), and the code component properties that use a local address
  * (#3042), each leading to its field (a local test export may mean it).
  */
-function ReviewNotes({ notes, title, testId, noteTestId, disabled, flat = false }: { notes: ExportNote[]; title: string; testId: string; noteTestId: string; disabled: boolean; /** Inside the Before you publish fold, as one of its rows. */ flat?: boolean }) {
+function ReviewNotes({ notes, heading, testId, noteTestId, disabled, flat = false }: { notes: ExportNote[]; /** The section's heading. */ heading: string; testId: string; noteTestId: string; disabled: boolean; /** Inside the Before you publish fold, as one of its rows. */ flat?: boolean }) {
   const baseId = useId();
   if (!notes.length) return null;
   return (
@@ -484,7 +484,7 @@ function ReviewNotes({ notes, title, testId, noteTestId, disabled, flat = false 
       <div className="export-review-head">
         <TriangleAlert aria-hidden />
         <strong className="grow" id={`${baseId}-head`}>
-          {title}
+          {heading}
         </strong>
       </div>
       <ul className="export-review-list">
@@ -1812,8 +1812,8 @@ export function ExportModal() {
               </button>
               <div className="publish-checks-body" id="publish-checks-body" hidden={!checksShown}>
                 {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen flat onSettle={() => firstControl()?.focus()} />}
-                <ReviewNotes notes={localUrlNotes} title={localUrlNotes.length === 1 ? 'A code component uses a local address' : 'Code components use local addresses'} testId="export-local-url-review" noteTestId="export-local-url-note" disabled={locked} flat />
-                <ReviewNotes notes={noticeNotes} title={noticeNotes.length === 1 ? 'A header notice has passed its end date' : 'Header notices have passed their end dates'} testId="export-notice-review" noteTestId="export-notice-note" disabled={locked} flat />
+                <ReviewNotes notes={localUrlNotes} heading={localUrlNotes.length === 1 ? 'A code component uses a local address' : 'Code components use local addresses'} testId="export-local-url-review" noteTestId="export-local-url-note" disabled={locked} flat />
+                <ReviewNotes notes={noticeNotes} heading={noticeNotes.length === 1 ? 'A header notice has passed its end date' : 'Header notices have passed their end dates'} testId="export-notice-review" noteTestId="export-notice-note" disabled={locked} flat />
                 <FailedSyncs syncs={sourceSyncs} held={!!held} disabled={locked} flat />
                 {openTasks > 0 && (
                   <p className="export-health" data-testid="export-tasks-summary">
