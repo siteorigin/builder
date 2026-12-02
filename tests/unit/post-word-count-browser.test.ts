@@ -14,6 +14,12 @@ import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { assetUsages } from '@engine/apply';
 import { run } from './fixtures/seo-site';
+// Imported only so a change to the writer, its count or its styles reaches this test through the import graph (CI runs
+// the tests a pull request's changes reach). The page bundles the writer for the browser below.
+import '../../src/renderer/src/panels/PostWriter.tsx?raw';
+import '../../src/renderer/src/panels/PostsPanel.css?raw';
+import '../../src/renderer/src/lib/post-dom.ts?raw';
+import '../../src/renderer/src/lib/word-count.ts?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://post-word-count.test';
@@ -111,12 +117,13 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
   const readout = () => page.locator('#writer .post-word-count');
   const count = () => readout().textContent();
 
-  async function open(body: RichText, opts: { collection?: string; entry?: string; width?: number } = {}) {
+  async function open(body: RichText, opts: { collection?: string; entry?: string; width?: number; clock?: boolean } = {}) {
     const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    if (opts.clock) await page.clock.install();
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script })
@@ -127,6 +134,13 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     await page.evaluate(([state, c, e, usage]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(state, c, e, usage), [state as unknown, opts.collection ?? 'posts', opts.entry ?? 'en_one', assetUsages(state)] as const);
     await page.locator('#writer .post-title-input').waitFor();
   }
+  /** The page's timers stopped, to be moved on with `page.clock.runFor`. */
+  async function pauseClock() {
+    await page.clock.pauseAt((await page.evaluate<number>('Date.now()')) + 1);
+  }
+  const saved = () => page.evaluate<string>('JSON.stringify(window.savedBody())');
+  /** Words typed at the caret, as one edit (a Text node's own words changed). */
+  const insert = (text: string) => page.evaluate(`document.execCommand('insertText', false, ${JSON.stringify(text)})`);
   /** The caret at the end of the text. */
   async function caretAtEnd() {
     await page.locator('#writer .post-body').click();
@@ -144,28 +158,39 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     expect(errors).toEqual([]);
   });
 
-  it('reads an empty post as 0 words, with no reading time, and a long one with its minutes as the site rounds them', async () => {
-    await open([]);
-    await expect.poll(count).toBe('0 words');
-    await page.context().close();
-    await open(para(words(201)));
-    await expect.poll(count).toBe('201 words · 2 min read');
+  it('reads an empty post as 0 words, with no reading time, and longer ones with their minutes as the site rounds them', async () => {
+    for (const [body, label] of [
+      [[], '0 words'],
+      [para('Hello.'), '1 word · 1 min read'],
+      [para(words(200)), '200 words · 1 min read'],
+      [para(words(201)), '201 words · 2 min read']
+    ] as const) {
+      await open(body as RichText);
+      await expect.poll(count).toBe(label);
+      expect(await readout().isVisible()).toBe(true);
+      await page.context().close();
+    }
   });
 
   it('counts what is typed once the typing pauses, not on each key, and is never a live region', async () => {
-    await open(para('One two three'));
+    await open(para('One two three'), { clock: true });
     await expect.poll(count).toBe('3 words · 1 min read');
-    // Neither it nor anything holding it is announced as it changes; it is read when reached.
-    expect(await readout().evaluate((el) => !!el.closest('[aria-live], [role="status"], [role="alert"], [role="log"], [aria-hidden="true"]'))).toBe(false);
-    expect(await page.getByRole('toolbar', { name: 'Formatting' }).getByText('3 words · 1 min read').count()).toBe(1);
+    // Neither it nor anything holding it is announced as it changes; it is read when reached, in the toolbar.
+    expect(await page.evaluate(`!!document.querySelector('#writer .post-word-count').closest('[aria-live], [role="status"], [role="alert"], [role="log"], [aria-hidden="true"]')`)).toBe(false);
+    expect(await page.getByRole('toolbar', { name: 'Formatting' }).ariaSnapshot()).toContain('3 words · 1 min read');
     await caretAtEnd();
-    // Typed at once, with no pause: still the count from before, then the new one once the typing rests.
-    await page.evaluate(() => {
-      for (const w of [' four', ' five']) document.execCommand('insertText', false, w);
-    });
+    await pauseClock();
+    // Two edits 300ms apart: no count 400ms after the first, one 400ms after the last, before the text is saved.
+    await insert(' four');
+    await page.clock.runFor(300);
+    await insert(' five');
+    await page.clock.runFor(300);
     expect(await count()).toBe('3 words · 1 min read');
+    await page.clock.runFor(150);
     await expect.poll(count).toBe('5 words · 1 min read');
+    expect(await saved()).not.toContain('five');
     await page.keyboard.type(' six seven');
+    await page.clock.runFor(450);
     await expect.poll(count).toBe('7 words · 1 min read');
   });
 
@@ -176,59 +201,79 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     await page.keyboard.type(' three four');
     await expect.poll(count).toBe('4 words · 1 min read');
     // Saved as its own step, then taken back and brought back again.
-    await expect.poll(() => page.evaluate(() => JSON.stringify((globalThis as unknown as { savedBody(): unknown }).savedBody()))).toContain('three four');
+    await expect.poll(saved).toContain('three four');
     const tools = page.getByRole('toolbar', { name: 'Formatting' });
     await tools.getByRole('button', { name: 'Undo' }).click();
     await expect.poll(count).toBe('2 words · 1 min read');
+    expect(await page.locator('#writer .post-body').textContent()).toBe('One two');
+    expect(await saved()).not.toContain('three');
     await tools.getByRole('button', { name: 'Redo' }).click();
     await expect.poll(count).toBe('4 words · 1 min read');
     // A paste of several paragraphs, on a line of its own.
     await caretAtEnd();
     await page.keyboard.press('Enter');
-    await page.evaluate(() => {
+    await page.evaluate(`{
       const data = new DataTransfer();
-      data.setData('text/html', '<p>five six</p><p>seven eight nine</p>');
-      data.setData('text/plain', 'five six\n\nseven eight nine');
-      document.querySelector('#writer .post-body')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-    });
+      data.setData('text/html', '<p>five six</p><p>seven <b>eight</b> nine</p>');
+      data.setData('text/plain', 'five six seven eight nine');
+      document.querySelector('#writer .post-body').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }`);
     await expect.poll(count).toBe('9 words · 1 min read');
+    // The formatted copy, as its own paragraphs.
+    expect(await page.locator('#writer .post-body p').count()).toBe(3);
   });
 
   it('counts the saved text once it replaces what was typed', async () => {
-    await open(para('One two'));
+    await open(para('One two'), { clock: true });
     await expect.poll(count).toBe('2 words · 1 min read');
-    // Saved somewhere else while words typed here are on their way: the save stops and asks.
     await caretAtEnd();
+    await pauseClock();
+    // Saved somewhere else while words typed here are still to be saved: the save stops and asks.
     await page.keyboard.type(' three');
-    await page.evaluate((body) => (globalThis as unknown as { replaceBody(b: unknown): void }).replaceBody(body), para(words(450, 'saved')) as unknown);
+    await page.evaluate(`window.replaceBody(${JSON.stringify(para(words(450, 'saved')))})`);
+    await page.clock.runFor(1000);
+    await page.getByRole('button', { name: 'Review the saved text' }).waitFor();
     await expect.poll(count).toBe('3 words · 1 min read');
+    expect(await page.locator('#writer .post-body').textContent()).toBe('One two three');
+    expect(await saved()).toContain('saved saved');
     await page.getByRole('button', { name: 'Review the saved text' }).click();
     await page.getByRole('button', { name: 'Use the saved text' }).click();
+    await page.clock.runFor(500);
     await expect.poll(count).toBe('450 words · 3 min read');
   });
 
   it('is not shown for an entry without text', async () => {
     await open([], { collection: 'team', entry: 'en_ann' });
-    await page.waitForTimeout(500);
+    expect(await page.locator('#writer .post-title-input').inputValue()).toBe('Ann');
     expect(await readout().count()).toBe(0);
     expect(await page.locator('#writer .post-body').count()).toBe(0);
   });
 
   it('stays whole at the end of the formatting bar, clear of the block name, as the writer narrows', async () => {
-    for (const width of [900, 700, 560, 380]) {
+    for (const width of [900, 700, 640, 600, 380]) {
       await open(para(words(1234)), { width });
       await expect.poll(count).toBe('1,234 words · 7 min read');
       await page.locator('#writer .post-body').click();
-      const geometry = await page.evaluate(() => {
-        const box = (s: string) => document.querySelector(s)?.getBoundingClientRect();
-        const bar = box('#writer .post-tools')!;
-        const name = box('#writer .post-block-name')!;
-        const words = document.querySelector('#writer .post-word-count') as HTMLElement;
+      await expect.poll(() => page.locator('#writer .post-block-name').textContent()).toBe('Paragraph');
+      const geometry = await page.evaluate(`(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        const bar = box('#writer .post-tools');
+        const name = box('#writer .post-block-name');
+        const words = document.querySelector('#writer .post-word-count');
         const w = words.getBoundingClientRect();
         const overlaps = name.width > 0 && name.left < w.right && w.left < name.right && name.top < w.bottom && w.top < name.bottom;
-        return { inside: w.left >= bar.left && w.right <= bar.right + 0.5 && w.top >= bar.top && w.bottom <= bar.bottom, overlaps, clipped: words.scrollWidth > words.clientWidth + 0.5, oneLine: w.height < 24 };
-      });
-      expect(geometry, `at ${width}px`).toEqual({ inside: true, overlaps: false, clipped: false, oneLine: true });
+        return {
+          inside: w.left >= bar.left && w.right <= bar.right + 0.5 && w.top >= bar.top && w.bottom <= bar.bottom,
+          // At the bar's end, inside its padding.
+          atEnd: bar.right - w.right < 24,
+          nameShown: name.width > 0,
+          overlaps,
+          clipped: words.scrollWidth > words.clientWidth + 0.5,
+          oneLine: w.height < 24
+        };
+      })()`);
+      // A narrow writer (620px and under) leaves the block name out, as it did before the count.
+      expect(geometry, `at ${width}px`).toEqual({ inside: true, atEnd: true, nameShown: width > 620, overlaps: false, clipped: false, oneLine: true });
       await page.context().close();
     }
   });

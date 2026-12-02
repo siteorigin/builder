@@ -23,6 +23,8 @@ describe('the writer’s word count and reading time', () => {
   });
 
   it('rounds up at 200 words a minute, as the site does', () => {
+    expect(readingMinutes(words(200))).toBe(1);
+    expect(readingMinutes(words(201))).toBe(2);
     expect(wordCountLabel(200)).toBe('200 words · 1 min read');
     expect(wordCountLabel(201)).toBe('201 words · 2 min read');
     expect(wordCountLabel(400)).toBe('400 words · 2 min read');
