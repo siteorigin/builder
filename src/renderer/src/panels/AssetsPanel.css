@@ -19,7 +19,9 @@
      whole at every width, down to the sidebar's narrowest: the tabs spread across the bar, their faces on the toolbar's
      10px edge (the words on the head's 14px one), and close up and drop to 12px as the bar narrows. The longest word
      gives way to its short form below 300px; the form not drawn is display:none, so the name is the word on screen. */
-  .asset-sections.dock-tabs { height: 36px; gap: 0; padding: 0 6px; justify-content: space-between; container-type: inline-size; overflow-x: auto; scrollbar-width: none; }
+  /* The bar's inset follows the sidebar's width (1px at its narrowest, 6px from about 220px), so wider system fonts
+     (Linux's) still fit all five at 200px. */
+  .asset-sections.dock-tabs { height: 36px; gap: 0; padding: 0 clamp(1px, calc((100% - 200px) / 4 + 1px), 6px); justify-content: space-between; container-type: inline-size; overflow-x: auto; scrollbar-width: none; }
   .asset-sections .dock-tab { flex: none; gap: 3px; min-width: 24px; padding: 0 4px; height: 28px; white-space: nowrap; }
   .asset-sections .dock-tab[aria-selected='true']::after { left: 4px; right: 4px; bottom: -4px; }
   /* The bar can scroll (a last resort), so it clips: focus is drawn 2px in, as in any clipping container (tokens.css). */
@@ -34,10 +36,9 @@
     .asset-sections .dock-tab[aria-selected='true']::after { left: 3px; right: 3px; }
   }
   @container (max-width: 199px) {
-    .asset-sections .dock-tab { padding: 0 2px; }
-    .asset-sections .dock-tab[aria-selected='true']::after { left: 2px; right: 2px; }
+    .asset-sections .dock-tab { padding: 0 1px; }
+    .asset-sections .dock-tab[aria-selected='true']::after { left: 1px; right: 1px; }
   }
-  .side-panel.narrow .asset-sections.dock-tabs { padding: 0 2px; }
   /* Counts only where all five tabs can carry theirs with a clear gap (measured in AssetsPanel), so a busy library never
      pushes a kind out of the bar or runs the names together. */
   .asset-sections .dock-tab .asset-count { font-size: 12px; }
