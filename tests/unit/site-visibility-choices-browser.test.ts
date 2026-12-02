@@ -166,7 +166,8 @@ describe.skipIf(!browserInstalled)('Who can see the site fits its dock', { timeo
       for (const o of options) {
         const where = `${o.label}, with ${chosen} chosen`;
         expect(o.checked, where).toBe(String(o.label === chosen));
-        expect(o.bordered, where).toBe(o.label === chosen);
+        // The tray's border is the one edge; the chosen option is marked by its face, not a ring of its own (#2988).
+        expect(o.bordered, where).toBe(false);
         expect(o.inDock, where).toBe(true);
         expect(o.inTray, where).toBe(true);
         expect(o.above, where).toBeGreaterThanOrEqual(3);

@@ -117,6 +117,11 @@
     --mark-shade-press: rgb(28 39 66 / 0.12);
     /* The tray behind a segmented control's options. */
     --track: rgb(28 39 66 / 0.08);
+    /* A segmented control (primitives.css .segmented): its tray, opaque so it reads the same on any surface, and the
+       chosen option's face. The tray's border is the control's 3:1 edge; the face stands out of the tray by its step
+       alone, with no ring of its own, so the tray sits as dark as it can while --disabled-ink holds 3:1 on it. */
+    --seg-tray: #dfe3ea;
+    --seg-face: #ffffff;
     --plum: #6a45c8;
     --plum-soft: rgb(106 69 200 / 0.1);
     --shadow-sm: 0 1px 2px rgb(28 39 66 / 0.07);
@@ -203,6 +208,9 @@
     --mark-shade-press: rgb(28 39 66 / 0.18);
     /* Darker than the panel, so the raised selected option stands up out of it rather than sinking in. */
     --track: rgb(0 0 0 / 0.28);
+    /* Sunk further than --track, and a face a step above --raised, so the chosen option stands clear of its tray. */
+    --seg-tray: rgb(0 0 0 / 0.4);
+    --seg-face: #353e4e;
     --plum: #b59bff;
     --plum-soft: rgb(181 155 255 / 0.14);
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
