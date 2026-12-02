@@ -69,6 +69,10 @@ export function EndpointsPanel() {
   // An endpoint chosen whose file is still being read. The tester moves to it at once, so nothing typed into the
   // tester meanwhile is replaced when the file arrives (#3044); the editor holds the endpoint open until then.
   const [pending, setPending] = useState<EndpointFile | null>(null);
+  // The names the project declares, while the panel keeps its declarations: what an endpoint open may import from
+  // $app/env/private (#3050). Null until they are read, or when the project declares its variables itself.
+  const [declared, setDeclared] = useState<string[] | null>(null);
+  const checkEndpoint = (text: string, language: EndpointLanguage) => api.project.checkEndpoint(text, language, declared);
   const dirty = !!open && open.text !== open.saved;
   useEffect(() => {
     markDraft(ENDPOINT_CODE_DRAFT, dirty);
@@ -300,7 +304,7 @@ export function EndpointsPanel() {
               </span>
             )}
           </div>
-          <CodeEditor key={open.file} value={open.text} language={open.language === 'ts' ? 'typescript' : 'javascript'} label={`${open.file} source`} height="320px" readOnly={readOnly} locked={saving || deleting || creating || !!pending} onChange={(text) => setOpen((o) => (o ? { ...o, text } : o))} onSave={() => void save()} saveHint={dirty ? 'saves' : null} inDialog={false} />
+          <CodeEditor key={open.file} value={open.text} language={open.language === 'ts' ? 'typescript' : 'javascript'} check={(text) => checkEndpoint(text, open.language)} checkKey={JSON.stringify(declared)} label={`${open.file} source`} height="320px" readOnly={readOnly} locked={saving || deleting || creating || !!pending} onChange={(text) => setOpen((o) => (o ? { ...o, text } : o))} onSave={() => void save()} saveHint={dirty ? 'saves' : null} inDialog={false} />
         </div>
       )}
       {message && (
@@ -309,7 +313,7 @@ export function EndpointsPanel() {
         </p>
       )}
       <EndpointTester key={opening} opening={opening} route={tested?.route ?? '/api/'} methods={tested?.methods ?? []} previewReady={previewReady} />
-      <EndpointVariables key={`env-${opening}`} opening={opening} readOnly={readOnly} />
+      <EndpointVariables key={`env-${opening}`} opening={opening} readOnly={readOnly} onDeclared={setDeclared} />
     </div>
   );
 }
@@ -439,8 +443,13 @@ function EndpointTester({ opening, route, methods, previewReady }: { opening: st
 }
 
 /** The endpoints' environment variables: declared by name, each with a value kept on this computer or not. */
-function EndpointVariables({ opening, readOnly }: { opening: string; readOnly: boolean }) {
+function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string; readOnly: boolean; onDeclared: (names: string[] | null) => void }) {
   const [env, setEnv] = useState<EndpointEnvironment | null>(null);
+  // The names an endpoint may import, each time they change: none checked while the project keeps its own declarations.
+  const declaredKey = env?.declarations === 'managed' ? JSON.stringify(env.variables.filter((v) => v.declared).map((v) => v.name)) : null;
+  useEffect(() => {
+    onDeclared(declaredKey === null ? null : (JSON.parse(declaredKey) as string[]));
+  }, [declaredKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [value, setValue] = useState('');

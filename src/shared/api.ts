@@ -2430,6 +2430,12 @@ export interface BuilderApi {
     changeEndpointVariable(change: EnvChange, opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Start the preview again so endpoints read .env as it is now, after it was changed outside the app. */
     reloadEndpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
+    /**
+     * What the Endpoints editor marks in an endpoint's text as it is typed (#3050): the syntax error that stops it
+     * parsing, or the variables its static imports from $app/env/private read that `declared` leaves out (null: the
+     * project's declarations are not the panel's, so none is checked). Line from 1, column from 0.
+     */
+    checkEndpoint(text: string, language: EndpointLanguage, declared: string[] | null): Promise<{ diagnostics: Array<{ message: string; line: number; column: number; severity: 'error' }> }>;
     /** What the project of the opening `workspaceKey` takes on disk; null once another opening is current. */
     storage(workspaceKey: string): Promise<StorageInfo | null>;
     /** Carry out the reclaim `planKey` (from `storage`) in the opening `workspaceKey`, dropping the undo steps it named. */

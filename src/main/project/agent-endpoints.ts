@@ -7,7 +7,8 @@
  * here, nor does a test answer's text: it is checked here against what the request expects. Nothing here depends on
  * Electron, so it is unit tested directly.
  */
-import { parse as parseModule } from 'acorn';
+import { parse as parseModule, Parser } from 'acorn';
+import { tsPlugin } from '@sveltejs/acorn-typescript';
 import { parse } from 'svelte/compiler';
 import { endpointAnswers, endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, type EndpointFile, type EndpointLanguage } from '@shared/endpoints';
 import { variablesRead } from '@shared/endpoint-reads';
@@ -42,6 +43,50 @@ export interface AgentEndpointDeps {
 
 /** The opening of the script an endpoint's text is parsed in, for its syntax alone (endpointSyntax). */
 const scriptOpen = (language: EndpointLanguage) => `<script module${language === 'ts' ? ' lang="ts"' : ''}>`;
+
+/** TypeScript as acorn reads it, the way the Svelte compiler does, so an endpoint is parsed as the module it is. */
+const TSParser = Parser.extend(tsPlugin());
+
+/** A problem the Endpoints editor marks in an endpoint's text as it is typed: line from 1, column from 0. */
+export interface EndpointDiagnostic {
+  message: string;
+  line: number;
+  column: number;
+  severity: 'error';
+}
+
+/**
+ * What the Endpoints editor marks in an endpoint's text as it is typed (#3050): the syntax error that stops it parsing,
+ * or else each variable a static named import from `$app/env/private` reads that `declared` (the names the project
+ * declares, when the panel manages its declarations; null when it does not, or they are not known) leaves out, which
+ * SvelteKit refuses as it builds the endpoint. The text is parsed as a module of its own, by acorn (with TypeScript for
+ * a `.ts` endpoint); nothing is run or resolved.
+ */
+export function endpointDiagnostics(language: EndpointLanguage, text: string, declared: readonly string[] | null): EndpointDiagnostic[] {
+  type Node = { type?: string; loc?: { start: { line: number; column: number } }; importKind?: string; source?: { value?: unknown }; specifiers?: Node[]; imported?: { name?: unknown; value?: unknown } };
+  let body: Node[];
+  try {
+    const options = { ecmaVersion: 'latest', sourceType: 'module', locations: true } as const;
+    body = ((language === 'ts' ? TSParser : Parser).parse(text, options) as unknown as { body: Node[] }).body;
+  } catch (e) {
+    const loc = (e as { loc?: { line?: unknown; column?: unknown } }).loc;
+    const why = (e instanceof Error ? e.message : String(e)).split('\n')[0].replace(/\s*\(\d+:\d+\)$/, '');
+    return [{ message: why || 'This code does not parse', line: typeof loc?.line === 'number' ? loc.line : 1, column: typeof loc?.column === 'number' ? loc.column : 0, severity: 'error' }];
+  }
+  if (!declared) return [];
+  const known = new Set(declared);
+  const found: EndpointDiagnostic[] = [];
+  for (const n of body) {
+    if (n.type !== 'ImportDeclaration' || n.importKind === 'type' || n.source?.value !== '$app/env/private') continue;
+    for (const s of n.specifiers ?? []) {
+      if (s.type !== 'ImportSpecifier' || s.importKind === 'type' || !s.loc) continue;
+      const name = String(s.imported?.name ?? s.imported?.value ?? '');
+      if (!name || known.has(name)) continue;
+      found.push({ message: `${name} is not a declared environment variable, so the endpoint can’t read it: add it under Environment variables below, or check its spelling.`, line: s.loc.start.line, column: s.loc.start.column, severity: 'error' });
+    }
+  }
+  return found;
+}
 
 /**
  * Whether an endpoint's text parses as a JavaScript or TypeScript module, without running or resolving anything:
