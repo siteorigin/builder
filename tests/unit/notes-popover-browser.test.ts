@@ -142,12 +142,19 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(await page.getByRole('heading', { name: 'Project tasks', level: 3 }).count()).toBe(1);
     expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row').count()).toBe(1);
     expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-body')).toBe('Swap this hero photo');
-    expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-meta')).toMatch(/^Ann · 5 min ago · .+ on .+ · Phone, 390 px$/);
+    expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-meta')).toMatch(/^.+ on .+ · 5 min ago · Ann · Phone, 390 px$/);
     expect(await page.textContent('.notes-done summary')).toBe('Resolved (2)');
     // Pinned to the page shown, since nothing on it is selected.
-    expect(await page.textContent('.notes-where')).toBe(`On ${state.pages[home].title}`);
+    expect(await page.textContent('.notes-where')).toBe(`Pins to ${state.pages[home].title}`);
     await page.fill('.notes-form textarea', 'Confirm the pricing copy');
-    expect(await page.textContent('.notes-count')).toBe('24/280');
+    // Counted only from 80% of the limit; the limit itself is in the field's description.
+    expect(await page.locator('.notes-count').count()).toBe(0);
+    await page.fill('.notes-form textarea', 'x'.repeat(230));
+    expect(await page.textContent('.notes-count')).toBe('230 / 280');
+    await page.fill('.notes-form textarea', 'x'.repeat(290));
+    expect(await page.textContent('.notes-count.over')).toBe('10 too many');
+    expect(await page.getAttribute('.notes-form textarea', 'aria-invalid')).toBe('true');
+    await page.fill('.notes-form textarea', 'Confirm the pricing copy');
     await page.keyboard.press('Enter');
     await page.locator('.notes-list[aria-label="Open notes"] .notes-row').nth(1).waitFor();
     // Written at the canvas's width (#2188).
@@ -349,7 +356,9 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     const r = await page.evaluate<{ popBottom: number; btnTop: number; popTop: number; popRight: number; btnRight: number }>(`(() => {
       const p = document.querySelector('.notes-popover').getBoundingClientRect();
       const b = document.querySelector('.notes-btn').getBoundingClientRect();
-      return { popBottom: p.bottom, btnTop: b.top, popTop: p.top, popRight: p.right, btnRight: b.right };
+      // Its right edge lines up with the end of Project health, the bar's right cluster, inside the window.
+      const h = document.querySelector('.status-bar > .problems').getBoundingClientRect();
+      return { popBottom: p.bottom, btnTop: b.top, popTop: p.top, popRight: p.right, btnRight: Math.min(h.right, window.innerWidth - 8) };
     })()`);
     expect(r.popBottom).toBeLessThanOrEqual(r.btnTop);
     expect(r.popTop).toBeGreaterThanOrEqual(0);
