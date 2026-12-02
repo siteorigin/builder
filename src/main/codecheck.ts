@@ -1191,6 +1191,13 @@ function literalValue(n: Node | undefined, depth = 0): { value: unknown } | unde
   return undefined;
 }
 
+/** A default written as one text, number or on/off value (`'Hi'`, `` `Hi` ``, `-2`, `true`), which a property's default can replace as written. */
+function primitiveLiteral(n: Node): boolean {
+  if (n.type === 'Literal') return (typeof n.value === 'string' || typeof n.value === 'number' || typeof n.value === 'boolean') && !n.regex;
+  if (n.type === 'TemplateLiteral') return literalText(n) !== null;
+  return n.type === 'UnaryExpression' && n.operator === '-' && (n.argument as Node)?.type === 'Literal' && typeof (n.argument as Node).value === 'number';
+}
+
 type PropDef = ComponentDefinition['properties'][string];
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -1354,7 +1361,9 @@ export async function codePropsTaken(source: string, manifest: Pick<CodeManifest
     const callee = right?.type === 'CallExpression' ? (right.callee as Node) : undefined;
     const fallback = callee?.type === 'Identifier' && callee.name === '$bindable' ? ((right!.arguments as Node[]) ?? [])[0] : right;
     const written = literalValue(fallback);
-    props.push({ name, ...(written ? { default: written } : fallback ? { computed: true } : {}) });
+    // Where a default written as one plain value stands in the source, for writing a property's default there (#3152).
+    const at = written && fallback && primitiveLiteral(fallback) && typeof fallback.start === 'number' && typeof fallback.end === 'number' ? { at: [fallback.start, fallback.end] as [number, number] } : {};
+    props.push({ name, ...(written ? { default: { ...written, ...at } } : fallback ? { computed: true } : {}) });
   }
   for (const name of whole.read) if (!seen.has(name) && !editors(name)) props.push({ name });
   return { props, handed: whole.handed, axes: [...axisProps] };
