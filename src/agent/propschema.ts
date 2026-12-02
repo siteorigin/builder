@@ -155,7 +155,7 @@ function scalarType(s: ScalarPropSchema): JsonSchema {
     case 'token':
       return { type: 'string', maxLength: 80, description: `${description}. The ID of one of the site's ${s.tokenGroup} tokens, such as ${TOKEN_EXAMPLES[s.tokenGroup] ?? `${s.tokenGroup}.name`}.` };
     case 'shopify':
-      return { ...shopifySchema(s), description: `${description}. The Shopify ${s.bindingKind} it shows, copied exactly as another placement on this site holds it. Never make one up: the author chooses it in the Inspector.` };
+      return { ...shopifySchema(s), description: `${description}. The Shopify ${s.bindingKind} it shows, copied exactly as another placement on this site holds it. Never make one up: bind_shopify_${s.bindingKind} chooses one from the store where it is offered, or the author chooses it in the Inspector.` };
   }
 }
 

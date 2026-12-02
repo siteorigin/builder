@@ -10,6 +10,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
+import { P } from '@catalogue/dsl';
+import { applyOperations } from '@engine/apply';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import type { ShopifyBinding, ShopifyConnection } from '@shared/shopify/connection';
@@ -319,6 +321,36 @@ describe('the catalogue, and choosing from it', () => {
     expect((await call(host, 'bind_shopify_collection', { owner, nodeId: heroId, prop: 'shelf', connectionId: CANDLES.connectionId, id: 'gid://shopify/Collection/616' })).ok).toBe(true);
     expect((await call(host, 'inspect_unresolved_shopify_bindings', {})).content).toMatchObject({ bindings: 2, unresolved: 0, findings: [] });
     expect(calls).toEqual(['lookup product deep-orange-soy-candle', 'lookup collection gid://shopify/Collection/616']);
+  });
+
+  it('fills a property that shows a product with the one the store has, and copies one the site shows already', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-agent-shopify-')));
+    dirs.push(dir);
+    const start = createStarterState('blank', 'Harbour Lane', false);
+    start.site.shopify = CANDLES;
+    const made = applyOperations(start, [{ type: 'component.createCode', name: 'Shelf', source: '<script>let { product } = $props();</script><p>{product?.handle}</p>', properties: { product: P.shopify('Product', 'product') } as never }]);
+    const owner = { kind: 'page' as const, id: start.site.homePageId };
+    const definitionId = made.results[0].definitionId as string;
+    const placed = applyOperations(made.state, [
+      { type: 'node.insert', owner, parentId: null, definitionId },
+      { type: 'node.insert', owner, parentId: null, definitionId }
+    ]).state;
+    const [first, second] = placed.pages[owner.id].rootIds.slice(-2);
+    const s = await ProjectSession.create(dir, placed);
+    open.push(s);
+    const { sh } = fakeShop(s);
+    const { host } = toolHost(s, sh);
+    const product = (id: string) => (s.state.pages[owner.id].nodes[id] as InstanceNode).props.product;
+    const r = await call(host, 'bind_shopify_product', { owner, nodeId: first, prop: 'product', connectionId: CANDLES.connectionId, id: 'gid://shopify/Product/4444' });
+    expect(r.ok, JSON.stringify(r.content)).toBe(true);
+    const chosen = { kind: 'product', connectionId: CANDLES.connectionId, id: 'gid://shopify/Product/4444', handle: 'deep-orange-soy-candle' };
+    expect(r.ops).toEqual([{ type: 'instance.setProp', owner, nodeId: first, prop: 'product', value: chosen }]);
+    expect(product(first)).toEqual(chosen);
+    // One a placement shows already is the site's own, copied as it is; a collection in a product's place is not.
+    const copy = await call(host, 'apply_operations', { expectedRevision: s.revision, operations: [{ type: 'instance.setProp', owner, nodeId: second, prop: 'product', value: chosen }] });
+    expect(copy.ok, JSON.stringify(copy.content)).toBe(true);
+    expect(product(second)).toEqual(chosen);
+    expect(errorOf(await call(host, 'bind_shopify_collection', { owner, nodeId: first, prop: 'product', connectionId: CANDLES.connectionId, handle: 'earthen-glow-vessels' }))).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(/does not show a Shopify collection/) });
   });
 
   it('changes nothing for one the store has not, a store the site is no longer connected to, or a property that shows none', async () => {
