@@ -284,8 +284,10 @@ export function effectiveProps(
       }));
       continue;
     }
-    // A form's questions connected to a collection offer its entries, as the generator writes them.
-    const value = withChoiceSources(state, def, n, name, own ? evaluate(n.props[name], scope) : schema.default);
+    // A form's questions connected to a collection offer its entries, as the generator writes them: only in a list of
+    // the placement's own, never one bound from the design around it, which the website hands over as it is.
+    const evaluated = own ? evaluate(n.props[name], scope) : schema.default;
+    const value = own && isBinding(n.props[name]) ? evaluated : withChoiceSources(state, def, n, name, evaluated);
     // A page list's own (or default) items show the linked pages' values, which the generator fills in where the list
     // is placed. A list bound from the design around this one arrives as that design was given it.
     const teaser = schema.type === 'list' && Array.isArray(value) ? schema.pageTeaser : undefined;

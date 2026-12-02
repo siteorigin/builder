@@ -1772,7 +1772,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   openItem={reveal?.prop === key && reveal.itemId ? { seq: reveal.seq, itemId: reveal.itemId } : undefined}
                   annotate={notes(key)}
                   hiddenFields={key === 'fields' && offersFormChoices(def) ? formFieldSettingsHidden : undefined}
-                  itemField={key === 'fields' && takesChoiceSources(def) && !isBinding(node.props[key]) && Array.isArray(node.props[key]) ? (it, field, editor) => (field === 'options' && CHOICE_SOURCE_TYPES.includes(it.type as string) ? <FormChoiceSource state={state} owner={owner} node={node} item={it} manual={editor} readOnly={readOnly} /> : editor) : undefined}
+                  itemField={key === 'fields' && takesChoiceSources(def) && (!Object.hasOwn(node.props, key) || Array.isArray(node.props[key])) ? (it, field, editor) => (field === 'options' && CHOICE_SOURCE_TYPES.includes(it.type as string) ? <FormChoiceSource state={state} owner={owner} node={node} item={it} manual={editor} readOnly={readOnly} /> : editor) : undefined}
                   sameTab={key === 'redirect' && isFormDefinition(def)}
                   linkPairs={schema.type === 'list' ? itemLinkPairs(def, key) : undefined}
                   error={found ? unlinkedNote({ hide: own?.hide }) : fieldNote(key)?.error}

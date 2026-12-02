@@ -8,6 +8,7 @@ import { sha256Hex } from './sha256';
 import { COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES, isImportedFile } from './types';
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
+import { QUERY_OPERATORS } from './collection-query';
 import { CANONICAL_URL_MAX } from './seo';
 import { HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, SITE_VISIBILITY_MODES, type SiteVisibilityMode } from './site-visibility';
 import { NOT_FOUND_LIMITS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, VISITOR_TEXT_MAX, visitorTextLimit } from './visitor-text';
@@ -290,6 +291,33 @@ const IMAGE_EDIT = z.object({
 /** How a collection query is described to callers (see shared/collection-query.ts). */
 const COLLECTION_QUERY_TEXT =
   '{ collectionId, where?, sort?, limit?, offset?, excludeCurrent? }: collectionId names the collection ("$current" in a collection\'s layout or archive layout is its own); where is a list of { field, op, value } clauses all entries must pass (op eq, ne, in, contains, gt, gte, lt, lte or exists; fields as bindings name them: title, publishedAt, terms.<grouping>, field.<name>...); sort a list of { field, direction? } ("entryOrder" is the editorial order); drafts are always left out.';
+
+/** A form question's collection query as a closed shape: a misspelt key is refused rather than dropped (see shared/form-choice-sources.ts). */
+const QUERY_SCALAR = z.union([z.string().max(200), z.number(), z.boolean()]);
+const CHOICE_QUERY = z
+  .object({
+    collectionId: z.string().min(1).max(60).describe('The collection whose entries become choices.'),
+    where: z
+      .array(
+        z
+          .object({
+            field: z.string().min(1).max(80).describe('title, slug, publishedAt, terms.<grouping> (a term by name or ID), field.<name>...'),
+            op: z.enum(QUERY_OPERATORS),
+            value: z.union([QUERY_SCALAR, z.array(QUERY_SCALAR).max(50)]).optional().describe('A list for in; true or false for exists (default true); one value for the rest. A date is YYYY-MM-DD.')
+          })
+          .strict()
+      )
+      .max(10)
+      .optional()
+      .describe('Filters every entry must pass, such as { "field": "field.availability", "op": "eq", "value": "Open" }.'),
+    sort: z
+      .array(z.object({ field: z.string().min(1).max(80).describe('A field, or "entryOrder" for the collection\'s own order.'), direction: z.enum(['asc', 'desc']).optional() }).strict())
+      .max(4)
+      .optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+    offset: z.number().int().min(0).max(1000).optional()
+  })
+  .strict();
 
 /** A collection list's visitor browsing (see ListConnection.browse), beside its query and never part of it. */
 const BROWSE_LIST = z
@@ -799,10 +827,10 @@ export const OPERATION_SCHEMAS = {
       type: z.literal('instance.setChoiceSource'),
       owner,
       nodeId: z.string().describe('Contact form instance node ID.'),
-      itemId: z.string().describe('The ID of the question (an item of its "fields" list) whose choices to set: a dropdown ("select"), single choice ("choice") or multiple choice ("checkboxes").'),
+      itemId: z.string().describe('The ID of the question (an item of its "fields" list) whose choices to set: a dropdown ("select") or single choice ("choice").'),
       source: z
         .object({
-          query: z.record(z.string(), z.unknown()).describe(`Which entries become choices, in its order. ${COLLECTION_QUERY_TEXT} It must name its collection, and cannot compare a date with "today".`),
+          query: CHOICE_QUERY.describe('Which entries become choices, in the collection\'s order unless it sorts them. Drafts are always left out.'),
           labelField: z.string().optional().describe('The entry field each choice shows and is sent as: "title" (the default), "slug" or "field.<name>" of a text, choice, number or date field.'),
           extras: z
             .array(z.union([z.string(), z.object({ id: z.string().optional(), label: z.string(), value: z.string().optional() }).strict()]))

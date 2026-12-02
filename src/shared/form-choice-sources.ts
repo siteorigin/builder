@@ -1,5 +1,5 @@
 /**
- * Form choices from a collection (#3183): a contact form's dropdown, single-choice or multiple-choice question whose
+ * Form choices from a collection (#3183): a contact form's dropdown or single-choice question whose
  * answers are the entries of one of the site's collections (the workshops on offer, the services a studio runs), kept
  * on the form's placement by the question's row (`InstanceNode.choiceSources`). Each time the site is generated the
  * question offers one choice per entry its query finds, labelled with the field it names, followed by its own extra
@@ -14,21 +14,28 @@ import type { ChoiceConnection, ChoiceOption, Collection, ComponentDefinition, E
 import { isBinding } from './types';
 import { CURRENT_COLLECTION, isTodayClause, normalizeCollectionQuery, queryCollection, queryEntries } from './collection-query';
 import { fieldFitProblem, rowFieldSchema, rowFieldValue, asType } from './collection-rows';
-import { offersFormChoices } from './form-contract';
+import { isFormDefinition, offersFormChoices } from './form-contract';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
 /** The form's property that holds its questions. */
 export const FORM_FIELDS_PROP = 'fields';
 
-/** The question types whose answers can come from a collection: a dropdown, single choice and multiple choice. */
-export const CHOICE_SOURCE_TYPES: readonly string[] = ['select', 'choice', 'checkboxes'];
+/**
+ * The question types whose answers can come from a collection: a dropdown and a single choice. A group of checkboxes is
+ * left out: a form service that takes its ticked answers as one text joins them with commas, so an entry whose label
+ * holds one could not be told from two entries ticked together.
+ */
+export const CHOICE_SOURCE_TYPES: readonly string[] = ['select', 'choice'];
 
 /** The label field a new connection starts with. */
 export const DEFAULT_CHOICE_LABEL_FIELD = 'title';
 
-/** The prefix of an entry's choice ID, apart from the IDs of a question's own choices. */
-const ENTRY_CHOICE = 'entry-';
+/** The prefix of an entry's choice ID: a question's own choices never hold a colon (engine/values.ts normalizeChoices). */
+const ENTRY_CHOICE = 'entry:';
+
+/** What the form's code reads a question's choices with: a copy that still reads them this way takes them from a collection. */
+const CHOICES_SOURCE = 'function choicesOf(field)';
 
 /** What a choice's label has to be: plain text, as an entry field shows it. */
 const LABEL_TARGET: StringProp = { type: 'string', label: 'Choice label', default: '' };
@@ -54,9 +61,15 @@ export function normalizeChoiceConnection(raw: unknown): ChoiceConnection | null
   return { query: q, labelField, ...(Array.isArray(extras) && extras.length ? { extras: extras.map((o) => ({ id: o.id, label: o.label, value: o.value })) } : {}) };
 }
 
-/** Whether a definition's questions can take their answers from a collection: the theme's contact form, which offers choices. */
+/**
+ * Whether a definition's questions can take their answers from a collection: the theme's contact form, which offers
+ * choices, or a copy of it (made unique, say) whose code still reads each question's choices from its `options`.
+ */
 export function takesChoiceSources(def: ComponentDefinition | undefined): boolean {
-  return offersFormChoices(def);
+  if (offersFormChoices(def)) return true;
+  if (!def || def.kind !== 'code' || !isFormDefinition(def) || !def.source?.includes(CHOICES_SOURCE)) return false;
+  const fields = def.properties[FORM_FIELDS_PROP];
+  return fields?.type === 'list' && fields.fields.options?.type === 'choices' && fields.fields.type?.type === 'enum' && fields.fields.type.options.some((o) => CHOICE_SOURCE_TYPES.includes(o.value));
 }
 
 /** Why `field` of `collection` cannot label a choice, or null when it can: text, a choice or a number an entry shows. */
@@ -107,9 +120,11 @@ export function connectedChoices(state: ProjectState, raw: unknown): ChoiceOptio
   for (const entry of queryEntries(state, connection.query)) {
     const label = entryLabel(state, collection, entry, connection.labelField);
     if (!label) continue;
-    let shown = label;
-    if (taken.some((t) => same(t, shown))) shown = `${label} (${typeof entry.slug === 'string' && entry.slug ? entry.slug : entry.id})`;
-    if (taken.some((t) => same(t, shown))) shown = `${label} (${entry.id})`;
+    // Told apart by its address, then its ID, then a number, until no other choice shows or sends the same.
+    const slug = typeof entry.slug === 'string' && entry.slug ? entry.slug : entry.id;
+    const candidates = [label, `${label} (${slug})`, `${label} (${entry.id})`];
+    let shown = candidates.find((c) => !taken.some((t) => same(t, c)));
+    for (let n = 2; !shown; n++) if (!taken.some((t) => same(t, `${label} (${entry.id} ${n})`))) shown = `${label} (${entry.id} ${n})`;
     taken.push(shown);
     out.push({ id: `${ENTRY_CHOICE}${entry.id}`, label: shown, value: shown });
   }

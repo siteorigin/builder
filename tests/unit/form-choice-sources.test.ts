@@ -1,5 +1,5 @@
 /**
- * Contact form choices from a collection (#3183): a dropdown, single-choice or multiple-choice question can offer a
+ * Contact form choices from a collection (#3183): a dropdown or single-choice question can offer a
  * collection's entries (labelled by one of their fields, filtered by a query, followed by extra choices of its own),
  * worked out each time the site is generated and written into the website as plain choices, so adding, renaming or
  * filtering out an entry in Content changes the form with it.
@@ -16,6 +16,8 @@ import { generateProject, pageFile } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { effectiveProps } from '@generator/checks';
 import { connectedChoices } from '@shared/form-choice-sources';
+import { showsCollection } from '@engine/collection-sources';
+import { describeOps } from '@agent/report';
 import { removeRendered, serverHtml } from './generated-site';
 
 afterAll(removeRendered);
@@ -78,6 +80,10 @@ describe('a question offers a collection’s entries', () => {
       ['Glazing', 'Glazing'],
       ['Help me choose', 'Help me choose']
     ]);
+    // Each entry's choice is known by the entry, apart from the question's own choices.
+    const ids = (sentFields(files, s).find((f) => f.label === 'Workshop')!.options as Array<{ id: string }>).map((o) => o.id);
+    expect(ids.slice(0, 2)).toEqual(['entry:en_wheel', 'entry:en_glaze']);
+    expect(ids[2]).not.toMatch(/^entry:/);
     // Nothing reads the collection in the visitor's browser: the page holds the choices themselves.
     const page = files.get(pageFile(s.pages[s.site.homePageId]))!;
     expect(page).not.toMatch(/workshops|en_wheel.*query|so_pages/);
@@ -98,22 +104,24 @@ describe('a question offers a collection’s entries', () => {
     const { s: base, formId, questionId } = studio();
     let s = connect(base, formId, questionId, { query: { collectionId: 'workshops', where: [OPEN], sort: [{ field: 'title', direction: 'asc' }] } });
     const cache = new GenerationCache();
+    const page = `page:${s.site.homePageId}#clean`;
     expect(offered(generateProject(s, {}, cache), s)).toEqual([
       ['Glazing', 'Glazing'],
       ['Wheel throwing', 'Wheel throwing']
     ]);
-    s = run(
-      s,
-      { type: 'entry.create', collectionId: 'workshops', entryId: 'en_hand', title: 'Hand building', slug: 'hand', draft: false, values: { availability: 'Open' } },
-      { type: 'entry.update', collectionId: 'workshops', entryId: 'en_glaze', title: 'Glazing basics' },
-      { type: 'entry.update', collectionId: 'workshops', entryId: 'en_wheel', values: { availability: 'Full' } }
-    );
-    const again = generateProject(s, {}, cache);
-    expect(offered(again, s)).toEqual([
-      ['Glazing basics', 'Glazing basics'],
-      ['Hand building', 'Hand building']
-    ]);
-    expect([...again]).toEqual([...generateProject(s)]);
+    // Unchanged, the page comes from the cache.
+    generateProject(s, {}, cache);
+    expect(cache.made).not.toContain(page);
+    const step = (op: EditOperation, want: string[]) => {
+      s = run(s, op);
+      const files = generateProject(s, {}, cache);
+      expect(cache.made).toContain(page);
+      expect(offered(files, s).map(([l]) => l)).toEqual(want);
+      expect([...files]).toEqual([...generateProject(s)]);
+    };
+    step({ type: 'entry.create', collectionId: 'workshops', entryId: 'en_hand', title: 'Hand building', slug: 'hand', draft: false, values: { availability: 'Open' } } as EditOperation, ['Glazing', 'Hand building', 'Wheel throwing']);
+    step({ type: 'entry.update', collectionId: 'workshops', entryId: 'en_glaze', title: 'Glazing basics' } as EditOperation, ['Glazing basics', 'Hand building', 'Wheel throwing']);
+    step({ type: 'entry.update', collectionId: 'workshops', entryId: 'en_wheel', values: { availability: 'Full' } } as EditOperation, ['Glazing basics', 'Hand building']);
   });
 
   it('labels each choice with the field it names, and tells entries with the same label apart', () => {
@@ -131,14 +139,25 @@ describe('a question offers a collection’s entries', () => {
       ['Glazing (glazing)', 'Glazing (glazing)'],
       ['Glazing', 'Glazing']
     ]);
+    // Extras taking every way of telling it apart leave it a number of its own: no two choices show or send the same.
+    s = connect(base, formId, questionId, { query: { collectionId: 'workshops', where: [OPEN] }, extras: ['Glazing', 'Glazing (glazing)', 'Glazing (en_glaze)'] });
+    const all = offered(generateProject(s), s);
+    expect(all[1]).toEqual(['Glazing (en_glaze 2)', 'Glazing (en_glaze 2)']);
+    expect(new Set(all.map(([l]) => l.toLowerCase())).size).toBe(all.length);
+    expect(new Set(all.map(([, v]) => v.toLowerCase())).size).toBe(all.length);
   });
 
   it('keeps an extra choice’s sent value through a rename, and its own choices for when it is disconnected', () => {
     const { s: base, formId, questionId } = studio();
     let s = run(base, { type: 'instance.setProp', owner: home(base), nodeId: formId, prop: 'fields', itemId: questionId, field: 'options', value: ['Pottery', 'Painting'] });
     s = connect(s, formId, questionId, { query: { collectionId: 'workshops', where: [OPEN] }, extras: ['Not sure'] });
-    const extra = (s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources![questionId].extras![0];
+    const extraOf = (st: ProjectState) => (st.pages[st.site.homePageId].nodes[formId] as InstanceNode).choiceSources![questionId].extras![0];
+    const extra = extraOf(s);
+    // A query or label edit sends no extras: the saved ones stay, ID and value.
+    s = connect(s, formId, questionId, { query: { collectionId: 'workshops' }, labelField: 'slug' });
+    expect(extraOf(s)).toEqual(extra);
     s = connect(s, formId, questionId, { query: { collectionId: 'workshops' }, extras: [{ id: extra.id, label: 'Help me choose' }] });
+    expect(extraOf(s)).toEqual({ id: extra.id, label: 'Help me choose', value: 'Not sure' });
     expect(offered(generateProject(s), s).at(-1)).toEqual(['Help me choose', 'Not sure']);
     // Disconnected, it offers the choices it kept all along.
     s = connect(s, formId, questionId, null);
@@ -149,18 +168,29 @@ describe('a question offers a collection’s entries', () => {
     ]);
   });
 
-  it('works for single-choice and multiple-choice questions too, and only while the question offers choices', () => {
+  it('works for a single-choice question too, rendered as radio buttons', async () => {
     const { s: base, formId, questionId } = studio();
     let s = connect(base, formId, questionId, { query: { collectionId: 'workshops', where: [OPEN] } });
-    for (const type of ['choice', 'checkboxes']) {
-      s = run(s, { type: 'instance.setProp', owner: home(s), nodeId: formId, prop: 'fields', itemId: questionId, field: 'type', value: type });
-      expect(offered(generateProject(s), s).map(([l]) => l)).toEqual(['Wheel throwing', 'Glazing']);
+    s = run(s, { type: 'instance.setProp', owner: home(s), nodeId: formId, prop: 'fields', itemId: questionId, field: 'type', value: 'choice' });
+    expect(offered(generateProject(s), s).map(([l]) => l)).toEqual(['Wheel throwing', 'Glazing']);
+    const html = await serverHtml(generateProject(s), 'form-choice-sources-radio-');
+    expect(html).toMatch(/<input[^>]*type="radio"[^>]*value="Wheel throwing"/);
+    expect(html).toMatch(/<input[^>]*type="radio"[^>]*value="Glazing"/);
+    expect(html).not.toMatch(/<option value="Glazing"/);
+  });
+
+  it('lets go when its question stops offering one choice: checkboxes and text take none', () => {
+    const { s: base, formId, questionId } = studio();
+    let s = connect(base, formId, questionId, { query: { collectionId: 'workshops', where: [OPEN] } });
+    for (const type of ['checkboxes', 'text']) {
+      const next = run(s, { type: 'instance.setProp', owner: home(s), nodeId: formId, prop: 'fields', itemId: questionId, field: 'type', value: type });
+      expect((next.pages[next.site.homePageId].nodes[formId] as InstanceNode).choiceSources).toBeUndefined();
+      expect(refusal(next, { type: 'instance.setChoiceSource', owner: home(next), nodeId: formId, itemId: questionId, source: { query: { collectionId: 'workshops' } } })).toMatch(/not a dropdown or a single choice question/);
     }
-    // A text question has no choices; its connection waits for a switch back.
-    s = run(s, { type: 'instance.setProp', owner: home(s), nodeId: formId, prop: 'fields', itemId: questionId, field: 'type', value: 'text' });
-    expect(offered(generateProject(s), s)).toEqual([]);
-    expect((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources).toBeDefined();
-    expect(refusal(s, { type: 'instance.setChoiceSource', owner: home(s), nodeId: formId, itemId: questionId, source: { query: { collectionId: 'workshops' } } })).toMatch(/not a dropdown or a single or multiple choice question/);
+    // So, once a text question, removing its old collection is no longer refused, and turning it back asks again.
+    s = run(s, { type: 'instance.setProp', owner: home(s), nodeId: formId, prop: 'fields', itemId: questionId, field: 'type', value: 'text' }, { type: 'collection.remove', collectionId: 'workshops' } as EditOperation);
+    s = run(s, { type: 'instance.setProp', owner: home(s), nodeId: formId, prop: 'fields', itemId: questionId, field: 'type', value: 'select' });
+    expect((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources).toBeUndefined();
   });
 
   it('is what the checks read: the form’s rendered fields offer the entries', () => {
@@ -169,21 +199,28 @@ describe('a question offers a collection’s entries', () => {
     const node = s.pages[s.site.homePageId].nodes[formId] as InstanceNode;
     const props = effectiveProps(s, s.components[node.definitionId], node, { props: {} });
     const q = (props.fields as Array<Record<string, unknown>>).find((f) => f.id === questionId)!;
-    expect((q.options as Array<{ label: string }>).map((o) => o.label)).toEqual(['Wheel throwing', 'Glazing']);
+    expect(q.options).toEqual([
+      { id: 'entry:en_wheel', label: 'Wheel throwing', value: 'Wheel throwing' },
+      { id: 'entry:en_glaze', label: 'Glazing', value: 'Glazing' }
+    ]);
   });
 });
 
 describe('a question with nothing to offer, and connections that cannot work', () => {
   it('reports a question whose query finds nothing, unless it has extra choices', () => {
     const { s: base, formId, questionId } = studio();
-    let s = connect(base, formId, questionId, { query: { collectionId: 'workshops', where: [{ field: 'field.availability', op: 'eq', value: 'Waitlist' }] } });
+    // Its own typed-in choices wait unused: they never stand in for the entries.
+    let s = run(base, { type: 'instance.setProp', owner: home(base), nodeId: formId, prop: 'fields', itemId: questionId, field: 'options', value: ['Pottery', 'Painting'] });
+    s = connect(s, formId, questionId, { query: { collectionId: 'workshops', where: [{ field: 'field.availability', op: 'eq', value: 'Waitlist' }] } });
     const [issue] = formIssues(s);
     expect(issue?.code).toBe('FORM_NO_CHOICES');
+    expect(issue.site).toBe(`${formId}|fields|${questionId}`);
     expect(issue.message).toMatch(/add an extra choice, or add entries to its collection/);
     s = connect(s, formId, questionId, { query: { collectionId: 'workshops', where: [{ field: 'field.availability', op: 'eq', value: 'Waitlist' }] }, extras: ['Join the waiting list'] });
     expect(formIssues(s)).toEqual([]);
-    // A question whose own choices are empty offers the entries, so it has something to pick.
-    s = connect(s, formId, questionId, { query: { collectionId: 'workshops' } });
+    // Without extras again, it offers the entries alone, which are something to pick.
+    s = connect(s, formId, questionId, { query: { collectionId: 'workshops' }, extras: [] });
+    expect((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources![questionId].extras).toBeUndefined();
     expect(formIssues(s)).toEqual([]);
   });
 
@@ -196,10 +233,18 @@ describe('a question with nothing to offer, and connections that cannot work', (
     expect(set({ query: { collectionId: 'workshops' }, labelField: 'field.open' })).toMatch(/not text a choice can show/);
     expect(set({ query: { collectionId: 'workshops' }, labelField: 'featuredImage' })).toMatch(/not text a choice can show/);
     expect(set({ query: { collectionId: 'workshops', where: [{ field: 'field.starts', op: 'gte', value: 'today' }] } })).toMatch(/today/);
-    expect(set({ query: { collectionId: 'workshops', where: [{ field: 'field.level', op: 'eq', value: 'x' }] } })).toMatch(/do not have/);
+    expect(set({ query: { collectionId: 'workshops', where: [{ field: 'field.level', op: 'eq', value: 'x' }] } })).toMatch(/filters by "field.level", which entries of Workshops do not have/);
+    expect(set({ query: { collectionId: 'workshops' }, labelField: 'field.colour' })).toMatch(/labels its choices with "field.colour"/);
+    // A literal date compares as text does.
+    const later = connect(s, formId, questionId, { query: { collectionId: 'workshops', where: [{ field: 'field.starts', op: 'gte', value: '2026-03-01' }] } });
+    expect(offered(generateProject(later), later).map(([l]) => l)).toEqual(['Glazing', 'Raku firing']);
     // A date labels a choice as readers of the site read it.
     const dated = connect(s, formId, questionId, { query: { collectionId: 'workshops', where: [OPEN] }, labelField: 'field.starts' });
-    expect(offered(generateProject(dated), dated).map(([l]) => l)).toEqual([expect.stringMatching(/2026/), expect.stringMatching(/2026/)]);
+    const [wheel, glaze] = offered(generateProject(dated), dated).map(([l]) => l);
+    expect(wheel).toMatch(/2026/);
+    expect(glaze).toMatch(/2026/);
+    expect(wheel).not.toBe(glaze);
+    expect(wheel).not.toMatch(/^2026-/);
     expect(refusal(s, { type: 'instance.setChoiceSource', owner: home(s), nodeId: formId, itemId: 'i_nope', source: { query: { collectionId: 'workshops' } } })).toMatch(/has no question/);
   });
 
@@ -207,32 +252,81 @@ describe('a question with nothing to offer, and connections that cannot work', (
     const { s: base, formId, questionId } = studio();
     const s = connect(base, formId, questionId, { query: { collectionId: 'workshops' } });
     expect(refusal(s, { type: 'collection.remove', collectionId: 'workshops' } as EditOperation)).toMatch(/question, “Workshop”, that takes its choices from the collection “workshops”, which the project does not have/);
+    // Disconnected in the same change, the collection can go.
+    const gone = run(s, { type: 'instance.setChoiceSource', owner: home(s), nodeId: formId, itemId: questionId, source: null } as EditOperation, { type: 'collection.remove', collectionId: 'workshops' } as EditOperation);
+    expect(gone.collections.workshops).toBeUndefined();
   });
 });
 
 describe('the connection follows its question', () => {
-  it('goes when its question is removed', () => {
+  it('goes when its question is removed, and only its own', () => {
     const { s: base, formId, questionId } = studio();
-    let s = connect(base, formId, questionId, { query: { collectionId: 'workshops' } });
+    let s = run(base, { type: 'instance.listInsert', owner: home(base), nodeId: formId, prop: 'fields', item: { label: 'Level', type: 'choice' } });
+    const levelId = ((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).props.fields as ListItem[]).at(-1)!.id;
+    s = connect(s, formId, questionId, { query: { collectionId: 'workshops' } });
+    s = connect(s, formId, levelId, { query: { collectionId: 'workshops', where: [OPEN] } });
     s = run(s, { type: 'instance.listRemove', owner: home(s), nodeId: formId, prop: 'fields', itemId: questionId });
-    expect((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources).toBeUndefined();
+    expect(Object.keys((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources ?? {})).toEqual([levelId]);
+    expect(offered(generateProject(s), s, 'Level').map(([l]) => l)).toEqual(['Wheel throwing', 'Glazing']);
   });
 
-  it('moves to the copy’s question when the form is duplicated', () => {
+  it('moves to the copy’s questions when the form is duplicated, each to its own', () => {
     const { s: base, formId, questionId } = studio();
-    let s = connect(base, formId, questionId, { query: { collectionId: 'workshops', where: [OPEN] } });
+    let s = run(base, { type: 'instance.listInsert', owner: home(base), nodeId: formId, prop: 'fields', item: { label: 'Level', type: 'choice' }, index: 0 });
+    const levelId = ((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).props.fields as ListItem[])[0].id;
+    s = connect(s, formId, questionId, { query: { collectionId: 'workshops', where: [OPEN] } });
+    s = connect(s, formId, levelId, { query: { collectionId: 'workshops' }, labelField: 'field.availability' });
     const r = applyOperations(s, [{ type: 'node.duplicate', owner: home(s), nodeId: formId }]);
     s = r.state;
     const copyId = r.results[0].nodeId as string;
+    const original = s.pages[s.site.homePageId].nodes[formId] as InstanceNode;
     const copy = s.pages[s.site.homePageId].nodes[copyId] as InstanceNode;
-    const question = (copy.props.fields as ListItem[]).find((f) => f.label === 'Workshop')!;
-    expect(question.id).not.toBe(questionId);
-    expect(Object.keys(copy.choiceSources ?? {})).toEqual([question.id]);
-    expect(connectedChoices(s, copy.choiceSources![question.id]).map((o) => o.label)).toEqual(['Wheel throwing', 'Glazing']);
+    const byLabel = (n: InstanceNode, label: string) => (n.props.fields as ListItem[]).find((f) => f.label === label)!.id;
+    expect(byLabel(copy, 'Workshop')).not.toBe(questionId);
+    expect(Object.keys(original.choiceSources ?? {}).sort()).toEqual([levelId, questionId].sort());
+    expect(Object.keys(copy.choiceSources ?? {}).sort()).toEqual([byLabel(copy, 'Level'), byLabel(copy, 'Workshop')].sort());
+    for (const n of [original, copy]) {
+      expect(connectedChoices(s, n.choiceSources![byLabel(n, 'Workshop')]).map((o) => o.label)).toEqual(['Wheel throwing', 'Glazing']);
+      expect(connectedChoices(s, n.choiceSources![byLabel(n, 'Level')]).map((o) => o.label)).toEqual(['Open', 'Open (glazing)', 'Full']);
+    }
   });
 
-  it('is an operation the assistant can send, described for it', () => {
-    const parsed = EditOperationSchema.safeParse({ type: 'instance.setChoiceSource', owner: { kind: 'page', id: 'p' }, nodeId: 'n', itemId: 'i', source: { query: { collectionId: 'workshops', where: [OPEN] }, labelField: 'title', extras: ['Help me choose'] } });
-    expect(parsed.success).toBe(true);
+  it('stays with a form made unique, whose code still reads its choices the same way', () => {
+    const { s: base, formId, questionId } = studio();
+    let s = connect(base, formId, questionId, { query: { collectionId: 'workshops', where: [OPEN] } });
+    s = run(s, { type: 'component.makeUnique', owner: home(s), nodeId: formId } as EditOperation);
+    const node = s.pages[s.site.homePageId].nodes[formId] as InstanceNode;
+    expect(s.components[node.definitionId].componentId).not.toBe('contact.form');
+    expect(offered(generateProject(s), s).map(([l]) => l)).toEqual(['Wheel throwing', 'Glazing']);
+    // A component holding it shows a collection, so converting it to code is refused as for a connected list.
+    expect(showsCollection(s, s.components[node.definitionId], node)).toBe(true);
+  });
+
+  it('connects a question of a placement still showing the form’s own questions, copying them first', () => {
+    const { s: base, formId } = studio();
+    const s0 = structuredClone(base);
+    const node = s0.pages[s0.site.homePageId].nodes[formId] as InstanceNode;
+    delete node.props.fields;
+    const defaults = (s0.components[node.definitionId].properties.fields as { default: ListItem[] }).default;
+    defaults[0].type = 'select';
+    const first = defaults[0].id;
+    const s = connect(s0, formId, first, { query: { collectionId: 'workshops', where: [OPEN] } });
+    const placed = s.pages[s.site.homePageId].nodes[formId] as InstanceNode;
+    const row = (placed.props.fields as ListItem[])[0];
+    expect(row.id).not.toBe(first);
+    expect(Object.keys(placed.choiceSources ?? {})).toEqual([row.id]);
+    expect(offered(generateProject(s), s, row.label as string).map(([l]) => l)).toEqual(['Wheel throwing', 'Glazing']);
+  });
+
+  it('is an operation the assistant can send, with a query of a closed shape, and is reported by its question', () => {
+    const op = (query: Record<string, unknown>) => ({ type: 'instance.setChoiceSource', owner: { kind: 'page', id: 'p' }, nodeId: 'n', itemId: 'i', source: { query, labelField: 'title', extras: ['Help me choose'] } });
+    expect(EditOperationSchema.safeParse(op({ collectionId: 'workshops', where: [OPEN] })).success).toBe(true);
+    // A misspelt key is refused, never dropped (which would offer every entry).
+    expect(EditOperationSchema.safeParse(op({ collectionId: 'workshops', wher: [OPEN] })).success).toBe(false);
+    expect(EditOperationSchema.safeParse(op({ where: [OPEN] })).success).toBe(false);
+    const { s, formId, questionId } = studio();
+    const ops = [{ type: 'instance.setChoiceSource', owner: home(s), nodeId: formId, itemId: questionId, source: { query: { collectionId: 'workshops' } } } as EditOperation];
+    const r = applyOperations(s, ops);
+    expect(describeOps(ops, s, r.state, r.results).map((c) => c.label)).toEqual([expect.stringMatching(/^Offered the entries of “Workshops” as the choices of the “Workshop” question in /)]);
   });
 });
