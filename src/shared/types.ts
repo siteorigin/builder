@@ -2114,6 +2114,18 @@ export interface CollectionDoc {
    * design's loops over the page's entries.
    */
   browse?: CollectionBrowse;
+  /**
+   * The field its index and term archives list its published entries by, and which way (see shared/archive-sort.ts):
+   * the title, publishedAt, or field.<name> of a text, number or date field. Absent: the collection's own order
+   * (`entryOrder` when set, otherwise newest first). Holds whichever layout the index shows. Archives only.
+   */
+  archiveSort?: ArchiveSort;
+}
+
+/** How a collection's index and term archives order its entries: by one field, ascending or descending. */
+export interface ArchiveSort {
+  field: string;
+  direction: 'asc' | 'desc';
 }
 
 /**

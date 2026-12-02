@@ -21,6 +21,7 @@ import { normalizeConnection } from '@shared/collection-rows';
 import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection-query';
 import { entryFieldLabel, entryFieldValue, type EntryReadContext } from '@shared/entry-fields';
 import { entryRow, publishedEntries, recordFacts, type RecordFact } from '@shared/entry-feed';
+import { archiveEntries } from '@shared/archive-sort';
 import { allTrees, childLists } from '@engine/tree';
 import { siteArchives } from './archive';
 import { prepareLoops } from './collection-loops';
@@ -328,7 +329,7 @@ export function buildBrowseIndex(state: ProjectState, collectionId: string): Bro
   );
   const terms = new Map(archiveTerms(collection, 'categories').map((t) => [t.id, t.label]));
   const records = collectionKind(settings) === 'structured';
-  return publishedEntries(state, collection).map((entry) => {
+  return archiveEntries(state, collection).map((entry) => {
     const m = read(entry);
     const { row } = m;
     return {
@@ -355,7 +356,7 @@ export function buildBrowseIndex(state: ProjectState, collectionId: string): Bro
 export function buildLayoutBrowseIndex(state: ProjectState, collectionId: string): BrowseLayoutEntry[] {
   const collection = state.collections[collectionId];
   const layout = collection.settings.archiveTemplate!;
-  const entries = publishedEntries(state, collection);
+  const entries = archiveEntries(state, collection);
   const read = matchReader(state, collection, browseControls(state, collectionId));
   const { loops } = prepareLoops(state, layout, { state, archive: { collectionId, entryIds: entries.map((e) => e.id) } });
   const rows = archiveLoopIds(layout).map((id) => new Map((loops.get(id)?.rows ?? []).map((r) => [r.id as string, r])));

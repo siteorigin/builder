@@ -370,6 +370,16 @@ export const COLLECTION_ARCHIVE_PRESET = z
     `${ARCHIVE_PRESET_TEXT} Choosing a layout for an index with a layout of its own needs archiveTemplate: null in the same change.`
   );
 
+/** How a collection's index and term archives order its entries (shared/archive-sort.ts), as collection changes take it. */
+export const COLLECTION_ARCHIVE_SORT = z
+  .object({ field: z.string().max(80), direction: z.enum(['asc', 'desc']) })
+  .strict()
+  .nullable()
+  .optional()
+  .describe(
+    'The field its index and category and tag archives list its published entries by, whichever layout the index shows: title, publishedAt, or field.<name> of a string, number or date field, with direction "asc" (A to Z, smallest or earliest first) or "desc". Entries without a value go last; ties keep the collection\'s own order. A new or edited entry takes its place by its value. null goes back to the collection\'s own order (its manual order, else newest first).'
+  );
+
 const COLLECTION_SETTINGS = {
   name: z.string().min(1).max(80).optional(),
   kind: z.enum(['editorial', 'structured']).optional().describe('What it holds: "editorial", dated articles such as blog posts (the default), or "structured", records such as team members, projects or events.'),
@@ -439,6 +449,7 @@ const COLLECTION_SETTINGS = {
     .describe(
       'Controls every page of its index gives visitors, working in their browser over every published entry (with the ready-made cards, or in its own design\'s loops over the page\'s entries): search (its titles and excerpts, the facts a record\'s ready-made card shows, and the options of its choice filters), filters (terms.<grouping> or field.<name> of an enum, reference, boolean or number field: pick terms, options or the entries named, yes or no, or a number range) and sort (title, publishedAt, or field.<name> of a string, number or date field: both directions each). Replaces the whole setting; null removes it.'
     ),
+  archiveSort: COLLECTION_ARCHIVE_SORT,
   structuredData: COLLECTION_STRUCTURED_DATA,
   cardFields: COLLECTION_CARD_FIELDS
 };
