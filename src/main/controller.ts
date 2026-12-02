@@ -11390,8 +11390,9 @@ export class Controller {
     // Called off meanwhile (#1413, #1891), no build starts; one under way is stopped, its worker ended.
     if ((off = calledOff())) return off;
     // The variables the site's endpoints declare (#3055), read before the build can touch the staged copy: a Node.js
-    // server names them in its README, its .env.example and the note on how to start it. Names only, never .env.
-    const envNames = runsOnNode(live.site) && !opts.deploy ? await nodeServerEnvNames(project) : [];
+    // server names them in its README, its .env.example and the note on how to start it. Names only, never .env. Held,
+    // it has no endpoints of the author's own to read them.
+    const envNames = runsOnNode(live.site) && !opts.deploy && !holding ? await nodeServerEnvNames(project) : [];
     job?.stage({ phase: 'build' });
     // A full site (#2522, #2524) is built with the host's own SvelteKit adapter (hostingServerBuilder) in place of
     // adapter-node, then checked below as every website is, in the folders that adapter writes, and handed over with

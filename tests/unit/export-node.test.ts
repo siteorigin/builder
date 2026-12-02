@@ -514,6 +514,17 @@ describe('the variables a Node.js server’s endpoints read (#3055)', () => {
     expect(existsSync(join(bare, '.env.example'))).toBe(false);
     expect(again.hosting).not.toContain('.env.example');
   });
+
+  it('are not named while Coming soon is on, when the server has no endpoints of the author’s own to read them', async () => {
+    const { c, dir } = await site('node', { visibility: 'coming-soon' });
+    writeFileSync(join(dir, 'src', 'env-names.json'), JSON.stringify(['SEARCH_API_KEY']));
+    const dest = join(temp('out'), 'server');
+    const r = await c.buildStaticTo(dest);
+    expect(r).toMatchObject({ ok: true });
+    expect(existsSync(join(dest, '.env.example'))).toBe(false);
+    expect(readFileSync(join(dest, 'README.md'), 'utf8')).not.toContain('SEARCH_API_KEY');
+    expect(r.hosting).not.toContain('SEARCH_API_KEY');
+  });
 });
 
 describe('what a Node.js server must not answer', () => {

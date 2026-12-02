@@ -4,7 +4,7 @@
  * a README that says how it starts, and a server package ready to run.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -278,6 +278,18 @@ describe('what a Node.js server goes out with', () => {
     const note = nodeServerHostNote(false, ['SEARCH_API_KEY', 'MAIL_TOKEN']);
     expect(note).toContain('SEARCH_API_KEY and MAIL_TOKEN');
     expect(note).toContain('.env.example');
+    // Many: the note names a few, and the template and README every one.
+    const many = Array.from({ length: 12 }, (_, i) => `KEY_${i}`);
+    expect(nodeServerHostNote(false, many)).toContain('KEY_7 and 4 more (all listed in .env.example');
+    expect(nodeServerHostNote(false, many)).not.toContain('KEY_8');
+    // Whatever the build left at the template's name is replaced, never written through.
+    const elsewhere = join(project, 'elsewhere.txt');
+    writeFileSync(elsewhere, 'untouched');
+    rmSync(join(out, '.env.example'));
+    symlinkSync(elsewhere, join(out, '.env.example'));
+    expect(await writeNodeServerFiles(out, starter(), project, false, names)).toBeNull();
+    expect(readFileSync(elsewhere, 'utf8')).toBe('untouched');
+    expect(lstatSync(join(out, '.env.example')).isFile()).toBe(true);
     expect(nodeServerHostNote(true, ['SEARCH_API_KEY'])).toMatch(/environment variable its API endpoints read: SEARCH_API_KEY \(.*password/);
   });
 

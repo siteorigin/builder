@@ -3590,7 +3590,7 @@ It listens on port 3000 unless \`PORT\` names another, and on every address unle
 ## Environment
 
 - \`ORIGIN\`: the public address it is reached at, such as \`https://example.com\`. Without it, forms sent to the site's endpoints may be refused as coming from another site.
-${envNames.length ? `- The variables the site's API endpoints read: set each on the host. \`${NODE_ENV_EXAMPLE_FILE}\`, beside this file, lists them with empty values to fill in. Values kept for local testing in SiteOrigin Builder (the project's \`.env\`) are never exported.
+${envNames.length ? `- The variables the site's API endpoints read: set the ones it needs on the host. \`${NODE_ENV_EXAMPLE_FILE}\`, beside this file, lists them with empty values: copy it to fill in rather than editing it, since exporting the site again into this folder replaces it. Values kept for local testing in SiteOrigin Builder (the project's \`.env\`) are never exported.
 ${envNames.map((n) => `  - \`${n}\`
 `).join('')}` : "- The site's own variables, such as API keys its endpoints read: set them on the host. Values kept for local testing in SiteOrigin Builder (the project's `.env`) are never exported.\n"}
 See [adapter-node's documentation](https://svelte.dev/docs/kit/adapter-node#Environment-variables) for the rest, such as \`BODY_SIZE_LIMIT\` and running behind a proxy.
@@ -3717,7 +3717,12 @@ export async function writeNodeServerFiles(out: string, live: ProjectState, proj
   if (lock !== null) await fs.writeFile(join(out, 'package-lock.json'), lock);
   await fs.writeFile(join(out, 'README.md'), nodeServerReadme(live.site.name, deps ? (lock !== null ? 'locked' : 'unlocked') : false, locked, envNames));
   // A template only when there is something to fill in: a site whose endpoints read nothing goes without one.
-  if (envNames.length) await fs.writeFile(join(out, NODE_ENV_EXAMPLE_FILE), nodeServerEnvExample(envNames));
+  // Written new, never through whatever the build may have left at that name.
+  if (envNames.length) {
+    const example = join(out, NODE_ENV_EXAMPLE_FILE);
+    await fs.rm(example, { force: true, recursive: true });
+    await fs.writeFile(example, nodeServerEnvExample(envNames), { flag: 'wx' });
+  }
   return null;
 }
 
@@ -3734,6 +3739,9 @@ export function nodeUncleanedMessage(files: string[], host?: string): string {
   return `${host ? `The website’s build for ${host}` : 'The Node.js server’s build'} has ${files.length === 1 ? 'a file' : 'files'} with location or device details (such as where a photo was taken or a video recorded) that the export cannot remove from it: ${named}. ${files.length === 1 ? 'It comes' : 'They come'} from a package or code rather than the Assets library. Remove the details from the file, or add it to Assets, then export again.`;
 }
 
+/** The most variables the export's note names: the rest are in .env.example and the README. */
+const NOTE_ENV_NAMES = 8;
+
 /**
  * How a website built as a Node.js server is started where it is published, for the export's success screen; `locked`:
  * it is Password protected (#2618), and says where its password is kept.
@@ -3741,7 +3749,7 @@ export function nodeUncleanedMessage(files: string[], host?: string): string {
 export function nodeServerHostNote(locked = false, envNames: readonly string[] = []): string {
   // The variables its endpoints declare (#3055) are named, as its README and .env.example name them.
   const env = envNames.length
-    ? `Set ORIGIN to the address it is published at, and on the host set the environment variable${envNames.length === 1 ? '' : 's'} its API endpoints read: ${listNames([...envNames])} (listed in ${NODE_ENV_EXAMPLE_FILE} beside it). Your .env stays on this computer.`
+    ? `Set ORIGIN to the address it is published at, and on the host set the environment variable${envNames.length === 1 ? '' : 's'} its API endpoints read: ${envNames.length > NOTE_ENV_NAMES ? `${envNames.slice(0, NOTE_ENV_NAMES).join(', ')} and ${envNames.length - NOTE_ENV_NAMES} more` : listNames([...envNames])} (${envNames.length > NOTE_ENV_NAMES ? 'all ' : ''}listed in ${NODE_ENV_EXAMPLE_FILE} beside it). Your .env stays on this computer.`
     : 'Set ORIGIN to the address it is published at, and set the environment variables its API endpoints read on the host: your .env stays on this computer.';
   const start = `This is a Node.js server: start it with ${NODE_START_COMMAND} in its folder, on a host with Node.js 22.17 or newer. ${env}`;
   return locked ? `${start} It asks every visitor for the password set under Site visibility, kept only as a salted hash in ${PASSWORD_CONFIG_FILE} beside the server: keep that file with it. To change the password, set a new one and export again.` : start;
