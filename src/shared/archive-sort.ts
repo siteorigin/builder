@@ -31,8 +31,22 @@ export function archiveSortProblem(settings: Shape): string | null {
   if (!s || typeof s !== 'object' || Array.isArray(s)) return 'the order of its index is damaged.';
   const { field, direction, ...rest } = s as Record<string, unknown>;
   if (Object.keys(rest).length || !(ARCHIVE_SORT_DIRECTIONS as readonly unknown[]).includes(direction)) return 'the order of its index is damaged.';
-  if (!browseSortKind(settings, field)) return `its index cannot be sorted by "${String(field).slice(0, 80)}", so it lists entries in the collection's own order.`;
+  if (typeof field !== 'string') return 'the order of its index is damaged.';
+  if (!browseSortKind(settings, field)) return `its index cannot be sorted by "${field.slice(0, 80)}", so it lists entries in the collection's own order.`;
   return null;
+}
+
+/**
+ * How text sorts in the collection's language, as visitor sorting sorts it (generator/collection-browse.ts): by the
+ * runtime's own when it does not know that one (a code the language setting takes but Intl refuses, such as "zh-yue").
+ */
+function textCollator(locale: string): Intl.Collator {
+  const options = { numeric: true, sensitivity: 'base' } as const;
+  try {
+    return new Intl.Collator(locale || undefined, options);
+  } catch {
+    return new Intl.Collator(undefined, options);
+  }
 }
 
 /**
@@ -42,7 +56,7 @@ export function archiveSortProblem(settings: Shape): string | null {
 export function sortArchiveEntries(state: ProjectState, collection: Collection, entries: EntryDoc[]): EntryDoc[] {
   const sort = archiveSortOf(collection.settings);
   if (!sort) return entries;
-  const collator = sort.kind === 'text' ? new Intl.Collator(collectionLanguage(state, collection.settings) || undefined, { numeric: true, sensitivity: 'base' }) : null;
+  const collator = sort.kind === 'text' ? textCollator(collectionLanguage(state, collection.settings)) : null;
   const read = (entry: EntryDoc): string | number | undefined => {
     const v = entryFieldValue({ state, collection, entry, neighbours: {} }, sort.field, 'raw');
     if (sort.kind === 'number') return typeof v === 'number' && Number.isFinite(v) ? v : undefined;

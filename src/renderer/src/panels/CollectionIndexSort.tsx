@@ -27,24 +27,35 @@ export function CollectionIndexSort(props: { collectionId: string; name: string;
   const revision = useStore((st) => st.snapshot?.revision ?? 0);
   const [sending, setSending] = useState<{ revision?: number } | null>(null);
   const busy = !!sending && (sending.revision === undefined || revision < sending.revision);
-  const commit = (archiveSort: ArchiveSort | null, label: string) => {
-    if (busy || !getState().snapshot?.state.collections[collectionId]) return;
+  // A sort a hand edit left that its fields cannot give: shown as such, so choosing the collection order clears it.
+  const damaged = settings.archiveSort !== undefined && !sort;
+  /** Sends a change made from the sort shown, unless the project already holds another (`make` is given the one it holds). */
+  const commit = (make: (now: ReturnType<typeof archiveSortOf>) => ArchiveSort | null | undefined, label: string) => {
+    // Read as the project has it now: a change made from a panel drawn before the last one landed is not sent.
+    const now = getState().snapshot?.state.collections[collectionId]?.settings;
+    if (busy || !now || JSON.stringify(now.archiveSort) !== JSON.stringify(settings.archiveSort)) return;
+    const archiveSort = make(archiveSortOf(now));
+    if (archiveSort === undefined) return;
     setSending({});
     void commitOps([{ type: 'collection.update', collectionId, archiveSort }], label).then((r) => setSending(r?.ok ? { revision: r.revision } : null));
   };
 
   const chooseField = (field: string) => {
-    if (!field) return sort && commit(null, `List the ${name} index in its own order`);
+    if (!field) return commit(() => (settings.archiveSort !== undefined ? null : undefined), `List the ${name} index in its own order`);
     const choice = sorts.find((s) => s.key === field);
-    if (!choice || field === sort?.field) return;
-    commit({ field, direction: 'asc' }, `Sort the ${name} index by ${choice.label}`);
+    if (choice) commit((now) => (field === now?.field ? undefined : { field, direction: 'asc' }), `Sort the ${name} index by ${choice.label}`);
   };
 
   return (
     <div className="pages-collection-layout" aria-busy={busy || undefined}>
       <div className="pages-collection-size">
-        <Field label="Sort entries by" hint={sort ? 'Entries without a value go last. New and edited entries take their place by it.' : 'The order set in the entries list, else newest first.'}>
-          <select className="select sm" data-testid={`index-sort-${collectionId}`} value={sort?.field ?? ''} disabled={busy} onChange={(e) => chooseField(e.target.value)}>
+        <Field label="Sort entries by" hint={damaged ? 'The saved field is gone or cannot be sorted by, so the index lists entries in the collection order.' : sort ? 'Entries without a value go last. New and edited entries take their place by it, on the index, its term pages and its design’s lists of the page’s entries.' : 'The order set in the entries list, else newest first.'}>
+          <select className="select sm" data-testid={`index-sort-${collectionId}`} value={damaged ? '\0' : (sort?.field ?? '')} disabled={busy} onChange={(e) => chooseField(e.target.value)}>
+            {damaged && (
+              <option value={'\0'} disabled>
+                A field it cannot sort by
+              </option>
+            )}
             <option value="">Collection order</option>
             {sorts.map((s) => (
               <option key={s.key} value={s.key}>
@@ -64,7 +75,7 @@ export function CollectionIndexSort(props: { collectionId: string; name: string;
               disabled={busy}
               onChange={(e) => {
                 const direction = e.target.value as ArchiveSort['direction'];
-                if (direction !== sort.direction) commit({ field: sort.field, direction }, `Sort the ${name} index ${DIRECTION_LABEL[sort.kind][direction].toLowerCase()}`);
+                commit((now) => (now && now.field === sort.field && now.direction !== direction ? { field: now.field, direction } : undefined), `Sort the ${name} index ${DIRECTION_LABEL[sort.kind][direction].toLowerCase()}`);
               }}
             >
               {(['asc', 'desc'] as const).map((d) => (

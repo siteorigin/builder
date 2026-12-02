@@ -43,6 +43,7 @@ const BRIDGE = `
       window.store.setState((s) => {
         const c = s.snapshot.state.collections[collectionId];
         const settings = { ...c.settings, archiveSort: archiveSort ?? undefined };
+        if (!archiveSort) delete settings.archiveSort;
         return { snapshot: { ...s.snapshot, revision, state: { ...s.snapshot.state, collections: { ...s.snapshot.state.collections, [collectionId]: { ...c, settings } } } } };
       });
       const result = { ok: true, revision, results: [] };
@@ -154,7 +155,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Sort choice in Inde
       ]);
     }));
 
-  it('shows a saved sort, and drops one a hand edit left on a field it cannot sort by', async () => {
+  it('shows a saved sort, and clears one a hand edit left on a field it cannot sort by', async () => {
     const saved = structuredClone(work);
     saved.collections.work.settings.archiveSort = { field: 'title', direction: 'desc' };
     await withControl(saved, async (page) => {
@@ -165,8 +166,13 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Sort choice in Inde
     const damaged = structuredClone(work);
     damaged.collections.work.settings.archiveSort = { field: 'field.featured', direction: 'asc' };
     await withControl(damaged, async (page) => {
-      expect(await field(page).inputValue()).toBe('');
+      // Shown as a field it cannot sort by, so choosing the collection order clears it.
+      expect(await field(page).inputValue()).toBe('\0');
       expect(await direction(page).count()).toBe(0);
+      await field(page).selectOption('');
+      await expect.poll(() => calls(page)).toEqual([update(null)]);
+      await expect.poll(() => field(page).inputValue()).toBe('');
+      expect(await field(page).locator('option').allTextContents()).toEqual(['Collection order', 'Title', 'Publication date', 'Display order', 'Starts', 'Client']);
     });
   });
 });
