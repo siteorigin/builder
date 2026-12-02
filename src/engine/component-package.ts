@@ -131,11 +131,13 @@ const SITE_LINKS = new Set(['page', 'entry', 'document', 'collection']);
 const LINK_KEYS = new Set(['type', 'target', 'anchor', 'newTab', 'rel']);
 /** An entry's link may carry a query wherever it is (#2764). */
 const ENTRY_LINK_KEYS = new Set([...LINK_KEYS, 'query']);
-/** What only a link in text has besides: a term's archive (#2278). */
+/** A collection's link may go to one of its terms' archive wherever it is (#2278, #3140). */
+const COLLECTION_LINK_KEYS = new Set([...LINK_KEYS, 'term']);
+/** A link in text is read loosely: what it holds besides is the text's to check. */
 const TEXT_LINK_KEYS = new Set([...ENTRY_LINK_KEYS, 'term']);
 // A link's rel is a list: an object whose rel is anything else is no link (a property of the author's own).
 const isSiteLink = (v: unknown, inText = false): boolean =>
-  isRecord(v) && SITE_LINKS.has(v.type as string) && typeof v.target === 'string' && (v.rel === undefined || Array.isArray(v.rel)) && Object.keys(v).every((k) => (inText ? TEXT_LINK_KEYS : v.type === 'entry' ? ENTRY_LINK_KEYS : LINK_KEYS).has(k));
+  isRecord(v) && SITE_LINKS.has(v.type as string) && typeof v.target === 'string' && (v.rel === undefined || Array.isArray(v.rel)) && (v.term === undefined || (isRecord(v.term) && typeof v.term.taxonomy === 'string' && typeof v.term.id === 'string')) && Object.keys(v).every((k) => (inText ? TEXT_LINK_KEYS : v.type === 'entry' ? ENTRY_LINK_KEYS : v.type === 'collection' ? COLLECTION_LINK_KEYS : LINK_KEYS).has(k));
 
 /**
  * Links to this site's own pages, collection entries and documents, which another project does not have. `drop` takes

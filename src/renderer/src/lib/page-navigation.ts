@@ -187,18 +187,21 @@ const linkKey = (v: unknown, saved: boolean): string => {
     // that is not text, a link that is not an object) matches no header link.
     if (!v || typeof v !== 'object' || Array.isArray(v)) return JSON.stringify({ stored: v ?? null });
     const l = v as Record<string, unknown>;
-    return JSON.stringify([l.type ?? 'none', l.target ?? '', l.anchor || '', l.newTab === true, linkRels(l)]);
+    return JSON.stringify([l.type ?? 'none', l.target ?? '', l.anchor || '', l.newTab === true, linkRels(l), termKey(l.term)]);
   }
-  if (v === null || v === undefined || v === '') return JSON.stringify(['none', '', '', false, []]);
+  if (v === null || v === undefined || v === '') return JSON.stringify(['none', '', '', false, [], '']);
   if (typeof v !== 'object') return JSON.stringify({ shorthand: v });
   const l = v as Record<string, unknown>;
   // Saved, as normalizeLink writes it: no link has nothing else; a download has no section and opens no tab of its own.
   const type = typeof l.type === 'string' ? l.type : 'none';
-  if (type === 'none') return JSON.stringify(['none', '', '', false, []]);
+  if (type === 'none') return JSON.stringify(['none', '', '', false, [], '']);
   const target = String(l.target ?? '').trim();
-  if (type === 'document') return JSON.stringify([type, target, '', false, []]);
-  return JSON.stringify([type, type === 'anchor' ? target.replace(/^#/, '') : target, l.anchor ? String(l.anchor).replace(/^#/, '') : '', !!l.newTab, type === 'url' ? canonicalRels(l.rel) : []]);
+  if (type === 'document') return JSON.stringify([type, target, '', false, [], '']);
+  return JSON.stringify([type, type === 'anchor' ? target.replace(/^#/, '') : target, l.anchor ? String(l.anchor).replace(/^#/, '') : '', !!l.newTab, type === 'url' ? canonicalRels(l.rel) : [], type === 'collection' ? termKey(l.term) : '']);
 };
+
+/** A collection link's term archive, for comparing (#3140): an index link has none. */
+const termKey = (t: unknown): string => (t && typeof t === 'object' ? `${String((t as { taxonomy?: unknown }).taxonomy)}/${String((t as { id?: unknown }).id)}` : '');
 
 /**
  * Copy the header menu's top-level links into the footer's links, replacing the footer's own: each keeps its label and

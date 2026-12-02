@@ -84,7 +84,7 @@ const LIST_ROW = z
 type ListRowArg = z.infer<typeof LIST_ROW>;
 const FIELD_VALUE = z.union([z.string().max(MAX_ENTRY_CHARS), z.number(), z.boolean(), z.array(z.string().max(MAX_ENTRY_CHARS)).max(50), z.array(GALLERY_PHOTO).max(MAX_GALLERY_PHOTOS), z.array(LIST_ROW).max(MAX_LIST_FIELD_ROWS), LINK_OPTIONS, AUDIO_VALUE, z.null()]);
 const VALUE_FORMAT =
-  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" or "document:<assetId>", or { link, newTab? (not for a document), rel? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none); a list field every row in order, each { id?, cells?: [{ field, value }] } with each cell\'s value as its own type takes it (a row sent with its id keeps its place and every cell not sent; one without an id is new; null for a cell keeps it; [] for no rows); an audio field a library recording\'s assetId or a recording\'s "https://…" address ("" for none), or { assetId } or { url } as values shows it, which the RSS feed carries as the entry\'s enclosure. null goes back to the field\'s default.';
+  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" (a category\'s or tag\'s archive "collection:<ID>/<grouping>/<termId>") or "document:<assetId>", or { link, newTab? (not for a document), rel? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none); a list field every row in order, each { id?, cells?: [{ field, value }] } with each cell\'s value as its own type takes it (a row sent with its id keeps its place and every cell not sent; one without an id is new; null for a cell keeps it; [] for no rows); an audio field a library recording\'s assetId or a recording\'s "https://…" address ("" for none), or { assetId } or { url } as values shows it, which the RSS feed carries as the entry\'s enclosure. null goes back to the field\'s default.';
 const entryId = z.string().min(1).max(40).describe('en_… from list_collection_entries.');
 const offset = z.number().int().min(0).optional().describe('Go on from the next a previous call returned.');
 
@@ -241,7 +241,7 @@ function valueText(schema: CollectionFieldSchema, v: CollectionFieldValue, pages
 
 /**
  * A link as values writes it back: a page by its route (with its section), an entry as "entry:en_…", a collection's
- * index as "collection:<ID>", a document as "document:<assetId>", an address as itself; one opening in a new tab, or a
+ * index as "collection:<ID>" (a term's archive "collection:<ID>/<grouping>/<term>"), a document as "document:<assetId>", an address as itself; one opening in a new tab, or a
  * web address with a rel, as { link, newTab?, rel? } (#1953). Null for one the tool cannot write as it is (an entry
  * link with a section, which no write makes): the author sets those in the editor.
  */
@@ -263,7 +263,8 @@ function linkAddress(l: LinkValue, pages: ProjectState['pages']): string | null 
     case 'entry':
       return anchor ? null : `${ENTRY_LINK_PREFIX}${l.target}${l.query ?? ''}`;
     case 'collection':
-      return `${COLLECTION_LINK_PREFIX}${l.target}`;
+      // A term's archive after it, so a value read and sent back keeps it (#3140).
+      return `${COLLECTION_LINK_PREFIX}${l.target}${l.term ? `/${l.term.taxonomy}/${l.term.id}` : ''}`;
     case 'document':
       return `${DOCUMENT_LINK_PREFIX}${l.target}`;
     case 'email':
@@ -731,7 +732,7 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
     case 'link': {
       const plain = (s: string) => (s.trim().startsWith(ENTRY_LINK_PREFIX) ? { type: 'entry', ...entryTarget(s.trim().slice(ENTRY_LINK_PREFIX.length)) } : s.trim());
       if (typeof v === 'string') return plain(v);
-      if (!v || typeof v !== 'object' || Array.isArray(v)) return wrong('send an address: "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" or "document:<assetId>", or { link, newTab?, rel? }');
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return wrong('send an address: "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>", "collection:<ID>/<grouping>/<termId>" or "document:<assetId>", or { link, newTab?, rel? }');
       return linkWithOptions(field, v as LinkOptions, plain, issues, at, state);
     }
     case 'image': {
