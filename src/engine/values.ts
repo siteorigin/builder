@@ -19,13 +19,8 @@ import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from 
 
 const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.hasOwn(rec, key) ? rec[key] : undefined);
 
-/** Where a link is stored decides what it may go to: a term's archive is kept only in rich text. */
+/** Where a link is stored decides what it may go to. */
 export interface LinkScope {
-  /**
-   * Whether the link is in rich text, which page text reads back by its address (see linkRoutes): an entry's page, or
-   * a category's or tag's archive (#2278).
-   */
-  text?: boolean;
   /** The collections' index addresses (collectionIndexRoutes), worked out once for a whole text rather than per link. */
   indexRoutes?: () => Record<string, string>;
   /**
@@ -73,7 +68,13 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     if (/^mailto:/i.test(v)) return normalizeLink({ type: 'email', target: v.slice(7) }, state, label);
     if (/^tel:/i.test(v)) return normalizeLink({ type: 'tel', target: v.slice(4) }, state, label);
     if (v.startsWith('#')) return normalizeLink({ type: 'anchor', target: v.slice(1) }, state, label);
-    if (v.startsWith(COLLECTION_LINK_PREFIX)) return normalizeLink({ type: 'collection', target: v.slice(COLLECTION_LINK_PREFIX.length) }, state, label);
+    // A collection's index, or one of its terms' archive written after it: `collection:posts/categories/soil` (#3140).
+    if (v.startsWith(COLLECTION_LINK_PREFIX)) {
+      const [target, taxonomy, term, ...rest] = v.slice(COLLECTION_LINK_PREFIX.length).split('/');
+      if (taxonomy === undefined) return normalizeLink({ type: 'collection', target }, state, label, scope);
+      if (term === undefined || rest.length) fail(`${label}: "${v.slice(0, 60)}" is not collection:<ID> or collection:<ID>/<grouping>/<term>.`);
+      return normalizeLink({ type: 'collection', target, term: { taxonomy, id: term } }, state, label, scope);
+    }
     if (v.startsWith(DOCUMENT_LINK_PREFIX)) return normalizeLink({ type: 'document', target: v.slice(DOCUMENT_LINK_PREFIX.length) }, state, label);
     // An entry's page by the entry's ID, with an optional ?query.
     if (v.startsWith(ENTRY_LINK_PREFIX)) return normalizeLink({ type: 'entry', ...entryTarget(v.slice(ENTRY_LINK_PREFIX.length)) }, state, label);
@@ -134,9 +135,9 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       if (!c) fail(`${label}: collection "${target.slice(0, 60)}" does not exist.`);
       // Only an index the website has is somewhere to go: not a collection of records alone, nor one with its index off.
       if (!Object.hasOwn(scope.indexRoutes ? scope.indexRoutes() : collectionIndexRoutes(state), target)) fail(`${label}: the ${c!.settings.name} collection has no index on the website to link to.`);
-      // Text may go to one of its terms' archive instead, which shows the term's words alone while it has no published
-      // entry: the term must be one of the collection's.
-      const term = scope.text ? collectionTerm(c!, l.term, label) : undefined;
+      // Or to one of its terms' archive instead, in text or a link field (#2278, #3140), which shows the term's words
+      // alone while it has no published entry: the term must be one of the collection's.
+      const term = collectionTerm(c!, l.term, label);
       // An index is one list from its top: it has no sections to jump to, and opens a tab of its own when asked to.
       return { type, target, ...(term ? { term } : {}), ...(l.newTab ? { newTab: true } : {}) };
     }
@@ -294,7 +295,7 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   // Any text can link to an entry's page or a term's archive (#2278); only an article has an article's forms.
   const isArticle = !!textScope.article;
   let indexes: Record<string, string> | undefined;
-  const scope: LinkScope = { ...textScope, text: true, indexRoutes: () => (indexes ??= collectionIndexRoutes(state)) };
+  const scope: LinkScope = { ...textScope, indexRoutes: () => (indexes ??= collectionIndexRoutes(state)) };
   let routes: RichRoutes | undefined;
   const link = (target: string, newTab: boolean, rel: LinkRel[] = []): LinkValue | null => {
     const t = target.trim();

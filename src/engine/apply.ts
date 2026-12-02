@@ -3002,17 +3002,15 @@ function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipboard | 
   // Variant options and parts removed since copying are dropped, as they were from every live placement;
   // only then is what remains checked for site styles.
   const tree = clone(clip.tree);
-  // Text's links to terms' archives (#2278): a term renamed or removed since leaves its link going to the collection's
-  // index, as the live links to it went.
+  // Links to terms' archives, in text or a link field (#2278, #3140): a term renamed or removed since leaves its link
+  // going to the collection's index, as the live links to it went.
   const links = (v: unknown) => {
     if (Array.isArray(v)) return v.forEach(links);
     if (!v || typeof v !== 'object') return;
-    // Only a span's link: what text holds, never a property's own object that happens to read alike.
-    const o = v as { text?: unknown; link?: Partial<LinkValue> };
-    const l = typeof o.text === 'string' && o.link && typeof o.link === 'object' ? o.link : undefined;
-    if (l?.type === 'collection' && l.term && typeof l.target === 'string') {
-      const t = state.collections?.[l.target]?.settings.taxonomies?.[l.term.taxonomy];
-      if (!t || !Object.hasOwn(t.terms ?? {}, l.term.id)) delete l.term;
+    const l = v as Partial<LinkValue>;
+    if (l.type === 'collection' && typeof l.target === 'string' && l.term && typeof l.term === 'object' && typeof l.term.taxonomy === 'string' && typeof l.term.id === 'string') {
+      const t = own(state.collections ?? {}, l.target)?.settings.taxonomies;
+      if (!t || !own(t, l.term.taxonomy) || !Object.hasOwn(t[l.term.taxonomy].terms ?? {}, l.term.id)) delete l.term;
     }
     Object.values(v).forEach(links);
   };

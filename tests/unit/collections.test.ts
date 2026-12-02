@@ -483,8 +483,6 @@ describe('collections', () => {
     // A term the collection has not got (renamed or removed while a copy of the text was elsewhere) goes to the index, as
     // the live links to it went: the text is never refused for it.
     expect(normalizeRichText('[x](collection:posts/categories/clay)', s, 'Text')).toEqual([{ type: 'p', spans: [{ text: 'x', link: { type: 'collection', target: 'posts' } }] }]);
-    // A link field (a button's) keeps no term: it goes to the index.
-    expect(normalizeLink(soil, s, 'Link')).toEqual({ type: 'collection', target: 'posts' });
     // Renamed, the term's links follow it; deleted, they go to the collection's index.
     const renamed = run(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'soil', label: 'Soils' });
     expect(linksOf(renamed).slice(2)).toEqual([{ ...soil, term: { taxonomy: 'categories', id: 'soils' } }, { ...soil, term: { taxonomy: 'categories', id: 'soils' } }]);
@@ -502,6 +500,53 @@ describe('collections', () => {
     expect(() => applyOperations(gone, [{ type: 'node.paste', clipboardId: clip.id, toOwner: { kind: 'page', id: about.id } }], { clipboards: [clip] })).toThrow(/links to the "Winter hours" entry/);
     // An entry the text links to is guarded like any other link to it.
     expect(entryLinkUses(s, 'en_spring').map((u) => u.owner)).toEqual([{ kind: 'page', id: about.id }]);
+  });
+
+  it('keeps a link field’s term archive (a button’s, a header’s), resolves it, and keeps it to the term (#3140)', () => {
+    let s = run(
+      blog(),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Soil' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Tools' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['soil'], tags: ['tools'] } }
+    );
+    const soil = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil' } } as LinkValue;
+    const tools = { type: 'collection', target: 'posts', term: { taxonomy: 'tags', id: 'tools' } } as LinkValue;
+    // As an object, as the address shorthand text writes, and with a new tab.
+    expect(normalizeLink(soil, s, 'Link')).toEqual(soil);
+    expect(normalizeLink('collection:posts/tags/tools', s, 'Link')).toEqual(tools);
+    expect(normalizeLink({ ...soil, newTab: true }, s, 'Link')).toEqual({ ...soil, newTab: true });
+    // A term the collection has not got goes to the index, as text's does; a malformed one is refused.
+    expect(normalizeLink({ ...soil, term: { taxonomy: 'categories', id: 'clay' } }, s, 'Link')).toEqual({ type: 'collection', target: 'posts' });
+    expect(normalizeLink('collection:posts/categories/clay', s, 'Link')).toEqual({ type: 'collection', target: 'posts' });
+    expect(() => normalizeLink({ ...soil, term: 'soil' }, s, 'Link')).toThrow(/\{ taxonomy, id \}/);
+    expect(() => normalizeLink('collection:nothing/categories/soil', s, 'Link')).toThrow(/collection "nothing" does not exist/);
+    const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
+    const ctaOf = (state: ProjectState) => (state.site.shell.header.nodes[header.id] as InstanceNode).props.ctaLink;
+    s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: soil });
+    expect(ctaOf(s)).toEqual(soil);
+    expect(validateState(s).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
+    // The website sends it to the term's archive at its current address.
+    expect(resolveLink(soil, { state: s } as never)).toEqual({ href: '/blog/category/soil/' });
+    expect(resolveLink(tools, { state: s } as never)).toEqual({ href: '/blog/tag/tools/' });
+    const moved = run(s, { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
+    expect(resolveLink(ctaOf(moved) as LinkValue, { state: moved } as never)).toEqual({ href: '/journal/category/soil/' });
+    // Renamed, the button follows the term; removed, it goes to the collection's index.
+    const renamed = run(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'soil', label: 'Soils' });
+    expect(ctaOf(renamed)).toEqual({ ...soil, term: { taxonomy: 'categories', id: 'soils' } });
+    expect(resolveLink(ctaOf(renamed) as LinkValue, { state: renamed } as never)).toEqual({ href: '/blog/category/soils/' });
+    const removed = run(renamed, { type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'soils' });
+    expect(ctaOf(removed)).toEqual({ type: 'collection', target: 'posts' });
+    // A button placed on a page holds one too; a copy pasted after its term was renamed goes to the index, as the
+    // live links went.
+    const about = pageAt(s, '/about/');
+    const owner = { kind: 'page' as const, id: about.id };
+    const placed = run(s, { type: 'node.insert', owner, parentId: null, primitive: 'button', newNodeId: 'n_soil' }, { type: 'node.setContent', owner, nodeId: 'n_soil', field: 'link', value: soil });
+    expect(placed.pages[about.id].nodes.n_soil).toMatchObject({ kind: 'link', link: soil });
+    const clip = captureClipboard(placed, about.id, 'n_soil');
+    const later = run(placed, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'soil', label: 'Soils' });
+    expect(later.pages[about.id].nodes.n_soil).toMatchObject({ kind: 'link', link: { ...soil, term: { taxonomy: 'categories', id: 'soils' } } });
+    const pasted = applyOperations(later, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner }], { clipboards: [clip] }).state.pages[about.id];
+    expect((pasted.nodes[pasted.rootIds.at(-1)!] as { link?: LinkValue }).link).toEqual({ type: 'collection', target: 'posts' });
   });
 
   it('refuses to paste a copied button whose entry was removed since it was copied (#2764)', () => {
