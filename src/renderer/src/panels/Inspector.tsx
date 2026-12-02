@@ -76,6 +76,8 @@ import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generato
 import { codePartImage, type UnlinkedButton } from '@generator/checks';
 import { catalogueComponent } from '@catalogue/index';
 import { formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, isFormDefinition, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
+import { CHOICE_SOURCE_TYPES, takesChoiceSources } from '@shared/form-choice-sources';
+import { FormChoiceSource } from './FormChoiceSource';
 import { anchorCapable, codeImportantProps, displayName, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
 import { lockCommand, selectionLock, type SelectionLock } from '../lib/locks';
 import type { TableEdit } from '@engine/table';
@@ -1770,6 +1772,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   openItem={reveal?.prop === key && reveal.itemId ? { seq: reveal.seq, itemId: reveal.itemId } : undefined}
                   annotate={notes(key)}
                   hiddenFields={key === 'fields' && offersFormChoices(def) ? formFieldSettingsHidden : undefined}
+                  itemField={key === 'fields' && takesChoiceSources(def) && !isBinding(node.props[key]) && Array.isArray(node.props[key]) ? (it, field, editor) => (field === 'options' && CHOICE_SOURCE_TYPES.includes(it.type as string) ? <FormChoiceSource state={state} owner={owner} node={node} item={it} manual={editor} readOnly={readOnly} /> : editor) : undefined}
                   sameTab={key === 'redirect' && isFormDefinition(def)}
                   linkPairs={schema.type === 'list' ? itemLinkPairs(def, key) : undefined}
                   error={found ? unlinkedNote({ hide: own?.hide }) : fieldNote(key)?.error}

@@ -206,7 +206,7 @@ describe('a question with nothing to offer, and connections that cannot work', (
   it('keeps the collection it reads from being removed, as a connected list does', () => {
     const { s: base, formId, questionId } = studio();
     const s = connect(base, formId, questionId, { query: { collectionId: 'workshops' } });
-    expect(refusal(s, { type: 'collection.remove', collectionId: 'workshops' } as EditOperation)).toMatch(/Workshop/);
+    expect(refusal(s, { type: 'collection.remove', collectionId: 'workshops' } as EditOperation)).toMatch(/question, “Workshop”, that takes its choices from the collection “workshops”, which the project does not have/);
   });
 });
 
