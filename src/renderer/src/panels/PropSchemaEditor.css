@@ -13,7 +13,7 @@
   .schema-problems:hover:not(:disabled) { background: var(--raised); }
   .schema-add { flex: none; }
   .schema-undo { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 3px 4px 3px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--panel-2); font-size: 12px; color: var(--text); }
-  .schema-grid { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 0.8fr) 140px minmax(0, 1.7fr); align-items: center; gap: 8px; }
+  .schema-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 140px minmax(0, 1.2fr); align-items: center; gap: 8px; }
   /* A row's label, code name and type join into one strip with shared seams, so each row reads as one property
      rather than three loose boxes. Every field keeps its own 3:1 edge; a hovered, invalid or focused one sits on top. */
   .schema-row > .schema-grid { column-gap: 0; isolation: isolate; }
@@ -107,6 +107,24 @@
   /* A schema row's error reads in body ink; its glyph keeps the danger red. */
   .schema-row .field-error::before { background: var(--red); }
   .schema-row .field-error { color: var(--text); }
+  /* The table narrows in steps rather than squeezing every column until labels and code names clip (#3154). Below
+     the room for one line, a row's settings summary drops under its label, code name and type; narrower still, the
+     type joins it there, so the label and code name share the whole width. */
+  .schema-editor { container: schema / inline-size; }
+  @container schema (max-width: 619.98px) {
+    .schema-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 140px; }
+    .schema-row > .schema-grid > .schema-row-toggle { grid-column: 1 / -1; margin-left: 0; width: 100%; }
+    .schema-cols > span:nth-child(4) { display: none; }
+  }
+  @container schema (max-width: 479.98px) {
+    .schema-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .schema-row > .schema-grid > .schema-name { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+    .schema-row > .schema-grid > .schema-type { margin-left: 0; }
+    .schema-row > .schema-grid > .schema-type .select { border-radius: var(--r-sm); }
+    .schema-row > .schema-grid > .schema-row-toggle { grid-column: auto; margin-left: 8px; width: calc(100% - 8px); }
+    .schema-cols > span:nth-child(n + 3) { display: none; }
+    .schema-row-msg > * { grid-column: 1 / -1; }
+  }
   @media (forced-colors: active) {
     .schema-row .field-error::before { forced-color-adjust: none; background: CanvasText; }
     .schema-row-toggle { border-color: ButtonText; }
