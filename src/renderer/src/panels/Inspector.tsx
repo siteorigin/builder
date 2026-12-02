@@ -1853,21 +1853,24 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
         </Section>
       )}
       {codeStyled && (
-        <Section title="Style" id="style" defaultOpen={false} level={LEVEL} scope={[styledPart === 'root' ? whole : (def.parts[styledPart]?.label ?? whole), overrides ? changes(overrides) : ''].filter(Boolean).join(' · ')}>
+        // With a Part picker, the picker names the part; the heading keeps only the count.
+        <Section title="Style" id="style" defaultOpen={false} level={LEVEL} scope={[Object.keys(def.parts).length > 1 ? '' : styledPart === 'root' ? whole : (def.parts[styledPart]?.label ?? whole), overrides ? changes(overrides) : ''].filter(Boolean).join(' · ') || undefined}>
           {Object.keys(def.parts).length > 1 && (
-            <Field label="Part">
-              <select
-                className="select"
-                value={styledPart}
-                onChange={(e) => setCodePart(e.target.value)}
-              >
-                {Object.entries(def.parts).map(([id, p]) => (
-                  <option key={id} value={id}>
-                    {id === 'root' ? `Whole ${def.name.toLowerCase()}` : p.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            // On the style rows' rail, so the part reads as the first choice of the list rather than a form of its own.
+            <div className="style-row style-part">
+              <div className="style-label">
+                <label htmlFor={`${node.id}-style-part`}>Part</label>
+              </div>
+              <div className="style-control">
+                <select id={`${node.id}-style-part`} className="select sm grow" value={styledPart} onChange={(e) => setCodePart(e.target.value)}>
+                  {Object.entries(def.parts).map(([id, p]) => (
+                    <option key={id} value={id}>
+                      {id === 'root' ? `Whole ${def.name.toLowerCase()}` : p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
           )}
           <CodeImportantNote name={def.name} props={codeImportant} />
           <StyleControls
