@@ -241,7 +241,7 @@
   .pages-collection-toggle:has(.pages-collection-toggle-value) { height: auto; min-height: 26px; padding-block: 5px; white-space: normal; text-align: left; }
   .pages-collection-toggle:has(.pages-collection-toggle-value) svg { align-self: flex-start; margin-top: 1px; }
   .pages-collection-toggle > .label:has(> .pages-collection-toggle-value) { display: flex; flex-wrap: wrap; margin-left: -11px; clip-path: inset(0 0 0 11px); overflow: visible; white-space: normal; line-height: 16px; }
-  .pages-collection-toggle > .label:has(> .pages-collection-toggle-value) > * { margin-left: 11px; }
+  .pages-collection-toggle > .label:has(> .pages-collection-toggle-value) > span { margin-left: 11px; }
   .pages-collection-toggle-value { position: relative; font-weight: 400; color: var(--text-3); white-space: nowrap; }
   .pages-collection-toggle-value::before { content: '·'; position: absolute; left: -7px; }
   .pages-collection-buttons { min-width: 0; }
