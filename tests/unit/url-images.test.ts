@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MAX_URL_IMAGES } from '@shared/api';
@@ -92,7 +92,7 @@ describe('the addresses an image may be imported from', () => {
       if (req.url === '/to') return void res.writeHead(302, { location: '/logo' }).end();
       if (req.url === '/up') return void res.socket!.end('HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n');
       if (req.url === '/none') return void res.writeHead(204).end();
-      res.writeHead(200, { 'content-type': 'image/svg+xml', 'content-encoding': 'gzip' }).end(gzipSync(SVG));
+      res.writeHead(200, { 'content-type': 'image/svg+xml', 'content-encoding': 'br, gzip' }).end(gzipSync(brotliCompressSync(SVG)));
     });
     let reached = 0;
     server.on('connection', () => reached++);
@@ -104,6 +104,10 @@ describe('the addresses an image may be imported from', () => {
       const rebound = createFetchImage(async () => [{ address: '93.184.216.34' }], createCheckedFetch(here));
       expect(await get([`http://example.com:${port}/logo`], rebound)).toEqual([{ url: `http://example.com:${port}/logo`, problem: `example.com:${port} could not be reached.` }]);
       expect(reached).toBe(0);
+      // A translator of this network's own makes a public-looking IPv6 address lead to a private IPv4 one.
+      const nat64 = createCheckedFetch(async (host) => [{ address: host === 'ipv4only.arpa' ? '2a00:1:2:3:4:5:c000:aa' : '2a00:1:2:3:4:5:c0a8:101' }]);
+      await expect(nat64(`http://example.com:${port}/`)).rejects.toThrow('not a public address');
+      await expect(createCheckedFetch()(`http://[2606:2800:21f:cb07:6820:80da:af6b:8b2c]/`)).rejects.toThrow('not a public address');
       // Allowed there, a relative redirect is followed and a compressed SVG unpacked.
       const open = createFetchImage(async () => [{ address: '93.184.216.34' }], createCheckedFetch(here, () => false));
       const before = Date.now();
@@ -155,7 +159,11 @@ describe('the images downloaded', () => {
     const heif = new Uint8Array(32 * 1024 * 1024);
     heif.set([2, 0, 0, 0, ...text('ftypheic')]);
     expect(await problemOf(url, { [url]: { type: 'image/heic', body: heif } })).toMatch(/incomplete|damaged/);
-    expect(Date.now() - started).toBeLessThan(5_000);
+    const boxes = Buffer.alloc(32 * 1024 * 1024);
+    for (let p = 0; p < boxes.length; p += 8) boxes.writeUInt32BE(8, p);
+    boxes.write('\0\0\0\x10ftypheic\0\0\0\0', 0, 'latin1');
+    expect(await problemOf(url, { [url]: { type: 'image/heic', body: new Uint8Array(boxes) } })).toMatch(/incomplete|damaged/);
+    expect(Date.now() - started).toBeLessThan(10_000);
     // A name Windows keeps for a device is not used as it is.
     expect(await problemOf('https://example.com/aux.png', { 'https://example.com/aux.png': { type: 'image/png', body: png } })).toBe('kept image-aux.png');
   });

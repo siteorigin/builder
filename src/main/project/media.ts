@@ -231,7 +231,7 @@ export function heifBrands(buf: Buffer): string[] {
 
 /** Whether a HEIF file holds an alpha plane (an auxiliary image naming itself alpha), going by its metadata box. */
 export function heifHasAlpha(buf: Buffer): boolean {
-  const meta = [...boxes(buf, 0, buf.length)].find((b) => b.type === 'meta');
+  const meta = metaBox(buf);
   if (!meta) return false;
   const text = buf.toString('latin1', meta.body, meta.end);
   return text.includes('auxiliary:alpha') || text.includes('auxid:1');
@@ -353,6 +353,12 @@ function* boxes(buf: Buffer, start: number, end: number): Generator<{ type: stri
   }
 }
 
+/** The file's metadata box. Its boxes are walked one at a time, never gathered: a file can be made of millions of them. */
+function metaBox(buf: Buffer) {
+  for (const b of boxes(buf, 0, buf.length)) if (b.type === 'meta') return b;
+  return undefined;
+}
+
 /**
  * Whether a HEIF-family file (AVIF, HEIC) holds image data: a media data box ('mdat') with something in it, or data
  * inside its metadata ('idat'). A file cut short just before its media data is otherwise whole as far as its boxes go.
@@ -368,7 +374,7 @@ export function heifHasImageData(buf: Buffer): boolean {
 
 /** AVIF: the primary item's image spatial extent ('ispe'), turned by its rotation ('irot') if it has one. */
 function avifInfo(buf: Buffer): ImageInfo | null {
-  const meta = [...boxes(buf, 0, buf.length)].find((b) => b.type === 'meta');
+  const meta = metaBox(buf);
   if (!meta) return null;
   let primary: number | null = null;
   const props: Array<{ type: string; body: number; end: number }> = [];
@@ -394,6 +400,8 @@ function avifInfo(buf: Buffer): ImageInfo | null {
         let p = c.body + 4;
         const entries = buf.readUInt32BE(p);
         p += 4;
+        // As with the properties: no real file has this many items.
+        if (entries > 65536) return null;
         for (let e = 0; e < entries; e++) {
           if (p + (version < 1 ? 3 : 5) > c.end) return null;
           const item = version < 1 ? buf.readUInt16BE(p) : buf.readUInt32BE(p);
