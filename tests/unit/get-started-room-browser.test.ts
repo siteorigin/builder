@@ -339,6 +339,39 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     }
   });
 
+  // #3100: Index settings opened at the foot of the list ran on under the card, cutting Design index off. Opening them
+  // scrolls the list so the settings show as far as the list has room, with their toggle still in view above them.
+  it('brings Index settings opened at the foot of the list into view above the card', async () => {
+    const page = await open(collections, 280, 820, false, 1440);
+    try {
+      const last = page.locator('.pages-collection-toggle').last();
+      // The toggle in view at the very foot of the list, as when an author has just scrolled down to it.
+      await page.evaluate(`(() => {
+        const t = [...document.querySelectorAll('.pages-collection-toggle')].pop();
+        const body = t.closest('.panel-body');
+        body.scrollTop += t.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
+      })()`);
+      expect(await page.evaluate<boolean>(`(${HIT})([...document.querySelectorAll('.pages-collection-toggle')].pop())`)).toBe(true);
+      await last.click();
+      expect(await last.getAttribute('aria-expanded')).toBe('true');
+      const seen = await page.evaluate<{ toggle: boolean; design: boolean; designWhole: boolean }>(`(() => {
+        const toggle = [...document.querySelectorAll('.pages-collection-toggle')].pop();
+        const design = document.querySelector('[data-testid="design-index-properties"]');
+        const port = design.closest('.panel-body').getBoundingClientRect();
+        const r = design.getBoundingClientRect();
+        const t = toggle.getBoundingClientRect();
+        return {
+          toggle: t.top >= port.top - 0.5 && (${HIT})(toggle),
+          design: (${HIT})(design),
+          designWhole: r.top >= port.top - 0.5 && r.bottom <= port.bottom + 0.5
+        };
+      })()`);
+      expect(seen).toEqual({ toggle: true, design: true, designWhole: true });
+    } finally {
+      await page.context().close();
+    }
+  });
+
   // Far past any usual zoom (a 130px sidebar), the card still shows a step under its heading and meter: a one-line
   // step fits whole.
   it('keeps a step in view in the shortest sidebar', async () => {
