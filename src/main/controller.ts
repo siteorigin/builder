@@ -14,6 +14,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
+import { handoverPublicationOf, publishedSiteIn } from '@shared/handover-note';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, RedirectHost, SourceDoc } from '@shared/types';
 import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
@@ -9314,7 +9315,13 @@ export class Controller {
         const here = [both.static, both.full].filter((b): b is HostingBinding => !!b && b.provider === t.provider && b.accountId === t.accountId && b.kind === t.kind && b.siteId === t.siteId);
         const made = this.hostingMade.get(Controller.targetKey({ provider: t.provider!, accountId: t.accountId!, kind: t.kind!, siteId: t.siteId! }));
         const own = !live || here.some((b) => ownDeployIds(b).includes(live.deployId)) || (made?.projectId === owner.projectId && made.deployId === live.deployId);
-        if (!own && o.replaceLive !== live.deployId) return Controller.liveAsked('live-elsewhere', t.siteName!, live);
+        if (!own && o.replaceLive !== live.deployId) {
+          // Or the site the handover note names (#3070): what its author published there is this website, handed on
+          // without the deploy record, which stays with the folder it was written in. Chosen without asking.
+          const handedOver = await this.handedOverSite(s, access, t as HostingBinding);
+          if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
+          if (!handedOver) return Controller.liveAsked('live-elsewhere', t.siteName!, live);
+        }
         replaces = live?.deployId ?? null;
       }
     }
@@ -9349,6 +9356,26 @@ export class Controller {
     for (const b of dropped) await this.webServerCredentials.forget(b.id, owner).catch(() => undefined);
     await this.refreshPublishing(s);
     return { ok: true, binding: next };
+  }
+
+  /**
+   * Whether `t` is the site the open project's handover note says it was published to (#2655, #3070): the one that note
+   * names among the sites the connection reaches now, found as the host's list in the editor finds it (publishedSiteIn),
+   * by the host's own names and address rather than what the editor sent. Any doubt (no note, another name, the same
+   * name twice, a list that could not be read) is no.
+   */
+  private async handedOverSite(s: ProjectSession, access: { adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; secrets: string[] }, t: Pick<HostingBinding, 'provider' | 'accountId' | 'kind' | 'siteId' | 'siteName'>): Promise<boolean> {
+    const published = handoverPublicationOf(s.state.handover?.published);
+    if (!published || published.provider !== t.provider || published.kind !== t.kind || published.siteName !== t.siteName) return false;
+    try {
+      const listed = await access.adapter.listSites(access.token);
+      const sites = (Array.isArray(listed?.sites) ? listed.sites : []).map((site) => this.shownSite(access.adapter.id, site, access.secrets)).filter((site): site is HostingSite => !!site);
+      const accounts = this.shownAccounts(access.adapter.id, listed?.accounts, access.secrets);
+      const found = publishedSiteIn(published, t.provider, sites, new Map(accounts.map((a) => [a.id, a.name])));
+      return !!found && found.accountId === t.accountId && found.kind === t.kind && found.id === t.siteId;
+    } catch {
+      return false;
+    }
   }
 
   /** Who a web server folder's credential is kept for: the project in its folder, and the server account and folder. */

@@ -14,7 +14,7 @@ import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOSTING_CANCELLED, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_OUTCOME_UNKNOWN, NETLIFY_AUTHORIZED_APPS_URL, type HostingLiveDeployment } from '@shared/hosting';
-import { SCHEMA_VERSION } from '@shared/types';
+import { SCHEMA_VERSION, type HandoverPublication } from '@shared/types';
 import { BASELINE_SECURITY_HEADERS, generateHostRedirects, onHost } from '@generator/host-redirects';
 import { websiteForms } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
@@ -2881,6 +2881,45 @@ describe('publishing over what a site serves (#2656)', () => {
     expect(JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8'))).toMatchObject({ bindings: { static: { replaces: live } } });
     expect(await publish(c, 'p1')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_1' } });
     expect(host.deploys).toHaveLength(1);
+  });
+
+  /** The business site of site(), handed over with a note that says it was published to `published`: opened as its new owner, with nothing of where it publishes. */
+  async function handedOver(published: HandoverPublication) {
+    const dir = temp('project');
+    const state = createStarterState('business', 'Bookshop', false);
+    state.site.baseUrl = 'https://books.example';
+    state.handover = { schemaVersion: SCHEMA_VERSION, note: 'Hi', published };
+    await (await ProjectSession.create(dir, state)).close();
+    const opened = await open(dir);
+    expect(await opened.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    return opened;
+  }
+
+  it('chooses the site the handover note names without asking, and publishes over what its author left there (#3070)', async () => {
+    const { c, dir, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', accountName: 'Bookshop team', url: 'https://old-bookshop.netlify.app/' });
+    const live = theirs(host);
+    host.sites.push({ id: 'site-other', name: 'other-shop', accountId: 'team_books', kind: 'site', url: 'https://other-shop.netlify.app/' });
+    host.deployElsewhere('site-other', 'dpl_other');
+    // Any other site is asked about, under its own name or sent under the one the note names.
+    expect(await c.hostingSetBinding(netlifySite('site-other', 'other-shop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
+    expect(await c.hostingSetBinding(netlifySite('site-other', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
+    expect(existsSync(join(dir, DEPLOY_STATE_FILE))).toBe(false);
+    // The one it names is this website's: chosen at once, over what is live there, which the first publish replaces.
+    expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: true, binding: { siteId: 'site-theirs', receipt: null, replaces: live } });
+    expect(await publish(c, 'p1')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_1' } });
+    expect(host.deploys).toHaveLength(1);
+  });
+
+  it('asks about a site of the handover’s name it cannot tell is the one the note means (#3070)', async () => {
+    // Another account's name than the one the note names.
+    let { c, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', accountName: 'Someone else' });
+    theirs(host);
+    expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
+    // The same name in two accounts, and neither the account nor an address to tell them apart.
+    ({ c, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop' }));
+    theirs(host);
+    host.sites.push({ id: 'site-twin', name: 'old-bookshop', accountId: 'team_empty', kind: 'site', url: 'https://old-bookshop-2.netlify.app/' });
+    expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
   });
 
   it('chooses the same site again the other way without asking, as it serves this project’s last publish', async () => {
