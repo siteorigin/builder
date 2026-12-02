@@ -1006,6 +1006,87 @@ describe('a Worker’s secrets', () => {
     expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Account › Workers Scripts › Edit') });
   });
 
+  it('are removed one at a time, the live version deployed again without it, and one already gone is removed already (#3202)', async () => {
+    const { cf, adapter } = await withWorker();
+    const target = { accountId: ACCOUNT, kind: 'worker' as const, siteId: 'bookshop' };
+    await deploy(adapter).run;
+    await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET);
+    await adapter.setEnv!(TOKEN, target, 'MAIL_TOKEN', 'mail_0123456789abcdef');
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    const versions = w.versions.length;
+    cf.requests.splice(0);
+    expect(await adapter.removeEnv!(TOKEN, target, 'API_KEY')).toBeUndefined();
+    expect(cf.requests.map((r) => `${r.method} ${r.path.replace(/^.*\/scripts\/bookshop/, '')}`)).toEqual(['DELETE /secrets/API_KEY']);
+    expect(w.secrets.has('API_KEY')).toBe(false);
+    expect(w.versions).toHaveLength(versions + 1);
+    expect(w.versions[w.versions.length - 1].secrets).toEqual({ MAIL_TOKEN: 'mail_0123456789abcdef' });
+    expect(await adapter.listEnv!(TOKEN, target, ['API_KEY', 'MAIL_TOKEN'])).toEqual(['MAIL_TOKEN']);
+
+    // Gone already: the Worker's own list says so, and nothing is deployed for it.
+    cf.requests.splice(0);
+    expect(await adapter.removeEnv!(TOKEN, target, 'API_KEY')).toBeUndefined();
+    expect(cf.requests.map((r) => `${r.method} ${r.path.replace(/^.*\/scripts\/bookshop/, '')}`)).toEqual(['DELETE /secrets/API_KEY', 'GET /secrets']);
+    expect(w.versions).toHaveLength(versions + 1);
+    // A 404 while the list still has it is no removal.
+    cf.hook = (r) => (r.method === 'DELETE' ? refusal(404, 10056, 'Secret not found.') : undefined);
+    expect(await failure(adapter.removeEnv!(TOKEN, target, 'MAIL_TOKEN'))).toMatchObject({ code: 'failed', message: expect.stringContaining('did not remove MAIL_TOKEN') });
+    cf.hook = null;
+    expect(w.secrets.has('MAIL_TOKEN')).toBe(true);
+
+    // The Worker itself gone is not a secret removed.
+    cf.workers.get(ACCOUNT)!.delete('bookshop');
+    expect(await failure(adapter.removeEnv!(TOKEN, target, 'MAIL_TOKEN'))).toMatchObject({ code: 'not-found', message: expect.stringContaining('no Worker named bookshop') });
+    expect(await failure(adapter.removeEnv!(TOKEN, { ...target, kind: 'pages' }, 'MAIL_TOKEN'))).toMatchObject({ code: 'unsupported-target' });
+  });
+
+  it('name the deployment removing one made as the project’s own just as setting one does (#2868, #3202)', async () => {
+    const { cf, adapter, time } = await withWorker();
+    const target = { accountId: ACCOUNT, kind: 'worker' as const, siteId: 'bookshop' };
+    const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
+    const outcome = await deploy(adapter).run;
+    const live = async () => (await adapter.liveDeployment(TOKEN, target))!.deployId;
+    const set = await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET, undefined, [outcome.deployId]);
+    const first = await live();
+    expect(set).toEqual({ redeployed: first });
+    const said = await adapter.removeEnv!(TOKEN, target, 'API_KEY', undefined, [outcome.deployId, first]);
+    expect(said).toEqual({ redeployed: await live() });
+    // One already gone deploys nothing, and names nothing.
+    expect(await adapter.removeEnv!(TOKEN, target, 'API_KEY', undefined, [await live()])).toBeUndefined();
+    // The Worker served something else just before: the removal's deployment is not named.
+    await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET);
+    const mine = await live();
+    deployElsewhereAt(time, w, 'dash-1', w.versions[w.versions.length - 1].id);
+    expect(await adapter.removeEnv!(TOKEN, target, 'API_KEY', undefined, [mine])).toBeUndefined();
+    void cf;
+  });
+
+  it('say a removal Cloudflare may have made as unknown, and a refusal in the app’s own words (#3202)', async () => {
+    const { cf, adapter } = await withWorker();
+    const target = { accountId: ACCOUNT, kind: 'worker' as const, siteId: 'bookshop' };
+    await deploy(adapter).run;
+    await adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET);
+    cf.hook = (r) => {
+      if (r.method === 'DELETE') throw new TypeError('socket hang up');
+      return undefined;
+    };
+    expect(await failure(adapter.removeEnv!(TOKEN, target, 'API_KEY'))).toMatchObject({ code: 'outcome-unknown', message: expect.stringContaining('may or may not still have it') });
+    for (const status of [500, 502]) {
+      cf.hook = (r) => (r.method === 'DELETE' ? new Response('Refused', { status }) : undefined);
+      expect(await failure(adapter.removeEnv!(TOKEN, target, 'API_KEY')), String(status)).toMatchObject({ code: 'outcome-unknown' });
+    }
+    cf.hook = (r) => (r.method === 'DELETE' ? refusal(400, 10215, 'Secret edit failed.') : undefined);
+    expect(await failure(adapter.removeEnv!(TOKEN, target, 'API_KEY'))).toMatchObject({ code: 'failed', remedy: true, message: expect.stringContaining('could not remove API_KEY: the Worker’s latest version was uploaded but never deployed') });
+    cf.hook = (r) => (r.method === 'DELETE' ? new Response('', { status: 401 }) : undefined);
+    expect(await failure(adapter.removeEnv!(TOKEN, target, 'API_KEY'))).toMatchObject({ code: 'auth-rejected' });
+    // Sent once each time: never again on its own.
+    expect(cf.requests.filter((r) => r.method === 'DELETE')).toHaveLength(5);
+    cf.hook = null;
+    const stop = new AbortController();
+    stop.abort();
+    expect(await failure(adapter.removeEnv!(TOKEN, target, 'API_KEY', stop.signal))).toMatchObject({ code: 'outcome-unknown' });
+    expect(cf.workers.get(ACCOUNT)!.get('bookshop')!.secrets.has('API_KEY')).toBe(true);
+  });
+
   it('are never left on a version that did not go live: a failed publish leaves the live version and its secrets as they were', async () => {
     const { cf, adapter } = await withWorker();
     const target = { accountId: ACCOUNT, kind: 'worker' as const, siteId: 'bookshop' };

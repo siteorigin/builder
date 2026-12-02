@@ -144,7 +144,7 @@ interface Track {
 }
 
 interface CallOptions {
-  method?: 'GET' | 'POST' | 'PATCH';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   json?: unknown;
   bytes?: Buffer;
   headers?: Record<string, string>;

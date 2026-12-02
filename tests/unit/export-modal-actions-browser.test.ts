@@ -489,6 +489,15 @@ const HOSTING_BRIDGE = `
         v.host = true;
         return { ok: true, variable: { ...v } };
       }
+    // A removal (#3202), held by window.__removeHold until window.__settleRemove(answer?).
+    : key === 'hostingRemoveEnv' ? async (request) => {
+        window.__calls.push(['removeEnv', { ...request }]);
+        const held = window.__removeHold ? await new Promise((r) => (window.__settleRemove = r)) : undefined;
+        if (held) return held;
+        const v = window.__env.find((x) => x.name === request.name);
+        v.host = false;
+        return { ok: true, variable: { ...v } };
+      }
     : key === 'staticExportEndpoints' ? async () => {
         // Held while window.__scanHeld, each scan answering once window.__releaseScans() is called.
         if (window.__scanHeld) await new Promise((r) => (window.__scansHeld = [...(window.__scansHeld ?? []), r]));
@@ -3598,6 +3607,80 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.evaluate("window.__settlePublish({ ok: false, code: 'build-failed', message: 'The website did not build.', warnings: [] })");
       await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('build-failed');
       expect(await page.getByTestId('publish-env-kept').innerText()).toBe('The variables set from this dialog aren’t undone: LOCAL_KEY stays as set on Netlify.');
+    });
+
+    it('removes a variable the host has only once the author confirms it, saying what live endpoints may do (#3202)', async () => {
+      const removeCalls = () => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'removeEnv')");
+      await open({ state: full(), setup: ENV });
+      await expect.poll(() => place('HOST_KEY')).toBe('host');
+      // Offered only where the host has it.
+      for (const name of ['LOCAL_KEY', 'MISSING_A']) expect(await row(name).getByTestId('publish-env-remove').count(), name).toBe(0);
+      const remove = row('HOST_KEY').getByRole('button', { name: 'Remove HOST_KEY from Netlify' });
+
+      // Asked first: canceling, or pressing Escape, sends nothing.
+      await remove.click();
+      const question = page.getByRole('dialog', { name: 'Remove HOST_KEY from Netlify?' });
+      await question.waitFor();
+      const asked = await question.innerText();
+      expect(asked).toContain('Live endpoints that read HOST_KEY may stop working until it is set again.');
+      expect(asked).toContain('The live site stops getting it from Netlify the next time it is published.');
+      expect(asked).toContain('Its value in .env on this computer stays as it is.');
+      await question.getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => question.count()).toBe(0);
+      await remove.click();
+      await question.waitFor();
+      await page.keyboard.press('Escape');
+      await expect.poll(() => question.count()).toBe(0);
+      expect(await removeCalls()).toEqual([]);
+      expect(await place('HOST_KEY')).toBe('host');
+
+      // Confirmed: sent once, and Publish waits for the host's answer.
+      await page.evaluate('window.__removeHold = true');
+      await remove.click();
+      await question.getByRole('button', { name: 'Remove variable' }).click();
+      await expect.poll(() => removeCalls()).toEqual([['removeEnv', { bindingId: 'hb_0123456789abcdef01234567', name: 'HOST_KEY' }]]);
+      await expect.poll(() => row('HOST_KEY').getByTestId('publish-env-remove').innerText()).toBe('Removing…');
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      expect(await page.locator('.modal-foot').getByRole('button', { name: 'Close' }).isDisabled()).toBe(true);
+      await page.evaluate("window.__env[0].host = false; window.__removeHold = false; window.__settleRemove({ ok: true, variable: { name: 'HOST_KEY', host: false, local: true } })");
+      await expect.poll(() => place('HOST_KEY')).toBe('local');
+      expect(await row('HOST_KEY').getByTestId('publish-env-remove').count()).toBe(0);
+      // The row keeps the focus, on what is left of it.
+      await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Set the value of HOST_KEY');
+      expect(await page.getByTestId('publish-env-changed').innerText()).toBe('HOST_KEY was removed from Netlify from this dialog, and stays removed.');
+
+      // Set again afterwards: said as set, no longer as removed.
+      await row('HOST_KEY').getByRole('button', { name: 'Send HOST_KEY from this computer’s .env' }).click();
+      await expect.poll(() => place('HOST_KEY')).toBe('host');
+      expect(await page.getByTestId('publish-env-changed').innerText()).toBe('HOST_KEY was set on Netlify from this dialog, and stays as set.');
+    });
+
+    it('says a removal the host may or may not have made, and one a failed publish leaves removed (#3202)', async () => {
+      await open({ state: full(), setup: ENV });
+      await expect.poll(() => place('HOST_KEY')).toBe('host');
+      const unsure = 'The host stopped answering while HOST_KEY was removed, so it may or may not still have it. Check it at the host, or remove it again.';
+      await page.evaluate('window.__removeHold = true');
+      await row('HOST_KEY').getByRole('button', { name: 'Remove HOST_KEY from Netlify' }).click();
+      await page.getByRole('dialog', { name: 'Remove HOST_KEY from Netlify?' }).getByRole('button', { name: 'Remove variable' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleRemove')).toBe('function');
+      await page.evaluate(`window.__removeHold = false; window.__settleRemove({ ok: false, code: 'outcome-unknown', message: ${JSON.stringify(unsure)} })`);
+      await expect.poll(() => row('HOST_KEY').getByTestId('publish-env-failure').innerText()).toBe(unsure);
+      expect(await place('HOST_KEY')).toBe('host');
+      expect(await page.getByTestId('publish-env-changed').count()).toBe(0);
+
+      // Removed after all, then a publish that fails: the removal is not undone, and the dialog says so.
+      await row('HOST_KEY').getByRole('button', { name: 'Remove HOST_KEY from Netlify' }).click();
+      await page.getByRole('dialog', { name: 'Remove HOST_KEY from Netlify?' }).getByRole('button', { name: 'Remove variable' }).click();
+      await expect.poll(() => place('HOST_KEY')).toBe('local');
+      expect(await row('HOST_KEY').getByTestId('publish-env-failure').count()).toBe(0);
+      await publishButton().click();
+      const missing = page.getByRole('dialog', { name: /aren’t set on Netlify|isn’t set on Netlify/ });
+      await missing.waitFor();
+      await missing.getByRole('button', { name: 'Publish anyway' }).click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      await page.evaluate("window.__settlePublish({ ok: false, code: 'build-failed', message: 'The website did not build.', warnings: [] })");
+      await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('build-failed');
+      expect(await page.getByTestId('publish-env-kept').innerText()).toBe('The variables removed from this dialog aren’t undone: HOST_KEY stays removed from Netlify.');
     });
 
     it('shows the host’s own remedy when a variable can’t be set, and keeps a read asked before a set from undoing it', async () => {
