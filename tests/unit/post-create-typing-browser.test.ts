@@ -46,7 +46,7 @@ const ENTRY = [
   // Making an entry waits until the test lets it go; with `lag`, the project arrives after the answer, as it may.
   'window.edit = async (batch) => {',
   '  const reqKey = useStore.getState().snapshot?.workspaceKey;',
-  '  const making = batch.operations.some((o) => o.type === "entry.create" || (window.holdCollection && o.type === "collection.create"));',
+  '  const making = batch.operations.some((o) => o.type === "entry.create" || o.type === window.hold || (window.holdCollection && o.type === "collection.create"));',
   '  if (making) await new Promise((r) => (window.release = r));',
   '  else await new Promise((r) => setTimeout(r, 30));',
   '  if (making) window.release = null;',
@@ -79,9 +79,10 @@ const ENTRY = [
   '};'
 ].join('\n');
 
-/** The preload bridge: edits go through `edit` above; one with an operation of the `refuse` type is refused. */
+/** The preload bridge: edits go through `edit` above; one with an operation of the `refuse` type is refused, one of the `hold` type waits for the test. */
 const BRIDGE = `
   window.refuse = null;
+  window.hold = null;
   window.lag = 0;
   const answers = {
     'project.apply': (batch) => window.edit(batch),
@@ -345,6 +346,63 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await release();
     await expect.poll(open).toBe('Post 1 (copy)');
     expect(await bodies()).toEqual({ ...BEFORE, 'Post 1 (copy)': 'The first post.' });
+  });
+
+  /** The clipboard, as Copy writes to it: what was last written, kept for the test to read. */
+  const stubClipboard = () =>
+    page.evaluate(() => {
+      const w = globalThis as unknown as { copied: string | null };
+      w.copied = null;
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => void (w.copied = text) } });
+    });
+  const copied = () => page.evaluate(() => (globalThis as unknown as { copied: string | null }).copied);
+
+  it('saves what is typed in the open post before copying it as Markdown (#3034)', async () => {
+    await mountBlog();
+    await stubClipboard();
+    await set('hold', 'entry.update');
+    await page.locator('#writer .post-body p').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' MARKER-MD', { delay: 10 });
+    await page.locator('#panel [data-post="en_one"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy as Markdown' }).click();
+    // Nothing is copied while the text is still on its way to the project.
+    await expect.poll(() => so<boolean>('waiting')).toBe(true);
+    expect(await copied()).toBeNull();
+    await set('hold', null);
+    await so('release');
+    await expect.poll(copied).not.toBeNull();
+    const text = (await copied())!;
+    expect(text).toMatch(/^---\ntitle: "Post 1"\nslug: "post-1"\ndate: "2027-03-02"\ndraft: true\n/);
+    expect(text).toContain('\n---\n\nThe first post. MARKER-MD\n');
+    expect((await bodies())['Post 1']).toBe('The first post. MARKER-MD');
+    expect(await toasts()).toContain('Copied as Markdown.');
+  });
+
+  it('copies nothing while the open post has a change it could not save (#3034)', async () => {
+    await mountBlog();
+    await stubClipboard();
+    await set('refuse', 'entry.update');
+    await page.locator('#writer .post-body p').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' UNSAVED', { delay: 10 });
+    await page.locator('#panel [data-post="en_one"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy as Markdown' }).click();
+    await expect.poll(toasts).toContain('This entry has a change that could not be saved, so it was not copied. Save it, then copy it again.');
+    expect(await copied()).toBeNull();
+  });
+
+  it('copies another post without waiting on the open one, saying when the copy fails (#3034)', async () => {
+    await mountBlog();
+    await stubClipboard();
+    await page.locator('#panel [data-post="en_zero"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy as Markdown' }).click();
+    await expect.poll(copied).toContain('title: "Post 0"');
+    expect(await copied()).toContain('\nThe oldest post.\n');
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('denied')) } }));
+    await page.locator('#panel [data-post="en_zero"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy as Markdown' }).click();
+    await expect.poll(toasts).toContain('The Markdown could not be copied. Try again.');
   });
 
   it('shows every title whole from the list’s options, then two lines again', async () => {

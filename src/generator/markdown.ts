@@ -18,7 +18,7 @@
 import type { ComponentDefinition, GraphNode, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, TableValue } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
-import { fenceToMarkdown, isImageBlock, isListBlock, isTableBlock, toRichText, type RichBlock, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
+import { fenceToMarkdown, isImageBlock, isListBlock, isTableBlock, toRichText, type RichBlock, type RichImageBlock, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
 import { findEntry } from '@shared/collections';
 import { cellSpans, columnAlign } from '@shared/table-cells';
 import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkRendered, type Scope } from './checks';
@@ -44,6 +44,10 @@ export interface MarkdownContext {
   listedEntry: (collectionId: string, entryId: string) => boolean;
   /** A path of the site ("/contact/#hours", "/guide.pdf") as a link of this output writes it. */
   href: (path: string) => string;
+  /** A destination outside the site ("https://…", "mailto:…") as a link writes it, or null to keep only its words. Absent: as it is. */
+  external?: (href: string) => string | null;
+  /** The words a picture of an article's text is written as, or null for none. Absent: its caption in italics. */
+  image?: (block: RichImageBlock) => string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -96,8 +100,14 @@ function paragraphs(value: string): string[][] {
 export const inlineMarkdown = (value: string) => escapeInline(value.replace(/\s+/g, ' ').trim());
 const inline = inlineMarkdown;
 
-/** A link's destination, in angle brackets when it holds a space or a bracket. */
-const destination = (href: string) => (/[()\s<>]/.test(href) ? `<${href.replace(/[<>]/g, encodeURIComponent)}>` : href);
+/**
+ * A link's destination, in angle brackets when it holds a space or a bracket. An `&` that would read as a character
+ * reference (`&copy;`, `&#116;`) is kept literal, so the link goes where its address says.
+ */
+const destination = (href: string) => {
+  const literal = href.replace(/&(?=#?[A-Za-z0-9]+;)/g, '\\&');
+  return /[()\s<>]/.test(literal) ? `<${literal.replace(/[<>]/g, encodeURIComponent)}>` : literal;
+};
 
 /** Words as a link to `href`, or the words alone without one. */
 const linked = (words: string, href: string | null) => (href && words ? `[${words}](${destination(href)})` : words);
@@ -120,7 +130,8 @@ export function markdownHref(ctx: MarkdownContext, link: LinkValue | null | unde
   const { href } = resolved;
   // A link within the page goes to that place on the page, not in its Markdown.
   if (href.startsWith('#')) return ctx.href(ctx.route + href);
-  return href.startsWith('/') ? ctx.href(href) : href;
+  if (href.startsWith('/')) return ctx.href(href);
+  return ctx.external ? ctx.external(href) : href;
 }
 
 /** Code within a line: between runs of backticks longer than any it holds, padded when it starts or ends with one. */
@@ -132,16 +143,23 @@ function inlineCode(text: string): string {
 
 /** Spans as Markdown lines: marks and links inline, a line for each line break, empty lines left out. */
 function spansMarkdown(ctx: MarkdownContext, spans: RichSpan[]): string[] {
-  return spans
-    .map((s) => {
-      const text = typeof s.text === 'string' ? s.text : '';
-      if (!text) return '';
-      // Marks hold to the words: spaces around them stay outside, where Markdown needs them.
-      const [lead, words, trail] = aroundSpace(text);
-      const mark = s.strong && s.em ? '***' : s.strong ? '**' : s.em ? '*' : '';
-      const body = words ? `${mark}${s.code ? inlineCode(words) : escapeInline(words)}${mark}` : '';
-      return lead + (s.link ? linked(body, markdownHref(ctx, s.link)) : body) + trail;
-    })
+  const parts = spans.map((s) => {
+    const text = typeof s.text === 'string' ? s.text : '';
+    if (!text) return '';
+    // Marks hold to the words: spaces around them stay outside, where Markdown needs them.
+    const [lead, words, trail] = aroundSpace(text);
+    const mark = s.strong && s.em ? '***' : s.strong ? '**' : s.em ? '*' : '';
+    const body = words ? `${mark}${s.code ? inlineCode(words) : escapeInline(words)}${mark}` : '';
+    return lead + (s.link ? linked(body, markdownHref(ctx, s.link)) : body) + trail;
+  });
+  // A ! just before a link would make it a picture: kept literal.
+  let prev = -1;
+  for (let i = 0; i < parts.length; i++) {
+    if (!parts[i]) continue;
+    if (prev >= 0 && parts[i].startsWith('[') && parts[prev].endsWith('!')) parts[prev] = `${parts[prev].slice(0, -1)}\\!`;
+    prev = i;
+  }
+  return parts
     .join('')
     .split('\n')
     .map((l) => l.trim())
@@ -172,6 +190,10 @@ function richBlockMarkdown(ctx: MarkdownContext, b: RichBlock, columns: ListColu
   // Anything but a list ends the lists before it.
   if (!isListBlock(b)) columns.length = 0;
   if (isImageBlock(b)) {
+    if (ctx.image) {
+      const words = ctx.image(b);
+      return words ? { text: `*${inline(words)}*` } : null;
+    }
     const caption = typeof b.caption === 'string' ? b.caption.trim() : '';
     return caption ? { text: `*${inline(caption)}*` } : null;
   }

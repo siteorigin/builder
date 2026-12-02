@@ -1,7 +1,7 @@
 import './PostsPanel.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, FileUp, Globe, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileUp, Globe, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
 import { guestHeld, shellRole } from '../lib/remote-session';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
@@ -24,7 +24,8 @@ import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat } from '
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';
 import type { ProjectState } from '@shared/types';
-import { saveOpenPost, startOpenPost } from '../lib/post-draft';
+import { saveOpenPost, savePostIfOpen, startOpenPost } from '../lib/post-draft';
+import { entryMarkdown } from '@generator/entry-markdown';
 import { typedAhead, typedAheadSettled } from '../lib/typed-ahead';
 import { trackApply } from '../lib/pending';
 import { todayDate } from '@shared/dates';
@@ -818,6 +819,36 @@ export function PostsPanel() {
     if (await openSaved()) await exportCollectionCsv(collectionId, opening);
   };
 
+  /**
+   * Copy an article as Markdown with its front matter, once what the writer holds of it is saved, so the copy is what
+   * is on screen. Said either way, and only in the project it was asked in; a copy says its pictures' files are not in it.
+   */
+  const copyMarkdown = async (collectionId: string, entryId: string) => {
+    const opening = snap.workspaceKey;
+    const here = () => getState().snapshot?.workspaceKey === opening;
+    const saved = await savePostIfOpen({ collectionId, entryId });
+    if (!here()) return;
+    if (!saved) return void toast('This entry has a change that could not be saved, so it was not copied. Save it, then copy it again.', 'error');
+    let md: ReturnType<typeof entryMarkdown>;
+    try {
+      md = entryMarkdown(getState().snapshot!.state, collectionId, entryId);
+    } catch {
+      return void toast('This entry could not be written as Markdown.', 'error');
+    }
+    if (!md) return void toast('That entry is no longer in the project.', 'error');
+    // A clipboard that throws rather than refusing is said the same way.
+    const { text } = md;
+    const copied = await Promise.resolve()
+      .then(() => navigator.clipboard.writeText(text))
+      .then(
+        () => true,
+        () => false
+      );
+    if (!here()) return;
+    if (!copied) return void toast('The Markdown could not be copied. Try again.', 'error');
+    toast(md.mediaOmitted ? 'Copied as Markdown. Image files are not included.' : 'Copied as Markdown.', 'success');
+  };
+
   /** Sync a collection's source now, and say what changed; the panel says it is syncing until it is done. */
   const syncNow = (collectionId: string, sourceId: string, name: string) => syncSourceNow(collectionId, sourceId, name);
 
@@ -1229,6 +1260,8 @@ export function PostsPanel() {
     const pickItem: MenuItem[] = readOnly ? [] : [{ label: isPicked ? `Deselect ${noun}` : `Select ${noun}`, icon: <ListChecks />, description: isPicked ? undefined : 'To publish, unpublish, file or delete it with others.', onSelect: () => pick(r.id, 'toggle') }];
     const own: MenuItem[] = [
       { label: current ? 'Open (already open)' : `Open ${noun}`, disabled: current, onSelect: () => void open(r.id) },
+      // An article's words and details, for drafts, published and synced ones alike.
+      ...(isArticleCollection(collection) ? [{ label: 'Copy as Markdown', icon: <ClipboardCopy />, onSelect: () => void copyMarkdown(collection!.settings.id, r.id) }] : []),
       ...(readOnly
         ? []
         : [
