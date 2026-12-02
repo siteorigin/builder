@@ -161,19 +161,22 @@ describe.skipIf(!browserInstalled)('going back to the shared header or footer (#
   }
 
   it('isolates each page name in the shared-part banner, so an RTL title cannot reorder its neighbours (#3124)', async () => {
-    const arabic = 'الصفحة الرئيسية!';
+    const [first, second] = ['الصفحة الرئيسية!', 'اتصل بنا؟'];
     const about = Object.values(s.pages).find((p) => p.title === 'About')!.id;
-    const named = applyOperations(s, [{ type: 'page.update', pageId: about, title: arabic }]).state;
+    const contact = Object.values(s.pages).find((p) => p.title === 'Contact')!.id;
+    const named = applyOperations(s, [
+      { type: 'page.update', pageId: about, title: first },
+      { type: 'page.update', pageId: contact, title: second }
+    ]).state;
     await page.evaluate(
       ([st, patch]) => (globalThis as unknown as Editor).show(st, patch),
       [named, { leftTab: null, pageId: es, selection: refTo('header', shared.header) }] as const
     );
-    const names = page.locator('.insp-scope-pages bdi');
-    await names.first().waitFor();
-    expect(await names.allTextContents()).toContain(arabic);
-    // The words between names stay outside every isolate, so the banner text reads in the same order it was built.
-    const html = await page.locator('.insp-scope-pages').innerHTML();
-    expect(html.replace(/<bdi>[^<]*<\/bdi>/g, '').replace(/<!--.*?-->/g, '')).toMatch(/^(?: and |, )+$/);
+    const banner = page.locator('.insp-scope-pages');
+    await banner.locator('bdi').first().waitFor();
+    // Every name sits in its own isolate, in site order, with the joining words outside them.
+    expect(await banner.locator('bdi').allTextContents()).toEqual(['Home', first, second]);
+    expect(await banner.textContent()).toBe(`Home, ${first} and ${second}`);
   });
 
   /** Mexican Spanish given a header of its own beside the Spanish one, and its button back to the shared one pressed. */
