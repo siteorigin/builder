@@ -684,7 +684,11 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     // Synced from the toast in one step (#3064), once the editor shows the settings saved: the action syncs only those.
     const { name, sourceId } = draft;
     const shown = await shownAt(r.revision, opening);
-    const sources = shown ? getState().snapshot?.state.sources : undefined;
+    const snapNow = getState().snapshot;
+    // Said only in the project it was saved in; the action only while the editor shows exactly that save, so it never
+    // takes settings changed since for the ones saved.
+    if (snapNow?.workspaceKey !== opening) return;
+    const sources = shown && snapNow.revision === r.revision ? snapNow.state.sources : undefined;
     const saved = sources && Object.hasOwn(sources, sourceId) ? sources[sourceId] : undefined;
     toast(`Saved “${name}”. Sync now to bring its entries in.`, 'info', saved ? syncSavedAction(saved, opening) : undefined);
   };

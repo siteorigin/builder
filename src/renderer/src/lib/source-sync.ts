@@ -12,7 +12,8 @@ import { syncSummary } from './sources';
 /** Sync source `sourceId` into collection `collectionId` now, and say what changed. One sync at a time. */
 export async function syncSourceNow(collectionId: string, sourceId: string, name: string): Promise<void> {
   const opening = getState().snapshot?.workspaceKey;
-  if (!opening || getState().sourceSyncing) return;
+  // One at a time in a project: a sync of a project closed since, still ending, holds no other project back.
+  if (!opening || getState().sourceSyncing?.opening === opening) return;
   const run = { opening, collectionId, sourceId };
   setState({ sourceSyncing: run });
   let r: Awaited<ReturnType<typeof api.project.syncSource>>;
@@ -38,8 +39,9 @@ export function syncSavedAction(saved: SourceDoc, opening: string): Toast['actio
     opening,
     run: () => {
       const s = getState().snapshot;
-      const now = s?.workspaceKey === opening && s.state.sources && Object.hasOwn(s.state.sources, saved.id) ? s.state.sources[saved.id] : undefined;
+      const now = s?.workspaceKey === opening && !s.readOnly && s.state.sources && Object.hasOwn(s.state.sources, saved.id) ? s.state.sources[saved.id] : undefined;
       if (!now || sourceFingerprint(now) !== print) return;
+      if (getState().sourceSyncing?.opening === opening) return toast(`Another collection is syncing: sync “${now.name}” from its note once that is done.`, 'info');
       void syncSourceNow(now.collectionId, now.id, now.name);
     }
   };

@@ -1,14 +1,18 @@
 /**
  * The one sync of an external source under way (#3064), whoever asked for it: the note, the collection's menu, or the
- * Sync now on the toast a saved source leaves. It holds the store's `sourceSyncing` until it ends, runs one at a time,
- * says what it changed only in the project it was asked in, and the toast's action syncs only the settings saved.
+ * Sync now on the toast a saved source leaves. It holds the store's `sourceSyncing` until it ends, runs one at a time
+ * in a project, says what it changed only in the project it was asked in, and the toast's action syncs only the
+ * settings saved.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SourceSyncResult } from '@shared/api';
-import type { SourceDoc } from '@shared/types';
+
+type Result = { ok: true; revision: number; created: number; updated: number; unchanged: number; unpublished: number; removed: number; kept: number; images: number } | { ok: false; message: string };
+type Source = { schemaVersion: number; id: string; name: string; adapter: string; collectionId: string; config: Record<string, unknown>; mapping?: Record<string, unknown> };
+type Slot = { opening: string; collectionId: string; sourceId: string } | null;
+type Action = { label: string; opening?: string; run: () => void };
 
 const calls: Array<{ sourceId: string; opening: string }> = [];
-let settle: ((r: SourceSyncResult) => void) | null = null;
+const settles: Array<(r: Result) => void> = [];
 
 vi.stubGlobal('window', {
   builder: {
@@ -17,9 +21,9 @@ vi.stubGlobal('window', {
     project: {
       saveLocalState: async () => undefined,
       syncSource: (sourceId: string, opening: string) =>
-        new Promise<SourceSyncResult>((resolve) => {
+        new Promise<Result>((resolve) => {
           calls.push({ sourceId, opening });
-          settle = resolve;
+          settles.push(resolve);
         })
     }
   },
@@ -27,73 +31,93 @@ vi.stubGlobal('window', {
   removeEventListener: () => undefined
 });
 
-type Store = typeof import('../../src/renderer/src/store');
-type Sync = typeof import('../../src/renderer/src/lib/source-sync');
-let store: Store;
-let sync: Sync;
+/** Renderer code, outside the Node type-check project: loaded by path at run time. */
+const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
+let store: { getState: () => { sourceSyncing: Slot; toasts: Array<{ text: string }> }; setState: (s: object) => void };
+let sync: { syncSourceNow: (collectionId: string, sourceId: string, name: string) => Promise<void>; syncSavedAction: (saved: Source, opening: string) => Action };
 beforeAll(async () => {
-  store = await import('../../src/renderer/src/store');
-  sync = await import('../../src/renderer/src/lib/source-sync');
+  store = await load('../../src/renderer/src/store');
+  sync = await load('../../src/renderer/src/lib/source-sync');
 });
 
-const SOURCE: SourceDoc = { schemaVersion: 1, id: 'team', name: 'Team API', adapter: 'rest', collectionId: 'team', config: { url: 'https://api.example/team' } } as unknown as SourceDoc;
-const ok: SourceSyncResult = { ok: true, revision: 3, created: 2, updated: 0, unchanged: 1, unpublished: 1, removed: 0, kept: 0, images: 0 };
+const SOURCE: Source = { schemaVersion: 1, id: 'team-api', name: 'Team API', adapter: 'rest', collectionId: 'team', config: { url: 'https://api.example/team' }, mapping: { title: 'name' } };
+const ok: Result = { ok: true, revision: 3, created: 2, updated: 0, unchanged: 1, unpublished: 3, removed: 0, kept: 0, images: 0 };
 
-const open = (workspaceKey: string, source: SourceDoc | null = SOURCE) =>
-  store.setState({ snapshot: { workspaceKey, revision: 2, state: { sources: source ? { [source.id]: source } : {} } } as never });
+const open = (workspaceKey: string, sources: Source[] = [SOURCE], readOnly = false) =>
+  store.setState({ snapshot: { workspaceKey, revision: 2, readOnly, state: { sources: Object.fromEntries(sources.map((s) => [s.id, s])) } } });
 const said = () => store.getState().toasts.map((t) => t.text);
 
 beforeEach(() => {
   calls.length = 0;
-  settle = null;
+  settles.length = 0;
   store.setState({ toasts: [], sourceSyncing: null });
   open('a');
 });
 
 describe('syncing a source now', () => {
-  it('holds the sync until it ends, runs one at a time, and says what it changed', async () => {
-    const run = sync.syncSourceNow('team', 'team', 'Team API');
-    expect(store.getState().sourceSyncing).toEqual({ opening: 'a', collectionId: 'team', sourceId: 'team' });
-    // Another asked for meanwhile, from anywhere, is not started.
-    await sync.syncSourceNow('team', 'team', 'Team API');
-    expect(calls).toEqual([{ sourceId: 'team', opening: 'a' }]);
-    settle!(ok);
+  it('holds the sync until it ends, runs one at a time in a project, and says what it changed', async () => {
+    const run = sync.syncSourceNow('team', 'team-api', 'Team API');
+    expect(store.getState().sourceSyncing).toEqual({ opening: 'a', collectionId: 'team', sourceId: 'team-api' });
+    // Another asked for meanwhile, of this source or another, from anywhere, is not started.
+    await sync.syncSourceNow('team', 'team-api', 'Team API');
+    await sync.syncSourceNow('events', 'events-api', 'Events API');
+    expect(calls).toEqual([{ sourceId: 'team-api', opening: 'a' }]);
+    settles[0](ok);
     await run;
     expect(store.getState().sourceSyncing).toBeNull();
-    expect(said()).toEqual(['Synced “Team API”: 2 added, 1 made a draft; 1 unchanged.']);
+    expect(said()).toEqual(['Synced “Team API”: 2 added, 3 made drafts; 1 unchanged.']);
   });
 
-  it('says nothing into a project opened since, and clears no sync that is not its own', async () => {
-    const run = sync.syncSourceNow('team', 'team', 'Team API');
+  it('says nothing into a project opened since, holds that project back from nothing, and clears no sync not its own', async () => {
+    const run = sync.syncSourceNow('team', 'team-api', 'Team API');
     open('b');
-    const later = { opening: 'b', collectionId: 'team', sourceId: 'team' };
-    store.setState({ sourceSyncing: later });
-    settle!(ok);
+    // The other project's sync, still ending, is no reason to refuse this one's.
+    const later = sync.syncSourceNow('team', 'team-api', 'Team API');
+    expect(calls).toEqual([
+      { sourceId: 'team-api', opening: 'a' },
+      { sourceId: 'team-api', opening: 'b' }
+    ]);
+    settles[0](ok);
     await run;
-    expect(store.getState().sourceSyncing).toBe(later);
+    expect(store.getState().sourceSyncing).toEqual({ opening: 'b', collectionId: 'team', sourceId: 'team-api' });
     expect(said()).toEqual([]);
+    settles[1]({ ok: false, message: 'The source could not be reached.' });
+    await later;
+    expect(store.getState().sourceSyncing).toBeNull();
+    expect(said()).toEqual(['The source could not be reached.']);
   });
 });
 
 describe('the Sync now a saved source’s toast offers', () => {
-  it('syncs the source saved, in the project it was saved in', async () => {
-    const action = sync.syncSavedAction(SOURCE, 'a')!;
+  it('syncs the source saved into its collection, in the project it was saved in', async () => {
+    const action = sync.syncSavedAction(SOURCE, 'a');
     expect(action).toMatchObject({ label: 'Sync now', opening: 'a' });
     action.run();
-    expect(calls).toEqual([{ sourceId: 'team', opening: 'a' }]);
-    settle!(ok);
+    expect(calls).toEqual([{ sourceId: 'team-api', opening: 'a' }]);
+    expect(store.getState().sourceSyncing).toEqual({ opening: 'a', collectionId: 'team', sourceId: 'team-api' });
+    settles[0](ok);
     await vi.waitFor(() => expect(store.getState().sourceSyncing).toBeNull());
   });
 
-  it('syncs nothing once the source is gone, changed, or another project is open', () => {
-    const action = sync.syncSavedAction(SOURCE, 'a')!;
-    open('a', null);
+  it('syncs nothing once the source is gone or changed, the project is read-only, or another project is open', () => {
+    const action = sync.syncSavedAction(SOURCE, 'a');
+    open('a', []);
     action.run();
-    open('a', { ...SOURCE, config: { url: 'https://api.example/people' } } as SourceDoc);
+    // The same address, read another way: not the settings saved.
+    open('a', [{ ...SOURCE, mapping: { title: 'title' } }]);
+    action.run();
+    open('a', [SOURCE], true);
     action.run();
     open('b');
     action.run();
     expect(calls).toEqual([]);
     expect(store.getState().sourceSyncing).toBeNull();
+  });
+
+  it('says why it waits while another collection syncs', () => {
+    void sync.syncSourceNow('events', 'events-api', 'Events API');
+    sync.syncSavedAction(SOURCE, 'a').run();
+    expect(calls).toEqual([{ sourceId: 'events-api', opening: 'a' }]);
+    expect(said()).toEqual(['Another collection is syncing: sync “Team API” from its note once that is done.']);
   });
 });

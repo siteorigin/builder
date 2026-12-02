@@ -29,11 +29,15 @@ describe('a source’s sync status', () => {
     s = withSyncResult(s, known, 'events', { ok: false, code: 'secret', message: 'holds tok-123' }, 't2');
     s = withSyncResult(s, known, 'stock', { ok: false, code: 'VALIDATION', message: 'no' }, 't3');
     expect(s).toEqual({ stock: { lastSuccessAt: 't1', lastCounts: counts, lastFailure: { at: 't3', code: 'failed' } }, events: { lastFailure: { at: 't2', code: 'secret' } } });
-    expect(withSyncResult(s, known, 'stock', { ...ok, created: 2, images: 1 }, 't4').stock).toEqual({ lastSuccessAt: 't4', lastCounts: { ...counts, created: 2, images: 1 } });
+    const all = { created: 1, updated: 2, unchanged: 3, unpublished: 4, removed: 5, kept: 6, images: 7 };
+    s = withSyncResult(s, known, 'stock', { ...ok, ...all }, 't4');
+    expect(s.stock).toEqual({ lastSuccessAt: 't4', lastCounts: all });
+    // A failure after it keeps every count of that success.
+    expect(withSyncResult(s, known, 'stock', { ok: false, code: 'network', message: 'down' }, 't5').stock).toEqual({ lastSuccessAt: 't4', lastCounts: all, lastFailure: { at: 't5', code: 'network' } });
   });
 
   it('keeps a success’s counts and nothing else of what it read (#3064)', () => {
-    const read = { ...ok, created: 1, reordered: true, droppedLinks: { count: 1, titles: ['Secret page'] } } as unknown as typeof ok;
+    const read = { ...ok, created: 1, reordered: true, droppedLinks: { count: 1, records: 1, titles: ['Secret page'] } } as const;
     const kept = withSyncResult({}, new Set(['stock']), 'stock', read, 't1');
     expect(kept).toEqual({ stock: { lastSuccessAt: 't1', lastCounts: { ...counts, created: 1 } } });
     expect(JSON.stringify(kept)).not.toContain('Secret page');
@@ -58,6 +62,8 @@ describe('a source’s sync status', () => {
     expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
     // Counts that are not counts, or that carry anything else, are not a status this app wrote.
     writeFileSync(path, JSON.stringify({ sources: { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', lastCounts: { ...counts, created: -1 } } } }));
+    expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
+    writeFileSync(path, JSON.stringify({ sources: { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', lastCounts: { ...counts, created: 1.5 } } } }));
     expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
     writeFileSync(path, JSON.stringify({ sources: { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', lastCounts: { ...counts, title: 'Ana' } } } }));
     expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });

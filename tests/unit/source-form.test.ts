@@ -142,6 +142,7 @@ describe('a sync, and detaching', () => {
     expect(syncSummary('Team CMS', { ...base, created: 3, images: 1, unchanged: 2 })).toBe('Synced “Team CMS”: 3 added, 1 picture added to the library; 2 unchanged.');
     expect(syncSummary('Team CMS', { ...base, updated: 1, unpublished: 2 })).toBe('Synced “Team CMS”: 1 changed, 2 made drafts.');
     expect(syncSummary('Team CMS', { ...base, unpublished: 1 })).toBe('Synced “Team CMS”: 1 made a draft.');
+    expect(syncSummary('Team CMS', { ...base, unpublished: 3 })).toBe('Synced “Team CMS”: 3 made drafts.');
     expect(syncSummary('Team CMS', { ...base, unchanged: 1 })).toBe('“Team CMS” is up to date: 1 entry unchanged.');
     // Only the order changed (#2245); with anything else, what else changed says it.
     expect(syncSummary('Team CMS', { ...base, unchanged: 3, reordered: true })).toBe('Synced “Team CMS”: its entries now follow the source’s order; 3 unchanged.');
@@ -197,5 +198,7 @@ describe('a collection’s name owning its fields and groupings (#3064)', () => 
     expect(possessive('Team')).toBe('Team’s');
     expect(possessive('Instructors')).toBe('Instructors’');
     expect(possessive('NEWS')).toBe('NEWS’');
+    expect(possessive('Staff')).toBe('Staff’s');
+    expect(possessive('Classes 2026')).toBe('Classes 2026’s');
   });
 });
