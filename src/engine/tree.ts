@@ -163,6 +163,8 @@ export function itemLinkPairs(def: ComponentDefinition, listProp: string): Array
 
 /** `name.field` alone: an item's field, as a link's destination or its only content. */
 const ITEM_FIELD = /^\s*([A-Za-z_$][\w$]*)\s*\.\s*([A-Za-z_$][\w$]*)\s*$/;
+/** A link's whole content: `{expression}`, or `{@render snippet(expression)}`, which shows that one value its own way. */
+const ITEM_CONTENT = /^\s*\{(?:@render\s+[A-Za-z_$][\w$]*\s*\(([^{}()]*)\)\s*|([^{}@][^{}]*))\}\s*$/;
 /** The text hook's call for an item's field (src/shared/code-text.ts): its list, field and the item it names. */
 const ITEM_TEXT_HOOK = new RegExp(`^\\s*${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])([A-Za-z][\\w]*)\\.([A-Za-z][\\w]*)\\1\\s*,\\s*([A-Za-z_$][\\w$]*)\\s*\\.`);
 /** The SoLinks of a code source, read once per source. */
@@ -173,8 +175,8 @@ type CodeItemLink = { list: string; text: string; link: string };
  * The links a code component draws for each item of a list, read from the marker that already tells the canvas which
  * field a link shows (src/shared/code-text.ts):
  * `<SoLink data-so-text={so_text?.('items.value', item.id)} link={item.link}>{item.value}</SoLink>` reads as
- * `{ text: 'value', link: 'link' }` of `items`. The marker names the list, so no reading of the blocks around it is
- * needed; a link whose marker, destination and content are not all the same item's, or whose tag spreads attributes
+ * `{ text: 'value', link: 'link' }` of `items`, and so does `{@render shown(item.value)}` as its content. The marker
+ * names the list, so no reading of the blocks around it is needed; a link whose marker, destination and content are not all the same item's, or whose tag spreads attributes
  * that could replace the link, pairs nothing.
  */
 function codeItemLinks(source: string, listProp: string): Array<{ text: string; link: string }> {
@@ -208,9 +210,10 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     const close = source.indexOf('</SoLink>', tag.end);
     // No link closes after this one, so none of the rest has content to read.
     if (close < 0) break;
-    // Content is one short expression: a longer run is not read.
-    const content = close - tag.end > 400 ? null : /^\s*\{([^{}]*)\}\s*$/.exec(source.slice(tag.end, close));
-    const shown = content && ITEM_FIELD.exec(content[1]);
+    // Content is one short expression, or one snippet given it to lay out (an address with places it may break): a
+    // longer run is not read.
+    const content = close - tag.end > 400 ? null : ITEM_CONTENT.exec(source.slice(tag.end, close));
+    const shown = content && ITEM_FIELD.exec(content[1] ?? content[2]);
     const marker = tag.attrs.get(CODE_TEXT_ATTR);
     const hook = marker && ITEM_TEXT_HOOK.exec(marker);
     const to = tag.attrs.get('link');

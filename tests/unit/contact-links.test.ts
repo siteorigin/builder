@@ -453,6 +453,10 @@ describe('contact links in the shipped theme', () => {
     // The marker names the list and field; the link and the text are the same item's.
     expect(pairs(marked(`class="v" data-so-text={so_text?.('ways.text', way.id)} link={ way . link } aria-label={way.note}`, '\n  { way.text }\n'))).toEqual([[{ text: 'text', link: 'link' }], []]);
     expect(pairs(marked(`data-so-text={so_text?.("rows.text", way.id)} link={way.link}`))).toEqual([[], [{ text: 'text', link: 'link' }]]);
+    // A snippet that lays the text out (an address with places it may break) still shows that field (#3184).
+    expect(pairs(marked(`data-so-text={so_text?.('ways.text', way.id)} link={way.link}`, '{@render shown( way.text )}'))).toEqual([[{ text: 'text', link: 'link' }], []]);
+    expect(pairs(marked(`data-so-text={so_text?.('ways.text', way.id)} link={way.link}`, '{@render shown(row.text)}'))).toEqual([[], []]);
+    expect(pairs(marked(`data-so-text={so_text?.('ways.text', way.id)} link={way.link}`, '{@html way.text}'))).toEqual([[], []]);
     // No marker, a marker for another field or item, or a link or text of another item, pairs nothing.
     for (const attrs of [`link={way.link}`, `data-so-text={so_text?.('ways.note', way.id)} link={way.link}`, `data-so-text={so_text?.('ways.text', row.id)} link={way.link}`, `data-so-text={so_text?.('ways.text', way.id)} link={row.link}`])
       expect(pairs(marked(attrs)), attrs).toEqual([[], []]);
