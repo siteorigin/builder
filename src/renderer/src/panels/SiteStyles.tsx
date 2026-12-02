@@ -1677,10 +1677,7 @@ export function SiteStyles() {
         {said}
       </div>
       <div className="insp-head ss-head">
-        {/* The panel's one header (#2965): its name, as the Inspector's head names what it shows, then the jump links. */}
-        <div className="insp-title">
-          <h3 tabIndex={-1}>Site styles</h3>
-        </div>
+        {/* Under the column's head, which names the panel (Editor.tsx): the jump links, kept in view as the panel scrolls. */}
         <nav className="insp-jump" aria-label="Jump to section">
           {jumps.map((j, i) => (
             <button key={j.id} aria-current={here === i ? 'location' : undefined} onClick={() => jump(i)}>

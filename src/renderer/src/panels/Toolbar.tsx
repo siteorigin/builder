@@ -144,7 +144,10 @@ export function Toolbar() {
   const chrome = useToolbarChrome();
   const session = remoteShell ? 'guest' : hosting ? 'hosting' : 'local';
   const tier = toolbarTier(windowWidth, chrome, session);
-  const roomForState = toolbarTier(windowWidth - TOOLBAR_PUBLISH_STATE_ROOM, chrome, session) === 'full';
+  const roomForState = toolbarTier(windowWidth - TOOLBAR_PUBLISH_STATE_ROOM[session], chrome, session) === 'full';
+  // The overflow tier moves Zoom and Preview colors into More only when the site has both: More holding Zoom alone would
+  // hide the one control it saves room for, so Zoom then stays in the bar.
+  const moreMenu = tier === 'overflow' && hasDarkPalette(snap?.state.tokens);
   // A tier change swaps Zoom and Preview colors for More (or back), and the canvas covered takes its controls away. A
   // menu open from one of them closes, and a keyboard user on the control that left (or in its menu) lands on the one
   // that took its place: at once, or as soon as that menu has closed, before the menu's own focus return looks for
@@ -207,7 +210,7 @@ export function Toolbar() {
   // takes all of them away) the crumbs.
   const replacement = () => {
     const bar = header.current ?? null;
-    if (tier === 'overflow' && !covered) return bar?.querySelector<HTMLElement>('.toolbar-more');
+    if (moreMenu && !covered) return bar?.querySelector<HTMLElement>('.toolbar-more');
     return bar?.querySelector<HTMLElement>('.zoom-btn:not(:disabled)') ?? bar?.querySelector<HTMLElement>('.scheme-btn:not(:disabled)') ?? crumbTarget(bar);
   };
   useLayoutEffect(() => {
@@ -219,7 +222,7 @@ export function Toolbar() {
       else if (active.closest('[role="menu"]')) focusAfterMenu.current = true;
     }
     closeIfTriggerGone();
-  }, [tier, covered, closeIfTriggerGone]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tier, moreMenu, covered, closeIfTriggerGone]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (menu.isOpen) return;
     if (crumbAfterMenu.current) {
@@ -390,7 +393,7 @@ export function Toolbar() {
   moreRows.current = [
     { heading: 'Zoom' },
     ...zoomItems,
-    ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : [])
+    ...(dualPalette ? [{ separator: true as const }, { heading: 'Preview colors' }, ...schemeItems] : [])
   ];
   // The toolbar's left end reads App › Project › Page (#2888), each its own menu. The App menu (the mark) is this
   // computer's: its projects, live sessions it joins, and App settings. A guest in another computer's live session
@@ -616,18 +619,26 @@ export function Toolbar() {
                 </span>
               )}
             </label>
-            {dualPalette && tier !== 'overflow' && (
+            {dualPalette && !moreMenu && (
               <Tooltip label={`Preview colors: ${schemeLabel.toLowerCase()}`}>
                 <button className="icon-btn scheme-btn" {...menu.triggerProps('scheme')} aria-label={`Preview colors: ${schemeLabel.toLowerCase()}`} onClick={(e) => menu.openAt(e.currentTarget, () => schemeRows.current, 'Preview colors')}>
                   {SCHEMES.find(([id]) => id === previewScheme)![2]}
                 </button>
               </Tooltip>
             )}
-            {tier !== 'overflow' && (
+            {!moreMenu && (
               <Tooltip label="Zoom">
                 <button className="btn btn-sm btn-ghost zoom-btn" {...menu.triggerProps('zoom')} aria-label={`Zoom: ${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}`} onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}>
                   <span>{zoom === 'fit' ? 'Fit' : `${Math.round(zoom * 100)}%`}</span>
                   <ChevronDown size={12} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
+            {/* A narrow window keeps the canvas's Zoom and Preview colors in More, beside the controls they belong with. */}
+            {moreMenu && (
+              <Tooltip key="more" label="More" state={`Zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}), preview colors (${schemeLabel.toLowerCase()})`}>
+                <button className="icon-btn toolbar-more" {...menu.triggerProps('more')} aria-label="More" onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'More')}>
+                  <Ellipsis />
                 </button>
               </Tooltip>
             )}
@@ -659,14 +670,6 @@ export function Toolbar() {
           </button>
         </Tooltip>
         <div className="toolbar-divider" role="presentation" />
-        {/* App settings live in the App menu (#2888); a narrow window keeps the canvas's Zoom and Preview colors here. */}
-        {tier === 'overflow' && !covered && (
-          <Tooltip key="more" label="More" state={`Zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`})${dualPalette ? ', preview colors' : ''}`}>
-            <button className="icon-btn toolbar-more" {...menu.triggerProps('more')} aria-label="More" onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'More')}>
-              <Ellipsis />
-            </button>
-          </Tooltip>
-        )}
         {remoteShell ? (
           // Another computer's live session this app is a guest in (#766): how it is connected, and Leave.
           <RemoteSessionControl compact={tier !== 'full'} />

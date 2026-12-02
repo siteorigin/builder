@@ -176,10 +176,13 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await item('AI').click();
     await expectShown({ dock: null, ai: true });
     expect(await page!.locator('#editor-ai').getByRole('button', { name: 'Hide AI', includeHidden: true }).count()).toBe(0);
-    expect(await page!.locator('#editor-ai').getByRole('heading', { name: 'AI' }).count()).toBe(1);
-    // Site styles names itself in its head, as the Inspector's head names what it shows.
+    expect(await page!.locator('#editor-ai .col-head').getByRole('heading', { name: 'AI', exact: true }).count()).toBe(1);
+    // Every view names itself in the column's one head, the same 44px band (#2965): the Inspector and Site styles too.
     await item('Site styles').click();
-    await expect.poll(() => page!.locator('#dock-panel-styles .ss-head').getByRole('heading', { name: 'Site styles' }).isVisible()).toBe(true);
+    await expect.poll(() => page!.locator('#dock-panel-styles .col-head').getByRole('heading', { name: 'Site styles', exact: true }).isVisible()).toBe(true);
+    const heads = await page!.evaluate<number[]>(`[...document.querySelectorAll('#editor-dock .dock-panel:not([hidden]) > .col-head, #editor-ai .col-head')].filter((h) => h.offsetParent).map((h) => h.getBoundingClientRect().height)`);
+    expect(heads.length).toBeGreaterThan(0);
+    for (const h of heads) expect(h).toBe(44);
   });
 
   it('shows and hides each panel from its button, the rail staying and pressing what shows, at 1728px', async () => {
@@ -516,19 +519,25 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await item('AI').click();
     await expectShown({ dock: null, ai: false });
     await page!.evaluate(`window.__store.setState({ runStatus: 'awaiting-input', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c_1' })`);
-    expect(await item('AI').getAttribute('aria-description')).toBe('AI: Waiting for your answer');
+    // The button's name stays "AI"; the phase is its description.
+    expect(await item('AI').getAttribute('aria-description')).toBe('Waiting for your answer');
     expect(await item('AI').getAttribute('data-run')).toBe('asking');
-    expect(await item('AI').locator('.live.asking').count()).toBe(1);
+    // Waiting: the sparkle stays, with a question bubble in its corner, never a dot that reads as an unread badge.
+    expect(await item('AI').locator('svg.live-ask').count()).toBe(1);
+    expect(await item('AI').locator('.live').count()).toBe(0);
     expect(await item('AI').getAttribute('aria-pressed')).toBe('false');
-    // Drawn as the toggle's is: a ring in the button's corner, not in the flow beside the icon.
-    const mark = await page!.evaluate<{ position: string; width: string; border: string }>(`(() => {
-      const cs = getComputedStyle(document.querySelector('.rail-right .rail-ai .live'));
-      return { position: cs.position, width: cs.width, border: cs.borderTopStyle };
-    })()`);
-    expect(mark).toEqual({ position: 'absolute', width: '9px', border: 'solid' });
+    expect(await page!.evaluate(`getComputedStyle(document.querySelector('.rail-right .rail-ai .live-ask')).position`)).toBe('absolute');
     await page!.evaluate(`window.__store.setState({ runStatus: 'running' })`);
     expect(await item('AI').getAttribute('data-run')).toBe('working');
-    expect(await page!.evaluate(`getComputedStyle(document.querySelector('.rail-right .rail-ai .live')).width`)).toBe('7px');
+    // Working: an open arc in the same corner, turning.
+    const arc = await page!.evaluate<{ position: string; width: string; right: string }>(`(() => {
+      const cs = getComputedStyle(document.querySelector('.rail-right .rail-ai .live'));
+      return { position: cs.position, width: cs.width, right: cs.borderRightColor };
+    })()`);
+    expect(arc.position).toBe('absolute');
+    expect(arc.width).toBe('12px');
+    expect(arc.right).toBe('rgba(0, 0, 0, 0)');
+    expect(await item('AI').locator('svg.live-ask').count()).toBe(0);
     await page!.evaluate(`window.__store.setState({ runStatus: null, activeRunId: null })`);
     expect(await item('AI').locator('.live').count()).toBe(0);
     expect(await item('AI').getAttribute('data-run')).toBeNull();

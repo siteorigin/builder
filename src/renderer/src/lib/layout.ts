@@ -23,6 +23,13 @@ export const RAILS_WIDTH = 2 * RAIL_WIDTH;
 /** The panels leave the canvas at least this much. At the 1100px minimum window both panels still fit, the sidebar
  *  giving way a little, and the desktop preview at Fit is 384px wide (30%). */
 export const CANVAS_MIN = 440;
+/**
+ * The canvas the panels give way to before anything else does: a page at a readable scale on a laptop. Short of it,
+ * a sidebar at its default width narrows (down to its minimum, where its lists still work), then a right side at its
+ * default; only past that do both give way to CANVAS_MIN. At 1180px the canvas is 584px rather than 504. A width the
+ * author set by hand is theirs: it gives way only to CANVAS_MIN, so a panel can still be dragged wider on a laptop.
+ */
+export const CANVAS_COMFORT = 640;
 export const PANEL_LIMITS: Record<PanelSide, { min: number; max: number }> = {
   left: { min: 200, max: 420 },
   right: { min: 300, max: 560 },
@@ -72,18 +79,25 @@ const preferred = (prefs: PanelPrefs, side: PanelSide): number | null =>
   prefs[side];
 
 /**
- * The widths the open panels are drawn at in a window `windowWidth` wide. Each keeps its preferred width
- * while the canvas still gets CANVAS_MIN. Past that the panels give way in GIVE_WAY's order, each down to its
+ * The widths the open panels are drawn at in a window `windowWidth` wide. A panel at its default width keeps it while
+ * the canvas gets CANVAS_COMFORT, and narrows to its minimum (the sidebar first) before the canvas goes below it; a width
+ * set by hand is kept while the canvas still gets CANVAS_MIN. Past that the panels give way in GIVE_WAY's order, each down to its
  * minimum. Preferences are not changed, so a wider window gives the room back. Below the panels' combined minimums
  * the canvas takes what is left.
  */
 export function fitPanels(windowWidth: number, prefs: PanelPrefs): PanelWidths {
-  const budget = Math.floor(windowWidth) - RAILS_WIDTH - CANVAS_MIN;
   const widths: PanelWidths = { left: 0, right: 0 };
   for (const side of GIVE_WAY) {
     const p = preferred(prefs, side);
     if (p !== null) widths[side] = clampPanel(side, p);
   }
+  // First the panels still at their default widths, the sidebar then the right side, for a comfortable canvas.
+  const comfort = Math.floor(windowWidth) - RAILS_WIDTH - CANVAS_COMFORT;
+  for (const side of GIVE_WAY) {
+    if (prefs[side] !== PANEL_DEFAULTS[side] || widths.left + widths.right <= comfort) continue;
+    widths[side] -= Math.min(widths.left + widths.right - comfort, widths[side] - PANEL_LIMITS[side].min);
+  }
+  const budget = Math.floor(windowWidth) - RAILS_WIDTH - CANVAS_MIN;
   let over = widths.left + widths.right - budget;
   for (const side of GIVE_WAY) {
     if (over <= 0) break;
@@ -126,22 +140,25 @@ export function resizePanel(
   windowWidth: number,
   prefs: PanelPrefs,
 ): number {
-  return Math.round(
-    Math.max(
-      PANEL_LIMITS[side].min,
-      Math.min(panelMax(side, windowWidth, prefs), requested),
-    ),
-  );
+  const max = panelMax(side, windowWidth, prefs);
+  const w = Math.round(Math.max(PANEL_LIMITS[side].min, Math.min(max, requested)));
+  // A width set by hand is never the default itself, which gives way for a comfortable canvas (fitPanels): a drag
+  // passing through it would otherwise snap the panel narrow for a frame.
+  if (w === PANEL_DEFAULTS[side]) return w + 1 <= max ? w + 1 : w - 1;
+  return w;
 }
 
 /**
  * How much of the toolbar shows, by window width. 'full' has everything. 'compact' drops the Edit, Preview
  * and SEO labels (the icons keep their names), lets the project and page names shorten, and turns Leave
- * session into its icon. 'overflow' also moves Zoom and Settings into a More menu. The thresholds are for
+ * session into its icon. 'overflow' also moves Zoom and Preview colors into a More menu when the site has both
+ * (Zoom alone stays in the bar: a More menu holding one control would only hide it). The thresholds are for
  * macOS, whose traffic lights take 70px of the toolbar. Elsewhere the window's own chrome takes other room
  * (ToolbarChrome): the menu button at the start, and on Windows the caption buttons at the end (#1355). The
- * full toolbar needs about 1325px on macOS, with a project and a page name of about 20 characters each in full, Preview
- * colors for a website with a dark palette and no panel buttons: the rails show and hide the panels (#2966).
+ * full toolbar keeps its labels down to 1160px on macOS, the project and page names shortening first (in full, names of
+ * about 20 characters each need about 1325px): the mode's words outrank the full names, which their tooltips keep.
+ * Preview colors shows for a website with a dark palette, and there are no panel buttons: the rails show and hide the
+ * panels (#2966).
  *
  * A live session widens the toolbar's end (#1342): a host's Share pill says how long is left, who is in and
  * who waits (about 1440px in all), and a guest has Notes, the session pill ("Collaborator · 2h 00m left") and
@@ -154,7 +171,7 @@ export type ToolbarTier = "full" | "compact" | "overflow";
 export type ToolbarSession = "local" | "hosting" | "guest";
 /** The widths the full and compact toolbars need on macOS. */
 export const TOOLBAR_FULL_MIN: Readonly<Record<ToolbarSession, number>> = {
-  local: 1324,
+  local: 1160,
   hosting: 1440,
   guest: 1480,
 };
@@ -165,9 +182,14 @@ export const TOOLBAR_COMPACT_MIN: Readonly<Record<ToolbarSession, number>> = {
 };
 /**
  * The room the full toolbar needs beyond TOOLBAR_FULL_MIN to say the live site's state in words (#2649); with less, and
- * in the narrower tiers, the state is its icon, with the words on hover.
+ * in the narrower tiers, the state is its icon, with the words on hover. The author's own full toolbar starts where the
+ * project and page names have already shortened, so its words wait until the names are whole again (1380px).
  */
-export const TOOLBAR_PUBLISH_STATE_ROOM = 56;
+export const TOOLBAR_PUBLISH_STATE_ROOM: Readonly<Record<ToolbarSession, number>> = {
+  local: 220,
+  hosting: 56,
+  guest: 56,
+};
 export const MAC_TRAFFIC_LIGHTS = 70;
 /** The part of the traffic lights' room the full toolbar pays for on macOS (the thresholds above are macOS's; elsewhere the window's chrome is counted instead, ToolbarChrome). */
 export const MAC_FULL_START_EXTRA = 30;

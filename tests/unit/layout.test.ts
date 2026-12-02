@@ -28,11 +28,23 @@ const canvas = (win: number, w: { left: number; right: number }) =>
 
 
 describe("editor width budget", () => {
-  it("keeps the default right panel at the 1100px minimum window, the sidebar giving way a little beside both rails", () => {
+  it("keeps both panels at the 1100px minimum window, the defaults giving way for a comfortable canvas, the sidebar first", () => {
     const w = fitPanels(1100, { left: 260, right: 320 });
-    // 1100 - 96 - 440 = 564 for the panels: 260 + 320 = 580 is 16 too many, which the sidebar gives.
-    expect(w).toEqual({ left: 244, right: 320 });
-    expect(canvas(1100, w)).toBe(CANVAS_MIN);
+    // 1100 - 96 - 640 = 364 for a comfortable canvas: both defaults go to their minimums (200 and 300), and the canvas
+    // gets 504, above CANVAS_MIN.
+    expect(w).toEqual({ left: 200, right: 300 });
+    expect(canvas(1100, w)).toBe(504);
+    // At 1180 the canvas gets 584 (it got 504 at the old defaults); at 1440 there is room for both defaults.
+    expect(fitPanels(1180, { left: 260, right: 320 })).toEqual({ left: 200, right: 300 });
+    expect(fitPanels(1280, { left: 260, right: 320 })).toEqual({ left: 224, right: 320 });
+    expect(fitPanels(1440, { left: 260, right: 320 })).toEqual({ left: 260, right: 320 });
+  });
+
+  it("keeps a width set by hand down to CANVAS_MIN, never the comfortable canvas", () => {
+    // A hand-set sidebar at 300 in a 1180 window: the canvas goes below 640 but stays above 440.
+    expect(fitPanels(1180, { left: 300, right: 320 })).toEqual({ left: 300, right: 300 });
+    // A drag never lands on the default itself, which gives way for comfort: it would snap the panel narrow mid-drag.
+    expect(resizePanel("left", PANEL_DEFAULTS.left, 1180, { left: 200, right: 320 })).toBe(PANEL_DEFAULTS.left + 1);
   });
 
   it("keeps the canvas minimum when both panels were left at their maxima", () => {
@@ -236,10 +248,10 @@ describe("splitter limits", () => {
 
 describe("toolbar tiers", () => {
   const mac = MAC_TOOLBAR_CHROME;
-  it("compacts the toolbar at the 1100px minimum on macOS, and shows it all from 1324px", () => {
+  it("compacts the toolbar at the 1100px minimum on macOS, and shows it all from 1160px, the names shortening first", () => {
     expect(toolbarTier(1100, mac)).toBe("compact");
-    expect(toolbarTier(1323, mac)).toBe("compact");
-    expect(toolbarTier(1324, mac)).toBe("full");
+    expect(toolbarTier(1159, mac)).toBe("compact");
+    expect(toolbarTier(1160, mac)).toBe("full");
     expect(toolbarTier(1440, mac)).toBe("full");
   });
 
@@ -271,8 +283,8 @@ describe("toolbar tiers", () => {
 
   it("takes the menu button’s room on Linux, and the caption buttons’ too on Windows (#1355)", () => {
     const linux = { start: 36, end: 0, fullStart: 36 };
-    expect(toolbarTier(1330, linux)).toBe("full");
-    expect(toolbarTier(1329, linux)).toBe("compact");
+    expect(toolbarTier(1166, linux)).toBe("full");
+    expect(toolbarTier(1165, linux)).toBe("compact");
     expect(toolbarTier(1446, linux, "hosting")).toBe("full");
     expect(toolbarTier(1445, linux, "hosting")).toBe("compact");
     expect(toolbarTier(1086, linux, "hosting")).toBe("compact");
@@ -284,8 +296,8 @@ describe("toolbar tiers", () => {
     expect(toolbarTier(1045, linux)).toBe("overflow");
     // Windows's three 46px caption buttons: the minimum window has room only for the overflow toolbar.
     const windows = { start: 36, end: 138, fullStart: 36 };
-    expect(toolbarTier(1468, windows)).toBe("full");
-    expect(toolbarTier(1467, windows)).toBe("compact");
+    expect(toolbarTier(1304, windows)).toBe("full");
+    expect(toolbarTier(1303, windows)).toBe("compact");
     expect(toolbarTier(1624, windows, "guest")).toBe("full");
     expect(toolbarTier(1623, windows, "guest")).toBe("compact");
     expect(toolbarTier(1184, windows)).toBe("compact");
@@ -294,10 +306,10 @@ describe("toolbar tiers", () => {
     expect(toolbarTier(1223, windows, "hosting")).toBe("overflow");
     expect(toolbarTier(1100, windows)).toBe("overflow");
     // Full screen hides the caption buttons, and their room comes back.
-    expect(toolbarTier(1330, { ...windows, end: 0 })).toBe("full");
+    expect(toolbarTier(1166, { ...windows, end: 0 })).toBe("full");
     // Zoomed in to 125%, the caption buttons take 111 CSS pixels: what the window reports is what the tier takes.
-    expect(toolbarTier(1441, { ...windows, end: 111 })).toBe("full");
-    expect(toolbarTier(1440, { ...windows, end: 111 })).toBe("compact");
+    expect(toolbarTier(1277, { ...windows, end: 111 })).toBe("full");
+    expect(toolbarTier(1276, { ...windows, end: 111 })).toBe("compact");
   });
 });
 
@@ -375,8 +387,9 @@ describe("the right side's one width (#3021)", () => {
   });
 
   it("gives way the same in a small window whichever section shows, the sidebar first, and gets the room back", () => {
-    // 1100 - 96 - 440 = 564 for the panels: 260 + 360 is 56 too many, which the sidebar gives.
-    expect(fitPanels(1100, { left: 260, right: 360 })).toEqual({ left: 204, right: 360 });
+    // 1100 - 96 - 640 = 364 for a comfortable canvas: the sidebar, still at its default, gives way to its 200 minimum
+    // first; the right side's 360 was set by hand, so it stays while the canvas keeps its 440 floor.
+    expect(fitPanels(1100, { left: 260, right: 360 })).toEqual({ left: 200, right: 360 });
     // Wide preferences: the sidebar goes to its minimum, then the right side.
     expect(fitPanels(1100, { left: 420, right: 560 })).toEqual({ left: 200, right: 364 });
     // The compact layout: the right side alone takes what the canvas leaves.

@@ -570,8 +570,11 @@ export function Canvas() {
     if (!el) return;
     // Measured before the first paint too: the frame is drawn at its own size from the start, and a page kept from the
     // last opening is shown at once when it fits it (#1766).
-    setSize({ w: el.clientWidth, h: el.clientHeight });
-    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    // The width laid out, floored, less the scrollbar: zoomed, a canvas lands on fractions of a pixel, and clientWidth
+    // rounds up past them, so Fit would draw the page a pixel too wide and the canvas would scroll sideways.
+    const measure = () => setSize({ w: Math.floor(el.getBoundingClientRect().width - Math.max(0, el.offsetWidth - el.clientWidth)), h: el.clientHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);

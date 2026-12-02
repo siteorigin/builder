@@ -16,16 +16,18 @@
       0 0 0 1px var(--border),
       var(--shadow-sm);
   }
-  /* An open card never takes more than 40% of the sidebar (#1316): a short sidebar (the editor zoomed, a site with
-     several collections) keeps most of its height for the pages, and the steps scroll under the card's heading,
-     which stays in view with Hide and the meter. Under about 430px (the smallest window at 150%) it gives way further,
-     leaving 256px for the Pages header, Find and a starter's three pages, whole, with the card's own margins; it keeps
-     108px, a two-line step whole under its heading, where the list would scroll anyway. In the shortest sidebars it
-     still keeps room for a step under its heading. */
+  /* An open card leaves the pages their room (#1316): it may take 40% of the sidebar, or more where the sidebar is tall
+     enough to keep 288px for the Pages header, Find and four pages, so a laptop's narrow sidebar, whose steps wrap,
+     shows all five rather than scrolling them over empty space. A short sidebar (the editor zoomed, a site with several
+     collections) keeps most of its height for the pages, and the steps scroll under the card's heading, which stays in
+     view with Hide and the meter. Under about 430px (the smallest window at 150%) it gives way further, leaving 256px for
+     the Pages header, Find and a starter's three pages, whole, with the card's own margins; it keeps 108px, a two-line
+     step whole under its heading, where the list would scroll anyway. In the shortest sidebars it still keeps room for a
+     step under its heading. */
   .get-started:not(.folded) {
     display: flex;
     flex-direction: column;
-    max-height: max(min(40%, max(100% - 256px, 108px)), 92px);
+    max-height: max(min(40%, max(100% - 256px, 108px)), 100% - 288px, 92px);
   }
   .get-started-head,
   .get-started-meter {
@@ -85,9 +87,15 @@
     flex: none;
     color: var(--text-2);
   }
-  /* At the sidebar's 200px minimum the heading, count and Hide don't all fit (#2153): the count steps aside (the meter still shows it) so the heading is never cut. */
+  .gs-count-slash {
+    display: none;
+  }
+  /* At the sidebar's 200px minimum (a laptop-sized window narrows the sidebar first, lib/layout) the count shortens to
+     "0/5" rather than going, so the heading still fits beside Hide, and the steps take the room a resting row kept for
+     its arrow: only the next step and the one pointed at or focused show it, so titles wrap less and the card scrolls
+     less. */
   @container (max-width: 190px) {
-    .get-started-count {
+    .gs-count-of {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -95,15 +103,27 @@
       clip-path: inset(50%);
       white-space: nowrap;
     }
+    .gs-count-slash {
+      display: inline;
+    }
     .get-started-toggle {
       position: relative;
+    }
+    .gs-step {
+      gap: 7px;
+      padding-inline: 5px;
+    }
+    .gs-step:not(.next) .gs-step-go {
+      display: none;
     }
   }
   .get-started-meter {
     height: 4px;
     margin: 2px 6px 6px;
     border-radius: 2px;
-    background: var(--border-strong);
+    /* An empty meter is still a meter: its track keeps the 3:1 control edge. */
+    background: var(--panel);
+    box-shadow: inset 0 0 0 1px var(--border-control);
     overflow: hidden;
   }
   .get-started-meter span {
