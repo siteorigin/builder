@@ -2751,6 +2751,17 @@ export const INTERACTIONS: Interaction[] = [
     gaps: []
   },
   {
+    id: 'posts.change-date',
+    area: 'posts',
+    intent: 'Change an entry’s date from the list without opening it (#3031)',
+    start: 'A blog with posts, a post’s options open in Content',
+    routes: ['item:Posts:Change date…'],
+    outcome: 'The new date is saved as an entry.update of publishedAt alone, a published entry stays published and a draft a draft, the list re-sorts, the entry open in the writer keeps its text; a date that is no real day, a synced collection, an entry deleted meanwhile or a stored date changed since the dialog opened is refused, never overwriting the newer one',
+    scenario: 'unit fixtures · none',
+    proof: [{ test: 'tests/unit/post-change-date.test.ts', kind: 'unit' }],
+    gaps: [{ missing: 'Change date… in a post’s menu is never chosen by a browser test: its plan is proved, not the dialog', owner: 'posts' }]
+  },
+  {
     id: 'posts.publish',
     area: 'posts',
     intent: 'Publish a post, backdated if need be, and set how it shows in search and shared links',
