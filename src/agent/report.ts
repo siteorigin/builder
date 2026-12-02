@@ -887,6 +887,13 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, `Changed the external source ${quoted(op.name)}`);
       case 'source.remove':
         return plain(op, `Deleted the external source ${quoted(before.sources?.[op.sourceId]?.name ?? op.sourceId)}`);
+      // Never sent by a run: the session refuses them from one.
+      case 'shopify.connect':
+        return plain(op, 'Connected the site to a Shopify store');
+      case 'shopify.disconnect':
+        return plain(op, 'Disconnected the site from its Shopify store');
+      case 'shopify.remapBinding':
+        return plain(op, `Chose the ${op.to.kind} “${op.to.handle}” from the connected Shopify store`);
       default: {
         // Every operation type has a sentence; a new one fails the type check here until it gets one.
         const unknown: never = op;

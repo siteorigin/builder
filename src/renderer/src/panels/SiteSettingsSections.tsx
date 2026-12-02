@@ -1,7 +1,7 @@
 /**
  * The collapsible sections of Site settings' groups other than Site details (#2896): who can see the site, its crawlers,
- * AI agents and verification, its search, redirects, integrations and code, how it is deployed and its API endpoints, and
- * what visitors read. Each group's body is built the first time the group shows and stays mounted while another group
+ * AI agents and verification, its search, redirects, integrations and code, the Shopify store it sells from, how it is
+ * deployed and its API endpoints, and what visitors read. Each group's body is built the first time the group shows and stays mounted while another group
  * shows, so text kept in a field (refused, unsaved) is still there when the group comes back.
  */
 import type { ReactNode } from 'react';
@@ -18,6 +18,7 @@ import { AgentDiscoveryFields, agentsScope } from './AgentDiscovery';
 import { CrawlerPolicyFields, crawlersScope } from './CrawlerPolicy';
 import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScope, siteCodeScope, verificationScope } from './SiteCode';
 import { EndpointsPanel } from './EndpointsPanel';
+import { ShopifySettings, shopifyScope } from './ShopifySettings';
 import { RedirectsFields } from './RedirectsManager';
 import { VisitorTextFields, visitorTextScope } from './VisitorText';
 import { NotFoundFields, NotFoundRecoveryFields } from './NotFoundRecovery';
@@ -31,6 +32,7 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
   const developer = useStore((s) => !!s.settings?.developerMode);
   const deploymentShown = useStore((s) => siteSectionShown('site-deployment', s));
   const endpointsShown = useStore((s) => siteSectionShown('site-endpoints', s));
+  const shopifyShown = useStore((s) => siteSectionShown('site-shopify', s));
   if (!snap) return null;
   const st = snap.state;
   const { site } = st;
@@ -96,6 +98,14 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
         </Section>
       </>
     );
+
+  if (group === 'commerce')
+    return shopifyShown ? (
+      <Section title="Shopify" id="site-shopify" {...section} keepMounted scope={shopifyScope(site)}>
+        {/* Keyed by the project's opening: a store typed in one project is never offered in the next. */}
+        <ShopifySettings key={`shopify-${opening}`} />
+      </Section>
+    ) : null;
 
   if (group === 'deployment')
     return (

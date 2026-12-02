@@ -10,6 +10,7 @@ import { SCHEMA_VERSION } from '@shared/types';
 import { BRIEF_FILE, briefWriteRefusal, type BriefWriteGrant } from '@shared/brief';
 import { HANDOVER_FILE } from '@shared/handover-note';
 import { isTaskOp, TASKS_FILE, taskWriteRefusal, type TaskWriteGrant } from '@shared/tasks';
+import { isShopifyOp } from '@shared/shopify-setup';
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';
 import { deliveredArchives } from '@shared/archives';
@@ -3923,6 +3924,15 @@ export class ProjectSession extends EventEmitter {
     });
   }
 
+  /**
+   * Why a change to the documents would be refused now, ownership apart (which whileOwner sees to): a document in
+   * conflict, or a save that did not finish. Null when none is.
+   */
+  get documentsBlocked(): string | null {
+    if (this.pending.size) return 'Resolve the file conflicts in Project health before making more changes.';
+    return this.unsettled ? UNSETTLED : null;
+  }
+
   /** Writes are refused while the project is read-only or a project document is in conflict. */
   private async writeBlocked(): Promise<ApplyResult | null> {
     if (!(await this.stillOwner())) {
@@ -4375,6 +4385,9 @@ export class ProjectSession extends EventEmitter {
               : 'External sources can only be changed in the editor.';
         if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
       }
+      // So is the site's Shopify connection (#3218), saved only once Site settings > Shopify has tested the store.
+      if ((opts.source === 'ai' || opts.runId) && ops.some(isShopifyOp))
+        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'The site’s Shopify connection can only be changed in Site settings > Shopify.', recoverable: true } };
       // The assistant reaches a collection only through its collection and entry tools, and a layout only from a request
       // sent while it is open or through a whole-site run's layout tool: each grants exactly that batch (see
       // shared/collection-grant). Any other collection change

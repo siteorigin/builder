@@ -26,6 +26,7 @@ const INTRO: Record<SiteSettingsGroup, string> = {
   search: 'The search box visitors use on the website.',
   redirects: 'Old addresses, and where they send visitors now.',
   code: 'Analytics, and code added to every page.',
+  commerce: 'The Shopify store the website sells from: its products, prices and checkout.',
   deployment: 'How the website is built to be published, and the endpoints it answers to.',
   text: 'The words the website says for itself, and the page at an address it does not have.'
 };

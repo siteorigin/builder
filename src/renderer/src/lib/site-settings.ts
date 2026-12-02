@@ -89,9 +89,12 @@ function refusal(s: Pick<State, 'snapshot' | 'remote'>, group: SiteSettingsGroup
 
 /**
  * Whether Site settings shows `section` now: API endpoints with Developer mode on, Deployment then, for a site built as
- * a Node.js server or for one connected to a Shopify store, neither for a guest in someone else's project (the host's own); every other section always.
+ * a Node.js server or for one connected to a Shopify store, neither (nor Shopify) for a guest in someone else's project
+ * (the host's own); every other section always.
  */
 export function siteSectionShown(section: SiteSettingsSection, s: Pick<State, 'remote' | 'settings' | 'snapshot'> = getState()): boolean {
+  // The store is tested and its tokens kept on the project's own computer (#3218), so a guest never has it.
+  if (section === 'site-shopify') return s.remote.phase !== 'admitted';
   if (section !== 'site-deployment' && section !== 'site-endpoints') return true;
   if (s.remote.phase === 'admitted') return false;
   if (s.settings?.developerMode) return true;

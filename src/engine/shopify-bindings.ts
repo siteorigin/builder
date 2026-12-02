@@ -1,0 +1,114 @@
+/**
+ * The products and collections a site's components name (#3218): every ProductBinding and CollectionBinding
+ * (shared/shopify/connection.ts) in the project, wherever a component keeps one (a property of a placement, a list
+ * item's field, a component property's starting value), and which of them the site's Shopify connection cannot
+ * resolve. A binding names its store by `connectionId`, and a new store always gets a new one (switching a demo store
+ * to a live one included), so a binding made for another store is never taken for one of this store's products, even
+ * when a product there has the same ID or handle: it waits, flagged, until the author chooses its product again
+ * (`shopify.remapBinding`). Nothing is matched by guess.
+ */
+import { shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';
+import type { CheckedTree } from './validation-cache';
+import type { GraphNode, OwnerRef, ProjectState, ValuePlace } from '@shared/types';
+import { allTrees, fail, getTree } from './tree';
+
+/** A binding where it is in the project, and what to call that place. */
+export interface ShopifyBindingUse {
+  place: ValuePlace;
+  binding: ShopifyBinding;
+  /** The page, part or component it is in (`Home`, `Header`, `Product card (starting value)`). */
+  label: string;
+}
+
+const BINDING_KEYS = ['connectionId', 'handle', 'id', 'kind'];
+
+/** Whether `v` is a binding: exactly a binding's four settings, each one a binding can hold. */
+export function isShopifyBinding(v: unknown): v is ShopifyBinding {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const keys = Object.keys(v).sort();
+  return keys.length === BINDING_KEYS.length && keys.every((k, i) => k === BINDING_KEYS[i]) && shopifyBindingProblem(v) === null;
+}
+
+/** Every binding in `v`, by its path from `v`. */
+function bindingsIn(v: unknown, path: Array<string | number>, found: (binding: ShopifyBinding, path: Array<string | number>) => void): void {
+  if (isShopifyBinding(v)) return found(v, path);
+  if (Array.isArray(v)) v.forEach((x, i) => bindingsIn(x, [...path, i], found));
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) bindingsIn(x, [...path, k], found);
+}
+
+/** The bindings in one tree's nodes: what a tree alone decides, kept by validation for as long as the tree is the same. */
+export function treeShopifyBindings({ owner, tree, label }: Pick<CheckedTree, 'owner' | 'tree' | 'label'>): ShopifyBindingUse[] {
+  const out: ShopifyBindingUse[] = [];
+  for (const n of Object.values(tree.nodes)) bindingsIn(n, [], (binding, path) => out.push({ place: { owner, nodeId: n.id, path }, binding, label }));
+  return out;
+}
+
+/** The bindings in the components' starting values. */
+export function definitionShopifyBindings(state: ProjectState): ShopifyBindingUse[] {
+  const out: ShopifyBindingUse[] = [];
+  for (const d of Object.values(state.components)) for (const [prop, schema] of Object.entries(d.properties ?? {})) bindingsIn(schema, [prop], (binding, path) => out.push({ place: { definitionId: d.id, path }, binding, label: `${d.name} (starting value)` }));
+  return out;
+}
+
+/** Every binding in the project. */
+export function shopifyBindingUses(state: ProjectState): ShopifyBindingUse[] {
+  return [...allTrees(state).flatMap(treeShopifyBindings), ...definitionShopifyBindings(state)];
+}
+
+/** The connection a binding can resolve to: the site's, while it has one. */
+const currentConnectionId = (state: ProjectState): string | null => (state.site.shopify && typeof state.site.shopify.connectionId === 'string' ? state.site.shopify.connectionId : null);
+
+/** Whether the site's connection can resolve `binding`: it names that connection. */
+export const resolvesBinding = (state: ProjectState, binding: ShopifyBinding): boolean => binding.connectionId === currentConnectionId(state);
+
+/** The bindings the site's connection cannot resolve: made for another store, or with no store connected. */
+export function unresolvedShopifyBindings(state: ProjectState, uses: readonly ShopifyBindingUse[] = shopifyBindingUses(state)): ShopifyBindingUse[] {
+  return uses.filter((u) => !resolvesBinding(state, u.binding));
+}
+
+/** A place said for telling one finding from another: the same while the binding stays where it is. */
+export const placeKey = (place: ValuePlace): string => JSON.stringify('definitionId' in place ? ['default', place.definitionId, place.path] : [place.owner.kind, place.owner.id, place.nodeId, place.path]);
+
+/** What a flagged binding says. */
+export function unresolvedBindingMessage(state: ProjectState, use: ShopifyBindingUse): string {
+  const what = use.binding.kind === 'product' ? 'product' : 'collection';
+  const why = currentConnectionId(state) ? 'was chosen from another Shopify store than the one the site is connected to now' : 'was chosen from a Shopify store, and the site is not connected to one';
+  return `${use.label}: the ${what} “${use.binding.handle}” ${why}, so it shows nothing until its ${what} is chosen again from the store in Site settings > Shopify.`;
+}
+
+/** The node at a place, or null. */
+function nodeAt(state: ProjectState, owner: OwnerRef, nodeId: string): GraphNode | null {
+  const tree = getTree(state, owner);
+  return Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : null;
+}
+
+/**
+ * Put `to` in place of the binding at `place`, while that is still `from` (shopify.remapBinding): only that one value
+ * changes. Refused unless `to` names the site's connection and is the same kind of thing.
+ */
+export function remapShopifyBinding(state: ProjectState, place: ValuePlace, from: ShopifyBinding, to: ShopifyBinding): void {
+  const connection = currentConnectionId(state);
+  if (!connection) fail('The site is not connected to a Shopify store, so no product or collection can be chosen from one.');
+  if (!isShopifyBinding(to)) fail(`The new choice is not one a component can show: ${shopifyBindingProblem(to) ?? 'it has a setting a binding does not have.'}`);
+  if (to.connectionId !== connection) fail('The new choice is not from the store the site is connected to.');
+  if (to.kind !== from.kind) fail(`A ${from.kind} can only be replaced by another ${from.kind}.`);
+  if (!place.path.length) fail('Name the value to change.');
+  let holder: unknown;
+  if ('definitionId' in place) {
+    const def = Object.hasOwn(state.components, place.definitionId) ? state.components[place.definitionId] : undefined;
+    if (!def) fail(`Component "${place.definitionId}" does not exist.`);
+    holder = def!.properties;
+  } else {
+    const node = nodeAt(state, place.owner, place.nodeId);
+    if (!node) fail(`Element "${place.nodeId}" does not exist.`);
+    holder = node;
+  }
+  for (const step of place.path.slice(0, -1)) {
+    if (!holder || typeof holder !== 'object' || !Object.hasOwn(holder as object, step)) fail('That value is no longer there: the page changed since it was found.');
+    holder = (holder as Record<string | number, unknown>)[step];
+  }
+  const last = place.path[place.path.length - 1];
+  const now = holder && typeof holder === 'object' && Object.hasOwn(holder as object, last) ? (holder as Record<string | number, unknown>)[last] : undefined;
+  if (!isShopifyBinding(now) || now.kind !== from.kind || now.connectionId !== from.connectionId || now.id !== from.id || now.handle !== from.handle) fail('That value changed since it was found: look at it again.');
+  (holder as Record<string | number, unknown>)[last] = { kind: to.kind, connectionId: to.connectionId, id: to.id, handle: to.handle };
+}
