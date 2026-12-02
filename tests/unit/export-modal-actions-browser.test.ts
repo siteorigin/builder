@@ -4024,6 +4024,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
         expect(await page.evaluate('window.__cf.listedWith')).toEqual(expect.arrayContaining([A, B]));
         await expect.poll(() => row('studio-site-b.pages.dev').textContent()).toContain('Publishing here');
+        // Chosen again after another account, Agency is still used with the website's token, not the newest.
+        await picker().selectOption('acc-a');
+        await expect.poll(tokenUsed).toContain('Uses the token for Studio, which this website publishes with.');
+        await picker().selectOption('acc-b');
+        await expect.poll(() => row('studio-site-b.pages.dev').textContent()).toContain('Publishing here');
+        expect(await tokenUsed()).toContain('Uses the token for Studio, which this website publishes with.');
         // The other token that reaches it can be used instead: Agency stays chosen, read with that token.
         await host().getByRole('button', { name: 'Use the token for Agency instead' }).click();
         await expect.poll(tokenUsed).toContain('Uses the token for Agency.');
@@ -4044,8 +4050,24 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await expect.poll(tokenUsed).toContain('Uses the token for Studio.');
         expect(await picker().inputValue()).toBe('acc-a');
         expect(await options()).toEqual(['Studio', 'Agency']);
+        // Agency again: the newest token that reaches it, as nothing publishes there yet.
+        await picker().selectOption('acc-b');
+        await expect.poll(tokenUsed).toContain('Uses the token for Agency.');
+        await expect.poll(() => page.evaluate('window.__cf.listedWith.at(-1)')).toBe(B);
+        await picker().selectOption('acc-a');
+        await expect.poll(tokenUsed).toContain('Uses the token for Studio.');
         await chooseSite(host(), host().getByTestId('cloudflare-projects'), 'studio-site');
         await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', accountName: 'Studio', connectionId: A }]]);
+      });
+
+      it('says which token is used, and offers the other, when both reach only the same account', async () => {
+        await open({ setup: `${TWO_TOKENS} window.__binding = null; window.__cf.byToken['${A}'] = window.__cf.byToken['${B}'];` });
+        await showCloudflare();
+        await expect.poll(options).toEqual(['Agency']);
+        await expect.poll(tokenUsed).toContain('Uses the token for Agency.');
+        expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to Agency');
+        await host().getByRole('button', { name: 'Use the token for Studio instead' }).click();
+        await expect.poll(tokenUsed).toContain('Uses the token for Studio.');
       });
 
       it('asks before disconnecting, naming the recent projects that publish with it, and leaves the other token’s accounts', async () => {
@@ -4058,8 +4080,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         expect(await question.innerText()).toContain('Projects that publish with this account will ask for another account the next time you publish them.');
         expect(await question.innerText()).toContain('Recent projects publish with it: Harbour Lane, Client site.');
         expect((await calls()).filter((c) => c[0] === 'users')).toEqual([['users', 'cloudflare', B]]);
-        // Cancel forgets nothing.
+        // Cancel forgets nothing, and nor does Escape.
         await question.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await question.waitFor({ state: 'detached' });
+        await host().getByRole('button', { name: 'Disconnect' }).click();
+        await question.waitFor();
+        await page.keyboard.press('Escape');
         await question.waitFor({ state: 'detached' });
         expect((await calls()).filter((c) => c[0] === 'disconnect')).toEqual([]);
         expect(await picker().inputValue()).toBe('acc-b');

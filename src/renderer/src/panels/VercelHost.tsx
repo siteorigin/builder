@@ -195,11 +195,14 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
     });
   };
 
+  // What Disconnect's answer is checked against: the question may be open while a publish starts or another account is shown.
+  const disconnectNow = useRef({ disabled, connectionId });
+  disconnectNow.current = { disabled, connectionId };
   const disconnect = async () => {
     // Asked first (#3080): projects that publish with the account then ask for another.
     if (working.current || disabled) return;
     if (!(await confirmDisconnect('vercel', connectionId, who.account ? accountLabels(who.accounts).get(who.account.id) : undefined, who.account?.method))) return;
-    if (!mounted.current) return;
+    if (!mounted.current || disconnectNow.current.disabled || disconnectNow.current.connectionId !== connectionId) return;
     await run('disconnect', async () => {
       const r = await api.project.hostingDisconnect('vercel', connectionId);
       if (!r.ok) return r.message;

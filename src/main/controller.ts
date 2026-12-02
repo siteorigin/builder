@@ -73,7 +73,7 @@ import { gitConfigAuthor } from './git-config-author';
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HostingCredentialError, HOSTING_CREDENTIALS_FILE, type HostingAuth, type HostingConnectionInfo, type HostingCredentialStore } from './hosting/credentials';
 import { shownDomain } from './hosting/shown-domain';
-import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, publishesWith, readDeployBinding, readDeployBindings, readDeployBindingsToReplace, readFormerDeployBindings, writeDeployBindings, type DeployOwner } from './hosting/binding';
+import { DEPLOY_BINDING_ID_RE, DEPLOY_STATE_FILE, publicHttpsUrl, publishesWith, readDeployBinding, readDeployBindings, readDeployBindingsToReplace, readFormerDeployBindings, writeDeployBindings, type DeployOwner } from './hosting/binding';
 import type { HandoverHost } from './handover';
 import { LOOPBACK_TIMEOUT_MS, LoopbackError, startLoopback, type Loopback } from './hosting/loopback';
 import { HostingError, HostingSignInRefused, signedInAdapter, UnconfirmedAddressError, type EnvTarget, type HostingProviderAdapter, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
@@ -9012,18 +9012,19 @@ export class Controller {
   async hostingConnectionUsers(provider: unknown, connectionId: unknown): Promise<string[]> {
     if (!isHostingProvider(provider) || typeof connectionId !== 'string' || !HOSTING_CONNECTION_ID_RE.test(connectionId)) return [];
     const recents = await loadSettings().then((s) => s.recents, () => []);
-    const seen = new Set<string>();
-    const names: string[] = [];
-    await Promise.all(
+    // Each folder resolved without blocking the main process (a recent project may be on a share that stopped
+    // answering), as deployOwner resolves the open project's.
+    const found = await Promise.all(
       recents.map(async (r) => {
-        const dir = canonicalDir(r.dir);
-        if (seen.has(dir)) return;
-        seen.add(dir);
-        if (await publishesWith(dir, provider, connectionId, r.projectId)) names.push(r.name);
+        if (typeof r.dir !== 'string' || typeof r.name !== 'string' || !r.name) return false;
+        const dir = await fs.realpath(r.dir).catch(() => null);
+        // Only a folder that answers, and has a deployment file, is read further: that read checks the path synchronously.
+        if (!dir || !(await fs.lstat(join(dir, DEPLOY_STATE_FILE)).then(() => true, () => false))) return false;
+        return publishesWith(dir, provider, connectionId, typeof r.projectId === 'string' ? r.projectId : undefined);
       })
     );
-    // In the recent list's order, whichever read answered first.
-    return recents.map((r) => r.name).filter((n, i, all) => names.includes(n) && all.indexOf(n) === i);
+    // In the recent list's order, each name once.
+    return [...new Set(recents.filter((_, i) => found[i]).map((r) => r.name))];
   }
 
   /** Ask `provider` to revoke the sign-in `auth`, waiting no longer than hostingRevokeTimeoutMs: whether it did. */

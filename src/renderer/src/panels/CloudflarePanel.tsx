@@ -150,6 +150,14 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   reachNow.current = reach;
   // The token chosen for an account several reach, in place of the one picked for it (the project's, else the newest).
   const [tokenFor, setTokenFor] = useState<Record<string, string>>({});
+  // Each token's latest read of what it reaches: an answer to an older one (before a later read, or before the token was
+  // connected again in its own place) is dropped, whichever way it was asked.
+  const reachReads = useRef(new Map<string, number>());
+  const readReach = (cid: string): (() => boolean) => {
+    const n = (reachReads.current.get(cid) ?? 0) + 1;
+    reachReads.current.set(cid, n);
+    return () => reachReads.current.get(cid) === n;
+  };
   const connected = !!connectionId || accepted;
   // How the account shown was connected: as the dialog read it, or as connecting said it until the dialog reads it.
   const [methodSaid, setMethodSaid] = useState<HostingConnectionMethod | null>(null);
@@ -247,11 +255,12 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     setProblem('');
     setRefusedHere(false);
     const token = connectionNow.current;
+    const latest = token ? readReach(token) : () => false;
     try {
       const r = await api.project.hostingListSites('cloudflare', token);
+      // What the token reaches is kept even when the panel has moved on to another token meanwhile: the picker lists it.
+      if (token && latest() && (!r.ok || (r.connectionId ?? token) === token)) setReach((x) => ({ ...x, [token]: r.ok ? r.accounts : 'failed' }));
       if (n !== lists.current) return;
-      const read = r.ok ? r.connectionId ?? token : token;
-      if (read) setReach((x) => ({ ...x, [read]: r.ok ? r.accounts : 'failed' }));
       // Forgotten meanwhile (by another window, say): the panel no longer counts the token it accepted.
       if (!r.ok && r.code === 'not-connected') setAccepted(false);
       listFailed.current = !r.ok;
@@ -339,9 +348,10 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     for (const cid of ids) {
       // The token shown is read by the panel's own list.
       if (cid === connectionNow.current || reachNow.current[cid]) continue;
+      const latest = readReach(cid);
       void api.project.hostingListSites('cloudflare', cid).then(
-        (r) => n === surveys.current && setReach((x) => ({ ...x, [cid]: r.ok ? r.accounts : 'failed' })),
-        () => n === surveys.current && setReach((x) => ({ ...x, [cid]: 'failed' }))
+        (r) => n === surveys.current && latest() && setReach((x) => ({ ...x, [cid]: r.ok ? r.accounts : 'failed' })),
+        () => n === surveys.current && latest() && setReach((x) => ({ ...x, [cid]: 'failed' }))
       );
     }
   }, [tokens]);
@@ -436,6 +446,11 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
    */
   const kept = (r: Extract<HostingConnectResult, { ok: true }>) => {
     setReplacing(false);
+    // A token connected again in its own place (a refused one replaced): what was read of it before is not this one's.
+    if (r.connectionId) {
+      readReach(r.connectionId);
+      setReach(({ [r.connectionId!]: _, ...rest }) => rest);
+    }
     // Only the account the target publishes with: another account's token clears no refusal of it.
     if (!r.connectionId) setRefused(false);
     else for (const m of HOSTING_PUBLISH_MODES) if (bindings[m]?.connectionId === r.connectionId) setRefused(false, m);
@@ -447,6 +462,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     // Another account's connection: shown once the dialog reads it, beside those connected before.
     const another = !!connectionNow.current && r.connectionId !== connectionNow.current;
     if (r.connectionId) who.choose(r.connectionId);
+    // Another account's token opens on its own accounts, not the one chosen with the token before.
+    if (another) setAccountId('');
     who.setAdding(false);
     if (!another) {
       setAccounts(r.accounts);
@@ -474,6 +491,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
 
   // A read still on its way is no reason to keep the token: Disconnect drops it.
   const canDisconnect = !disabled && (!busy || busy === 'list');
+  const canDisconnectNow = useRef(canDisconnect);
+  canDisconnectNow.current = canDisconnect;
   const disconnect = async () => {
     if (!canDisconnect) return;
     // Asked first (#3080): projects that publish with the account then ask for another. The token asked about is the
@@ -483,6 +502,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     // Anything done meanwhile (a sign-in landing, the panel going) is newer than the question: it is not acted on.
     const asked = acts.current;
     if (!(await confirmDisconnect('cloudflare', gone, goneName, method)) || acts.current !== asked) return;
+    // Nor once another token is shown, or a publish or another change began, while the question was open.
+    if (connectionNow.current !== gone || !canDisconnectNow.current) return;
     // Nothing read with the token being forgotten lands after this.
     const n = ++acts.current;
     lists.current++;
@@ -611,7 +632,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const tokenOf = (acc: string): string | undefined => {
     const ts = reaching(acc);
     if (tokenFor[acc] && ts.includes(tokenFor[acc])) return tokenFor[acc];
-    if (binding?.provider === 'cloudflare' && binding.accountId === acc && ts.includes(binding.connectionId)) return binding.connectionId;
+    // This way of publishing's target first, then the other way's: the project publishes to the account with either.
+    for (const b of [binding, ...HOSTING_PUBLISH_MODES.map((m) => bindings[m])]) if (b?.provider === 'cloudflare' && b.accountId === acc && ts.includes(b.connectionId)) return b.connectionId;
     return ts.at(-1);
   };
   // A token none of whose accounts is known (it couldn't be read, or the one shown is still being read) is listed by its
@@ -622,7 +644,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   });
   const knownShown = connectionId ? reachOf(connectionId) : undefined;
   const pickedValue = account || (Array.isArray(knownShown) ? (knownShown.find((a) => a.id === accountId) ?? knownShown.find((a) => a.id === binding?.accountId) ?? knownShown[0])?.id : undefined) || `token:${connectionId ?? ''}`;
-  const pickerShown = everyAccount.length + unknownTokens.length > 1;
+  // With several tokens, shown even when they reach one account between them: the token used, and the others, are said under it.
+  const pickerShown = everyAccount.length + unknownTokens.length > 1 || who.accounts.length > 1;
   /** Another account, or a token none of whose accounts is known, chosen in the picker: its token is the one shown. */
   const pick = (value: string) => {
     setMade(null);

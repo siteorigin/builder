@@ -346,11 +346,14 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     accept(r);
   };
 
+  // What Disconnect's answer is checked against: the question may be open while a publish starts or another account is shown.
+  const disconnectNow = useRef({ disabled, connectionId });
+  disconnectNow.current = { disabled, connectionId };
   const disconnect = async () => {
     // Asked first (#3080): projects that publish with the account then ask for another.
     if (acting.current || disabled) return;
     if (!(await confirmDisconnect('netlify', connectionId, who.account ? accountLabels(who.accounts).get(who.account.id) : undefined, method))) return;
-    if (!mounted.current || !start('disconnect')) return;
+    if (!mounted.current || disconnectNow.current.disabled || disconnectNow.current.connectionId !== connectionId || !start('disconnect')) return;
     // A list still on its way is of the connection being forgotten.
     reads.current++;
     setLoading(false);
