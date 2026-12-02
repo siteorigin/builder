@@ -21,6 +21,9 @@ import { checkSiteUrl, placeholderHost, publicUrl } from '@shared/public-url';
 import { agentDiscovery } from '@shared/llms';
 import { blocksAiReaders, crawlerAction, crawlerRules, isWholeSitePattern, KNOWN_CRAWLERS, presetAction, type CrawlerKind, type CrawlerRules } from '@shared/crawler-policy';
 import { pagesShowing, SHELL_PARTS } from '@shared/page-shell';
+import { pageLanguage } from '@shared/languages';
+import { pageShell } from './tree';
+import { searchPageRoute } from '@generator/structured-data';
 import { ownSiteAddress, redirectKey, websiteShowsText, type SiteLink } from '@generator/checks';
 import { isLibraryImage } from '@generator/seo-graph';
 import { archiveMetadata } from '@generator/seo-metadata';
@@ -321,6 +324,38 @@ export function incomingLinks({ state, documents, links }: Pick<SeoAuditContext,
   });
 }
 
+/**
+ * The pages the shared header's search icon leads to from another page of the website: the header draws that link
+ * itself when its placement has `showSearch` on, so it is not among the links of `incomingLinks`. A page whose own
+ * header leads to itself leads nowhere new.
+ */
+function searchLinked({ state, documents }: Pick<SeoAuditContext, 'state' | 'documents'>): Set<string> {
+  const out = new Set<string>();
+  const published = new Set(documents.flatMap((d) => (d.subject.kind === 'page' ? [d.subject.pageId] : [])));
+  const shows = (tree: NodeTree) =>
+    Object.values(tree.nodes).some((n) => {
+      if (n?.kind !== 'instance' || n.props?.showSearch !== true) return false;
+      const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+      return def?.componentId === 'shell.header' || def?.provenance?.componentId === 'shell.header';
+    });
+  // Worked out once for each language: every page that shows the header asks.
+  const targets = new Map<string, string | undefined>();
+  const target = (language: string) => {
+    const key = language.toLowerCase();
+    if (!targets.has(key)) {
+      const route = searchPageRoute(state, language);
+      targets.set(key, route === null ? undefined : Object.values(state.pages).find((p) => p.route === route && published.has(p.id))?.id);
+    }
+    return targets.get(key);
+  };
+  for (const page of pagesShowing(state, 'header')) {
+    if (!published.has(page.id) || !shows(pageShell(state, page, 'header'))) continue;
+    const id = target(pageLanguage(state.site, page));
+    if (id && id !== page.id) out.add(id);
+  }
+  return out;
+}
+
 /** Pages search engines may list that no link on the rest of the website leads to. */
 const unlinkedPages: SeoAuditRule = {
   id: 'unlinked-pages',
@@ -328,7 +363,7 @@ const unlinkedPages: SeoAuditRule = {
     const { state, documents } = context;
     const pages = documents.filter((d) => d.subject.kind === 'page' && d.visibility.indexable && d.subject.pageId !== state.site.homePageId);
     if (!pages.length) return [];
-    const reached = new Set(incomingLinks(context).map((l) => l.pageId));
+    const reached = new Set([...incomingLinks(context).map((l) => l.pageId), ...searchLinked(context)]);
     return pages
       .filter((d) => !reached.has((d.subject as { pageId: string }).pageId))
       .map((d) =>
