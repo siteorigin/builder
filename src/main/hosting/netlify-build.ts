@@ -7,9 +7,11 @@
  *   `_headers` and `_redirects` the adapter copies in).
  * - `server`: the root of every function's bundle. Each entry is a function's module (the adapter's
  *   `.netlify/v1/functions/sveltekit-render.mjs`), named by its file name, and the files are everything the functions
- *   load, the packages they import under `node_modules/` among them: the bundle holds nothing else, and has no other
- *   `node_modules` to find a package in. Its `.js` files are ES modules, as SvelteKit writes them: without a
- *   `package.json` at its root, one saying so (`"type": "module"`) is added, as Lambda's Node.js does not guess.
+ *   load: the bundle holds nothing else, and has no `node_modules` to find a package in. The adapter's own server code
+ *   imports SvelteKit and its packages by name and leaves them to Netlify's build (#2992), so the starter's
+ *   vite.config.js bundles it for a publish from the app, and a module that still imports a package, or a file the
+ *   build does not have, stops the publish (`unloadable`). Its `.js` files are ES modules, as SvelteKit writes them:
+ *   without a `package.json` at its root, one saying so (`"type": "module"`) is added, as Lambda's Node.js does not guess.
  * - `config`: at most `config.json`, the Frameworks API's configuration (`.netlify/v1/config.json`), whose headers go
  *   out as `_headers` rules.
  *
@@ -20,8 +22,8 @@
  */
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { createRequire, isBuiltin } from 'node:module';
+import { dirname, join, posix } from 'node:path';
 import { parse } from 'acorn';
 import { zipEntries } from '../zip';
 import { HostingError, type DeployFile, type ServerBuildArtifact } from './provider';
@@ -211,6 +213,113 @@ export function frameworksHeaders(bytes: Buffer): string {
     .join('');
 }
 
+/** A specifier written as a plain string: a string literal, or a template literal with nothing put into it. */
+function plainSpecifier(node: unknown): string | null {
+  if (!isRecord(node)) return null;
+  if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
+  if (node.type !== 'TemplateLiteral' || !Array.isArray(node.expressions) || node.expressions.length || !Array.isArray(node.quasis)) return null;
+  const cooked = (node.quasis[0] as { value?: { cooked?: unknown } } | undefined)?.value?.cooked;
+  return typeof cooked === 'string' ? cooked : null;
+}
+
+/** A specifier a module loads, and whether it loads it as it starts (an import or re-export) or later (`import()`). */
+export interface ModuleLoad {
+  spec: string;
+  dynamic: boolean;
+}
+
+/**
+ * What a module of the server code loads, by the specifiers written as plain strings: its imports and re-exports, and
+ * each `import()` of one. An `import()` of a computed specifier cannot be followed, and is left to run.
+ */
+export function moduleLoads(file: string, source: string): ModuleLoad[] {
+  let program: ReturnType<typeof parse>;
+  try {
+    program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
+  } catch {
+    throw unsupported(`has server code, ${file.slice(0, 80)}, that could not be read`);
+  }
+  const out: ModuleLoad[] = [];
+  const stack: unknown[] = [program];
+  while (stack.length) {
+    const node = stack.pop();
+    if (Array.isArray(node)) {
+      // One at a time: a chunk can have more statements than a call takes arguments.
+      for (const item of node as unknown[]) stack.push(item);
+      continue;
+    }
+    if (!isRecord(node)) continue;
+    if (node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration' || node.type === 'ImportExpression') {
+      const spec = plainSpecifier(node.source);
+      if (spec !== null) out.push({ spec, dynamic: node.type === 'ImportExpression' });
+    }
+    for (const value of Object.values(node)) if (value && typeof value === 'object') stack.push(value);
+  }
+  return out;
+}
+
+/**
+ * Where a relative specifier of `file` leads in the bundle, by Node.js's own resolution, or null when it leads out of it
+ * or Node.js would refuse it. It is resolved from two roots: a path that climbs out and back in by a folder's name lands
+ * apart from one of them.
+ */
+function bundlePath(file: string, spec: string): string | null {
+  const at = (root: string): string | null => {
+    try {
+      const url = new URL(spec, new URL(file.split('/').map(encodeURIComponent).join('/'), root));
+      if (!url.href.startsWith(root)) return null;
+      const path = url.pathname.slice(new URL(root).pathname.length);
+      // Node.js refuses a path it resolves to with an encoded slash or backslash in it.
+      if (/%2f|%5c/i.test(path)) return null;
+      return decodeURIComponent(path).replace(/\/{2,}/g, '/').replace(/^\//, '');
+    } catch {
+      return null;
+    }
+  };
+  const one = at('file:///bundle/');
+  return one !== null && one === at('file:///other/root/') ? one : null;
+}
+
+/**
+ * The first import of the server code, from each function's module through every module it loads, that has nowhere to
+ * land in the bundle as Lambda's Node.js runs it: a file the bundle does not have (by its imports, re-exports and
+ * `import()`s of plain strings), or a package (anything but Node.js's own modules and `data:` URLs, as the bundle holds
+ * no `node_modules`) that a module imports as it starts. Said as the publish's stop, before anything is sent: on
+ * Netlify, a module that cannot start fails every address its function answers (HTTP 502). A package loaded later,
+ * by `import()`, is left alone: bundled server code still names one only when the project does not have it, and then
+ * it fails, or is done without, just as it is in the preview. Only modules (`.js`, `.mjs`) are read; any other file
+ * loaded (JSON, WebAssembly) need only be there. What CommonJS code requires is not seen.
+ */
+export function unloadable(entries: string[], modules: Map<string, Buffer>, stopped: () => void): HostingError | null {
+  const seen = new Set<string>();
+  const queue = [...entries];
+  while (queue.length) {
+    const file = queue.pop()!;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (!/\.m?js$/.test(file)) continue;
+    stopped();
+    for (const { spec, dynamic } of moduleLoads(file, modules.get(file)!.toString('utf8'))) {
+      const shown = `${spec.slice(0, 120)} (in ${file.slice(0, 120)})`;
+      if (spec.startsWith('./') || spec.startsWith('../')) {
+        const target = bundlePath(file, spec);
+        if (target === null || !modules.has(target)) return new HostingError('failed', `The website’s server code for Netlify imports ${shown}, a file its build does not have, so it would fail on Netlify and nothing was published. Publish again.`);
+        queue.push(target);
+      } else if (isBuiltin(spec) || /^data:/i.test(spec)) {
+        continue;
+      } else if (spec.startsWith('/') || spec.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(spec)) {
+        return new HostingError('failed', `The website’s server code for Netlify imports ${shown}, which is nowhere in what is sent to Netlify, so it would fail there and nothing was published.`);
+      } else if (!dynamic) {
+        return new HostingError(
+          'failed',
+          `The website’s server code for Netlify imports the package ${shown}, which its function does not hold, so it would fail on Netlify and nothing was published. The project’s vite.config.js must bundle its server code for Netlify, as a new project’s does.`
+        );
+      }
+    }
+  }
+  return null;
+}
+
 /** A file of the deployment made here, from bytes in hand. */
 const madeFile = (path: string, bytes: Buffer): DeployFile => ({
   path,
@@ -283,6 +392,13 @@ export async function netlifyPayload(artifact: ServerBuildArtifact, opts: { boot
     }
     if (type !== 'module') throw unsupported('has a package.json that does not make its server code ES modules ("type": "module")');
   }
+  // Every import lands in the bundle as it will be zipped, or Netlify would answer the functions' addresses with an error.
+  const missing = unloadable(
+    settings.map((s) => s.entry),
+    new Map(contents.map((c) => [c.name, c.data])),
+    opts.stopped
+  );
+  if (missing) throw missing;
   const metadata = Buffer.from(JSON.stringify({ bootstrap_version: opts.bootstrap.version, version: 1 }));
   const functions: NetlifyFunction[] = [];
   let zipped = 0;

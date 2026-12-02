@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createNetlifyAdapter, FORM_DETECTION_OFF, NETLIFY_API, netlifyVisitorAccess, type NetlifyAdapterOptions } from '../../src/main/hosting/netlify';
 import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest, type ServerBuildArtifact, type ServerDeployRequest } from '../../src/main/hosting/provider';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
-import { BOOT, ENTRY, netlifyArtifact, SERVER } from './fixtures/netlify-build';
+import { ADAPTER_SERVER, BOOT, ENTRY, FUNCTION, netlifyArtifact, SERVER } from './fixtures/netlify-build';
 
 const TOKEN = 'nfp_SecretNetlifyToken0123456789abcdef';
 const sha1 = (b: Buffer | string) => createHash('sha1').update(b).digest('hex');
@@ -1325,11 +1325,15 @@ describe('Netlify: full sites', () => {
   });
 
   it('refuses a build it cannot publish before asking Netlify for anything', async () => {
-    for (const artifact of [netlifyArtifact({ config: { 'config.json': JSON.stringify({ redirects: [] }) } }), netlifyArtifact({ server: { ...SERVER, '.netlify/v1/functions/sveltekit-render.mjs': ENTRY.replace(/export const config[\s\S]*/, '') } })]) {
+    for (const artifact of [netlifyArtifact({ config: { 'config.json': JSON.stringify({ redirects: [] }) } }), netlifyArtifact({ server: { ...SERVER, [FUNCTION]: ENTRY.replace(/export const config[\s\S]*/, '') } })]) {
       const net = fakeNetlify();
       expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(artifact)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/cannot publish yet, so nothing was published/) });
       expect(net.requests).toEqual([]);
     }
+    // The adapter's own server code, which imports SvelteKit by name from no node_modules, would answer HTTP 502 (#2992).
+    const unbundled = fakeNetlify();
+    expect(await failing(adapter(unbundled).a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ server: ADAPTER_SERVER }))))).toMatchObject({ code: 'failed', message: expect.stringMatching(/imports the package @sveltejs\/kit\/node \(in serverless\.js\).*nothing was published/) });
+    expect(unbundled.requests).toEqual([]);
     const worker = fakeNetlify();
     expect(await failing(adapter(worker).a.deployServer!(TOKEN, serverRequest(netlifyArtifact(), { kind: 'worker' })))).toMatchObject({ code: 'unsupported-target' });
     expect(worker.requests).toEqual([]);
@@ -1348,8 +1352,8 @@ describe('Netlify: full sites', () => {
       const a = netlifyArtifact();
       return { ...a, server: { ...a.server, files: a.server.files.map((f, i) => (i === 1 ? { ...f, read } : f)) } };
     };
-    const changed = at(async () => Promise.reject(new DeployListError('.netlify/v1/serverless.js changed after the website was checked, so it was not uploaded.')));
-    expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(changed)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/serverless\.js changed after the website was checked/) });
+    const changed = at(async () => Promise.reject(new DeployListError('bundle/sveltekit-render.mjs changed after the website was checked, so it was not uploaded.')));
+    expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(changed)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/bundle\/sveltekit-render\.mjs changed after the website was checked/) });
     // Any other failure is said without quoting it.
     const odd = at(async () => Promise.reject(new Error(`EIO reading ${TOKEN}`)));
     expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(odd)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/could not be made ready for Netlify/) });
@@ -1371,7 +1375,7 @@ describe('Netlify: full sites', () => {
   it('names the Node.js version the function asks for in its upload', async () => {
     const net = fakeNetlify();
     const entry = ENTRY.replace('"preferStatic": true', '"preferStatic": true,\n\t"nodeVersion": "22"');
-    expect(await adapter(net).a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ server: { ...SERVER, '.netlify/v1/functions/sveltekit-render.mjs': entry } })))).toMatchObject({ deployId: 'dpl_1' });
+    expect(await adapter(net).a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ server: { ...SERVER, [FUNCTION]: entry } })))).toMatchObject({ deployId: 'dpl_1' });
     expect(net.fnUploads[0]!.query).toBe('?runtime=nodejs22.x&invocation_mode=stream');
   });
 });
@@ -1579,7 +1583,7 @@ describe('Netlify: a built website published end to end', () => {
           provider: 'netlify',
           root: out,
           assets: { dir: 'build', files: Object.keys(FULL_ASSETS).sort() },
-          server: { dir: 'function', entries: ['.netlify/v1/functions/sveltekit-render.mjs'], files: Object.keys(SERVER).sort() },
+          server: { dir: 'function', entries: [FUNCTION], files: Object.keys(SERVER).sort() },
           config: { dir: 'config', files: ['config.json'] }
         }
       },
