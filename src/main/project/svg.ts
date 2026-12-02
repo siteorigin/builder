@@ -202,7 +202,13 @@ export function sanitizeSvg(bytes: Buffer): string {
   if (bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff)))
     throw new Error('it is saved as UTF-16; save it as UTF-8');
   const text = bytes.toString('utf8').replace(/^﻿/, '');
-  if (/<!ENTITY|<!DOCTYPE[^>]*\[/i.test(text)) throw new Error('it declares XML entities');
+  if (/<!ENTITY/i.test(text)) throw new Error('it declares XML entities');
+  // Each is read once up to what ends it: many of them left open would otherwise each be searched to the end of the file.
+  const doctype = /<!DOCTYPE[^>[]*/gi;
+  while (doctype.exec(text)) {
+    if (text[doctype.lastIndex] === '[') throw new Error('it declares XML entities');
+    if (doctype.lastIndex >= text.length) throw new Error(INCOMPLETE);
+  }
   // A comment, instruction or CDATA section left open is a file cut short, and each opener left open would otherwise
   // be searched to the end of the file. Each is skipped whole, so what one holds (CSS, text) is never taken for markup.
   for (let i = text.indexOf('<'); i >= 0; i = text.indexOf('<', i + 1)) {
@@ -219,7 +225,7 @@ export function sanitizeSvg(bytes: Buffer): string {
   // A file cut short leaves its root open; what is still open at the end would otherwise be closed for it.
   let rootClosed = false;
   let styleText = '';
-  const re = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<!DOCTYPE[^>]*>|<\/\s*([A-Za-z][\w:.-]*)\s*>|<([A-Za-z][\w:.-]*)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*)\s*(\/?)>|([^<]+)|</g;
+  const re = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<!DOCTYPE[^>]*>|<\/\s*([A-Za-z][\w:.-]*)\s*>|<([A-Za-z][\w:.-]*)((?:\s+[^\s=/><]+(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*)\s*(\/?)>|([^<]+)|</g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     const [token, closeName, openName, attrText, selfClose, chars] = m;

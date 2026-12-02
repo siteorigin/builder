@@ -82,16 +82,17 @@ const isProxied = (address: string): boolean => /^198\.1[89]\./.test(address);
 /** Whether a connection may go to `address`: never to the local network, this computer or one on a network it is joined to by a public address. */
 const isElsewhere = (address: string): boolean => {
   if (isLocalAddress(address)) return false;
-  if (isProxied(address)) return true;
   const near = new BlockList();
   for (const i of Object.values(os.networkInterfaces()).flatMap((list) => list ?? [])) {
+    if (i.address === address) return false;
     const family = isIP(i.address) === 6 ? 'ipv6' : 'ipv4';
     const prefix = Number(i.cidr?.split('/')[1]);
     near.addAddress(i.address, family);
     // A route to everything (a VPN's) is no network of its own.
     if (prefix >= (family === 'ipv6' ? 48 : 8)) near.addSubnet(i.address, prefix, family);
   }
-  return !near.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4');
+  // A proxy app's own network is the one its names resolve to.
+  return isProxied(address) || !near.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4');
 };
 
 const DECODERS: Readonly<Record<string, () => NodeJS.ReadWriteStream>> = { gzip: createGunzip, 'x-gzip': createGunzip, deflate: createInflate, br: createBrotliDecompress };
@@ -108,7 +109,7 @@ export const createGuardedFetch =
       const url = new URL(String(input));
       // An address written as numbers is connected to without a lookup.
       const literal = url.hostname.replace(/^\[|\]$/g, '');
-      if (isIP(literal) && !allowed(literal)) return fail(new Error('its address is not one to connect to'));
+      if (isIP(literal) && (isProxied(literal) || !allowed(literal))) return fail(new Error('its address is not one to connect to'));
       const lookup: LookupFunction = (host, opts, cb) => {
         resolve(host).then(
           (found) => {

@@ -257,10 +257,19 @@ export function asksToImportImages(text: string): boolean {
 
 /** The addresses a request gives whole, as they would be asked for: without a fragment or the punctuation after them. */
 export function addressesIn(text: string): string[] {
-  return (text.match(/https?:\/\/[^\s<>"'`“”]+/gi) ?? []).flatMap((found) => {
-    let a = found;
-    // Without what closes the sentence, or brackets it did not open.
-    while (/[.,;:!?*\]}]$/.test(a) || (a.endsWith(')') && a.split(')').length > a.split('(').length)) a = a.slice(0, -1);
+  return [...text.matchAll(/https?:\/\/[^\s<>"'`“”]+/gi)].flatMap((m) => {
+    let a = m[0];
+    // None is this long, and the tool takes none that is.
+    if (a.length > 2048) return [];
+    const before = text[m.index - 1];
+    const after = text[m.index + a.length];
+    // Between marks of its own it is whole; otherwise without what closes the sentence, or brackets it did not open.
+    const marked = (before === '<' && after === '>') || (before === '“' && after === '”') || (before !== undefined && '"\'`'.includes(before) && after === before);
+    let open = marked ? 0 : a.split('(').length - a.split(')').length;
+    while (!marked && (/[.,;:!?*\]}]$/.test(a) || (a.endsWith(')') && open < 0))) {
+      if (a.endsWith(')')) open++;
+      a = a.slice(0, -1);
+    }
     return URL.canParse(a) ? [withoutFragment(a)] : [];
   });
 }

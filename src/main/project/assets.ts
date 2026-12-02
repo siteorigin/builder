@@ -548,6 +548,11 @@ export interface ImportOptions {
    * once it has landed (#979), instead of making them first.
    */
   copiesLater?: boolean;
+  /**
+   * Refuse the import when a file it would write is another's, in the library or kept for Undo. Asked under the fence;
+   * `wanted` throws when the import is no longer to land, and is asked last, right before the files are written.
+   */
+  keepOthers?: { wanted: () => void };
 }
 
 /** A web-sized copy as a file for the library, carrying the source's credits (author, copyright) and nothing else. */
@@ -927,11 +932,36 @@ function refuseOverPixelLimit(p: PreparedFile, refuse: Refusal): void {
 }
 
 /** Store a prepared file the library does not have yet: its copies made, its files written while `fence` allows. */
+/**
+ * Refuse `files` (a picture's own, then its copies) when one is another picture's: a picture is named by the first of its
+ * hash alone. Where its own file is already there, so are its copies, which may have been made by another version.
+ */
+async function refuseOthersFiles(projectDir: string, hash: string, files: PendingFile[], library: AssetRecord[], refuse: Refusal): Promise<void> {
+  const taken = () => refuse('it would take the place of another image.');
+  const claimed = new Set(library.filter((a) => a.hash !== hash).flatMap((a) => [a.file, ...(a.variants ?? []).map((v) => v.file)]));
+  if (files.some((f) => claimed.has(f.rel))) throw taken();
+  for (const [n, f] of files.entries()) {
+    const at = safeJoin(projectDir, f.rel);
+    if (!(await fs.lstat(at).then(() => true, (e: NodeJS.ErrnoException) => e.code !== 'ENOENT'))) continue;
+    // Anything there that cannot be read as this picture is another's: a link, a pipe, a larger file.
+    const there = await readRegularFile(at, f.data.length).catch(() => null);
+    if (!there?.equals(f.data)) throw taken();
+    if (n === 0) return;
+  }
+}
+
 async function storePrepared(projectDir: string, sourcePath: string, p: PreparedFile, existing: AssetRecord[], fence: WriteFence, opts: ImportOptions, refuse: Refusal): Promise<{ record: AssetRecord; existing: false; files?: ReadonlyArray<{ rel: string; data: Buffer }> }> {
   const kind = kindOfMime(p.mime);
   refuseOverPixelLimit(p, refuse);
   const { stored, files, copiesPending } = await planStore(p, refuse, !!opts.copiesLater);
-  if (!(await fence(() => writePlanned(projectDir, stored, files, existing)))) throw refuse(`${NOT_WRITTEN}.`);
+  const write = async () => {
+    if (opts.keepOthers) {
+      await refuseOthersFiles(projectDir, stored.hash, files, existing, refuse);
+      opts.keepOthers.wanted();
+    }
+    await writePlanned(projectDir, stored, files, existing);
+  };
+  if (!(await fence(write))) throw refuse(`${NOT_WRITTEN}.`);
   const record: AssetRecord = {
     id: newId('a'),
     name: kind === 'font' ? fontName(p.font!) : nameFromStem(p.stem, kind),
@@ -1140,10 +1170,11 @@ export async function importPackageImage(
 
 /**
  * Import a picture held in memory (one the assistant downloaded, #3272) as importAsset imports the file `fileName`:
- * checked, an SVG rebuilt without what no site image may have, its copies made, and written only while `fence` allows.
+ * checked, an SVG rebuilt without what no site image may have, its copies made, and written only while `fence` allows and
+ * over no other image's files. `wanted` throws when it is no longer to land, as it is about to be written.
  * The same picture already in the library is that record, given its file back when it left the project folder.
  */
-export async function importImageBytes(projectDir: string, fileName: string, bytes: Buffer, existing: AssetRecord[], fence: WriteFence = unfenced): Promise<{ record: AssetRecord; existing: boolean; restored?: true }> {
+export async function importImageBytes(projectDir: string, fileName: string, bytes: Buffer, existing: AssetRecord[], fence: WriteFence = unfenced, wanted: () => void = () => undefined): Promise<{ record: AssetRecord; existing: boolean; restored?: true }> {
   const refuse = refusal(fileName, 'was not imported');
   const ext = extname(fileName).toLowerCase();
   const mime = pictureMime(ext);
@@ -1151,18 +1182,7 @@ export async function importImageBytes(projectDir: string, fileName: string, byt
   if (bytes.length > MAX_BYTES) throw new Error(`${fileName} is larger than 25 MB.`);
   const p = await prepareBytes(fileName, bytes, mime, ext, refuse);
   const dup = sameFile(existing, p);
-  if (!dup) {
-    // A picture is named by the first of its hash alone: one made to share a name never takes another's place, in the
-    // library now or kept for Undo.
-    const rel = `static/assets/${slugify(p.stem) || 'image'}-${p.hash.slice(0, 8)}${p.ext === '.jpeg' ? '.jpg' : p.ext}`;
-    const guarded: WriteFence = (write) =>
-      fence(async () => {
-        const there = await fs.readFile(safeJoin(projectDir, rel)).catch(() => null);
-        if ((there && !there.equals(p.buf)) || existing.some((a) => a.file === rel && a.hash !== p.hash)) throw refuse('it would take the place of another image.');
-        await write();
-      });
-    return storePrepared(projectDir, fileName, p, existing, guarded, {}, refuse);
-  }
+  if (!dup) return storePrepared(projectDir, fileName, p, existing, fence, { keepOthers: { wanted } }, refuse);
   if (await isFile(safeJoin(projectDir, dup.file))) return { record: dup, existing: true };
   const { written } = await restoreAssetFiles(projectDir, dup, p.buf, fence);
   if (!written.includes(dup.file)) throw refuse(`${NOT_WRITTEN}.`);

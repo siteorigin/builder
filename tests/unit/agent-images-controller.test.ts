@@ -133,6 +133,19 @@ describe('an image the assistant imports', () => {
     writeFileSync(join(dir, first.record.file), 'another picture');
     await expect(importImageBytes(dir, 'oven.png', bytes, [])).rejects.toThrow(/take the place of another image/);
     expect(readFileSync(join(dir, first.record.file), 'utf8')).toBe('another picture');
+    // Nor another's copies, whatever its own file is called.
+    const large = await png(1600, 900);
+    const made = await importImageBytes(dir, 'hall.png', large, []);
+    const copy = made.record.variants![0].file;
+    unlinkSync(join(dir, made.record.file));
+    writeFileSync(join(dir, copy), 'another copy');
+    await expect(importImageBytes(dir, 'hall.png', large, [])).rejects.toThrow(/take the place of another image/);
+    expect(readFileSync(join(dir, copy), 'utf8')).toBe('another copy');
+    expect(existsSync(join(dir, made.record.file))).toBe(false);
+    // Nothing is written when the run ends as its files are compared.
+    const stopped = temp('stopped');
+    await expect(importImageBytes(stopped, 'hall.png', large, [], undefined, () => { throw new Error('Canceled'); })).rejects.toThrow('Canceled');
+    expect(existsSync(join(stopped, 'static'))).toBe(false);
   });
 
   it('writes nothing when the run is stopped as its turn to write comes', async () => {

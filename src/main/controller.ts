@@ -5317,10 +5317,10 @@ export class Controller {
             let made: Awaited<ReturnType<typeof importImageBytes>>;
             try {
               // Asked again as its turn to write comes: a run stopped meanwhile writes nothing.
-              const fence = this.writeFence(s, () => {
+              const wanted = () => {
                 if (held()) throw new Error('Canceled');
-              });
-              made = await importImageBytes(s.dir, `${got.stem}${got.ext}`, got.bytes, Object.values(s.state.assets.assets), fence);
+              };
+              made = await importImageBytes(s.dir, `${got.stem}${got.ext}`, got.bytes, Object.values(s.state.assets.assets), this.writeFence(s, wanted), wanted);
             } catch (e) {
               // Its reason alone: the importer's messages begin "{its name} was not imported because …".
               return held() ?? { ok: false, message: (e as Error).message.replace(/^.*? was not imported(?::| because)\s*/, '') };

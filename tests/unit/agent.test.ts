@@ -10341,6 +10341,8 @@ describe('importing images from the web (#3272)', () => {
     for (const yes of ['Use https://kiln.example/a.webp?v=2 here', 'Rebuild https://kiln.example for me', 'Take the logo from www.kiln.example']) expect(asksToImportImages(yes), yes).toBe(true);
     for (const no of ['Add a hero image', 'Link the button to https://kiln.example', 'Copy the pricing section']) expect(asksToImportImages(no), no).toBe(false);
     expect(addressesIn('See (https://kiln.example/a.png), or https://Kiln.example/b_(1).png#top.')).toEqual(['https://kiln.example/a.png', 'https://kiln.example/b_(1).png']);
+    expect(addressesIn('<https://kiln.example/a.png?q=hi!> "https://kiln.example/b.png?x=1." https://kiln.example/c.png!')).toEqual(['https://kiln.example/a.png?q=hi!', 'https://kiln.example/b.png?x=1.', 'https://kiln.example/c.png']);
+    expect(addressesIn(`https://kiln.example/${')'.repeat(100_000)}`)).toEqual([]);
     expect(addressesIn('https://kiln.example/a.png?signature=abc_ and https://kiln.example/wiki/Oven_(wood).')).toEqual(['https://kiln.example/a.png?signature=abc_', 'https://kiln.example/wiki/Oven_(wood)']);
   });
 });

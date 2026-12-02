@@ -3626,7 +3626,7 @@ export class Orchestrator {
       return { ok: true, family: r.family, stack: r.stack, ops: r.ops ?? [], revision: readRevision() };
     };
     /** The addresses the author wrote whole: asking for one sends nowhere anything they did not. */
-    const allowedAddresses = new Set(authorTexts.flatMap((t) => addressesIn(maskMentions(t))));
+    const allowedAddresses = new Set(imageLibrary ? authorTexts.flatMap((t) => addressesIn(maskMentions(t))) : []);
     /** The sites the author refused an image of in this request: none of theirs is asked about again. */
     const refusedHosts = new Set<string>();
     /**

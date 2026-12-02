@@ -133,12 +133,14 @@ describe('the connection it is downloaded over', () => {
     let hits = 0;
     const port = await serve((_req, res) => void (hits++, res.end(PNG)));
     await expect(createGuardedFetch()(`http://127.0.0.1:${port}/a.png`)).rejects.toThrow(/not one to connect to/);
-    const own = vi.spyOn(os, 'networkInterfaces').mockReturnValue({ en0: [{ address: '93.184.215.1', cidr: '93.184.215.1/24' }, { address: '2606:4700::1', cidr: '2606:4700::1/64' }], utun0: [{ address: '8.8.8.1', cidr: '8.8.8.1/0' }] } as never);
+    const own = vi.spyOn(os, 'networkInterfaces').mockReturnValue({ en0: [{ address: '93.184.215.1', cidr: '93.184.215.1/24' }, { address: '2606:4700::1', cidr: '2606:4700::1/64' }], utun0: [{ address: '8.8.8.1', cidr: '8.8.8.1/0' }, { address: '198.18.0.1', cidr: '198.18.0.1/16' }] } as never);
     const named = createGuardedFetch(async () => [{ address: PUBLIC }]);
     await expect(createGuardedFetch()(`http://${PUBLIC}:${port}/a.png`)).rejects.toThrow(/not one to connect to/);
     await expect(named(`http://kiln.example:${port}/a.png`)).rejects.toThrow(/not one to connect to/);
     await expect(createGuardedFetch()(`http://[2606:4700::99]:${port}/a.png`)).rejects.toThrow(/not one to connect to/);
+    await expect(createGuardedFetch()(`http://198.18.0.7:${port}/a.png`)).rejects.toThrow(/not one to connect to/);
     // A network it is not on, and one a proxy app resolves names to, are tried: the abort alone ends these.
+    await expect(createGuardedFetch(async () => [{ address: '198.18.0.1' }])(`http://kiln.example:${port}/a.png`)).rejects.toThrow(/not one to connect to/);
     for (const away of ['203.0.113.9', '198.18.0.7']) await expect(createGuardedFetch(async () => [{ address: away }])(`http://kiln.example:${port}/a.png`, { signal: AbortSignal.timeout(50) })).rejects.not.toThrow(/not one to connect to/);
     own.mockRestore();
     expect(hits).toBe(0);
