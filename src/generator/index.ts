@@ -4170,7 +4170,7 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
       }
     }
     if (ctx.instrument && def.kind === 'code') {
-      partItems = codeItemMarks(def, node, design);
+      partItems = codeItemMarks(def, node, design, ctx);
       for (const [partId, itemId] of Object.values(partItems)) give(partId, itemId);
     }
     if (Object.keys(byItem).length) attrs.push(`so_oi={${js(byItem)}}`);
@@ -4260,16 +4260,19 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
  * The editor's preview gives every item of a code placement's repeated parts its item class (`so_oi`), styled or not,
  * so the canvas can tell one card from the next by the class alone: the class each item's part takes, with the part
  * and the item it names. The classes are the ones the item's own styles use, so they follow the item when the list
- * is reordered. A list connected to a collection shows entries, not its own items, and takes none.
+ * is reordered. A list connected to a collection shows entries: each is marked by its entry's ID (every entry it could
+ * show, for one picked on the visitor's date), so a card picked on the canvas names the entry it shows (#3018). The
+ * website is given none of these, and an entry's card takes no style of its own.
  */
-function codeItemMarks(def: ComponentDefinition, node: InstanceNode, design?: ComponentDefinition): Record<string, [string, string]> {
+function codeItemMarks(def: ComponentDefinition, node: InstanceNode, design: ComponentDefinition | undefined, ctx: EmitCtx): Record<string, [string, string]> {
   const out: Record<string, [string, string]> = {};
   // Code converted from a design's file shows the design's own parts as the design did; only its code's own are marked.
   for (const partId of Object.keys(def.parts).sort()) {
     if (calledFor(def, design, partId) !== def) continue;
     const list = repeatedPartList(def, partId);
-    if (!list || Object.hasOwn(node.listSources ?? {}, list)) continue;
-    for (const item of placementItems(def, node, list)) out[itemOverrideClass(node.id, partId, item.id)] = [partId, item.id];
+    if (!list) continue;
+    const items = Object.hasOwn(node.listSources ?? {}, list) ? (connectedList(ctx.state, def, node, list, ctx.rctx, { onDay: true })?.items ?? []) : placementItems(def, node, list);
+    for (const item of items) if (typeof item.id === 'string') out[itemOverrideClass(node.id, partId, item.id)] = [partId, item.id];
   }
   return out;
 }

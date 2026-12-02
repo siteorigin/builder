@@ -2937,6 +2937,25 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/ui-state-controls.test.ts', kind: 'unit' }
     ]
   },
+  {
+    id: 'posts.section-jumps',
+    area: 'posts',
+    intent: 'Go from a section that shows a collection to that collection or one of its entries in Content, and back (#3018)',
+    start: 'Business starter, a Team collection shown on Home by the Team grid',
+    routes: ['item:Canvas:* *', 'inspector:Content › Open ‹collection›', 'inspector:Content › Add ‹entry›', 'inspector:Content › an entry the list shows', 'inspector:Entry › Edit ‹entry›', 'canvas:double-click text', 'panel:Content › Back to ‹page›'],
+    outcome: 'The section offers its collection and each entry it shows; its card names its entry with Edit, which opens the writer; Back to Home saves the entry and selects the same card, updated and in view, or the section once the card no longer shows the entry; a double-click on a card’s words types nothing and offers Edit',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'a click on her card selects the grid, which offers Team and each person it shows' },
+      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'the next click selects her card, and Edit Hannah Wells opens her in the writer' },
+      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'Back to Home saves her, and finds her card selected, updated and in view' },
+      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'an edit that takes her out of the list returns to the Team section' },
+      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'a double-click on a card’s name types nothing there, and says where it is changed, with the way to it' },
+      { test: 'tests/unit/collection-jumps.test.ts', kind: 'unit' },
+      { test: 'tests/unit/collection-jumps-offer.test.ts', kind: 'unit' },
+      { test: 'tests/unit/collection-jumps-browser.test.ts', kind: 'unit' }
+    ]
+  },
   // ---- settings ----
   {
     id: 'settings.provider',

@@ -7,21 +7,25 @@
  * "and" between filters. A yes-or-no field is filtered by Yes or No, never by typing "true". A date compares with a
  * date, or with "today": the date the list is shown on (#2266).
  */
-import { useId, type ReactNode } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
-import type { Collection, InstanceNode, ListConnection, ListProp, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
+import { Fragment, useId, type ReactNode } from 'react';
+import { Library, Plus, Trash2 } from 'lucide-react';
+import type { Collection, ElementRef, GraphNode, InstanceNode, ListConnection, ListProp, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
+import { isCollectionLoop } from '@shared/types';
 import { CURRENT_COLLECTION, ENTRY_ORDER_FIELD, QUERY_OPERATORS, TODAY, TODAY_OPERATORS, normalizeCollectionQuery, queryEntries, type CollectionQuery, type QueryClause, type QueryOperator } from '@shared/collection-query';
-import { fieldFitProblem, rowFieldSchemas } from '@shared/collection-rows';
+import { fieldFitProblem, normalizeConnection, rowFieldSchemas } from '@shared/collection-rows';
 import { requiredGap } from '@shared/required';
 import { isEntryDateField, isLinkedForm } from '@shared/entry-fields';
-import { connectionProblem, loopCollection, loopProblem } from '@engine/collection-sources';
+import { connectionProblem, loopCollection, loopProblem, queryCollectionOf } from '@engine/collection-sources';
 import { collectionBrowse } from '@shared/collection-browse';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { getTree } from '@engine/tree';
 import { applyOps, toast, useStore } from '../store';
 import { Tooltip } from '../components/Tooltip';
-import { ChoiceField, DraftInput, Field, SwitchRow } from '../components/ui';
+import { ChoiceField, DraftInput, Field, Section, SwitchRow } from '../components/ui';
 import { CollectionBrowsing } from './CollectionBrowsing';
+import { contentJumpsOffered, entryAddOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../lib/collection-jumps';
+import { entryAt, sectionSources } from '../lib/entry-source';
+import { entryNounLower, isReadOnlyCollection, pluralNoun } from '../lib/content';
 import './CollectionListControls.css';
 
 const OP_WORDS: Record<QueryOperator, string> = { eq: 'is', ne: 'is not', in: 'is one of', contains: 'contains', gt: 'is more than', gte: 'is at least', lt: 'is less than', lte: 'is at most', exists: 'is set' };
@@ -242,25 +246,123 @@ export function QueryControls({ state, owner, query, onChange, note }: { state: 
   );
 }
 
-/** A preview of what a query finds here, at most `max`: the titles of its first few entries. */
-function FoundEntries({ state, owner, query, max }: { state: ProjectState; owner: OwnerRef; query: CollectionQuery; max?: number }) {
+/**
+ * A preview of what a query finds here, at most `max`: the titles of its first few entries, and how many drafts it
+ * leaves out. Where the editor offers the way to Content (#3018), each title opens its entry, the rest open the
+ * collection, a list finding nothing offers to add its first entry, and the drafts left out can be reviewed there. The
+ * count is said as a status when the query changes; the links sit outside it, so nothing is said twice.
+ */
+function FoundEntries({ state, owner, query, max, from }: { state: ProjectState; owner: OwnerRef; query: CollectionQuery; max?: number; from: ElementRef }) {
   // In a collection's layout, the entry the canvas shows it on is the current one.
   const sample = useStore((s) => (s.templateMode && !s.templateMode.archive && owner.kind === 'template' && s.templateMode.collectionId === owner.id ? s.templateMode.entryId : null));
+  const collection = queryCollectionOf(state, owner, query);
+  const offered = useStore(contentJumpsOffered) && !!collection;
+  const canAdd = useStore((s) => entryAddOffered(s, collection));
   const place = owner.kind === 'template' || owner.kind === 'archive' ? { entry: { collectionId: owner.id, entryId: sample ?? '' } } : {};
   const all = queryEntries(state, query, place);
   const found = max === undefined ? all : all.slice(0, max);
-  // A status, so a change to the query is heard as the new count.
-  if (!found.length)
-    return (
-      <p className="cq-found" role="status">
-        <strong>No published entries match yet.</strong> Drafts are left out.
-      </p>
-    );
+  const drafts = collection ? queryEntries(state, query, place, { drafts: true }).length : 0;
+  const name = collection?.settings.name ?? '';
+  const noun = entryNounLower(collection);
+  // A synced collection is changed at its source: its entries are viewed in Content, never edited there.
+  const verb = isReadOnlyCollection(collection) ? 'View' : 'Open';
+  const left = drafts ? `${drafts === 1 ? 'One matching draft is' : `${drafts} matching drafts are`} left out.` : 'Drafts are left out.';
+  const review = offered && drafts > 0 && (
+    <>
+      {' '}
+      <button type="button" className="link-btn" onClick={() => void openSourceCollection(collection!.settings.id, { section: from }, 'drafts')}>
+        Review {drafts === 1 ? 'it' : 'them'} in Content
+      </button>
+    </>
+  );
+  const shown = found.slice(0, 4);
+  const more = found.length - shown.length;
+  // One status, kept while what it says changes (none found, then some), so the change is heard.
   return (
-    <p className="cq-found" role="status">
-      <strong>Shows {found.length === 1 ? 'one entry' : `${found.length} entries`}:</strong> {found.slice(0, 4).map((e) => e.title).join(', ')}
-      {found.length > 4 ? '…' : ''}. Drafts are left out.
-    </p>
+    <div className="cq-found">
+      <p>
+        <span role="status">
+          {found.length ? (
+            <strong>Shows {found.length === 1 ? 'one entry' : `${found.length} entries`}:</strong>
+          ) : (
+            <>
+              <strong>No published entries match yet.</strong> {left}
+            </>
+          )}
+        </span>
+        {found.length > 0 && (
+          <>
+            {' '}
+            {shown.map((e, i) => (
+              <Fragment key={e.id}>
+                {i > 0 ? ', ' : ''}
+                {offered ? (
+                  <button type="button" className="link-btn" aria-label={`${verb} ${entryTitle({ collection: collection!, entry: e })} in ${name}`} onClick={() => void openEntryFrom({ collection: collection!, entry: e }, { section: from })}>
+                    {entryTitle({ collection: collection!, entry: e })}
+                  </button>
+                ) : (
+                  e.title
+                )}
+              </Fragment>
+            ))}
+            {more > 0 ? (
+              offered ? (
+                <>
+                  ,{' '}
+                  <button type="button" className="link-btn" aria-label={`${verb} all ${found.length} ${pluralNoun(noun)} in ${name}`} onClick={() => void openSourceCollection(collection!.settings.id, { section: from })}>
+                    and {more} more
+                  </button>
+                </>
+              ) : (
+                '…'
+              )
+            ) : null}
+            . {left}
+            {review}
+          </>
+        )}
+      </p>
+      {!found.length && (review || (offered && canAdd)) && (
+        <p className="cq-found-actions">
+          {offered && canAdd && (
+            <button type="button" className="link-btn" onClick={() => void openSourceCollection(collection!.settings.id, { section: from }, 'add')}>
+              Add the first {noun}
+            </button>
+          )}
+          {review}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** How many of a list's items its component shows at most (#1931): its schema's limit, and its top level's for a menu. */
+function listCap(schema: { max?: unknown; maxTopLevel?: unknown }, connection: { fields?: { sub?: unknown } } | null): number | undefined {
+  const cap = Math.min(typeof schema.max === 'number' ? schema.max : Infinity, typeof schema.maxTopLevel === 'number' && !connection?.fields?.sub ? schema.maxTopLevel : Infinity);
+  return Number.isFinite(cap) ? cap : undefined;
+}
+
+/**
+ * The way from a list or loop that shows a collection to that collection in Content (#3018): Open ‹Collection› (View,
+ * for one synced from a source) and Add ‹entry›, which opens its new-entry form ready to type in. None for a list whose
+ * collection is gone (its source problem says so), nor for a live session's viewer, who has no Content.
+ */
+function SourceJumps({ collection, from }: { collection: Collection | undefined; from: ElementRef }) {
+  const offered = useStore(contentJumpsOffered);
+  const canAdd = useStore((s) => entryAddOffered(s, collection));
+  if (!collection || !offered) return null;
+  const { id, name } = collection.settings;
+  return (
+    <div className="cq-jumps" role="group" aria-label={`${name} in Content`}>
+      <button type="button" className="btn btn-sm" onClick={() => void openSourceCollection(id, { section: from })}>
+        <Library aria-hidden="true" /> {isReadOnlyCollection(collection) ? 'View' : 'Open'} {name}
+      </button>
+      {canAdd && (
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => void openSourceCollection(id, { section: from }, 'add')}>
+          <Plus aria-hidden="true" /> Add {entryNounLower(collection)}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -377,12 +479,25 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
   const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
   const sources = collection ? Object.entries(rowFieldSchemas(collection)) : [];
   const problem = connectionProblem(state, owner, node, prop, connection);
+  /** Where a jump to Content from this list returns to (#3018). */
+  const section: ElementRef = { owner, instancePath: [], nodeId: node.id };
   // A menu whose entries all show at its top level shows no more of them than it takes there (#1931).
-  const shown = Math.min(typeof schema.max === 'number' ? schema.max : Infinity, typeof schema.maxTopLevel === 'number' && !connection.fields?.sub ? schema.maxTopLevel : Infinity);
+  const shown = listCap(schema, connection);
   return (
     <div className="cq-source cq-connected" data-list-source={prop}>
       {toggle}
-      <QueryControls state={state} owner={owner} query={query} onChange={(q) => send({ ...connection, query: q }, `Choose which entries the ${label} show`)} note={<FoundEntries state={state} owner={owner} query={query} max={Number.isFinite(shown) ? shown : undefined} />} />
+      <QueryControls
+        state={state}
+        owner={owner}
+        query={query}
+        onChange={(q) => send({ ...connection, query: q }, `Choose which entries the ${label} show`)}
+        note={
+          <>
+            <FoundEntries state={state} owner={owner} query={query} max={shown} from={section} />
+            <SourceJumps collection={collection} from={section} />
+          </>
+        }
+      />
       <EmptyMessageField
         value={typeof connection.empty === 'string' ? connection.empty : ''}
         onCommit={(text) => send({ query: connection.query, fields: connection.fields, ...(connection.browse === true ? { browse: true as const } : {}), ...withEmpty(text) }, `Change what the ${label} say when nothing matches`)}
@@ -477,11 +592,16 @@ export function LoopSourceControls({ state, owner, node }: { state: ProjectState
       </>
     );
   }
+  /** Where a jump to Content from this loop returns to (#3018). */
+  const section: ElementRef = { owner, instancePath: [], nodeId: node.id };
   if (list.$archive === true)
     return (
-      <p className="insp-note field-hint">
-        Repeats once for each entry the archive page shown lists: its share of the collection’s entries, page by page. Bind the elements inside to the entry’s fields.
-      </p>
+      <>
+        <p className="insp-note field-hint">
+          Repeats once for each entry the archive page shown lists: its share of the collection’s entries, page by page. Bind the elements inside to the entry’s fields.
+        </p>
+        <SourceJumps collection={loopCollection(state, owner, node)} from={section} />
+      </>
     );
   const query = normalizeCollectionQuery(list.$query) ?? { collectionId: '' };
   const tree = getTree(state, owner);
@@ -494,11 +614,82 @@ export function LoopSourceControls({ state, owner, node }: { state: ProjectState
   return (
     <>
       <RepeatKindField state={state} owner={owner} node={node} />
-      <QueryControls state={state} owner={owner} query={query} onChange={(q) => send(q, browse, 'Choose which entries the list shows')} note={<FoundEntries state={state} owner={owner} query={query} />} />
+      <QueryControls
+        state={state}
+        owner={owner}
+        query={query}
+        onChange={(q) => send(q, browse, 'Choose which entries the list shows')}
+        note={
+          <>
+            <FoundEntries state={state} owner={owner} query={query} from={section} />
+            <SourceJumps collection={collection} from={section} />
+          </>
+        }
+      />
       <EmptyMessageField value={empty} onCommit={(text) => send(query, browse, 'Change what the list says when nothing matches', text)} />
       {collection && <ListBrowsing collection={collection} on={browse} what="entries" onChange={(on) => send(query, on, on ? 'Let visitors search, filter and sort the list' : 'Stop letting visitors search, filter and sort the list')} />}
       {problem && <p className="insp-note error">{problem}</p>}
       <p className="insp-note faint">Each element inside shows a field of each entry: bind it in its Entry content.</p>
     </>
+  );
+}
+
+/**
+ * Where a selected item comes from when it shows one entry of a collection (#3018): a card of a connected list, a row
+ * of a collection loop. It names the entry and its collection, with Edit ‹entry› (View, for a collection synced from a
+ * source), which opens the entry in Content's writer: the entry is changed only there, never on the canvas or here.
+ */
+export function EntrySourceNote({ state, selection }: { state: ProjectState; selection: ElementRef }) {
+  const sample = useStore((s) => (s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null));
+  const offered = useStore(contentJumpsOffered);
+  const at = entryAt(state, selection, sample);
+  if (!at) return null;
+  const { name } = at.collection.settings;
+  const title = entryTitle(at);
+  const synced = isReadOnlyCollection(at.collection);
+  return (
+    <div className="cq-entry" data-entry={at.entry.id}>
+      <p className="muted insp-note">
+        From “{title}” in {name}. {synced ? `${name} is synced from its source, so the entry is changed there.` : 'Its words and pictures are changed in the entry, and every list showing it follows.'}
+      </p>
+      {offered && (
+        <button type="button" className="btn btn-sm insp-inline-btn" onClick={() => void openEntryFrom(at, { section: sectionOf(state, selection), item: selection })}>
+          {synced ? 'View' : 'Edit'} {title}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What a selected section shows of Content, for a live session's copy editor, whose Inspector has no list controls
+ * (#3018): for each of a placement's lists connected to a collection, and for a collection loop, what it finds, each
+ * entry a way to it, and the way to the collection.
+ */
+export function SectionSources({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: GraphNode }) {
+  const section: ElementRef = { owner, instancePath: [], nodeId: node.id };
+  const shows: Array<{ key: string; collection: Collection; query?: CollectionQuery; max?: number }> = [];
+  if (node.kind === 'repeat' && isCollectionLoop(node)) {
+    const collection = loopCollection(state, owner, node);
+    const list = node.list as Record<string, unknown>;
+    if (collection) shows.push({ key: node.id, collection, ...(Object.hasOwn(list, '$query') ? { query: list.$query as CollectionQuery } : {}) });
+  } else if (node.kind === 'instance') {
+    const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    for (const { prop, collection } of sectionSources(state, owner, node)) {
+      const connection = normalizeConnection(node.listSources![prop]);
+      const schema = def?.properties[prop];
+      shows.push({ key: prop, collection, ...(connection ? { query: connection.query, max: schema?.type === 'list' ? listCap(schema, connection) : undefined } : {}) });
+    }
+  }
+  if (!shows.length) return null;
+  return (
+    <Section title="Shows" id="copy-sources" level={4}>
+      {shows.map(({ key, collection, query, max }) => (
+        <div key={key} className="cq-source">
+          {query && <FoundEntries state={state} owner={owner} query={query} max={max} from={section} />}
+          <SourceJumps collection={collection} from={section} />
+        </div>
+      ))}
+    </Section>
   );
 }

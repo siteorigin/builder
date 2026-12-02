@@ -2,7 +2,7 @@ import './Canvas.css';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
-import { Lock, LockOpen, ArrowDown, Repeat, ArrowLeft, ArrowRight, ArrowUp, Ban, BookmarkPlus, Box, Check, ChevronLeft, ChevronRight, CircleHelp, Download, LocateFixed, Component, Copy, Ellipsis, Eye, GripVertical, Image, Layers, LayoutTemplate, Link2, PanelRight, Pencil, Plus, Rows3, Sparkles, Square, Trash2, TriangleAlert, Type, Unlink, Users } from 'lucide-react';
+import { Lock, LockOpen, ArrowDown, Repeat, ArrowLeft, ArrowRight, ArrowUp, Ban, BookmarkPlus, Box, Check, ChevronLeft, ChevronRight, CircleHelp, Download, LocateFixed, Component, Copy, Ellipsis, Eye, GripVertical, Image, Layers, LayoutTemplate, Library, Link2, PanelRight, Pencil, Plus, Rows3, Sparkles, Square, Trash2, TriangleAlert, Type, Unlink, Users } from 'lucide-react';
 import { findParent } from '@engine/tree';
 import { newId } from '@shared/ids';
 import { VIEWPORT_PRESETS } from '@shared/styles';
@@ -73,6 +73,10 @@ import { FormPractice } from './FormPractice';
 import { editWithAiOffered, isRemoteShell, loadedRevision, shellRole, structureOffered } from '../lib/remote-session';
 import { canvasPickPanel, rightSideKey } from '../lib/right-rail';
 import { elementMenu } from '../lib/element-menu';
+import { contentJumpsOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../lib/collection-jumps';
+import { codeTextEntry, entryAt, sectionSources } from '../lib/entry-source';
+import { isReadOnlyCollection } from '../lib/content';
+import { loopCollection } from '@engine/collection-sources';
 import { SpacingHandles } from './SpacingHandles';
 import { QuickInsert } from './QuickInsert';
 import { addPoints, offeredAt, pointLabel, resolvePoint, type AddPoint, type QuickItem } from '../lib/inline-insert';
@@ -1435,6 +1439,7 @@ export function Canvas() {
           // Text a code placement's author marked as showing one of its properties, or a list item's field: typed
           // over where it shows, with what the double-click selects (the placement, or its part) selected.
           const bound = bindDescOf(p.bind);
+          const marked = bound;
           const code = bound && ref && !s.definitionMode ? codeTextTarget(st, bound) : null;
           if (ref && bound && canInlineEditCode(code)) {
             selectOnPage(ref);
@@ -1455,11 +1460,24 @@ export function Canvas() {
             selectOnPage(ref, { rightTab: 'inspect' });
             const r = resolveRef(st, ref);
             const bound = r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : undefined;
+            // Words shown for one entry of a collection: a connected list's card or a loop's row, a code component's included.
+            const sample = s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null;
+            // Text a code component marks in a connected list's item is that entry's too, with or without a part to select.
+            const shownEntry = (r.node?.kind === 'text' || r.node?.kind === 'link' || (!r.node && !!ref.partId) ? entryAt(st, ref, sample) : null) ?? (marked && !s.definitionMode ? codeTextEntry(st, marked, sample) : null);
             // A copy editor (#1318) types here only into a page's own text and the copy the host lets it change (#2191),
             // and only while editing is not paused: a section's other words say where to go instead of doing nothing.
             // A live session's viewer types nothing on the host's page (#2778): its role says so.
             if (shellRole(s) === 'viewer') {
               if (r.node?.kind === 'text' || r.node?.kind === 'link' || code || ref.instancePath.length || r.node?.kind === 'instance') toast(s.snapshot?.readOnly?.reason ?? 'Only the host can change this text.', 'info');
+            } else if (shownEntry) {
+              // A card or row showing one entry of a collection shows that entry's words, changed only in Content's writer (#3018).
+              const title = entryTitle(shownEntry);
+              const synced = isReadOnlyCollection(shownEntry.collection);
+              toast(
+                `This shows “${title}” from ${shownEntry.collection.settings.name}${synced ? ', which is synced from its source' : ''}, so it is changed in the entry.`,
+                'info',
+                contentJumpsOffered(s) ? { label: `${synced ? 'View' : 'Edit'} ${title}`, run: () => void openEntryFrom(shownEntry, { section: sectionOf(st, ref), item: ref }) } : undefined
+              );
             } else if (copyGrant(s.snapshot) && (r.node?.kind === 'text' || r.node?.kind === 'link' || code))
               toast(copyEditing(s.snapshot) ? 'Only the host can change this text. What you can change here is in the Inspector.' : s.snapshot!.readOnly!.reason, 'info');
             // Words a section shows without marking them (a tab's label) are changed in the Inspector, when they may be.
@@ -2280,9 +2298,18 @@ export function Canvas() {
     const styleItems = styleCopyItems(ref).map((it) => (it.onSelect ? { ...it, onSelect: live(ref, it.onSelect) } : it));
     // A live session's viewer or copy editor is offered only what its role can use (#2778).
     const shown = getState();
+    // A card or row showing one entry of a collection opens that entry in Content's writer; a section or loop showing a
+    // collection opens its list there, one for each collection it shows (#3018). None for whoever has no Content.
+    const fromEntry = contentJumpsOffered(shown) ? entryAt(state, ref, shown.templateMode && !shown.templateMode.archive ? shown.templateMode.entryId : null) : null;
+    const placed = contentJumpsOffered(shown) && !fromEntry && !ref.instancePath.length && ref.slot === undefined ? resolveRef(state, ref).node : undefined;
+    const shows = placed?.kind === 'instance' ? sectionSources(state, ref.owner, placed).map((x) => x.collection) : placed?.kind === 'repeat' ? [loopCollection(state, ref.owner, placed)].filter((c) => !!c) : [];
+    const entryItems = fromEntry
+      ? [{ label: `${isReadOnlyCollection(fromEntry.collection) ? 'View' : 'Edit'} ${entryTitle(fromEntry)}`, icon: <Library />, onSelect: () => void openEntryFrom(fromEntry, { section: sectionOf(state, ref), item: ref }) }]
+      : [...new Map(shows.map((c) => [c!.settings.id, c!])).values()].map((c) => ({ label: `${isReadOnlyCollection(c) ? 'View' : 'Open'} ${c.settings.name}`, icon: <Library />, onSelect: () => void openSourceCollection(c.settings.id, { section: ref }) }));
     const items = elementMenu({ ai: editWithAiOffered(shown), structure: structureOffered(shown) }, {
       heading: { heading: name },
       editText: editable ? [{ label: 'Edit text', icon: <Pencil />, onSelect: editText }] : [],
+      entry: entryItems,
       selectParent: parent ? [{ label: `Select ${chromeLabel(state, parent)}`, icon: <Component />, onSelect: live(parent, () => setState({ selection: parent })) }] : [],
       inspect: { label: 'Inspect', icon: <PanelRight />, onSelect: () => inspectElement(ref) },
       ask: { label: 'Edit with AI…', icon: <Sparkles />, shortcut: keys(askAiHint()), onSelect: live(ref, () => askAiAbout(ref)) },

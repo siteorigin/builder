@@ -20,6 +20,14 @@
   .cq-check { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding-block: max(0px, calc((24px - 1lh) / 2)); font-size: 12px; color: var(--text); }
   .cq-found { margin: 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; line-height: 1.5; color: var(--text-2); }
   .cq-found strong { font-weight: 600; color: var(--text); }
+  /* The empty state's sentence and its ways on, one paragraph each, inside the same rule. */
+  .cq-found > p { margin: 0; }
+  .cq-found > p + p { margin-top: 4px; }
+  .cq-found-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  /* An entry's title, opening it in Content (#3018): read as the sentence's words, underlined to say it is a link. */
+  .cq-found .link-btn { font-size: inherit; line-height: inherit; vertical-align: baseline; }
+  /* The collection the list shows, in Content: under what it finds. */
+  .cq-jumps { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 
   .cq-map { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .cq-map > .field-label { margin-bottom: 2px; }

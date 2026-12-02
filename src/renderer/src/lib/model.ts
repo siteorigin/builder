@@ -15,6 +15,7 @@ import { isShellPart, pagesShowing, partsShown, showsPart } from '@shared/page-s
 import { isDraftPage } from '@generator/index';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import { connectedListItems } from '@generator/collection-loops';
+import { normalizeConnection } from '@shared/collection-rows';
 import { PREVIEW_NODE_ID, previewCtx } from '@shared/component-preview';
 import { layerLabel } from './layers';
 import { keepTemplateValid, type TemplateMode } from './template-view';
@@ -65,6 +66,28 @@ export interface CodeTextTarget {
   rich: boolean;
   /** What History calls the property or field. */
   label: string;
+}
+
+/**
+ * The entries a list connected to a collection may show in a collection's layout beyond those it shows there with no
+ * entry current (#3018). A list leaving out the entry whose page it is on ("the other team members") shows what
+ * depends on that entry, which the project does not hold: whichever it is, the list shows a window of its entries at
+ * most one further on. None for any other list, whose entries do not depend on the entry, nor outside a layout.
+ */
+function layoutMayShow(state: ProjectState, owner: OwnerRef, def: ComponentDefinition, inst: InstanceNode, list: string): string[] {
+  if (owner.kind !== 'template') return [];
+  const raw = own(inst.listSources ?? {}, list);
+  const connection = raw === undefined ? null : normalizeConnection(raw);
+  if (!connection?.query.excludeCurrent) return [];
+  const { excludeCurrent: _, ...query } = connection.query;
+  // One further on, under the query's own limit and the component's, which show none of it when they show nothing.
+  const schema = own(def.properties, list);
+  const caps = schema?.type === 'list' ? { max: schema.max, maxTopLevel: schema.maxTopLevel } : {};
+  if (query.limit === 0 || caps.max === 0 || caps.maxTopLevel === 0) return [];
+  const one = (n: number | undefined) => (typeof n === 'number' ? n + 1 : n);
+  const wider = { ...connection, query: { ...query, ...(query.limit !== undefined ? { limit: query.limit + 1 } : {}) } };
+  const widerDef = schema?.type === 'list' ? { ...def, properties: { ...def.properties, [list]: { ...schema, max: one(schema.max), maxTopLevel: one(schema.maxTopLevel) } } } : def;
+  return (connectedListItems(state, widerDef, { ...inst, listSources: { ...inst.listSources, [list]: wider } }, list, layoutPlace(owner)) ?? []).map((r) => r.id as string);
 }
 
 /** Where a placement in `owner`'s tree runs its collection queries: a layout's own collection is the current one. */
@@ -381,15 +404,18 @@ export function isCodePart(state: ProjectState, ref: ElementRef | null | undefin
   if (!ref || ref.instancePath.length !== 1 || !ref.partId || ref.partId === 'root') return false;
   const r = resolveRef(state, ref);
   if (r.node || !r.instance || r.def?.kind !== 'code' || own(r.def.parts, ref.partId)?.nodeId !== ref.nodeId) return false;
-  return !ref.itemPath?.length || codeItemShown(r.def, r.instance, ref.partId, ref.itemPath);
+  return !ref.itemPath?.length || codeItemShown(state, ref.owner, r.def, r.instance, ref.partId, ref.itemPath);
 }
 
-/** Whether a code placement's part is shown for the one item `itemPath` names: the part repeats over a list that has it. */
-function codeItemShown(def: ComponentDefinition, inst: InstanceNode, partId: string, itemPath: string[]): boolean {
+/**
+ * Whether a code placement's part is shown for the one item `itemPath` names: the part repeats over a list that has it.
+ * A list connected to a collection shows entries, each named by its entry's ID (#3018).
+ */
+function codeItemShown(state: ProjectState, owner: OwnerRef, def: ComponentDefinition, inst: InstanceNode, partId: string, itemPath: string[]): boolean {
   const list = itemPath.length === 1 ? repeatedPartList(def, partId) : undefined;
-  // A list connected to a collection shows entries, not its own items (the preview marks none of them).
-  if (!list || Object.hasOwn(inst.listSources ?? {}, list)) return false;
-  return placementItems(def, inst, list).some((i) => i.id === itemPath[0]);
+  if (!list) return false;
+  if (!Object.hasOwn(inst.listSources ?? {}, list)) return placementItems(def, inst, list).some((i) => i.id === itemPath[0]);
+  return (connectedListItems(state, def, inst, list, layoutPlace(owner)) ?? []).some((i) => i.id === itemPath[0]) || layoutMayShow(state, owner, def, inst, list).includes(itemPath[0]);
 }
 
 /**
@@ -694,7 +720,7 @@ function selectableItemIds(state: ProjectState, ref: ElementRef, r: ReturnType<t
   if (!list || schema?.type !== 'list') return undefined;
   // A list connected to a collection shows its entries, by their IDs.
   const connected = !design && r.instance ? connectedListItems(state, def, r.instance, list, layoutPlace(ref.owner)) : undefined;
-  if (connected) return connected.map((row) => row.id as string);
+  if (connected) return [...connected.map((row) => row.id as string), ...layoutMayShow(state, ref.owner, def, r.instance!, list)];
   if (schema.feed) {
     if (design) return undefined;
     return placedFeedRows(state, schema, ref.owner, def.properties, r.instance!.props as Record<string, unknown>).map((row) => row.id as string);
@@ -726,7 +752,7 @@ export function refExists(state: ProjectState, ref: ElementRef): boolean {
   const r = resolveRef(state, ref);
   // A code component has no tree: its parts are the ones its contract declares, and one item of a list it declares a
   // part repeats over.
-  if (!r.node) return !!r.instance && r.def?.kind === 'code' && !!ref.partId && own(r.def.parts, ref.partId)?.nodeId === ref.nodeId && (!ref.itemPath?.length || codeItemShown(r.def, r.instance, ref.partId, ref.itemPath));
+  if (!r.node) return !!r.instance && r.def?.kind === 'code' && !!ref.partId && own(r.def.parts, ref.partId)?.nodeId === ref.nodeId && (!ref.itemPath?.length || codeItemShown(state, ref.owner, r.def, r.instance, ref.partId, ref.itemPath));
   if (r.node.kind === 'instance' && !own(state.components, r.node.definitionId)) return false;
   // A part is named by the component it belongs to: the one placed, or the one edited everywhere.
   const partOf = ref.instancePath.length ? r.def : ref.owner.kind === 'component' ? own(state.components, ref.owner.id) : undefined;
