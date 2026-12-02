@@ -2242,7 +2242,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   const publishButton = () => page.getByTestId('publish-target').getByRole('button', { name: /^Publish/ });
   /** The publish asked for last: its ID is what its stages and Cancel publish carry. */
   const lastPublish = () => page.evaluate<{ bindingId: string; mode: string; id: string; published?: string[]; force?: boolean }>('window.__publishes.at(-1)');
-  /** Opens the fold under a live receipt (its notes, and a first publish's next steps), named by its summary: whether it opened. */
+  /** Opens the fold of notes under a live receipt, named by its summary: whether it opened. */
   const unfold = async (summary: string) => {
     const fold = page.getByTestId('publish-outcome').getByTestId('publish-more');
     expect(await fold.locator('summary').innerText()).toBe(summary);
@@ -2637,33 +2637,42 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   it('lists what to do after a first publish, with a test inquiry only for a site with a contact form (#2664)', async () => {
     await open();
     await settle(live({ firstPublish: true, form: 'contact', formTests: ['Contact (/contact/)'] }));
-    // Folded under the receipt, whose own buttons open the live site and copy its address to share.
+    // Open under the receipt, whose own buttons open the live site and copy its address: no fold to open, and one heading (#3110).
     const receipt = page.getByTestId('publish-outcome').getByTestId('publish-receipt');
     expect(await receipt.getByRole('button', { name: 'Open live site' }).count()).toBe(1);
     expect(await receipt.getByRole('button', { name: 'Copy address' }).count()).toBe(1);
-    expect(await unfold('Next steps')).toBe(true);
+    expect(await page.getByTestId('publish-more').count()).toBe(0);
     const next = page.getByTestId('publish-next');
+    expect(await next.isVisible()).toBe(true);
+    expect(await page.getByTestId('publish-outcome').getByText('Next steps', { exact: true }).count()).toBe(1);
     expect(await next.getByRole('listitem').allInnerTexts()).toEqual([
       expect.stringContaining('Look through the live site'),
       expect.stringContaining('Send a test inquiry'),
-      expect.stringContaining('Use your own domain')
+      expect.stringContaining('Use your own domain'),
+      expect.stringContaining('Share your website’s address')
     ]);
-    await next.getByRole('button', { name: 'Go to the website’s address' }).click();
+    expect(await next.getByRole('button', { name: 'Copy address' }).count()).toBe(1);
+    await next.getByRole('button', { name: 'Set the website’s address in Site settings' }).click();
     await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
 
     await page.context().close();
     await open();
     await settle(live({ firstPublish: true, form: null }));
-    expect(await unfold('Next steps')).toBe(true);
-    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(2);
+    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
     expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
+
+    // The notes stay folded under their own count, the steps open beside them (#3110).
+    await page.context().close();
+    await open();
+    await settle(live({ firstPublish: true, form: null, notes: [{ message: 'One image has not been chosen yet and shows a placeholder.' }] }));
+    expect(await page.getByTestId('publish-next').isVisible()).toBe(true);
+    expect(await unfold('1 note about this publish')).toBe(true);
 
     // A contact form that can't send there (no service yet, or Netlify Forms on another host) is no test to send (#2657).
     await page.context().close();
     await open();
     await settle(live({ firstPublish: true, form: 'contact', formTests: [] }));
-    expect(await unfold('Next steps')).toBe(true);
-    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(2);
+    expect(await page.getByTestId('publish-next').getByRole('listitem').count()).toBe(3);
     expect(await page.getByTestId('publish-next').innerText()).not.toContain('Send a test');
   });
 
@@ -3108,7 +3117,6 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: 'contact', formTests: ['Contact (/contact/)'] })`);
     await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
-    expect(await unfold('Next steps')).toBe(true);
     const next = page.getByTestId('publish-next');
     await expect.poll(() => next.innerText()).toContain('Send a test inquiry from Contact (/contact/) on the live site, and check that it reaches you.');
     expect(await page.getByTestId('publish-form-test').count()).toBe(0);

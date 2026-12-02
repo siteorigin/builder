@@ -619,14 +619,14 @@
   /* Nothing sent (#2651): why, then Publish anyway beneath it. */
   .publish-up-to-date { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 4px; padding-left: 0; text-indent: 0; }
   .publish-receipt-copied { font-size: 12px; }
-  /* What the publish says about the website and a first publish's next steps, folded under the receipt. */
+  /* What the publish says about the website and a first publish's next steps beside it, the notes folded under the receipt. */
   .publish-more { margin-top: 6px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--green) 22%, transparent); font-size: 12.5px; }
   .publish-more > :not(summary) { margin-top: 8px; }
   .publish-notes { display: flex; flex-direction: column; gap: 2px; }
   .publish-notes .export-note-line { position: relative; padding-left: 14px; text-indent: 0; }
   .publish-notes .export-note-line::before { content: ''; position: absolute; left: 3px; top: 0.62em; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
   .publish-next { display: flex; flex-direction: column; gap: 2px; color: var(--text-2); }
-  .publish-notes + .publish-next { padding-top: 8px; border-top: 1px solid var(--border); }
+  .publish-receipt ~ .publish-next, .publish-next + .publish-more { margin-top: 8px; }
   .publish-next > strong, .publish-next li strong { color: var(--text); }
   .publish-next ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; }
 }
