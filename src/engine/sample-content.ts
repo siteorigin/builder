@@ -378,12 +378,19 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
       found('SAMPLE_DEFAULT', `${item} is still one of the sample items its design starts with, ${quoted(lead.words)}. Write your own, remove it, or keep it as it is.`, row.nodeId, at(lead.field), list[index], naming(itemShort, lead.words));
       continue;
     }
+    // A new item's sample figure (a plan's "$0", a stat's "100") is also a real value an author writes: it is the
+    // sample's only while another sample field of the item still holds the words a new item starts with (#3153).
+    // An item with no other sample words to go by keeps the figure named.
+    const held = list[index] as Record<string, unknown>;
+    const lettered = (v: unknown) => /\p{L}/u.test(wordsOf(v));
+    const sampleWords = Object.entries(schema.fields).filter(([, fs]) => fs.sampleDefault && lettered(fs.default));
+    const stillNew = !sampleWords.length || sampleWords.some(([k, fs]) => same(Object.hasOwn(held, k) ? held[k] : fs.default, fs.default));
     for (const f of row.fields) {
       const fs = own(schema.fields, f.field);
       const name = `${item} → ${fs?.label ?? f.field}`;
       const short = naming(`${itemShort} → ${fs?.label ?? f.field}`, f.words);
       if (starter.has(f)) found('SAMPLE_STARTER_COPY', `${name} still shows sample text, ${quoted(f.words)}. Write your own, or keep it as it is.`, row.nodeId, at(f.field), f.value, short);
-      else if (fs?.sampleDefault && same(f.value, fs.default)) found('SAMPLE_DEFAULT', `${name} still shows the sample text a new item starts with, ${quoted(f.words)}. Write your own, or keep it as it is.`, row.nodeId, at(f.field), f.value, short);
+      else if (fs?.sampleDefault && same(f.value, fs.default) && (lettered(fs.default) || stillNew)) found('SAMPLE_DEFAULT', `${name} still shows the sample text a new item starts with, ${quoted(f.words)}. Write your own, or keep it as it is.`, row.nodeId, at(f.field), f.value, short);
     }
   }
 

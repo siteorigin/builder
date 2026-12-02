@@ -301,6 +301,40 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
     expect(namedFields(noFeature, bento).filter((f) => f.startsWith('featured.'))).toEqual([]);
   });
 
+  it('names a new item’s sample figure, such as a plan’s $0, only while the item’s other sample words are left (#3153)', () => {
+    const { s, placed } = withFoundation('pricing.plans', 'stats.row');
+    const fieldsOf = (st: ProjectState, nodeId: string, id: string) =>
+      samples(st, 'SAMPLE_DEFAULT')
+        .filter((d) => d.nodeId === nodeId && (placeOf(d) as { itemId?: string }).itemId === id)
+        .map((d) => (placeOf(d) as { field?: string }).field)
+        .sort();
+    const plans = placed['pricing.plans'];
+    const added = applyOperations(s, [{ type: 'instance.listInsert', owner: home(s), nodeId: plans.id, prop: 'plans', item: {} }]);
+    const id = added.results[0].itemId as string;
+    // A plan just added is the new item's sample, its price with it.
+    expect(fieldsOf(added.state, plans.id, id)).toEqual(['features', 'name', 'price']);
+    const list = () => structuredClone(added.state.pages[added.state.site.homePageId].nodes[plans.id] as InstanceNode).props.plans as ListItem[];
+    const write = (values: Record<string, unknown>) => {
+      const next = list().map((it) => (it.id === id ? { ...it, ...values } : it));
+      return setProps(added.state, plans.id, { plans: next });
+    };
+    const ownFeatures = [{ type: 'check', items: [[{ text: 'One project' }], [{ text: 'Email support' }]] }];
+    // A free tier the author wrote: its $0 is theirs.
+    expect(fieldsOf(write({ name: 'Solo', period: 'per month', description: 'For one person.', features: ownFeatures }), plans.id, id)).toEqual([]);
+    // Its name written and its features not: the plan is still partly the new item's, its price with it.
+    expect(fieldsOf(write({ name: 'Solo' }), plans.id, id)).toEqual(['features', 'price']);
+    // A figure written over is never named.
+    expect(fieldsOf(write({ price: '$12' }), plans.id, id)).toEqual(['features', 'name']);
+    // A stat's figure follows its label the same way.
+    const stats = placed['stats.row'];
+    const withStat = applyOperations(s, [{ type: 'instance.listInsert', owner: home(s), nodeId: stats.id, prop: 'items', item: {} }]);
+    const stat = withStat.results[0].itemId as string;
+    expect(fieldsOf(withStat.state, stats.id, stat)).toEqual(['label', 'value']);
+    const items = (withStat.state.pages[withStat.state.site.homePageId].nodes[stats.id] as InstanceNode).props.items as ListItem[];
+    const labelled = setProps(withStat.state, stats.id, { items: items.map((it) => (it.id === stat ? { ...it, label: 'Gardens planted' } : it)) });
+    expect(fieldsOf(labelled, stats.id, stat)).toEqual([]);
+  });
+
   it('names none of the reusable words of search, a contact form’s fields and button, or a feed', () => {
     const { s, placed } = withFoundation('site.search', 'contact.form', 'blog.grid', 'blog.list', 'content.pages');
     for (const id of ['site.search', 'blog.grid', 'blog.list', 'content.pages']) expect(namedFields(s, placed[id]), id).toEqual([]);
