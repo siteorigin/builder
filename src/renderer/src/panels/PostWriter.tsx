@@ -37,7 +37,8 @@ import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
 import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
-import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
+import { wordCountLabel } from '../lib/word-count';
+import { articleProblem, articleWords, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, watchWordCount, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
 import { MAX_POST_TITLE, futureDateWarning, futureDraftNote, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
 import { PostTermFields, postTaxonomies } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
@@ -549,6 +550,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     agreed.current = entry.body;
     if (focused) placeCaret(el, caret);
   }, [entry.body]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The text's length, counted as the site counts it for its reading time: once the writer shows, then as the text rests
+  // after a change (typing, a paste, a picture, an undo, the saved text shown). Not for text the writer cannot show, nor
+  // while it is put away. Placed after the effects that show the text, so the first count reads it.
+  const countWords = collectionHasBody(collection.settings) && !unreadable;
+  const [words, setWords] = useState<number | null>(null);
+  useEffect(() => {
+    const el = root.current;
+    if (!el || !countWords || hidden) return;
+    return watchWordCount(el, () => articleWords(el, getState().snapshot?.state ?? state), setWords);
+  }, [bodyOn, countWords, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   // Gone from the project: unsaved text stays, with a way to copy it or let it go; with nothing unsaved, the writer lets
   // go of the post. Back again (an Undo of its removal): its text is saved as usual.
   // A save that answered 'gone' for a post that is here (it came back meanwhile) is saved again too.
@@ -1714,9 +1725,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             ))}
               </span>
             ))}
-            <span className="post-block-name" aria-hidden="true">
-              {blockLabel[pressed.block] ?? ''}
-              {pressed.lang ? ` · ${pressed.lang}` : ''}
+            {/* The block at the caret, then the text's length: never announced as it changes (no live region), read
+                when reached. They wrap below the tools together when the writer is narrow. */}
+            <span className="post-tools-meta">
+              <span className="post-block-name" aria-hidden="true">
+                {blockLabel[pressed.block] ?? ''}
+                {pressed.lang ? ` · ${pressed.lang}` : ''}
+              </span>
+              {countWords && words !== null && <span className="post-word-count">{wordCountLabel(words)}</span>}
             </span>
           </div>
           </Hideable>

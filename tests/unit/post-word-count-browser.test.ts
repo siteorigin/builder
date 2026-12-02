@@ -1,0 +1,288 @@
+/**
+ * The article writer's word count and reading time (#3029), in the real writer, store and stylesheet in a real browser,
+ * over a stand-in for the preload bridge: counted once the writer shows, again once typing pauses (never on each key),
+ * after Undo and Redo, and when the saved text replaces what was typed. Never a live region; not shown for entries
+ * without text; and at the end of the formatting bar, clear of the block name, however narrow the writer.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { ProjectState, RichText } from '@shared/types';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import { assetUsages } from '@engine/apply';
+import { run } from './fixtures/seo-site';
+// Imported only so a change to the writer, its count or its styles reaches this test through the import graph (CI runs
+// the tests a pull request's changes reach). The page bundles the writer for the browser below.
+import '../../src/renderer/src/panels/PostWriter.tsx?raw';
+import '../../src/renderer/src/panels/PostsPanel.css?raw';
+import '../../src/renderer/src/lib/post-dom.ts?raw';
+import '../../src/renderer/src/lib/word-count.ts?raw';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://post-word-count.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { applyOperations } from ${src('engine/apply')};`,
+  `import { registerPacks } from ${src('catalogue/index')};`,
+  'registerPacks(window.__packs);',
+  'window.store = useStore;',
+  'window.mount = (state, collectionId, entryId, assetUsage) => {',
+  '  flushSync(() => useStore.setState({',
+  "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
+  "    leftTab: 'posts', post: { collectionId, entryId }, postView: 'write', contentCollection: collectionId",
+  '  }));',
+  "  flushSync(() => createRoot(document.getElementById('writer')).render(h(PostWriter, { hidden: false })));",
+  '};',
+  // Main's side of an edit and of History: each edit a step, Undo and Redo moving between them.
+  'window.past = []; window.future = [];',
+  'const show = (state, s) => { const revision = s.revision + 1; useStore.setState({ snapshot: { ...s, state, revision, history: { canUndo: window.past.length > 0, canRedo: window.future.length > 0, entries: [] } } }); return revision; };',
+  'window.edit = async (batch) => {',
+  '  await new Promise((r) => setTimeout(r, 20));',
+  '  const s = useStore.getState().snapshot;',
+  "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== s.revision) return { ok: false, revision: s.revision, error: { code: 'STALE_REVISION', message: 'Stale' } };",
+  '  const r = applyOperations(s.state, batch.operations);',
+  '  window.past.push(s.state); window.future = [];',
+  '  return { ok: true, revision: show(r.state, s), results: r.results };',
+  '};',
+  'window.step = async (action) => {',
+  '  const s = useStore.getState().snapshot;',
+  '  const [from, to] = action === "undo" ? [window.past, window.future] : [window.future, window.past];',
+  '  if (!from.length) return { ok: false, revision: s.revision };',
+  '  to.push(s.state);',
+  '  return { ok: true, revision: show(from.pop(), s) };',
+  '};',
+  // The entry's text, saved somewhere else: the project changes under the writer.
+  'window.replaceBody = (body) => { const s = useStore.getState().snapshot; const c = s.state.collections.posts; const e = c.entries.en_one; useStore.setState({ snapshot: { ...s, revision: s.revision + 1, state: { ...s.state, collections: { ...s.state.collections, posts: { ...c, entries: { ...c.entries, en_one: { ...e, body } } } } } } }); };',
+  'window.savedBody = () => useStore.getState().snapshot.state.collections.posts.entries.en_one.body;'
+].join('\n');
+
+const BRIDGE = `
+  const answers = {
+    'project.apply': (batch) => window.edit(batch),
+    'project.undo': () => window.step('undo'),
+    'project.redo': () => window.step('redo'),
+    'project.snapshot': () => Promise.resolve(window.store.getState().snapshot)
+  };
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => (answers[path] ? answers[path](...args) : path === 'on' ? () => {} : Promise.resolve(undefined))
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<{ script: string; styles: string }> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [{ name: 'post-word-count', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The writer did not bundle');
+  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+}
+
+const para = (text: string): RichText => [{ type: 'p', spans: [{ text }] }];
+const words = (n: number, w = 'word') => Array.from({ length: n }, () => w).join(' ');
+
+/** A blog whose one post holds `body`, and a team list whose entries have no text. */
+function site(body: RichText): ProjectState {
+  return run(
+    createStarterState('business', 'Riverside Studio', false),
+    { type: 'collection.create', collectionId: 'posts' },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'Post 1', publishedAt: '2027-03-02', body },
+    { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } },
+    { type: 'entry.create', collectionId: 'team', entryId: 'en_ann', title: 'Ann' }
+  );
+}
+
+describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let built: { script: string; styles: string };
+  let page: Page;
+  let errors: string[];
+
+  const readout = () => page.locator('#writer .post-word-count');
+  const count = () => readout().textContent();
+
+  async function open(body: RichText, opts: { collection?: string; entry?: string; width?: number; clock?: boolean } = {}) {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    if (opts.clock) await page.clock.install();
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${built.styles}</style><body><div id="writer" style="display:flex;width:${opts.width ?? 900}px;height:800px"></div><script>${BRIDGE}window.__packs = ${JSON.stringify(listThemes()).replace(/</g, '\\u003c')};</script><script src="/app.js"></script></body>` })
+    );
+    await page.goto(`${SITE}/`);
+    const state = site(body);
+    await page.evaluate(([state, c, e, usage]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(state, c, e, usage), [state as unknown, opts.collection ?? 'posts', opts.entry ?? 'en_one', assetUsages(state)] as const);
+    await page.locator('#writer .post-title-input').waitFor();
+  }
+  /** The page's timers stopped, to be moved on with `page.clock.runFor`. */
+  async function pauseClock() {
+    // The page's time runs on between reading it and pausing: a target it has already passed is tried again, later.
+    for (let tries = 0; ; tries++) {
+      try {
+        await page.clock.pauseAt((await page.evaluate<number>('Date.now()')) + 50);
+        return;
+      } catch (e) {
+        if (tries >= 4) throw e;
+      }
+    }
+  }
+  const saved = () => page.evaluate<string>('JSON.stringify(window.savedBody())');
+  /** Words typed at the caret, as one edit (a Text node's own words changed). */
+  const insert = (text: string) => page.evaluate(`document.execCommand('insertText', false, ${JSON.stringify(text)})`);
+  /** The caret at the end of the text. */
+  async function caretAtEnd() {
+    await page.locator('#writer .post-body').click();
+    await page.keyboard.press('ControlOrMeta+End');
+  }
+
+  beforeAll(async () => {
+    [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page?.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  it('reads an empty post as 0 words, with no reading time, and longer ones with their minutes as the site rounds them', async () => {
+    for (const [body, label] of [
+      [[], '0 words'],
+      [para('Hello.'), '1 word · 1 min read'],
+      [para(words(200)), '200 words · 1 min read'],
+      [para(words(201)), '201 words · 2 min read']
+    ] as const) {
+      await open(body as RichText);
+      await expect.poll(count).toBe(label);
+      expect(await readout().isVisible()).toBe(true);
+      await page.context().close();
+    }
+  });
+
+  it('counts what is typed once the typing pauses, not on each key, and is never a live region', async () => {
+    await open(para('One two three'), { clock: true });
+    await expect.poll(count).toBe('3 words · 1 min read');
+    // Neither it nor anything holding it is announced as it changes; it is read when reached, in the toolbar.
+    expect(await page.evaluate(`!!document.querySelector('#writer .post-word-count').closest('[aria-live], [role="status"], [role="alert"], [role="log"], [aria-hidden="true"]')`)).toBe(false);
+    expect(await page.getByRole('toolbar', { name: 'Formatting' }).ariaSnapshot()).toContain('3 words · 1 min read');
+    await caretAtEnd();
+    await pauseClock();
+    // Two edits 300ms apart: no count 400ms after the first, one 400ms after the last, before the text is saved.
+    await insert(' four');
+    await page.clock.runFor(300);
+    await insert(' five');
+    await page.clock.runFor(300);
+    expect(await count()).toBe('3 words · 1 min read');
+    await page.clock.runFor(150);
+    await expect.poll(count).toBe('5 words · 1 min read');
+    expect(await saved()).not.toContain('five');
+    await page.keyboard.type(' six seven');
+    await page.clock.runFor(450);
+    await expect.poll(count).toBe('7 words · 1 min read');
+  });
+
+  it('follows Undo, Redo and a paste', async () => {
+    await open(para('One two'));
+    await expect.poll(count).toBe('2 words · 1 min read');
+    await caretAtEnd();
+    await page.keyboard.type(' three four');
+    await expect.poll(count).toBe('4 words · 1 min read');
+    // Saved as its own step, then taken back and brought back again.
+    await expect.poll(saved).toContain('three four');
+    const tools = page.getByRole('toolbar', { name: 'Formatting' });
+    await tools.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(count).toBe('2 words · 1 min read');
+    expect(await page.locator('#writer .post-body').textContent()).toBe('One two');
+    expect(await saved()).not.toContain('three');
+    await tools.getByRole('button', { name: 'Redo' }).click();
+    await expect.poll(count).toBe('4 words · 1 min read');
+    // A paste of several paragraphs, on a line of its own.
+    await caretAtEnd();
+    await page.keyboard.press('Enter');
+    await page.evaluate(`{
+      const data = new DataTransfer();
+      data.setData('text/html', '<p>five six</p><p>seven <b>eight</b> nine</p>');
+      data.setData('text/plain', 'five six seven eight nine');
+      document.querySelector('#writer .post-body').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }`);
+    await expect.poll(count).toBe('9 words · 1 min read');
+    // The formatted copy, as its own paragraphs.
+    expect(await page.locator('#writer .post-body p').count()).toBe(3);
+  });
+
+  it('counts the saved text once it replaces what was typed', async () => {
+    await open(para('One two'), { clock: true });
+    await expect.poll(count).toBe('2 words · 1 min read');
+    await caretAtEnd();
+    await pauseClock();
+    // Saved somewhere else while words typed here are still to be saved: the save stops and asks.
+    await page.keyboard.type(' three');
+    await page.evaluate(`window.replaceBody(${JSON.stringify(para(words(450, 'saved')))})`);
+    await page.clock.runFor(1000);
+    await page.getByRole('button', { name: 'Review the saved text' }).waitFor();
+    await expect.poll(count).toBe('3 words · 1 min read');
+    expect(await page.locator('#writer .post-body').textContent()).toBe('One two three');
+    expect(await saved()).toContain('saved saved');
+    await page.getByRole('button', { name: 'Review the saved text' }).click();
+    await page.getByRole('button', { name: 'Use the saved text' }).click();
+    await page.clock.runFor(500);
+    await expect.poll(count).toBe('450 words · 3 min read');
+  });
+
+  it('is not shown for an entry without text', async () => {
+    await open([], { collection: 'team', entry: 'en_ann' });
+    expect(await page.locator('#writer .post-title-input').inputValue()).toBe('Ann');
+    expect(await readout().count()).toBe(0);
+    expect(await page.locator('#writer .post-body').count()).toBe(0);
+  });
+
+  it('stays whole at the end of the formatting bar, clear of the block name, as the writer narrows', async () => {
+    for (const width of [900, 700, 640, 600, 380]) {
+      await open(para(words(1234)), { width });
+      await expect.poll(count).toBe('1,234 words · 7 min read');
+      await page.locator('#writer .post-body').click();
+      await expect.poll(() => page.locator('#writer .post-block-name').textContent()).toBe('Paragraph');
+      const geometry = await page.evaluate(`(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        const bar = box('#writer .post-tools');
+        const name = box('#writer .post-block-name');
+        const words = document.querySelector('#writer .post-word-count');
+        const w = words.getBoundingClientRect();
+        const overlaps = name.width > 0 && name.left < w.right && w.left < name.right && name.top < w.bottom && w.top < name.bottom;
+        return {
+          inside: w.left >= bar.left && w.right <= bar.right + 0.5 && w.top >= bar.top && w.bottom <= bar.bottom,
+          // At the bar's end, inside its padding.
+          atEnd: bar.right - w.right < 24,
+          nameShown: name.width > 0,
+          overlaps,
+          clipped: words.scrollWidth > words.clientWidth + 0.5,
+          oneLine: w.height < 24
+        };
+      })()`);
+      // A narrow writer (620px and under) leaves the block name out, as it did before the count.
+      expect(geometry, `at ${width}px`).toEqual({ inside: true, atEnd: true, nameShown: width > 620, overlaps: false, clipped: false, oneLine: true });
+      await page.context().close();
+    }
+  });
+});

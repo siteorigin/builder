@@ -15,6 +15,7 @@ import { entryRoute } from '@shared/collections';
 import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS } from '@engine/values';
 import { pastedMarkdownHtml } from '@shared/markdown-html';
 import { articleLinks, KEPT_LINK } from './article-links';
+import { wordCount } from '@shared/entry-fields';
 import { assetUrl } from './model';
 
 /** The class a check list carries, as the site's own lists do. */
@@ -241,6 +242,60 @@ function toDom(n: Node): RichDomNode | null {
  */
 export function readArticle(root: HTMLElement, state: ProjectState): RichText {
   return readText(root, () => articleDom(root), state);
+}
+
+/**
+ * The words the writer's text holds, counted as the site counts them for its reading time. Unlike readArticle, it
+ * changes nothing: links made in the writer are left to take their destinations when the text is next read to save.
+ */
+export function articleWords(root: HTMLElement, state: ProjectState): number {
+  return wordCount(blocksFromDom(articleDom(root), state.pages, articleLinks(state)).blocks);
+}
+
+/**
+ * Counts the words in `el` (with `count`) now, and again once its text has rested for `delay` ms (400) after a change: typing,
+ * a paste, a picture or table added, or the whole text drawn again (an undo, the saved text). Never on every keystroke.
+ * Words still being composed (an IME's candidates) are counted once the composition ends. Returns a function that
+ * stops watching.
+ */
+export function watchWordCount(el: HTMLElement, count: () => number, onCount: (words: number) => void, delay = 400): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let composing = false;
+  // A text the count cannot read (one too large for it) leaves the last count shown rather than stopping the writer.
+  const publish = () => {
+    let words: number;
+    try {
+      words = count();
+    } catch {
+      return;
+    }
+    onCount(words);
+  };
+  const schedule = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (!composing) publish();
+    }, delay);
+  };
+  const observer = new MutationObserver(schedule);
+  const onStart = () => (composing = true);
+  // A composition can end with nothing left to change (its last candidate already shown): it is counted now too.
+  const onEnd = () => {
+    composing = false;
+    schedule();
+  };
+  observer.observe(el, { subtree: true, childList: true, characterData: true });
+  el.addEventListener('compositionstart', onStart);
+  el.addEventListener('compositionend', onEnd);
+  publish();
+  return () => {
+    observer.disconnect();
+    el.removeEventListener('compositionstart', onStart);
+    el.removeEventListener('compositionend', onEnd);
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
 }
 
 /** One block of the writer's root (see readArticle), as the blocks the text stores for it. */
