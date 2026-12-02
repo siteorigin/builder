@@ -2078,25 +2078,31 @@ export type SourceSampleResult =
  */
 export interface SourceSyncStatus {
   lastSuccessAt?: string;
+  /** What the last sync that succeeded changed (#3064): its counts only, never what the source sent. */
+  lastCounts?: SourceSyncCounts;
   lastFailure?: { at: string; code: string };
+}
+
+/** How many entries a sync that succeeded added, changed, made drafts, deleted, kept or left alone, and pictures it added. */
+export interface SourceSyncCounts {
+  created: number;
+  updated: number;
+  unchanged: number;
+  unpublished: number;
+  removed: number;
+  kept: number;
+  images: number;
 }
 
 /** What a sync of a source changed, or why it changed nothing. */
 export type SourceSyncResult =
-  | {
+  | (SourceSyncCounts & {
       ok: true;
       revision: number;
-      created: number;
-      updated: number;
-      unchanged: number;
-      unpublished: number;
-      removed: number;
-      kept: number;
-      images: number;
       /** The collection's order was written to follow the order the source gave its records in (#2245). */
       reordered?: boolean;
       droppedLinks?: SourceDroppedLinks;
-    }
+    })
   | { ok: false; message: string; code?: string };
 
 /**

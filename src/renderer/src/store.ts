@@ -457,6 +457,8 @@ export interface State {
   shareOpen: boolean;
   /** The publish to a host under way, or the last one's outcome until it is seen (lib/hosting-run.ts, #2650). */
   hostingRun: HostingRunView | null;
+  /** The external source syncing now, in the project opening it was asked in (lib/source-sync.ts, #3064). */
+  sourceSyncing: { opening: string; collectionId: string; sourceId: string } | null;
   /**
    * The toolbar's Publish changes popover (#2650): open and taking focus, open without taking it (a result that came
    * after it was put away), open on the site as it stands without publishing (`inspect`, from the state beside the
@@ -730,6 +732,7 @@ const live = create<State>((set) => ({
   livePresence: null,
   shareOpen: false,
   hostingRun: null,
+  sourceSyncing: null,
   publishOpen: false,
   notes: null,
   notesOpen: false,

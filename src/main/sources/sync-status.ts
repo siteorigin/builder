@@ -9,8 +9,8 @@ import { atomicWrite, toJson } from '../project/fsutil';
 /**
  * How each external source's syncs in the editor last went (#1859), kept in the project's local state
  * (`.siteorigin/source-sync.json`): never in its documents, so no export, version or undo carries it, and a failed sync
- * still changes nothing in the project. Only the times and a failure's code are kept, never its words, which may name
- * what the source sent.
+ * still changes nothing in the project. Only the times, the last success's counts and a failure's code are kept, never
+ * a failure's words or any record, which may name what the source sent.
  */
 
 export const SOURCE_SYNC_FILE = 'source-sync.json';
@@ -19,9 +19,12 @@ export const SOURCE_SYNC_FILE = 'source-sync.json';
 const MAX_FILE_BYTES = 256 * 1024;
 
 const ISO = z.string().max(40).refine((v) => !Number.isNaN(Date.parse(v)));
+const COUNT = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const COUNTS_SCHEMA = z.object({ created: COUNT, updated: COUNT, unchanged: COUNT, unpublished: COUNT, removed: COUNT, kept: COUNT, images: COUNT }).strict();
 const STATUS_SCHEMA = z
   .object({
     lastSuccessAt: ISO.optional(),
+    lastCounts: COUNTS_SCHEMA.optional(),
     lastFailure: z.object({ at: ISO, code: z.string().max(40) }).strict().optional()
   })
   .strict();
@@ -81,6 +84,8 @@ export function withSyncResult(statuses: Record<string, SourceSyncStatus>, known
   const out: Record<string, SourceSyncStatus> = {};
   for (const [id, status] of Object.entries(statuses)) if (known.has(id) && id !== sourceId) out[id] = status;
   const was = Object.hasOwn(statuses, sourceId) ? statuses[sourceId] : {};
-  out[sourceId] = r.ok ? { lastSuccessAt: at } : { ...(was.lastSuccessAt ? { lastSuccessAt: was.lastSuccessAt } : {}), lastFailure: { at, code: sourceSyncFailureCode(r.code) } };
+  out[sourceId] = r.ok
+    ? { lastSuccessAt: at, lastCounts: { created: r.created, updated: r.updated, unchanged: r.unchanged, unpublished: r.unpublished, removed: r.removed, kept: r.kept, images: r.images } }
+    : { ...(was.lastSuccessAt ? { lastSuccessAt: was.lastSuccessAt } : {}), ...(was.lastCounts ? { lastCounts: was.lastCounts } : {}), lastFailure: { at, code: sourceSyncFailureCode(r.code) } };
   return out;
 }

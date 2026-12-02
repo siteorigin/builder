@@ -6088,7 +6088,7 @@ export class Controller {
     const saved = s.state.sources?.[sourceId];
     const { [sourceId]: status, ...rest } = statuses;
     const same = !!was && !!saved && sourceFingerprint(was) === sourceFingerprint(saved);
-    const next = same && status.lastSuccessAt ? { ...rest, [sourceId]: { lastSuccessAt: status.lastSuccessAt } } : rest;
+    const next = same && status.lastSuccessAt ? { ...rest, [sourceId]: { lastSuccessAt: status.lastSuccessAt, ...(status.lastCounts ? { lastCounts: status.lastCounts } : {}) } } : rest;
     if (this.session === s) this.sourceSyncStatus = next;
     const written = this.writeSyncStatus(s, next);
     if (this.session === s && !this.closing) this.sendSnapshot();
