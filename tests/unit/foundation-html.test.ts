@@ -696,6 +696,8 @@ describe('features.grid (#3284)', () => {
     asset('as_tall', 'static/media/tall.png', 'image/png', 300, 400);
     asset('as_almost', 'static/media/almost.png', 'image/png', 1250, 1000);
     asset('as_word', 'static/media/word.svg', 'image/svg+xml', 240, 60);
+    asset('as_photo', 'static/media/photo.jpg', 'image/jpeg', 1400, 1000);
+    asset('as_banner', 'static/media/banner.jpg', 'image/jpeg', 2400, 1000);
     const out = authoredHtml('features.grid', {
       items: [
         card('a', { assetId: 'as_app', alt: 'Acme Forms' }),
@@ -703,10 +705,12 @@ describe('features.grid (#3284)', () => {
         card('c', { assetId: 'as_tall', alt: 'A phone' }),
         card('d'),
         card('e', { assetId: 'as_almost', alt: 'Almost square' }),
-        card('f', { assetId: 'as_word', alt: 'Acme wordmark' })
+        card('f', { assetId: 'as_word', alt: 'Acme wordmark' }),
+        card('g', { assetId: 'as_photo', alt: 'A photo' }),
+        card('h', { assetId: 'as_banner', alt: 'A banner' })
       ]
     });
-    const [app, shot, tall, plain, almost, word] = cards(out).map(mark);
+    const [app, shot, tall, plain, almost, word, photo, banner] = cards(out).map(mark);
     const picture = (file: string, alt: string) => new RegExp(`^<img\\b[^>]*src="/media/${file.replace('.', '\\.')}"[^>]*alt="${alt}"[^>]*/?>$`);
     expect(app).toMatch(picture('app.svg', 'Acme Forms'));
     expect(shot).toMatch(picture('shot.jpg', 'The dashboard'));
@@ -714,13 +718,13 @@ describe('features.grid (#3284)', () => {
     expect(almost).toMatch(picture('almost.png', 'Almost square'));
     expect(word).toMatch(picture('word.svg', 'Acme wordmark'));
     // Only the photo's shape runs across the card; a square, a portrait, a nearly square picture and a wordmark are marks.
-    expect(shot).toMatch(classed('features__image--wide'));
+    for (const m of [shot, photo, banner]) expect(m).toMatch(classed('features__image--wide'));
     for (const m of [app, tall, almost, word]) {
       expect(m).toMatch(classed('features__image'));
       expect(m).not.toMatch(classed('features__image--wide'));
     }
     // No icon beside a picture, and the card without one keeps its icon.
-    for (const m of [app, shot, tall, almost, word]) expect(m).not.toContain('<svg');
+    for (const m of [app, shot, tall, almost, word, photo, banner]) expect(m).not.toContain('<svg');
     expect(plain).toMatch(/^<svg\b[^>]*>[\s\S]*<\/svg>$/);
     expect(plain).toMatch(classed('features__icon'));
   });

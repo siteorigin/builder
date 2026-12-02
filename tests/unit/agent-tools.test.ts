@@ -1842,13 +1842,15 @@ describe('selection tools', () => {
       (s) => void (s.assets.assets.a_appmark1 = { id: 'a_appmark1', name: 'Acme Forms', file: 'static/assets/acme-1a2b3c4d.svg', mime: 'image/svg+xml', bytes: 1000, width: 64, height: 64, hash: 'a_appmark1', kind: 'image', createdAt: '2026-01-01T00:00:00Z' })
     );
     expect(session.state.components[nodeAt(session.state, 2).definitionId as string].componentId).toBe('features.grid');
-    const before = (nodeAt(session.state, 2).props.items as ListItem[])[0];
+    const cards = nodeAt(session.state, 2).props.items as ListItem[];
+    const before = cards[0];
     target = before.id;
     const { result } = await run('Use the Acme Forms logo on the first card, then take it off', { ...heroRef(session.state), nodeId: pageAt(session.state, '/')!.rootIds[2] });
     expect(result?.status).toBe('completed');
     expect(set).toEqual({ assetId: 'a_appmark1', alt: 'Acme Forms' });
-    const after = (nodeAt(session.state, 2).props.items as ListItem[])[0];
-    expect(after).toEqual({ ...before, image: { assetId: null, alt: '' } });
+    const after = nodeAt(session.state, 2).props.items as ListItem[];
+    expect(after[0]).toEqual({ ...before, image: { assetId: null, alt: '' } });
+    expect(after.slice(1)).toEqual(cards.slice(1));
   });
 
   /** The instructions a focused run on the home page's card grid starts with: Foundation's managed design of it when `managed`. */
