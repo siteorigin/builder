@@ -1059,8 +1059,13 @@ export const setState = (p: Partial<State>) => {
     // The dock and the AI column are both on the right: whichever shows is the one panel there.
     const right = (p.dockOpen ?? before.dockOpen) || (p.aiOpen ?? before.aiOpen);
     if ((p.leftTab === undefined ? before.leftTab : p.leftTab) && right) {
-      // Bringing a panel forward in a compact window gives it the other panel's room.
-      p = p.dockOpen || p.aiOpen ? { ...p, leftTab: null } : { ...p, dockOpen: false, aiOpen: false };
+      // Bringing a panel forward in a compact window gives it the other panel's room. Nothing gives the right side's back
+      // (#3008), so the AI column put away for the sidebar is the author's choice, as hiding it would be.
+      if (p.dockOpen || p.aiOpen) p = { ...p, leftTab: null };
+      else {
+        if ((p.aiOpen ?? before.aiOpen) && !layoutDriven) aiAsked = true;
+        p = { ...p, dockOpen: false, aiOpen: false };
+      }
     }
   }
 

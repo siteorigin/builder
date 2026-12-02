@@ -71,6 +71,7 @@ import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type FrameSide } from '
 import { formSendOf, formsOf, practiceSentNote, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../lib/form-practice';
 import { FormPractice } from './FormPractice';
 import { editWithAiOffered, isRemoteShell, loadedRevision, shellRole, structureOffered } from '../lib/remote-session';
+import { canvasPickPanel } from '../lib/right-rail';
 import { elementMenu } from '../lib/element-menu';
 import { SpacingHandles } from './SpacingHandles';
 import { QuickInsert } from './QuickInsert';
@@ -1416,7 +1417,9 @@ export function Canvas() {
           // A pick the pointer made on the page leaves no focus ring in the Inspector (#1476). Compared whole, as the
           // Inspector keys its content (a part named in Component Studio is a new panel).
           if (p.pointer === true) pointerPickOnPage({ changed: JSON.stringify(getState().selection ?? null) !== before, madeAt: held?.madeAt });
-          if (next && s.rightTab === 'styles') setState({ rightTab: 'inspect' });
+          // The element picked shows in the Inspector, in the AI column's place where the AI shows (lib/right-rail).
+          const panel = next ? canvasPickPanel(getState()) : null;
+          if (panel) setState(panel);
           // A press of the pointer on the page makes the selection the keyboard's target (lib/clip-keys, #1361). Blurred
           // rather than moved, as pagePick does: the window's last input was a key, so a moved focus would draw a ring.
           if (keyboardLeavesPage(keyboardAt(s), { pointer: p.pointer, picked: !!next, held: !!held })) frameRef.current?.blur();

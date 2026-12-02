@@ -53,3 +53,12 @@ export function rightRailPress(s: RailState, id: RightRailId): Partial<State> | 
   if (rightRailPressed(s, id)) return { dockOpen: false };
   return id === 'styles' ? 'styles' : { rightTab: id, dockOpen: true };
 }
+
+/**
+ * What an element picked on the canvas asks of the right side: the Inspector, brought forward in the AI column's place
+ * where the AI shows (#3008), or in place of Site styles. A hidden right side stays hidden. Null when nothing changes.
+ */
+export function canvasPickPanel(s: Pick<State, 'aiOpen' | 'rightTab'>): Partial<State> | null {
+  if (s.aiOpen) return { rightTab: 'inspect', dockOpen: true };
+  return s.rightTab === 'styles' ? { rightTab: 'inspect' } : null;
+}

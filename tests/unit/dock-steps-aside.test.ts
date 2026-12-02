@@ -257,5 +257,7 @@ describe('dockStepsAside', () => {
   it('treats a project opening as a start, not a return', () => {
     expect(dockStepsAside(seo, { screen: 'editor', workspace: 'seo', dockOpen: true }, { ...o, fresh: true })).toEqual({ screen: 'editor', workspace: 'seo', dockOpen: false, dockSteppedAside: true });
     expect(dockStepsAside(seo, { screen: 'editor', workspace: null, dockOpen: true }, { ...o, fresh: true })).toEqual({ screen: 'editor', workspace: null, dockOpen: true, dockSteppedAside: false });
+    // Opened with the AI column, the right panel never showed: no panel is owed for leaving the view (#3008, App).
+    expect(dockStepsAside(seo, { screen: 'editor', workspace: 'seo', aiOpen: true, dockOpen: false }, { ...o, fresh: true })).toEqual({ screen: 'editor', workspace: 'seo', aiOpen: true, dockOpen: false, dockSteppedAside: false });
   });
 });

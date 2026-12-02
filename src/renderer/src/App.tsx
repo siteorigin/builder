@@ -369,6 +369,9 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
   const was = getState().snapshot?.workspaceKey;
   // An opening from a recent project's card began at the click; any other, now.
   const since = getState().openingProject ? (getState().openingSince ?? performance.now()) : performance.now();
+  const layout = restoreLayout(local);
+  // The host's project in a live session opens without the AI column: its AI is the host's (#766).
+  const aiOpen = !isRemoteOpening(snap.workspaceKey) && layout.aiOpen;
   setState({
     ...(was && was !== snap.workspaceKey ? detachedRun() : {}),
     // A notice from the project that was open (or from the welcome screen) is not this project's.
@@ -388,16 +391,16 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     chatQueue: {},
     pageId,
     // Its sidebar, panel widths and page, as the outline from a click on its card already drew them (Welcome).
-    ...restoreLayout(local),
+    ...layout,
     previewScheme: 'system',
     // No saved view, or one this version does not have (a newer one's, a hand-edited file), opens the Inspector. The
     // host's project in a live session opens on the Inspector, without the AI column: its AI is the host's (#766).
     rightTab: isRemoteOpening(snap.workspaceKey) ? 'inspect' : restoreRightTab(local.rightTab),
-    ...(isRemoteOpening(snap.workspaceKey) ? { aiOpen: false } : {}),
+    aiOpen,
     // The right panel shows, as the last project's choice is not this one's, unless this project was left with the AI
-    // column showing: the right side holds one of them (#3008, store oneRightPanel). The outline from the project's card
-    // draws it so (EditorSkeleton).
-    dockOpen: true,
+    // column showing: the right side holds one of them (#3008), and a workspace it opens into owes no panel that never
+    // showed. The outline from the project's card draws it so (EditorSkeleton).
+    dockOpen: !aiOpen,
     // Drafts and the open conversation are this project's own; the conversation follows once it is loaded.
     chatDrafts: cleanDrafts(local.chatDrafts),
     chatImages: cleanImages(local.chatImages),

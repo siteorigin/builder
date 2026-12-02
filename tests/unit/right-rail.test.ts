@@ -94,6 +94,18 @@ describe('pressing a right rail button', () => {
     expect(rail.rightRailPress(at({ role: 'collaborator', aiOpen: true }), 'ai')).toEqual({ aiOpen: false });
   });
 
+  it('brings a remembered right panel view forward over a showing AI, never hiding it (#3008)', () => {
+    expect(rail.rightRailPress(at({ aiOpen: true }), 'inspect')).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.rightRailPress(at({ aiOpen: true, rightTab: 'styles' }), 'styles')).toBe('styles');
+  });
+
+  it('brings the Inspector forward for a canvas pick in the AI column’s place, and leaves a hidden right side hidden (#3008)', () => {
+    expect(rail.canvasPickPanel({ aiOpen: true, rightTab: 'styles' })).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.canvasPickPanel({ aiOpen: true, rightTab: 'inspect' })).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.canvasPickPanel({ aiOpen: false, rightTab: 'styles' })).toEqual({ rightTab: 'inspect' });
+    expect(rail.canvasPickPanel({ aiOpen: false, rightTab: 'inspect' })).toBeNull();
+  });
+
   it('hides the right panel from the Inspector’s button where Site styles is remembered but not offered, as the Inspector is what shows', () => {
     expect(rail.rightRailPress(at({ content: true, rightTab: 'styles' }), 'inspect')).toEqual({ dockOpen: false });
     expect(rail.rightRailPress(at({ role: 'copy-editor', rightTab: 'styles' }), 'inspect')).toEqual({ dockOpen: false });

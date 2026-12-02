@@ -569,7 +569,7 @@ export function Editor() {
       const from = beforeZoom.current;
       beforeZoom.current = null;
       // Only in the same workspace: one entered or left since (#2886) is the author's own choice of list.
-      if (from && from.opening === opening && (s.dockOpen || s.aiOpen) && !s.leftTab && s.workspace === from.workspace) setState({ leftTab: from.leftTab });
+      if (from && from.opening === opening && !s.leftTab && s.workspace === from.workspace) setState({ leftTab: from.leftTab });
       return;
     }
     if (!s.leftTab || !(s.dockOpen || s.aiOpen)) return;
@@ -893,8 +893,10 @@ export function Editor() {
             requestAnimationFrame(() => {
               const now = document.activeElement;
               if (now && now !== document.body && !now.closest('#editor-ai')) return;
+              // The right panel brought forward in the column's place takes focus (#3008); hidden on its own, the column gives
+              // focus back to where it came from.
               const dock = getState().dockOpen ? paneTarget('dock') : null;
-              (canFocus(back) ? back : (dock ?? document.querySelector<HTMLElement>('.rail-right [data-rail="ai"]')))?.focus();
+              (dock ?? (canFocus(back) ? back : document.querySelector<HTMLElement>('.rail-right [data-rail="ai"]')))?.focus();
             })
           );
         }

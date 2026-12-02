@@ -189,14 +189,15 @@ describe('the author’s choice, as subscribers see it', () => {
       // on the right panel next time.
       setState({ dockOpen: true });
       setState({ aiOpen: true });
-      // The compact layout's sidebar taking the right side's room is no choice about the AI.
+      // The compact layout's sidebar taking the right side's room puts the AI away for good (#3008): a choice too, so a
+      // right panel brought forward after it never leaves an AI saved as showing.
       win.innerWidth = 900;
       setState({ leftTab: 'layers' });
     } finally {
       off1();
       off2();
     }
-    expect(seen).toEqual([true, true, true, false]);
+    expect(seen).toEqual([true, true, true, true]);
   });
 });
 
