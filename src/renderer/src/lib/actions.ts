@@ -30,7 +30,7 @@ import { showAsset } from './place';
 import { endArrival, markArrival } from './arrival';
 import { claimForInsert } from './clip-keys';
 import type { InsertSpec } from './insert-search';
-import { elementWhere, insertAt, insertOps, insertRole, insertSelection, nodeBefore, nodeLabel, slotInsertAt, whereFor, whereText, type InsertAt, type InsertRole, type Where } from './insert-at';
+import { elementWhere, insertAt, insertOps, insertRole, insertSelection, listPlace, nodeBefore, nodeLabel, slotInsertAt, whereFor, whereText, type InsertAt, type InsertRole, type Where } from './insert-at';
 import { SLOT_NO_PLACE } from './slot-contract';
 import { clearSlotOps, moveOutOps, slotTitle } from './slot-overview';
 import { boundaryOf, codeTextFollowsPage, codeTextShown, codeTextTarget, codeTextDesc, computedAt, followsPageAt, inDefinition, keepPagesValid, listPropFor, refExists, refLabel, resolveRef, shownOrDefault, treeFor, type BridgeDesc, type CodeTextTarget } from './model';
@@ -691,7 +691,8 @@ export function insertPlan(spec: InsertSpec, snapshot: ProjectSnapshot | null = 
     return { role: 'element', at: snapshot && owner?.kind === 'component' ? slotInsertAt(snapshot.state, owner.id, getState().selection) : null };
   }
   const role = snapshot ? insertRole(snapshot.state, spec) : spec.primitive ? 'element' : 'section';
-  return { role, at: insertionPoint(role, getState().selection, snapshot, spec.definitionId, getState().slotTarget) };
+  const at = insertionPoint(role, getState().selection, snapshot, spec.definitionId, getState().slotTarget);
+  return { role, at: snapshot ? listPlace(snapshot.state, at, spec) : at };
 }
 
 /**

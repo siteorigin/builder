@@ -205,6 +205,18 @@ export function placeFor(state: ProjectState, owner: OwnerRef, role: InsertRole,
 }
 
 /**
+ * Where `spec` goes for `at`: a list (a collection's, or an entry's rows) never goes inside another, so one put into a
+ * selected repeat goes just after that repeat, in its own list, instead. Anything else, and anywhere else, at itself.
+ */
+export function listPlace(state: ProjectState, at: InsertAt | null, spec: InsertSpec): InsertAt | null {
+  if (spec.loop === undefined && spec.rows === undefined) return at;
+  const tree = at?.parentId ? treeFor(state, at.owner) : undefined;
+  if (!at?.parentId || !tree || own(tree.nodes, at.parentId)?.kind !== 'repeat') return at;
+  const info = findParent(tree, at.parentId);
+  return info ? { owner: at.owner, parentId: info.parentId, slot: info.slot, index: captionSafe(tree, info.parentId, info.index + 1) } : at;
+}
+
+/**
  * A component has one top-level element, the component itself: what would go beside it goes at the end of it, and
  * nothing can be inserted into one that holds nothing (a paragraph). A design from an older version without its one
  * root keeps the top level, where an element can be inserted to hold the others.

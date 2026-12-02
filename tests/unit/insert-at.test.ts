@@ -9,7 +9,7 @@ import { findParent } from '@engine/tree';
 import { quickItems } from '../../src/renderer/src/lib/inline-insert';
 import { generateProject, STYLES_DIR } from '@generator/index';
 import { STICKY_BELOW_HEADER } from '@shared/styles';
-import { definitionRole, elementWhere, heldSlot, insertAt, insertOps, insertRole, insertSelection, LAYOUT_STARTERS, nodeBefore, nodeLabel, placeFor, placementOf, sectionWhere, whereFor, type InsertAt } from '../../src/renderer/src/lib/insert-at';
+import { definitionRole, elementWhere, heldSlot, insertAt, insertOps, insertRole, insertSelection, LAYOUT_STARTERS, listPlace, nodeBefore, nodeLabel, placeFor, placementOf, sectionWhere, whereFor, type InsertAt } from '../../src/renderer/src/lib/insert-at';
 import { BASICS, basicSpec, type LayoutStarter } from '../../src/renderer/src/lib/insert-search';
 import { getTheme } from '@catalogue/index';
 import { projectDesign } from './fixtures/packs';
@@ -770,23 +770,55 @@ describe('the theme’s blocks go inside a layout (#664)', () => {
 });
 
 describe('an element inserted with a repeat selected goes inside the loop (#3117)', () => {
-  it('a selected repeat takes the element among its repeated children, not beside the loop', () => {
-    const p = exhibitors();
-    const owner: OwnerRef = { kind: 'component', id: p.cardDef };
-    const def = p.state.components[p.cardDef];
-    const root = def.tree!.rootIds[0];
-    const para = (def.tree!.nodes[root] as ElementNode).children[0];
-    // The card's paragraph moved into a loop over its rows.
-    def.tree!.nodes.rows = { id: 'rows', kind: 'repeat', list: { $prop: 'rows' }, children: [para] };
-    (def.tree!.nodes[root] as ElementNode).children = ['rows'];
-    expect(placeFor(p.state, owner, 'element', ref(owner, 'rows'))).toEqual({ owner, parentId: 'rows' });
-    expect(insertAt(p.state, owner, 'element', ref(owner, 'rows'))).toEqual({ owner, parentId: 'rows' });
-    // Another component placed there goes in the loop too.
-    expect(insertAt(p.state, owner, 'element', ref(owner, 'rows'), p.bandDef)).toEqual({ owner, parentId: 'rows' });
-    // A repeated child selected still takes the new element beside it, inside the loop.
-    expect(insertAt(p.state, owner, 'element', ref(owner, para))).toEqual({ owner, parentId: 'rows', slot: undefined, index: 1 });
-    // And the heading lands as the loop's last child.
-    const out = apply(p.state, insertOps(insertAt(p.state, owner, 'element', ref(owner, 'rows'))!, { primitive: 'heading' }, 'element'));
-    expect(out.state.components[p.cardDef].tree!.nodes.rows).toMatchObject({ kind: 'repeat', children: [para, out.results.at(-1)!.nodeId] });
+  /** A page whose Container holds a heading and a loop over a collection's entries, made as the editor makes them. */
+  function looped() {
+    let state = apply(createStarterState('blank', 'Homes', false), [
+      { type: 'collection.create', collectionId: 'homes', name: 'Homes', kind: 'structured', route: '/homes/', fields: { price: { type: 'number', label: 'Price' } } } as EditOperation
+    ]).state;
+    const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
+    let out = apply(state, [{ type: 'node.insert', owner, parentId: null, primitive: 'container' }]);
+    const box = out.results[0].nodeId as string;
+    out = apply(out.state, [
+      { type: 'node.insert', owner, parentId: box, primitive: 'heading', text: 'Homes' },
+      { type: 'node.insert', owner, parentId: box, primitive: 'repeat', query: { collectionId: 'homes' } }
+    ]);
+    const loop = out.results[1].nodeId as string;
+    out = apply(out.state, [{ type: 'node.insert', owner, parentId: loop, primitive: 'paragraph', text: 'A home' }]);
+    state = out.state;
+    return { state, owner, box, loop, item: out.results[0].nodeId as string };
+  }
+  const errors = (st: ProjectState) => validateState(st).filter((d) => d.severity === 'error');
+
+  it('a selected repeat takes the element at the end of what each item shows, not beside the loop', () => {
+    const p = looped();
+    expect(errors(p.state)).toEqual([]);
+    expect(placeFor(p.state, p.owner, 'element', ref(p.owner, p.loop))).toEqual({ owner: p.owner, parentId: p.loop });
+    const at = insertAt(p.state, p.owner, 'element', ref(p.owner, p.loop))!;
+    expect(at).toEqual({ owner: p.owner, parentId: p.loop });
+    expect(elementWhere(p.state, at)).toMatchObject({ lead: 'inside', target: nodeLabel(p.state, p.owner, p.loop) });
+    const out = apply(p.state, insertOps(at, { primitive: 'heading', text: 'Price' }, 'element'));
+    expect(home(out.state).nodes[p.loop]).toMatchObject({ kind: 'repeat', children: [p.item, out.results.at(-1)!.nodeId] });
+    expect(errors(out.state)).toEqual([]);
+    // A repeated item selected still takes the new element beside it, inside the loop.
+    expect(insertAt(p.state, p.owner, 'element', ref(p.owner, p.item))).toEqual({ owner: p.owner, parentId: p.loop, slot: undefined, index: 1 });
+    // A section still goes among the page's sections.
+    expect(insertAt(p.state, p.owner, 'section', ref(p.owner, p.loop))).toEqual({ owner: p.owner, parentId: null, index: 1 });
+  });
+
+  it('a list goes just after a selected repeat instead, since one list cannot hold another', () => {
+    const p = looped();
+    const at = insertAt(p.state, p.owner, 'element', ref(p.owner, p.loop));
+    const spec = { primitive: 'stack' as const, loop: 'homes' };
+    const beside = listPlace(p.state, at, spec)!;
+    expect(beside).toEqual({ owner: p.owner, parentId: p.box, slot: undefined, index: 2 });
+    const out = apply(p.state, insertOps(beside, spec, 'element'));
+    expect((home(out.state).nodes[p.box] as ElementNode).children).toEqual([expect.any(String), p.loop, out.results[0].nodeId]);
+    expect(errors(out.state)).toEqual([]);
+    // Put into the loop itself, the engine refuses it: what the move beside it avoids.
+    expect(() => apply(p.state, insertOps(at!, spec, 'element'))).toThrow(/another list/);
+    // Anything else, and anywhere else, keeps its place.
+    expect(listPlace(p.state, at, { primitive: 'heading' })).toBe(at);
+    const inBox = insertAt(p.state, p.owner, 'element', ref(p.owner, p.box));
+    expect(listPlace(p.state, inBox, spec)).toBe(inBox);
   });
 });
