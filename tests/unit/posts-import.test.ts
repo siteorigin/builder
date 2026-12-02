@@ -3105,8 +3105,11 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       page(12, live('Contact', 'contact', 'https://old.example/contact/'), '<p>Call us. <a href="https://old.example/about/">About</a>.</p>'),
       page(13, live('Menu', 'menu', 'https://old.example/menu/'), '<p>Bread.</p>')
     ]);
-    const aboutKey = importedPageId('https://old.example', '11');
-    const contactKey = importedPageId('https://old.example', '12');
+    const aboutId = importedPageId('https://old.example', '11');
+    const contactId = importedPageId('https://old.example', '12');
+    // Each offer is known by the imported page and the starter page both.
+    const aboutKey = `${aboutId}>${about.id}`;
+    const contactKey = `${contactId}>${contact.id}`;
 
     // Offered, and not taken unless chosen: each goes beside the starter's page, its old address lost.
     const asked = planPostImport(s, await read(file, s), '2026-11-24');
@@ -3129,15 +3132,19 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       ['Menu', false, '/menu/', null, null, true]
     ]);
     expect(plan.pages[0].notes).toContain('It takes the place of the starter’s page “About” at /about/, whose sections it replaces. Every link to that page leads here.');
-    expect(postImportPreview('r', plan).pageAddresses).toEqual({ kept: 2, pending: 0, lost: 1 });
+    expect(postImportPreview('r', plan)).toMatchObject({ pageAddresses: { kept: 2, pending: 0, lost: 1 }, starterPages: plan.starterPages });
+    // A choice made for another starter page, or for none, puts nothing in its place.
+    expect((await replacing(s, file, [`${aboutId}>${contact.id}`, aboutId])).plan.pages.map((p) => p.route)).toEqual(['/about-2/', '/contact-2/', '/menu/']);
 
     const page2 = after.pages[about.id];
-    expect([page2.title, page2.route, page2.importedFrom, page2.liveAddress, page2.seo.description]).toEqual(['About us', '/about/', aboutKey, '/about/', undefined]);
+    expect([page2.title, page2.route, page2.importedFrom, page2.liveAddress, page2.seo.description]).toEqual(['About us', '/about/', aboutId, '/about/', undefined]);
     expect(sectionsOf(after, '/about/')).toEqual([['intro.page', 'About us', null], ['content.text', '', ['Our story.']]]);
     // None of the starter's sections is left on it, and the starter's other page is as it was.
     expect(about.rootIds.some((id) => Object.hasOwn(page2.nodes, id))).toBe(false);
     expect(after.pages[contact.id]).toEqual(contact);
-    expect(Object.keys(after.pages)).not.toContain(aboutKey);
+    expect(Object.keys(after.pages)).not.toContain(aboutId);
+    // Listed where the starter page was, ahead of the new pages.
+    expect(after.site.pageOrder.slice(0, 3)).toEqual(s.site.pageOrder);
     // The menus and the imported page's link lead to it, where it was.
     const header = Object.values(after.site.shell.header.nodes)[0] as { props: { links: Array<{ label: string; link: { target: string } }> } };
     expect(header.props.links.find((l) => l.label === 'About')!.link.target).toBe(about.id);
@@ -3162,7 +3169,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const s = site();
     const about = at(s, '/about/')!;
     const aboutPage = (fields: Record<string, string> = {}, body = '<p>Our story.</p>') => page(11, { ...live('About us', 'about', 'https://old.example/about/'), ...fields }, body);
-    const offered = async (state: ProjectState, items: string[]) => planPostImport(state, await read(wxr(items), state), '2026-11-24', { replaceStarter: [importedPageId('https://old.example', '11')] });
+    const offered = async (state: ProjectState, items: string[]) => planPostImport(state, await read(wxr(items), state), '2026-11-24', { replaceStarter: [`${importedPageId('https://old.example', '11')}>${about.id}`] });
 
     expect((await offered(s, [aboutPage()])).starterPages).toHaveLength(1);
     // Its search description written, a section's words changed, or a section moved: the author's page now.
@@ -3189,6 +3196,16 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const twice = await offered(s, [aboutPage(), page(14, live('About again', 'about-again', 'https://old.example/about/'), '<p>Again.</p>')]);
     expect(twice.starterPages).toBeUndefined();
     expect(twice.pages.every((p) => p.pageId !== about.id)).toBe(true);
+    // Its old address spelled otherwise than the starter page's, which the website would not keep.
+    expect((await offered(s, [page(11, live('About us', 'About', 'https://old.example/About/'), '<p>Our story.</p>')])).starterPages).toBeUndefined();
+    // A link to one of its sections, which would go with them.
+    const anchored = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: s.site.homePageId }, nodeId: s.pages[s.site.homePageId].rootIds[0], prop: 'primaryLink', value: { type: 'page', target: about.id, anchor: 'team' } }] as EditOperation[]).state;
+    expect(isUntouchedStarterPage(anchored, about.id)).toBe(true);
+    expect((await offered(anchored, [aboutPage()])).starterPages).toBeUndefined();
+    // Exported before as a page of its own and since undone: it takes its own ID back, and with it the addresses it had.
+    const exported = structuredClone(s);
+    exported.published = { ...exported.published, pages: { '/about-2/': importedPageId('https://old.example', '11') } } as ProjectState['published'];
+    expect((await offered(exported, [aboutPage()])).starterPages).toBeUndefined();
     // Home is filled only as the old front page (#2155).
     const home = await offered(s, [page(11, live('Welcome', 'welcome', 'https://old.example/'), '<p>Hi.</p>')]);
     expect([home.starterPages, home.pages[0].pageId === s.site.homePageId]).toEqual([undefined, false]);

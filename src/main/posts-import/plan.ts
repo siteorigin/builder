@@ -28,6 +28,7 @@ import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
 import { NOT_IN_FOLDER } from '@shared/api';
 import { isUntouchedStarterPage } from '@catalogue/starters';
+import { pageLinkUses } from '@engine/page-links';
 
 /** Groupings an import fills, with the labels a new one gets. */
 const TAXONOMIES = { categories: 'Categories', tags: 'Tags' } as const;
@@ -753,15 +754,21 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const at = !pagesHere.has(p.key) && p !== intoHome && p.oldPath ? onWebsite(mount, p.oldPath) : null;
     if (at) claims.set(lower(at), (claims.get(lower(at)) ?? 0) + 1);
   }
+  // Exported before as a page of its own (and since undone), it keeps its own ID, so the addresses it had come back.
+  const exported = new Set(state.published?.pages && typeof state.published.pages === 'object' ? Object.values(state.published.pages) : []);
   const starterOffers = sourcePages.flatMap((p) => {
-    const key = wordpressId(p);
-    if (!key || pagesHere.has(p.key) || p === intoHome || p.draft || p.unread || !p.oldPath) return [];
+    const id = wordpressId(p);
+    if (!id || pagesHere.has(p.key) || p === intoHome || p.draft || p.unread || !p.oldPath || exported.has(id)) return [];
     const at = onWebsite(mount, p.oldPath);
     const held = at ? taken.get(lower(at)) : undefined;
-    if (!at || at === '/' || claims.get(lower(at)) !== 1 || held?.kind !== 'page' || [...pageIds.values()].includes(held.pageId) || !isUntouchedStarterPage(state, held.pageId)) return [];
+    // Spelled as the starter page's address is, so the address the old site had is the one the website keeps.
+    if (!at || at === '/' || claims.get(lower(at)) !== 1 || held?.kind !== 'page' || held.route !== at || [...pageIds.values()].includes(held.pageId) || !isUntouchedStarterPage(state, held.pageId)) return [];
+    // A link to one of its sections would lose its place once they go.
+    if (pageLinkUses(state, held.pageId).some((u) => !!u.link.anchor)) return [];
     // Its text cut short would make it a draft, which can't stand where a published page did.
     if (planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], ...gallerySection } : null, false, widgetPlacer(state, p, media, [])).cut) return [];
-    return [{ p, key, starter: state.pages[held.pageId] }];
+    // Known by the imported page and the starter page both: a choice made for one starter page never falls to another.
+    return [{ p, id, key: `${id}>${held.pageId}`, starter: state.pages[held.pageId] }];
   });
   const chosenStarters = new Set(opts.replaceStarter ?? []);
   const replacing = new Map(starterOffers.filter((o) => chosenStarters.has(o.key)).map((o) => [o.p.key, o.starter]));

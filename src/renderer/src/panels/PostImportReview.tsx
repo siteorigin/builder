@@ -320,7 +320,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     if (was.startsWith('starter:')) {
       const key = was.slice('starter:'.length);
       const group = [...(startersRef.current?.querySelectorAll<HTMLElement>('[data-starter-key]') ?? [])].find((g) => g.dataset.starterKey === key);
-      return group?.querySelector<HTMLInputElement>('input:checked')?.focus();
+      // Its choice gone from the new review, focus goes to the first choice that is left.
+      return (group ?? startersRef.current)?.querySelector<HTMLInputElement>('input:checked')?.focus();
     }
     const boxes = typesRef.current;
     (boxes?.querySelector<HTMLInputElement>('input:checked:enabled') ?? boxes?.querySelector<HTMLInputElement>('input:enabled'))?.focus();

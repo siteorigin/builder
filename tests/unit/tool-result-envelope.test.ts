@@ -930,6 +930,8 @@ describe('failures every tool shares (#744)', () => {
     expect(await refused('read_source', JSON.stringify({ definitionId: 'constructor' }))).toMatchObject({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT', message: 'Unknown component.' } });
     expect(await refused('read_page', '{"pageId": ')).toEqual({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT', message: 'Arguments were not valid JSON.', recoverable: true } });
     expect(await refused('apply_operations', JSON.stringify({ expectedRevision: 1, operations: [{ type: 'page.create', title: 'Shop', pageId: 'pg_mine' }] }))).toEqual({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT', message: 'page.create does not take a pageId.', recoverable: true } });
+    // Only a posts import knows a page was live at its address on another website (#3097).
+    expect(await refused('apply_operations', JSON.stringify({ expectedRevision: 1, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, liveAddress: true }] }))).toMatchObject({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT' } });
     expect(session.revision).toBe(1);
   });
 

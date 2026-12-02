@@ -1044,8 +1044,9 @@ function registerIpc() {
           [...new Set(postTypes as string[])],
           download === 'skip' || download === 'update' ? download : undefined,
           intoHome === true,
-          // The starter pages imported pages take the place of (#3097), by the IDs they are imported as: the plan offers no other.
-          Array.isArray(replaceStarter) ? [...new Set(replaceStarter.filter((k): k is string => typeof k === 'string' && /^pg_wp[0-9a-f]{24}$/.test(k)))].slice(0, 1000) : []
+          // The starter pages imported pages take the place of (#3097), each by the ID the page is imported as and the starter
+          // page's: the plan offers no other.
+          Array.isArray(replaceStarter) ? [...new Set(replaceStarter.filter((k): k is string => typeof k === 'string' && /^pg_wp[0-9a-f]{24}>[A-Za-z0-9_-]{1,64}$/.test(k)))].slice(0, 1000) : []
         )
       : { ok: false, message: 'Those post types can’t be imported.' }
   );

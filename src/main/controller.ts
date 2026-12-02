@@ -5802,7 +5802,7 @@ export class Controller {
     again?: { from: PendingPostImport; download?: string[] },
     /** The old site's front page goes on the Home page (#2155). */
     intoHome = false,
-    /** The starter pages imported pages take the place of, by the IDs they are imported as (#3097). */
+    /** The starter pages imported pages take the place of (#3097), by the keys the review offered them by. */
     replaceStarter: string[] = []
   ): Promise<PostImportReviewResult> {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };

@@ -416,8 +416,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
   });
 
   it('issue 3097: chooses whether an imported page replaces an untouched starter page, keeping each choice through a read again', async () => {
-    const A = 'pg_wp000000000000000000000001';
-    const C = 'pg_wp000000000000000000000002';
+    const A = 'pg_wp000000000000000000000001>pg_about';
+    const C = 'pg_wp000000000000000000000002>pg_contact';
     const review = (id: string, about: boolean, contact: boolean, intoHome = false): PostImportPreview =>
       preview([], {
         id,
