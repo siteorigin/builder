@@ -1,7 +1,7 @@
 import './SourceModal.css';
 import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type MutableRefObject, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { CircleAlert, CircleCheck, Code, FileCode2, FileText, ListPlus, Lock, Sparkles } from 'lucide-react';
-import { applyOps, api, markDraft, setState, toast, useStore, confirmDialog, warningsToast } from '../store';
+import { applyOps, api, markDraft, setState, toast, useStore, confirmDialog, warningsToast, clearWarningsToast } from '../store';
 import { CODE_DRAFT } from '../lib/pending';
 import { Field, Modal, Spinner, Tabs } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -589,8 +589,11 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved }: {
       // Save disables itself once the refreshed code shows nothing left to save; the focus keeper hands focus on.
       setSaved(true);
       onSaved?.();
-      if (r.fixed) toast(`Fixed and saved: ${r.fixed}`);
-      else if (r.warnings?.length) warningsToast('Saved', r.warnings);
+      if (r.fixed) {
+        clearWarningsToast(definitionId);
+        toast(`Fixed and saved: ${r.fixed}`);
+      } else if (r.warnings?.length) warningsToast('Saved', r.warnings, definitionId);
+      else clearWarningsToast(definitionId);
     } catch {
       setErrors([wrote ? WRITE_FAILED : CHECK_FAILED]);
     } finally {
@@ -1062,7 +1065,7 @@ export function NewCodeComponentModal() {
       const id = r?.[0]?.definitionId as string | undefined;
       if (!id) return setErrors([CREATE_FAILED]);
       if (checked.fixed) toast(`Fixed and created: ${checked.fixed}`);
-      else if (checked.warnings?.length) warningsToast('Created', checked.warnings);
+      else if (checked.warnings?.length) warningsToast('Created', checked.warnings, id);
       setState({ modal: null });
       await insert({ definitionId: id }, title);
     } catch {
