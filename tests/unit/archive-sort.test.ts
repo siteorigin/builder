@@ -241,6 +241,10 @@ describe('archive sort (#3116)', () => {
     settings.archiveSort = { field: 'field.displayOrder', direction: 'sideways' };
     expect(problems()).toEqual([expect.stringContaining('order of its index is damaged')]);
     expect(ids(hand)).toEqual(['ash', 'birch', 'cedar', 'dogwood', 'elm']);
+    // Anything else in it is damage too, and it is not applied.
+    settings.archiveSort = { field: 'field.displayOrder', direction: 'asc', by: 'hand' };
+    expect(problems()).toEqual([expect.stringContaining('order of its index is damaged')]);
+    expect(ids(hand)).toEqual(['ash', 'birch', 'cedar', 'dogwood', 'elm']);
     settings.archiveSort = { field: { toString: null }, direction: 'asc' };
     expect(problems()).toEqual([expect.stringContaining('order of its index is damaged')]);
     expect(validateState(hand).filter((d) => d.code === 'ENTRY_INVALID')).toEqual([]);

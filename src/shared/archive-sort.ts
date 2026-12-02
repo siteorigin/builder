@@ -19,7 +19,7 @@ type Shape = Pick<CollectionDoc, 'fields' | 'taxonomies'> & { archiveSort?: unkn
 /** A collection's archive sort and the kind of value it compares, while its fields can still give it; undefined otherwise. */
 export function archiveSortOf(settings: Shape): (ArchiveSort & { kind: BrowseSortKind }) | undefined {
   const s = settings.archiveSort as Partial<ArchiveSort> | undefined;
-  if (!s || typeof s !== 'object' || !(ARCHIVE_SORT_DIRECTIONS as readonly unknown[]).includes(s.direction)) return undefined;
+  if (!s || typeof s !== 'object' || Object.keys(s).length !== 2 || !(ARCHIVE_SORT_DIRECTIONS as readonly unknown[]).includes(s.direction)) return undefined;
   const kind = browseSortKind(settings, s.field);
   return kind ? { field: s.field!, direction: s.direction!, kind } : undefined;
 }

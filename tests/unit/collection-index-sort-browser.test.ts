@@ -147,6 +147,8 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Sort choice in Inde
       await field(page).selectOption('');
       await expect.poll(() => direction(page).count()).toBe(0);
 
+      // Each held to the revision it was made on.
+      expect(await page.evaluate('window.expected')).toBe(4);
       expect(await calls(page)).toEqual([
         update({ field: 'field.displayOrder', direction: 'asc' }),
         update({ field: 'field.displayOrder', direction: 'desc' }),

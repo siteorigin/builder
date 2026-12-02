@@ -32,12 +32,15 @@ export function CollectionIndexSort(props: { collectionId: string; name: string;
   /** Sends a change made from the sort shown, unless the project already holds another (`make` is given the one it holds). */
   const commit = (make: (now: ReturnType<typeof archiveSortOf>) => ArchiveSort | null | undefined, label: string) => {
     // Read as the project has it now: a change made from a panel drawn before the last one landed is not sent.
-    const now = getState().snapshot?.state.collections[collectionId]?.settings;
-    if (busy || !now || JSON.stringify(now.archiveSort) !== JSON.stringify(settings.archiveSort)) return;
+    const snapshot = getState().snapshot;
+    const now = snapshot?.state.collections[collectionId]?.settings;
+    if (busy || !snapshot || !now || JSON.stringify(now.archiveSort) !== JSON.stringify(settings.archiveSort)) return;
     const archiveSort = make(archiveSortOf(now));
     if (archiveSort === undefined) return;
     setSending({});
-    void commitOps([{ type: 'collection.update', collectionId, archiveSort }], label).then((r) => setSending(r?.ok ? { revision: r.revision } : null));
+    // Held to the revision it was made on, so main refuses it when another change (one this panel sent before it was
+    // closed and opened again, an Undo, the AI) landed meanwhile, rather than undo that change.
+    void commitOps([{ type: 'collection.update', collectionId, archiveSort }], label, undefined, snapshot.revision).then((r) => setSending(r?.ok ? { revision: r.revision } : null));
   };
 
   const chooseField = (field: string) => {
