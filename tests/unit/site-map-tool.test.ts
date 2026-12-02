@@ -63,7 +63,7 @@ describe('a large site', () => {
       partial: 'The map ran out of time before it read every sitemap. '.repeat(10),
       failed: [1, 2, 3].map((n) => ({ url: `https://acme.com/${'s'.repeat(190)}${n}.xml`, reason: 'It answered 503. '.repeat(10) }))
     });
-    for (const room of [1536, 3000]) {
+    for (const room of [1500, 1536, 3000]) {
       const first = summarize(wide, {}, room);
       expect(size(first.content)).toBeLessThanOrEqual(room);
       const rows = paths(first.content).length;
@@ -74,10 +74,22 @@ describe('a large site', () => {
     }
   });
 
-  it('shows a smaller section rather than none when the largest is too wide for its share', () => {
-    const { content } = summarize(siteOf([...Array.from({ length: 5 }, (_, i) => page(`/${'d'.repeat(150)}/${i}`)), page('/'), page('/about')]), {}, 400);
-    expect(content.sections).toEqual([{ prefix: '/', count: 2, sample: ['/', '/about'] }]);
-    expect(content.sectionsOmitted).toBe(1);
+  it('gives up its details before its pages when a long origin and reasons crowd a small room', () => {
+    const origin = `https://${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(60)}.com`;
+    const crowded: MappedSite = { origin, title: '題'.repeat(220), partial: 'The map ran out of time before it read every sitemap. '.repeat(10), sitemaps: [], failed: [1, 2, 3].map((n) => ({ url: `${origin}/${n}.xml`, reason: 'It answered 503.' })), offSite: 0, pages: Array.from({ length: 30 }, (_, i) => ({ url: `${origin}/s${i}/p`, path: `/s${i}/p`, source: 'sitemap' as const })) };
+    const out = summarize(crowded, {}, 1500);
+    expect(size(out.content)).toBeLessThanOrEqual(1500);
+    expect(paths(out.content).length).toBeGreaterThanOrEqual(1);
+    // A sample given up with its sections is never one fetch_web_page may read for it.
+    if (!out.content.sections) expect(out.shown).toEqual(crowded.pages.slice(0, paths(out.content).length).map((p) => p.url));
+  });
+
+  it('gives a wide section fewer samples rather than leaving out the sections after it', () => {
+    const { content } = summarize(siteOf([...Array.from({ length: 5 }, (_, i) => page(`/${'d'.repeat(150)}/${'e'.repeat(150)}${i}`)), page('/'), page('/about')]), {}, 1500);
+    const sections = content.sections as Array<{ prefix: string; sample: string[] }>;
+    expect(sections.map((g) => g.prefix.length > 100)).toEqual([true, false]);
+    expect(sections[0].sample.length).toBeLessThan(3);
+    expect(sections[1]).toEqual({ prefix: '/', count: 2, sample: ['/', '/about'] });
   });
 
   it('shows a long path whole when it fits on its own, and grants it', () => {

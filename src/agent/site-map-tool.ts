@@ -176,6 +176,15 @@ export function summarize(site: MappedSite, a: Pick<z.infer<typeof MAP_WEBSITE_A
     }
     head.sections = groups;
     if (groups.length < ranked.length) head.sectionsOmitted = ranked.length - groups.length;
+    // A small room with a long origin and reasons: what only adds detail gives way, so the pages still have room.
+    for (const key of ['sitemapsFailed', 'title', 'sections'] as const) {
+      if (size(head) <= room * 0.6 || !(key in head)) continue;
+      delete head[key];
+      if (key === 'sections') {
+        head.sectionsOmitted = ranked.length;
+        shown.length = 0;
+      }
+    }
   }
   // The pages from offset, as many as fit in what is left: always one, so reading on always moves.
   const pages: Array<Record<string, string>> = [];
