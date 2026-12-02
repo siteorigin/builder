@@ -74,6 +74,7 @@ describe('Component Studio sample content', () => {
       const values = {
         remote: 'https://api.example.com/v1/feed?limit=3',
         mail: 'mailto:hello@example.com',
+        phone: 'tel:+15551234',
         absolute: '/api/listings',
         sibling: './feed.json',
         parent: '../feed.json',
@@ -87,8 +88,8 @@ describe('Component Studio sample content', () => {
       for (const name of Object.keys(values)) expect(long, name).not.toHaveProperty(name);
     });
 
-    it('by its name: a URL, slug, key, symbol, currency or coordinate, whatever it holds', () => {
-      const values = { feedUrl: '', reviewsUrl: 'Reviews', propertySlug: 'Cliffside Lantern', APIKey: 'ABC123', currencySymbol: '$', currencyCode: 'USD', venueLatitude: '', longitude: '', supportEmail: 'Help' };
+    it('by its name: a URL, slug, key, symbol, currency, coordinate or address, whatever it holds', () => {
+      const values = { feedUrl: '', reviewsUrl: 'Reviews', propertySlug: 'Cliffside Lantern', APIKey: 'ABC123', currencySymbol: '$', currencyCode: 'USD', venueLatitude: '', longitude: '', lng: '', centerLon: '', address: '1 Harbour Road, Hobart', supportEmail: 'Help' };
       const long = longOf(text(values));
       for (const name of Object.keys(values)) expect(long, name).not.toHaveProperty(name);
     });

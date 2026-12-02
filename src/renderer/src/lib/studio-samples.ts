@@ -53,9 +53,9 @@ function longerRich(value: unknown): RichText | undefined {
 
 /**
  * Words of a property's name that mark a string a component reads as data rather than shows as copy: the last word
- * (`feedUrl`, `propertySlug`, `APIKey`, `currencySymbol`, `latitude`), or `currency` anywhere (`currencyCode`).
+ * (`feedUrl`, `propertySlug`, `APIKey`, `currencySymbol`, `latitude`, a map's `address`), or `currency` anywhere (`currencyCode`).
  */
-const DATA_NAME_WORDS = new Set(['url', 'uri', 'href', 'src', 'slug', 'endpoint', 'path', 'id', 'key', 'token', 'symbol', 'currency', 'email', 'domain', 'host', 'latitude', 'longitude', 'lat', 'lng', 'lon']);
+const DATA_NAME_WORDS = new Set(['url', 'uri', 'href', 'src', 'slug', 'endpoint', 'path', 'id', 'key', 'token', 'symbol', 'currency', 'email', 'domain', 'host', 'latitude', 'longitude', 'lat', 'lng', 'lon', 'address']);
 const nameWords = (name: string) => name.split(/(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|[_-]/u).map((w) => w.toLowerCase());
 function dataNamed(name: string): boolean {
   const words = nameWords(name);
