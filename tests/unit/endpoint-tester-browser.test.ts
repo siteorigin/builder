@@ -454,4 +454,12 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     expect(await page.locator('.ep-var-name', { hasText: 'SEARCH_KEY' }).count()).toBe(1);
     expect(await marks.count()).toBe(0);
   });
+
+  it('reads the variables again when they were changed in the code workspace, and not for its own changes (#3056)', async () => {
+    await openPanel();
+    await page.locator('.ep-env').waitFor();
+    // Declared from the code workspace's copy, which tells the others.
+    await page.evaluate(`window.__declared = [...window.__declared, 'FROM_WORKSPACE']; window.dispatchEvent(new CustomEvent('siteorigin:endpoint-env-changed', { detail: 'another-copy' }))`);
+    await page.locator('.ep-var-name', { hasText: 'FROM_WORKSPACE' }).waitFor();
+  });
 });

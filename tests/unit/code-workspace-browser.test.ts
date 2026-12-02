@@ -471,9 +471,12 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await vars.getByRole('button', { name: 'Change value' }).click();
     await vars.getByRole('button', { name: 'Clear value' }).click();
     await expect.poll(state).toBe('Not set on this computer');
+    // Every other copy of the variables (Site settings, behind the workspace) is told to read them again.
+    await page.evaluate(`window.__envChanged = 0; window.addEventListener('siteorigin:endpoint-env-changed', () => window.__envChanged++)`);
     await pane.getByLabel('Variable name').fill('MAIL_TOKEN');
     await pane.getByRole('button', { name: 'Add variable' }).click();
     await vars.getByText('MAIL_TOKEN').waitFor();
+    expect(await page.evaluate('window.__envChanged')).toBe(1);
     expect((await calls()).filter((c) => c[0] === 'env')).toEqual([
       ['env', { name: 'SEARCH_API_KEY', value: 'sk-secret' }, 'w1'],
       ['env', { name: 'SEARCH_API_KEY', value: null }, 'w1'],

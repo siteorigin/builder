@@ -179,6 +179,12 @@ export function EndpointTester({ opening, route, target, methods, previewReady, 
   );
 }
 
+/**
+ * Sent when a variable is changed from one copy of the variables (Site settings, the code workspace), with that copy's
+ * id: the others read them again, so none keeps showing what was there before (#3056).
+ */
+const ENV_CHANGED = 'siteorigin:endpoint-env-changed';
+
 /** The endpoints' environment variables: declared by name, each with a value kept on this computer or not. */
 /**
  * `publishLink`: Publish to web as a link to the Publish dialog. Off where opening it would replace a dialog with
@@ -239,9 +245,15 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
       if (writing.current) readLater.current = true;
       else read();
     };
+    // Changed from another copy: read again here too, after a change of this one's own under way.
+    const changed = (e: Event) => (e as CustomEvent<string>).detail !== ownId && shown();
     window.addEventListener(ENDPOINTS_SHOWN, shown);
-    return () => window.removeEventListener(ENDPOINTS_SHOWN, shown);
-  }, [opening]);
+    window.addEventListener(ENV_CHANGED, changed);
+    return () => {
+      window.removeEventListener(ENDPOINTS_SHOWN, shown);
+      window.removeEventListener(ENV_CHANGED, changed);
+    };
+  }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
   // Asked to read again: after a change of the author's under way, never in its place (its answer would be dropped).
   useEffect(() => {
     if (!readAgain) return;
@@ -285,6 +297,7 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
     }
     if (asked.current === n) setEnv(r.environment);
     setError(null);
+    window.dispatchEvent(new CustomEvent(ENV_CHANGED, { detail: ownId }));
     return true;
   };
   const add = async () => {
