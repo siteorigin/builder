@@ -444,6 +444,20 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'No e2e script locks and unlocks the design from the Project menu', owner: 'projects' }]
   },
   {
+    id: 'projects.publish-posts-live',
+    area: 'projects',
+    intent: 'Have Publish and Move to drafts in the writer update the live site at once, on a project bound to a host (#3069)',
+    start: 'A project open, bound to a host it publishes to in one click',
+    routes: ['command:publish-posts-live', 'panel:Site settings › Project › Update live site when publishing posts'],
+    outcome: 'Off by default; on, the writer’s Publish and Move to drafts say they update the bound site, save the post’s change, then publish the site as Publish changes does; a live-session guest never has the setting',
+    scenario: 'Blank starter · posts',
+    proof: [
+      { test: 'tests/unit/publish-posts-live-browser.test.ts', kind: 'unit', step: 'says Publish updates the bound site, then publishes the site once the post is published' },
+      { test: 'tests/unit/site-settings-destinations-browser.test.ts', kind: 'unit', step: 'keeps only the Project group in Content mode, open when the lock turns on' }
+    ],
+    gaps: [{ missing: 'No e2e script publishes a post to a fake host with the setting on', owner: 'projects' }]
+  },
+  {
     id: 'projects.tasks',
     area: 'projects',
     intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done',
