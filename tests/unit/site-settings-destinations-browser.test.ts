@@ -307,7 +307,9 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       await expect.poll(now).toMatchObject({ workspace: 'site', leftTab: 'site', modal: null, group, section });
       // Its control; API endpoints, which has none to name, lands on its own heading.
       await expect.poll(now).toMatchObject(section === 'site-endpoints' || section === 'site-search' ? { section } : { focused });
-      expect(await page.locator(`.site-settings-view [data-section="${section}"] .section-head[aria-expanded="true"]`).count()).toBe(1);
+      // Its section open: Site search and Redirects show their one section whole, as a card with no fold.
+      const whole = section === 'site-search' || section === 'site-redirects';
+      expect(await page.locator(whole ? `.site-settings-view .ssv-card[data-section="${section}"]` : `.site-settings-view [data-section="${section}"] .section-head[aria-expanded="true"]`).count()).toBe(1);
       // Only the shown group is on screen.
       expect(await page.locator('.ssv-group:not([hidden])').count()).toBe(1);
     });

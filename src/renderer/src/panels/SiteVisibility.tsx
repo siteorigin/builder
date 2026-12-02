@@ -15,7 +15,7 @@ export function siteVisibilityScope(site: SiteDoc): string | undefined {
 /** What the switch says under its label while it is on: what it does, and what it never does (keep visitors out). */
 export const SITE_NOINDEX_HINT = 'Search engines are asked not to list any page of the site. Anyone with its address can still open it.';
 /** What it says while it is off, so the line under it never reads as a request already made. */
-export const SITE_NOINDEX_OFF_HINT = 'Search engines may list the site’s pages. Turn this on for a staging site.';
+export const SITE_NOINDEX_OFF_HINT = 'Turn on to ask search engines not to list any page. Anyone with its address can still open it.';
 /** What it says while the site is held: the holding page is all there is to list. */
 export const HOLDING_NOINDEX_HINT = 'Search engines are asked not to list the holding page. On by default while visitors see it.';
 /** What it says while the site is Password protected: what visitors who give the password see. */
@@ -28,7 +28,7 @@ const PASSWORD_NOINDEX_OFF_HINT = 'Search engines may list the lock page. On by 
 export const SITE_VISIBILITY_HINTS: Record<SiteVisibilityMode, string> = {
   public: 'Once published, visitors see the whole website.',
   'coming-soon': 'Once published, visitors see one holding page at every address until the site launches. The project keeps every page.',
-  maintenance: 'Once published, visitors see one holding page at every address while the site is worked on. The project keeps every page.',
+  maintenance: 'Once published, visitors see one holding page at every address while the site is being worked on. The project keeps every page.',
   password: 'Once published, visitors see a lock page at every address until they enter the password, then the whole website.'
 };
 
@@ -187,7 +187,7 @@ export function SiteVisibilityFields({ site, onChange, opening, readOnly }: Prop
         label="Hide from search engines"
         hint={locked ? (on ? PASSWORD_NOINDEX_HINT : PASSWORD_NOINDEX_OFF_HINT) : held ? (on ? HOLDING_NOINDEX_HINT : HELD_NOINDEX_OFF_HINT) : on ? SITE_NOINDEX_HINT : SITE_NOINDEX_OFF_HINT}
         infoLabel="Hide from search engines"
-        info="The sitemap, llms.txt and Markdown copies are left out too, and each page’s own setting is kept for when this is turned off. It never keeps anyone out: for that, choose Password protected."
+        info="The sitemap, llms.txt and Markdown copies are left out too. Files such as PDFs are covered on hosts that read _headers or vercel.json; a Node.js server needs that header set at the server or proxy. It never keeps anyone out: choose Password protected, or limit who can reach it at your host or on your network."
       />
     </>
   );

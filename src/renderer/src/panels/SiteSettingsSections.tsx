@@ -66,7 +66,7 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
   if (group === 'search')
     return (
       // The group's one section, shown whole under the group's title rather than folded under a second one.
-      <div className="ssv-card" data-section="site-search">
+      <div className="ssv-card" data-section="site-search" tabIndex={-1} role="region" aria-labelledby="site-settings-search">
         {/* Keyed by the project's opening: an address typed in one project is never offered in the next. */}
         <SiteSearchFields key={`search-${opening}`} state={st} onChange={updSite} />
       </div>
@@ -74,7 +74,7 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
 
   if (group === 'redirects')
     return (
-      <div className="ssv-card" data-section="site-redirects">
+      <div className="ssv-card" data-section="site-redirects" tabIndex={-1} role="region" aria-labelledby="site-settings-redirects">
         {/* Keyed by the project's opening: a redirect half typed in one project is never offered in the next. */}
         <RedirectsFields key={`redirects-${opening}`} state={st} problems={snap.diagnostics ?? []} revision={snap.revision} />
       </div>

@@ -24,6 +24,7 @@
   .ssv-scroll .ssv-group .section { border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--border), var(--shadow-sm); }
   .ssv-card { display: flex; flex-direction: column; gap: 14px; min-width: 0; margin: 0; padding: 14px 16px 16px; }
   /* Titles step down by size as well as weight: the group's in the bar, each card's, then a part inside a card. */
+  .ssv-card[tabindex='-1']:focus:not(:focus-visible) { outline: none; }
   .ssv-card-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--text); }
   .ssv-scroll .ssv-group .section > .row { padding-right: 0; }
   .ssv-scroll .ssv-group .section-head { height: 48px; padding: 0 16px; border-radius: var(--r-md); outline-offset: 2px; font-size: 14px; }
