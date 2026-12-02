@@ -4,7 +4,7 @@ import { canonicalRels } from '@shared/link-rel';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
 import { asPlainLine, articleLines, articleOnly, cleanBlocks, cleanSpans, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, isTableBlock, startsAfresh, tableFits, type ArticleLinesState, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns, type RichRoutes } from '@shared/richtext';
 import { collectionRoutes, findEntry, isArchiveGrouping, isTermId } from '@shared/collections';
-import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
+import { archivePages, collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
 import { newId } from '@shared/ids';
 import { isCalendarDate } from '@shared/dates';
@@ -19,13 +19,8 @@ import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from 
 
 const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.hasOwn(rec, key) ? rec[key] : undefined);
 
-/** Where a link is stored decides what it may go to: a term's archive is kept only in rich text. */
+/** Where a link is stored decides what it may go to. */
 export interface LinkScope {
-  /**
-   * Whether the link is in rich text, which page text reads back by its address (see linkRoutes): an entry's page, or
-   * a category's or tag's archive (#2278).
-   */
-  text?: boolean;
   /** The collections' index addresses (collectionIndexRoutes), worked out once for a whole text rather than per link. */
   indexRoutes?: () => Record<string, string>;
   /**
@@ -37,13 +32,16 @@ export interface LinkScope {
   documents?: boolean;
 }
 
-/** The collection whose index is at `path` (as written, or escaped as a browser copies it), while the website has it. */
-function indexAt(state: ProjectState, path: string): string | undefined {
+/**
+ * The collection index, or a category's or tag's archive (#3140), at `path` (as written, or escaped as a browser copies
+ * it), while the website has it: the first page of either, found in one reading of the archive pages.
+ */
+function archiveAt(state: ProjectState, path: string): LinkValue | undefined {
   if (!path.startsWith('/') || path.startsWith('//')) return undefined;
-  const readable = readablePath(path);
-  const wanted = `/${readable.replace(/^\/+|\/+$/g, '')}/`.toLowerCase();
-  const routes = collectionIndexRoutes(state);
-  return Object.keys(routes).find((id) => routes[id].toLowerCase() === wanted);
+  const wanted = `/${readablePath(path).replace(/^\/+|\/+$/g, '')}/`.toLowerCase();
+  const found = archivePages(state).find((p) => p.page === 1 && p.route.toLowerCase() === wanted);
+  if (!found) return undefined;
+  return found.term ? { type: 'collection', target: found.collectionId, term: { taxonomy: found.term.taxonomy, id: found.term.id } } : { type: 'collection', target: found.collectionId };
 }
 
 /** A page link's section, written after its route or ID: empty or not an ID, there is no section to go to. */
@@ -73,7 +71,13 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     if (/^mailto:/i.test(v)) return normalizeLink({ type: 'email', target: v.slice(7) }, state, label);
     if (/^tel:/i.test(v)) return normalizeLink({ type: 'tel', target: v.slice(4) }, state, label);
     if (v.startsWith('#')) return normalizeLink({ type: 'anchor', target: v.slice(1) }, state, label);
-    if (v.startsWith(COLLECTION_LINK_PREFIX)) return normalizeLink({ type: 'collection', target: v.slice(COLLECTION_LINK_PREFIX.length) }, state, label);
+    // A collection's index, or one of its terms' archive written after it: `collection:posts/categories/soil` (#3140).
+    if (v.startsWith(COLLECTION_LINK_PREFIX)) {
+      const [target, taxonomy, term, ...rest] = v.slice(COLLECTION_LINK_PREFIX.length).split('/').map((x) => x.trim());
+      if (taxonomy === undefined) return normalizeLink({ type: 'collection', target }, state, label, scope);
+      if (!target || !taxonomy || !term || rest.length) fail(`${label}: "${v.slice(0, 60)}" is not collection:<ID> or collection:<ID>/<grouping>/<term>.`);
+      return normalizeLink({ type: 'collection', target, term: { taxonomy, id: term } }, state, label, scope);
+    }
     if (v.startsWith(DOCUMENT_LINK_PREFIX)) return normalizeLink({ type: 'document', target: v.slice(DOCUMENT_LINK_PREFIX.length) }, state, label);
     // An entry's page by the entry's ID, with an optional ?query.
     if (v.startsWith(ENTRY_LINK_PREFIX)) return normalizeLink({ type: 'entry', ...entryTarget(v.slice(ENTRY_LINK_PREFIX.length)) }, state, label);
@@ -84,9 +88,9 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     const page = Object.hasOwn(state.pages, path) ? path : Object.values(state.pages).find((p) => p.route === route || p.route === `/${route.replace(/^\/|\/$/g, '')}/`)?.id;
     if (page && hash < 0) return { type: 'page', target: page };
     if (page) return normalizeLink({ type: 'page', target: page, anchor: anchorOf(v.slice(hash + 1), label) }, state, label);
-    // Or a collection's index, by its address: the list of posts at /blog/.
-    const index = hash < 0 ? indexAt(state, path) : undefined;
-    if (index) return { type: 'collection', target: index };
+    // Or a collection's index, by its address (the list of posts at /blog/), or one of its terms' archive.
+    const archive = hash < 0 ? archiveAt(state, path) : undefined;
+    if (archive) return archive;
     fail(`${label}: "${v}" is not a page ID, route (with an optional #anchor), the address of a collection's index, entry:<entry ID>, https URL, mailto:, tel: or #anchor.`);
   }
   if (typeof v !== 'object') fail(`${label}: expected a link object.`);
@@ -134,9 +138,9 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       if (!c) fail(`${label}: collection "${target.slice(0, 60)}" does not exist.`);
       // Only an index the website has is somewhere to go: not a collection of records alone, nor one with its index off.
       if (!Object.hasOwn(scope.indexRoutes ? scope.indexRoutes() : collectionIndexRoutes(state), target)) fail(`${label}: the ${c!.settings.name} collection has no index on the website to link to.`);
-      // Text may go to one of its terms' archive instead, which shows the term's words alone while it has no published
-      // entry: the term must be one of the collection's.
-      const term = scope.text ? collectionTerm(c!, l.term, label) : undefined;
+      // Or to one of its terms' archive instead, in text or a link field (#2278, #3140), which shows the term's words
+      // alone while it has no published entry: the term must be one of the collection's.
+      const term = collectionTerm(c!, l.term, label);
       // An index is one list from its top: it has no sections to jump to, and opens a tab of its own when asked to.
       return { type, target, ...(term ? { term } : {}), ...(l.newTab ? { newTab: true } : {}) };
     }
@@ -294,7 +298,7 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   // Any text can link to an entry's page or a term's archive (#2278); only an article has an article's forms.
   const isArticle = !!textScope.article;
   let indexes: Record<string, string> | undefined;
-  const scope: LinkScope = { ...textScope, text: true, indexRoutes: () => (indexes ??= collectionIndexRoutes(state)) };
+  const scope: LinkScope = { ...textScope, indexRoutes: () => (indexes ??= collectionIndexRoutes(state)) };
   let routes: RichRoutes | undefined;
   const link = (target: string, newTab: boolean, rel: LinkRel[] = []): LinkValue | null => {
     const t = target.trim();

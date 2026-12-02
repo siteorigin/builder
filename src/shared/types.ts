@@ -118,9 +118,9 @@ export interface LinkValue {
    */
   query?: string;
   /**
-   * On a `collection` link: the archive of one term of the collection's groupings, in place of its index. Only an
-   * entry's linked terms (`terms.<grouping>.links`, `categories.links`, `tags.links`) are given one, as the site is
-   * generated; it is never stored.
+   * On a `collection` link: the archive of one term of the collection's groupings, in place of its index, in text or
+   * a link field (#2278, #3140). It follows the term's renames, goes to the index when the term is removed, and shows
+   * its words alone while the term has no archive.
    */
   term?: { taxonomy: string; id: string };
   newTab?: boolean;

@@ -377,7 +377,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  * web address's relationships) while it still goes to the same place.
  */
 function keptLinkOptions(link: LinkValue, was: unknown): LinkValue {
-  if (!isRecord(was) || was.type !== link.type || was.target !== link.target || (was.anchor || undefined) !== link.anchor) return link;
+  const term = (t: unknown) => (isRecord(t) ? `${String(t.taxonomy)}/${String(t.id)}` : undefined);
+  if (!isRecord(was) || was.type !== link.type || was.target !== link.target || (was.anchor || undefined) !== link.anchor || term(was.term) !== term(link.term)) return link;
   return withRels(was.newTab === true ? { ...link, newTab: true } : link, linkRels(was));
 }
 

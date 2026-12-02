@@ -101,6 +101,9 @@ describe('links to a collection index', () => {
     expect(articleLinks(s).link(`so-link:${JSON.stringify(INDEX)}`, true, [])).toEqual(INDEX);
     expect(articleLinks(s).link('collection:events', false, [])).toBeNull();
     expect(describeLink(s, INDEX)).toBe('Posts index (/blog/)');
+    // A term's archive is named by the term, at its address while the website has it (#3140).
+    const filed = run(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Tools' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_tools', title: 'Tools', publishedAt: '2026-01-02', draft: false }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_tools', terms: { tags: ['tools'] } });
+    expect(describeLink(filed, { ...INDEX, term: { taxonomy: 'tags', id: 'tools' } })).toBe('Tools archive of Posts (/blog/tag/tools/)');
   });
 
   it('refuses to remove a collection while a link outside it goes to its index', () => {
@@ -209,6 +212,10 @@ describe('links to a collection index', () => {
       { label: 'Case studies', link: { type: 'collection', target: 'case-studies' } },
       { label: 'Journal', link: INDEX }
     ]);
+    // A link to one of its terms' archives that reads as the name is the term's, not the index's: it keeps its words (#3140).
+    const soil = run(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Soil' });
+    const archived = run(soil, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menuId(s), prop: 'links', itemId: own, field: 'link', value: 'collection:posts/categories/soil' });
+    expect(menuLinks(run(archived, { type: 'collection.update', collectionId: 'posts', name: 'Voyage Dispatches' })).at(-1)).toMatchObject({ label: 'Blog', link: { ...INDEX, term: { taxonomy: 'categories', id: 'soil' } } });
     // A name with a line break, which the menu shows as a space, still follows the next rename.
     const broken = run(s, { type: 'collection.update', collectionId: 'posts', name: 'Field\nNotes' });
     expect(menuLinks(run(broken, { type: 'collection.update', collectionId: 'posts', name: 'Logbook' })).at(-1)).toMatchObject({ label: 'Logbook', link: INDEX });

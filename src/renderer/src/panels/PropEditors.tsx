@@ -47,7 +47,7 @@ import { effectiveItem, teaserPage } from '@shared/page-teasers';
 import { isCalendarDate } from '@shared/dates';
 import { ENTRY_QUERY_PROPS, entryQuery, feedCollection, feedLimit, hasCollections, listedEntries, pinState, publishedEntries, termsNamed, type EntryQuery, type PinState } from '@shared/entry-feed';
 import { entryPickerLabel, entryTitleCounts, findEntry, hasDetailPages, isDraftEntry } from '@shared/collections';
-import { linkIndexes } from '../lib/link-indexes';
+import { linkIndexes, linkTerms } from '../lib/link-indexes';
 import { linkableEntries } from '../lib/linkable-entries';
 import { openPost, selectPage } from '../lib/actions';
 import { placedFeedRows, resolveRef, sampleQuery } from '../lib/model';
@@ -618,6 +618,13 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
   const indexes = useMemo(() => linkIndexes(state), [state]);
   const lastIndex = useRef<string | null>(null);
   if (v.type === 'collection' && indexes.some((x) => x.id === v.target)) lastIndex.current = v.target;
+  // The categories, tags and other terms of the linked collection whose archive the link can go to instead (#3140).
+  const termGroups = useMemo(() => (!pending && v.type === 'collection' && indexes.some((x) => x.id === v.target) ? linkTerms(state, v.target) : []), [state, pending, v.type, v.target, indexes]);
+  const archiveId = `${pendingId}-archive`;
+  const termNoteId = `${pendingId}-term`;
+  const linkedTerm = v.type === 'collection' && v.term ? termGroups.find((g) => g.taxonomy === v.term!.taxonomy)?.terms.find((t) => t.id === v.term!.id) : undefined;
+  // Only an archive the website has is offered; the linked one stays listed while it has none, so the field shows it.
+  const termOptions = termGroups.map((g) => ({ ...g, terms: g.terms.filter((t) => t.route || t === linkedTerm) })).filter((g) => g.terms.length > 0);
   // Likewise the document it last went to.
   const lastDocument = useRef<string | null>(null);
   const linkedDocument = v.type === 'document' && Object.hasOwn(state.assets.assets, v.target) && isLibraryDocument(state.assets.assets[v.target]) ? state.assets.assets[v.target] : undefined;
@@ -860,6 +867,43 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
             </div>
           </>
         )}
+        {type === 'collection' && termOptions.length > 0 && (
+          <>
+            <label className="insp-link-sub" htmlFor={archiveId}>
+              Archive
+            </label>
+            <div className="insp-link-control">
+              <select
+                id={archiveId}
+                className="select sm"
+                value={linkedTerm ? `${linkedTerm.taxonomy}/${linkedTerm.id}` : ''}
+                aria-label={named('Archive')}
+                aria-describedby={linkedTerm && !linkedTerm.route ? termNoteId : undefined}
+                // The whole index, or one term's archive: the same collection, so a new tab stays as it was.
+                onChange={(e) => {
+                  const [taxonomy, ...id] = e.target.value.split('/');
+                  onChange({ type: 'collection', target: v.target, ...(e.target.value ? { term: { taxonomy, id: id.join('/') } } : {}), ...(v.newTab ? { newTab: true } : {}) });
+                }}
+              >
+                <option value="">Whole index</option>
+                {termOptions.map((g) => (
+                  <optgroup key={g.taxonomy} label={g.name}>
+                    {g.terms.map((t) => (
+                      <option key={t.id} value={`${t.taxonomy}/${t.id}`}>
+                        {t.label} ({t.route ?? 'no archive'})
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              {linkedTerm && !linkedTerm.route && (
+                <div className="field-hint" id={termNoteId}>
+                  {`${linkedTerm.label} has no archive on the website right now (no published entry is filed under it, or the collection’s archives for it are off), so the link goes nowhere until it has one.`}
+                </div>
+              )}
+            </div>
+          </>
+        )}
         {type === 'page' && (
           <>
             <label className="insp-link-sub" htmlFor={sectionId}>
@@ -1084,7 +1128,9 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
   if (page) return `goes to ${sectionGone || !v.anchor ? 'the top of ' : ''}${page.title}${shared ? ` (${page.route})` : ''}${v.anchor && !sectionGone ? `, ${section(page.id, v.anchor)}` : ''}`;
   if (v.type === 'collection') {
     const index = linkIndexes(state).find((x) => x.id === v.target);
-    return index ? `goes to the ${index.name} index` : 'goes nowhere';
+    if (!index) return 'goes nowhere';
+    const term = v.term ? linkTerms(state, v.target).flatMap((g) => g.terms).find((t) => t.taxonomy === v.term!.taxonomy && t.id === v.term!.id) : undefined;
+    return term ? (term.route ? `goes to the ${term.label} archive` : 'goes nowhere') : `goes to the ${index.name} index`;
   }
   if (v.type === 'entry') {
     const found = findEntry(state, v.target);

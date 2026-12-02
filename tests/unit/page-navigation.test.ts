@@ -489,6 +489,17 @@ describe('the footer’s links copied from the header menu (#575)', () => {
     const elsewhere = apply(copied, [{ type: 'instance.setProp', owner: shell('footer'), nodeId: footer.id, prop: 'links', itemId: links(copied, 'footer')[1].id, field: 'link', value: { type: 'page', target: 'pg_contact1' } }]).state;
     expect(labels(elsewhere, 'footer')).toEqual(labels(s, 'header'));
     expect(footerCopyPlan(elsewhere)!.matches).toBe(false);
+    // Or one goes to a category's archive where the header's goes to the collection's index, or another term's (#3140).
+    const blog = apply(copied, [{ type: 'collection.create', collectionId: 'posts' }, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Soil' }, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Clay' }]).state;
+    const item = (side: 'header' | 'footer') => links(blog, side)[1].id;
+    const both = (header: string, footer: string) =>
+      apply(blog, [
+        { type: 'instance.setProp', owner: shell('header'), nodeId: menuOf(blog, 'header').id, prop: 'links', itemId: item('header'), field: 'link', value: header },
+        { type: 'instance.setProp', owner: shell('footer'), nodeId: menuOf(blog, 'footer').id, prop: 'links', itemId: item('footer'), field: 'link', value: footer }
+      ]).state;
+    expect(footerCopyPlan(both('collection:posts/categories/soil', 'collection:posts/categories/soil'))!.matches).toBe(true);
+    expect(footerCopyPlan(both('collection:posts/categories/soil', 'collection:posts'))!.matches).toBe(false);
+    expect(footerCopyPlan(both('collection:posts/categories/soil', 'collection:posts/categories/clay'))!.matches).toBe(false);
   });
 
   it('counts a footer link that says something else about the same site as different, and copies what the header says (#582)', () => {
