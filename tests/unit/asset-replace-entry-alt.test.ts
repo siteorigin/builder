@@ -209,7 +209,7 @@ describe('a gallery holding one photo ID twice (#3115)', () => {
     const { state } = studio();
     const hall = state.collections.projects.entries.en_hall;
     const rows = hall.values.photos as Array<Record<string, unknown>>;
-    hall.values.photos = [{ id: 'p2', image: { assetId: 'a_old', alt: 'A copy' }, caption: '' }, ...rows];
+    hall.values.photos = [{ id: 'p2', image: { assetId: 'a_old', alt: 'A copy' }, caption: '' }, ...rows] as typeof hall.values.photos;
     const r = applyOperations(state, [{ type: 'asset.replace', assetId: 'a_old', withAssetId: 'a_new' }]);
     const photos = entryRows(r.results[0].altReview as AltReview[]).filter((x) => x.path[1] === 'photos');
     expect(photos.map((x) => [x.path, x.alt])).toEqual([[['values', 'photos', 'p2', 'image'], 'A copy']]);
