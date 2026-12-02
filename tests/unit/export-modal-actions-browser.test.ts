@@ -11,7 +11,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import type { EditOperation } from '@shared/ops';
-import type { ProjectState } from '@shared/types';
+import { SCHEMA_VERSION, type HandoverPublication, type ProjectState } from '@shared/types';
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { HOST_MARK_PATHS } from '@shared/host-marks';
 import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS } from '@shared/hosting';
@@ -4272,6 +4272,31 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       });
     });
 
+    it('leads with the project the handover names, chosen without a question, and with Create site when it is not listed (#3070)', async () => {
+      const handedOver = (published: HandoverPublication) => ({ ...createStarterState('business', 'Test Studio', false), handover: { schemaVersion: SCHEMA_VERSION, note: '', published } });
+      await open({ state: handedOver({ provider: 'cloudflare', kind: 'pages', siteName: 'studio-site', accountName: 'Agency', url: 'https://studio-site-b.pages.dev/' }), setup: "window.__binding = null; window.__connected = ['cloudflare'];" });
+      await showCloudflare();
+      const list = host().getByTestId('cloudflare-projects');
+      await expect.poll(() => list.textContent()).toContain('studio-site-b.pages.dev');
+      expect(await host().getByLabel('Account').inputValue()).toBe('acc-b');
+      // Its Use this site is the card's one primary action; the name for a new site is left for the author to give.
+      expect(await siteButton(list, 'studio-site').innerText()).toBe('Use this site');
+      expect(await host().locator('.btn-primary').allInnerTexts()).toEqual(['Use this site']);
+      expect(await host().getByRole('textbox', { name: 'Your website’s address' }).inputValue()).toBe('');
+      await chooseSite(host(), list, 'studio-site');
+      await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', accountName: 'Agency', connectionId: 'hc_0f0123456789abcdef012345' }]]);
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site');
+      expect(await page.getByText('Publishing will replace').count()).toBe(0);
+
+      // Not among the projects the token reaches: making one leads, under the website's own name.
+      await page.context().close();
+      await open({ state: handedOver({ provider: 'cloudflare', kind: 'pages', siteName: 'gone-site', accountName: 'Agency' }), setup: "window.__binding = null; window.__connected = ['cloudflare'];" });
+      await showCloudflare();
+      await expect.poll(() => host().getByTestId('cloudflare-published-missing').count()).toBe(1);
+      expect(await host().locator('.btn-primary').allInnerTexts()).toEqual(['Create site']);
+      expect(await host().getByRole('textbox', { name: 'Your website’s address' }).inputValue()).toBe('test-studio');
+    });
+
     it('says what Cloudflare said when the projects cannot be read', async () => {
       await open({ setup: "window.__binding = null; window.__connected = ['cloudflare']; window.__cf.listAnswer = { ok: false, code: 'failed', message: 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.' };" });
       await showCloudflare();
@@ -4450,6 +4475,37 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await newSite().fill('');
     await netlify().getByRole('button', { name: 'Create site', exact: true }).click();
     expect((await calls('create')).at(-1)).toEqual(['create', 'netlify', 'acc-1', undefined, undefined, 'hc_0123456789abcdef01234567']);
+  });
+
+  it('leads with the Netlify site the handover names, chosen without a question, and with Create site when it is not listed (#3070)', async () => {
+    const handedOver = (published: HandoverPublication) => ({ ...createStarterState('business', 'Test Studio', false), handover: { schemaVersion: SCHEMA_VERSION, note: '', published } });
+    await open({ state: handedOver({ provider: 'netlify', kind: 'site', siteName: 'other-site', accountName: 'Test team', url: 'https://other-site.netlify.app/' }), setup: 'window.__binding = null;' });
+    await chooseDestination(page, 'Netlify');
+    // First and marked, its Use this site the card's one primary action; every other site is still one to replace.
+    await expect.poll(netlifySiteNames).toEqual(['other-site', 'test-studio']);
+    expect(await netlifySites().getByTestId('netlify-was-published').count()).toBe(1);
+    expect(await useSite('other-site').innerText()).toBe('Use this site');
+    expect(await useSite('test-studio').innerText()).toBe('Replace this site…');
+    expect(await netlify().locator('.btn-primary').allInnerTexts()).toEqual(['Use this site']);
+    // The name for a new site is left for the author to give: the website's own is the listed site's.
+    expect(await newSite().inputValue()).toBe('');
+    await chooseNetlifySite('other-site');
+    expect((await calls('bind'))[0][1]).toEqual({ provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static', accountName: 'Test team' });
+    // As main chooses it: over what its author left live there, which the first publish replaces.
+    await page.evaluate("window.__bind({ id: 'hb_fedcba9876543210fedcba98', ...window.__calls.filter((c) => c[0] === 'bind')[0][1], receipt: null, replaces: 'dpl_before' }); window.__settleBind({ ok: true, binding: window.__binding })");
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site');
+    expect(await page.getByTestId('publish-target').innerText()).toContain('Ready. Publishing replaces what’s live there now.');
+    expect(await page.getByTestId('publish-target').innerText()).not.toContain('Nothing is live');
+    expect(await page.getByText('Publishing will replace').count()).toBe(0);
+
+    // Not among the sites the token reaches: making one leads, under the website's own name, as for any website.
+    await page.context().close();
+    await open({ state: handedOver({ provider: 'netlify', kind: 'site', siteName: 'gone-site', accountName: 'Test team' }), setup: 'window.__binding = null;' });
+    await chooseDestination(page, 'Netlify');
+    await expect.poll(netlifySiteNames).toEqual(['test-studio', 'other-site']);
+    expect(await netlifySites().getByTestId('netlify-was-published').count()).toBe(0);
+    expect(await netlify().locator('.btn-primary').allInnerTexts()).toEqual(['Create site']);
+    expect(await newSite().inputValue()).toBe('test-studio');
   });
 
   it('says beside Publish that only the Netlify team can see the site, where to make it public, and checks again (#2815)', async () => {
