@@ -1065,7 +1065,7 @@ export function NewCodeComponentModal() {
       const id = r?.[0]?.definitionId as string | undefined;
       if (!id) return setErrors([CREATE_FAILED]);
       if (checked.fixed) toast(`Fixed and created: ${checked.fixed}`);
-      else if (checked.warnings?.length) warningsToast('Created', checked.warnings);
+      else if (checked.warnings?.length) warningsToast('Created', checked.warnings, id);
       setState({ modal: null });
       await insert({ definitionId: id }, title);
     } catch {
