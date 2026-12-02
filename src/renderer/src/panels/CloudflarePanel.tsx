@@ -187,9 +187,9 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   connectedNow.current = connected;
   // Each time a publish of the way shown is held as refused: a list asked before it says nothing of it (#3073).
   const refusals = useRef(0);
-  const wasRefused = useRef(false);
-  if (refusedHost && !wasRefused.current) refusals.current++;
-  wasRefused.current = refusedHost;
+  const wasRefused = useRef<Record<HostingPublishMode, boolean>>({ static: false, full: false });
+  if (refusedHost && !wasRefused.current[mode]) refusals.current++;
+  wasRefused.current[mode] = refusedHost;
   const workspace = () => getState().snapshot?.workspaceKey;
 
   useEffect(
@@ -306,10 +306,14 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     goneAsked.current = goneReport ?? null;
     if (goneReport && connectedNow.current) void list();
   }, [goneReport, list]);
-  // A publish refused or found its target gone: the account it publishes with is the one shown, with what it can do.
-  const stopped = refusedHost || !!goneReport;
+  // A publish refused or found its target gone: the account it publishes with is the one shown, with what it can do,
+  // once for each stop (another chosen since is the author's).
+  const stopped = refusedHost || goneReport ? `${refusedHost ? (binding?.id ?? '') : ''} ${goneReport ?? ''}` : '';
   useEffect(() => {
-    if (stopped) who.choose('');
+    if (!stopped) return;
+    who.choose('');
+    // And the target's own account of those the token reads.
+    setAccountId('');
   }, [stopped]); // eslint-disable-line react-hooks/exhaustive-deps
   // Another account shown: a token typed to replace one is not that account's.
   useEffect(() => setReplacing(false), [connectionId]);

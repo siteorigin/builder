@@ -252,8 +252,9 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     goneAsked.current = goneReport ?? null;
     if (goneReport && connected) void loadRef.current();
   }, [goneReport]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A publish refused or found its target gone: the account it publishes with is the one shown, with what it can do.
-  const stopped = refusedHost || !!goneReport;
+  // A publish refused or found its target gone: the account it publishes with is the one shown, with what it can do,
+  // once for each stop (another chosen since is the author's).
+  const stopped = refusedHost || goneReport ? `${refusedHost ? (binding?.id ?? '') : ''} ${goneReport ?? ''}` : '';
   useEffect(() => {
     if (stopped) who.choose('');
   }, [stopped]); // eslint-disable-line react-hooks/exhaustive-deps

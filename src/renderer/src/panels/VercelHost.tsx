@@ -117,8 +117,9 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
     goneAsked.current = goneReport ?? null;
     if (goneReport) void loadRef.current();
   }, [goneReport]);
-  // A publish refused or found its target gone: the account it publishes with is the one shown, with what it can do.
-  const stopped = refusedHost || !!goneReport;
+  // A publish refused or found its target gone: the account it publishes with is the one shown, with what it can do,
+  // once for each stop (another chosen since is the author's).
+  const stopped = refusedHost || goneReport ? `${refusedHost ? (binding?.id ?? '') : ''} ${goneReport ?? ''}` : '';
   useEffect(() => {
     if (stopped) who.choose('');
   }, [stopped]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -182,12 +183,11 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
         // The account just connected is the one shown, beside any connected before it.
         if (r.connectionId) who.choose(r.connectionId);
         who.setAdding(false);
+        // A token in place of a refused one: its projects say which teams it reaches, and only their targets go out again.
+        if (replacing) void loadRef.current(true);
         setReplacing(false);
         focusNext.current = 'scope';
         setVerified('The token works.');
-        // A token Vercel had refused for a publish, replaced: a target that publishes with it can be published to again.
-        // Another account connected beside it says nothing of it.
-        for (const m of HOSTING_PUBLISH_MODES) if (r.connectionId && bindingsNow.current[m]?.connectionId === r.connectionId) refusedNow.current(false, m);
       }
       // Publish stays held until the shell shows the connection as it is now.
       await refresh();
