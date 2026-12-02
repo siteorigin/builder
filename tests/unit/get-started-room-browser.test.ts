@@ -367,6 +367,11 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         };
       })()`);
       expect(seen).toEqual({ toggle: true, design: true, designWhole: true });
+      // Settings remembered open are drawn open next time, and only the author's own opening scrolls the list.
+      await page.reload();
+      await page.locator('.get-started').waitFor();
+      expect(await last.getAttribute('aria-expanded')).toBe('true');
+      expect(await page.evaluate<number>(`document.querySelector('.pages-panel .panel-body').scrollTop`)).toBe(0);
     } finally {
       await page.context().close();
     }
