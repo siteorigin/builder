@@ -53,7 +53,11 @@ export const AUTHORIZATION_CODE_RE = /^[\x21-\x7e]{1,512}$/;
  */
 export const SHOPIFY_SHOP_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/;
 
-/** A store hostname as given, in any case, lower-cased; null when it isn't one (SHOPIFY_SHOP_RE). */
+/**
+ * A store hostname as given, in any case, lower-cased; null when it isn't one (SHOPIFY_SHOP_RE). It must be the store's
+ * original myshopify.com host, the one Shopify names in its callback: a store that has since taken another
+ * myshopify.com name still signs in under its first, and a callback naming another host than the start is refused.
+ */
 export function shopifyShop(value: unknown): string | null {
   // Checked as given, ASCII only, before lower-casing, so no other character can lower-case its way into a match.
   if (typeof value !== 'string' || !new RegExp(SHOPIFY_SHOP_RE.source, 'i').test(value)) return null;
@@ -79,7 +83,10 @@ interface SignInStartFields {
   codeChallengeMethod: 'S256';
 }
 
-/** POST SIGNIN_START_PATH. A Shopify sign-in names the store (SHOPIFY_SHOP_RE); its OAuth endpoints are on that host. */
+/**
+ * POST SIGNIN_START_PATH. A Shopify sign-in names the store by its original myshopify.com host (shopifyShop); its OAuth
+ * endpoints are on that host.
+ */
 export type SignInStartRequest = (SignInStartFields & { provider: 'netlify' }) | (SignInStartFields & { provider: 'shopify'; shop: string });
 
 export interface SignInStartResponse {

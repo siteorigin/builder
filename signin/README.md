@@ -13,27 +13,30 @@ The app side's contract (paths, limits, request and response shapes) is in `src/
 
 1. **Start.** The app opens a loopback listener and posts `{ provider, port, codeChallenge, codeChallengeMethod: "S256" }`
    to `POST /v1/start`, and for Shopify the store's own host, `shop` (`<handle>.myshopify.com`, any case; anything
-   else, such as a port, path, credentials, an IP address or another domain, is `400 invalid_request`). The Worker
+   else, such as a port, path, credentials, an IP address or another domain, is `400 invalid_request`). It must be
+   the store's original myshopify.com host, the one Shopify names in its callback, even for a store that has since
+   taken another myshopify.com name. The Worker
    records an attempt under a random `state` (32 bytes, base64url) in its own `SignInAttempt` object, with the store
    in lower case, expiring five minutes later, and answers `{ state, authorizeUrl, expiresAt }`.
 2. **Authorize.** The app opens `authorizeUrl` in the user's browser. The provider sends the browser back to the
    Worker's callback for that provider, `GET /callback/<provider>` (one path per provider, against mix-up attacks).
    The first callback for a live attempt of that provider pins the code it carries and redirects the browser to
    `http://127.0.0.1:<port>/oauth/<provider>/callback?code=…&state=…`, built only from the attempt's port and the
-   provider's fixed path. The attempt stays live for the exchange. Each code is also claimed, Worker-wide, by the
-   first callback that brings it to an attempt still waiting for one (a `CodeClaim` object named by its SHA-256, kept
-   30 minutes), so a code taken from the browser or the app's listener can't be pinned to an attempt someone else
-   started, and a callback with a wrong state never burns a good code. A replayed callback, a code
-   already claimed, an unknown or expired `state`, or a callback carrying both a code and an error gets a small page
-   saying sign-in didn't finish; it changes nothing but the claim. A callback at another provider's path never
-   reaches the attempt. A provider's denial reaches the app as `?error=access_denied&state=…` (or `server_error`)
-   and ends the attempt. Each code is claimed per provider, so one provider's callback can't claim another's code.
+   provider's fixed path. The attempt stays live for the exchange. Before pinning, the Worker checks the attempt is
+   still waiting for this provider's callback, then claims the code, Worker-wide, for that first callback (a
+   `CodeClaim` object named by the provider and the code's SHA-256, kept 30 minutes), so a code taken from the browser
+   or the app's listener can't be pinned to an attempt someone else started, a callback with a wrong state never burns
+   a good code, and one provider's callback can't claim another's. A replayed callback, a code already claimed, an
+   unknown or expired `state`, or a callback carrying both a code and an error gets a small page saying sign-in didn't
+   finish; it changes nothing but the claim. A callback for an attempt of another provider is refused the same way
+   and leaves the attempt as it was. A provider's denial reaches the app as `?error=access_denied&state=…` (or
+   `server_error`) and ends the attempt.
 
    A Shopify callback must also be Shopify's: its `hmac` is checked before it reaches the attempt (HMAC-SHA256 with
-   the client secret over every other parameter, sorted and form-encoded as Shopify's own library does, compared in
-   constant time), its `timestamp` must be within 90 seconds, no parameter may appear twice, and its `shop` must be
-   the attempt's store. A callback that fails any of these, a denial included, gets the same small page and changes
-   nothing: no code is claimed or pinned.
+   the client secret over every other parameter but `signature`, sorted and form-encoded as Shopify's own library
+   does, compared in constant time), its `timestamp` must be within 90 seconds, no parameter may appear twice, and its
+   `shop` must be the attempt's store. A callback that fails any of these, a denial included, gets the same small page
+   and changes nothing: no code is claimed or pinned.
 3. **Exchange.** The app posts `{ provider, state, code, codeVerifier }` to `POST /v1/exchange`. The Worker checks
    that the callback came, that the code is the one it pinned and that the verifier's S256 digest is the challenge.
    If any check fails it answers `400` and the attempt stays, so knowing a `state` alone can't cancel someone's
@@ -165,9 +168,18 @@ account to own the OAuth application.
    '{"provider":"netlify","port":50000,"codeChallenge":"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM","codeChallengeMethod":"S256"}'`
    answers `200` with an `authorizeUrl`; opening that URL shows Netlify's authorize page for your application.
    Then sign in once for real from the app. The offline tests use a fake Netlify, so only a real sign-in shows that
-   Netlify accepts the Worker's token request, including the PKCE parameters it passes on. The same goes for Shopify
-   (`"provider":"shopify","shop":"<handle>.myshopify.com"` on the start): only a real sign-in to a development store
-   shows that Shopify's callback signature checks out and its token endpoint accepts the request.
+   Netlify accepts the Worker's token request, including the PKCE parameters it passes on.
+
+   The app has no Shopify sign-in yet, so check Shopify by hand against a development store, after releasing an app
+   version with the redirection URL and scopes. Start with the same challenge and
+   `"provider":"shopify","shop":"<handle>.myshopify.com"`, open the `authorizeUrl` and approve. The browser then
+   lands on `http://127.0.0.1:50000/oauth/shopify/callback?code=…&state=…`, which nothing answers; copy the code and
+   state from its address and exchange them within five minutes:
+   `curl -i -X POST https://signin.example.com/v1/exchange -H 'content-type: application/json' -d
+   '{"provider":"shopify","state":"…","code":"…","codeVerifier":"dBjftJeZ4CVP-mJ92K9qrmKRNVr4mhtbHwz4KIHQh7c"}'` (the
+   verifier for that challenge, from RFC 7636). A `302` to the loopback address shows Shopify's signature checked
+   out, and a `200` with a token that Shopify accepted the token request. The fake store in the offline tests can't
+   show either.
 
 To read the counts: `curl -H "Authorization: Bearer $STATS_TOKEN" https://signin.example.com/v1/outcomes`.
 

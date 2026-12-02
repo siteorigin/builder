@@ -165,8 +165,9 @@ export async function shopifyCallbackSigned(params: URLSearchParams, clientSecre
   const signed = [...params].filter(([name]) => name !== 'hmac' && name !== 'signature');
   if (new Set(signed.map(([name]) => name)).size !== signed.length) return false;
   const timestamp = params.get('timestamp');
-  if (timestamp === null || !/^\d{1,12}$/.test(timestamp) || Math.abs(now / 1000 - Number(timestamp)) > SHOPIFY_TIMESTAMP_TOLERANCE_S) return false;
-  signed.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  if (timestamp === null || !/^\d{1,12}$/.test(timestamp) || Math.abs(Math.floor(now / 1000) - Number(timestamp)) > SHOPIFY_TIMESTAMP_TOLERANCE_S) return false;
+  // Ordered as the library orders them, so a name in another case sorts where Shopify put it.
+  signed.sort(([a], [b]) => a.localeCompare(b));
   const message = new URLSearchParams(signed).toString().replace(/\+/g, '%20');
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey('raw', encoder.encode(clientSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);

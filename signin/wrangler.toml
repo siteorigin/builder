@@ -6,8 +6,8 @@ main = "src/index.ts"
 compatibility_date = "2026-11-23"
 
 # One object per sign-in attempt, named by its state, deleted on first use or after five minutes; one per authorization
-# code the callback has seen, named by its SHA-256, so a code is pinned to one attempt only; and one object holding the
-# outcome counts, the only record the Worker keeps.
+# code the callback has seen, named by its provider and SHA-256 and kept 30 minutes, so a code is pinned to one attempt
+# only; and one object holding the outcome counts, the only record the Worker keeps.
 [[durable_objects.bindings]]
 name = "ATTEMPTS"
 class_name = "SignInAttempt"

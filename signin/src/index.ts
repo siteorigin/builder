@@ -192,7 +192,7 @@ async function callback(request: Request, env: Env, url: URL, provider: SignInPr
       result.reason === 'replayed'
         ? 'This sign-in link has already been used. Return to SiteOrigin Builder.'
         : result.reason === 'wrong_shop'
-          ? 'This sign-in link is for a different store. Start signing in again from SiteOrigin Builder.'
+          ? 'Shopify sent this sign-in back from a different store address than the one it started with. Start signing in again from SiteOrigin Builder with the store’s original myshopify.com address.'
           : 'This sign-in link has expired or isn’t for this provider. Start signing in again from SiteOrigin Builder.';
     return page(400, result.reason === 'unknown' ? 'invalid_state' : result.reason, message);
   }

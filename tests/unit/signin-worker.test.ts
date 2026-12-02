@@ -120,19 +120,25 @@ class FakeShopify {
 const shopifyEncode = (text: string) =>
   [...Buffer.from(text, 'utf8')].map((byte) => (/[A-Za-z0-9*\-._]/.test(String.fromCharCode(byte)) ? String.fromCharCode(byte) : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`)).join('');
 
-/** Shopify's signature: HMAC-SHA256, in hex, of every parameter but `hmac` and `signature`, sorted by name and encoded. */
-function shopifyHmac(params: Record<string, string>, secret = SHOPIFY_CLIENT_SECRET): string {
-  const message = Object.keys(params)
-    .filter((name) => name !== 'hmac' && name !== 'signature')
-    .sort()
-    .map((name) => `${shopifyEncode(name)}=${shopifyEncode(params[name])}`)
+type ShopifyParams = Record<string, string> | Array<[string, string]>;
+const entriesOf = (params: ShopifyParams) => (Array.isArray(params) ? params : Object.entries(params));
+
+/**
+ * Shopify's signature: HMAC-SHA256, in hex, of every parameter but `hmac` and `signature`, sorted by name as its
+ * library sorts them (`localeCompare`) and encoded. A list may name a parameter twice, signed as given.
+ */
+function shopifyHmac(params: ShopifyParams, secret = SHOPIFY_CLIENT_SECRET): string {
+  const message = entriesOf(params)
+    .filter(([name]) => name !== 'hmac' && name !== 'signature')
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, value]) => `${shopifyEncode(name)}=${shopifyEncode(value)}`)
     .join('&');
   return createHmac('sha256', secret).update(message).digest('hex');
 }
 
 /** A callback query as Shopify sends it: the parameters, signed (unless `hmac` is given), in no particular order. */
-function shopifyQuery(params: Record<string, string>, hmac: string | null = shopifyHmac(params)): string {
-  const entries = Object.entries(params).reverse();
+function shopifyQuery(params: ShopifyParams, hmac: string | null = shopifyHmac(params)): string {
+  const entries = [...entriesOf(params)].reverse();
   return new URLSearchParams(hmac === null ? entries : [['hmac', hmac], ...entries]).toString();
 }
 
@@ -252,6 +258,8 @@ afterAll(() => signIn?.worker.dispose());
 function expectPrivate(headers: Headers) {
   expect(headers.get('cache-control')).toBe('no-store');
   expect(headers.get('referrer-policy')).toBe('no-referrer');
+  expect(headers.get('x-content-type-options')).toBe('nosniff');
+  expect(headers.get('content-security-policy')).toMatch(/^default-src 'none';/);
 }
 
 describe('a sign-in', () => {
@@ -501,22 +509,25 @@ describe('starting', () => {
     }
     expect(statuses.slice(0, 10).every((status) => status === 200)).toBe(true);
     expect(statuses.slice(10)).toEqual([429, 429]);
-    // Exchanges have their own count.
+    // Exchanges have their own count, shared by every provider.
     const exchanges: number[] = [];
-    for (let i = 0; i < 11; i++) exchanges.push((await signIn.exchange({ state: randomBytes(32).toString('base64url'), code: 'c', codeVerifier: newVerifier() }, { 'cf-connecting-ip': address })).status);
+    for (let i = 0; i < 12; i++) {
+      const provider = i % 2 ? 'shopify' : 'netlify';
+      exchanges.push((await signIn.exchange({ provider, state: randomBytes(32).toString('base64url'), code: 'c', codeVerifier: newVerifier() }, { 'cf-connecting-ip': address })).status);
+    }
     expect(exchanges.slice(0, 10).every((status) => status === 400)).toBe(true);
-    expect(exchanges[10]).toBe(429);
+    expect(exchanges.slice(10)).toEqual([429, 429]);
     // The limit is the address's own: another address still gets through.
     expect((await signIn.start()).status).toBe(200);
-    // Callbacks have their own count, by the browser's address.
+    // Callbacks have their own count, by the browser's address, shared by every provider.
     const callbacks: number[] = [];
-    for (let i = 0; i < 21; i++) {
-      const response = await signIn.callback(`/callback/netlify?code=c${i}&state=${randomBytes(32).toString('base64url')}`, address);
+    for (let i = 0; i < 22; i++) {
+      const response = await signIn.callback(`/callback/${i % 2 ? 'shopify' : 'netlify'}?code=c${i}&state=${randomBytes(32).toString('base64url')}`, address);
       await response.arrayBuffer();
       callbacks.push(response.status);
     }
     expect(callbacks.slice(0, 20).every((status) => status === 400)).toBe(true);
-    expect(callbacks[20]).toBe(429);
+    expect(callbacks.slice(20)).toEqual([429, 429]);
   }, 90_000);
 
   it('refuses plain HTTP anywhere but on this machine', async () => {
@@ -545,6 +556,8 @@ describe('a Shopify sign-in', () => {
     const flow = await signIn.throughShopifyCallback(51235);
     expect(flow.status).toBe(200);
     expectPrivate(flow.headers);
+    // The state the app is told is the one Shopify carries back.
+    expect(flow.state).toBe(flow.start.state);
     const authorize = new URL(flow.start.authorizeUrl);
     expect(authorize.origin + authorize.pathname).toBe(`https://${SHOP}/admin/oauth/authorize`);
     expect(flow.redirectUri).toBe('http://signin.localhost/callback/shopify');
@@ -572,6 +585,17 @@ describe('a Shopify sign-in', () => {
     expect(signIn.shopify.tokenRequests.length).toBe(requestsBefore + 1);
     expect(signIn.shopify.unexpected).toEqual([]);
     expect(signIn.netlify.unexpected).toEqual([]);
+  });
+
+  it('signs in to the store the start named, as given in any case', async () => {
+    const approved = await signIn.approveShopify(51236, 'Second-Shop.MyShopify.com');
+    expect(approved.shop).toBe('second-shop.myshopify.com');
+    expect(approved.params.shop).toBe('second-shop.myshopify.com');
+    expect((await signIn.callback(`/callback/shopify?${shopifyQuery(approved.params)}`)).status).toBe(302);
+    const requests = signIn.shopify.tokenRequests.length;
+    const exchanged = await signIn.exchange({ provider: 'shopify', state: approved.state, code: approved.code, codeVerifier: approved.verifier });
+    expect(exchanged).toMatchObject({ status: 200, body: { accessToken: `shpat_${approved.code}` } });
+    expect(signIn.shopify.tokenRequests.slice(requests).map((request) => request.url)).toEqual(['https://second-shop.myshopify.com/admin/oauth/access_token']);
   });
 
   it('takes only a store’s own myshopify.com host, in any case', async () => {
@@ -633,12 +657,13 @@ describe('a Shopify sign-in', () => {
       ['a signed callback for another store', shopifyQuery({ ...params, shop: 'other-store.myshopify.com' })],
       ['a signed callback naming no store', shopifyQuery({ code: params.code, host: params.host, state: params.state, timestamp: params.timestamp })],
       ['a signed callback naming a host that is not a store', shopifyQuery({ ...params, shop: 'evil.test' })],
-      ['a stale timestamp', shopifyQuery({ ...params, timestamp: String(now - 120) })],
-      ['a future timestamp', shopifyQuery({ ...params, timestamp: String(now + 120) })],
+      ['a stale timestamp', shopifyQuery({ ...params, timestamp: String(now - 100) })],
+      ['a future timestamp', shopifyQuery({ ...params, timestamp: String(now + 100) })],
       ['no timestamp', shopifyQuery({ code: params.code, host: params.host, shop: params.shop, state: params.state })],
-      ['a duplicated store', `${shopifyQuery(params)}&shop=other-store.myshopify.com`],
-      ['a duplicated signature', `${shopifyQuery(params)}&hmac=${shopifyHmac(params)}`],
-      ['a duplicated timestamp', `${shopifyQuery(params)}&timestamp=${params.timestamp}`]
+      // Signed with the second value too, so only the refusal of a parameter named twice turns them away.
+      ['a duplicated store', shopifyQuery([...Object.entries(params), ['shop', params.shop]])],
+      ['a duplicated timestamp', shopifyQuery([...Object.entries(params), ['timestamp', params.timestamp]])],
+      ['a duplicated signature', `${shopifyQuery(params)}&hmac=${shopifyHmac(params)}`]
     ];
     for (const [what, query] of refusals) {
       const response = await signIn.callback(`/callback/shopify?${query}`);
@@ -657,11 +682,31 @@ describe('a Shopify sign-in', () => {
   it('checks every signed parameter as Shopify’s library encodes it, spaces and all', async () => {
     const approved = await signIn.approveShopify();
     // Shopify may add parameters; each is signed, whatever it holds.
-    const params = { ...approved.params, locale: 'en de+fr/é=~!*' };
+    // A name in another case sorts as the library sorts it, and a legacy `signature` is never part of the message.
+    const params = { ...approved.params, locale: 'en de+fr/é=~!*', Locale: 'x', signature: 'unsigned' };
     expect(shopifyEncode(params.locale)).toBe('en%20de%2Bfr%2F%C3%A9%3D%7E%21*');
-    expect(params.host).toMatch(/=$/);
+    expect(approved.params.host).toMatch(/=$/);
     const response = await signIn.callback(`/callback/shopify?${shopifyQuery(params)}`);
     expect(response.status).toBe(302);
+  });
+
+  it('takes a callback Shopify signed up to 90 seconds ago', async () => {
+    const approved = await signIn.approveShopify();
+    const response = await signIn.callback(`/callback/shopify?${shopifyQuery({ ...approved.params, timestamp: String(Math.floor(Date.now() / 1000) - 80) })}`);
+    expect(response.status).toBe(302);
+  });
+
+  it('claims a code per provider: a Netlify code never blocks the same code from a store', async () => {
+    const netlify = await signIn.start(42100);
+    const approvedNetlify = signIn.netlify.authorize(netlify.start.authorizeUrl);
+    const shopify = await signIn.approveShopify(42200);
+    // The store happens to issue the very code Netlify did.
+    signIn.shopify.codes.delete(shopify.code);
+    signIn.shopify.codes.set(approvedNetlify.code, SHOP);
+    expect((await signIn.callback(`/callback/netlify?code=${approvedNetlify.code}&state=${approvedNetlify.state}`)).status).toBe(302);
+    expect((await signIn.callback(`/callback/shopify?${shopifyQuery({ ...shopify.params, code: approvedNetlify.code })}`)).status).toBe(302);
+    expect((await signIn.exchange({ state: approvedNetlify.state, code: approvedNetlify.code, codeVerifier: netlify.verifier })).status).toBe(200);
+    expect((await signIn.exchange({ provider: 'shopify', state: shopify.state, code: approvedNetlify.code, codeVerifier: shopify.verifier })).status).toBe(200);
   });
 
   it('passes on a signed denial and ends the attempt, but an unsigned one changes nothing', async () => {
@@ -673,7 +718,9 @@ describe('a Shopify sign-in', () => {
     expect(elsewhere.status).toBe(400);
     const signed = await signIn.callback(`/callback/shopify?${shopifyQuery(denial)}`);
     expect(signed.status).toBe(302);
-    expect(Object.fromEntries(new URL(signed.headers.get('location')!).searchParams)).toEqual({ error: 'access_denied', state: approved.state });
+    const location = new URL(signed.headers.get('location')!);
+    expect(location.origin + location.pathname).toBe('http://127.0.0.1:50001/oauth/shopify/callback');
+    expect(Object.fromEntries(location.searchParams)).toEqual({ error: 'access_denied', state: approved.state });
     expect((await signIn.callback(`/callback/shopify?${shopifyQuery(approved.params)}`)).status).toBe(400);
   });
 
@@ -693,29 +740,35 @@ describe('a Shopify sign-in', () => {
     const requests = signIn.shopify.tokenRequests.length;
     const wrong = await signIn.exchange({ provider: 'shopify', state: flow.state, code: flow.code, codeVerifier: newVerifier() });
     expect(wrong).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
+    // The code is the one the callback pinned, too.
+    const wrongCode = await signIn.exchange({ provider: 'shopify', state: flow.state, code: 'another-code', codeVerifier: flow.verifier });
+    expect(wrongCode).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
     expect(signIn.shopify.tokenRequests.length).toBe(requests);
     expect((await signIn.exchange({ provider: 'shopify', state: flow.state, code: flow.code, codeVerifier: flow.verifier })).status).toBe(200);
   });
 
   it('never follows the store’s redirect, and passes on only what Shopify said', async () => {
     const redirected = await signIn.throughShopifyCallback();
+    const before = { requests: signIn.shopify.tokenRequests.length, netlify: signIn.netlify.unexpected.length, shopify: signIn.shopify.unexpected.length };
     signIn.shopify.answer = 'redirect';
     try {
       const refused = await signIn.exchange({ provider: 'shopify', state: redirected.state, code: redirected.code, codeVerifier: redirected.verifier });
-      expect(refused).toMatchObject({ status: 502, body: { error: 'exchange_failed' } });
+      expect(refused.status).toBe(502);
+      expect(refused.body).toEqual({ error: 'exchange_failed' });
     } finally {
       signIn.shopify.answer = 'token';
     }
-    // The secret went to the store's token endpoint and nowhere else.
-    expect(signIn.netlify.unexpected).toEqual([]);
-    expect(signIn.shopify.unexpected).toEqual([]);
+    // The secret went to the store's token endpoint once and nowhere else: the redirect was never followed.
+    expect(signIn.shopify.tokenRequests.length).toBe(before.requests + 1);
+    expect(signIn.netlify.unexpected.length).toBe(before.netlify);
+    expect(signIn.shopify.unexpected.length).toBe(before.shopify);
 
     const refusedFlow = await signIn.throughShopifyCallback();
     signIn.shopify.answer = 'refuse';
     try {
       const refused = await signIn.exchange({ provider: 'shopify', state: refusedFlow.state, code: refusedFlow.code, codeVerifier: refusedFlow.verifier });
-      expect(refused).toMatchObject({ status: 502, body: { error: 'exchange_failed' } });
-      expect(JSON.stringify(refused.body)).not.toContain('authorization code');
+      expect(refused.status).toBe(502);
+      expect(refused.body).toEqual({ error: 'exchange_failed' });
     } finally {
       signIn.shopify.answer = 'token';
     }
@@ -735,7 +788,7 @@ describe('a Shopify sign-in', () => {
       const bare = await startSignIn({ [unset]: '' });
       try {
         expect(await bare.startShopify(), unset).toMatchObject({ status: 503, body: { error: 'provider_unavailable' } });
-        // Netlify, whose secrets are set, still signs in.
+        // Netlify, whose secrets are set, still starts.
         expect((await bare.start()).status, unset).toBe(200);
       } finally {
         await bare.worker.dispose();
