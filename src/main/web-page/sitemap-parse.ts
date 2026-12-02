@@ -36,8 +36,13 @@ function withoutProlog(text: string): string {
   // An internal subset in brackets can hold ">" of its own.
   const bracket = text.indexOf('[', start[0].length);
   const close = text.indexOf('>', start[0].length);
-  const end = bracket >= 0 && bracket < close ? text.indexOf('>', Math.max(close, text.indexOf(']', bracket))) : close;
-  return end < 0 ? '' : text.slice(end + 1);
+  if (!(bracket >= 0 && bracket < close)) return close < 0 ? '' : text.slice(close + 1);
+  // Its end is the last "]>" before the root: a quoted "]" inside it ends nothing.
+  const root = text.slice(bracket).search(/<\s*(?:[\w.-]{1,64}:)?(?:sitemapindex|urlset)(?=[\s>/])/i);
+  const subset = root < 0 ? text.slice(bracket) : text.slice(bracket, bracket + root);
+  const end = subset.lastIndexOf(']');
+  const after = end < 0 ? -1 : subset.indexOf('>', end);
+  return after < 0 ? '' : text.slice(bracket + after + 1);
 }
 
 /**
@@ -52,7 +57,7 @@ export function parseSitemap(body: string, max = MAX_SITEMAP_LOCS): SitemapConte
     let cutShort = false;
     for (const line of xml.split(/\r\n?|\n/)) {
       const t = line.trim();
-      if (!/^https?:\/\//i.test(t) || t.length > MAX_ADDRESS) continue;
+      if (!/^https?:\/\//i.test(t) || t.length > MAX_ADDRESS || !URL.canParse(t) || !new URL(t).hostname) continue;
       if (locs.length >= limit) {
         cutShort = true;
         break;
@@ -66,14 +71,15 @@ export function parseSitemap(body: string, max = MAX_SITEMAP_LOCS): SitemapConte
   // end after it, so the file is read once however many never end.
   const text = withoutProlog(xml.replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/<\?[\s\S]*?(?:\?>|$)/g, ''));
   // The root element says which kind it is, and its prefix (if the sitemap's own namespace has one) is the one <loc> has.
-  const root = /^\s*<\s*(?:([\w.-]+):)?(sitemapindex|urlset)(?=[\s>/])/i.exec(text);
+  // A prefix longer than any real one is no sitemap's.
+  const root = /^\s*<\s*(?:([\w.-]{1,64}):)?(sitemapindex|urlset)(?=[\s>/])/i.exec(text);
   if (!root) return { kind: 'none', locs: [], cutShort: false };
   const kind = root[2].toLowerCase() === 'sitemapindex' ? 'index' : 'pages';
   const prefix = root[1] ? `${root[1]}:` : '';
   const name = `${prefix}loc`.replace(/[.-]/g, '\\$&');
   // One pass over the opening and closing <loc> tags alike, so a file of tags that never close is read in linear time.
-  // Attributes are read a bounded way, so a tag that never closes cannot send each match on to the end of the file.
-  const tags = new RegExp(`<(/?)${name}(?:\\s[^<>]{0,500})?>`, 'gi');
+  // Attributes are read up to the next "<" at most, which every tag starts with, so each character is read once.
+  const tags = new RegExp(`<(/?)${name}(?:\\s[^<>]*)?>`, 'gi');
   const locs: string[] = [];
   let cutShort = false;
   let from = -1;

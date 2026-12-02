@@ -199,6 +199,18 @@ describe('a map that falls short', () => {
     expect(site.pages.map((p) => p.path)).toEqual(['/', '/about', '/blog/', '/one']);
   });
 
+  it('maps a site whose home page fails when its sitemap lists it, and never reads a sitemap that signs in', async () => {
+    const env = await sites({
+      'acme.com/': { status: 503, body: 'Down' },
+      'acme.com/robots.txt': { type: 'text/plain', body: 'Sitemap: http://user:pw@acme.com/a.xml\nSitemap: http://acme.com/sitemap.xml' },
+      'acme.com/sitemap.xml': urlset('http://acme.com/')
+    });
+    const site = mapped(await env.host('Map http://acme.com').map('http://acme.com/'));
+    expect(site.pages.map((p) => p.path)).toEqual(['/']);
+    expect(site.offSite).toBe(1);
+    expect(env.asked).toEqual(['acme.com/', 'acme.com/robots.txt', 'acme.com/sitemap.xml']);
+  });
+
   it('keeps nothing of a site whose home page fails without a sitemap, so it can be asked again', async () => {
     let up = false;
     const env = await sites({ 'acme.com/': () => (up ? HOME : { status: 503, body: 'Down' }) });

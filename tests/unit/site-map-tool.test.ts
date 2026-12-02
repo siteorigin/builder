@@ -18,6 +18,8 @@ describe('leaving sections out', () => {
     expect(content).toMatchObject({ total: 7, excluded: 3 });
     expect(paths(summarize(site, { exclude: ['/forum%2Farchive'] }, 8000).content)).toEqual(expect.arrayContaining(['/forum/topic-1', '/forum']));
     expect(paths(summarize(site, { exclude: ['/forum%2Farchive'] }, 8000).content)).not.toContain('/forum%2Farchive');
+    // A prefix that names no path leaves nothing out.
+    for (const exclude of [['/'], ['//'], ['/*']]) expect(summarize(site, { exclude }, 8000).content.total).toBe(site.pages.length);
     // An empty segment is a segment: "/docs//private" is not "/docs/private".
     const docs = siteOf([page('/docs/private'), page('/docs//private')]);
     expect(paths(summarize(docs, { exclude: ['/docs//private'] }, 8000).content)).toEqual(['/docs/private']);
@@ -28,6 +30,14 @@ describe('leaving sections out', () => {
 });
 
 describe('a large site', () => {
+  it('compares a path of thousands of segments only as far as its exclusions go', () => {
+    const deep = siteOf(Array.from({ length: 46_000 }, (_, i) => page(`/a${'/'.repeat(870)}${i}`)));
+    const at = performance.now();
+    const { content } = summarize(deep, { exclude: Array.from({ length: 20 }, (_, i) => `/b${i}/c/d`) }, 3000);
+    expect(content.total).toBe(46_000);
+    expect(performance.now() - at).toBeLessThan(3000);
+  });
+
   const pages = [page('/', 'nav', 'Home'), page('/about', 'nav', 'About'), ...Array.from({ length: 20_000 }, (_, i) => page(`/thread/${i}`)), ...Array.from({ length: 300 }, (_, i) => page(`/blog/post-${i}`))];
   const site = siteOf(pages, { partial: 'The site lists more sitemaps than the 12 a map reads.' });
 
@@ -81,7 +91,9 @@ describe('a large site', () => {
     expect(size(out.content)).toBeLessThanOrEqual(1500);
     expect(paths(out.content).length).toBeGreaterThanOrEqual(1);
     // A sample given up with its sections is never one fetch_web_page may read for it.
-    if (!out.content.sections) expect(out.shown).toEqual(crowded.pages.slice(0, paths(out.content).length).map((p) => p.url));
+    expect(out.content.sections).toBeUndefined();
+    expect(out.content.sectionsOmitted).toBe(30);
+    expect(out.shown).toEqual(crowded.pages.slice(0, paths(out.content).length).map((p) => p.url));
   });
 
   it('gives a wide section fewer samples rather than leaving out the sections after it', () => {
@@ -114,6 +126,10 @@ describe('map_website', () => {
     expect(out).toMatchObject({ ok: true, content: { origin: 'https://acme.com', total: 3, nextOffset: null } });
     expect([...new Set(r.granted)].sort()).toEqual(['https://acme.com/', 'https://acme.com/a', 'https://acme.com/b']);
     expect(r.took()).toBe(size((out as { content: unknown }).content));
+    // Its own room is half the step's, less what the result's envelope adds.
+    const many = reads(siteOf(Array.from({ length: 2000 }, (_, i) => page(`/p${i}`))), 3000);
+    const paged = await runMapWebsite({ url: 'https://acme.com/', offset: 1000 }, many.host);
+    expect(size({ ok: true, revision: 0, ...(paged as { content: object }).content })).toBeLessThanOrEqual(1500);
   });
 
   it('is busy once the step has read all the web it may, and refused where nothing may be read', async () => {

@@ -39,6 +39,15 @@ export interface MapSiteOptions extends Omit<FetchPageOptions, 'signal' | 'redir
 const site = (u: URL): string => u.hostname.replace(/\.$/, '').replace(/^www\./, '');
 export const sameSite = (from: URL, to: URL): boolean => site(from) === site(to) && !(from.protocol === 'https:' && to.protocol === 'http:');
 
+/** A sitemap's addresses, or none when it cannot be read as one at all. */
+function parsed(body: string): ReturnType<typeof parseSitemap> {
+  try {
+    return parseSitemap(body);
+  } catch {
+    return { kind: 'none', locs: [], cutShort: false };
+  }
+}
+
 /** Map the site whose home page is `root`. Throws a WebPageError when the site cannot be read at all. */
 export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap> {
   const fetch = opts.fetch ?? fetchPage;
@@ -74,26 +83,30 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
     if (e instanceof WebPageError) throw e;
     throw new WebPageError('failed', 'The site could not be read.');
   }
+  // No name on the web is longer: a longer one would crowd every result.
+  if (new URL(home.url).hostname.length > 253) throw new WebPageError('failed', 'The site’s name is too long to be a real one.');
   const origin = new URL(home.url).origin;
   const sameOrigin = (u: URL) => u.origin === origin;
   const stay = (_from: URL, to: URL) => (sameOrigin(to) ? null : `It redirects off the site, to ${to.origin.slice(0, 200)}, which was not read.`);
 
   const pages = new Map<string, SiteMapPage>();
   let full = false;
-  const add = (href: string, source: SiteMapPage['source'], title?: string): void => {
-    if (!URL.canParse(href)) return;
+  /** Add a page; whether it is one of the site's, new or not. */
+  const add = (href: string, source: SiteMapPage['source'], title?: string): boolean => {
+    if (!URL.canParse(href)) return false;
     const u = new URL(href);
     // An address that signs in is never read, so it is no page a map can offer.
-    if (!/^https?:$/.test(u.protocol) || u.username || u.password) return;
-    if (!sameOrigin(u)) return void offSite++;
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password) return false;
+    if (!sameOrigin(u)) return (offSite++, false);
     u.hash = '';
-    if (pages.has(u.href)) return;
+    if (pages.has(u.href)) return true;
     if (pages.size >= MAX_MAPPED) {
       full = true;
-      return;
+      return true;
     }
     const t = title?.trim().slice(0, 200);
     pages.set(u.href, { url: u.href, path: u.pathname + u.search, source, ...(t ? { title: t } : {}) });
+    return true;
   };
 
   const page = home.type === 'html' && home.status < 400 ? extractWebPage(home.body, home.url) : null;
@@ -106,7 +119,7 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
   const listed: URL[] = [];
   for (const s of named) {
     const u = URL.canParse(s) ? new URL(s) : null;
-    if (u && sameOrigin(u)) listed.push(u);
+    if (u && sameOrigin(u) && !u.username && !u.password) listed.push(u);
     else offSite++;
   }
 
@@ -129,7 +142,7 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
       reads++;
       const failures = failed.length;
       const got = await read(u, 'sitemap', stay);
-      const map = got && got.status < 400 ? parseSitemap(got.body) : null;
+      const map = got && got.status < 400 ? parsed(got.body) : null;
       if (got) seen.add(new URL(got.url).href);
       if (got && !map) failed.push({ url: u.href, reason: `It answered ${got.status}.` });
       else if (map?.kind === 'none') failed.push({ url: u.href, reason: 'It is not a sitemap.' });
@@ -140,9 +153,8 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
       sitemaps.push(got.url);
       if (map.cutShort) reasons.add(`A sitemap lists more than the ${MAX_SITEMAP_LOCS} addresses one may.`);
       if (map.kind === 'pages') {
-        const before = pages.size;
-        for (const loc of map.locs) add(loc, 'sitemap');
-        sitemapPages += pages.size - before;
+        // The site's pages a sitemap lists, those already found included.
+        for (const loc of map.locs) if (add(loc, 'sitemap')) sitemapPages++;
         continue;
       }
       for (const loc of map.locs) {

@@ -60,23 +60,29 @@ const decoded = (path: string): string => {
  * A path's segments, split at its own slashes before each is read, so an escaped slash ("%2F") stays inside its segment.
  * Only its leading and closing slash are dropped: "/docs//private" is not "/docs/private".
  */
-const segmentsOf = (path: string): string[] => {
+const segmentsOf = (path: string, most = Infinity): string[] => {
   const inner = path.replace(/^\//, '').replace(/\/$/, '');
-  return inner ? inner.split('/').map(decoded) : [];
+  // Only as many as are compared: a path of thousands of segments is split and read no further.
+  return inner ? inner.split('/', Math.min(most, 2 ** 32 - 1)).map(decoded) : [];
 };
 
-/** An exclusion as the segments it leaves out, without a wildcard: "/forums/*", "forums" and "https://acme.com/forums/" are ["forums"]. */
-function prefixOf(raw: string): string[] {
+/**
+ * An exclusion as the segments it leaves out, without a wildcard: "/forums/*", "forums" and "https://acme.com/forums/"
+ * are ["forums"]. One that names no path at all ("/", "//") leaves nothing out: null.
+ */
+function prefixOf(raw: string): string[] | null {
   const t = raw.trim();
-  const path = /^https?:\/\//i.test(t) && URL.canParse(t) ? new URL(t).pathname : t.split(/[?#]/)[0];
-  return segmentsOf(path.replace(/\*+$/, ''));
+  const path = (/^https?:\/\//i.test(t) && URL.canParse(t) ? new URL(t).pathname : t.split(/[?#]/)[0]).replace(/\*+$/, '');
+  return /[^/]/.test(path) ? segmentsOf(path) : null;
 }
 
-/** Whether `path` is the excluded one or under it, a whole path segment at a time: "/forum" leaves "/forums" alone. */
-const under = (path: string, prefix: string[]): boolean => {
-  const p = segmentsOf(path.split('?')[0]);
-  return prefix.every((s, i) => p[i] === s);
-};
+/** The exclusions `path` falls under, a whole path segment at a time: "/forum" leaves "/forums" alone. */
+function excludedBy(prefixes: string[][], most: number): (path: string) => boolean {
+  return (path) => {
+    const p = segmentsOf(path.split('?')[0], most + 1);
+    return prefixes.some((prefix) => prefix.every((s, i) => p[i] === s));
+  };
+}
 
 /** A page's section: its first path segment, or "/" for a page at the top of the site. */
 const sectionOf = (path: string): string => {
@@ -116,8 +122,8 @@ export interface SiteMapReads {
 
 export async function runMapWebsite(a: z.infer<typeof MAP_WEBSITE_ARGS>, host: SiteMapReads | undefined): Promise<ToolOutcome> {
   if (!host) return toolError('SCOPE_MISMATCH', 'Websites cannot be mapped in this request. Ask the author which pages to rebuild instead.', { recoverable: false });
-  // A map takes at most half a page's room: it says where to read on.
-  const room = Math.floor(host.room() / 2);
+  // A map takes at most half a page's room: it says where to read on. What the result's envelope adds is kept aside.
+  const room = Math.max(0, Math.floor(host.room() / 2) - 60);
   if (!room) return toolError('BUSY', 'This step has read as much of the web as fits. Use what it returned, then map the site in your next step.');
   const read = await host.map(a.url);
   if (!read.ok) return read.kind === 'cancelled' ? toolError('CANCELLED', read.message) : toolError(read.kind === 'refused' ? 'SCOPE_MISMATCH' : 'VALIDATION_FAILED', read.message, { recoverable: true });
@@ -129,8 +135,9 @@ export async function runMapWebsite(a: z.infer<typeof MAP_WEBSITE_ARGS>, host: S
 
 /** What of a mapped site fits in `room`, for these arguments, and the addresses it shows. */
 export function summarize(site: MappedSite, a: Pick<z.infer<typeof MAP_WEBSITE_ARGS>, 'exclude' | 'limit' | 'offset'>, room: number): { content: Record<string, unknown>; shown: string[] } {
-  const prefixes = [...new Map((a.exclude ?? []).map((x) => prefixOf(x)).map((p) => [JSON.stringify(p), p])).values()];
-  const eligible = site.pages.filter((p) => !prefixes.some((x) => under(p.path, x)));
+  const prefixes = [...new Map((a.exclude ?? []).map(prefixOf).filter((p): p is string[] => p !== null).map((p) => [JSON.stringify(p), p])).values()];
+  const under = excludedBy(prefixes, Math.max(0, ...prefixes.map((p) => p.length)));
+  const eligible = prefixes.length ? site.pages.filter((p) => !under(p.path)) : site.pages;
   const limit = a.limit ?? DEFAULT_MAP_LIMIT;
   const kept = eligible.slice(0, limit);
   const offset = Math.min(a.offset ?? 0, kept.length);
