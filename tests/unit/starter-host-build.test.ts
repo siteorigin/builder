@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { inflateRawSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -23,6 +24,8 @@ import { SERVER_HEADERS_FILE } from '@generator/host-redirects';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
 import { locateServerBuild, unservedBuiltFile } from '../../src/main/hosting/server-build';
 import { serverArtifact } from '../../src/main/hosting/publish';
+import { loadNetlifyBootstrap, netlifyPayload } from '../../src/main/hosting/netlify-build';
+import { readZipEntries } from '../../src/main/unzip';
 
 const STARTER = join(__dirname, '../../templates/sveltekit-brochure/files');
 const npmCli = join(dirname(createRequire(import.meta.url).resolve('npm/package.json')), 'bin', 'npm-cli.js');
@@ -109,7 +112,7 @@ async function answers(cwd: string, entry: string, call: string) {
 const m = await import(${JSON.stringify(pathToFileURL(entry).href)});
 const answer = ${call};
 const out = {};
-for (const path of ['/venue/api/hello?name=pier', '/venue/old/?from=probe']) {
+for (const path of ['/venue/api/hello?name=pier', '/venue/old/?from=probe', '/venue/nowhere/']) {
   const res = await answer(new Request('https://harbour.example' + path, { redirect: 'manual' }));
   out[path] = { status: res.status, location: res.headers.get('location'), hook: res.headers.get(${JSON.stringify(HOOK)}), body: res.status === 200 ? await res.json() : null };
 }
@@ -132,6 +135,23 @@ async function expectHandedOver(host: ServerHost) {
   expect(artifact.assets.files.map((f) => f.path)).toContain('venue/index.html');
   expect(artifact.server.entries.length).toBeGreaterThan(0);
   return { located, artifact };
+}
+
+/** A ZIP's files, written out into a new folder outside the project, where none of the project's packages can be found. */
+function unzipApart(file: string, bytes: Buffer): Promise<string> {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-host-fn-')));
+  writeFileSync(join(dir, '.zip'), bytes);
+  return readZipEntries(join(dir, '.zip')).then((entries) => {
+    for (const e of entries) {
+      const start = e.localOffset + 30 + bytes.readUInt16LE(e.localOffset + 26) + bytes.readUInt16LE(e.localOffset + 28);
+      const body = bytes.subarray(start, start + e.compressedSize);
+      mkdirSync(dirname(join(dir, e.path)), { recursive: true });
+      writeFileSync(join(dir, e.path), e.method === 8 ? inflateRawSync(body) : body);
+    }
+    rmSync(join(dir, '.zip'));
+    expect(existsSync(join(dir, file)), file).toBe(true);
+    return dir;
+  });
 }
 
 /** The endpoint answered through the server hook, and the old address redirected for good to where it leads now. */
@@ -254,16 +274,32 @@ describe('a website built as a server, for each host', () => {
     // Every address goes to it, unless a file of the site answers first.
     expect(source).toContain('"preferStatic": true');
     expect(source).toMatch(/"path": \[\s*"\/\*"\s*\]/);
-    const manifest = readFileSync(join(v1, 'server/manifest.js'), 'utf8');
-    expect(manifest).toContain('id: "/api/hello"');
-    expect(manifest).toContain('id: "/old"');
-    expect(holding(join(v1, 'server'), HOOK).length).toBeGreaterThan(0);
+    // The function loads a bundle of the server code with its packages (#2992): the routes and the hook are in it.
+    expect(source).toMatch(/^export \{ default \} from '\.\.\/bundle\/sveltekit-render\.mjs';$/m);
+    const bundle = join(v1, 'bundle');
+    expect(holding(bundle, 'id: "/api/hello"').length).toBeGreaterThan(0);
+    expect(holding(bundle, 'id: "/old"').length).toBeGreaterThan(0);
+    expect(holding(bundle, HOOK).length).toBeGreaterThan(0);
+    // The server code the bundle took in is gone, and nothing left imports a package by name.
+    for (const f of ['serverless.js', 'server-sveltekit-render.js', 'server/index.js']) expect(existsSync(join(v1, f)), f).toBe(false);
     expectServerCode(await answers(site, fn, '(r) => m.default(r, { ip: "127.0.0.1" })'));
     // The project's _headers goes into the folder it publishes, its rule for every file under the sub-path.
     expectSiteRule(readFileSync(join(site, 'build/_headers'), 'utf8'));
     const { artifact } = await expectHandedOver('netlify');
     expect(artifact.server.entries).toEqual(['functions/sveltekit-render.mjs']);
     expect(artifact.config.files.map((f) => f.path)).toEqual(['config.json']);
+    // As Netlify runs it: the function's ZIP, from a folder of its own with no node_modules anywhere above it. The
+    // adapter's own server code failed there on every address, unable to find @sveltejs/kit (HTTP 502 on Netlify).
+    const { functions } = await netlifyPayload(artifact, { bootstrap: await loadNetlifyBootstrap(), stopped: () => undefined });
+    expect(functions.map((f) => f.name)).toEqual(['sveltekit-render']);
+    const apart = await unzipApart('functions/sveltekit-render.mjs', functions[0]!.bytes);
+    try {
+      const got = await answers(apart, join(apart, 'functions/sveltekit-render.mjs'), '(r) => m.default(r, { ip: "127.0.0.1" })');
+      expectServerCode(got);
+      expect(got['/venue/nowhere/']).toMatchObject({ status: 404, hook: 'on' });
+    } finally {
+      rmSync(apart, { recursive: true, force: true });
+    }
   }, CASE_MS);
 
   it('builds for Cloudflare: a Worker with static assets, which Wrangler is pointed at', async () => {
@@ -336,6 +372,8 @@ describe('a server, as each host builds it from the repository', () => {
     expect(readFileSync(join(site, files, 'venue/index.html'), 'utf8')).toContain(PAGE);
     expect(existsSync(join(site, 'build/index.js'))).toBe(false);
     if (host === 'workers') expect(await dryDeploy()).toMatch(/env\.ASSETS\s+Assets/);
+    // Netlify's own build packages the function with its packages: the adapter's output is left as it wrote it.
+    if (host === 'netlify') expect(existsSync(join(site, '.netlify/v1/bundle'))).toBe(false);
   }, CASE_MS);
 
   it('stops on Cloudflare Pages, saying where to import it instead', async () => {
