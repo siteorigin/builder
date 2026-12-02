@@ -162,6 +162,12 @@ describe('installing the endpoints', () => {
       // Back to the first store for the next round.
       await installShopifyEndpoints(dir, { domain: DOMAIN, privateToken: PRIVATE_TOKEN }, open);
     }
+    // A token made from another variable is kept for its store all the same: it goes when the endpoints change store.
+    writeFileSync(join(dir, LOCAL_ENV_FILE), readFileSync(join(dir, LOCAL_ENV_FILE), 'utf8').replace(`${SHOPIFY_PRIVATE_TOKEN_ENV}=${PRIVATE_TOKEN}`, `${SHOPIFY_PRIVATE_TOKEN_ENV}=\${OTHER_SECRET}`));
+    expect(readFileSync(join(dir, LOCAL_ENV_FILE), 'utf8')).toContain('=${OTHER_SECRET}');
+    expect(await installShopifyEndpoints(dir, { domain: 'riverside.myshopify.com' }, open)).toMatchObject({ ok: true });
+    expect(readFileSync(join(dir, LOCAL_ENV_FILE), 'utf8')).not.toContain('OTHER_SECRET');
+    await installShopifyEndpoints(dir, { domain: DOMAIN, privateToken: PRIVATE_TOKEN }, open);
     // No address left at all (removed by hand): the token kept is for no store this one can be sure of, so it goes too.
     await changeEndpointVariable(dir, { name: SHOPIFY_DOMAIN_ENV, value: null }, open);
     expect(await installShopifyEndpoints(dir, { domain: 'riverside.myshopify.com' }, open)).toMatchObject({ ok: true });
