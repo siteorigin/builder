@@ -895,6 +895,28 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.waitForFunction('window.__modal === null');
   });
 
+  it('names a code component property with a local address before the export, leading to its field, without stopping it (#3042)', async () => {
+    const blank = createStarterState('blank', 'Test Studio', false);
+    const made = applyOperations(blank, [{ type: 'component.createCode', name: 'Opening hours', source: '<script>let { apiUrl } = $props();</script>\n<p>{apiUrl}</p>\n', properties: { apiUrl: { type: 'string', label: 'API URL', default: '' } } } as EditOperation]);
+    const home = { kind: 'page' as const, id: blank.site.homePageId };
+    const state = applyOperations(made.state, [
+      { type: 'node.insert', owner: home, parentId: null, definitionId: made.results[0].definitionId as string, newNodeId: 'n_hours' } as EditOperation,
+      { type: 'instance.setProp', owner: home, nodeId: 'n_hours', prop: 'apiUrl', value: 'http://127.0.0.1:63554/static/hours-and-specials.json' }
+    ]).state;
+    await open(1480, 920, { quiet: true, state });
+    expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toBe('1 code component setting uses a local address visitors can’t reach.');
+    await openChecks(page);
+    const box = page.getByTestId('export-local-url-review');
+    expect(await box.locator('.export-review-head').innerText()).toBe('A code component uses a local address');
+    const row = box.getByTestId('export-local-url-note');
+    expect(await row.count()).toBe(1);
+    expect(await row.locator('.export-review-what').innerText()).toBe(`${state.pages[home.id].title}: the “API URL” of Opening hours uses the local address 127.0.0.1, which only this computer can reach, so it fails for every visitor to the website. Change it to a public address, or leave it for a local test.`);
+    // Nothing stops the export.
+    expect(await inReach()).toEqual([true, true]);
+    await row.getByRole('button', { name: 'Go to field' }).click();
+    await page.waitForFunction('window.__modal === null');
+  });
+
   it('names a collection whose source’s last sync failed on both tabs, without stopping either, until a sync succeeds (#2812)', async () => {
     const blank = createStarterState('blank', 'Test Studio', false);
     const made = applyOperations(blank, [{ type: 'collection.create', collectionId: 'catalog', name: 'Catalog' } as EditOperation]).state;

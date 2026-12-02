@@ -1,5 +1,6 @@
 import type { ExportNote } from '@shared/api';
 import { isCalendarDate } from '@shared/dates';
+import { isLocalHostname, localAddressIn } from '@shared/local-address';
 import { storedCanonical } from '@shared/seo';
 import { findEntry } from '@shared/collections';
 import { collectionDiagnostics } from './collections';
@@ -825,6 +826,7 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
   // Sample content the website still shows, last: it is worth checking, and never wrong.
   const live = publishedState(state);
   append(rest, sampleContentDiagnostics(state, live, websiteTrees(live), keep));
+  append(rest, localUrlDiagnostics(state));
   return [links, rest];
 }
 
@@ -1113,6 +1115,95 @@ export function websiteTrees(live: ProjectState): Array<{ owner: OwnerRef; tree:
 export function websiteFormProblems(state: ProjectState): Diagnostic[] {
   const live = publishedState(state);
   return websiteTrees(live).flatMap(({ owner, tree, label }) => Object.values(tree?.nodes ?? {}).flatMap((n) => formConnectionDiagnostic(live, owner, label, n) ?? []));
+}
+
+/** A code component's text or web address property the published website uses that points at this computer (#3042). */
+export const LOCAL_URL_CODE = 'CODE_PROP_LOCAL_URL';
+
+/**
+ * The code components the published website shows whose text or web address property, set on the placement or kept
+ * from the component's default, uses a local address (localhost, 127.0.0.1, 0.0.0.0, [::1]): a development server or
+ * mock API that only the author's computer has, compiled into the website, where every visitor's browser asks itself
+ * for it and fails. One warning per placement and property, leading to that property, on the website's pages and
+ * shared parts, its collection layouts, and the designs they place. A warning, never a stop: a local test export may
+ * mean it. Drafts are left out, as the website leaves them out.
+ */
+export function localUrlDiagnostics(state: ProjectState): Diagnostic[] {
+  const live = publishedState(state);
+  const trees = websiteTrees(live);
+  let rendered: Set<string>;
+  try {
+    rendered = definitionsRenderedBy(live, trees.map((t) => t.tree));
+  } catch {
+    // A tree damaged by hand into a shape the walk cannot read: the structural checks say what is wrong with it.
+    rendered = new Set();
+  }
+  for (const id of rendered) {
+    const def = live.components[id];
+    if (def.kind !== 'code' && def.tree) trees.push({ owner: { kind: 'component', id }, tree: def.tree, label: def.name });
+  }
+  const out: Diagnostic[] = [];
+  const seen = new Set<string>();
+  for (const { owner, tree, label } of trees) {
+    for (const n of shownNodes(tree)) {
+      if (n.kind !== 'instance') continue;
+      const def = Object.hasOwn(live.components, n.definitionId) ? live.components[n.definitionId] : undefined;
+      if (def?.kind !== 'code') continue;
+      for (const [prop, schema] of Object.entries(def.properties ?? {})) {
+        if (schema?.type !== 'string' && schema?.type !== 'link') continue;
+        // As the generator resolves it: the placement's own value, else (left out, or null) the component's default.
+        const set = n.props && typeof n.props === 'object' ? n.props[prop] : undefined;
+        const own = set !== undefined && set !== null;
+        const value = own ? set : schema.default;
+        if (isBinding(value)) continue;
+        const host = schema.type === 'string' ? (typeof value === 'string' ? localAddressIn(value) : null) : localLinkHost(value);
+        const key = JSON.stringify([owner.kind, owner.id, n.id, prop]);
+        if (!host || seen.has(key)) continue;
+        seen.add(key);
+        const whose = `the “${schema.label}” of ${displayName(live, n)}`;
+        out.push({
+          severity: 'warning',
+          code: LOCAL_URL_CODE,
+          message: `${label}: ${own ? whose : `${whose} keeps the component’s default, which`} uses the local address ${host}, which only this computer can reach, so it fails for every visitor to the website. Change it to a public address, or leave it for a local test.`,
+          owner,
+          nodeId: n.id,
+          site: JSON.stringify([n.id, prop]),
+          at: { prop }
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/** The nodes a tree shows: those reached from its roots, each once; a node left detached, or damaged by hand, is not. */
+function shownNodes(tree: NodeTree | undefined): GraphNode[] {
+  const nodes = tree?.nodes && typeof tree.nodes === 'object' ? tree.nodes : {};
+  const out: GraphNode[] = [];
+  const seen = new Set<string>();
+  const queue = Array.isArray(tree?.rootIds) ? [...tree.rootIds] : [];
+  while (queue.length) {
+    const id = queue.pop()!;
+    const n = typeof id === 'string' && Object.hasOwn(nodes, id) ? nodes[id] : undefined;
+    if (!n || typeof n !== 'object' || seen.has(id)) continue;
+    seen.add(id);
+    out.push(n);
+    for (const cl of childLists(n)) if (Array.isArray(cl.ids)) for (const c of cl.ids) queue.push(c);
+  }
+  return out;
+}
+
+/** A web address link's local host, read from the one address the link goes to; null for any other link. */
+function localLinkHost(value: unknown): string | null {
+  const link = value && typeof value === 'object' ? (value as { type?: unknown; target?: unknown }) : null;
+  // The website writes a web address link only with http:// or https://.
+  if (link?.type !== 'url' || typeof link.target !== 'string' || !/^https?:\/\//i.test(link.target.trim())) return null;
+  try {
+    const host = new URL(link.target.trim()).hostname;
+    return isLocalHostname(host) ? host : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The website's forms visitors cannot send (websiteFormProblems) as export notes, each leading to its form's settings. */
