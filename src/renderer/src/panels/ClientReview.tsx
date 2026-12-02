@@ -337,7 +337,7 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
                       <label>
                         <input type="checkbox" checked={picked.includes(choiceKey(p))} onChange={(e) => setChosen(e.target.checked ? [...picked, choiceKey(p)] : picked.filter((k) => k !== choiceKey(p)))} />
                         <span className="grow">{p.title || p.route}</span>
-                        {p.draft && <span className="badge amber client-review-draft">Draft</span>}
+                        {p.draft && <span className="badge client-review-draft">Draft</span>}
                         <span className="client-review-route">{p.route}</span>
                       </label>
                     </li>

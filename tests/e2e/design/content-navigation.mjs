@@ -204,6 +204,16 @@ await win.locator('.post-body').waitFor({ timeout: 20000 });
 await pause(800);
 await shot('blog-open-panel', '.posts-panel [data-post]', BOTH);
 await shot('blog-open-window', '.post-bar', LIGHT, { full: true });
+// Keyboard focus in the list: on the row after the open one, then back on the open one (its outline and the panel's
+// moat inside it). Arrows only move focus; nothing opens.
+await row('Kōwhai Street apartment').focus();
+await win.keyboard.press('ArrowDown');
+await pause(250);
+await shot('blog-focus-next-panel', '.posts-panel [data-post]:not(.selected):focus-visible', LIGHT);
+await win.keyboard.press('ArrowUp');
+await pause(250);
+await shot('blog-focus-open-panel', '.posts-panel [data-post].selected:focus-visible', BOTH);
+await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 await shot('blog-hover-panel', '.posts-panel [data-post]', LIGHT, { hover: row('Five fabrics') });
 // Resting on a row: its preview beside the sidebar (the picture, status, date, author, excerpt and address).
 await shot('blog-preview-window', '.list-peek.rich', BOTH, { full: true, hover: row('Lighting a hallway'), wait: 900 });

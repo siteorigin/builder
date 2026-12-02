@@ -1705,16 +1705,11 @@ export function PostsPanel() {
   return (
     <div className="posts-panel">
       <div className="panel-head posts-head">
-        {/* Up to Content's collections, named, then the collection's options. */}
+        {/* Up to Content's collections, named, in the band the Content level's title sits in. */}
         <div className="posts-head-nav">
           <button className="btn btn-sm btn-ghost posts-back" aria-label="Back to Content" onClick={() => void showContentIndex(false)}>
             <ChevronLeft aria-hidden="true" /> Content
           </button>
-          <Tooltip label={`${heading} options`} state="Settings, layout, sort and import">
-            <button ref={headOptions} className="icon-btn sm posts-head-options" aria-label={`${heading} options`} {...menu.triggerProps('options')} data-testid={`collection-options-${collection.settings.id}`} onClick={(e) => openOptions(e.currentTarget)}>
-              <MoreHorizontal />
-            </button>
-          </Tooltip>
         </div>
         <div className="posts-head-main">
           <Tooltip label={heading} skip={untruncated}>
@@ -1736,6 +1731,12 @@ export function PostsPanel() {
               </button>
             </Tooltip>
           )}
+          {/* The collection's options, beside the name they act on. */}
+          <Tooltip label={`${heading} options`} state="Settings, layout, sort and import">
+            <button ref={headOptions} className="icon-btn sm posts-head-options" aria-label={`${heading} options`} {...menu.triggerProps('options')} data-testid={`collection-options-${collection.settings.id}`} onClick={(e) => openOptions(e.currentTarget)}>
+              <MoreHorizontal />
+            </button>
+          </Tooltip>
         </div>
         {menu.node}
       </div>
@@ -2103,7 +2104,7 @@ export function PostsPanel() {
                   </span>
                   {meta && (
                     <span className="post-meta">
-                      {r.draft && <span className="badge amber post-status">Draft</span>}
+                      {r.draft && <span className="badge post-status">Draft</span>}
                       {date && <time dateTime={r.date}>{date}</time>}
                       {summary && <span className="post-summary">{summary.text}</span>}
                       {actions}
@@ -2126,7 +2127,7 @@ export function PostsPanel() {
           const byline = [when, dated && entry?.author && `By ${entry.author}`].filter(Boolean).join(' · ');
           const meta = (
             <>
-              <span className={`badge ${r.draft ? 'amber' : 'green'}`}>{r.draft ? 'Draft' : 'Published'}</span>
+              <span className="badge">{r.draft ? 'Draft' : 'Published'}</span>
               {byline && <span>{byline}</span>}
             </>
           );
