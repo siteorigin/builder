@@ -304,7 +304,7 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
                       </span>
                     )}
                     <span className="insp-pick-name" aria-hidden="true">
-                      {labels.get(a.id)?.name ?? ''}
+                      {shortName(labels.get(a.id)?.name ?? '', 44)}
                     </span>
                     {/* Another image has this name: its ID, on a line of its own, tells them apart. */}
                     {labels.get(a.id)?.label !== labels.get(a.id)?.name && <span className="ellipsis insp-pick-id">{a.id}</span>}

@@ -1776,7 +1776,7 @@ function ImageBrowser({ id, box, anchor, trigger, label, state, value, importing
                     <AssetImage key={missingKey(snapshot, a.id)} asset={a} devUrl={devUrl} cover={!fitFor(a).contain} className={fitFor(a).contain ? 'contain' : undefined} alt="" loading="lazy" />
                   )}
                   <span className="insp-pick-name" aria-hidden="true">
-                    {ownName}
+                    {shortName(ownName, 44)}
                   </span>
                   {/* Another image has this name: the file it came from, or when it was added, on a line of its own. */}
                   {twin && (
