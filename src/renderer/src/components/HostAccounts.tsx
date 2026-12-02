@@ -6,7 +6,9 @@
  */
 import { useId, useState } from 'react';
 import { Info } from 'lucide-react';
-import { accountLabels, anotherAccountSignInNote, connectedAccount, type HostingBinding, type HostingConnectedAccount, type HostingConnection, type HostingProviderId } from '@shared/hosting';
+import { accountLabels, anotherAccountSignInNote, connectedAccount, HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingConnectedAccount, type HostingConnection, type HostingConnectionMethod, type HostingProviderId } from '@shared/hosting';
+import { api, confirmDialog } from '../store';
+import { disconnectLabel } from './HostSignIn';
 
 export interface HostAccount {
   /** Every account connected to the host, oldest first. */
@@ -44,9 +46,14 @@ interface Props {
   onChoose?(id: string): void;
   /** The host's card offers to sign in through the browser for another account (#2636), beside pasting a token. */
   signIn?: boolean;
+  /**
+   * Whether the connections are chosen here. Cloudflare's card chooses an account among all its tokens reach instead,
+   * and only the way to connect another is shown here (#3080).
+   */
+  picker?: boolean;
 }
 
-export function HostAccounts({ provider, host, boundId, disabled, onChoose, signIn = false }: Props) {
+export function HostAccounts({ provider, host, boundId, disabled, onChoose, signIn = false, picker = true }: Props) {
   const id = useId();
   const { accounts, account, adding } = host;
   if (!account) return null;
@@ -56,7 +63,7 @@ export function HostAccounts({ provider, host, boundId, disabled, onChoose, sign
   const signedIn = signIn || accounts.some((a) => a.method === 'oauth');
   return (
     <div className="host-accounts" data-testid="host-accounts">
-      {accounts.length > 1 && (
+      {picker && accounts.length > 1 && (
         <div className="field host-accounts-field">
           <label htmlFor={`${id}-account`}>Connected account</label>
           <select
@@ -116,10 +123,52 @@ export function HostAccounts({ provider, host, boundId, disabled, onChoose, sign
   );
 }
 
-/** Who the account shown is, for a host's head line. */
+/** Who the account shown is, for a host's head line: never a count of the connections, which a host's own accounts are not (#3080). */
 export const connectedAs = (host: HostAccount): string => {
   const a = host.account;
   if (!a) return 'Not connected.';
-  const name = accountLabels(host.accounts).get(a.id) ?? a.name;
-  return host.accounts.length > 1 ? `Connected as ${name} · ${host.accounts.length} accounts` : `Connected as ${name}`;
+  return `Connected as ${accountLabels(host.accounts).get(a.id) ?? a.name}`;
 };
+
+/** What Disconnect says before it forgets a connection (#3080): its projects keep their site, and ask for an account. */
+export const DISCONNECT_QUESTION = 'Projects that publish with this account will ask for another account the next time you publish them.';
+
+/** How long Disconnect waits to learn which recent projects publish with the connection before it asks without them. */
+const USERS_WAIT_MS = 1500;
+
+let asking = false;
+
+/**
+ * Ask before forgetting the connection `connectionId` names at `provider` (#3080), naming the recent projects that
+ * publish with it where the app knows them. Whether the author said to go ahead: Cancel, Escape, or a question already
+ * open (a second click) all say no.
+ */
+export async function confirmDisconnect(provider: HostingProviderId, connectionId: string | undefined, name: string | undefined, method: HostingConnectionMethod | null | undefined): Promise<boolean> {
+  if (asking) return false;
+  asking = true;
+  try {
+    const users = connectionId
+      ? await Promise.race([
+          Promise.resolve()
+            .then(() => api.project.hostingConnectionUsers(provider, connectionId))
+            .then((u) => (Array.isArray(u) ? u.filter((n): n is string => typeof n === 'string' && !!n) : []))
+            .catch(() => [] as string[]),
+          new Promise<string[]>((r) => setTimeout(() => r([]), USERS_WAIT_MS))
+        ])
+      : [];
+    const label = disconnectLabel(method);
+    const what = name ?? HOSTING_PROVIDER_LABELS[provider];
+    const answer = await confirmDialog({
+      title: method === 'oauth' ? `Sign out of ${what}?` : `Disconnect ${what}?`,
+      body: DISCONNECT_QUESTION,
+      confirmLabel: label,
+      cancelLabel: 'Cancel',
+      tone: 'caution',
+      icon: 'key',
+      ...(users.length ? { details: [{ kind: 'risk' as const, text: `${users.length === 1 ? 'A recent project publishes' : 'Recent projects publish'} with it: ${users.join(', ')}.` }] } : {})
+    });
+    return answer === true;
+  } finally {
+    asking = false;
+  }
+}

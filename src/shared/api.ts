@@ -2506,6 +2506,8 @@ export interface BuilderApi {
     hostingConnect(provider: HostingProviderId, token: string, replace?: string): Promise<HostingConnectResult>;
     /** Forget the connection `connectionId` names at `provider` (left out: its latest); its other accounts stay. Projects keep the sites they publish to. */
     hostingDisconnect(provider: HostingProviderId, connectionId?: string): Promise<HostingConnectResult>;
+    /** The recent projects that publish with the connection `connectionId` names at `provider` (#3080), by name: what Disconnect names before it forgets it. */
+    hostingConnectionUsers(provider: HostingProviderId, connectionId: string): Promise<string[]>;
     /**
      * Sign in to `provider` through the system browser (#2632), and keep the sign-in once the host's account is listed,
      * as hostingConnect keeps a token. One sign-in at a time; it ends when the browser comes back, it is called off

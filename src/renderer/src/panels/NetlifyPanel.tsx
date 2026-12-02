@@ -11,7 +11,7 @@ import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
 import { HostSignUp } from '../components/HostPlan';
-import { connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
+import { confirmDisconnect, connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import { connectionMethodText, disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import { Spinner } from '../components/ui';
 import type { HostPanelProps } from './PublishPanel';
@@ -347,7 +347,10 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   };
 
   const disconnect = async () => {
-    if (!start('disconnect')) return;
+    // Asked first (#3080): projects that publish with the account then ask for another.
+    if (acting.current || disabled) return;
+    if (!(await confirmDisconnect('netlify', connectionId, who.account ? accountLabels(who.accounts).get(who.account.id) : undefined, method))) return;
+    if (!mounted.current || !start('disconnect')) return;
     // A list still on its way is of the connection being forgotten.
     reads.current++;
     setLoading(false);
