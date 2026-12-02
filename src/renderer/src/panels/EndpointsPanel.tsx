@@ -19,6 +19,8 @@ import { ENDPOINT_CODE_DRAFT, trackApply } from '../lib/pending';
 /** An endpoint open in the editor: the text as saved (`saved`, `hash`) and as edited (`text`). */
 interface Open {
   file: string;
+  /** The endpoint as listed when it was opened, for the tester while the list has yet to show it. */
+  endpoint: EndpointFile;
   language: EndpointLanguage;
   saved: string;
   text: string;
@@ -27,6 +29,15 @@ interface Open {
 
 /** A route as a first address to test: its parameters (`[id]`, `[...rest]`) left for the author to fill in. */
 const testPath = (route: string) => route;
+
+/**
+ * The method to test an endpoint with: the one wanted when the endpoint exports a handler for it (or a `fallback`, or
+ * no handler could be read from its text), else the first handler it exports.
+ */
+function testMethod(wanted: EndpointMethod, methods: readonly string[]): EndpointMethod {
+  if (!methods.length || methods.includes(wanted) || methods.includes('fallback')) return wanted;
+  return ENDPOINT_METHODS.find((m) => methods.includes(m)) ?? wanted;
+}
 
 export function EndpointsPanel() {
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
@@ -44,6 +55,20 @@ export function EndpointsPanel() {
   const [newRoute, setNewRoute] = useState('');
   const [newLanguage, setNewLanguage] = useState<EndpointLanguage>('ts');
   const [newError, setNewError] = useState<string | null>(null);
+  // A new endpoint being made: the form, the list and the endpoint open wait for it (#3044).
+  const [creating, setCreating] = useState(false);
+  const creatingNow = useRef(false);
+  const newRouteInput = useRef<HTMLInputElement>(null);
+  // Focus was on the form when it went busy, so it goes back there once it is free again.
+  const refocusNew = useRef(false);
+  useEffect(() => {
+    if (creating || !refocusNew.current) return;
+    refocusNew.current = false;
+    newRouteInput.current?.focus();
+  }, [creating]);
+  // An endpoint chosen whose file is still being read. The tester moves to it at once, so nothing typed into the
+  // tester meanwhile is replaced when the file arrives (#3044); the editor holds the endpoint open until then.
+  const [pending, setPending] = useState<EndpointFile | null>(null);
   const dirty = !!open && open.text !== open.saved;
   useEffect(() => {
     markDraft(ENDPOINT_CODE_DRAFT, dirty);
@@ -53,14 +78,23 @@ export function EndpointsPanel() {
   const current = useRef(opening);
   current.current = opening;
   const reading = useRef(0);
+  /** Call off the file read under way: its answer is dropped, and the tester goes back to the endpoint open. */
+  const cancelRead = () => {
+    reading.current++;
+    setPending(null);
+  };
+  // Each list read's number: one answered after a later one started is dropped, so a slow read never brings back an
+  // endpoint deleted since.
+  const listing = useRef(0);
   const shownNow = useRef(open);
   shownNow.current = open;
   const failed = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   const refresh = async () => {
     const at = opening;
+    const asked = ++listing.current;
     const r = await api.project.listEndpoints(at).catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
-    if (current.current !== at) return;
+    if (current.current !== at || listing.current !== asked) return;
     if (r.ok) {
       setEndpoints(r.endpoints);
       setListError(null);
@@ -77,18 +111,21 @@ export function EndpointsPanel() {
   }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openFile = async (ep: EndpointFile) => {
-    if (!(await mayLeave())) return;
+    if (creatingNow.current || !(await mayLeave())) return;
     const at = opening;
     const asked = ++reading.current;
+    setPending(ep);
     const r = await api.project.readEndpoint(ep.file, at).catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
     if (current.current !== at || reading.current !== asked) return;
+    // Unread, the tester goes back to the endpoint still open; what was typed for this one waits for the next try.
+    setPending(null);
     if (!r.ok) return setMessage({ text: r.message, tone: 'error' });
-    setOpen({ file: ep.file, language: ep.language, saved: r.text, text: r.text, hash: r.hash });
+    setOpen({ file: ep.file, endpoint: ep, language: ep.language, saved: r.text, text: r.text, hash: r.hash });
     setMessage(null);
   };
 
   const save = async () => {
-    if (!open || saving || deleting) return;
+    if (!open || saving || deleting || creatingNow.current) return;
     setSaving(true);
     const at = opening;
     const draft = open;
@@ -109,7 +146,7 @@ export function EndpointsPanel() {
    * change made in another editor since is never lost unseen. Unsaved changes go with it, as the question says.
    */
   const remove = async () => {
-    if (!open || saving || deleting) return;
+    if (!open || saving || deleting || creatingNow.current) return;
     const draft = open;
     const ok = await confirmDialog({
       title: `Delete ${draft.file}?`,
@@ -130,40 +167,62 @@ export function EndpointsPanel() {
     if (!r.ok) return setMessage({ text: r.message, tone: 'error' });
     // An endpoint opened while it was deleted stays open.
     if (shownNow.current?.file === draft.file) {
-      reading.current++;
+      cancelRead();
       // Focus leaves with the editor only when it was there: a field the author moved to meanwhile keeps it.
       const at = document.activeElement;
       const inEditor = !at || at === document.body || !!at.closest('.ep-editor');
       setOpen(null);
       if (inEditor) refreshButton.current?.focus();
     }
+    // Gone from the list at once, so the tester never moves to it again while the list is read.
+    setEndpoints((list) => list?.filter((e) => e.file !== draft.file) ?? list);
     setMessage({ text: `Deleted ${draft.file}.`, tone: 'info' });
     void refresh();
   };
 
   const create = async () => {
+    // One at a time: a second submit while one is made (Enter again, a double click) sends nothing.
+    if (creatingNow.current) return;
     const route = newEndpointRoute(newRoute);
     if (!route) return setNewError(newEndpointProblem(newRoute.startsWith('/api/') ? newRoute : `/api/${newRoute.replace(/^\/+/, '')}`) ?? 'Enter an address, such as /api/search.');
-    if (!(await mayLeave())) return;
-    const at = opening;
-    const asked = ++reading.current;
-    const before = shownNow.current;
-    const r = await api.project.createEndpoint(route, newLanguage, at).catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
-    if (current.current !== at) return;
-    if (!r.ok) return setNewError(r.message);
-    setNewRoute('');
-    setNewError(null);
-    void refresh();
-    // The new endpoint is made once the preview runs it, which can take a moment: an endpoint opened or edited
-    // meanwhile stays open, its changes kept, and the new one waits in the list.
-    const now = shownNow.current;
-    if (reading.current !== asked || (now && now !== before && now.text !== now.saved)) return setMessage({ text: `Made ${r.endpoint.file}. Open it from the list.`, tone: 'info' });
-    setOpen({ file: r.endpoint.file, language: r.endpoint.language, saved: r.text ?? '', text: r.text ?? '', hash: r.hash });
-    setMessage({ text: `Made ${r.endpoint.file}.`, tone: 'info' });
+    // Held from before the question about unsaved changes, so a second submit can't ask it again.
+    const fromForm = !!document.activeElement?.closest('.ep-new');
+    creatingNow.current = true;
+    setCreating(true);
+    try {
+      if (!(await mayLeave())) return;
+      setMessage({ text: `Making ${route}…`, tone: 'info' });
+      const at = opening;
+      cancelRead();
+      const asked = reading.current;
+      const r = await api.project.createEndpoint(route, newLanguage, at).catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
+      if (current.current !== at) return;
+      if (!r.ok) {
+        setMessage(null);
+        return setNewError(r.message);
+      }
+      setNewRoute('');
+      setNewError(null);
+      void refresh();
+      // The new endpoint is made once the preview runs it, which can take a moment; the list and the endpoint open
+      // wait for it meanwhile, so it opens, and the tester moves to it, without waiting for the list to be read.
+      if (reading.current !== asked) return setMessage({ text: `Made ${r.endpoint.file}. Open it from the list.`, tone: 'info' });
+      setOpen({ file: r.endpoint.file, endpoint: r.endpoint, language: r.endpoint.language, saved: r.text ?? '', text: r.text ?? '', hash: r.hash });
+      setMessage({ text: `Made ${r.endpoint.file}.`, tone: 'info' });
+    } finally {
+      const at = document.activeElement;
+      refocusNew.current = fromForm && (!at || at === document.body);
+      creatingNow.current = false;
+      setCreating(false);
+    }
   };
 
   const shown = endpoints ?? [];
   const selected = open ? shown.find((e) => e.file === open.file) : undefined;
+  // The endpoint tested, with its handlers as the list last read them (found by route when its file was replaced).
+  const listed = (ep: EndpointFile) => shown.find((e) => e.file === ep.file) ?? shown.find((e) => e.route === ep.route) ?? ep;
+  const chosen = pending ?? open?.endpoint;
+  const tested = chosen ? listed(chosen) : shown[0];
   return (
     <div className="ep-panel">
       <p className="ep-intro">
@@ -191,7 +250,7 @@ export function EndpointsPanel() {
         <ul className="ep-list" aria-label="Endpoints">
           {shown.map((ep) => (
             <li key={ep.file}>
-              <button type="button" className={`ep-item${open?.file === ep.file ? ' is-open' : ''}`} aria-current={open?.file === ep.file || undefined} onClick={() => void openFile(ep)}>
+              <button type="button" className={`ep-item${open?.file === ep.file ? ' is-open' : ''}`} aria-current={open?.file === ep.file || undefined} disabled={creating} onClick={() => void openFile(ep)}>
                 <span className="ep-route">{ep.route}</span>
                 <span className="ep-methods">{ep.methods.length ? ep.methods.join(' ') : 'no handlers found'}</span>
                 <span className="ep-file faint">{ep.file}</span>
@@ -206,21 +265,22 @@ export function EndpointsPanel() {
       {!readOnly && (
         <form
           className="ep-new"
+          aria-busy={creating || undefined}
           onSubmit={(e) => {
             e.preventDefault();
             void create();
           }}
         >
           <Field label="New endpoint" error={newError ?? undefined}>
-            <input id="ep-new-route" className="input" value={newRoute} placeholder="/api/search" spellCheck={false} onChange={(e) => (setNewError(null), setNewRoute(e.target.value))} />
+            <input ref={newRouteInput} id="ep-new-route" className="input" value={newRoute} disabled={creating} placeholder="/api/search" spellCheck={false} onChange={(e) => (setNewError(null), setNewRoute(e.target.value))} />
           </Field>
           <div className="ep-new-row">
-            <select className="select" aria-label="Language" value={newLanguage} onChange={(e) => setNewLanguage(e.target.value as EndpointLanguage)}>
+            <select className="select" aria-label="Language" value={newLanguage} disabled={creating} onChange={(e) => setNewLanguage(e.target.value as EndpointLanguage)}>
               <option value="ts">TypeScript</option>
               <option value="js">JavaScript</option>
             </select>
-            <button type="submit" className="btn btn-sm">
-              Add endpoint
+            <button type="submit" className="btn btn-sm" disabled={creating}>
+              {creating ? 'Adding…' : 'Add endpoint'}
             </button>
           </div>
         </form>
@@ -231,16 +291,16 @@ export function EndpointsPanel() {
             <code className="ep-editor-file">{open.file}</code>
             {!readOnly && (
               <span className="ep-editor-actions">
-                <button type="button" className="btn btn-sm" disabled={saving || deleting} aria-label={`Delete ${open.file}`} onClick={() => void remove()}>
+                <button type="button" className="btn btn-sm" disabled={saving || deleting || creating} aria-label={`Delete ${open.file}`} onClick={() => void remove()}>
                   {deleting ? 'Deleting…' : 'Delete'}
                 </button>
-                <button type="button" className="btn btn-sm btn-primary" disabled={!dirty || saving || deleting} onClick={() => void save()}>
+                <button type="button" className="btn btn-sm btn-primary" disabled={!dirty || saving || deleting || creating} onClick={() => void save()}>
                   {saving ? 'Saving…' : dirty ? 'Save' : 'Saved'}
                 </button>
               </span>
             )}
           </div>
-          <CodeEditor key={open.file} value={open.text} language={open.language === 'ts' ? 'typescript' : 'javascript'} label={`${open.file} source`} height="320px" readOnly={readOnly} locked={saving || deleting} onChange={(text) => setOpen((o) => (o ? { ...o, text } : o))} onSave={() => void save()} saveHint={dirty ? 'saves' : null} inDialog={false} />
+          <CodeEditor key={open.file} value={open.text} language={open.language === 'ts' ? 'typescript' : 'javascript'} label={`${open.file} source`} height="320px" readOnly={readOnly} locked={saving || deleting || creating || !!pending} onChange={(text) => setOpen((o) => (o ? { ...o, text } : o))} onSave={() => void save()} saveHint={dirty ? 'saves' : null} inDialog={false} />
         </div>
       )}
       {message && (
@@ -248,18 +308,41 @@ export function EndpointsPanel() {
           {message.text}
         </p>
       )}
-      <EndpointTester key={opening} opening={opening} route={selected?.route ?? shown[0]?.route ?? '/api/'} methods={selected?.methods ?? []} previewReady={previewReady} />
+      <EndpointTester key={opening} opening={opening} route={tested?.route ?? '/api/'} methods={tested?.methods ?? []} previewReady={previewReady} />
       <EndpointVariables key={`env-${opening}`} opening={opening} readOnly={readOnly} />
     </div>
   );
 }
 
+/**
+ * What the author has set up to send to one endpoint, kept while the panel is open (#3044). `handlers` is the
+ * endpoint's handler list when `method` was chosen: once the endpoint's handlers change, the method is checked again.
+ */
+interface TestDraft {
+  method: EndpointMethod;
+  handlers: string;
+  path: string;
+  headers: string;
+  body: string;
+}
+
 /** Send a request to the preview and show what came back. */
 function EndpointTester({ opening, route, methods, previewReady }: { opening: string; route: string; methods: string[]; previewReady: boolean }) {
-  const [method, setMethod] = useState<EndpointMethod>('GET');
-  const [path, setPath] = useState(testPath(route));
-  const [headers, setHeaders] = useState('content-type: application/json');
-  const [body, setBody] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, TestDraft>>({});
+  const handlers = methods.join(' ');
+  /** An endpoint's draft for its handlers as they are now: new, or its method checked again once they changed. */
+  const settle = (d: TestDraft | undefined): TestDraft =>
+    d && d.handlers === handlers ? d : { method: testMethod(d?.method ?? 'GET', methods), handlers, path: d?.path ?? testPath(route), headers: d?.headers ?? 'content-type: application/json', body: d?.body ?? '' };
+  const { method, path, headers, body } = settle(drafts[route]);
+  // Kept as checked, so a method picked when the handlers changed stays when they change again.
+  useEffect(() => {
+    setDrafts((d) => (d[route]?.handlers === handlers ? d : { ...d, [route]: settle(d[route]) }));
+  }, [route, handlers]); // eslint-disable-line react-hooks/exhaustive-deps
+  const edit = (change: Partial<TestDraft>) => setDrafts((d) => ({ ...d, [route]: { ...settle(d[route]), ...change } }));
+  const setMethod = (m: EndpointMethod) => edit({ method: m, handlers });
+  const setPath = (p: string) => edit({ path: p });
+  const setHeaders = (h: string) => edit({ headers: h });
+  const setBody = (b: string) => edit({ body: b });
   const [sending, setSending] = useState(false);
   const [answer, setAnswer] = useState<EndpointResponse | null>(null);
   const current = useRef(opening);
@@ -271,7 +354,6 @@ function EndpointTester({ opening, route, methods, previewReady }: { opening: st
     // A request still under way is for the endpoint left behind: it is called off.
     if (sent.current) void api.project.stopEndpointRequest().catch(() => undefined);
     sent.current++;
-    setPath(testPath(route));
     setAnswer(null);
     setSending(false);
   }, [route]);
@@ -306,11 +388,11 @@ function EndpointTester({ opening, route, methods, previewReady }: { opening: st
         <input className="input ep-path" aria-label="Address and query" value={path} spellCheck={false} placeholder="/api/search?q=chairs" onChange={(e) => setPath(e.target.value)} />
       </div>
       <Field label="Headers" hint="One per line, as Name: value.">
-        <textarea id="ep-headers" className="input ep-text" rows={2} spellCheck={false} value={headers} onChange={(e) => setHeaders(e.target.value)} />
+        <textarea id="ep-headers" className="textarea ep-text" rows={2} spellCheck={false} value={headers} onChange={(e) => setHeaders(e.target.value)} />
       </Field>
       {hasBody && (
         <Field label="Body">
-          <textarea id="ep-body" className="input ep-text" rows={4} spellCheck={false} value={body} placeholder={'{ "q": "chairs" }'} onChange={(e) => setBody(e.target.value)} />
+          <textarea id="ep-body" className="textarea ep-text" rows={4} spellCheck={false} value={body} placeholder={'{ "q": "chairs" }'} onChange={(e) => setBody(e.target.value)} />
         </Field>
       )}
       <div className="ep-send">
