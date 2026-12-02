@@ -1503,8 +1503,9 @@ function saveIndexOpen(dir: string, collectionId: string, open: boolean) {
 function revealOpened(toggle: HTMLElement, region: HTMLElement) {
   const port = region.closest<HTMLElement>('.panel-body');
   if (!port) return;
-  const view = port.getBoundingClientRect();
-  const by = Math.min(region.getBoundingClientRect().bottom - view.bottom, toggle.getBoundingClientRect().top - view.top);
+  // The scrollport inside the list's border (a hairline above it while Find shows).
+  const top = port.getBoundingClientRect().top + port.clientTop;
+  const by = Math.min(region.getBoundingClientRect().bottom - (top + port.clientHeight), toggle.getBoundingClientRect().top - top);
   if (by <= 0) return;
   port.scrollBy({ top: by, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
