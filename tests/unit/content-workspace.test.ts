@@ -58,7 +58,7 @@ import {
   starterCollectionOps
 } from '../../src/renderer/src/lib/content';
 import { newPostOps } from '../../src/renderer/src/lib/posts';
-import { emptyCollectionNote, emptyCollectionTitle } from '../../src/renderer/src/lib/entry-list';
+import { emptyCollectionNote, emptyCollectionTitle, firstEntryLabel } from '../../src/renderer/src/lib/entry-list';
 
 const run = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 const errors = (s: ProjectState) => validateState(s).filter((d) => d.severity === 'error');
@@ -712,7 +712,9 @@ describe('what a collection’s entries are called in a sentence', () => {
     expect(pluralNoun(entryNounLower(named('Case Study')))).toBe('case studies');
     expect(pluralNoun(entryNounLower(named('FAQ')))).toBe('FAQs');
     expect(emptyCollectionTitle(named('Case Study', 'Case Studies'))).toBe('No case studies yet');
-    expect(emptyCollectionNote(named('Case Study', 'Case Studies'))).toBe('Add the first case study, and it shows here.');
+    expect(firstEntryLabel(named('Case Study', 'Case Studies'))).toBe('Add the first case study');
+    // Its button says it all: no line under the heading repeats it.
+    expect(emptyCollectionNote(named('Case Study', 'Case Studies'))).toBeNull();
   });
 
   it('says a count with the noun’s own plural', () => {
@@ -736,9 +738,10 @@ describe('what a collection’s entries are called in a sentence', () => {
   it('says what to do with nothing open: the first entry of an empty collection, else one to open', () => {
     const bare = createStarterState('business', 'Riverside Studio', false);
     const journal = applyOperations(bare, [{ type: 'collection.create', collectionId: 'posts', name: 'Journal', singularName: 'Essay' }]).state;
-    // An empty collection's list says how to start, with the verb its own button uses.
+    // An empty collection's list says how to start, with the sidebar's verb, and the blog what its entries are.
     expect(emptyCollectionTitle(journal.collections.posts)).toBe('No essays yet');
-    expect(emptyCollectionNote(journal.collections.posts)).toBe('Write the first essay, and it shows here.');
+    expect(firstEntryLabel(journal.collections.posts)).toBe('Write the first essay');
+    expect(emptyCollectionNote(journal.collections.posts)).toBe('Write articles, news and updates. Each essay gets a page of its own on the site.');
     // Someone who can't add one (a viewer, a project open read-only) is told where they come from.
     expect(emptyCollectionNote(journal.collections.posts, false)).toBe('Essays show here once they are added.');
     const advisors = applyOperations(journal, [

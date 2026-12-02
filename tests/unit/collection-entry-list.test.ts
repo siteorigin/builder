@@ -8,7 +8,7 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { starterCollectionOps } from '../../src/renderer/src/lib/content';
-import { emptyCollectionNote, emptyCollectionTitle, entryListCountLine, entryListNoMatch, entryListSort, entryListView } from '../../src/renderer/src/lib/entry-list';
+import { emptyCollectionNote, emptyCollectionTitle, entryListAnnouncement, entryListCountLine, entryListNoMatch, entryListSort, entryListView, firstEntryLabel } from '../../src/renderer/src/lib/entry-list';
 
 const run = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 
@@ -103,23 +103,51 @@ describe('the collection entry list (Content’s main pane)', () => {
     expect(entryListCountLine(s.collections.posts, { all: 0, published: 0, drafts: 0 })).toBe('0 posts');
   });
 
-  it('says what a find or filter that leaves nothing asked for', () => {
+  it('says what a find or filter that leaves nothing asked for, and offers the way back that keeps the rest', () => {
     const s = site();
-    expect(entryListNoMatch(s.collections.team, ' zed ', 'all')).toBe('No team members match “zed”.');
-    expect(entryListNoMatch(s.collections.team, 'zed', 'drafts')).toBe('No draft team members match “zed”.');
-    expect(entryListNoMatch(s.collections.posts, '', 'published')).toBe('No published posts yet.');
+    const none = { all: 0, published: 0, drafts: 0 };
+    // Nothing anywhere: the find goes, the filter stays.
+    expect(entryListNoMatch(s.collections.team, ' zed ', 'all', none)).toEqual({ text: 'No team members match “zed”.', action: { label: 'Clear find', to: 'unfind' } });
+    expect(entryListNoMatch(s.collections.team, 'zed', 'drafts', none)).toEqual({ text: 'No team members match “zed”.', action: { label: 'Clear find', to: 'unfind' } });
+    // Matches under another status: they are shown, the find stays.
+    expect(entryListNoMatch(s.collections.team, 'okafor', 'drafts', { all: 1, published: 1, drafts: 0 })).toEqual({
+      text: 'No draft team members match “okafor”, but 1 published team member does.',
+      action: { label: 'Show all matches', to: 'all' }
+    });
+    expect(entryListNoMatch(s.collections.team, 'ana', 'published', { all: 2, published: 0, drafts: 2 }).text).toBe('No published team members match “ana”, but 2 draft team members do.');
+    // A filter alone: the whole collection.
+    expect(entryListNoMatch(s.collections.posts, '', 'published', none)).toEqual({ text: 'No published posts yet.', action: { label: 'Show all posts', to: 'all' } });
+  });
+
+  it('announces what a find or filter shows, and the whole list once neither narrows it', () => {
+    const s = site();
+    const team = s.collections.team;
+    const none = { all: 0, published: 0, drafts: 0 };
+    expect(entryListAnnouncement(team, '', 'all', none, 3, 3, false)).toBe('');
+    expect(entryListAnnouncement(team, 'arch', 'all', none, 3, 7, true)).toBe('3 team members match “arch”');
+    expect(entryListAnnouncement(team, 'arch', 'drafts', none, 1, 7, true)).toBe('1 draft team member matches “arch”');
+    expect(entryListAnnouncement(team, '', 'published', none, 5, 7, true)).toBe('5 published team members');
+    expect(entryListAnnouncement(team, 'zebra', 'all', none, 0, 7, true)).toBe('No team members match “zebra”.');
+    // Matches under another status are said, as the no-match block says them: never a find that failed.
+    expect(entryListAnnouncement(team, 'okafor', 'drafts', { all: 1, published: 1, drafts: 0 }, 0, 7, true)).toBe('No draft team members match “okafor”, but 1 published team member does.');
+    // Cleared: said, so a list put back is never silent.
+    expect(entryListAnnouncement(team, '', 'all', none, 7, 7, true)).toBe('All 7 team members shown');
+    expect(entryListAnnouncement(team, '', 'all', none, 1, 1, true)).toBe('The 1 team member shown');
   });
 
   it('says how an empty collection starts, and never offers a synced one’s first entry', () => {
     const s = run(site(), [{ type: 'collection.create', collectionId: 'faqs', name: 'FAQs', singularName: 'FAQ', kind: 'structured' }]);
     expect(emptyCollectionTitle(s.collections.faqs)).toBe('No FAQs yet');
-    expect(emptyCollectionNote(s.collections.faqs)).toBe('Add the first FAQ, and it shows here.');
+    expect(firstEntryLabel(s.collections.faqs)).toBe('Add the first FAQ');
+    expect(firstEntryLabel(s.collections.posts)).toBe('Write the first post');
+    expect(emptyCollectionNote(s.collections.faqs)).toBeNull();
     expect(emptyCollectionNote(s.collections.faqs, false)).toBe('FAQs show here once they are added.');
     const synced = { ...s.collections.faqs, settings: { ...s.collections.faqs.settings, sourceId: 'src_1' } };
     expect(emptyCollectionNote(synced)).toBe('These FAQs come from an outside source, and show here once it syncs.');
     // Synced wins over whether this person could add one.
     expect(emptyCollectionNote(synced, false)).toBe('These FAQs come from an outside source, and show here once it syncs.');
-    // Connected to a source whose first sync hasn't come in: from the source too, though not yet marked synced.
+    // Connected to a source whose first sync hasn't come in: named, when it is known.
     expect(emptyCollectionNote(s.collections.faqs, true, true)).toBe('These FAQs come from an outside source, and show here once it syncs.');
+    expect(emptyCollectionNote(s.collections.faqs, true, true, 'Help desk feed')).toBe('FAQs come in from Help desk feed with its first sync.');
   });
 });

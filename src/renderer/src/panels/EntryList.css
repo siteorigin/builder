@@ -1,62 +1,117 @@
 @layer components {
   /* A collection's entries in the writer's place while none is open (EntryList.tsx): the sidebar's list with room to
      breathe. A heading with the collection's name and counts, New <entry> at its end; the find and status filter under
-     it; then one card of rows, each a picture (or the collection's glyph), the title over a quieter line (an article's
-     excerpt, a record's facts, or what a find matched), and the status and date at the end. Type follows PostsPanel.css:
-     12px or larger, names 14px, the badge's 11px chip. */
-  .entry-list-scroll { display: flex; flex-direction: column; padding: 28px 32px 56px; }
-  .entry-list { width: 100%; max-width: 60rem; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
-  .entry-list-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 16px; }
+     it, kept in reach while the list scrolls; then one sheet of rows (the writer's own sheet, which replaces it when an
+     entry opens), each a picture (or the collection's glyph), the title over a quieter line (an article's excerpt, a
+     record's facts, or what a find matched), then Draft, the date and the way in, each in a column every row shares.
+     Type follows PostsPanel.css: 12px or larger, names 14px, the badge's 11px chip. */
+  .entry-list-scroll { --entry-list-pad-top: 24px; display: flex; flex-direction: column; padding: var(--entry-list-pad-top) 32px 40px; scroll-padding-top: 64px; }
+  .entry-list { width: 100%; max-width: 52rem; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .entry-list-head { margin-bottom: 4px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 16px; }
   .entry-list-heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .entry-list-heading > h2 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; color: var(--text); overflow-wrap: anywhere; }
-  .entry-list-count { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  /* A long noun of the collection's own wraps rather than pushing past a narrow pane. */
+  .entry-list-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+  .entry-list-name > h2:focus:not(:focus-visible) { outline: none; }
+  .entry-list-name > h2 { margin: 0; font-size: 22px; font-weight: 600; line-height: 28px; letter-spacing: -0.01em; color: var(--text); overflow-wrap: anywhere; }
+  .entry-list-count { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 0; font-size: 13px; line-height: 18px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .entry-list-source { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
+  .entry-list-source > svg { width: 13px; height: 13px; flex: none; color: var(--text-3); }
+  .entry-list-source > svg.failed { color: var(--amber); }
+  /* New <entry> ends the toolbar, so it stays in reach with the find; a long noun wraps rather than pushing past a
+     narrow pane. */
   .entry-list-new { flex: 0 1 auto; max-width: 100%; height: auto; min-height: 32px; white-space: normal; text-align: left; }
 
-  .entry-list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+  /* The find and filter stay at the top of the pane while the list scrolls under them, on the pane's own ground; the
+     scroller's scroll-padding keeps a row moved to by keyboard clear of them (WCAG 2.4.11). A sticky edge is measured
+     inside the scroller's padding, so the toolbar sits that far up to meet the pane's top. */
+  .entry-list-tools { position: sticky; top: calc(-1 * var(--entry-list-pad-top)); z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: -8px -4px; padding: 8px 4px; background: var(--bg); }
+  /* Once rows run on under it, a rule the sheet's width says so (as the sidebar's find does), drawn in its ground so nothing
+     moves; the band reaches past the sheet's ring, so no edge of it shows beside the controls. */
+  .entry-list-scroll.scrolled .entry-list-tools { background: linear-gradient(var(--border), var(--border)) 4px 100% / calc(100% - 8px) 1px no-repeat, var(--bg); }
   .search.entry-list-find { flex: 1 1 240px; max-width: 26rem; margin: 0; }
   .entry-list-find .input { height: 32px; }
   .entry-list-find > svg { top: 9px; }
   .entry-list-find .search-clear { top: 4px; }
+  /* As the sidebar's status filter: the chosen status holds 3:1 against its tray by an edge, not only by weight, and
+     every count is readable text. */
+  .entry-list-tools > .entry-list-new { margin-left: auto; }
+  .entry-list-tools .entry-list-new + .entry-list-new { margin-left: 0; }
+  /* A source's list: where its entries are edited, with its Sync now, at the toolbar's end. */
+  .entry-list-tools > .entry-list-where { margin-left: auto; }
+  .entry-list-where + .entry-list-new { margin-left: 0; }
+  /* The tray at the find's and New's 32px, inside it: 26px options, its 2px padding and 1px edge. */
+  .entry-list-tools .segmented { align-self: center; }
+  .entry-list-tools .segmented button { height: 26px; }
+  .entry-list-found { font-size: 12px; line-height: 16px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .entry-list-tools .segmented button[aria-checked='true'] { box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--text-3); }
   .entry-list-filter { display: inline-flex; align-items: baseline; gap: 6px; }
-  .entry-list-filter-count { color: var(--text-3); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .entry-list-filter-count { color: var(--text-2); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
 
-  /* The rows: one card, a hairline between entries. */
-  .entry-list-rows { display: flex; flex-direction: column; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); }
-  .entry-list-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 14px; min-height: 68px; padding: 10px 16px 10px 12px; cursor: pointer; outline-offset: -2px; transition: background 120ms; }
-  .entry-list-row + .entry-list-row { border-top: 1px solid var(--border); }
-  .entry-list-row:first-child { border-radius: var(--r-md) var(--r-md) 0 0; }
-  .entry-list-row:last-child { border-radius: 0 0 var(--r-md) var(--r-md); }
-  .entry-list-row:only-child { border-radius: var(--r-md); }
+  /* The rows: one sheet, the writer's (.post-page), each row its own --r-sm shape inside it, a hairline between. The
+     sheet is a grid every row takes its columns from, so Draft, the dates and the way in line up down the list. */
+  :is(.entry-list-rows, .entry-list-empty, .entry-list-nomatch) { border-radius: var(--r-md); background: var(--panel); box-shadow: var(--card-ring); }
+  /* Columns for what the collection has: Draft once it has drafts, dates once it has them; never an empty track. */
+  .entry-list-rows { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; padding: 4px; }
+  .entry-list-rows:is(.has-status, .has-dates) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .entry-list-rows.has-status.has-dates { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
+  .entry-list-row { position: relative; grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; column-gap: 14px; min-height: 40px; padding: 6px 10px; border-radius: var(--r-sm); cursor: pointer; outline-offset: -2px; transition: background 120ms; }
+  .entry-list-row + .entry-list-row { margin-top: 1px; }
+  .entry-list-row + .entry-list-row::before { content: ''; position: absolute; top: -1px; left: 10px; right: 10px; height: 1px; background: var(--border); pointer-events: none; }
   .entry-list-row:hover { background: var(--hover); }
+  /* A row under the pointer or focus is its own shape: the rules either side of it give way. */
+  .entry-list-row:is(:hover, :focus-visible)::before,
+  .entry-list-row:is(:hover, :focus-visible) + .entry-list-row::before { opacity: 0; }
   .entry-list-row:focus-visible { outline: 2px solid var(--focus); }
-  .entry-list-thumb { width: 48px; height: 48px; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-sm); background: var(--active); color: var(--text-3); }
-  .entry-list-thumb > svg { width: 20px; height: 20px; }
-  .entry-list-thumb.pictured { background: var(--hover); box-shadow: inset 0 0 0 1px var(--border); }
+  /* Without pictures the slot is the sidebar's glyph; with them, a 40px tile, the glyph's for an entry without one. */
+  .entry-list-thumb { width: 20px; height: 20px; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-xs); color: var(--text-3); }
+  .entry-list-thumb > svg { width: 16px; height: 16px; }
+  .entry-list-rows.pictured .entry-list-row { min-height: 56px; }
+  .entry-list-rows.pictured .entry-list-thumb { width: 40px; height: 40px; border-radius: var(--r-sm); background: var(--active); }
+  .entry-list-rows.pictured .entry-list-thumb > svg { width: 18px; height: 18px; }
+  /* Its hairline is drawn over the picture, so a pale or dark photo keeps its edge against the sheet. */
+  .entry-list-thumb.pictured { position: relative; background: var(--seg-tray); }
+  .entry-list-thumb.pictured::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--border); pointer-events: none; }
+  :where(:root[data-appearance='dark']) .entry-list-thumb.pictured::after { box-shadow: inset 0 0 0 1px var(--border-strong); }
+  /* A bare glyph sits on the title's line, as the sidebar's does, not between a two-line row's lines. */
+  .entry-list-rows:not(.pictured) .entry-list-row:has(.entry-list-sub) .entry-list-thumb { align-self: start; }
   .entry-list-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .entry-list-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .entry-list-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .entry-list-title { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .entry-list-sub { font-size: 12px; line-height: 16px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .entry-list-sub.route { color: var(--text-3); }
-  .entry-list-meta { display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
-  .entry-list-date { min-width: 7.5em; font-size: 12px; line-height: 16px; color: var(--text-3); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .entry-list-row :is(.entry-list-title, .entry-list-sub) mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
+  /* Draft and the date each take a column of the sheet's, so they read down the list. */
+  .entry-list-meta { display: contents; }
+  .entry-list-status { display: flex; justify-content: flex-end; }
+  /* On an opaque ground, as the sidebar's, so a hovered row's tint cannot thin it below 4.5:1. */
+  .entry-list-status .badge.amber { background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel); }
+  .entry-list-when { text-align: right; }
+  .entry-list-date { font-size: 12px; line-height: 16px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .entry-list-go { width: 16px; height: 16px; color: var(--text-3); }
+  .entry-list-row:is(:hover, :focus-visible) .entry-list-go { color: var(--text-2); }
+  /* What matched is set semibold, as the sidebar and the command menu mark it: no fill, so a match never reads as selected. */
+  .entry-list-row mark { background: none; color: inherit; font-weight: 600; }
+  /* A title being found steps down to regular, so its match stands out by as much as one in the line under it. */
+  .entry-list-title:has(mark) { font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
+  .entry-list-sub mark { color: var(--text); }
 
   /* Nothing yet, or nothing found. */
-  .entry-list-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 24px 52px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); text-align: center; }
-  .entry-list-empty-ico { width: 48px; height: 48px; display: grid; place-items: center; margin-bottom: 6px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); }
-  .entry-list-empty-ico svg { width: 22px; height: 22px; }
+  .entry-list-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 44px 24px 48px; text-align: center; }
+  .entry-list-empty-ico { width: 44px; height: 44px; display: grid; place-items: center; margin-bottom: 6px; border-radius: var(--r-md); background: var(--active); color: var(--text-2); }
+  .entry-list-empty-ico.failed { background: var(--amber-soft); color: var(--amber); }
+  .entry-list-empty-ico svg { width: 20px; height: 20px; }
   .entry-list-empty > h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 22px; color: var(--text); }
-  .entry-list-empty > p { margin: 0 0 8px; max-width: 46ch; font-size: 13px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
-  .entry-list-nomatch { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 24px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--border); color: var(--text-2); text-align: center; }
+  .entry-list-empty > p { margin: 0 0 4px; max-width: 46ch; font-size: 13px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; overflow-wrap: anywhere; }
+  .entry-list-empty > .btn { margin-top: 4px; }
+  .entry-list-empty > .btn + .btn { margin-top: 0; }
+  .entry-list-nomatch { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 24px; color: var(--text-2); text-align: center; }
   .entry-list-nomatch > svg { width: 20px; height: 20px; color: var(--text-3); }
   .entry-list-nomatch > p { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 
-  /* A narrow writer (a small window, a wide sidebar or dock): the status and date stack at the row's end. */
+  /* A narrow writer (a small window, a wide sidebar or dock): Draft and the date stack at the row's end. */
   @container writer (max-width: 620px) {
-    .entry-list-scroll { padding: 20px 16px 40px; }
-    .entry-list-row { gap: 12px; padding: 10px 12px 10px 10px; }
-    .entry-list-meta { flex-direction: column; align-items: flex-end; gap: 4px; }
-    .entry-list-date { min-width: 0; }
+    .entry-list-scroll { --entry-list-pad-top: 16px; padding: var(--entry-list-pad-top) 16px 32px; scroll-padding-top: 104px; }
+    .entry-list-rows.has-status.has-dates { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+    .entry-list-row { column-gap: 10px; padding-inline: 8px; }
+    .entry-list-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+    .entry-list-meta > :empty { display: none; }
   }
 }
