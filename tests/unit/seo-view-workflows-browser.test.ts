@@ -227,6 +227,23 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await live.textContent()).toBe(`All ${all.length} listed`);
   });
 
+  it('lets the overview read each name, title and description in its own direction (#3123)', async () => {
+    const arabic = run(
+      seoSite().state,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', title: 'دروس الفخار', description: 'تواصل: info@example.com.' } as EditOperation
+    );
+    const page = await open(null, arabic);
+    const row = page.locator('.seo-ov-row[data-seo-row="entry:posts:en_spring"]');
+    await row.waitFor();
+    const dirs = await row.evaluate((el) => {
+      const e = el as unknown as { querySelectorAll(s: string): ArrayLike<{ getAttribute(n: string): string | null }> };
+      return Array.from(e.querySelectorAll('.seo-ov-name > span:not(.badge), .seo-ov-words')).map((n) => n.getAttribute('dir'));
+    });
+    expect(dirs.length).toBeGreaterThanOrEqual(2);
+    expect(dirs.every((d) => d === 'auto')).toBe(true);
+    await page.context().close();
+  });
+
   it('keeps the chosen document open when a filter leaves it out, restores focus on Back and re-entry, and respects Escape', async () => {
     const page = await open(null);
     const search = page.locator('.seo-ov input[aria-label="Search by title or address"]');
