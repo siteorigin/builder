@@ -100,7 +100,8 @@ const setZoom = async (label) => {
     await win.locator('.toolbar-more').click();
   }
   await win.locator('[role="menu"]').waitFor({ timeout: 5000 });
-  await win.locator('[role="menu"] [role^="menuitem"]').filter({ hasText: new RegExp(`^\\s*${label.replace('%', '\\%')}\\s*$`) }).first().click();
+  // An item can carry a hint after its label (Fit to window names the scale it draws at).
+  await win.locator('[role="menu"] [role^="menuitem"]').filter({ hasText: new RegExp(`^\\s*${label.replace('%', '\\%')}`) }).first().click();
   await pause(1200);
 };
 
