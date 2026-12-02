@@ -177,8 +177,8 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     await choose('/api/book');
     await method().selectOption('POST');
     await body().waitFor();
-    for (const field of [headers(), body()]) {
-      const style = await field.evaluate((el) => ({ height: el.getBoundingClientRect().height, paddingTop: parseFloat(getComputedStyle(el).paddingTop) }));
+    for (const field of ['.ep-headers-text', '.ep-body-text']) {
+      const style = (await page.evaluate(`(() => { const el = document.querySelector('${field}'); return { height: el.getBoundingClientRect().height, paddingTop: parseFloat(getComputedStyle(el).paddingTop) }; })()`)) as { height: number; paddingTop: number };
       // A single-line input is 30px with no padding above the text; a multi-line field is taller and padded.
       expect(style.height).toBeGreaterThanOrEqual(64);
       expect(style.paddingTop).toBeGreaterThan(0);

@@ -457,7 +457,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await expect.poll(state).toBe('Set on this computer');
     // The value is gone from the screen once saved: the form closes, and opens again empty.
     expect(await value.count()).toBe(0);
-    expect(await pane.evaluate((el) => [...el.querySelectorAll('input')].some((i) => i.value === 'sk-secret'))).toBe(false);
+    expect(await page.evaluate(`[...document.querySelectorAll('.cw-preview input')].some((i) => i.value === 'sk-secret')`)).toBe(false);
     await vars.getByRole('button', { name: 'Change value' }).click();
     expect(await value.inputValue()).toBe('');
     await vars.getByRole('button', { name: 'Change value' }).click();
