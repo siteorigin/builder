@@ -49,8 +49,8 @@ describe('.htaccess for Apache and LiteSpeed', () => {
         '  RewriteEngine On',
         '',
         "  # Builder's record of the files it uploaded here, and the temporary files an upload leaves while it runs, answer as addresses the website does not have.",
-        '  RewriteRule ^\\.siteorigin-publish\\.json(\\.(part|old))?$ - [NC,R=404,L]',
-        '  RewriteRule (^|/)\\.[^/]+\\.[0-9a-f]{16}\\.so-(part|old)$ - [NC,R=404,L]',
+        '  RewriteRule ^\\.siteorigin-publish\\.json(\\.(part|old))?(/|$) - [NC,R=404,L]',
+        '  RewriteRule (^|/)\\.[^/]+\\.[0-9a-f]{16}\\.so-(part|old)(/|$) - [NC,R=404,L]',
         '</IfModule>',
         '',
         '# Baseline browser security and privacy headers for every response, the not-found page too.',
@@ -110,15 +110,19 @@ describe('.htaccess for Apache and LiteSpeed', () => {
         tempPathOf('_app/immutable/chunks/app.js', id),
         tempPathOf('.htaccess', id),
         '.SiteOrigin-Publish.JSON',
-        tempPathOf('about/index.html', id.toUpperCase())
+        tempPathOf('about/index.html', id.toUpperCase()),
+        // Path info after the file, which a host with AcceptPathInfo On would otherwise serve the file for.
+        `${PUBLISH_RECORD}/x`,
+        `${tempPathOf('about/index.html', id)}/x`
       ]) expect(refused(path), path).toBe(true);
-      for (const path of ['index.html', '404.html', 'about/index.html', 'siteorigin-publish.json', 'blog/siteorigin-publish.json.part', '.well-known/security.txt', 'about/.index.html.0123.so-part', 'about/index.html.0123456789abcdef.so-part']) expect(refused(path), path).toBe(false);
+      for (const path of ['index.html', '404.html', 'about/index.html', 'siteorigin-publish.json', 'blog/siteorigin-publish.json.part', '.well-known/security.txt', 'about/.index.html.0123.so-part', 'about/index.html.0123456789abcdef.so-part', `${PUBLISH_RECORD}x`, `${PUBLISH_RECORD}.partial`]) expect(refused(path), path).toBe(false);
     }
   });
 
   it('turns off inherited rewrite rules and sets the security and caching headers, under the sub-path too', () => {
     const root = generateHtaccess(site())!;
-    expect(root).toMatch(/<IfModule mod_rewrite\.c>\n  RewriteEngine On\n/);
+    // Its only rewrite rules are the two that refuse the upload's own files (#3291), inside the block: Apache without mod_rewrite skips them.
+    expect(root).toMatch(/<IfModule mod_rewrite\.c>\n  RewriteEngine On\n\n  #[^\n]*\n  RewriteRule [^\n]+\n  RewriteRule [^\n]+\n<\/IfModule>/);
     expect(root.match(/RewriteRule .*/g)).toHaveLength(2);
     expect(root).not.toContain('RewriteOptions Inherit');
     expect(root).toContain('Header always set X-Frame-Options "SAMEORIGIN"');

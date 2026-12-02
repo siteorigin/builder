@@ -271,10 +271,11 @@ export function hostRuleMessages(state: ProjectState): string[] {
  * Builder's own files in a web server's target folder (src/main/hosting/web-server.ts), as mod_rewrite patterns
  * relative to the folder the `.htaccess` is in, which is that folder: the upload record (`.siteorigin-publish.json`)
  * and its `.part` and `.old` at the root, and each file's `.so-part` and `.so-old` beside it in any folder, named with
- * the upload's 16-hex id. The `.htaccess` answers them 404, so visitors can't list the site or the project through them.
+ * the upload's 16-hex id, with any path info after them (a host with `AcceptPathInfo On` would serve the file for
+ * `/.siteorigin-publish.json/x`). The `.htaccess` answers them 404, so visitors can't list the site or the project through them.
  */
-export const UPLOAD_RECORD_PATTERN = '^\\.siteorigin-publish\\.json(\\.(part|old))?$';
-export const UPLOAD_TEMP_PATTERN = '(^|/)\\.[^/]+\\.[0-9a-f]{16}\\.so-(part|old)$';
+export const UPLOAD_RECORD_PATTERN = '^\\.siteorigin-publish\\.json(\\.(part|old))?(/|$)';
+export const UPLOAD_TEMP_PATTERN = '(^|/)\\.[^/]+\\.[0-9a-f]{16}\\.so-(part|old)(/|$)';
 
 /**
  * The site's `.htaccess` (see the top of this file), null for a Node.js server: its home page ahead of
