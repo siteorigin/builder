@@ -211,6 +211,35 @@ describe('seoOverview', () => {
     expect(runSeoAudit(run(state, { type: 'site.update', socialImage: null })).filter((f) => f.code === 'SEO_SOCIAL_IMAGE_MISSING')).toHaveLength(1);
   });
 
+  it('counts the same documents without a sharing image as the audit, collection indexes and term archives included (#3099)', () => {
+    const { state, services } = auditSite();
+    const bare = run(state, { type: 'site.update', socialImage: null });
+    // What the audit's one finding counts, and what the overview flags among the documents the website publishes.
+    const counts = (s: ProjectState) => {
+      const message = runSeoAudit(s).find((f) => f.code === 'SEO_SOCIAL_IMAGE_MISSING' && !f.owner)?.message ?? '';
+      const published = seoOverview(s).filter((r) => !r.draft);
+      return { audit: message, overview: [published.filter((r) => r.problems.includes('image-missing')).length, published.length] };
+    };
+    const said = ([missing, total]: number[]) => (missing === total ? 'The site has no sharing image.' : `${missing} of the site’s ${total} pages have no sharing image.`);
+    const variants: ProjectState[] = [
+      // Every page and entry has a picture of its own: only the collection's index is shared without one.
+      run(bare, { type: 'page.update', pageId: services, socialImage: 'img_bowls' }, { type: 'page.update', pageId: state.site.homePageId, socialImage: 'img_bowls' }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', featuredImage: 'img_bowls' }),
+      run(bare, { type: 'page.update', pageId: services, socialImage: 'img_bowls' }),
+      // A category's archive is shared with the site's image too.
+      run(
+        bare,
+        { type: 'collection.update', collectionId: 'posts', taxonomies: { categories: { label: 'Categories', terms: { classes: { label: 'Classes' } } } } },
+        { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['classes'] }, featuredImage: 'img_bowls' }
+      )
+    ];
+    for (const s of variants) {
+      const { audit, overview } = counts(s);
+      expect(overview[0]).toBeGreaterThan(0);
+      expect(audit).toBe(said(overview));
+    }
+    expect(counts(variants[0]).audit).toMatch(/^1 of the site’s \d+ pages have no sharing image\.$/);
+  });
+
   it('says which documents are hidden from search engines, a problem only on Home', () => {
     const { state, home, services } = auditSite();
     const s = run(state, { type: 'page.update', pageId: services, noindex: true }, { type: 'page.update', pageId: home, noindex: true });
