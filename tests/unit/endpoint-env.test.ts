@@ -266,6 +266,9 @@ describe('the project’s environment', () => {
       [{ '.env': 'MIDDLE=${CMS_TOKEN}\n', '.env.local': 'VITE_SHOWN=${MIDDLE}\n' }, 'VITE_SHOWN'],
       [{ '.env': 'MID=\\${CMS_TOKEN}\nVITE_SHOWN=${CMS_TOKEN}\nVITE_SHOWN=prefix-${MID}\n' }, 'VITE_SHOWN'],
       [{ '.env': 'OUTER=${CMS_TOKEN:-${OTHER}}\nVITE_SHOWN=$OUTER\n' }, 'VITE_SHOWN'],
+      [{ '.env': 'MID KEY=${CMS_TOKEN}\nVITE_SHOWN=${MID KEY}\n' }, 'VITE_SHOWN'],
+      // A reference made as it is expanded, from a `$` given elsewhere and the name written after it.
+      [{ '.env': 'VITE_SHOWN=${UNSET_IN_THIS_TEST_3045:-$}CMS_TOKEN\n' }, 'VITE_SHOWN'],
       // Wider than the preview, never narrower: a reference in a comment, an escaped one, one replaced by a later file.
       [{ '.env': 'VITE_SHOWN=ok # ${CMS_TOKEN}\n' }, 'VITE_SHOWN'],
       [{ '.env': 'VITE_SHOWN=\\${CMS_TOKEN}\n' }, 'VITE_SHOWN'],
@@ -291,6 +294,9 @@ describe('the project’s environment', () => {
     writeFileSync(join(long, '.env'), `CMS_TOKEN=${MARK}\n${chain.join('\n')}\nVITE_SHOWN=\${K3500}\n`);
     const started = performance.now();
     expect(await publicEnvAlias(long, 'CMS_TOKEN')).toBe('VITE_SHOWN');
+    // Nor is a long run of blank lines read again from each one.
+    writeFileSync(join(long, '.env'), `CMS_TOKEN=${MARK}\n${'\n'.repeat(40_000)}# trailing comment\n`);
+    expect(await publicEnvAlias(long, 'CMS_TOKEN')).toBeNull();
     expect(performance.now() - started).toBeLessThan(1000);
     // A file it cannot read cannot be said to hold none.
     const dir = temp();

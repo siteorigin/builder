@@ -117,14 +117,15 @@ export async function localEnvOverride(dir: string, name: string): Promise<strin
  * A public variable (`PUBLIC_…`, `VITE_…`) in .env or a file read after it whose value could be made from `name` as
  * the preview expands it, directly or through other variables: it would send `name`'s value to browsers; or null.
  * Read wider than the preview reads, never narrower: every assignment, every name a `$` could refer to (`${A}`,
- * `${A:-x}`, `${A:+x}`, `$A`), escaped too, since `\$A` becomes a reference that a variable made from it expands.
+ * `${A:-x}`, `${A:+x}`, `$A`, `${A B}`), escaped too, since `\$A` becomes a reference that a variable made from it
+ * expands, and every word in a value, which a `$` from elsewhere (`${UNSET:-$}A`) can make one.
  * Throws for a file it cannot read, which cannot be said not to hold one.
  */
 export async function publicEnvAlias(dir: string, name: string): Promise<string | null> {
   const usedBy = new Map<string, Set<string>>();
   const uses = (key: string, value: string) => {
-    for (const [, ref] of value.matchAll(/\$\{?([^${}+\-\s]*)/g))
-      for (const n of [ref, ref.replace(/:$/, ''), /^[A-Za-z_]\w*/.exec(ref)?.[0] ?? '']) usedBy.set(n, (usedBy.get(n) ?? new Set()).add(key));
+    const refs = [...value.matchAll(/\$\{?([^${}+\-]*)/g)].flatMap(([, ref]) => [ref, ref.replace(/:$/, '')]).concat(value.match(/[A-Za-z_]\w*/g) ?? []);
+    for (const n of refs) usedBy.set(n, (usedBy.get(n) ?? new Set()).add(key));
   };
   for (const f of [LOCAL_ENV_FILE, ...LOCAL_ENV_OVERRIDES]) {
     const at = lookPlain(dir, f);
@@ -132,7 +133,7 @@ export async function publicEnvAlias(dir: string, name: string): Promise<string 
     if (at.kind === 'other' || (await fs.stat(at.abs)).size > MAX_DOTENV_BYTES) throw new Error(`${f} is not a plain file in the project, or is too large to read here.`);
     const text = await fs.readFile(at.abs, 'utf8');
     for (const [k, v] of Object.entries(parseEnv(text))) if (typeof v === 'string') uses(k, v);
-    for (const [, k, v] of text.matchAll(/^\s*(?:export\s+)?([\w.-]+)\s*[=:](.*)$/gm)) uses(k, v);
+    for (const [, k, v] of text.matchAll(/^[ \t]*(?:export[ \t]+)?([\w.-]+)[ \t]*[=:](.*)$/gm)) uses(k, v);
   }
   const from = new Set([name]);
   for (const next = [name]; next.length; )
