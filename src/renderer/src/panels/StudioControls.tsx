@@ -2,7 +2,8 @@
  * Component Studio's preview choices, the second row of the component band: which option the preview shows on each
  * variant axis, the value each UI state variable is previewed at (a hidden tab, an open drawer, to select and style on
  * the canvas), and the content it is filled with: a sample (offered only when it changes some field) or the content of
- * one of the component's placements, to tune the design for a real page's edge case. A variant's
+ * one of the component's placements, to tune the design for a real page's edge case. A code component's own settings
+ * (a choice, a switch, a number, a line of text) can be tried over the sample too, as it has no design to click. A variant's
  * own option is marked "(default)"; a UI state's is marked "(at start)", where a visitor's first view leaves it. Only
  * the view changes; the component's design and where visitors start do not, which the row says in words ("Preview
  * only") rather than in a tooltip. Each kind is its own group; a choice away from the design's own is drawn (its name
@@ -249,7 +250,9 @@ function PropField({ id, name, schema, value, onChange }: { id: string; name: st
   const [draft, setDraft] = useState(value);
   // What the preview shows changed from elsewhere (a reset, another sample): the field shows it.
   useEffect(() => setDraft(value), [value]);
-  const commit = () => {
+  const commit = (input: HTMLInputElement) => {
+    // A date half typed reads as empty: it is put back, never taken as clearing the date.
+    if (input.validity.badInput) return setDraft(value);
     const next = schema.type === 'number' ? (draft.trim() === '' ? NaN : Number(draft)) : draft;
     if (studioPropFits(schema, next)) {
       if (String(next) !== value) onChange(next);
@@ -265,9 +268,9 @@ function PropField({ id, name, schema, value, onChange }: { id: string; name: st
       value={draft}
       {...(number ? { min: schema.min, max: schema.max, step: schema.step ?? 'any' } : { maxLength: schema.maxLength })}
       onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
+      onBlur={(e) => commit(e.currentTarget)}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') commit();
+        if (e.key === 'Enter') commit(e.currentTarget);
         else if (e.key === 'Escape') {
           e.stopPropagation();
           setDraft(value);

@@ -2979,7 +2979,7 @@ function DefinitionOverview({ state, def, nested }: { state: ProjectState; def: 
       <div className="insp-empty">
         <MousePointerClick aria-hidden="true" />
         {def.kind === 'code' ? (
-          <CodeOverview state={state} def={def} studio={studio} />
+          <CodeOverview state={state} def={def} />
         ) : (
           <p>
             {nested ? `That belongs to a component inside ${def.name}, so it can’t be changed here. ` : ''}
@@ -3018,9 +3018,11 @@ function DefinitionOverview({ state, def, nested }: { state: ProjectState; def: 
  * What Component Studio offers a code component, in words that name only the choices the preview bar really has
  * (variants, property values, sample content), and in Developer mode the way into its code.
  */
-function CodeOverview({ state, def, studio }: { state: ProjectState; def: ComponentDefinition; studio: boolean }) {
+function CodeOverview({ state, def }: { state: ProjectState; def: ComponentDefinition }) {
   const dev = useStore((s) => !!s.settings?.developerMode);
-  const choices = studio ? studioChoices(state, def) : [];
+  const view = useStore((s) => (s.definitionMode?.definitionId === def.id ? s.definitionMode.studio : undefined));
+  const studio = !!view;
+  const choices = view ? studioChoices(state, def, view) : [];
   const words = choices.length < 2 ? choices.join('') : `${choices.slice(0, -1).join(', ')} and ${choices[choices.length - 1]}`;
   return (
     <>

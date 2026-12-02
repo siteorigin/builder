@@ -103,12 +103,13 @@ export function studioPropSchemas(def: ComponentDefinition): Array<[string, Stud
 
 /**
  * The kinds of choice Component Studio's preview bar offers for `def`, as its Inspector names them: a variant axis,
- * property values to try (see studioPropSchemas), and sample content (a sample that changes some field, or a placement).
+ * property values to try (see studioPropSchemas) while no placement's content is shown, and sample content (a sample that changes some field, or a placement).
  */
-export function studioChoices(state: ProjectState, def: ComponentDefinition): string[] {
+export function studioChoices(state: ProjectState, def: ComponentDefinition, view: StudioView): string[] {
   const out: string[] = [];
   if (axesOf(def).length) out.push('a variant');
-  if (studioPropSchemas(def).length) out.push('its properties');
+  // A placement's content is shown as it is saved, so no property values are offered over it.
+  if (!view.placement && studioPropSchemas(def).length) out.push('its properties');
   if (STUDIO_SAMPLES.some((o) => o.value !== 'defaults' && sampleChanges(def, o.value)) || instancesOf(state, def.id).length) out.push('sample content');
   return out;
 }

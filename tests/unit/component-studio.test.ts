@@ -573,9 +573,12 @@ describe('Component Studio: a code component’s properties tried in the preview
 
   it('names only the choices the preview bar offers', () => {
     const { state, def } = coded();
-    expect(studioChoices(state, def)).toContain('its properties');
-    expect(studioChoices(state, def)).not.toContain('a variant');
+    expect(studioChoices(state, def, NEW_STUDIO)).toContain('its properties');
+    expect(studioChoices(state, def, NEW_STUDIO)).not.toContain('a variant');
     const bare = { ...def, properties: {} } as ComponentDefinition;
-    expect(studioChoices(state, bare)).toEqual([]);
+    expect(studioChoices(state, bare, NEW_STUDIO)).toEqual([]);
+    // While a placement's content is shown, no property values are offered over it.
+    const placed = { ...NEW_STUDIO, placement: { owner: { kind: 'page' as const, id: state.site.homePageId }, nodeId: 'n' } };
+    expect(studioChoices(state, def, placed)).not.toContain('its properties');
   });
 });
