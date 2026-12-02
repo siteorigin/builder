@@ -185,7 +185,8 @@ function sentValueProblem(name: string, value: unknown, header: boolean): string
   if (typeof value !== 'string' || value.length > 4000 || /[\r\n\0]/.test(value)) return `the value of ${name.slice(0, 40)} is not one line of text.`;
   const template = secretTemplateProblem(value);
   if (template) return template;
-  if (!SENSITIVE_NAME.test(name)) return null;
+  // A header's name is read in any case, so `X-aPi-kEy` is the API key header its lowercase spelling is.
+  if (!SENSITIVE_NAME.test(name) && !(header && SENSITIVE_NAME.test(name.toLowerCase()))) return null;
   const rest = value.replace(/\$\{secret:[^}]*\}/g, '');
   const named = rest !== value;
   if (!named || !(header ? /^\s*(?:[A-Za-z][A-Za-z-]{0,20}\s+)?$/ : /^$/).test(rest))
