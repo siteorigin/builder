@@ -118,6 +118,7 @@ const api: BuilderApi = {
     endpointEnvironment: invoke('project:endpointEnvironment'),
     changeEndpointVariable: invoke('project:changeEndpointVariable'),
     reloadEndpointEnvironment: invoke('project:reloadEndpointEnvironment'),
+    checkEndpoint: invoke('project:checkEndpoint'),
     storage: invoke('project:storage'),
     reclaimStorage: invoke('project:reclaimStorage'),
     saveVersion: invoke('project:saveVersion'),
