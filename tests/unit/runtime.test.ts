@@ -39,7 +39,7 @@ vi.mock('electron', () => ({
   }
 }));
 
-const { BUILD_LIMITS, BUILD_V8_FLAGS, DEV_SERVER_V8_FLAGS, HOLD_ACK_MS, STOP_LIMITS, DevServer, buildProject, prepareDependencies, projectEnv } = await import('../../src/main/runtime/manager');
+const { BUILD_LIMITS, BUILD_V8_FLAGS, DEV_SERVER_V8_FLAGS, HOLD_ACK_MS, START_LIMITS, STOP_LIMITS, DevServer, buildProject, prepareDependencies, projectEnv } = await import('../../src/main/runtime/manager');
 
 afterEach(() => {
   FakeWorker.pipesOpen = false;
@@ -511,6 +511,121 @@ describe('preview worker', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(workers).toHaveLength(1);
     expect(dev.status.state).toBe('error');
+  });
+});
+
+describe('a preview start that takes its time (#3264)', () => {
+  /** Every status the server reports, in order. */
+  const watch = (dev: InstanceType<typeof DevServer>) => {
+    const seen: Array<Record<string, unknown>> = [];
+    dev.onStatus((s) => seen.push({ ...s }));
+    return seen;
+  };
+
+  it('keeps a slow start that is still moving, past any fixed time, until it is ready', async () => {
+    vi.useFakeTimers();
+    const dev = new DevServer('/project');
+    const seen = watch(dev);
+    let settled = false;
+    void dev.start().then(() => (settled = true));
+    const w = workers[0];
+    // A cold first launch: loading Vite alone takes most of a minute, with nothing printed.
+    w.emit('message', { type: 'step', step: 'loading' });
+    await vi.advanceTimersByTimeAsync(55_000);
+    w.emit('message', { type: 'step', step: 'creating' });
+    w.emit('message', { type: 'log', level: 'warn', message: '[PLUGIN_TIMINGS] JavaScript callbacks ran for 3.5s of this 3.5s build (100%).' });
+    await vi.advanceTimersByTimeAsync(40_000);
+    w.emit('message', { type: 'step', step: 'listening' });
+    await vi.advanceTimersByTimeAsync(5_000);
+    w.emit('message', { type: 'step', step: 'first-page' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(settled).toBe(false);
+    expect(seen.some((s) => s.state === 'error')).toBe(false);
+    expect(w.killed).toBe(false);
+    expect(w.posted).not.toContainEqual({ type: 'stop' });
+    // The card follows the start step by step.
+    expect(dev.status).toMatchObject({ state: 'starting', step: 'first-page' });
+    expect(seen.filter((s) => s.state === 'starting').map((s) => s.step)).toEqual([undefined, 'loading', 'creating', 'listening', 'first-page']);
+    w.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+    expect(dev.status).toEqual({ state: 'ready', url: 'http://127.0.0.1:1' });
+  });
+
+  it('stops a start that has made no progress for too long, naming the step it stalled on and leading with the cause', async () => {
+    vi.useFakeTimers();
+    const dev = new DevServer('/project');
+    let settled = false;
+    void dev.start().then(() => (settled = true));
+    const w = workers[0];
+    w.emit('message', { type: 'step', step: 'loading' });
+    await vi.advanceTimersByTimeAsync(20_000);
+    w.emit('message', { type: 'step', step: 'creating' });
+    w.emit('message', { type: 'log', level: 'warn', message: '[PLUGIN_TIMINGS] JavaScript callbacks ran for 3.5s of this 3.5s build (100%).' });
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stallMs - 1);
+    expect(dev.status.state).toBe('starting');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toBe(true);
+    expect(dev.status.state).toBe('error');
+    const stopped = dev.status as { state: 'error'; message: string; detail?: string };
+    expect(stopped.message).toMatch(/creating the server/i);
+    // The details say it timed out, where, and how long each step took; the timing chatter is no cause.
+    expect(stopped.detail?.split('\n')[0]).toMatch(/creating the server/i);
+    expect(stopped.detail).toMatch(/Loading Vite.*20(\.0)? s/i);
+    expect(stopped.detail).not.toContain('PLUGIN_TIMINGS');
+    // A stuck process is not left running behind the card that says it stopped.
+    expect(w.posted).toContainEqual({ type: 'stop' });
+    w.emit('exit', 0);
+    await vi.advanceTimersByTimeAsync(STOP_LIMITS.giveUpMs);
+    expect(dev.status.state).toBe('error');
+    // A late word from it changes nothing.
+    w.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' });
+    expect(dev.status.state).toBe('error');
+  });
+
+  it('ends a stuck start in bounded time however much it keeps printing', async () => {
+    vi.useFakeTimers();
+    const dev = new DevServer('/project');
+    void dev.start();
+    const w = workers[0];
+    w.emit('message', { type: 'step', step: 'loading' });
+    for (let at = 0; at < START_LIMITS.totalMs; at += 10_000) {
+      w.emit('message', { type: 'log', level: 'warn', message: 'still busy' });
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    expect(dev.status.state).toBe('error');
+    expect((dev.status as { message: string }).message).toMatch(/loading Vite/i);
+  });
+
+  it('shows the error a start threw, not the diagnostic lines logged before it', async () => {
+    const dev = new DevServer('/project');
+    const started = dev.start();
+    const w = workers[0];
+    w.emit('message', { type: 'step', step: 'creating' });
+    w.emit('message', { type: 'log', level: 'warn', message: '[PLUGIN_TIMINGS] JavaScript callbacks ran for 3.5s of this 3.5s build (100%).' });
+    w.emit('message', { type: 'error', message: 'Error: Cannot find module \'@sveltejs/kit/vite\'\n    at loadConfig (vite.config.js:1:1)' });
+    await started;
+    const stopped = dev.status as { state: 'error'; message: string; detail?: string };
+    expect(stopped.state).toBe('error');
+    expect(stopped.detail?.split('\n')[0]).toBe('Error: Cannot find module \'@sveltejs/kit/vite\'');
+    expect(stopped.detail).not.toContain('PLUGIN_TIMINGS');
+  });
+
+  it('says a process that exits while starting exited, with its code and output, before any chatter', async () => {
+    const dev = new DevServer('/project', async () => false);
+    const started = dev.start();
+    const w = workers[0];
+    w.emit('message', { type: 'step', step: 'loading' });
+    w.emit('message', { type: 'log', level: 'warn', message: '[PLUGIN_TIMINGS] JavaScript callbacks ran for 3.5s of this 3.5s build (100%).' });
+    w.stderr.emit('data', 'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n');
+    w.emit('exit', 134);
+    await started;
+    await new Promise((r) => setTimeout(r, 0));
+    const stopped = dev.status as { state: 'error'; message: string; detail?: string };
+    expect(stopped.state).toBe('error');
+    expect(stopped.detail?.split('\n')[0]).toMatch(/exited with code 134 while loading Vite/i);
+    expect(stopped.detail).toContain('JavaScript heap out of memory');
+    expect(stopped.detail).not.toContain('PLUGIN_TIMINGS');
   });
 });
 
