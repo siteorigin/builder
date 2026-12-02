@@ -17,11 +17,11 @@ export const WEB_SERVER_BACKUPS_DIR = 'web-server-backups';
 const relOk = (p: string) => p.length > 0 && p.length <= 1024 && !p.includes('\\') && !p.includes('\0') && p.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
 
 /** Names Windows keeps for devices, whatever follows their first dot. */
-const DEVICE = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\..*)?$/i;
+const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?:\..*)?$/i;
 
 /**
  * A server file's name as this disk can hold it. Anywhere but Windows, the name itself. Windows refuses `<>:"|?*` and
- * control characters, drops a trailing dot or space, keeps device names (`con`, `nul.txt`), and reads `a:b` as a
+ * control characters, drops a trailing dot or space, keeps device names (`con`, `nul.txt`, `conin$`), and reads `a:b` as a
  * hidden stream of `a`: each such character is written as `%` and its code (and `%` itself, so the name reads back
  * as one), and a device name gets a `%` after its first part. A Linux server's `what?.html` then fails no publish.
  */

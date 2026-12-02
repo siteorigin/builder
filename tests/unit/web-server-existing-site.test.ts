@@ -341,12 +341,18 @@ describe('the backup on this computer', () => {
     expect(backupName('nul', 'win32')).toBe('nul%');
     expect(backupName('CON.txt', 'win32')).toBe('CON%.txt');
     expect(backupName('console.txt', 'win32')).toBe('console.txt');
+    expect(backupName('com1', 'win32')).toBe('com1%');
+    expect(backupName('Lpt9.log', 'win32')).toBe('Lpt9%.log');
+    expect(backupName('CONIN$', 'win32')).toBe('CONIN$%');
+    expect(backupName('conout$.txt', 'win32')).toBe('conout$%.txt');
+    expect(backupName('tab\there', 'win32')).toBe('tab%09here');
     expect(backupName('index.html', 'win32')).toBe('index.html');
     expect(backupName('what?.html', 'linux')).toBe('what?.html');
     // Written through the same naming: a `:` makes a file of its own, not a hidden stream of another.
     const root = join(temp(), 'web-server-backups');
-    const b = await writeWebServerBackup(root, 'host', [{ path: 'docs/a:b.txt', bytes: Buffer.from('colon') }, { path: 'docs/a', bytes: Buffer.from('plain') }], new Date(), undefined, 'win32');
-    expect(tree(b.path).sort()).toEqual(['docs/a', 'docs/a%3Ab.txt']);
+    // Each folder of the path too, not only the file's name.
+    const b = await writeWebServerBackup(root, 'host', [{ path: 'docs/a:b.txt', bytes: Buffer.from('colon') }, { path: 'docs/a', bytes: Buffer.from('plain') }, { path: 'aux/what?.html', bytes: Buffer.from('q') }], new Date(), undefined, 'win32');
+    expect(tree(b.path).sort()).toEqual(['aux%/what%3F.html', 'docs/a', 'docs/a%3Ab.txt']);
     expect(readFileSync(join(b.path, 'docs', 'a%3Ab.txt'), 'utf8')).toBe('colon');
   });
 

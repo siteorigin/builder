@@ -274,6 +274,21 @@ describe('production build worker', () => {
     expect(workers).toHaveLength(1);
   });
 
+  it('ends a worker called off before it has started once it starts, as the worker no longer goes by itself', async () => {
+    const abort = new AbortController();
+    const p = buildProject('/project', abort.signal);
+    const w = workers[0];
+    // Not started yet: Electron's kill does nothing to it.
+    w.stubborn = true;
+    abort.abort();
+    w.killed = false;
+    w.stubborn = false;
+    w.pid = 4242;
+    w.emit('spawn');
+    expect(w.killed).toBe(true);
+    expect(await p).toMatchObject({ ok: false, cancelled: true, exited: true });
+  });
+
   it('lets a build that finished keep its result when its signal is called off after', async () => {
     const abort = new AbortController();
     const p = buildProject('/project', abort.signal);

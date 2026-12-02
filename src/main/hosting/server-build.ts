@@ -187,7 +187,10 @@ async function vercelBuild(project: string): Promise<LocatedServerBuild> {
     const recovered = typeof handler === 'string' ? windowsHandler(handler, server.filter((f) => f.startsWith(`${fn}/`)).map((f) => f.slice(fn.length + 1))) : null;
     if (recovered) {
       handler = recovered;
-      await fs.writeFile(file, JSON.stringify({ ...vc, handler }, null, '\t'));
+      // Beside it and moved into its place, as the routes are: never written through a hard link.
+      const written = `${file}.siteorigin-${process.pid}`;
+      await fs.writeFile(written, JSON.stringify({ ...vc, handler }, null, '\t'));
+      await fs.rename(written, file);
     }
     const entry = typeof handler === 'string' && inside(handler) ? posix.join(fn, handler) : '';
     if (!server.includes(entry)) throw new ServerBuildError(`The website’s server build has a function (${posix.dirname(s)}) without the module it starts from, so it was not published. Publish again.`);

@@ -43,7 +43,8 @@ export function parseProcessTable(text: string): ProcessEntry[] {
 }
 
 /** A Windows start time (ticks), or null for a POSIX one (words), which are never compared. */
-const ticks = (p: ProcessEntry | undefined) => (p?.started && /^\d+$/.test(p.started) ? BigInt(p.started) : null);
+// 0: Windows gave no creation time for the process, so it is not known.
+const ticks = (p: ProcessEntry | undefined) => (p?.started && /^[1-9]\d*$/.test(p.started) ? BigInt(p.started) : null);
 
 /**
  * Every process below `root` in the table (not `root` itself), parents before their children. On Windows a process

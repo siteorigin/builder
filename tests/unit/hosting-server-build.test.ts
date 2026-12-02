@@ -99,7 +99,8 @@ describe('a function adapter-vercel built on Windows', () => {
   const BUILT = '..\\..\\..\\..\\Users\\me\\site\\.svelte-kit\\vercel-tmp\\fn\\index.js';
 
   it('finds the handler the function holds at the end of the path, with forward slashes', () => {
-    const files = ['.svelte-kit/vercel-tmp/fn/index.js', 'index.js', 'node_modules/x/index.js'];
+    // The shorter ends first: the longest one that is a file of the function is the handler.
+    const files = ['index.js', 'fn/index.js', 'node_modules/x/index.js', '.svelte-kit/vercel-tmp/fn/index.js'];
     expect(windowsHandler(BUILT, files)).toBe('.svelte-kit/vercel-tmp/fn/index.js');
     expect(windowsHandler('.svelte-kit\\vercel-tmp\\fn\\index.js', files)).toBe('.svelte-kit/vercel-tmp/fn/index.js');
     // Elsewhere it is written as Vercel reads it, and left alone.
@@ -112,8 +113,13 @@ describe('a function adapter-vercel built on Windows', () => {
     const fn = join(out, 'functions/![-]/catchall.func');
     write(fn, '.svelte-kit/vercel-tmp/fn/index.js', 'export default {};\n');
     rmSync(join(fn, 'index.js'));
-    writeFileSync(join(fn, '.vc-config.json'), JSON.stringify({ handler: BUILT, launcherType: 'Nodejs', runtime: 'nodejs22.x' }));
+    const original = JSON.stringify({ handler: BUILT, launcherType: 'Nodejs', runtime: 'nodejs22.x' });
+    writeFileSync(join(fn, '.vc-config.json'), original);
+    // A hard link to it elsewhere keeps what it said.
+    const elsewhere = join(temp(), 'vc-config.json');
+    linkSync(join(fn, '.vc-config.json'), elsewhere);
     const located = await locateServerBuild(project, 'vercel');
+    expect(readFileSync(elsewhere, 'utf8')).toBe(original);
     expect(located.build.server.entries).toEqual(['![-]/catchall.func/.svelte-kit/vercel-tmp/fn/index.js']);
     expect(JSON.parse(readFileSync(join(fn, '.vc-config.json'), 'utf8'))).toEqual({ handler: '.svelte-kit/vercel-tmp/fn/index.js', launcherType: 'Nodejs', runtime: 'nodejs22.x' });
   });

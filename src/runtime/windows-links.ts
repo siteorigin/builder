@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 type LinkFs = Pick<typeof fs, 'symlinkSync' | 'statSync' | 'copyFileSync'>;
 
@@ -17,7 +18,8 @@ export function linkWithoutPrivilege(target: fs.PathLike, path: fs.PathLike, typ
     real.symlinkSync(target, path, type);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EPERM' || type === 'junction') throw e;
-    const to = resolve(dirname(String(path)), String(target));
+    const asPath = (p: fs.PathLike) => (p instanceof URL ? fileURLToPath(p) : String(p));
+    const to = resolve(dirname(asPath(path)), asPath(target));
     const st = (() => {
       try {
         return real.statSync(to);

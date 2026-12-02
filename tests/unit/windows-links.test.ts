@@ -7,6 +7,7 @@
 import fs, { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { locateServerBuild } from '../../src/main/hosting/server-build';
 import { allowLinksWithoutPrivilege, linkWithoutPrivilege } from '../../src/runtime/windows-links';
@@ -31,7 +32,8 @@ function unprivileged() {
     symlinkSync: (target: fs.PathLike, path: fs.PathLike, type?: fs.symlink.Type | null) => {
       calls.push({ target: String(target), type });
       if (type !== 'junction') throw eperm();
-      fs.symlinkSync(target, path);
+      // A real junction on Windows, which needs no privilege; elsewhere Node ignores the type.
+      fs.symlinkSync(target, path, 'junction');
     },
     statSync: fs.statSync,
     copyFileSync: fs.copyFileSync
@@ -56,6 +58,10 @@ describe('links without the symbolic-link privilege', () => {
     linkWithoutPrivilege('traced/file.js', join(root, 'copy.js'), 'file', real);
     expect(lstatSync(join(root, 'copy.js')).isFile()).toBe(true);
     expect(readFileSync(join(root, 'copy.js'), 'utf8')).toBe('traced');
+
+    // Paths given as file URLs, as fs takes them.
+    linkWithoutPrivilege(pathToFileURL(join(root, 'traced/file.js')), pathToFileURL(join(root, 'from-url.js')), undefined, real);
+    expect(readFileSync(join(root, 'from-url.js'), 'utf8')).toBe('traced');
   });
 
   it('still fails on a link to nothing, and on a refusal that is not about privilege', () => {
@@ -66,6 +72,25 @@ describe('links without the symbolic-link privilege', () => {
     const busy = { ...real, symlinkSync: () => { throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' }); } } as typeof real;
     write(root, 'there/x', 'x');
     expect(() => linkWithoutPrivilege('there', join(root, 'b'), undefined, busy)).toThrow(/EEXIST/);
+  });
+
+  it('on Windows, makes this process’s links fall back, once', () => {
+    const before = fs.symlinkSync;
+    try {
+      allowLinksWithoutPrivilege('win32');
+      const patched = fs.symlinkSync;
+      expect(patched).not.toBe(before);
+      expect((patched as { withoutPrivilege?: true }).withoutPrivilege).toBe(true);
+      allowLinksWithoutPrivilege('win32');
+      expect(fs.symlinkSync).toBe(patched);
+      // Still a link where links are allowed.
+      const root = temp();
+      write(root, 'there/x', 'x');
+      fs.symlinkSync('there', join(root, 'here'), 'dir');
+      expect(readFileSync(join(root, 'here', 'x'), 'utf8')).toBe('x');
+    } finally {
+      fs.symlinkSync = before;
+    }
   });
 
   it('leaves every other platform’s links alone', () => {

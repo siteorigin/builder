@@ -10,6 +10,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const links = vi.hoisted(() => ({ allowed: 0 }));
+vi.mock('../../src/runtime/windows-links', async (real) => {
+  const mod = await real<typeof import('../../src/runtime/windows-links')>();
+  return { ...mod, allowLinksWithoutPrivilege: (...a: Parameters<typeof mod.allowLinksWithoutPrivilege>) => (links.allowed++, mod.allowLinksWithoutPrivilege(...a)) };
+});
+
 const dirs: string[] = [];
 afterEach(() => {
   vi.restoreAllMocks();
@@ -40,6 +46,8 @@ describe('the build worker', () => {
       // Polled on setImmediate, which is not faked: vi.waitFor would move the faked clock on.
       for (let i = 0; i < 20_000 && !posted.some((m) => m.type === 'built'); i++) await new Promise((r) => setImmediate(r));
       expect(posted.some((m) => m.type === 'built')).toBe(true);
+      // A build lets Windows' links fall back where the account may not make symbolic ones (adapter-vercel's).
+      expect(links.allowed).toBe(1);
       for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
       expect(exits, 'no exit while the result may still be on its way').toEqual([]);
       vi.advanceTimersByTime(BUILT_EXIT_MS - 1);

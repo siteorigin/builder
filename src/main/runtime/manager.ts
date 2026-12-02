@@ -1376,6 +1376,9 @@ export function buildProject(dir: string, signal?: AbortSignal, options: { host?
         clearTimeout(stuck);
         settle(true);
       });
+      // Not started yet (called off at once): it is ended once it is, as killing it now does nothing and the worker no
+      // longer goes by itself when its build is done.
+      if (proc.pid === undefined) proc.once('spawn', () => proc.kill());
       try {
         proc.kill();
       } catch {

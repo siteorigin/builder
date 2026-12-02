@@ -186,7 +186,8 @@ const START_SLACK_MS = 2000;
 
 /** When a row's process started, epoch ms: `ps` gives local time to the second, Windows UTC ticks; null if unknown. */
 export function startedMs(r: ProcessEntry): number | null {
-  if (!r.started) return null;
+  // 0: Windows gave no creation time for the process.
+  if (!r.started || r.started === '0') return null;
   if (/^\d+$/.test(r.started)) return Number((BigInt(r.started) - EPOCH_TICKS) / 10000n);
   const t = Date.parse(r.started);
   return Number.isFinite(t) ? t : null;
