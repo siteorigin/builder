@@ -123,24 +123,24 @@
      the same beside the AI's name and on the rail. On the rail both sit in the sparkle's corner on a ring of the
      button's own colour, so the sparkle still says which view it is; while the AI shows, its head says the run and the
      rail keeps its plain pressed sparkle. */
-  .live { flex: none; box-sizing: border-box; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent-fill); border-right-color: transparent; animation: live-turn 0.9s linear infinite; }
-  .rail-ai .live { position: absolute; right: 1px; bottom: 1px; width: 12px; height: 12px; border-width: 2px; background: var(--panel); box-shadow: 0 0 0 2px var(--panel); }
+  .ai-run { flex: none; box-sizing: border-box; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent-fill); border-right-color: transparent; animation: ai-run-turn 0.9s linear infinite; }
+  .rail-ai .ai-run { position: absolute; right: 1px; bottom: 1px; width: 12px; height: 12px; border-width: 2px; background: var(--panel); box-shadow: 0 0 0 2px var(--panel); }
   /* Waiting: a solid accent speech bubble, its question mark knocked out in the accent's own ink, outlined in the panel's
      colour (drawn under the fill) so it stands clear of the sparkle on the rail. */
-  .live-ask { flex: none; width: 16px; height: 16px; overflow: visible; }
-  .live-ask path:first-child { fill: var(--accent-fill); stroke: var(--panel); stroke-width: 4; paint-order: stroke; }
-  .live-ask path:not(:first-child) { fill: none; stroke: var(--on-accent); stroke-width: 2.25; }
-  .rail .rail-ai svg.live-ask { position: absolute; right: -1px; bottom: -1px; width: 18px; height: 18px; color: inherit; }
-  .rail .rail-ai[aria-pressed='true'] :is(.live, .live-ask) { display: none; }
+  .ai-run-ask { flex: none; width: 16px; height: 16px; overflow: visible; }
+  .ai-run-ask path:first-child { fill: var(--accent-fill); stroke: var(--panel); stroke-width: 4; paint-order: stroke; }
+  .ai-run-ask path:not(:first-child) { fill: none; stroke: var(--on-accent); stroke-width: 2.25; }
+  .rail .rail-ai svg.ai-run-ask { position: absolute; right: -1px; bottom: -1px; width: 18px; height: 18px; color: inherit; }
+  .rail .rail-ai[aria-pressed='true'] :is(.ai-run, .ai-run-ask) { display: none; }
   /* Forced colours: the run's marks in system colours, after the rules above so they win. */
   @media (forced-colors: active) {
-    .live { border-color: Highlight; border-right-color: transparent; forced-color-adjust: none; }
-    .rail-ai .live { background: Canvas; box-shadow: 0 0 0 2px Canvas; }
-    .live-ask { forced-color-adjust: none; }
-    .live-ask path:first-child { fill: Highlight; stroke: Canvas; }
-    .live-ask path:not(:first-child) { stroke: HighlightText; }
+    .ai-run { border-color: Highlight; border-right-color: transparent; forced-color-adjust: none; }
+    .rail-ai .ai-run { background: Canvas; box-shadow: 0 0 0 2px Canvas; }
+    .ai-run-ask { forced-color-adjust: none; }
+    .ai-run-ask path:first-child { fill: Highlight; stroke: Canvas; }
+    .ai-run-ask path:not(:first-child) { stroke: HighlightText; }
   }
-  @keyframes live-turn { to { transform: rotate(360deg); } }
+  @keyframes ai-run-turn { to { transform: rotate(360deg); } }
   .rail-ai { position: relative; }
   /* The AI button's icon keeps the accent: the one quiet mark that sets the assistant apart. */
   .rail-ai svg { color: var(--accent-text); }

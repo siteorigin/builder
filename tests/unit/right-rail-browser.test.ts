@@ -523,23 +523,23 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     expect(await item('AI').getAttribute('aria-description')).toBe('Waiting for your answer');
     expect(await item('AI').getAttribute('data-run')).toBe('asking');
     // Waiting: the sparkle stays, with a question bubble in its corner, never a dot that reads as an unread badge.
-    expect(await item('AI').locator('svg.live-ask').count()).toBe(1);
-    expect(await item('AI').locator('.live').count()).toBe(0);
+    expect(await item('AI').locator('svg.ai-run-ask').count()).toBe(1);
+    expect(await item('AI').locator('.ai-run').count()).toBe(0);
     expect(await item('AI').getAttribute('aria-pressed')).toBe('false');
-    expect(await page!.evaluate(`getComputedStyle(document.querySelector('.rail-right .rail-ai .live-ask')).position`)).toBe('absolute');
+    expect(await page!.evaluate(`getComputedStyle(document.querySelector('.rail-right .rail-ai .ai-run-ask')).position`)).toBe('absolute');
     await page!.evaluate(`window.__store.setState({ runStatus: 'running' })`);
     expect(await item('AI').getAttribute('data-run')).toBe('working');
     // Working: an open arc in the same corner, turning.
     const arc = await page!.evaluate<{ position: string; width: string; right: string }>(`(() => {
-      const cs = getComputedStyle(document.querySelector('.rail-right .rail-ai .live'));
+      const cs = getComputedStyle(document.querySelector('.rail-right .rail-ai .ai-run'));
       return { position: cs.position, width: cs.width, right: cs.borderRightColor };
     })()`);
     expect(arc.position).toBe('absolute');
     expect(arc.width).toBe('12px');
     expect(arc.right).toBe('rgba(0, 0, 0, 0)');
-    expect(await item('AI').locator('svg.live-ask').count()).toBe(0);
+    expect(await item('AI').locator('svg.ai-run-ask').count()).toBe(0);
     await page!.evaluate(`window.__store.setState({ runStatus: null, activeRunId: null })`);
-    expect(await item('AI').locator('.live').count()).toBe(0);
+    expect(await item('AI').locator('.ai-run').count()).toBe(0);
     expect(await item('AI').getAttribute('data-run')).toBeNull();
   });
 

@@ -62,7 +62,7 @@ export function RightRail() {
           {b.icon}
           {/* The sparkle stays (it says which view this is); its corner says the run: an arc turning while it works, a
               solid question bubble while it waits for the author's answer. */}
-          {live && (live.phase === 'asking' ? <MessageCircleQuestion className="live-ask" aria-hidden="true" /> : <span className="live" aria-hidden="true" />)}
+          {live && (live.phase === 'asking' ? <MessageCircleQuestion className="ai-run-ask" aria-hidden="true" /> : <span className="ai-run" aria-hidden="true" />)}
         </button>
       </Tooltip>
     );

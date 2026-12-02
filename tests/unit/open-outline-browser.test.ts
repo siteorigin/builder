@@ -220,6 +220,14 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     expect(await count('.sk-page.live')).toBe(0);
     await page.clock.runFor(200);
     await expect.poll(() => count('.sk-page.live')).toBe(1);
+    // The sheen moves, and nothing else does: the page keeps its frame's shape and stays still, never taking another
+    // part's styles for its `live` (the AI run mark's turning arc once made it a thin spinning bar).
+    const sheet = await page.locator('.sk-page').evaluate((e) => {
+      const g = globalThis as unknown as { getComputedStyle(e: unknown, p?: string): { animationName: string; borderTopWidth: string } };
+      const box = (e as unknown as { getBoundingClientRect(): { width: number; height: number } }).getBoundingClientRect();
+      return { tall: box.height > box.width / 4, turns: g.getComputedStyle(e).animationName, border: g.getComputedStyle(e).borderTopWidth, sheen: g.getComputedStyle(e, '::after').animationName };
+    });
+    expect(sheet).toEqual({ tall: true, turns: 'none', border: '0px', sheen: 'sk-sweep' });
     await page.clock.resume();
     // Nothing in the outline is reachable or read out, and Welcome is kept, not drawn.
     expect(await page.locator('.editor-skeleton').getAttribute('aria-hidden')).toBe('true');
