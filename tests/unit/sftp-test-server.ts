@@ -47,6 +47,8 @@ export interface SftpHost {
   failWriteAt: { name: string; offset: number } | null;
   /** Refuse closing the temporary file of the file named this (its last path part), once. */
   failCloseOf: string | null;
+  /** Drop the connection when a file is next cut to a size (FSETSTAT), answering nothing more. */
+  dropOnTruncate: boolean;
   /** Whether a rename replaces an existing file (as OpenSSH's does) or is refused (plain SFTP version 3). */
   renameOverwrites: boolean;
   /** Refuse the next rename to this path (`/folder/file`), once. */
@@ -247,6 +249,11 @@ export async function startSftpHost(opts: { username?: string; password?: string
                 reqid,
                 async () => {
                   // A size cuts the file to it (ftruncate); the rest is taken as said.
+                  if (typeof attrs.size === 'number' && host.dropOnTruncate) {
+                    host.dropOnTruncate = false;
+                    dropped = true;
+                    return void drop(client);
+                  }
                   if (typeof attrs.size === 'number') {
                     const h = fileOf(handle);
                     host.requests.push(`TRUNCATE ${attrs.size} ${h.path}`);
@@ -323,6 +330,7 @@ export async function startSftpHost(opts: { username?: string; password?: string
     peakHandles: 0,
     failWriteAt: null,
     failCloseOf: null,
+    dropOnTruncate: false,
     renameOverwrites: true,
     failRenameTo: null,
     async changeHostKey() {

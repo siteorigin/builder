@@ -173,7 +173,7 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
  * record: no request starts after it, and every one waiting is told, but those already under way on other connections
  * finish first, so none of their files is cut off part way by Builder itself. Closing the folder ends them all at once.
  */
-function ftpsFolder(first: Client, secrets: readonly (string | undefined)[], openSpare: (signal: AbortSignal) => Promise<Client>): RemoteFolder {
+export function ftpsFolder(first: Client, secrets: readonly (string | undefined)[], openSpare: (signal: AbortSignal) => Promise<Client>): RemoteFolder {
   let closed = false;
   /** A connection was found gone: no request starts any more, and each connection closes once its request is done. */
   let ending = false;

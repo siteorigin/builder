@@ -8,9 +8,11 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Client } from 'basic-ftp';
 import type { DeployFile } from '../../src/main/hosting/provider';
 import { ConnectionLost, inParallel, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, uploadToWebServer, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
+import { ftpsFolder } from '../../src/main/hosting/web-server-ftps';
 import { sftpParallel } from '../../src/main/hosting/web-server-sftp';
 import { FTPS_HOST_AVAILABLE, startFtpsHost, type FtpsHost } from './ftps-test-server';
 import { startSftpHost, type SftpHost } from './sftp-test-server';
@@ -842,6 +844,49 @@ describe('sending several files at a time (#3290)', () => {
     await intact(host, files);
     expect(host.signIns).toEqual(['password', 'password']);
   }, 15_000);
+
+  it('reconnects when the SFTP connection drops while a refused file is cut back, and finishes', async () => {
+    const host = Object.assign(await startSftpHost(), { protocol: 'sftp' as const });
+    hosts.push(host);
+    const files = build({ 'media/clip.mp4': clip(), 'index.html': 'home' });
+    host.failWriteAt = { name: 'clip.mp4', offset: 3 * 31 * 1024 };
+    host.dropOnTruncate = true;
+    // The drop, not the refusal before it, is what the upload hears: it reconnects and sends the file again.
+    expect(await publish(host, 'sftp', files)).toMatchObject({ uploaded: 2 });
+    await intact(host, files);
+    expect(host.signIns).toEqual(['password', 'password']);
+  });
+
+  it('starts no request on an FTPS connection handed over just as another is found gone', async () => {
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const sent: string[] = [];
+    const done: string[] = [];
+    const fake = (name: string) => {
+      const c = {
+        closed: false,
+        close: () => void (c.closed = true),
+        send: async (command: string) => {
+          sent.push(`${name} ${command}`);
+          await tick();
+          done.push(name);
+          return { code: 257, message: 'made' };
+        }
+      };
+      return c;
+    };
+    const clients = { a: fake('a'), b: fake('b') };
+    const folder = ftpsFolder(clients.a as unknown as Client, [], async () => clients.b as unknown as Client);
+    // Both connections opened and idle again, the one done last handed over first.
+    await Promise.all([folder.mkdir('one'), folder.mkdir('two')]);
+    expect([...done].sort()).toEqual(['a', 'b']);
+    clients[done[0] as 'a' | 'b'].closed = true;
+    sent.length = 0;
+    // The first request is handed the open connection; the second finds the other gone before the first can start.
+    const results = await Promise.allSettled([folder.mkdir('three'), folder.mkdir('four')]);
+    for (const r of results) expect(r.status === 'rejected' && r.reason).toBeInstanceOf(ConnectionLost);
+    expect(sent).toEqual([]);
+    expect(clients.a.closed && clients.b.closed).toBe(true);
+  });
 
   it('fails a file whose close the SFTP server refuses, naming it', async () => {
     const host = Object.assign(await startSftpHost(), { protocol: 'sftp' as const });
