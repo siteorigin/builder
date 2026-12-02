@@ -124,7 +124,7 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 	import { visitorText } from '../runtime/visitor-text.js';
 
 	// \`again\` asks the store for the same page once more (static websites: see ask.js).
-	let { data, again = null } = $props();
+	let { data, again = false } = $props();
 	const text = visitorText();
 
 	// A page built earlier shows what the store said then until the browser has asked again. A store that does not answer
@@ -138,8 +138,7 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 	onMount(() => () => stop.abort());
 	// Only the page a visitor arrives at was built earlier: one they go on to has just asked.
 	afterNavigate(({ type }) => {
-		// Nor was one the build asked nothing for: SvelteKit keeps what a build was answered in the page itself.
-		if (!again || type !== 'enter' || !document.querySelector('script[data-sveltekit-fetched]')) return;
+		if (!again || type !== 'enter') return;
 		const of = data;
 		again(stop.signal).then(
 			(now) => (asked = { of, now, failed: false }),
@@ -220,6 +219,12 @@ import { error } from '@sveltejs/kit';
 import { createStorefrontClient } from '../shopify/client';
 import { AHEAD, CONNECTION } from './config.js';
 import { loadCollection, loadProduct, loadSearch, loadShop } from './pages';
+
+/**
+ * Whether the page a visitor arrived at holds what the build was answered, which SvelteKit reads again in place of asking.
+ * Looked for as this module loads, before the page starts and takes it out.
+ */
+export const replayed = !building && typeof document !== 'undefined' && !!document.querySelector('script[data-sveltekit-fetched]');
 
 /** What the store says of one page now, or null for a product or collection it does not have. */
 export function ask(kind, { handle, url, fetch, signal }) {
@@ -369,10 +374,11 @@ const routePage = (kind: RouteKind, node: boolean) =>
     : `${PAGE_NOTE}<script>
 	import { page } from '$app/state';
 	import StorefrontPage from 'LIB/StorefrontPage.svelte';
-	import { ask } from 'LIB/ask.js';
+	import { ask, replayed } from 'LIB/ask.js';
 
 	let { data } = $props();
-	const again = (signal) => ask(${js(kind)}, { handle: page.params.handle, url: page.url, signal });
+	// A page made by the build asks the store again once it has started; one that has just asked does not.
+	const again = replayed && ((signal) => ask(${js(kind)}, { handle: page.params.handle, url: page.url, signal }));
 </script>
 
 <StorefrontPage {data} {again} />

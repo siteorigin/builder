@@ -693,6 +693,10 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
       });
       await page.goto('https://harbour.example/venue/products/rust-red-campfire-candle/');
       await page.getByRole('heading', { level: 1, name: 'Back again' }).waitFor({ timeout: 20_000 });
+      // A page built with its product shows what the store says now, once it has asked.
+      Object.assign(listed.data.product, { handle: 'deep-orange-soy-candle', title: 'Renamed since' });
+      await page.goto(`https://harbour.example${PRODUCT}`);
+      await page.getByRole('heading', { level: 1, name: 'Renamed since' }).waitFor({ timeout: 20_000 });
     } finally {
       await browser.close();
     }
