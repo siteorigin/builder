@@ -19,6 +19,9 @@ interface Burst {
   /** The project opening it was made in. */
   opening: string;
   wanted: CollectionBrowse;
+  /** The setting its first click was made on, and its clicks in order, to make them again on the setting as it is. */
+  base: CollectionBrowse;
+  changes: Array<(was: CollectionBrowse) => CollectionBrowse>;
   /** The labels of the choices not yet sent. */
   labels: string[];
 }
@@ -43,6 +46,12 @@ function savedSettings(collectionId: string): CollectionDoc | null {
 }
 
 /**
+ * The last save of each collection's browsing main acknowledged, by opening: the next burst waits until the project
+ * shows it, so a burst whose wait ran out never has its saved choices undone by one built on the project shown before.
+ */
+const acknowledged = new Map<string, { opening: string; revision: number }>();
+
+/**
  * Saves a burst's choices one change at a time (#3057): each change replaces the whole setting, so the next is sent
  * only once the project shows the one before it, carrying every choice made meanwhile. It stops when a change is
  * refused, or when the setting changes elsewhere meanwhile (an Undo, the AI, a collaborator), rather than overwrite it,
@@ -50,31 +59,49 @@ function savedSettings(collectionId: string): CollectionDoc | null {
  */
 async function saveBurst(collectionId: string, burst: Burst, name: string): Promise<void> {
   const { opening } = burst;
-  // Saving and leaving the project wait for the whole burst, gaps between its saves included.
+  // Saving and leaving the project wait for the whole burst, gaps between its saves included, and hear of any choice
+  // it could not save.
+  let lost: string | undefined;
   let landed!: () => void;
-  trackApply(new Promise((resolve) => (landed = () => resolve({ ok: true }))));
+  trackApply(new Promise((resolve) => (landed = () => resolve(lost ? { ok: false, message: lost } : { ok: true }))));
   const unsaved = (why: string) => {
-    if (burst.labels.length) toast(`Some of your visitor browsing choices for ${name} were not saved: ${why}`, 'error');
+    if (!burst.labels.length) return;
+    lost = `Some of your visitor browsing choices for ${name} were not saved: ${why}`;
+    toast(lost, 'error');
   };
   try {
+    const before = acknowledged.get(collectionId);
+    if (before?.opening === opening) {
+      if (!(await shownAt(before.revision, opening))) return unsaved('the project did not show the change before them.');
+      // The clicks were made on the setting shown before it: made again on the one shown now.
+      const settings = savedSettings(collectionId);
+      const shown = settings && (storedBrowse(settings) ?? {});
+      if (settings && shown && !same(shown, burst.base)) {
+        burst.wanted = burst.changes.reduce((was, change) => storedBrowse({ ...settings, browse: change(was) }) ?? {}, shown);
+        burst.base = shown;
+        changed();
+      }
+    }
     let sent: CollectionBrowse | undefined;
     for (let first = true; ; first = false) {
       const s = getState().snapshot;
+      if (!s || s.workspaceKey !== opening) return;
       const settings = savedSettings(collectionId);
-      if (!s || !settings || s.workspaceKey !== opening) return;
+      if (!settings) return unsaved('the collection was removed.');
       const saved = storedBrowse(settings);
-      if (!first && !same(saved, sent)) return unsaved('the collection changed meanwhile.');
       // Fields the collection no longer offers are left out.
       const next = storedBrowse({ ...settings, browse: burst.wanted });
-      if (same(next, saved)) return;
+      if (same(next, saved)) return same(next, burst.wanted) ? undefined : unsaved('a field they name was removed.');
+      if (!first && !same(saved, sent)) return unsaved('the collection changed meanwhile.');
       const label = burst.labels.length === 1 ? burst.labels[0] : `Change visitor browsing for ${name}`;
       burst.labels = [];
       // After the first, held to the revision checked here, so main refuses it if the setting changed since.
       const r = await commitOps([{ type: 'collection.update', collectionId, browse: next ?? null }], label, undefined, first ? undefined : s.revision);
       // Refused (and said so): the choices made meanwhile were made on top of it, so they go too.
       if (!r?.ok) return unsaved('the change before them was refused.');
+      acknowledged.set(collectionId, { opening, revision: r.revision });
       sent = next;
-      if (!(await shownAt(r.revision, r.workspaceKey))) return unsaved('the project did not show the change before them.');
+      if (!(await shownAt(r.revision, opening))) return unsaved('the project did not show the change before them.');
     }
   } finally {
     if (bursts.get(collectionId) === burst) bursts.delete(collectionId);
@@ -108,9 +135,10 @@ export function CollectionBrowsing(props: { collectionId: string; name: string; 
     if (same(next, was)) return;
     if (burst) {
       burst.wanted = next;
+      burst.changes.push(change);
       burst.labels.push(label);
     } else {
-      const b: Burst = { opening, wanted: next, labels: [label] };
+      const b: Burst = { opening, wanted: next, base: was, changes: [change], labels: [label] };
       bursts.set(collectionId, b);
       void saveBurst(collectionId, b, name);
     }
