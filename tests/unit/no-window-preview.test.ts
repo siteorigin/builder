@@ -371,32 +371,80 @@ describe('restarting a slow start (#3264)', () => {
     const slow = c.startRuntime();
     await until(() => servers.length === 2 && c.snapshot()?.runtime.state === 'starting');
     const held = servers[1];
-    const attempt = (held.status as unknown as { attempt: number }).attempt;
+    const runtime = c.snapshot()?.runtime;
+    const attempt = runtime?.state === 'starting' ? runtime.attempt : undefined;
+    expect(attempt).toEqual(expect.any(Number));
     // A click meant for another start changes nothing.
-    await c.retryPreview(attempt + 1);
+    await c.retryPreview(attempt! + 1);
+    await c.retryPreview(attempt! - 1);
     await queued();
     expect(held.stopped).toBe(false);
     expect(servers).toHaveLength(2);
+    // Every state the window hears from here, as a status or in a snapshot.
     sent.length = 0;
+    const snapshots: string[] = [];
+    const snapshot = c.snapshot.bind(c);
+    vi.spyOn(c, 'snapshot').mockImplementation(() => {
+      const snap = snapshot();
+      if (snap) snapshots.push(snap.runtime.state);
+      return snap;
+    });
+    // What the slow start's server says from here.
+    const heard: string[] = [];
+    (held as unknown as { onStatus(fn: (s: { state: string }) => void): void }).onStatus((s) => heard.push(s.state));
+    // The slow start's process takes a while to go: nothing new starts in its folder before it has.
+    let gone = () => {};
+    behaviour.stopping = new Promise<void>((r) => (gone = r));
     const restarted = c.retryPreview(attempt);
     // A second click on the same card while it restarts changes nothing more.
     const again = c.retryPreview(attempt);
-    // Ended now, not once its own start gives up: the replacement starts while the slow one would still be held.
-    await until(() => servers.length === 3 && servers[2].started);
-    expect(held.stopped).toBe(true);
     await slow;
     await again;
-    // The canvas never heard the preview was paused in between.
+    await queued();
+    expect(held.stopped).toBe(true);
+    expect(servers).toHaveLength(2);
+    gone();
+    // Ended now, not once its own start gives up: the replacement starts while the slow one would still be held.
+    await until(() => servers.length === 3 && servers[2].started);
+    // The old one, stopped part way, never said it was ready or had failed: only that it had stopped.
+    expect(heard.length).toBeGreaterThan(0);
+    expect(heard.filter((state) => state !== 'idle')).toEqual([]);
+    // A click left over from the old card while the new start is under way changes nothing.
+    await c.retryPreview(attempt);
+    await queued();
+    expect(servers[2].stopped).toBe(false);
+    expect(servers).toHaveLength(3);
+    // The canvas heard the preview was starting throughout, never that it was paused.
     const states = sent.filter(([channel]) => channel === 'runtime:status').map(([, s]) => (s as { state: string }).state);
+    expect(states[0]).toBe('starting');
     expect(states).not.toContain('idle');
-    expect(c.snapshot()?.runtime.state).toBe('starting');
+    expect(snapshots.length).toBeGreaterThan(0);
+    expect(snapshots).not.toContain('idle');
     release();
     await restarted;
     await until(() => c.snapshot()?.runtime.state === 'ready');
     expect(servers).toHaveLength(3);
-    // Once it is up, a click left over from the slow start's card changes nothing.
-    await c.retryPreview(attempt);
+  });
+
+  it('leaves a server that preview work queued before the click has started in its place', async () => {
+    const c = await opened('ready', true);
+    let release = () => {};
+    behaviour.starting = new Promise<void>((r) => (release = r));
+    void c.startRuntime();
+    await until(() => servers.length === 2 && c.snapshot()?.runtime.state === 'starting');
+    const runtime = c.snapshot()?.runtime;
+    const attempt = runtime?.state === 'starting' ? runtime.attempt : undefined;
+    // Asked for before the click (a reinstall's restart, say): it runs first, and starts a server of its own.
+    const earlier = c.startRuntime();
+    const restarted = c.retryPreview(attempt);
+    await until(() => servers.length === 3 && servers[2].started);
+    release();
+    await earlier;
+    await restarted;
     await queued();
+    // The click's start found its server replaced already, and left the new one be.
     expect(servers).toHaveLength(3);
+    expect(servers[2].stopped).toBe(false);
+    await until(() => c.snapshot()?.runtime.state === 'ready');
   });
 });

@@ -2813,7 +2813,14 @@ export class Controller {
     trace('preview', `restarting start ${s.attempt} at the author's request`);
     this.resuming++;
     this.stoppingDev = dev;
-    const next = this.startRuntime();
+    // The card leaves the start being ended at once: its steps, and its Restart.
+    this.send('runtime:status', this.runtimeStatus());
+    // Preview work queued before the click (a reinstall, say) runs first; one that has replaced the server already
+    // leaves that server be.
+    const next = this.enqueue(async () => {
+      if (this.session !== session || (this.dev && this.dev !== dev)) return;
+      await this.startRuntimeNow();
+    });
     void dev.stop();
     return next.finally(() => {
       if (this.stoppingDev === dev && this.dev !== dev) this.stoppingDev = null;

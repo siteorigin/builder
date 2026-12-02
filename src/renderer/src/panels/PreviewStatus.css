@@ -58,5 +58,9 @@
   .start-step-icon .spinner { width: 11px; height: 11px; border-width: 1.5px; }
   .start-step-time { font-variant-numeric: tabular-nums; color: var(--text-3); font-weight: 400; }
 
-  @media (forced-colors: active) { .status-card { border-color: CanvasText; } }
+  @media (forced-colors: active) {
+    .status-card { border-color: CanvasText; }
+    /* The step under way keeps a ring with a mark of its own, apart from the plain circles of the steps to come. */
+    .start-step-icon .spinner { forced-color-adjust: none; border-color: GrayText; border-top-color: Highlight; }
+  }
 }

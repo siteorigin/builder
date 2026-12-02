@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForEndpointRoute, waitForPreviewPage } from '../../src/runtime/preview-ready';
+import { PREVIEW_FIRST_PAGE, PREVIEW_STEP_LIMIT_MS } from '../../src/shared/preview-start';
 
 describe('generated preview client URLs', () => {
   it.each(['Workshop 50% café', 'Workshop 50%20 café'])('preserves the literal folder name in %s', (folder) => {
@@ -153,3 +154,48 @@ describe('the preview worker’s start', () => {
   });
 });
 
+describe('a preview start’s first page (#3264)', () => {
+  const ask = (request: typeof fetch, timeoutMs: number, options: { requestMs?: number; answeredMs?: number }) => waitForPreviewPage('http://127.0.0.1:12345', '/', request, timeoutMs, options);
+  /** A server that answers each request after `ms`, unless the request is called off first. */
+  const slowServer = (ms: number) =>
+    vi.fn(
+      (_url: URL, init?: RequestInit) =>
+        new Promise<Response>((answer, fail) => {
+          const t = setTimeout(() => answer(new Response('<h1>Home</h1>', { status: 200 })), ms);
+          init?.signal?.addEventListener('abort', () => {
+            clearTimeout(t);
+            fail(new Error('The operation was aborted due to timeout'));
+          });
+        })
+    ) as unknown as typeof fetch;
+
+  it('is waited for within the start’s step limit, each request given the while a first compile takes', () => {
+    expect(PREVIEW_FIRST_PAGE.timeoutMs).toBeLessThan(PREVIEW_STEP_LIMIT_MS);
+    expect(PREVIEW_FIRST_PAGE.timeoutMs).toBeGreaterThan(20_000);
+    expect(PREVIEW_FIRST_PAGE.requestMs).toBeGreaterThan(5000);
+    expect(PREVIEW_FIRST_PAGE.answeredMs).toBe(20_000);
+  });
+
+  it('lets a slow request finish rather than calling it off and asking again', async () => {
+    const patient = slowServer(300);
+    await ask(patient, 3000, { requestMs: 1000 });
+    expect(vi.mocked(patient)).toHaveBeenCalledTimes(1);
+    // The same server, each request cut short: asked again and again, and never served.
+    const hasty = slowServer(300);
+    await expect(ask(hasty, 600, { requestMs: 100 })).rejects.toThrow('aborted');
+    expect(vi.mocked(hasty).mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('waits the whole time for a server that has not answered yet, and only a short while once it answers with an error', async () => {
+    const begun = Date.now();
+    const refusing = vi.fn(async () => {
+      if (Date.now() - begun < 500) throw new Error('connect ECONNREFUSED 127.0.0.1:12345');
+      return new Response('<h1>Home</h1>', { status: 200 });
+    }) as unknown as typeof fetch;
+    await ask(refusing, 3000, { answeredMs: 100 });
+    const erring = vi.fn(async () => new Response('Internal Server Error', { status: 500 })) as unknown as typeof fetch;
+    const asked = Date.now();
+    await expect(ask(erring, 5000, { answeredMs: 300 })).rejects.toThrow('The preview could not serve /: HTTP 500');
+    expect(Date.now() - asked).toBeLessThan(2000);
+  });
+});

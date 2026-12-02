@@ -11,9 +11,9 @@ export type PreviewStartStep = (typeof PREVIEW_START_STEPS)[number];
 export const PREVIEW_START_LABELS: Record<PreviewStartStep, string> = {
   process: 'Starting the preview process',
   loading: 'Loading Vite',
-  creating: 'Setting up the dev server',
+  creating: 'Creating the dev server',
   listening: 'Starting the dev server',
-  'first-page': 'Rendering the home page'
+  'first-page': 'Waiting for the home page'
 };
 
 /** A step inside a sentence: “while loading Vite”. */
@@ -37,10 +37,13 @@ export interface PreviewStartMark {
 export const PREVIEW_STEP_LIMIT_MS = 120_000;
 
 /**
- * How long the start waits for the home page to answer before saying what it last got: inside the step's own limit, so
- * the server's own account of a page that will not come up arrives before the start is taken as stuck.
+ * How the start waits for the home page (src/runtime/preview-ready.ts): while the server has not answered at all (it
+ * is compiling the page, the first time slowly), up to `timeoutMs`, inside the step's own limit, so what it last got
+ * arrives before the start is taken as stuck; each request up to `requestMs`, so a slow first compile is not cut off
+ * and asked for again and again; and once it has answered, `answeredMs` to serve the page, so a page that answers
+ * with an error says so soon.
  */
-export const PREVIEW_FIRST_PAGE_MS = PREVIEW_STEP_LIMIT_MS - 10_000;
+export const PREVIEW_FIRST_PAGE = { timeoutMs: PREVIEW_STEP_LIMIT_MS - 10_000, requestMs: 30_000, answeredMs: 20_000 };
 
 /** A duration as the canvas and the details say it: “39 s”, “2 min 5 s”. */
 export function formatStepTime(ms: number): string {

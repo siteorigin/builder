@@ -17,7 +17,7 @@ import { canonicalDir, frameAncestorsCsp, framePolicyPlugin, liveGuestPlugin, pr
 import { collectGarbage, createIdleCollector, heapGrowth, IDLE_COLLECT, idleCollectPlugin, type IdleCollector } from './idle-collect';
 import { createPublicationGate, type GateServer, type PublicationGate } from './publication-gate';
 import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage } from './preview-ready';
-import { PREVIEW_FIRST_PAGE_MS, type PreviewStartStep } from '@shared/preview-start';
+import { PREVIEW_FIRST_PAGE, type PreviewStartStep } from '@shared/preview-start';
 import { serveBuilt } from './serve-built';
 
 type Msg =
@@ -219,14 +219,15 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
     post({ type: 'trace', message: `listening at ${url}; waiting for ${home.route} to answer` });
     // A cold first page can take a while to compile: waited for inside the step's own limit, so what it last got is
     // the cause the editor shows if it never comes, rather than a step that ran out of time.
-    await waitForPreviewPage(url, home.route, fetch, PREVIEW_FIRST_PAGE_MS);
+    await waitForPreviewPage(url, home.route, fetch, PREVIEW_FIRST_PAGE.timeoutMs, PREVIEW_FIRST_PAGE);
     post({ type: 'trace', message: `${home.route} answered` });
     post({ type: 'ready', url });
     // The canvas loads the home page next, module by module, one import deep at a time: what it will ask for is
     // transformed from now, ahead of it, while the browser fetches and runs what it already has.
     warmHomeClient(s, dir, home.route, quiet);
   } catch (e) {
-    if (server) await server.close().catch(() => undefined);
+    // Said before anything is waited for: the editor stops this process once it hears the start failed (#3264).
+    if (server) void server.close().catch(() => undefined);
     server = null;
     gate = null;
     quiet.dispose();
@@ -306,7 +307,12 @@ port.on('message', async (ev) => {
     if (m.type === 'start') {
       marks = m.perf === true;
       mark('runtime.started');
-      await start(useRealProjectDir(m.dir), m.port, m.packaged !== false);
+      try {
+        await start(useRealProjectDir(m.dir), m.port, m.packaged !== false);
+      } catch (e) {
+        // The start itself failed, unlike an error reported while it goes on (reportUncaught), which it may survive.
+        post({ type: 'start-failed', message: (e as Error).stack ?? String(e) });
+      }
     }
     // The editor waits for this, so it never runs ahead of the batch's own update.
     else if (m.type === 'revision') {

@@ -801,6 +801,25 @@ export const START_LIMITS = { stepMs: PREVIEW_STEP_LIMIT_MS, pipeWaitMs: 500 };
  */
 const CHATTER = /\[PLUGIN_TIMINGS\]/;
 
+/**
+ * The lines of what a process printed, each piece split into its lines (a pipe hands over chunks, not lines), with a
+ * timing report left out: its heading, and the indented or listed rows under it.
+ */
+function causeLines(pieces: string[]): string[] {
+  const out: string[] = [];
+  for (const piece of pieces) {
+    let report = false;
+    for (const line of piece.split('\n')) {
+      if (CHATTER.test(line)) report = true;
+      else if (!(report && /^\s+\S|^\s*[-*•]\s/.test(line))) {
+        report = false;
+        if (line.trim()) out.push(line.trimEnd());
+      }
+    }
+  }
+  return out;
+}
+
 /** How many of the server's last lines a stopped preview's details carry. */
 const TAIL_LINES = 12;
 
@@ -923,14 +942,34 @@ export class DevServer {
   }
 
   /** The server's last lines for a stopped preview's details: timing chatter left out, secrets masked. */
-  private tail(): string[] {
-    const lines = this.logs.filter((l) => l.message.trim() && !CHATTER.test(l.message)).slice(-TAIL_LINES);
-    return lines.length ? ['', 'Last output:', ...lines.map((l) => maskSecrets(l.message.trimEnd()).slice(0, 2000))] : [];
+  /**
+   * What the process forked after line `since` printed last, for a stopped preview's details: timing reports left out,
+   * secrets masked; `skip`, a line given in the details already.
+   */
+  private tail(since: number, skip = -1): string[] {
+    const lines = causeLines(this.logs.filter((l) => l.seq > since && l.seq !== skip).map((l) => l.message)).slice(-TAIL_LINES);
+    return lines.length ? ['', 'Last output:', ...lines.map((l) => maskSecrets(l).slice(0, 2000))] : [];
+  }
+
+  /**
+   * Say the process has gone, at once, so nothing takes the server for one still starting, and again once its pipes
+   * have given what they still held, which is often why it went.
+   */
+  private reportExit(proc: UtilityProcess, message: string, detail: () => string) {
+    const said: RuntimeStatus = { state: 'error', message, detail: detail() };
+    this.set(said);
+    void pipesEnded(proc, START_LIMITS.pipeWaitMs).then(() => {
+      if (this.status !== said || this.stopped || this.proc) return;
+      const full = detail();
+      if (full !== said.detail) this.set({ state: 'error', message, detail: full });
+    });
   }
 
   async start(): Promise<void> {
     this.stopped = false;
     const worker = ++forks;
+    // What this process prints, apart from any before it, is what its details give.
+    const since = logSeq;
     // The steps this start has begun (#3264): the process first, then each the worker reports.
     const steps: PreviewStartMark[] = [{ step: 'process', at: Date.now() }];
     const starting = () => this.set({ state: 'starting', attempt: worker, steps: [...steps] });
@@ -949,7 +988,12 @@ export class DevServer {
     proc.stderr?.on('data', (d) => this.log('error', String(d)));
     /** Reached ready: what it does from here is the running server's, not the start's. */
     let ready = false;
+    /** The first error it reported while starting without the start failing (a plugin's stray rejection), and its line. */
+    let reported: { stack: string; seq: number } | null = null;
     const phrase = () => previewStepPhrase(steps[steps.length - 1].step);
+    /** A start's details: how it ended, what it reported first, how long each step took, and what it printed last. */
+    const details = (head: string, at: number, skip = reported?.seq) =>
+      [head, ...(reported ? ['', 'It reported an error first:', reported.stack] : []), '', ...stepTimes(steps, at), ...this.tail(since, skip)].join('\n');
     await new Promise<void>((resolve) => {
       // Given up on only once a step has gone on too long: a start that keeps moving is waited for however long it
       // takes, and one stuck on a step ends within the limit, with the step it stuck on (#3264).
@@ -964,10 +1008,9 @@ export class DevServer {
         stall = setTimeout(() => {
           if (this.proc !== proc || this.status.state !== 'starting') return settle();
           const message = `The preview timed out while ${phrase()}: that step went ${formatStepTime(START_LIMITS.stepMs)} without finishing.`;
-          const detail = [message, '', ...stepTimes(steps, Date.now()), ...this.tail()].join('\n');
           trace('preview', `worker ${worker} stalled while ${phrase()}`);
           // Stopped, keeping the failure: nothing a stuck process says later speaks for this server.
-          this.abandon(proc, { state: 'error', message, detail });
+          this.abandon(proc, { state: 'error', message, detail: details(message, Date.now()) });
           settle();
         }, START_LIMITS.stepMs);
       };
@@ -1000,16 +1043,22 @@ export class DevServer {
           this.set({ state: 'ready', url: m.url! });
         } else if (m.type === 'log') this.log(m.level ?? 'info', m.message ?? '');
         else if (m.type === 'trace' && typeof m.message === 'string') trace('preview worker', m.message.slice(0, 600));
-        else if (m.type === 'error') {
+        else if (m.type === 'start-failed') {
           this.log('error', m.message ?? '');
-          // The first error of a start is its cause; what it reports after is in the Preview log.
-          if (this.status.state === 'starting') {
-            // What it threw is the cause: said on the card, and first in the details, before how far the start got.
-            const stack = (m.message ?? '').trim();
-            const message = `The preview hit an error while ${phrase()}${stack ? `: ${causeLine(stack)}` : '.'}`;
-            this.set({ state: 'error', message, detail: [stack || message, '', ...stepTimes(steps, Date.now())].join('\n') });
-            settle();
-          }
+          if (ready) return;
+          // What it threw is the cause: said on the card, and first in the details, before how far the start got. The
+          // process, its start over with nothing to serve, is stopped.
+          const thrown = logSeq;
+          const stack = (m.message ?? '').trim();
+          const message = `The preview hit an error while ${phrase()}${stack ? `: ${causeLine(stack)}` : '.'}`;
+          reported = null;
+          this.abandon(proc, { state: 'error', message, detail: details(stack || message, Date.now(), thrown) });
+          settle();
+        } else if (m.type === 'error') {
+          // Reported while the start goes on (an error nothing caught), which it may well survive: kept, and given
+          // first in the details should the start then stall or the process exit; the start is still waited for.
+          this.log('error', m.message ?? '');
+          if (!ready && !reported && m.message?.trim()) reported = { stack: m.message.trim(), seq: logSeq };
         }
       });
       proc.on('exit', (code) => {
@@ -1020,20 +1069,17 @@ export class DevServer {
         this.proc = null;
         this.gone();
         if (this.stopped) return;
-        // A start that has already said what it threw keeps that as its cause, and is not started again behind it.
-        if (!ready && this.status.state === 'error') return;
         const exited = typeof code === 'number' ? `exited with code ${code}` : 'exited unexpectedly';
-        // Exited while starting: where, and what it printed; once running, it stopped. Said once its pipes have given
-        // what they still held, which is often why it exited.
-        const during = ready ? null : phrase();
-        const at = Date.now();
-        const failed = async () => {
-          await pipesEnded(proc, START_LIMITS.pipeWaitMs);
-          if (this.stopped || this.proc) return;
-          const head = during ? `The preview process ${exited} while ${during}.` : `The preview process ${exited}.`;
-          const detail = [head, ...(during ? ['', ...stepTimes(steps, at)] : []), ...this.tail()].join('\n');
-          this.set({ state: 'error', message: during ? head : 'The preview process stopped unexpectedly.', detail });
-        };
+        // Exited while starting: said as it is, where, and with what it printed; started again, it would most likely
+        // stop the same way, and later, with this cause behind it.
+        if (!ready) {
+          const head = `The preview process ${exited} while ${phrase()}.`;
+          const at = Date.now();
+          return this.reportExit(proc, head, () => details(head, at));
+        }
+        // Once running, it stopped: started again once.
+        const head = `The preview process ${exited}.`;
+        const failed = () => this.reportExit(proc, 'The preview process stopped unexpectedly.', () => [head, ...this.tail(since)].join('\n'));
         if (this.restarts < 1) {
           this.restarts++;
           this.log('warn', `Preview process exited (${code}); restarting once.`);
@@ -1042,9 +1088,9 @@ export class DevServer {
             .then((ok) => {
               if (this.stopped || this.proc) return;
               if (ok) void this.start();
-              else return failed();
+              else failed();
             });
-        } else void failed();
+        } else failed();
       });
       // No port: the worker binds port 0 and reports the one it got.
       proc.postMessage({ type: 'start', dir: this.dir, packaged: app.isPackaged, ...(perf.on ? { perf: true } : {}) });

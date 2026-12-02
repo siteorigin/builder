@@ -472,6 +472,7 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await expect.poll(async () => (await card().count()) ? await card().first().textContent() : '').toContain('Starting preview');
     await so('status', { runtime: { state: 'error', message: 'The preview hit an error while loading Vite: Cannot find module \'vite\'' }, outlined: true, slow: false });
     await expect.poll(async () => (await card().count()) ? await card().first().textContent() : '').toContain('The preview couldn’t start');
+    expect(await page.locator('#status .status-card-text').first().textContent()).toContain('Cannot find module \'vite\'');
     // A preview that cannot run from the project's folder (#1366) says why, and the project it is in is still edited.
     const why = 'The preview can’t run from this project’s location, because the folder “Client #47” has “#” in its name.';
     await so('status', { runtime: { state: 'unavailable', message: why }, outlined: false, slow: false });
@@ -484,36 +485,59 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
 
   it('lists a start’s steps with how long each took and the running time of the one under way, and restarts it once it runs long (#3264)', async () => {
     const card = () => page.locator('#status .status-card');
+    const body = () => page.locator('#status .status-card-text').first().textContent();
     const rows = () => page.locator('#status .start-step').allTextContents();
-    const now = await page.evaluate(() => Date.now());
+    const restart = () => card().getByRole('button', { name: 'Restart preview' });
+    // Time held still, so each time on the card is exact.
+    const now = (await page.evaluate(() => Date.now())) + 1000;
+    await page.clock.pauseAt(now);
     const steps = [
       { step: 'process', at: now - 60_000 },
       { step: 'loading', at: now - 59_000 },
       { step: 'creating', at: now - 20_000 }
     ];
-    await so('status', { runtime: { state: 'starting', attempt: 7, steps }, outlined: false, slow: false });
-    expect(await rows()).toEqual(['Starting the preview process, done1 s', 'Loading Vite, done39 s', 'Setting up the dev server, under way20 s', 'Starting the dev server', 'Rendering the home page']);
-    expect(await page.locator('#status .start-step[aria-current="step"]').textContent()).toContain('Setting up the dev server');
+    await so('status', { runtime: { state: 'starting', attempt: 7, steps }, outlined: false });
+    expect(await rows()).toEqual(['Starting the preview process, done1 s', 'Loading Vite, done39 s', 'Creating the dev server, under way20 s', 'Starting the dev server', 'Waiting for the home page']);
+    expect(await page.locator('#status .start-step[aria-current="step"]').textContent()).toContain('Creating the dev server');
     // Not run long: nothing to restart yet.
     expect(await card().getByRole('button').count()).toBe(0);
-    // The step under way keeps time while the card is up.
-    await page.clock.runFor(45_000);
-    expect((await rows())[2]).toBe('Setting up the dev server, under way1 min 5 s');
-    // Run long: the start can be restarted at once, naming the start it means; Project health is no way on here.
-    await so('status', { runtime: { state: 'starting', attempt: 7, steps }, outlined: true, slow: true });
-    expect(await card().textContent()).toContain('This is taking longer than usual.');
+    // The step under way keeps time, a tick a second, while the card is up; the start runs long and can be restarted.
+    await page.clock.runFor(15_500);
+    expect((await rows())[2]).toBe('Creating the dev server, under way35 s');
+    expect(await body()).toContain('This is taking longer than usual.');
     expect(await card().getByRole('button', { name: 'Project health' }).count()).toBe(0);
-    await card().getByRole('button', { name: 'Restart preview' }).click();
-    expect((await calls()).filter((c) => Array.isArray(c) && c[0] === 'retryPreview')).toEqual([['retryPreview', 7]]);
+    await restart().click();
+    // The start that replaces it is a wait of its own: not long yet, so under the outline it shows nothing.
+    await so('status', { runtime: { state: 'starting', attempt: 8, steps: [{ step: 'process', at: now + 15_500 }] }, outlined: true });
+    expect(await page.locator('#status').getAttribute('data-slow')).toBe('false');
+    expect(await card().count()).toBe(0);
+    await page.clock.runFor(15_500);
+    await restart().click();
+    expect((await calls()).filter((c) => Array.isArray(c) && c[0] === 'retryPreview')).toEqual([['retryPreview', 7], ['retryPreview', 8]]);
     // A start no process speaks for yet has no steps and nothing to restart.
     await so('status', { runtime: { state: 'starting' }, outlined: false, slow: true });
     expect(await page.locator('#status .start-step').count()).toBe(0);
-    expect(await card().getByRole('button').count()).toBe(0);
-    // A start that stalled says so plainly, with where.
-    const message = 'The preview timed out while setting up the dev server: that step went 2 min without finishing.';
-    await so('status', { runtime: { state: 'error', message, detail: message }, outlined: false, slow: false });
-    expect(await card().textContent()).toContain('The preview couldn’t start');
-    expect(await card().textContent()).toContain(message);
+    expect(await card().getByRole('button', { name: 'Restart preview' }).count()).toBe(0);
+  });
+
+  it('says why a preview stopped on the card itself, the details folded away (#3264)', async () => {
+    const card = () => page.locator('#status .status-card');
+    const title = () => card().locator('h3').textContent();
+    const body = () => page.locator('#status .status-card-text').first().textContent();
+    const stalled = 'The preview timed out while creating the dev server: that step went 2 min without finishing.';
+    await so('status', { runtime: { state: 'error', message: stalled, detail: `${stalled}\n\nSteps:` }, outlined: false, slow: false });
+    expect(await title()).toBe('The preview couldn’t start');
+    expect(await body()).toContain(stalled);
+    expect(await card().locator('.status-card-details').getAttribute('open')).toBeNull();
+    // A cause that happens to say a thing stopped is still a start that never got going.
+    const thrown = 'The preview hit an error while loading Vite: The database stopped unexpectedly.';
+    await so('status', { runtime: { state: 'error', message: thrown, detail: 'Error: The database stopped unexpectedly.' }, outlined: false, slow: false });
+    expect(await title()).toBe('The preview couldn’t start');
+    expect(await body()).toContain(thrown);
+    // One that ran and stopped says only that: its title says it all.
+    await so('status', { runtime: { state: 'error', message: 'The preview process stopped unexpectedly.', detail: 'The preview process exited with code 1.' }, outlined: false, slow: false });
+    expect(await title()).toBe('The preview stopped');
+    expect(await body()).not.toContain('stopped unexpectedly');
   });
 
   it('times a start as slow 15 seconds after it began, afresh for each wait', async () => {

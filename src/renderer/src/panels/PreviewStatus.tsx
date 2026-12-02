@@ -33,7 +33,8 @@ function useSafeLine(): string {
 
 /** What a stopped preview is called: one that ran and then stopped, or one that never got going. */
 export function stoppedTitle(message: string): string {
-  return /stopped unexpectedly/.test(message) ? 'The preview stopped' : 'The preview couldn’t start';
+  // The manager's own words for a preview that ran and then stopped, never a cause that happens to say the same.
+  return RESTATES_TITLE.test(message) ? 'The preview stopped' : 'The preview couldn’t start';
 }
 
 /** What screen readers hear, at once, when the preview stops. Said beside the canvas's other announcements. */
@@ -213,14 +214,20 @@ function Stopped({ message, detail }: { message: string; detail?: string }) {
 export function useSlowWait(runtime: RuntimeState): boolean {
   // A preview not started yet and one starting are one wait, timed as one: one that never gets going hands back to its
   // card in time. Setting up the website tools is timed on its own.
-  const waiting = runtime.state === 'preparing' ? 'preparing' : runtime.state === 'starting' || runtime.state === 'idle' ? 'starting' : null;
+  const kind = runtime.state === 'preparing' ? 'preparing' : runtime.state === 'starting' || runtime.state === 'idle' ? 'starting' : null;
+  // A start that replaces another (a restart) is a wait of its own, timed afresh: its process numbers it (`attempt`).
+  // One that takes over from a start no process spoke for yet is the same wait.
+  const attempt = runtime.state === 'starting' ? runtime.attempt : undefined;
+  const timed = useRef<{ attempt?: number; wait: number }>({ wait: 0 });
+  if (attempt !== undefined && attempt !== timed.current.attempt) timed.current = { attempt, wait: timed.current.attempt === undefined ? timed.current.wait : timed.current.wait + 1 };
+  const waiting = kind && `${kind}:${timed.current.wait}`;
   const [slowFor, setSlowFor] = useState<typeof waiting>(null);
   useEffect(() => {
     setSlowFor(null);
     if (!waiting) return;
-    const t = setTimeout(() => setSlowFor(waiting), waiting === 'preparing' ? SLOW_SETUP_MS : SLOW_START_MS);
+    const t = setTimeout(() => setSlowFor(waiting), kind === 'preparing' ? SLOW_SETUP_MS : SLOW_START_MS);
     return () => clearTimeout(t);
-  }, [waiting]);
+  }, [waiting, kind]);
   return waiting !== null && slowFor === waiting;
 }
 
