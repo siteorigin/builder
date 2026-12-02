@@ -17,6 +17,7 @@ import { maskSecrets, statesFailure, type BuildErrorInfo } from '../../runtime/b
 import { LineTail } from './line-tail';
 import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, lockedPackages, nativeNotInstalled, npmErrorCode, npmLibc, type LockedPackage, type ToolsAvailability } from './availability';
 import { perf } from '../perf';
+import { cloudFiles } from './cloud-files';
 
 const nodeRequire = createRequire(import.meta.url);
 
@@ -101,13 +102,37 @@ export async function dependenciesReady(dir: string): Promise<boolean> {
   if (marker !== null) perf.count('files.read');
   if (!marker) return false;
   // A damaged marker says nothing about the install: it is set up again, as with none.
-  let prepared: { lockHash?: unknown };
+  let prepared: { lockHash?: unknown; local?: unknown };
   try {
     prepared = JSON.parse(marker);
   } catch {
     return false;
   }
-  return prepared?.lockHash === (await lockHash(dir));
+  if (prepared?.lockHash !== (await lockHash(dir))) return false;
+  // Tools a cloud drive may have left in the cloud only stall the preview's start on a download per file: set up
+  // again instead. Tools marked never to be synced (`local`) stay on this computer, so need no look.
+  if (prepared.local === true) return true;
+  const looking = perf.span('tools.cloudCheck');
+  const cloudOnly = await cloudFiles().cloudOnly(join(dir, 'node_modules'));
+  looking({ cloudOnly });
+  if (cloudOnly) trace('preview', 'website tools have files left in the cloud only: they are set up again');
+  return !cloudOnly;
+}
+
+/**
+ * Tools found set up in `dir` (dependenciesReady) marked never to be synced by a cloud drive, once: those set up
+ * before the mark was made, or in a folder that could not take it then. Never throws.
+ */
+export async function keepToolsLocal(dir: string): Promise<void> {
+  try {
+    const path = join(dir, '.siteorigin', 'cache', 'deps.json');
+    const prepared = JSON.parse(await fs.readFile(path, 'utf8')) as { lockHash?: unknown; local?: unknown };
+    if (prepared.local === true || typeof prepared.lockHash !== 'string') return;
+    if (!(await cloudFiles().keepLocal(join(dir, 'node_modules')))) return;
+    await fs.writeFile(path, JSON.stringify({ ...prepared, local: true }));
+  } catch {
+    // No marker, a damaged one, or a folder that cannot be written: the next start looks again.
+  }
 }
 
 /** The npm that installs the website tools: the complete copy shipped with the app, run on Electron's own Node. */
@@ -297,9 +322,11 @@ async function markTools(dir: string, stillMine: () => Promise<void>, hash: stri
   marking();
 }
 
+/** The marker, with the tools first marked never to be synced by a cloud drive (`local` when they could be). */
 async function writeMarker(dir: string, hash: string): Promise<void> {
+  const local = await cloudFiles().keepLocal(join(dir, 'node_modules'));
   await fs.mkdir(join(dir, '.siteorigin', 'cache'), { recursive: true });
-  await fs.writeFile(join(dir, '.siteorigin', 'cache', 'deps.json'), JSON.stringify({ lockHash: hash, preparedAt: new Date().toISOString() }));
+  await fs.writeFile(join(dir, '.siteorigin', 'cache', 'deps.json'), JSON.stringify({ lockHash: hash, preparedAt: new Date().toISOString(), ...(local ? { local } : {}) }));
 }
 
 /** One of the bundled npm's own modules (`npm-package-arg`), as the npm that runs the installs has it. */
