@@ -139,11 +139,16 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
 
     it('says Component Studio’s canvas sends to the site’s own API for real, offers no real test, and practises the theme’s form there (#3039)', () => {
       const code: PreviewForm = { ...OWN, id: 'own', live: false };
-      expect(practiceSentNote([code], PREVIEW, true)).toBe('Only a send to the site’s own API is sent.');
-      expect(practiceSentNote([FORM, code], PREVIEW, true)).toBe('Only a send to the site’s own API is sent.');
+      const REAL = 'A send from its code to the site’s own API is real.';
+      expect(practiceSentNote([code], PREVIEW, true)).toBe(REAL);
+      // A form whose code sends where its action does not say (or with no action at all), as a code component's does.
+      expect(practiceSentNote([{ ...code, service: 'none', destination: '' }], PREVIEW, true)).toBe(REAL);
+      expect(practiceSentNote([{ ...code, destination: 'https://forms.example/api/interest' }], PREVIEW, true)).toBe(REAL);
+      // No real test is offered in Studio, so a theme's form a real test would be offered for elsewhere says nothing of one.
       expect(practiceSentNote([FORM], PREVIEW, true)).toBe('Nothing is sent.');
-      // The theme's form that says it sends there (#1879) still practises in Studio.
+      // The theme's form that says it sends to the site's own API (#1879) still practises in Studio.
       expect(practiceSentNote([OWN], PREVIEW, true)).toBe('Nothing is sent.');
+      expect(practiceSentNote([OWN, code], PREVIEW, true)).toBe(REAL);
     });
   });
 });
