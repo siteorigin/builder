@@ -1,6 +1,6 @@
 /** Keyword retrieval over the theme's worked examples (ai-profile), checked against the real catalogue. */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
-import { catalogueComponent, getTheme, isRetiredComponent } from '@catalogue/index';
+import { catalogueComponent, getTheme } from '@catalogue/index';
 import type { AiExample } from '@catalogue/pack';
 import { declaredTokens } from '@engine/tokens';
 import { checkProps, chooseVariants, focusedListing, type FieldIssue } from './macros';
@@ -32,7 +32,7 @@ export function retrieveExamples(state: ProjectState, request: string, limit = 3
   const asked = words(request);
   return (getTheme(state.site.themeId).aiProfile.examples ?? [])
     .map((ex, order) => ({ ex, order, score: ex.keywords.reduce((n, k) => n + (asked.has(k) ? 1 : 0), 0) }))
-    .filter((x) => x.score > 0 && !isRetiredComponent(x.ex.componentId))
+    .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || a.order - b.order)
     .filter((x, i, all) => all.findIndex((y) => y.ex.componentId === x.ex.componentId) === i)
     .filter((x) => !checkExample(state, x.ex, focused).length)
@@ -44,8 +44,7 @@ export function retrieveExamples(state: ProjectState, request: string, limit = 3
 
 /** The examples of one component, for its read_component result. */
 export function examplesFor(state: ProjectState, componentId: string | undefined): AiExample[] {
-  // A retired section's examples make dated article pages, which nothing makes any more (#2318).
-  if (!componentId || isRetiredComponent(componentId)) return [];
+  if (!componentId) return [];
   return (getTheme(state.site.themeId).aiProfile.examples ?? []).filter((ex) => ex.componentId === componentId && !checkExample(state, ex).length);
 }
 

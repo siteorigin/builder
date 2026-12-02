@@ -3807,8 +3807,8 @@ export class Orchestrator {
           const r = contentModeBatchRefusal(session.state, operations, locked.message);
           return { ok: false as const, revision: readRevision(), error: { code: 'SCOPE_MISMATCH' as const, message: r.message, recoverable: r.recoverable, author: 'The site’s design is protected in Content mode, so nothing was changed.', details: CONTENT_MODE_DETAILS } };
         }
-        // Dated article pages and the sections that show them are no longer made (#2318): news is posts.
-        const retired = retiredArticleProblem(session.state, operations);
+        // Dated article pages are no longer made (#2318): news is posts.
+        const retired = retiredArticleProblem(operations);
         if (retired) return refused('INVALID_ARGUMENT', `${retired} Nothing in this batch was applied.`, true, 'News and announcements are written as posts now, not as dated article pages, so nothing was changed.');
         // A collaborator's request changes only what that collaborator could change by hand, checked as its own edits
         // are, and first: its limits on copies hold before anything below copies the project to check the batch.

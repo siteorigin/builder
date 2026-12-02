@@ -5,7 +5,7 @@ import type { EditOperation } from '@shared/ops';
 import type { AltReview, GraphNode, ImageValue, OwnerRef, PageDoc, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
 import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-presets';
-import { pageArticle, todayArticleDate } from '@shared/articles';
+import { pageArticle } from '@shared/articles';
 import { findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { normalizeCollectionQuery } from '@shared/collection-query';
@@ -367,7 +367,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         if (createdId && !pageIn(before, createdId)) {
           const finalPage = pageIn(after, createdId);
           const language = op.language?.trim();
-          const articleDate = op.articleDate ?? (op.starter === 'article' ? todayArticleDate() : undefined);
+          const articleDate = op.articleDate;
           const article = articleDate
             ? {
                 date: articleDate,
@@ -1047,7 +1047,7 @@ export function pagesTouched(ops: EditOperation[], state?: ProjectState): Set<st
       pages.add(op.owner.id);
     } else if (op.type === 'page.create') {
       // A new article joins the News lists on other pages.
-      if (op.addToNavigation || op.starter === 'article' || op.articleDate !== undefined) return 'all';
+      if (op.addToNavigation || op.articleDate !== undefined) return 'all';
     } else if (op.type === 'page.setHeaderMenu') {
       // The header is on every page.
       return 'all';

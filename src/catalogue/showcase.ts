@@ -17,7 +17,7 @@ import { shownOnceSlots, slotDecl, takesComponent } from '@engine/slots';
 import { labelKeyFor } from '@generator/checks';
 import { stateActionWorks } from '@generator/index';
 import { isEmptyPropValue } from '@shared/required';
-import { getTheme, isRetiredComponent } from './index';
+import { getTheme } from './index';
 import type { StarterAsset } from './starters';
 
 export type ShowcaseKind = 'heroes' | 'features' | 'content' | 'media' | 'proof' | 'pricing' | 'contact' | 'blog' | 'blocks';
@@ -75,12 +75,11 @@ export function showcaseKind(def: ComponentDefinition): ShowcaseKind | null {
 }
 
 /**
- * The theme's components on each kind page, in the theme's order; a kind with none has no page. The retired Article
- * header and News list are left out (#2318): they show dated article pages, which nothing makes any more.
+ * The theme's components on each kind page, in the theme's order; a kind with none has no page.
  */
 export function showcasePages(themeId: string): Array<{ kind: ShowcaseKind; title: string; route: string; components: ComponentDefinition[] }> {
   const theme = getTheme(themeId);
-  return SHOWCASE_KINDS.map((k) => ({ ...k, components: theme.components.filter((c) => !isRetiredComponent(c.componentId) && showcaseKind(c) === k.kind) })).filter((p) => p.components.length);
+  return SHOWCASE_KINDS.map((k) => ({ ...k, components: theme.components.filter((c) => showcaseKind(c) === k.kind) })).filter((p) => p.components.length);
 }
 
 /** Home's sections: the component IDs it places, in order. */

@@ -339,7 +339,7 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
   const set = (o: object) => Object.entries(o).filter(([, v]) => v !== undefined).map(([k]) => k);
   if (op.type === 'page.create') {
     // The page itself is found from the state it led to; a linked or dated page also shows on the others.
-    if (op.addToNavigation || op.starter === 'article' || op.articleDate !== undefined) reach.shared = reach.everywhere = true;
+    if (op.addToNavigation || op.articleDate !== undefined) reach.shared = reach.everywhere = true;
   } else if (op.type === 'page.duplicate') {
     // A copy is an ordinary page, even of an article (#2318): no other page lists it.
   } else if (op.type === 'page.update') {

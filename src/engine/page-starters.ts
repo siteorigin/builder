@@ -52,9 +52,7 @@ export const PAGE_STARTER_SECTIONS: Record<PageStarter, StarterSection[]> = {
   // The form is not connected to any form service until the author connects it, whatever a theme's own default is.
   contact: [intro, { componentId: 'contact.details', props: () => ({ eyebrow: '' }) }, { componentId: 'contact.form', variant: 'muted', props: () => ({ eyebrow: '', endpoint: '', accessKey: '' }), required: ['endpoint', 'accessKey'] }],
   pricing: [intro, { componentId: 'pricing.plans', props: () => ({ eyebrow: '' }), settle: linkPlanActions }, { componentId: 'faq.list', variant: 'muted', props: () => ({ eyebrow: '', heading: 'Questions about pricing' }) }],
-  faq: [intro, { componentId: 'faq.list', props: () => ({ eyebrow: '' }) }],
-  // The header shows the page's own title, date, byline and excerpt; the text section below is the body.
-  article: [{ componentId: 'content.article', props: () => ({ eyebrow: '' }) }, { componentId: 'content.text', props: () => ({ heading: '', body: 'Write the article here.' }) }]
+  faq: [intro, { componentId: 'faq.list', props: () => ({ eyebrow: '' }) }]
 };
 
 /** The components a starter would place in this project, in order: those its theme lacks, or that cannot take a required text, are left out. */

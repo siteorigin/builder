@@ -1292,7 +1292,6 @@ const LIST_SECTIONS: ReadonlySet<string> = new Set([
   'media.gallery',
   'media.carousel',
   'logos.strip',
-  'content.news',
   'content.pages',
   'blog.featured',
   'blog.grid',
