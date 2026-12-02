@@ -208,9 +208,10 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
 
   it('keeps the live site’s state inside the window, in words where there is room and its icon below that (#2649)', async () => {
     for (const session of [{ publish }, { ...host(), publish }]) {
-      const full = TOOLBAR_FULL_MIN[session.live ? 'hosting' : 'local'];
+      const kind = session.live ? 'hosting' : 'local';
+      const full = TOOLBAR_FULL_MIN[kind];
       for (const palettes of ['single', 'dual'] as const) {
-        for (const width of [...widths(full), full + TOOLBAR_PUBLISH_STATE_ROOM]) expect(fits(await fit(width, session, palettes))).toEqual(fitted(width));
+        for (const width of [...widths(full), full + TOOLBAR_PUBLISH_STATE_ROOM[kind]]) expect(fits(await fit(width, session, palettes))).toEqual(fitted(width));
       }
     }
     await fit(1640, { publish });
@@ -220,7 +221,7 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     expect(await state.getAttribute('aria-label')).toContain('Changes not published. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on ');
     expect((await hoverTip(page!, state)).name).toContain('Changes not published. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on ');
     if (macFonts) {
-      const words = TOOLBAR_FULL_MIN.local + TOOLBAR_PUBLISH_STATE_ROOM;
+      const words = TOOLBAR_FULL_MIN.local + TOOLBAR_PUBLISH_STATE_ROOM.local;
       await fit(words, { publish });
       expect(await page!.getByTestId('publish-state').innerText()).toContain('Changes not published');
       await fit(words - 1, { publish });
@@ -237,9 +238,10 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
   it('keeps Publish changes inside the window beside the live site’s state, at every width (#2650)', async () => {
     const bound = { ...publish, hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Cloudflare', site: publish.site, provider: 'cloudflare', state: publish.state } };
     for (const session of [{ publish: bound }, { ...host(), publish: bound }]) {
-      const full = TOOLBAR_FULL_MIN[session.live ? 'hosting' : 'local'];
+      const kind = session.live ? 'hosting' : 'local';
+      const full = TOOLBAR_FULL_MIN[kind];
       for (const palettes of ['single', 'dual'] as const) {
-        for (const width of [...widths(full), full + TOOLBAR_PUBLISH_STATE_ROOM]) expect(fits(await fit(width, session, palettes))).toEqual(fitted(width));
+        for (const width of [...widths(full), full + TOOLBAR_PUBLISH_STATE_ROOM[kind]]) expect(fits(await fit(width, session, palettes))).toEqual(fitted(width));
       }
     }
     for (const width of [1640, 1440, 1100]) {

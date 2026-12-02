@@ -18,7 +18,7 @@
      for a component design), the name, a kind line, then one scope line. Only the shared and component
      scopes take a tinted box; the ordinary "only on this page" case is a quiet line. Fields that are one
      thing on the page (a button's label and link, an image and its description) sit in one framed group. */
-  .insp .insp-head.insp-sel { padding: 12px 14px; gap: 8px; border-bottom-color: var(--border-strong); }
+  .insp .insp-head.insp-sel { padding: 12px 14px; gap: 8px; }
   /* Top-aligned, so a name or kind line that wraps keeps the tile and the actions level with the name's first line. */
   .insp-id { display: flex; align-items: flex-start; gap: 10px; min-height: 32px; }
   .insp-id > .insp-kind { margin-top: 2px; }
