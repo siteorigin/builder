@@ -510,6 +510,26 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
       expect(await many().count()).toBe(0);
     });
 
+    it('opens nothing for photos dropped while a question or another dialog of the app was already open, closed before they finished', async () => {
+      const both = structuredClone(withKiln);
+      both.assets.assets[wheel.id] = wheel;
+      await so('ask', null);
+      await drop(['kiln.jpg', 'wheel.jpg'], 1);
+      await expect.poll(imports).toBe(1);
+      await so('unask', null);
+      await land(0, [kiln.id, wheel.id], both);
+      await expect.poll(toasts).toContain('2 pictures were added to Assets.');
+      expect(await many().count()).toBe(0);
+      await so('set', { modal: { kind: 'find' } });
+      await drop(['kiln.jpg', 'wheel.jpg'], 1);
+      await expect.poll(imports).toBe(2);
+      await so('set', { modal: null });
+      await land(1, [kiln.id, wheel.id], both);
+      await expect.poll(async () => (await toasts()).filter((m) => m === '2 pictures were added to Assets.').length).toBe(2);
+      expect(await many().count()).toBe(0);
+      expect(await blocks()).toEqual(TEXT);
+    });
+
     it('says the one picture that arrived of several stays in Assets when its dialog is cancelled', async () => {
       await drop(['kiln.jpg', 'notes.txt'], 1);
       await expect.poll(imports).toBe(1);

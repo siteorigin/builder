@@ -161,7 +161,7 @@ export function PostPicturesDialog({
                   checked={!!p.decorative}
                   // The description is kept while decorative is on, so turning it off brings it back.
                   onChange={(on) => update(p.assetId, { decorative: on ? true : undefined })}
-                  label={<span aria-label={`Decorative image: ${name}`}>Decorative image</span>}
+                  label="Decorative image"
                   hint={p.decorative ? 'Screen readers skip it.' : undefined}
                 />
                 <Field label="Caption" hint="Shown under the picture. Optional.">

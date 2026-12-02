@@ -1043,7 +1043,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (!plan) return;
     // From here on, the author moving away is remembered, even when they are back before the copying finishes.
     const away = () => !!shownRef.current.hidden || shownRef.current.dialog !== null || shownRef.current.reviewing || !!getConfirm() || getState().leaving;
-    const watch = { run, interrupted: away(), modal: getState().modal };
+    // An app dialog already up counts too, unless it is this drop's own import review closing.
+    const modal = getState().modal;
+    const watch = { run, interrupted: away() || (!!modal && modal.kind !== 'import-review'), modal };
     copying.current = watch;
     // The copying counts as a save in flight: closing the project waits for it, and the bar never says Saved before it.
     let landed!: (o: ApplyOutcome) => void;
