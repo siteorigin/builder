@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { planPageAddress } from '@shared/page-address';
-import { pagesWithin, routeFolder } from '@shared/page-tree';
+import { pagesWithin, routeFolder, routeLeaf } from '@shared/page-tree';
 import { wasPublishedFor } from '@shared/published';
 import type { PageDoc, ProjectState } from '@shared/types';
 import { followsPageOrder } from '@engine/header-order';
@@ -17,13 +17,15 @@ function addressNote(published: boolean, inside: number): string | undefined {
 }
 
 /**
- * The address typed in the field of a page at `route`: a last part alone (no slash anywhere) names the page's new place
- * in its folder, so "lawn-care" typed for "/services/garden-care/" is "/services/lawn-care/", never the top level; an
- * address with a slash in it is taken whole ("/lawn-care/" moves the page to the top level).
+ * The address typed in the field of a page at `route`: a last part alone ("lawn-care", or "lawn-care/" as the field
+ * writes addresses) names the page's new place in its folder, so for "/services/garden-care/" it is
+ * "/services/lawn-care/", never the top level. An address starting with a slash, or with one inside it, is taken whole:
+ * "/lawn-care/" moves the page to the top level.
  */
 export function typedAddress(route: string, text: string): string {
   const folder = routeFolder(route);
-  return folder && text.trim() && !text.includes('/') ? `${folder}${text.trim()}` : text;
+  const name = text.trim().replace(/\/+$/, '');
+  return folder && name && !name.includes('/') ? `${folder}${name}` : text;
 }
 
 /**
@@ -43,7 +45,9 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
   const [error, setError] = useState<string | null>(null);
   const handle = useRef<DraftHandle | null>(null);
   const folder = routeFolder(page.route);
-  const hint = isHome ? 'The home page is always at /' : lockedBecause ?? addressNote(wasPublishedFor(state, page.route, page.id), pagesWithin(state.pages, page.id).length);
+  // Inside another page, the field says where a name typed alone puts it (#3096).
+  const note = [addressNote(wasPublishedFor(state, page.route, page.id), pagesWithin(state.pages, page.id).length), folder ? `A name alone stays inside ${folder}` : ''].filter(Boolean).join(' · ');
+  const hint = isHome ? 'The home page is always at /' : (lockedBecause ?? (note || undefined));
   return (
     <Field
       label="Address"
@@ -65,7 +69,7 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
       info={
         isHome || lockedBecause
           ? undefined
-          : `Change it and links on this site follow. ${folder ? `A name alone keeps the page inside ${folder}; a whole address, starting with /, can move it out. ` : ''}${followsPageOrder(state) ? 'Its link stays in the same part of the header menu, in the order the pages are listed.' : 'The page keeps its place in the header menu.'}`
+          : `Change it and links on this site follow. ${folder ? `To move it to the top level, type its whole address, such as /${routeLeaf(page.route)}/. ` : ''}${followsPageOrder(state) ? 'Its link stays in the same part of the header menu, in the order the pages are listed.' : 'The page keeps its place in the header menu.'}`
       }
     >
       {isHome ? (

@@ -69,7 +69,9 @@ function site(): ProjectState {
   const start = createStarterState('blank', 'Gardens', false);
   return applyOperations(start, [
     { type: 'page.create', pageId: 'pg_services', title: 'Services', route: '/services/' },
-    { type: 'page.create', pageId: 'pg_garden', title: 'Garden care', route: '/services/garden-care/' }
+    { type: 'page.create', pageId: 'pg_garden', title: 'Garden care', route: '/services/garden-care/' },
+    { type: 'page.create', pageId: 'pg_trees', title: 'Tree surgery', route: '/services/tree-surgery/' },
+    { type: 'page.create', pageId: 'pg_about', title: 'About', route: '/about/' }
   ]).state;
 }
 
@@ -109,6 +111,34 @@ describe.skipIf(!browserInstalled)('Page Address field (#3096)', { timeout: 60_0
     await field.fill('lawn-care');
     await field.press('Enter');
     await expect.poll(updates).toEqual([{ route: '/services/lawn-care' }]);
+  });
+
+  it('keeps it in its parent for a last part written as the field writes addresses, with a slash at its end', async () => {
+    await open('pg_garden');
+    const field = page.getByLabel('Page address');
+    await expect.poll(() => page.getByText('A name alone stays inside /services/').isVisible()).toBe(true);
+    await field.fill('lawn-care/');
+    await field.press('Enter');
+    await expect.poll(updates).toEqual([{ route: '/services/lawn-care' }]);
+  });
+
+  it('checks a last part typed alone where it will go: beside the other pages in its folder', async () => {
+    await open('pg_garden');
+    const field = page.getByLabel('Page address');
+    // Free at the top level, but Tree surgery holds it inside Services.
+    await field.fill('tree-surgery');
+    await field.press('Enter');
+    await expect.poll(() => page.getByRole('button', { name: 'Put back /services/garden-care/' }).isVisible()).toBe(true);
+    expect(await updates()).toEqual([]);
+  });
+
+  it('takes the typed name of a top-level page as its address, as before', async () => {
+    await open('pg_about');
+    const field = page.getByLabel('Page address');
+    expect(await page.getByText('A name alone stays inside').count()).toBe(0);
+    await field.fill('about-us');
+    await field.press('Enter');
+    await expect.poll(updates).toEqual([{ route: 'about-us' }]);
   });
 
   it('still moves a child page to the top level when its whole address is typed', async () => {
