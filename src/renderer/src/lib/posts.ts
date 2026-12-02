@@ -5,15 +5,16 @@
 import { TEXT_LIMITS } from '@shared/text-limits';
 import type { Collection, CollectionFieldSchema, EntryDoc, ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, collectionKind, entryRoute, hasDetailPages, isSyncedCollection, keptPublishedAddresses, orderedEntries, siteEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, entryRoute, hasDetailPages, isSyncedCollection, keptPublishedAddresses, orderedEntries, siteEntries } from '@shared/collections';
 import { newId } from '@shared/ids';
 import { listFieldRows } from '@shared/list-field';
 import { formatCalendarDate, isCalendarDate } from '@shared/dates';
 import { fold, folded } from './fold';
 import { richTextToPlain } from '@shared/richtext';
+import { featuredPicture } from '@shared/entry-fields';
 import { entryLinkUses } from '@engine/page-links';
 import { recordFacts } from '@shared/entry-feed';
-import { canReplaceEntry, entryReferenceUses } from '@engine/collections';
+import { bodyImageProblems, canReplaceEntry, entryReferenceUses } from '@engine/collections';
 import { deleteDestinations } from './content';
 
 /** A collection entry the Posts workspace has open. */
@@ -503,6 +504,62 @@ export function futurePublishQuestion(publishedAt: unknown, noun: string, langua
 /** What an answer to `futurePublishQuestion` does: publish, keep the post as a draft, or nothing (the dialog dismissed). */
 export function futurePublishChoice(answer: boolean | null): 'publish' | 'keep-draft' | 'stay' {
   return answer === true ? 'publish' : answer === false ? 'keep-draft' : 'stay';
+}
+
+/** What Publish reviews of an article before it goes on the website (#3032), in the shape the app's dialog takes. */
+export interface PublishReviewQuestion {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  tone: 'neutral';
+  icon: 'warning';
+  subject?: string;
+  details: Array<{ kind: 'risk' | 'keep' | 'note'; text: string }>;
+}
+
+/**
+ * What an article about to be published is missing (#3032): pictures in its text and a featured image with no
+ * description, which are accessibility gaps ('risk'), and an empty excerpt or no featured image, which are only
+ * suggestions ('note'). A decorative picture needs no description; the featured image's comes from the entry, else the
+ * library. A picture no longer in the library is Project Health's to say. Empty search settings are not said: the
+ * website fills them in from the title and excerpt. Records (a structured collection) are reviewed for nothing.
+ */
+export function publishFindings(state: ProjectState, collection: Collection, entry: EntryDoc): Array<{ kind: 'risk' | 'note'; text: string }> {
+  if (collectionKind(collection.settings) !== 'editorial') return [];
+  const out: Array<{ kind: 'risk' | 'note'; text: string }> = [];
+  const body = collectionHasBody(collection.settings) && Array.isArray(entry.body) ? entry.body : [];
+  const undescribed = bodyImageProblems(state, body, '', { kind: 'entry', id: entry.id }).filter((d) => d.code === 'ALT_MISSING').length;
+  if (undescribed) out.push({ kind: 'risk', text: `Accessibility: ${undescribed === 1 ? '1 picture in the text has no description' : `${undescribed} pictures in the text have no description`}. Describe ${undescribed === 1 ? 'it' : 'each'}, or mark ${undescribed === 1 ? 'it' : 'them'} decorative.` });
+  const featured = featuredPicture(state, entry);
+  if (featured.assetId && !featured.decorative && !featured.alt.trim()) out.push({ kind: 'risk', text: 'Accessibility: the featured image has no description. Describe it in Assets, or mark it decorative.' });
+  if (!(typeof entry.excerpt === 'string' && entry.excerpt.trim())) out.push({ kind: 'note', text: 'Optional: add an excerpt, the summary lists and search results show.' });
+  if (!entry.featuredImage) out.push({ kind: 'note', text: 'Optional: add a featured image, the picture lists and shared links show.' });
+  return out;
+}
+
+/**
+ * What Publish asks before a draft goes on the website (#3032): the review of what it is missing, with a date after
+ * `today` folded in as one more line, so the author answers once. A date ahead alone asks `futurePublishQuestion` as it
+ * always has; nothing to say publishes at once (null). The answers mean what `futurePublishChoice` says.
+ */
+export function publishReview(state: ProjectState, collection: Collection, entry: EntryDoc, noun: string, language: string | undefined, today: string): PublishReviewQuestion | FuturePublishQuestion | null {
+  const future = futurePublishQuestion(entry.publishedAt, noun, language, today);
+  const findings = publishFindings(state, collection, entry);
+  if (!findings.length) return future;
+  const details: PublishReviewQuestion['details'] = [];
+  if (future) details.push({ kind: 'risk', text: `It is dated ${future.subject}, which has not come yet. A future date doesn’t schedule publishing.` });
+  details.push(...findings);
+  details.push({ kind: 'keep', text: 'Kept as a draft, it stays off the website until you publish it.' });
+  return {
+    title: `Publish this ${noun} as it is?`,
+    body: `Published now, it is included in the next export. Check these first:`,
+    confirmLabel: 'Publish anyway',
+    cancelLabel: 'Keep as draft',
+    tone: 'neutral',
+    icon: 'warning',
+    details
+  };
 }
 
 /** Where the links and old addresses of a deleted entry, and the references naming it, go instead. */

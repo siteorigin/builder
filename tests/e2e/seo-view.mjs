@@ -1009,6 +1009,11 @@ await rail('seo').click();
 await eventually(async () => assert.equal(await holder.isVisible(), true));
 await viewField('Search title').fill('Winter hours, shorter days');
 assert.equal(await pressInWriterWhileTyping('Publish post'), true, 'the title was still being typed in the view');
+// With no excerpt or featured image, Publish asks first (#3032); the title typed in the view is saved by then.
+const review = win.getByRole('dialog', { name: 'Publish this post as it is?' });
+await eventually(async () => assert.equal(await review.isVisible(), true, 'Publish reviews what is missing'), 20000);
+assert.equal((await entryNow('en_winter')).seo.title, 'Winter hours, shorter days', 'the title was saved before the question');
+await review.getByRole('button', { name: 'Publish anyway' }).click();
 await eventually(async () => assert.equal((await entryNow('en_winter')).draft, false, 'Publish publishes the post'));
 assert.equal((await entryNow('en_winter')).seo.title, 'Winter hours, shorter days', 'with the title typed in the view');
 // History names the step once it has recorded it, which can be just after the post itself changed.
