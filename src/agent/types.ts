@@ -12,6 +12,20 @@ export interface ModelCapabilities {
   contextWindowKnown?: boolean;
   /** Tool schemas go out with their repeated shapes written once (wire-schema.ts), so they are measured that way. */
   sharedSchemas?: boolean;
+  /** The model takes a picture beside a tool's result and can see it (#3273): a tool asks for none otherwise. */
+  vision?: boolean;
+}
+
+/**
+ * A picture a tool's result carries for a model that can see it (#3273): a small JPEG of a website inspect_website
+ * opened, as base64. Sent beside the result's text, never inside it, and never written to a record of the run.
+ */
+export interface ToolImage {
+  mediaType: 'image/jpeg';
+  data: string;
+  width: number;
+  height: number;
+  bytes: number;
 }
 
 export interface ToolDefinition {
@@ -35,7 +49,7 @@ export interface ToolCall {
 export type CanonicalItem =
   | { kind: 'user'; text: string }
   | { kind: 'assistant'; text: string; toolCalls: ToolCall[]; providerData?: unknown }
-  | { kind: 'tool_result'; callId: string; name: string; content: string; isError?: boolean };
+  | { kind: 'tool_result'; callId: string; name: string; content: string; isError?: boolean; image?: ToolImage };
 
 export interface CanonicalModelRequest {
   model: string;

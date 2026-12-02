@@ -68,3 +68,24 @@ export function recordedAdapter(adapter: AgentModelAdapter, learn: LearnSink, ct
     ...(adapter.contextHelp ? { contextHelp: (tokens: number) => adapter.contextHelp!(tokens) } : {})
   };
 }
+
+/**
+ * A record as learning mode keeps it (#3273): each picture a request or a tool result carries named by its type, size
+ * and bytes, never its data, which would fill the recording and could show another website's page.
+ */
+export function withoutPictures(record: ChatRecord): ChatRecord {
+  const bare = (it: unknown): unknown => {
+    const item = it as { kind?: unknown; image?: { mediaType: string; width: number; height: number; bytes: number } } | null;
+    if (!item || typeof item !== 'object' || !item.image) return it;
+    const { data: _data, ...image } = item.image as { data?: string } & typeof item.image;
+    return { ...item, image: { ...image, data: `(${item.image.bytes} bytes left out)` } };
+  };
+  const request = record.request as { items?: unknown[] } | undefined;
+  const hasPictures = (request?.items ?? []).some((i) => !!(i as { image?: unknown } | null)?.image) || !!(record.item as { image?: unknown } | undefined)?.image;
+  if (!hasPictures) return record;
+  return {
+    ...record,
+    ...(request?.items ? { request: { ...request, items: request.items.map(bare) } } : {}),
+    ...(record.item ? { item: bare(record.item) } : {})
+  };
+}

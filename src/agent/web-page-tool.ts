@@ -42,6 +42,11 @@ export interface WebPageHost {
   name(text: string, earlier?: boolean): void;
   /** Whether the author has named any. */
   named(): boolean;
+  /**
+   * The address `url` may be read at, as it was allowed (the author's own spelling of it), or null when it may not be:
+   * what inspect_website opens too (#3273). Nothing is asked.
+   */
+  allows(url: string): string | null;
   read(url: string): Promise<WebPageRead>;
   /** Map the pages of a site the author named (#3282), kept for the run: `url` is its home page or any address on it. */
   map(url: string): Promise<SiteMapRead>;

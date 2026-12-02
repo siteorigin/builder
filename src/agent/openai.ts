@@ -2,7 +2,7 @@ import OpenAI from 'openai';
 import type { AdapterNote, AdapterOptions, AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent, StopReason, ToolCall } from './types';
 import { classifyHttpError, classifyProviderCode, errorCodes, systemParts, withoutEnv } from './types';
 import { wireSchema } from './wire-schema';
-import { modelInfo } from './models';
+import { modelInfo, modelSees } from './models';
 
 /** Smallest output budget the Responses API accepts; used by the connection ping. */
 const PING_TOKENS = 16;
@@ -37,10 +37,12 @@ export class OpenAIAdapter implements AgentModelAdapter {
 
   capabilities(): ModelCapabilities {
     const info = modelInfo('openai', this.model);
-    return { toolCalling: 'native', streaming: true, strictSchemas: false, sharedSchemas: true, parallelToolCalls: this.parallelCalls, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput };
+    return { toolCalling: 'native', streaming: true, strictSchemas: false, sharedSchemas: true, parallelToolCalls: this.parallelCalls, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput, vision: modelSees('openai', this.model) };
   }
 
   private buildInput(req: CanonicalModelRequest): unknown[] {
+    // A picture goes only to a model the app knows can see it, whoever put it in the request (#3273).
+    const sees = modelSees('openai', req.model);
     const input: unknown[] = [];
     for (const it of req.items) {
       if (it.kind === 'user') input.push({ role: 'user', content: it.text });
@@ -52,7 +54,11 @@ export class OpenAIAdapter implements AgentModelAdapter {
           if (it.text) input.push({ role: 'assistant', content: it.text });
           for (const c of it.toolCalls) input.push({ type: 'function_call', call_id: c.id, name: c.name, arguments: c.arguments });
         }
-      } else input.push({ type: 'function_call_output', call_id: it.callId, output: it.content });
+      } else {
+        // A picture the result carries (#3273) goes beside its text, in the same output.
+        const output = it.image && sees ? [{ type: 'input_text', text: it.content }, { type: 'input_image', image_url: `data:${it.image.mediaType};base64,${it.image.data}`, detail: 'auto' }] : it.content;
+        input.push({ type: 'function_call_output', call_id: it.callId, output });
+      }
     }
     return input;
   }

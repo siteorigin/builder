@@ -63,13 +63,16 @@ import { contentModeOn, contentModeRefusal } from '@engine/content-mode';
 import { formRoutingPrompt, formRoutingQuestion, formRoutingReview, type FormRoutingGrant, type FormRoutingReview } from '@engine/form-routing';
 import { FORM_ROUTING_PROPS } from '@engine/form-destinations';
 import { guestEditProblem } from '@engine/guest-edits';
-import { recordedStream, type CallContext, type ChatRecord, type ChatRecorder } from './learning';
+import { recordedStream, withoutPictures, type CallContext, type ChatRecord, type ChatRecorder } from './learning';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { sourceHash, walkChecks } from '@engine/apply';
 import { getTree } from '@engine/tree';
 import { selectionTarget } from './selection';
 import { definitionTarget } from './definition';
-import { applyContextBudget, collapseOldestAttached, contextVerdict, estimateRequestTokens, MIN_OUTPUT_TOKENS } from './budget';
+import { applyContextBudget, collapseOldestAttached, contextVerdict, dropPictures, estimateRequestTokens, MIN_OUTPUT_TOKENS, PICTURE_REFUSED } from './budget';
+import { MAX_WEBSITE_INSPECTIONS, WEBSITE_GUIDANCE } from './website-tools';
+import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
+import type { WebsitePageResult } from '@shared/website-design';
 import { completenessNudge, describePage, findStubPages, missingPages, pageCreatesIn, rememberPage, savedPage, upsertCreatesIn, type MissingPage, type WantedPage } from './completeness';
 import { blueprintSection, exampleSection, retrieveBlueprints, retrieveExamples } from './examples';
 import { changedComponents, introducedReusability, reusabilityNudge } from './reusability';
@@ -308,6 +311,11 @@ export interface OrchestratorDeps {
   performance?(): PerformanceStatus | null;
   /** Show and measure a component in isolated previews (see inspect_component); without it the tool says it cannot run. */
   inspectComponent?(steps: ComponentPreviewStep[], signal?: AbortSignal, scheme?: PaletteScheme): Promise<ComponentPreviewResult[]>;
+  /**
+   * Open a public website's page in a hidden window and read its design, with a picture of it when `picture` is set
+   * (inspect_website, #3273), ended with `signal`. Without it the tool is never offered.
+   */
+  inspectWebsite?(url: string, opts: { signal?: AbortSignal; picture: boolean }): Promise<WebsitePageResult>;
   /**
    * The open project's external sources as the source tools read, test, connect and sync them (#680, #1964), ended
    * with `signal`; a sync lands as a change of run `runId`. Without it the tools say they cannot run.
@@ -784,7 +792,7 @@ const READ_ONLY_REFUSAL = 'This is a read-only question: nothing on the site can
  * the author attached in chat, and the chat never uploads image files or screenshots, so it asks for words instead.
  */
 const ASK_NO_IMAGE_VISION =
-  "You cannot see images: you never receive an image's pixels, even for an image attached in chat, only text about it such as its name, alt text and description. Never ask the author to upload, attach or share an image or screenshot for you to look at: the chat never sends image files to you. When a question needs what a picture shows (alt text, say), say plainly that you cannot see images and ask the author to describe in words what it shows. An image's description is a private note: never suggest it as alt text (start from altSuggestion).";
+  "You cannot see images: you never receive an image's pixels, even for an image attached in chat, only text about it such as its name, alt text and description (a website's picture from inspect_website is the one exception). Never ask the author to upload, attach or share an image or screenshot for you to look at: the chat never sends image files to you. When a question needs what a picture shows (alt text, say), say plainly that you cannot see images and ask the author to describe in words what it shows. An image's description is a private note: never suggest it as alt text (start from altSuggestion).";
 
 /**
  * Where this request goes, as the adapter the run was handed says (#2910): a hosted provider, or the compatible server
@@ -812,7 +820,7 @@ export function askDestination(to: { provider: ProviderId; localServer?: string 
  * than checked: it describes Builder's request, not every connection the computer makes.
  */
 function aiDataGuidance(destination: string): string {
-  return `The AI model and what it receives (answer a question about this directly from here, without running checks): ${destination} Each request carries the author's message, the recent conversation (older turns as a summary), and the editor context: the open page or view, anything selected, the preview width and a project summary, which can list draft pages' titles and addresses. Text files attached in chat (Markdown, plain text, CSV, TSV or JSON) go as text, whole or in part as space allows, and earlier ones by name and ID. Later steps also carry what your reads return, such as a page's text and structure, drafts included; the project brief and a summary of open to-dos may be included too. Pictures and other library files go only as text about them: an attached picture by its name and asset ID, and a library lookup with its dimensions, description and suggested alt text; never the file or its pixels. This is what Builder sends to the model, not an audit of every connection the computer makes: a layout check loads the page in the preview, where the site's own scripts and embeds may contact other websites, and sampling a connected external source fetches records from that service and can send a sample of them to the model. Never say nothing leaves the computer.`;
+  return `The AI model and what it receives (answer a question about this directly from here, without running checks): ${destination} Each request carries the author's message, the recent conversation (older turns as a summary), and the editor context: the open page or view, anything selected, the preview width and a project summary, which can list draft pages' titles and addresses. Text files attached in chat (Markdown, plain text, CSV, TSV or JSON) go as text, whole or in part as space allows, and earlier ones by name and ID. Later steps also carry what your reads return, such as a page's text and structure, drafts included; the project brief and a summary of open to-dos may be included too. Pictures and other library files go only as text about them: an attached picture by its name and asset ID, and a library lookup with its dimensions, description and suggested alt text; never the file or its pixels. A public website the author names in their message can be opened with inspect_website, in a hidden window with none of the author's sign-ins: its measured design goes to the model, and so does a small picture of it when the model can see pictures. This is what Builder sends to the model, not an audit of every connection the computer makes: a layout check loads the page in the preview, where the site's own scripts and embeds may contact other websites, and sampling a connected external source fetches records from that service and can send a sample of them to the model. Never say nothing leaves the computer.`;
 }
 
 /** The same, in the fewest words, for a grammar-constrained local model's question. */
@@ -1315,7 +1323,7 @@ function systemPrompt(state: ProjectState, run: RunTools, destination: string, c
  * collection the run adds leaves it cached.
  */
 function systemSplit(state: ProjectState, run: RunTools, destination: string, constrained = false, brief = true, mentioned = false): { text: string; stable: number } {
-  const stable = instructions(state, run, constrained, destination) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '');
+  const stable = instructions(state, run, constrained, destination) + editorGuidance(run) + (run.tools.some((t) => t.name === 'inspect_website') ? WEBSITE_GUIDANCE : '') + (mentioned ? MENTION_GUIDANCE : '');
   const text = stable + projectNow(state, run) + (contentModeOn(state) ? CONTENT_MODE_GUIDANCE : '');
   return { text: brief ? withTasks(withBrief(text, state, constrained), state, constrained) : text, stable: stable.length };
 }
@@ -2326,7 +2334,7 @@ export class Orchestrator {
     const learn = recorder
       ? (record: ChatRecord) => {
           try {
-            recorder.record(learned, { ...record, runId, ...(userMsg.guest ? { guest: userMsg.guest } : {}) });
+            recorder.record(learned, { ...withoutPictures(record), runId, ...(userMsg.guest ? { guest: userMsg.guest } : {}) });
           } catch {
             // Recording never reaches the run.
           }
@@ -3066,6 +3074,7 @@ export class Orchestrator {
         ...(open('review_editions') ? { reviewRequest: true } : {}),
         ...(open('capture_review_edition') ? { captureRequest: true } : {}),
         ...(open('download') ? { downloadRequest: true } : {}),
+        ...(webPages?.named() && this.deps.inspectWebsite ? { websiteRequest: true } : {}),
         ...(notesWanted?.list ? { notesRequest: notesWanted } : {}),
         attachedImages: !!userMsg.images?.length,
         attachedFiles: attachedFiles.size > 0,
@@ -3111,6 +3120,8 @@ export class Orchestrator {
     const continuing = !ask && CONTINUE.test(userMsg.text) && canCarryOn(previousTurn);
     // A request carried on reads exactly what it named, its queries too; a "continue" that carries on nothing does not.
     if (continuing && requestGate) webPages?.name(maskMentions(requestGate));
+    /** The pages this request has asked to inspect so far (#3273), a failed opening included: MAX_WEBSITE_INSPECTIONS at most. */
+    let websiteInspections = 0;
     if (continuing) {
       // Carried as they were, Content mode or not: pages owed from before it was turned on are still named as unfinished.
       for (const p of previous!.unfinished ?? []) rememberPage(wanted, { title: p.title, ...(p.route ? { route: p.route } : {}), ...(p.existing ? { existing: p.existing } : {}), reason: 'carried' });
@@ -3462,7 +3473,15 @@ export class Orchestrator {
       if (stepped && MUTATING_TOOLS.has(call.name as never) && !OFF_SITE_WRITES.has(call.name) && call.name !== 'step_history') followUpRefused = outcome.ok ? followUpRefused && !outcome.mutated : true;
       return resultItemOf(call, outcome);
     };
-    const resultItemOf = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && mutatingCall(call)), isError: !outcome.ok });
+    const resultItemOf = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({
+      kind: 'tool_result',
+      callId: call.id,
+      name: call.name,
+      content: serializeResult(outcome.content, call.name, outcome.ok && mutatingCall(call)),
+      isError: !outcome.ok,
+      // A picture goes only to a model that can see it (#3273), beside the result's text.
+      ...(outcome.ok && outcome.image && capabilities.vision ? { image: outcome.image } : {})
+    });
     /**
      * A tool call's result for learning mode: the item the model is sent, and what it did beside that (the edits it
      * applied, or its error whole, which the item may shorten).
@@ -4047,6 +4066,26 @@ export class Orchestrator {
       attachedFile: (id) => attachedFiles.get(id) ?? null,
       ...(webPages ? { webPages: { read: (url: string) => webPages.read(url), room: () => webRoom.left(turns), took: (chars: number) => webRoom.took(chars) } } : {}),
       ...(webPages ? { siteMaps: { map: (url: string) => webPages.map(url), grant: (urls: string[]) => webPages.grant(urls), room: () => webRoom.left(turns), took: (chars: number) => webRoom.took(chars) } } : {}),
+      ...(webPages && this.deps.inspectWebsite
+        ? {
+            inspectWebsite: async (url: string) => {
+              // The pages fetch_web_page may read, and nothing else (#3270): the page opened is the address as the author
+              // wrote it, however the model wrote it (another scheme, a www., a slash more).
+              const named = webPages.allows(url);
+              if (!named) return { refused: `Only a page the author wrote in their messages, or a same-site link of a page read in this request, can be inspected, and ${url} is not one. Ask the author for the address if they want that page inspected.` };
+              if (websiteInspections >= MAX_WEBSITE_INSPECTIONS) return { refused: `At most ${MAX_WEBSITE_INSPECTIONS} pages can be inspected in one request: work from what the earlier inspections found.` };
+              // Counted before it opens, so calls sent together never pass the limit between them.
+              websiteInspections++;
+              // A small window keeps its room for the work: the design is given in brief, with no picture.
+              const now = ad.adapter.capabilities();
+              const compact = onlyFocused || now.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
+              const seesPictures = !!capabilities.vision && !compact;
+              // Stop never waits for the window to be set up or cleared: the inspector, told by the signal, ends on its own.
+              const result = await untilStopped(this.deps.inspectWebsite!(named, { signal, picture: seesPictures }), signal);
+              return { result, seesPictures, compact };
+            }
+          }
+        : {}),
       ...(groupPossible('download') ? { makeDownload: (file: { name: string; format: DownloadFormat; content: string; bytes: number }) => keepDownload(file) } : {}),
       ask: (question, choices, widenScope, images, descriptions) => askUser(question, choices, widenScope, images, 'running', undefined, undefined, descriptions),
       // The app's own question (#1964, #1974), worded by the tool from what the main process found, with what it would
@@ -4591,6 +4630,9 @@ export class Orchestrator {
         if (failed) {
           // The provider's count is the real one: a request it finds too long keeps the valid work so far.
           const tooLong = failed.code === 'invalid_request' && (!!failed.context || /context.{0,20}(length|window|limit)|too long|too many tokens|maximum context/i.test(failed.message));
+          // A request with a website's picture (#3273) the provider would not take, for whatever reason it gives about
+          // the image (its size, its type, its data, a model that takes none): asked again without it, as below.
+          const pictureRefused = !tooLong && (failed.code === 'invalid_request' || failed.code === 'unknown') && /(?<![a-z])(?:images?|vision)(?![a-z])/i.test(failed.message) && items.some((i) => i.kind === 'tool_result' && !!i.image);
           // The same step is asked again without the brief, before anything else gives way, as when the app's own
           // estimate finds it too long. It does not count against the step limit, and nothing it showed is kept.
           // The first request goes again without the project's diagnostics, before the brief or any tool.
@@ -4604,6 +4646,14 @@ export class Orchestrator {
           }
           if (tooLong && briefShown && hasPrivateContext(readState())) {
             briefShown = false;
+            turns--;
+            msg.text = finalText;
+            this.emitText(msg, runId);
+            continue outer;
+          }
+          // Then a website's picture (#3273), whose result keeps the design it measured, and the same step asked again:
+          // nothing is lost, whatever the run has changed.
+          if ((tooLong || pictureRefused) && dropPictures(items, pictureRefused ? PICTURE_REFUSED : undefined)) {
             turns--;
             msg.text = finalText;
             this.emitText(msg, runId);

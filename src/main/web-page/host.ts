@@ -85,6 +85,7 @@ export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptio
     allowed.add(href);
     if (first || !alias.has(keyOf(url))) alias.set(keyOf(url), href);
   };
+  const allows = (asked: URL): string | null => (allowed.has(exact(asked)) ? exact(asked) : (alias.get(keyOf(asked)) ?? null));
   return {
     name(text, earlier = false) {
       for (const url of addressesIn(text)) {
@@ -124,11 +125,12 @@ export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptio
     grant(urls) {
       for (const u of urls) if (mapped.has(u)) allow(new URL(u));
     },
+    allows: (address) => (URL.canParse(address) && /^https?:$/.test(new URL(address).protocol) ? allows(new URL(address)) : null),
     async read(address): Promise<WebPageRead> {
       if (!URL.canParse(address)) return { ok: false, kind: 'failed', message: 'That is not a web address. Send the whole address, starting with https:// or http://.' };
       const asked = new URL(address);
       if (asked.protocol !== 'http:' && asked.protocol !== 'https:') return { ok: false, kind: 'refused', message: 'Only http:// and https:// addresses can be read.' };
-      const href = allowed.has(exact(asked)) ? exact(asked) : alias.get(keyOf(asked));
+      const href = allows(asked);
       if (!href)
         return {
           ok: false,
