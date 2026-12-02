@@ -39,9 +39,8 @@
     /* Over the text, the actions take an opaque copy of the row's ground (the raised surface under the hover tint),
        faded in over 16px, so the words beneath end cleanly rather than showing through the icons. */
     .notes-popover .list-row { position: relative; }
-    .notes-popover .list-row:not(:has(textarea:focus)) .row-actions { position: absolute; top: 2px; right: 4px; isolation: isolate; margin: 0; padding: 1px 0 1px 18px; pointer-events: none; }
+    .notes-popover .list-row:not(:has(textarea:focus)) .row-actions { position: absolute; top: 2px; right: 4px; isolation: isolate; margin: 0; padding: 1px 0 1px 18px; }
     .notes-popover .list-row:not(:has(textarea:focus)) .row-actions::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 0 var(--r-sm) var(--r-sm) 0; background: linear-gradient(var(--hover), var(--hover)), var(--raised); -webkit-mask-image: linear-gradient(to right, transparent, #000 16px); mask-image: linear-gradient(to right, transparent, #000 16px); }
-    .notes-popover .list-row:not(:has(textarea:focus)):is(:hover, :has(:focus-visible, [aria-expanded='true'])) .row-actions { pointer-events: auto; }
   }
   @media (hover: none) { .notes-popover .list-row .row-actions { opacity: 1; } }
   .notes-popover .notes-jump { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 4px 8px 4px 9px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }

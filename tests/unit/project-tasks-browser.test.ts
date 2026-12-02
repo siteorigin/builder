@@ -165,14 +165,21 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     await page.keyboard.press('Space');
     await expect.poll(() => titles('Completed')).toEqual(['Third']);
     expect(await titles('To do')).toEqual(['Second', 'First']);
-    // The row moved to Completed, and its checkbox there kept the keyboard focus.
-    await expect.poll(focused).toEqual({ label: 'Done: Third', task: C });
+    // The row moved into Completed, which starts folded: the keyboard focus went to its summary, which says where.
+    await expect.poll(() => page.evaluate('document.activeElement?.matches(".tasks-done > summary") ?? false')).toBe(true);
+    expect(await page.textContent('.tasks-done > summary')).toBe('Completed (1)');
+    // Opened, a task ticked off keeps the focus on its box there.
+    await page.keyboard.press('Enter');
+    await page.locator(`[data-task="${B}"] .task-check`).focus();
+    await page.keyboard.press('Space');
+    await expect.poll(() => titles('Completed')).toEqual(['Second', 'Third']);
+    await expect.poll(focused).toEqual({ label: 'Done: Second', task: B });
     // The last of its group moves no further down.
     await page.locator(`[data-task="${A}"] .task-title`).press('Alt+ArrowDown');
     await page.getByRole('button', { name: 'Clear completed' }).click();
     await expect.poll(() => page.locator('ul[aria-label="Completed"]').count()).toBe(0);
     const batches = await sent();
-    expect(batches.map((b) => b.label)).toEqual(['Move project task', 'Complete project task', 'Clear completed project tasks']);
+    expect(batches.map((b) => b.label)).toEqual(['Move project task', 'Complete project task', 'Complete project task', 'Clear completed project tasks']);
     expect(batches[0].operations).toEqual([{ type: 'task.move', taskId: A, anchorId: B, side: 'after' }]);
     expect(batches[1].operations).toEqual([{ type: 'task.setDone', taskId: C, done: true }]);
   });
@@ -238,7 +245,7 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     // Pointer selection in the composer's portalled Link menu keeps the popover open and attaches the link.
     const composer = page.getByLabel('New task', { exact: true });
     await composer.fill('Draft with link');
-    await page.getByRole('button', { name: 'Link the new task to a page, post or setting' }).click();
+    await page.getByRole('button', { name: 'Add link to a page, post or setting' }).click();
     await page.getByRole('menuitem', { name: new RegExp(`^${otherTitle}`) }).click();
     expect(await page.locator('.notes-popover').count()).toBe(1);
     expect(await page.locator('.task-composer-link').innerText()).toContain(otherTitle);
