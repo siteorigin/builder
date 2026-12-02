@@ -241,7 +241,7 @@ export interface StyleRowGroup {
 
 /**
  * The inspector's style rows by group, in the order the properties come. A long list shows the common rows of its
- * first two groups plus anything set at any size; the rest are tucked behind their group's heading. A grid item's
+ * first two groups, a group of a single row and anything set at any size; the rest are tucked behind their group's heading. A grid item's
  * placement controls always show, and neither make a list long nor take another group's place among the first two.
  */
 export function styleRowGroups(
@@ -266,7 +266,9 @@ export function styleRowGroups(
   return entries
     .map(([g, list]) => {
       const rel = list.filter((p) => relevant(p.id));
-      const visible = rel.filter((p) => !tucked(g, p));
+      // A group of one row shows it: a heading that hides a single control costs a click to save nothing. Custom CSS
+      // stays tucked, its field being a block of code.
+      const visible = rel.length === 1 && g !== 'custom' ? rel : rel.filter((p) => !tucked(g, p));
       return { g, rel, visible, hidden: rel.length - visible.length };
     })
     .filter((x) => x.rel.length);

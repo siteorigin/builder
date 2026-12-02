@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import type { ResponsiveStyles, StyleState } from '@shared/types';
-import { isGroupStyleState } from '@shared/types';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import type { ResponsiveStyles, StyleScope, StyleState } from '@shared/types';
+import { isGroupStyleState, parseStyleScopeKey } from '@shared/types';
 import { setState } from '../store';
-import { statesWithChanges } from '../lib/style-source';
 import { Tooltip } from '../components/Tooltip';
+import { InfoTip } from '../components/ui';
 
 export const STATE_LABEL: Record<StyleState, string> = { groupHover: 'Group hover', groupFocus: 'Group focus', hover: 'Hover', selected: 'Selected', focus: 'Focus', active: 'Active' };
 /** When a state's changes show, for the note under the picker and each option's tooltip. */
@@ -15,19 +15,27 @@ const STATE_WHEN: Record<StyleState, string> = {
   focus: 'while it has keyboard focus',
   active: 'while it is pressed'
 };
+/** The one-line note under the picker, where the full sentence would wrap: the tooltip keeps it whole. */
+const STATE_NOTE: Partial<Record<StyleState, string>> = {
+  groupHover: 'pointer over its card',
+  groupFocus: 'focus within its card',
+  selected: 'when chosen, on or open'
+};
 /** The order the picker lists states in: the element's own, then its group's. */
 const PICKER_STATES: StyleState[] = ['hover', 'selected', 'focus', 'active', 'groupHover', 'groupFocus'];
 
-/** "Hover", "Hover and Focus", "Hover, Focus and Active". */
-const listNames = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+/** How states work, behind the info button beside State. */
+const STATE_INFO =
+  'Default styles the element at rest. A state styles it only while that state holds, and the canvas shows the selected element in the state chosen here. Only the styles a state can change are listed while one is chosen.';
 
 /**
  * The state control, under the size picker: whether the next change applies at rest (Default) or on hover, with
- * keyboard focus or while pressed, and which states already hold changes. The element's own states share the first
- * row; its card's two states, when offered, take the second, so the rows never break by accident. While a state is
- * chosen, the canvas shows the selected element in it.
+ * keyboard focus or while pressed, and which states already hold changes (a dot on the option's label, named by its
+ * tooltip and to screen readers). The element's own states share the first row; its card's two states, when offered,
+ * take the second, so the rows never break by accident. While a state is chosen, the canvas shows the selected
+ * element in it, and one line under the picker says when it applies.
  */
-export function StatePicker({ styles, state, part, grouped = false }: { styles: ResponsiveStyles | undefined; state: StyleState | null; part?: string; grouped?: boolean }) {
+export function StatePicker({ styles, state, scope = 'base', part, grouped = false }: { styles: ResponsiveStyles | undefined; state: StyleState | null; scope?: StyleScope; part?: string; grouped?: boolean }) {
   const group = useRef<HTMLDivElement>(null);
   const labelId = useId();
   const noteId = useId();
@@ -53,19 +61,37 @@ export function StatePicker({ styles, state, part, grouped = false }: { styles: 
     e.preventDefault();
     choose(jump >= 0 ? order[jump] : order[(order.indexOf(state) + step + order.length) % order.length], true);
   };
-  const marked = new Set(statesWithChanges(styles));
-  const markedNames = order.filter((v): v is StyleState => v !== null && marked.has(v)).map((v) => STATE_LABEL[v]);
+  // A state is marked for its changes at the size or container width being edited, as the sizes are marked for the
+  // chosen state, so following a dot always lands on changes that are there.
+  const marked = new Set(
+    Object.entries(styles ?? {}).flatMap(([k, v]) => {
+      const key = parseStyleScopeKey(k);
+      return key?.scope === scope && key.state && v && Object.keys(v).length ? [key.state] : [];
+    })
+  );
+  // Default is marked for resting changes here, as the sizes are while Default is chosen.
+  const resting = Object.entries(styles ?? {}).some(([k, v]) => {
+    const key = parseStyleScopeKey(k);
+    return key?.scope === scope && !key.state && !!v && Object.keys(v).length > 0;
+  });
   return (
     <div className="style-state">
-      <div className="style-scope-label" id={labelId}>
-        State
+      <div className="style-state-head">
+        <span className="style-scope-label" id={labelId}>
+          State
+        </span>
+        <InfoTip label="State">{STATE_INFO}</InfoTip>
       </div>
       <div ref={group} className={`style-scope-picker style-state-picker${state ? ' in-state' : ''}`} role="radiogroup" aria-labelledby={labelId} aria-describedby={state ? noteId : undefined} onKeyDown={onKeyDown}>
         {order.map((v) => {
           const name = v ? STATE_LABEL[v] : 'Default';
-          const dot = v !== null && marked.has(v);
+          const dot = v === null ? resting : marked.has(v);
+          // The card's states start their own row.
+          const breakBefore = v !== null && isGroupStyleState(v) && order[order.indexOf(v) - 1] !== null && !isGroupStyleState(order[order.indexOf(v) - 1]!);
           return (
-            <Tooltip key={name} state={`${v ? `Style it ${STATE_WHEN[v]}` : 'Style it at rest'}${dot ? '. Has its own changes' : ''}`}>
+            <Fragment key={name}>
+            {breakBefore && <span className="style-state-break" aria-hidden="true" />}
+            <Tooltip state={`${v ? `Style it ${STATE_WHEN[v]}` : 'Style it at rest'}${dot ? '. Has its own changes' : ''}`}>
               <button
                 type="button"
                 role="radio"
@@ -75,31 +101,22 @@ export function StatePicker({ styles, state, part, grouped = false }: { styles: 
                 tabIndex={state === v ? 0 : -1}
                 onClick={() => choose(v)}
               >
-                {name}
-                {dot && (
-                  <>
-                    <span className="style-scope-dot" aria-hidden="true" />
-                    <span className="sr-only">, has its own changes</span>
-                  </>
-                )}
+                <span className="seg-label" data-label={name}>
+                  {name}
+                  {dot && <span className="style-scope-dot" aria-hidden="true" />}
+                </span>
+                {dot && <span className="sr-only">, has its own changes</span>}
               </button>
             </Tooltip>
+            </Fragment>
           );
         })}
       </div>
-      {state ? (
+      {/* One line, in the size note's form: what the state is and when it applies. */}
+      {state && (
         <p className="style-scope-note" id={noteId}>
-          <strong>{STATE_LABEL[state]} only</strong>, {STATE_WHEN[state]}, as the canvas shows. Only the styles a state can change are listed.
+          <strong>{STATE_LABEL[state]} only</strong> · {STATE_NOTE[state] ?? STATE_WHEN[state]}
         </p>
-      ) : (
-        markedNames.length > 0 && (
-          // The dot's meaning in words, while it marks a state that isn't chosen. Each marked option already says so to
-          // a screen reader, so this line is for sight only.
-          <p className="style-scope-key" aria-hidden="true">
-            <span className="style-scope-dot" aria-hidden="true" />
-            {listNames(markedNames)} {markedNames.length === 1 ? 'has its' : 'have their'} own changes.
-          </p>
-        )
       )}
     </div>
   );

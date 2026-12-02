@@ -460,6 +460,9 @@ export function FocusEditor({
           {captionLine}
         </div>
       )}
+      {/* With no picture and no point set here, there is nothing to place yet: the caption says so, and the fields wait
+          for a picture (a keyword can still be chosen in the row's menu). */}
+      {(!!src || value !== undefined) && (
       <div ref={fields} className="focus-fields" role="group" aria-label={`${label} as percentages`}>
         {!crop && (
           <span className="focus-saved" id={hintId}>
@@ -476,12 +479,13 @@ export function FocusEditor({
         )}
         {field('x', 'Across', 'across, percent from the left')}
         {field('y', 'Down', 'down, percent from the top')}
-        <Tooltip state={`Puts the center of the picture in the middle${scope === 'base' ? '' : rangeName ? ` for ${rangeName}` : ` on ${sizeName}`}`}>
-          <button type="button" className="btn btn-sm focus-center" disabled={isCenter} onClick={() => commit(() => formatFocus(FOCUS_CENTER))}>
-            <Crosshair aria-hidden="true" /> Center
+        <Tooltip label="Center" state={`Puts the center of the picture in the middle${scope === 'base' ? '' : rangeName ? ` for ${rangeName}` : ` on ${sizeName}`}`}>
+          <button type="button" className="btn btn-sm focus-center" aria-label="Center" disabled={isCenter} onClick={() => commit(() => formatFocus(FOCUS_CENTER))}>
+            <Crosshair aria-hidden="true" />
           </button>
         </Tooltip>
       </div>
+      )}
       {(['x', 'y'] as const).map((axis) => {
         const text = bad[axis];
         if (text === undefined) return null;

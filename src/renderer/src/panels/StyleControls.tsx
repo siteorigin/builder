@@ -1,7 +1,7 @@
 import './StyleControls.css';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, EyeOff, Monitor, Palette, RotateCcw, Smartphone, Tablet } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { ContainerScope, PropSchema, ResponsiveScope, ResponsiveStyles, StyleScope, StyleState, StyleTokenRef, StyleValue, TokenDef } from '@shared/types';
 import { CONTAINER_SCOPES, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { hasGroupStyles } from '@shared/interaction-groups';
@@ -33,15 +33,51 @@ const scopeLabel = (s: StyleScope) => (isContainerScope(s) ? CONTAINER_SCOPE_LAB
 /** How the sizes add up, behind the info button beside Edit styles for. */
 const SCOPE_INFO =
   'All sizes sets a style everywhere. A size given its own value keeps it, so Phone, Tablet and Desktop change only their own widths. A container width changes the element only inside a query container of that width (a column set as one), at every screen size, and beats the screen sizes there.';
+/** A focus point as the closed select shows it: "30%, 40%", across then down, as the Across and Down fields under it
+ * name them; anything else as written. */
+function focusWords(v: string): string {
+  const m = /^(-?[\d.]+%)\s+(-?[\d.]+%)$/.exec(v.trim());
+  return m ? `${m[1]}, ${m[2]}` : v;
+}
 /** Where a label in the shared list would repeat its own group heading. */
-const LABELS: Record<string, string> = { layout: 'Arrange', fontSize: 'Text size' };
+const LABELS: Record<string, string> = { layout: 'Arrange', fontSize: 'Text size', customCss: 'Extra CSS' };
+/**
+ * The sides of a pair, each listed under its pair (Padding top under Vertical padding, Border left under Border) with
+ * its short name; the control keeps the full name ("Padding top"), which contains the short one.
+ */
+const SIDES: Record<string, { pair: string; short: string }> = {
+  paddingBlockStart: { pair: 'paddingBlock', short: 'Top' },
+  paddingBlockEnd: { pair: 'paddingBlock', short: 'Bottom' },
+  paddingInlineStart: { pair: 'paddingInline', short: 'Left' },
+  paddingInlineEnd: { pair: 'paddingInline', short: 'Right' },
+  borderBlockStart: { pair: 'border', short: 'Top' },
+  borderBlockEnd: { pair: 'border', short: 'Bottom' },
+  borderInlineStart: { pair: 'border', short: 'Left' },
+  borderInlineEnd: { pair: 'border', short: 'Right' },
+  rowGap: { pair: 'gap', short: 'Rows' },
+  columnGap: { pair: 'gap', short: 'Columns' }
+};
+/** A group's rows with each side moved under its pair, when the pair is listed with it. */
+function withSidesUnderPairs(rows: StylePropDef[]): StylePropDef[] {
+  const listed = new Set(rows.map((p) => p.id));
+  const nested = (p: StylePropDef) => Object.hasOwn(SIDES, p.id) && listed.has(SIDES[p.id].pair);
+  return rows.flatMap((p) => (nested(p) ? [] : [p, ...rows.filter((r) => nested(r) && SIDES[r.id].pair === p.id)]));
+}
 const labelOf = (p: StylePropDef) => LABELS[p.id] ?? p.label;
 /** A property's name as the inspector shows it, for other views of the same styles (Paste style). */
 export const styleLabel = (id: string, fallback: string) => (Object.hasOwn(STYLE_PROP_MAP, id) ? labelOf(STYLE_PROP_MAP[id]) : fallback);
 
 const sizeForWidth = (w: number): Size => (w < 768 ? 'phone' : w < 1024 ? 'tablet' : 'desktop');
-/** Whether a size has changes of its own: resting, or in a hover, focus or pressed state there (which its reset clears). */
-const has = (s: ResponsiveStyles | undefined, scope: StyleScope) => Object.entries(s ?? {}).some(([k, v]) => parseStyleScopeKey(k)?.scope === scope && !!v && Object.keys(v).length > 0);
+/**
+ * Whether a size has changes of its own: resting, or in a hover, focus or pressed state there (which its reset clears).
+ * Only the chosen state's changes count (at rest, only resting ones), so following a size's mark always lands on rows
+ * set there; `anyState` counts every state, for what a reset reaches.
+ */
+const has = (s: ResponsiveStyles | undefined, scope: StyleScope, state?: StyleState | null, anyState = false) =>
+  Object.entries(s ?? {}).some(([k, v]) => {
+    const key = parseStyleScopeKey(k);
+    return key?.scope === scope && (anyState || key.state === (state ?? undefined)) && !!v && Object.keys(v).length > 0;
+  });
 /** The rules of a set of styles in one state (or, with none, its resting rules): what the controls show. */
 const rulesIn = (s: ResponsiveStyles | undefined, state?: StyleState | null) => Object.entries(s ?? {}).flatMap(([k, v]) => (parseStyleScopeKey(k)?.state === (state ?? undefined) ? [v] : []));
 const restingRules = (s: ResponsiveStyles | undefined) => rulesIn(s);
@@ -122,7 +158,7 @@ export function styleSwatch(def: StylePropDef, v: StyleValue | undefined, tokens
  * The scope control: which screen sizes the next change applies to, and which sizes already hold changes. `children`
  * (the state control) stays in view with it.
  */
-export function ScopePicker({ styles, children }: { styles?: ResponsiveStyles; children?: ReactNode }) {
+export function ScopePicker({ styles, state, children }: { styles?: ResponsiveStyles; state?: StyleState | null; children?: ReactNode }) {
   const scope = useStore((s) => s.styleScope);
   const viewport = useStore((s) => s.viewport);
   const preview = sizeForWidth(viewport);
@@ -165,6 +201,8 @@ export function ScopePicker({ styles, children }: { styles?: ResponsiveStyles; c
   // One radio group across both rows: the screen sizes, then the container width ranges.
   const order: StyleScope[] = ['base', ...SIZES, ...CONTAINER_SCOPES];
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // Only the scope options walk the group: the preview action inside it keeps its keys.
+    if (!(e.target instanceof HTMLElement) || e.target.getAttribute('role') !== 'radio') return;
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
     const jump = e.key === 'Home' ? 0 : e.key === 'End' ? order.length - 1 : -1;
     if (!step && jump < 0) return;
@@ -182,31 +220,69 @@ export function ScopePicker({ styles, children }: { styles?: ResponsiveStyles; c
   const hidden = !range && scope !== 'base' && scope !== preview;
   const PreviewIcon = SIZE_ICON[preview];
   const ScopeIcon = SIZE_ICON[scope === 'base' || isContainerScope(scope) ? preview : scope];
+  // In a state, a size's mark is for that state's changes there, and says so.
+  const stateName = state ? STATE_LABEL[state].toLowerCase() : '';
   const option = (v: StyleScope) => {
-    const marked = has(styles, v);
+    const marked = has(styles, v, state);
     const name = isContainerScope(v) ? CONTAINER_SCOPE_LABEL[v] : SCOPE_LABEL[v];
-    const note = isContainerScope(v) ? `${CONTAINER_SCOPE_RANGE[v]}${marked ? '. Has its own changes' : ''}` : marked ? (v === 'base' ? 'Has changes for all sizes' : 'Has its own changes') : undefined;
+    const mark = state ? `Has ${stateName} changes` : v === 'base' ? 'Has changes for all sizes' : 'Has its own changes';
+    const range = isContainerScope(v) ? `${CONTAINER_SCOPE_RANGE[v].charAt(0).toUpperCase()}${CONTAINER_SCOPE_RANGE[v].slice(1)}, inside a query container, at every screen size` : v === 'base' ? '' : SIZE_RANGE[v as Size].charAt(0).toUpperCase() + SIZE_RANGE[v as Size].slice(1);
+    const note = [range, marked ? mark : ''].filter(Boolean).join('. ') || undefined;
+    const text = isContainerScope(v) ? RANGE_SHORT[v] : SCOPE_LABEL[v];
     return (
       <Tooltip key={v} label={isContainerScope(v) ? name : undefined} state={note}>
         <button type="button" role="radio" aria-checked={scope === v} tabIndex={scope === v ? 0 : -1} onClick={() => choose(v)}>
-          {isContainerScope(v) ? (
-            <>
-              {RANGE_SHORT[v]}
-              <span className="sr-only"> container</span>
-            </>
-          ) : (
-            SCOPE_LABEL[v]
-          )}
-          {marked && (
-            <>
-              <span className="style-scope-dot" aria-hidden="true" />
-              <span className="sr-only">{v === 'base' ? ', has changes for all sizes' : ', has its own changes'}</span>
-            </>
-          )}
+          <span className="seg-label" data-label={text}>
+            {text}
+            {marked && <span className="style-scope-dot" aria-hidden="true" />}
+          </span>
+          {isContainerScope(v) && <span className="sr-only"> container</span>}
+          {marked && <span className="sr-only">, {mark.charAt(0).toLowerCase() + mark.slice(1)}</span>}
         </button>
       </Tooltip>
     );
   };
+  // All sizes needs no line of its own; one size says which widths it covers, and a container width where it
+  // applies. The rule is behind the info button.
+  const note =
+    scope === 'base' ? (
+      <span id={noteId} hidden>
+        {SCOPE_INFO}
+      </span>
+    ) : range ? (
+      <p className="style-scope-note" id={noteId}>
+        <strong>{CONTAINER_SCOPE_LABEL[range]} only</strong> · {CONTAINER_SCOPE_RANGE[range]}
+        <span className="sr-only">, inside a query container, at every screen size</span>
+      </p>
+    ) : (
+      <p className={`style-scope-note${hidden ? ' sr-only' : ''}`} id={noteId}>
+        <strong>{SCOPE_LABEL[scope as Size]} only</strong> · {SIZE_RANGE[scope as Size]}
+      </p>
+    );
+  const warning = (
+    <p className={`style-scope-preview${hidden ? ' hides' : ''}`} id={previewId}>
+      {hidden ? <EyeOff aria-hidden="true" /> : <ScopeIcon aria-hidden="true" />}
+      <span>
+        {hidden ? `${scopeLabel(scope)} edits hidden here ·` : `To change ${preview} alone ·`}{' '}
+        {hidden ? (
+          <button
+            type="button"
+            className="style-scope-link"
+            onClick={() => {
+              setViewport(VIEWPORT_PRESETS[scope as Size]);
+              setFocusAfter(true);
+            }}
+          >
+            Preview {scope}
+          </button>
+        ) : (
+          <button type="button" className="style-scope-link" onClick={() => choose(preview, true)}>
+            Edit {preview} only
+          </button>
+        )}
+      </span>
+    </p>
+  );
   return (
     <div className="style-scope" ref={ref}>
       <div className="style-scope-head">
@@ -223,49 +299,17 @@ export function ScopePicker({ styles, children }: { styles?: ResponsiveStyles; c
       </div>
       <div ref={group} className="style-scope-group" role="radiogroup" aria-labelledby={labelId} aria-describedby={[noteId, nowId, mismatch ? previewId : ''].join(' ').trim()} onKeyDown={onKeyDown}>
         <div className={`style-scope-picker${scope !== 'base' && !range ? ' one-size' : ''}`}>{order.filter((v) => !isContainerScope(v)).map(option)}</div>
-        <div className="style-scope-ranges">
-          <span className="style-scope-range-label" aria-hidden="true">
-            Container
-          </span>
-          <div className={`style-scope-picker${range ? ' one-size' : ''}`}>{CONTAINER_SCOPES.map(option)}</div>
-        </div>
-      </div>
-      {/* All sizes needs no line of its own; one size says which widths it covers, and a container width where it
-          applies. The rule is behind the info button. */}
-      {scope === 'base' ? (
-        <span id={noteId} hidden>
-          {SCOPE_INFO}
+        {/* What a size reaches, and whether the canvas shows it, sit under the size tray they describe. While the
+            canvas hides a size's edits the warning says enough on its own; the size's widths stay in its tooltip. */}
+        {!range && note}
+        {mismatch && warning}
+        {/* Named above its tray, as State is; each option already says "container" to a screen reader. */}
+        <span className="style-scope-label style-scope-sub" aria-hidden="true">
+          Container width
         </span>
-      ) : range ? (
-        <p className="style-scope-note" id={noteId}>
-          <strong>{CONTAINER_SCOPE_LABEL[range]} only</strong> · inside a query container {CONTAINER_SCOPE_RANGE[range]}, at every screen size
-        </p>
-      ) : (
-        <p className="style-scope-note" id={noteId}>
-          <strong>{SCOPE_LABEL[scope as Size]} only</strong> · {SIZE_RANGE[scope as Size]}
-        </p>
-      )}
-      {mismatch && (
-        <p className={`style-scope-preview${hidden ? ' hides' : ''}`} id={previewId}>
-          {hidden ? <EyeOff aria-hidden="true" /> : <ScopeIcon aria-hidden="true" />}
-          <span>
-            {hidden ? `${scopeLabel(scope)} edits hidden here ·` : `To change ${preview} alone ·`}{' '}
-            {hidden ? (
-              <button type="button" className="style-scope-link" onClick={() => {
-                  setViewport(VIEWPORT_PRESETS[scope as Size]);
-                  setFocusAfter(true);
-                }}
-              >
-                Preview {scope}
-              </button>
-            ) : (
-              <button type="button" className="style-scope-link" onClick={() => choose(preview, true)}>
-                Edit {preview} only
-              </button>
-            )}
-          </span>
-        </p>
-      )}
+        <div className={`style-scope-picker${range ? ' one-size' : ''}`}>{CONTAINER_SCOPES.map(option)}</div>
+        {range && note}
+      </div>
       {children}
     </div>
   );
@@ -445,7 +489,7 @@ export function StyleControls({
   // " on hover", " with keyboard focus", " while pressed": after a property or a size, in the chosen state.
   const inState = state ? ` ${STATE_WORDS[state]}` : '';
 
-  const row = (p: StylePropDef) => {
+  const row = (p: StylePropDef, side = false) => {
     const value = own[p.id];
     const label = labelOf(p);
     // What shows through when nothing is set here, and where it comes from. In a state, that is this state's value
@@ -550,12 +594,12 @@ export function StyleControls({
     const resetTo = underText ? ` to ${underText} ${underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : shows.from === 'size' ? `from ${SCOPE_LABEL[preview]}` : 'from the design'}` : '';
     const resetName = `Reset ${label}${inState}${scope === 'base' ? '' : ` on ${sizeName(scope)}`}${resetTo}`;
     return (
-      <div className={`style-row${value !== undefined ? ' set' : ''}`} key={p.id} data-prop={p.id}>
+      <div className={`style-row${value !== undefined ? ' set' : ''}${side ? ' is-side' : ''}`} key={p.id} data-prop={p.id}>
         {/* Not a <label>: the reset button beside the name must never be the target of a click on the name.
             Each control carries its own accessible name. */}
         <div className="style-label">
           <Tooltip state={p.description}>
-            <span>{label}</span>
+            <span>{side ? SIDES[p.id].short : label}</span>
           </Tooltip>
           {value !== undefined && (
             <Tooltip label="Reset" state={resetName.replace(/^Reset /, '')}>
@@ -564,7 +608,7 @@ export function StyleControls({
                 className="reset-dot"
                 aria-label={resetName}
                 onClick={() => {
-                  focusNext(`[data-prop="${p.id}"] :is(select, input, textarea)`, `[data-group="${p.group}"] .style-group-toggle`, '[role="radio"][aria-checked="true"]');
+                  focusNext(`[data-prop="${p.id}"] .style-control :is(select, input, textarea, button:not(:disabled))`, `[data-group="${p.group}"] .style-group-toggle`, '[role="radio"][aria-checked="true"]');
                   onSet(p.id, null, undefined, state ?? undefined);
                 }}
               >
@@ -594,7 +638,7 @@ export function StyleControls({
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
             />
           ) : (
-            <Control def={p} label={label} value={value} under={under} underText={underText} underFrom={underFrom} tokens={tokens} properties={properties} onNewProperty={properties && onNewProperty ? (start) => onNewProperty(p.id, start, state ?? undefined) : undefined} state={state} describedBy={lines.length ? sourceId : undefined} onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)} />
+            <Control def={p} label={side ? `${SIDES[p.id].short}, ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label} value={value} under={under} underText={underText} underFrom={underFrom} tokens={tokens} properties={properties} onNewProperty={properties && onNewProperty ? (start) => onNewProperty(p.id, start, state ?? undefined) : undefined} state={state} describedBy={lines.length ? sourceId : undefined} onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)} />
           )}
         </div>
         {lines.length > 0 && (
@@ -700,14 +744,21 @@ export function StyleControls({
     const expanded = hidden > 0 && open.has(g);
     const title = STYLE_GROUP_LABELS[g];
     const bodyId = `${moreId}-${g}`;
-    const more = visible.length ? `${hidden} more` : `${hidden} option${hidden === 1 ? '' : 's'}`;
+    // A group showing its common rows offers the rest ("4 more", then "Fewer"); a closed one counts what opening it
+    // shows, and once open its turned chevron says so on its own.
+    const partial = visible.length > 0;
+    // One rule for every group: while closed, a count of what opening it shows ("4 more" beside rows already showing,
+    // "8 options" for a closed band) and a chevron pointing in; while open, the chevron turned down alone.
+    const count = expanded ? '' : partial ? `${hidden} more` : `${hidden} option${hidden === 1 ? '' : 's'}`;
+    const rows = withSidesUnderPairs(expanded ? rel : visible);
+    const listed = new Set(rows.map((p) => p.id));
     return (
       <div key={g} className="style-group" role="group" aria-label={title} data-group={g}>
         {hidden > 0 ? (
           <button type="button" className="style-group-toggle" aria-expanded={expanded} aria-controls={bodyId} onClick={() => toggle(g)}>
             <span className="style-group-name">{title}</span>
             <span className="style-group-count">
-              {expanded ? (visible.length ? 'Fewer' : 'Hide') : more}
+              {count}
               <ChevronRight aria-hidden="true" />
             </span>
           </button>
@@ -717,7 +768,7 @@ export function StyleControls({
           </div>
         )}
         <div id={bodyId} className="style-group-body">
-          {(expanded ? rel : visible).map(row)}
+          {rows.map((p) => row(p, Object.hasOwn(SIDES, p.id) && listed.has(SIDES[p.id].pair)))}
         </div>
       </div>
     );
@@ -728,14 +779,23 @@ export function StyleControls({
   // The reset clears the size being edited and nothing else; clearing every size is a separate, named choice.
   const others = total - here;
   const resetText = scope === 'base' && resetLabel && !others ? resetLabel : `Reset ${here === 1 ? 'the change' : `${here} changes`} for ${size}`;
+  const ranged = CONTAINER_SCOPES.some((c) => has(styles, c, null, true));
   const resetHint =
     scope === 'base'
       ? others
-        ? `Clears ${here === 1 ? 'the change' : 'the changes'} made for all sizes${subject}. Changes made for one size stay.`
+        ? `Clears ${here === 1 ? 'the change' : 'the changes'} made for all sizes${subject}. Changes made for one size${ranged ? ' or container width' : ''} stay.`
         : `Clears ${here === 1 ? 'the style change' : 'every style change'}${subject || ' made here'}.`
       : `Clears only ${here === 1 ? `this ${sizeName(scope)} change` : `the ${sizeName(scope)} changes`}${subject}. All sizes and the other ${range ? 'sizes and container widths' : 'sizes'} stay as they are.`;
-  const everyText = resetLabel ?? `Reset ${total === 1 ? '1 change' : `all ${total} changes`} at every size`;
-  const ranged = CONTAINER_SCOPES.some((c) => has(styles, c));
+  // At rest, a size's reset also clears its hover, focus and pressed changes, which are counted but not listed here:
+  // the hint names them, so the count matches what the author can see.
+  const statesHere = state ? [] : Object.entries(styles ?? {}).flatMap(([k, v]) => {
+    const key = parseStyleScopeKey(k);
+    return key?.scope === scope && key.state && v ? Object.keys(v).map(() => key.state!) : [];
+  });
+  const statesNote = statesHere.length
+    ? ` Includes ${statesHere.length === 1 ? 'a' : statesHere.length} ${listJoin([...new Set(statesHere)].map((st) => STATE_LABEL[st].toLowerCase()))} change${statesHere.length === 1 ? '' : 's'}.`
+    : '';
+  const everyText = resetLabel ?? `Reset ${total === 1 ? '1 change' : total === 2 ? 'both changes' : `all ${total} changes`} at every size`;
   const everyHint = `Clears ${others === 1 ? 'the change' : 'the changes'} made for single sizes${ranged ? ' and container widths' : ''}${subject}.`;
   // In a state: its changes at this size, the same state at every size, and every state at once. The resting style
   // stays in each case.
@@ -764,7 +824,7 @@ export function StyleControls({
   }
   return (
     <div className="style-controls" ref={root}>
-      <ScopePicker styles={styles}>{statesOffered && <StatePicker styles={styles} state={state} part={statePart} grouped={groupOffered} />}</ScopePicker>
+      <ScopePicker styles={styles} state={state}>{statesOffered && <StatePicker styles={styles} state={state} scope={scope} part={statePart} grouped={groupOffered} />}</ScopePicker>
       {groupList.map(group)}
       {stateResets.length > 0 && (
         <div className="style-footer">
@@ -815,6 +875,7 @@ export function StyleControls({
               </button>
               <span className="style-footer-hint" id={resetHintId}>
                 {resetHint}
+                {statesNote}
               </span>
             </>
           )}
@@ -908,7 +969,9 @@ function Control({
   const tokOpts = tokenOptions(tokens, def.tokenGroup, def.containerTokens);
   const set = value !== undefined;
   const state = set ? ' is-set' : ' is-inherited';
-  const ghostText = underText || 'Default';
+  // A colour showing through at a strength is named alone: its Strength field, right under it, says how strong.
+  const underTok = def.kind === 'color' && !set && isToken(under) && partStrength(under) ? under : undefined;
+  const ghostText = underTok ? tokenText(def, tokens, underTok.token) : underText || 'Default';
   // The "not changed here" choice, grouped under its source so it never reads as picking that value.
   const ghost = underFrom ? (
     <optgroup label={underFrom}>
@@ -932,7 +995,7 @@ function Control({
     return (
       <select className={`select sm grow style-select${state}`} value={set ? String(value) : ''} onChange={(e) => onSet(e.target.value === '' ? null : e.target.value)} aria-label={label} aria-describedby={describedBy}>
         {ghost}
-        {set && !def.options!.some((o) => o.value === String(value)) && <option value={String(value)}>{String(value)}</option>}
+        {set && !def.options!.some((o) => o.value === String(value)) && <option value={String(value)}>{def.kind === 'focus' ? focusWords(String(value)) : String(value)}</option>}
         {def.options!.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -946,12 +1009,14 @@ function Control({
     // A set value keeps its unit beside it, so -2 reads as -2°. The unit is drawn after an invisible copy of the
     // number in the field's own type, so it sits right after the digits; it steps aside while typing.
     const unit = set ? unitText(def) : '';
+    // Unset, the field's end says what it takes: its unit ("ms"), or for a bare number its range ("0–1").
+    const takes = set || underText ? '' : unitText(def).trim() || (def.min !== undefined && def.max !== undefined ? (def.min < 0 ? `${def.min} to ${def.max}` : `${def.min}–${def.max}`) : '');
     return (
-      <span className={`style-field${unit ? ' has-unit' : ''}`}>
+      <span className={`style-field${unit ? ' has-unit' : ''}${takes ? ' has-takes' : ''}`} style={takes ? ({ '--takes': `${takes.length}ch` } as CSSProperties) : undefined}>
         <DraftInput
           className={`input sm grow style-input${state}`}
           value={set ? String(value) : ''}
-          placeholder={underText || `Default${range}`}
+          placeholder={underText || 'Default'}
           ariaLabel={`${label}${range}`}
           aria-describedby={describedBy}
           onCommit={(t) => {
@@ -962,6 +1027,11 @@ function Control({
             else return false;
           }}
         />
+        {takes && (
+          <span className="style-takes" aria-hidden="true">
+            {takes}
+          </span>
+        )}
         {unit && (
           <span className={`style-unit${state}`} aria-hidden="true">
             <span className="style-unit-digits">{String(value)}</span>
@@ -978,7 +1048,7 @@ function Control({
         multiline
         rows={3}
         value={set ? String(value) : ''}
-        placeholder={def.placeholder}
+        placeholder={underText || (def.placeholder ? `For example: ${def.placeholder}` : 'Default')}
         ariaLabel={label}
         aria-describedby={describedBy}
         onCommit={(t) => onSet(t.trim() ? t.trim() : null)}
@@ -1024,15 +1094,19 @@ function Control({
   const colorText = isToken(current) ? linkedColor(tokens, current) : current === undefined ? '' : String(current);
   // A linked colour can be painted see-through: its strength, set here or showing through, and a field to change it.
   const strength = def.kind === 'color' && lead ? lead : undefined;
+  // A strength chosen here: a partial one, or full strength over a partial one showing through from elsewhere.
+  const strengthHere = linked && (partStrength(value) || (isToken(under) && partStrength(under)));
   const setStrength = (t: string) => {
     const text = t.trim().replace(/\s*%$/, '');
     if (text && !/^(\d+(\.\d+)?|\.\d+)$/.test(text)) return false;
     if (Number(text) > 100) return false;
     // In tenths of a percent, as the field shows it.
     const n = text ? Math.round(Number(text) * 10) / 10 : 100;
-    // Empty or 100 is full strength: the plain link, kept here only if a strength was set here.
+    // Empty or 100 is full strength: the plain link. A strength set here goes back to it; one showing through from
+    // elsewhere is made full strength here, as any other strength typed here is.
     if (n === 100) {
       if (linked && partStrength(value)) onSet({ token: value.token });
+      else if (!set && strength && partStrength(strength)) onSet({ token: strength.token });
       return;
     }
     onSet({ token: strength!.token, alpha: Math.round(n * 10) / 1000 });
@@ -1113,18 +1187,18 @@ function Control({
           <span className="style-strength-label" aria-hidden="true">
             Strength
           </span>
-          <span className="style-field">
+          <span className="focus-number">
             <DraftInput
-              className={`input sm grow style-input${linked && partStrength(value) ? ' is-set' : ' is-inherited'}`}
-              value={linked && partStrength(value) ? strengthText(value).slice(0, -1) : ''}
+              className={`input sm style-input${strengthHere ? ' is-set' : ' is-inherited'}`}
+              value={strengthHere ? strengthText(value).slice(0, -1) : ''}
               placeholder={strengthText(strength).slice(0, -1)}
               ariaLabel={`${label} strength, 0 to 100%`}
               aria-describedby={describedBy}
               onCommit={setStrength}
             />
-          </span>
-          <span className="style-strength-unit" aria-hidden="true">
-            %
+            <span className="focus-unit" aria-hidden="true">
+              %
+            </span>
           </span>
         </span>
       )}
