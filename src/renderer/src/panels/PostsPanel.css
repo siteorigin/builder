@@ -47,8 +47,14 @@
   /* Off (a synced or deleted entry): quieter, not boxed, still readable and selectable as the entry's name. */
   .post-title-input.input:disabled { background: transparent; color: var(--text-2); }
   .post-title-input:not(:focus) + .field-count:not(.field-error) { visibility: hidden; }
+  /* Too long: the red edge every field takes, drawn as a full ring since the title has no border of its own. */
+  .post-title-input.input[aria-invalid='true'] { box-shadow: inset 0 0 0 1px var(--red); }
+  .post-title-note { margin: 6px 0 0; color: var(--text-2); }
   /* The entry's settings: closed sections between the title and the text, each heading saying what it holds. */
   .post-sections { margin: 4px 0 22px; border-top: 1px solid var(--border); }
+  /* A record with no text ends at its last section: the paper closes under it rather than leaving a gap for text. */
+  .post-page:not(:has(.post-body)) { padding-bottom: 36px; }
+  .post-page:not(:has(.post-body)) .post-sections { margin-bottom: 0; }
   .post-sections .section > .row { padding-right: 0; }
   .post-sections .section-head { height: 40px; padding: 0 2px; gap: 8px; white-space: nowrap; }
   .post-sections .section-head .scope { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font-weight: 400; }
@@ -59,7 +65,20 @@
   /* An image's picker (the featured image, an image field) sits flat on the page, not as a card in the paper card;
      in the details it takes the whole row, so its library grid has room. */
   .post-page .insp-image { padding: 0; border: 0; background: none; }
-  .post-fields > .insp-image, .post-fields > .post-fields-lock > .insp-image { grid-column: 1 / -1; }
+  .post-fields > :is(.insp-image, .post-image-field), .post-fields > .post-fields-lock > :is(.insp-image, .post-image-field) { grid-column: 1 / -1; }
+  .post-image-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  /* On the page a switch sits against its words, not across the column from them: the track, then its label and
+     hint (one focus stop, so the order is the same for the keyboard). The Inspector's narrow rows keep it at the end. */
+  .post-page .switch-row { justify-content: flex-start; gap: 10px; }
+  .post-page .switch-row > .switch { order: -1; }
+  /* What belongs to a picture (its description, Decorative) hangs under it, aligned with its name and buttons. */
+  .post-page .insp-image:not([class*='plain-']) > :is(.field, .switch-row, .insp-image-fits, .col),
+  .post-image-field > :is(.switch-row, .post-image-hint) { margin-left: 82px; }
+  .post-image-hint { margin-top: -4px; margin-bottom: 0; }
+  /* A description is a line or two, not a paragraph: its box opens two lines tall and grows with its text. The
+     excerpt opens at three. */
+  .post-page .insp-image .field-frame { min-height: calc(2lh + 31px); }
+  .post-page [data-entry-field='excerpt'] .field-frame { min-height: calc(3lh + 31px); }
   /* A post's language and each linked version, a row each across the details. */
   .post-translations .post-fields > .field-hint, .post-translation { grid-column: 1 / -1; margin: 0; }
   .post-translation { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
@@ -113,6 +132,8 @@
     .post-page { margin: 12px 8px 48px; padding: 22px 20px 40px; }
     .post-title-input.input { font-size: 26px; }
     .post-fields { grid-template-columns: 1fr; }
+    .post-page .insp-image:not([class*='plain-']) > :is(.field, .switch-row, .insp-image-fits, .col),
+    .post-image-field > :is(.switch-row, .post-image-hint) { margin-left: 0; }
     .post-block-name { display: none; }
     .post-bar { padding: 6px 12px; }
     /* The toolbar may take two rows here: scrolling to a line leaves room for both. */
@@ -234,9 +255,19 @@
   .entry-values { display: flex; flex-direction: column; gap: 16px; margin: 0; padding: 0; border: 0; min-width: 0; }
   .entry-refs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .entry-refs label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding-block: max(0px, calc((24px - 1lh) / 2)); }
-  .post-record { display: flex; flex-direction: column; gap: 16px; margin: 12px 0 8px; }
-  .post-record > .post-fields { padding: 0; }
-  .post-record-section.field-label { margin: 0 0 6px; }
+  /* A record's form: named groups (the entry's own fields, then cards and lists), set apart by more space than the
+     fields inside them and a straight rule, as Publishing is below them. */
+  .post-record { display: flex; flex-direction: column; margin: 20px 0 24px; }
+  .post-group { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .post-group + .post-group { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
+  .post-group-title { margin: 0 0 -2px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text); }
+  .post-group-hint { margin: -12px 0 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
+  .post-group > .post-fields { padding: 0; }
+  /* Short values (a word, a number, a date) two to a row, in the fields' own order; everything else the full width. */
+  .post-record .entry-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .post-record .entry-value:not([data-short]) { grid-column: 1 / -1; }
+  @container writer (max-width: 620px) { .post-record .entry-values { grid-template-columns: 1fr; } }
+  .post-group-title.post-record-section { margin: 4px 0 10px; }
   .post-readonly { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--panel-2); color: var(--text-2); font-size: 13px; }
 
   /* A reference to several entries (EntryValueFields): those it names as chips in their credited order (the Categories

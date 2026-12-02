@@ -99,7 +99,7 @@ export const STARTER_COLLECTIONS: readonly StarterCollection[] = [
       role: text('Role'),
       department: text('Department'),
       photo: image('Photo'),
-      featured: { type: 'boolean', label: 'Featured', default: false }
+      featured: { type: 'boolean', label: 'Featured', default: false, description: 'A section that lists the team can show only featured members.' }
     },
     taxonomies: {},
     // Given pages of their own, each is a person, with their role.

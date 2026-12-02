@@ -38,7 +38,7 @@ import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
 import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
 import { MAX_POST_TITLE, futureDateWarning, futureDraftNote, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
-import { PostTermFields } from './PostTerms';
+import { PostTermFields, postTaxonomies } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
 import { openSeoView, setMode } from '../lib/actions';
@@ -1277,6 +1277,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const nounLower = entryNounLower(collection);
   // The collection's own name in a sentence ("lists of case studies"), an acronym ("FAQs") kept as it is.
   const pluralLower = inSentence(collection.settings.name);
+  // Names the form's groups and what describes their fields.
+  const groupId = useId();
+  // The name emptied while it is being typed: never saved (left empty, the saved one comes back), said under it until
+  // it has text again or is left. Not an error: a rename that starts by clearing the name is not a mistake.
+  const [titleBlank, setTitleBlank] = useState(false);
+  // Said only of where it shows: an entry with no page of its own is never in search results. In a record's form the
+  // group above it says the rest; an article's details say it all here.
+  const excerptHint = structured ? (paged ? 'A sentence or two. Search engines may use it too.' : 'A sentence or two.') : `A sentence or two for lists of ${pluralLower} and for search engines.`;
   // One field's value; a link to a section without an anchor comes with the change that gives it one, sent together.
   // An "On this page" link is the entry's own page, which the picker does not know: a section it gives an anchor is the
   // canvas's page, so only the link is kept.
@@ -1290,14 +1298,18 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // What cards and entry pages are made of: in a record's own form, in view (#2745), and in an article's details.
   const excerptField = (
     <div data-entry-field="excerpt" className="post-field-wide">
-      <Field label="Excerpt" hint={`A sentence or two for lists of ${pluralLower} and for search engines.`}>
+      <Field label="Excerpt" hint={excerptHint}>
         <DraftInput autosave multiline rows={3} value={entry.excerpt ?? ''} limit={MAX_EXCERPT} onCommit={(v) => update({ excerpt: v.trim() || null }, `Change ${nounLower} excerpt`)} />
       </Field>
     </div>
   );
   const featuredImageField = (
-    <>
-      <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />
+    <div className="post-image-field">
+      <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} describedBy={`${groupId}-featured`} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />
+      {/* Unlike an image field's, its description is the picture's own in Assets: said before it is needed. */}
+      <p className="field-hint post-image-hint" id={`${groupId}-featured`}>
+        {entry.featuredImage ? (entry.featuredImageDecorative ? 'Screen readers skip it.' : 'Described as it is in Assets.') : 'Its description comes from Assets.'}
+      </p>
       {/* Wherever the post shows it, a decorative picture is described as nothing, never with the library's words (#2786). */}
       {entry.featuredImage && (
         <SwitchRow
@@ -1310,10 +1322,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             void update({ featuredImageDecorative: on }, on ? 'Mark featured image decorative' : 'Describe featured image');
           }}
           label="Decorative featured image"
-          hint={entry.featuredImageDecorative ? 'Screen readers skip it. Turn this off to describe it again.' : 'Turn on if the picture is just decoration, or only repeats what the text says.'}
+          hint={entry.featuredImageDecorative ? 'Turn this off to describe it as it is in Assets.' : undefined}
         />
       )}
-    </>
+    </div>
   );
   const details = (
     <div className="post-fields">
@@ -1329,7 +1341,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               Static exports don’t schedule publishing.
             </>
           ) : (
-            futureDraft ?? `A date in the past backdates the ${nounLower}.`
+            futureDraft ?? (structured && !paged ? 'Lists can be ordered by this date.' : `A date in the past backdates the ${nounLower}.`)
           )
         }
       >
@@ -1338,7 +1350,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       <div data-entry-field="updatedAt" style={{ display: 'contents' }}>
         <RevisionDateField
           label="Last updated"
-          hint={`When the ${nounLower} was last revised, for search engines. Leave empty when it hasn’t been.`}
+          hint={paged ? `When the ${nounLower} was last revised, for search engines. Leave empty when it hasn’t been.` : 'When this entry was last revised. Leave empty until it is.'}
           value={entry.updatedAt}
           onSet={(v) => update({ updatedAt: v }, `Change ${nounLower} revision date`)}
           onClear={() => update({ updatedAt: null }, `Clear ${nounLower} revision date`)}
@@ -1357,7 +1369,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       {/* data-entry-field: where Go to form lands, for a layout's form that reads this field (see open-destination). */}
       <div data-entry-field="author" style={{ display: 'contents' }}>
         <Field label="Author">
-          <DraftInput autosave value={entry.author ?? ''} limit={MAX_AUTHOR} placeholder="Who wrote it" onCommit={(v) => update({ author: v.trim() || null }, `Change ${nounLower} author`)} />
+          <DraftInput autosave value={entry.author ?? ''} limit={MAX_AUTHOR} placeholder={bodyOn ? 'Who wrote it' : undefined} onCommit={(v) => update({ author: v.trim() || null }, `Change ${nounLower} author`)} />
         </Field>
       </div>
       {!structured && excerptField}
@@ -1565,10 +1577,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           onBlur={(e) => {
             const t = e.target as HTMLElement;
             if (!t.closest('.post-body') && t.matches('input, textarea')) setFieldEditing(false);
+            if (t.matches('.post-title-input')) setTitleBlank(false);
           }}
           // Escape puts a field's saved text back: nothing is being edited any more.
           onKeyDown={(e) => {
             if (e.key === 'Escape' && !(e.target as HTMLElement).closest('.post-body')) setFieldEditing(false);
+            if (e.key === 'Escape' && (e.target as HTMLElement).matches('.post-title-input')) setTitleBlank(false);
           }}
           // Nothing dropped on a synced or deleted entry is imported either: it would be refused once it was.
           onDropCapture={readOnly || gone ? (e) => (e.preventDefault(), e.stopPropagation()) : undefined}
@@ -1584,20 +1598,40 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             </p>
           )}
           {/* A title is one line that wraps: all of it stays readable, and Enter saves it instead of adding a line. */}
-          <DraftInput wrap autosave={(v) => !!v.trim()} className="input post-title-input" ariaLabel={`${noun} title`} value={entry.title} limit={MAX_POST_TITLE} placeholder={structured ? 'Name or title' : 'Title'} onCommit={(v) => (v.trim() ? update({ title: v.trim() }, `Rename ${nounLower}`) : refuse())} />
+          <DraftInput wrap autosave={(v) => !!v.trim()} onLive={(t) => setTitleBlank(!t.trim())} onRevert={() => setTitleBlank(false)} aria-describedby={titleBlank ? `${groupId}-title-note` : undefined} className="input post-title-input" ariaLabel={`${noun} title`} value={entry.title} limit={MAX_POST_TITLE} placeholder={structured ? 'Name or title' : 'Title'} onCommit={(v) => (v.trim() ? update({ title: v.trim() }, `Rename ${nounLower}`) : refuse())} />
+          {titleBlank && (
+            <p className="field-hint post-title-note" id={`${groupId}-title-note`}>
+              {structured ? `Every ${nounLower} needs a name. Leave this empty and the saved one comes back.` : `Every ${nounLower} needs a title. Leave this empty and the saved one comes back.`}
+            </p>
+          )}
+          {/* Two named groups under the name: what the entry is (its own fields and groupings), then how it shows in
+              cards and lists. Publishing follows, closed. */}
           {structured ? (
             <div className="post-record">
-              {values}
-              <div className="post-fields">
-                {excerptField}
-                {/* A copy editor writes words, not the picture (#2187). */}
-                <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
-                  <LockedFields value={pictureLocked}>{featuredImageField}</LockedFields>
-                </fieldset>
-              </div>
-              <fieldset disabled={copyOnly} style={{ display: 'contents' }}>
-                <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} canAddTerms={!guest} />
-              </fieldset>
+              {(hasFields || postTaxonomies(collection).length > 0) && (
+                <section className="post-group" aria-labelledby={`${groupId}-own`}>
+                  <h2 className="post-group-title" id={`${groupId}-own`}>
+                    {noun} details
+                  </h2>
+                  {values}
+                  <fieldset disabled={copyOnly} style={{ display: 'contents' }}>
+                    <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} canAddTerms={!guest} />
+                  </fieldset>
+                </section>
+              )}
+              <section className="post-group" aria-labelledby={`${groupId}-cards`}>
+                <h2 className="post-group-title" id={`${groupId}-cards`}>
+                  Cards and lists
+                </h2>
+                <p className="post-group-hint">{paged ? `The summary and picture shown in lists, and when the ${nounLower}’s page is shared.` : `The summary and picture a section shows for each ${nounLower}.`}</p>
+                <div className="post-fields">
+                  {excerptField}
+                  {/* A copy editor writes words, not the picture (#2187). */}
+                  <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
+                    <LockedFields value={pictureLocked}>{featuredImageField}</LockedFields>
+                  </fieldset>
+                </div>
+              </section>
             </div>
           ) : null}
           </fieldset>
@@ -1605,7 +1639,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           <div className="post-sections">
             <div className="post-details">
               <Section id={structured ? 'post-record-publishing' : 'post-details'} title={structured ? 'Publishing' : `${noun} details`} scope={structured ? [formatArticleDate(entry.publishedAt, state.site.language), paged ? route : ''].filter(Boolean).join(' · ') : detailsScope} defaultOpen={false} keepMounted>
-                <fieldset className="post-fieldset" disabled={readOnly || gone}>
+                <fieldset className="post-fieldset" disabled={readOnly || gone} aria-label={structured ? 'Publishing' : `${noun} details`}>
                   {!structured && hasFields && <div className="post-custom">{values}</div>}
                   {details}
                 </fieldset>
@@ -1615,7 +1649,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             {paged && <PostTranslations state={state} collection={collection} entry={entry} off={readOnly || gone} />}
           </div>
           <fieldset className="post-fieldset" disabled={readOnly || gone}>
-          {bodyOn && structured && <div className="post-record-section field-label">Text</div>}
+          {bodyOn && structured && (
+            <h2 className="post-group-title post-record-section" id={`${groupId}-text`}>
+              Text
+            </h2>
+          )}
           {bodyOn && (
           <>
           {/* Put away, the formatting toolbar is held as it was (lib/hideable), and drawn again as the writer shows. The bar
@@ -1663,7 +1701,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             // Read only (a deleted entry's text, kept to copy): still reached with Tab and selectable.
             aria-readonly={readOnly || gone || undefined}
             tabIndex={gone ? 0 : undefined}
-            aria-label={`${noun} text`}
+            aria-label={structured ? undefined : `${noun} text`}
+            aria-labelledby={structured ? `${groupId}-text` : undefined}
             spellCheck
             onInput={() => draft.input()}
             onCompositionStart={() => draft.compositionStart()}

@@ -28,6 +28,11 @@ export function entryValue(entry: EntryDoc, name: string, schema: CollectionFiel
   return entry.values && Object.hasOwn(entry.values, name) ? entry.values[name] : schema.default;
 }
 
+/** A field whose value is a word, a number or a date: in a record's form, two sit side by side. */
+function shortField(schema: CollectionFieldSchema): boolean {
+  return (schema.type === 'string' && !schema.multiline) || schema.type === 'number' || schema.type === 'date';
+}
+
 /**
  * Every custom field of the entry's collection. `set` sends one field's new value (null: back to its default) and says
  * whether it was saved; `refuse` counts a value the form itself would not send (a date that is not one). `writable`
@@ -64,7 +69,7 @@ export function EntryValueFields({
       {fields.map(([name, schema]) => {
         const locked = !!readOnly || (!!writable && !writable(schema));
         return (
-          <div key={name} data-entry-value={name} className="entry-value">
+          <div key={name} data-entry-value={name} className="entry-value" data-short={shortField(schema) || undefined}>
             <fieldset disabled={locked} style={{ display: 'contents' }}>
               <LockedFields value={locked}>
                 <EntryValueField state={state} name={name} schema={schema} value={entryValue(entry, name, schema)} given={!!entry.values && Object.hasOwn(entry.values, name)} self={entry.id} readOnly={locked} set={set} refuse={refuse} readValue={readValue} />
