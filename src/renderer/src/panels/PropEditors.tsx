@@ -1750,8 +1750,8 @@ function ImageBrowser({ id, box, anchor, trigger, label, state, value, importing
             const twin = twins.get(a.id);
             const ownName = names.get(a.id)?.name ?? a.name;
             const shownName = twin ? `${ownName} (${twin})` : ownName;
-            // The tile shortens a long name, and its twin's file: the tooltip has the whole of it.
-            const nameCut = shortName(ownName, 22) !== ownName || (!!twin && shortName(twin, 30) !== twin);
+            // The tile wraps a long name to two lines (the CSS clamps it) and shortens its twin's file: the tooltip has the whole of it.
+            const nameCut = ownName.length > 22 || (!!twin && shortName(twin, 30) !== twin);
             const why = hurt ? (hurt.original ? 'its file is missing, so fix it in Assets first' : `some of its smaller copies are ${copiesWrong(hurt)}`) : '';
             return (
               <Tooltip key={a.id} label={nameCut ? shownName : undefined} state={why || undefined} silent={!why && !nameCut}>
@@ -1776,7 +1776,7 @@ function ImageBrowser({ id, box, anchor, trigger, label, state, value, importing
                     <AssetImage key={missingKey(snapshot, a.id)} asset={a} devUrl={devUrl} cover={!fitFor(a).contain} className={fitFor(a).contain ? 'contain' : undefined} alt="" loading="lazy" />
                   )}
                   <span className="insp-pick-name" aria-hidden="true">
-                    {shortName(ownName, 22)}
+                    {shortName(ownName, 44)}
                   </span>
                   {/* Another image has this name: the file it came from, or when it was added, on a line of its own. */}
                   {twin && (

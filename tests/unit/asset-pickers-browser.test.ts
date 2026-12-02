@@ -163,6 +163,25 @@ describe.skipIf(!browserInstalled)('The Inspector’s image pickers draw only th
       expect(await page.locator(`${GRID} [role="option"][aria-selected="true"]`).getAttribute('tabindex')).toBe('0');
     });
 
+    it('keeps names that share a start and an end apart, wrapped rather than cut in the middle', async () => {
+      const [a, b] = order();
+      lib.state.assets.assets[a].name = 'garden courtyard detail';
+      lib.state.assets.assets[b].name = 'garden succulents detail';
+      await open(null);
+      const names = await page.evaluate<string[]>(`[...document.querySelectorAll('${GRID} .insp-pick-name')].slice(0, 2).map((n) => n.textContent)`);
+      expect(names.sort()).toEqual(['garden courtyard detail', 'garden succulents detail']);
+    });
+
+    it('cuts only a name too long for two lines, in the middle, keeping the ending', async () => {
+      const [a, b] = order();
+      lib.state.assets.assets[a].name = 'Garden photography collection north courtyard detail 01';
+      lib.state.assets.assets[b].name = 'Garden photography collection north courtyard detail 02';
+      await open(null);
+      const names = await page.evaluate<string[]>(`[...document.querySelectorAll('${GRID} .insp-pick-name')].slice(0, 2).map((n) => n.textContent)`);
+      expect(names[0]).not.toBe(names[1]);
+      expect(names.every((n) => n.length <= 44 && n.includes('…'))).toBe(true);
+    });
+
     it('moves the focus with the arrows, Home and End to options out of view', async () => {
       await open(null);
       await page.locator(`${GRID} [role="option"][aria-posinset="1"]`).focus();
