@@ -9103,7 +9103,7 @@ export class Controller {
     try {
       const listed = await access.adapter.listSites(access.token);
       const sites = (Array.isArray(listed?.sites) ? listed.sites : []).map((site) => this.shownSite(access.adapter.id, site, access.secrets)).filter((site): site is HostingSite => !!site);
-      return { ok: true, connectionId: access.connectionId, accounts: this.shownAccounts(access.adapter.id, listed?.accounts, access.secrets), sites, ...this.shownUser(listed?.user, access.secrets) };
+      return { ok: true, connectionId: access.connectionId, accounts: this.shownAccounts(access.adapter.id, listed?.accounts, access.secrets), sites, ...this.shownUser(listed?.user, access.secrets), ...(listed?.partial === true ? { partial: true as const } : {}) };
     } catch (e) {
       return this.hostingFailed(e, access.secrets);
     }

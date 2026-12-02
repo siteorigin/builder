@@ -362,6 +362,15 @@ describe('Vercel: connecting', () => {
 });
 
 describe('Vercel: projects', () => {
+  it('says a list of projects cut short by the pages it reads is partial, so one left out may still be there (#3073)', async () => {
+    const net = fakeVercel();
+    net.projectsPerPage = 1;
+    for (let i = 0; i < 100; i++) net.projects.team_sam!.push({ id: `prj_more_${i}`, name: `more-${i}` });
+    const listed = await adapterFor(net).listSites(TOKEN);
+    expect(listed.partial).toBe(true);
+    expect(listed.sites.filter((s) => s.accountId === 'team_sam')).toHaveLength(100);
+  });
+
   it('lists every page of projects in every account, with its production address, and every account, projects or not', async () => {
     const net = fakeVercel();
     net.projectsPerPage = 1;
@@ -373,6 +382,8 @@ describe('Vercel: projects', () => {
       { id: 'prj_books', name: 'bookshop', accountId: 'team_books', kind: 'site', url: 'https://books.example/' },
       { id: 'prj_draft', name: 'draft-site', accountId: 'team_books', kind: 'site', url: null }
     ]);
+    // Every page read: nothing past them (#3073).
+    expect(listed.partial).toBeUndefined();
     const pages = net.requests.filter((r) => r.path === '/v10/projects' && r.query.get('teamId') === 'team_books').map((r) => r.query.get('until'));
     expect(pages).toEqual([null, '1']);
   });

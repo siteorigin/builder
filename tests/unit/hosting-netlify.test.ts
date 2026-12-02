@@ -378,6 +378,18 @@ describe('Netlify: sites', () => {
     // Joined by the team's slug when the site does not name the team's ID.
     expect(listed.sites[100]).toEqual({ id: 'site_101', name: 'site-101', accountId: 'acc_books', kind: 'site', url: 'https://site-101.netlify.app/' });
     expect(net.requests.filter((r) => r.path.startsWith('/sites?')).map((r) => r.path)).toEqual(['/sites?filter=all&page=1&per_page=100', '/sites?filter=all&page=2&per_page=100']);
+    // Every page read: nothing past them (#3073).
+    expect(listed.partial).toBeUndefined();
+  });
+
+  it('says a list of sites cut short by the pages it reads is partial, so one left out may still be there (#3073)', async () => {
+    const net = fakeNetlify();
+    // Two hundred full pages, and one more past them.
+    for (let i = 2; i <= 20_001; i++) net.sites.push({ id: `site_${i}`, name: `site-${i}`, account_slug: 'bookshop-team' });
+    const { a } = adapter(net);
+    const listed = await a.listSites(TOKEN);
+    expect(listed.partial).toBe(true);
+    expect(listed.sites).toHaveLength(20_000);
   });
 
   it('makes a site in the team by its current slug, named or named by Netlify', async () => {

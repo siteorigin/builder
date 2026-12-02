@@ -28,4 +28,9 @@ describe('goneFromList (#3073)', () => {
     expect(goneFromList(worker, listed([{ id: 'studio-site', accountId: 'acc-a', kind: 'pages' }], [{ id: 'acc-a', name: 'Studio', denied: ['worker'] }]))).toBeNull();
     expect(goneFromList(worker, listed([], undefined, 'hc_00000000000000000000beef'))).toBeNull();
   });
+
+  it('can’t say deleted from a list cut short by the host’s pages, but still finds it there', () => {
+    expect(goneFromList(worker, { ...listed([{ id: 'studio-site', accountId: 'acc-a', kind: 'pages' }]), partial: true })).toBeNull();
+    expect(goneFromList(worker, { ...listed([{ id: 'studio-api', accountId: 'acc-a', kind: 'worker' }]), partial: true })).toBe(false);
+  });
 });

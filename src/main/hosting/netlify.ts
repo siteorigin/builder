@@ -580,6 +580,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         const accountOf = (s: Record<string, unknown>) => (str(s.account_id) && ids.has(s.account_id as string) ? (s.account_id as string) : (bySlug.get(s.account_slug as string) ?? null));
         const sites: HostingSite[] = [];
         const seen = new Set<string>();
+        // Every page read full: more may follow past the last one read.
+        let partial = true;
         for (let page = 1; page <= MAX_PAGES; page++) {
           const list = await api(token, `/sites?filter=all&page=${page}&per_page=${PAGE}`, signal);
           if (!Array.isArray(list)) throw new HostingError('failed', 'Netlify’s list of sites could not be read. Try again in a few minutes.');
@@ -590,9 +592,12 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
               sites.push(site);
             }
           }
-          if (list.length < PAGE) break;
+          if (list.length < PAGE) {
+            partial = false;
+            break;
+          }
         }
-        return { ...who, accounts: shown(teams), sites };
+        return { ...who, accounts: shown(teams), sites, ...(partial ? { partial: true as const } : {}) };
       } catch (e) {
         throw failure(e);
       }

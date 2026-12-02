@@ -421,6 +421,27 @@ describe('Publish changes', () => {
     expect(host.publishes).toHaveLength(0);
   });
 
+  it('opens the dialog, publishing nothing, at a target a publish found its host no longer has, until a list finds it (#3073)', async () => {
+    open();
+    changes.publishChanges();
+    await until(() => host.publishes.length === 1);
+    host.settle!({ ok: false, code: 'not-found', message: 'Netlify no longer has bookshop, or the saved token can’t reach it, so nothing was built.', warnings: [] });
+    await until(() => !run.hostingRunBusy());
+    const stopped = store.getState().hostingRun!.outcome!;
+    expect(run.heldGone(BINDING.id)).toEqual({ bindingId: BINDING.id, mode: 'static', provider: 'netlify', report: stopped.report, deleted: false });
+    open();
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'target' });
+    expect(host.publishes).toHaveLength(1);
+    // A list read since still has it: published to again in one click.
+    expect(run.settleHeldGone(stopped.report, false)).toBe(true);
+    expect(run.heldGone(BINDING.id)).toBeNull();
+    open();
+    changes.publishChanges();
+    await until(() => host.publishes.length === 2);
+  });
+
   it('names the account and the site it publishes to (#2653)', async () => {
     // The account the site publishes with is neither the first connected nor the latest.
     host.accounts = [
@@ -503,7 +524,7 @@ describe('Publish changes', () => {
     const refused = store.getState().hostingRun!.outcome!;
     expect(refused).toMatchObject({ kind: 'failed', code: 'auth-rejected', mode: 'static' });
     run.keepOutcome('w1', refused, 'netlify');
-    expect(run.keptRefusal('w1')).toEqual({ provider: 'netlify', mode: 'static' });
+    expect(run.keptRefusal('w1')).toEqual({ provider: 'netlify', mode: 'static', report: refused.report });
     run.keepOutcome('w1', outcome, 'netlify');
     expect(run.keptRefusal('w1')).toBeNull();
   });

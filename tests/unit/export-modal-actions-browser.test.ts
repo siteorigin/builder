@@ -4718,6 +4718,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await netlify().getByTestId('netlify-sites-fold').getAttribute('open')).not.toBeNull();
     // The focus the stop took goes on to the sites to choose from: the new site's address leads them (#2866).
     await expect.poll(() => newSite().evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
+    // Closed and opened again, it is still held, and said the same way.
+    await page.evaluate('window.__reopen()');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('test-studio was deleted on Netlify. Choose another site or create one.');
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    await expect.poll(netlifySiteNames).toEqual(['other-site']);
     await siteButton(netlifySites(), 'other-site').click();
     await page.evaluate('window.__settleBind()');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site');
