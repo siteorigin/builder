@@ -28,6 +28,7 @@
   .post-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 44px; padding: 7px 16px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; }
   .post-bar-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; max-width: 100%; }
   /* Publish names the entry's noun, which a person types: a long one wraps inside the bar. */
+  .post-bar-actions .btn-details { height: auto; min-height: 26px; padding-block: 2px; white-space: normal; overflow-wrap: anywhere; }
   .post-bar-actions .btn-primary { height: auto; min-height: 26px; max-width: 100%; padding-block: 2px; white-space: normal; overflow-wrap: anywhere; }
   .post-save-state { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); }
   .post-save-state svg { width: 13px; height: 13px; flex: none; }

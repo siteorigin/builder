@@ -1,6 +1,6 @@
 import './PostsPanel.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowLeft, Bold, Check, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, Heading3, Heading4, ImageOff, ImagePlus, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, Library, ListOrdered, Minus, Newspaper, Pilcrow, Plus, Quote, Redo2, Search, Send, SquareCode, Table, TriangleAlert, Undo2, Unlink, Upload } from 'lucide-react';
+import { ArrowLeft, Bold, Check, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, Heading3, Heading4, ImageOff, ImagePlus, Info, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, Library, ListOrdered, Minus, Newspaper, Pilcrow, Plus, Quote, Redo2, Search, Send, SquareCode, Table, TriangleAlert, Undo2, Unlink, Upload } from 'lucide-react';
 import type { Collection, EntryDoc, ImageValue, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
@@ -1465,6 +1465,18 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // A short scope for the closed details: when, by whom, and what it is filed under. The address is inside.
   const detailsScope = [formatCalendarDate(entry.publishedAt, collectionLanguage(state, collection.settings)), entry.author || '', filedUnder.join(', ')].filter(Boolean).join(' · ');
   const hasFields = Object.keys(collection.settings.fields ?? {}).length > 0;
+  // From deep in a long article back to its details: opens them if closed, brings them under the bar and focuses them.
+  const showDetails = () => {
+    window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: 'post-details', scroll: false } }));
+    requestAnimationFrame(() => {
+      const section = pageRef.current?.querySelector<HTMLElement>('[data-section="post-details"]');
+      const scroller = pageRef.current?.closest<HTMLElement>('.post-scroll');
+      if (!section || !scroller) return;
+      const top = section.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      scroller.scrollTo({ top, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      section.querySelector<HTMLElement>('.section-head')?.focus({ preventScroll: true });
+    });
+  };
 
   return (
     <>
@@ -1502,6 +1514,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               <Tooltip state={`Takes the ${nounLower} off the website at the next export and keeps it as a draft`}>
                 <button className="btn btn-sm btn-ghost" disabled={held} onClick={() => void publish(true)}>
                   Move to drafts
+                </button>
+              </Tooltip>
+            )}
+            {!structured && (
+              <Tooltip state={`Jump to the ${nounLower}’s publishing details`}>
+                <button className="btn btn-sm btn-ghost btn-details" onClick={showDetails}>
+                  <Info aria-hidden="true" /> {noun} details
                 </button>
               </Tooltip>
             )}

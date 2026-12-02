@@ -154,7 +154,7 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
   it('files a guest’s entry under the categories there are, but adds none', async () => {
     await load('collaborator', 'en_draft1');
     const terms = page.locator('.post-fields .post-terms[data-taxonomy="categories"]');
-    await page.getByRole('button', { name: /^Post details/ }).click();
+    await page.locator('.post-details:not(.post-seo, .post-translations) .section-head').click();
     await terms.locator('.post-terms-add input').fill('Events');
     expect(await terms.locator('.post-terms-add-btn').isDisabled()).toBe(true);
     expect(await terms.locator('.post-terms-hint').textContent()).toBe('No category is called “Events”. Only the host can add one.');
