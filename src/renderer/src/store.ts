@@ -74,13 +74,13 @@ export const restoreRightTab = (saved: unknown): RightTab => RIGHT_TABS.find((t)
  * the defaults). The project's arrival sets them (App openSnapshot), and so does a click on its recent card, from the
  * same saved state, so the outline shown between is drawn where the editor will draw (#1758).
  */
-export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth: number; rightWidth: number; aiWidth: number; aiOpen: boolean; viewport: number; zoom: Zoom } => ({
+export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth: number; rightWidth: number; aiOpen: boolean; viewport: number; zoom: Zoom } => ({
   // A sidebar that was closed, or a view this version does not have (a hand-edited file), opens on Pages.
   leftTab: LEFT_TABS.find((t) => t === saved.leftTab) ?? 'pages',
-  // Every project opens with its own panel widths (or the defaults), never the last project's.
+  // Every project opens with its own panel widths (or the defaults), never the last project's: the right side's one
+  // width, whichever of its sections shows (#3021).
   leftWidth: restorePanelWidth('left', saved.leftWidth),
   rightWidth: restorePanelWidth('right', saved.rightWidth),
-  aiWidth: restorePanelWidth('ai', saved.aiWidth),
   // The AI column as it was left (#2895). A project opened for the first time shows the Inspector alone (#2964), whatever
   // the window: the AI is a click or Cmd/Ctrl+J away.
   aiOpen: typeof saved.aiOpen === 'boolean' ? saved.aiOpen : false,
@@ -397,10 +397,12 @@ export interface State {
    * them brings it back, on the tab it showed. The author showing or hiding it inside them makes it theirs again.
    */
   dockSteppedAside: boolean;
-  /** The widths the panels were given (lib/layout fits them to the window when it is too small for all of them). */
+  /**
+   * The widths the sidebar and the right side were given (lib/layout fits them to the window when it is too small for
+   * both). The right side has one width, whichever of the AI, the Inspector and Site styles shows (#3021).
+   */
   leftWidth: number;
   rightWidth: number;
-  aiWidth: number;
   /** Where the Style section's changes go: every size, one screen size, or one width range of the container around it. */
   styleScope: StyleScope;
   /**
@@ -697,7 +699,6 @@ const live = create<State>((set) => ({
   dockSteppedAside: false,
   leftWidth: PANEL_DEFAULTS.left,
   rightWidth: PANEL_DEFAULTS.right,
-  aiWidth: PANEL_DEFAULTS.ai,
   styleScope: 'base',
   styleState: null,
   styleStatePart: null,

@@ -35,7 +35,7 @@ let oneRightPanel: (before: Patch, p: Patch) => Patch;
 let rail: { rightRailIds: (s: unknown) => string[]; rightRailPressed: (s: unknown, id: string) => boolean };
 let pressRightRail: (id: 'ai' | 'inspect' | 'styles') => void;
 let attachToChat: (opening: string, assetId: string) => void;
-let restoreLayout: (saved: Patch) => { aiOpen: boolean; aiWidth: number };
+let restoreLayout: (saved: Patch) => Patch & { aiOpen: boolean; rightWidth: number };
 let aiOpenAsked: () => boolean;
 let subscribe: (f: (s: Shown, prev: Shown) => void) => () => void;
 let actions: {
@@ -216,11 +216,17 @@ describe('a project opening', () => {
     expect(restoreLayout({}).aiOpen).toBe(false);
   });
 
-  it('keeps the author’s own choice, and the column’s width', () => {
+  it('keeps the author’s own choice, and the right side’s one width, whichever section it reopens on (#3021)', () => {
     expect(restoreLayout({ aiOpen: false }).aiOpen).toBe(false);
     win.innerWidth = 1100;
-    expect(restoreLayout({ aiOpen: true, aiWidth: 420 })).toMatchObject({ aiOpen: true, aiWidth: 420 });
-    expect(restoreLayout({ aiOpen: 'yes', aiWidth: 9999 })).toMatchObject({ aiOpen: false, aiWidth: 560 });
+    for (const aiOpen of [true, false]) {
+      const restored = restoreLayout({ aiOpen, rightWidth: 420 });
+      expect(restored).toMatchObject({ aiOpen, rightWidth: 420 });
+      expect('aiWidth' in restored).toBe(false);
+    }
+    expect(restoreLayout({ aiOpen: 'yes', rightWidth: 9999 })).toMatchObject({ aiOpen: false, rightWidth: 560 });
+    // A new project opens at one default width.
+    expect(restoreLayout({ aiOpen: true })).toMatchObject({ aiOpen: true, rightWidth: 320 });
   });
 });
 

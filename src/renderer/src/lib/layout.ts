@@ -1,4 +1,4 @@
-// How the editor's width is shared between the rail, the left panel, the canvas and the right dock, and how
+// How the editor's width is shared between the rails, the sidebar, the canvas and the right side, and how
 // much of the toolbar shows. Pure and DOM-free, so the unit tests compile it with the main process code.
 
 import { VIEWPORT_PRESETS } from "@shared/styles";
@@ -8,8 +8,11 @@ import {
   windowChrome,
 } from "@shared/window-chrome";
 
-/** The sidebar, the right panel (the dock: Inspector, Site styles, Project) and the AI column at the window's right edge. */
-export type PanelSide = "left" | "right" | "ai";
+/**
+ * The sidebar, and the right side at the window's right edge: the AI, the Inspector or Site styles, one at a time (#3008),
+ * all at the right side's one width (#3021).
+ */
+export type PanelSide = "left" | "right";
 /** A side of the preview frame, whose handles resize it. */
 export type FrameSide = "left" | "right";
 
@@ -23,12 +26,10 @@ export const CANVAS_MIN = 440;
 export const PANEL_LIMITS: Record<PanelSide, { min: number; max: number }> = {
   left: { min: 200, max: 420 },
   right: { min: 300, max: 560 },
-  ai: { min: 300, max: 560 },
 };
 export const PANEL_DEFAULTS: Record<PanelSide, number> = {
   left: 260,
   right: 320,
-  ai: 360,
 };
 
 /** At high View zoom, show one panel at a time once both panels at their minimum widths would leave the canvas less than CANVAS_MIN (#2153). */
@@ -45,17 +46,16 @@ export const INSERT_NARROW_MAX = 232;
 export const narrowLayout = (width: number, was: boolean) =>
   width > 0 ? width <= INSERT_NARROW_MAX : was;
 
-/** Each panel's preferred width, or null while it is closed. The AI column is closed when left out. */
-export type PanelPrefs = { left: number | null; right: number | null; ai?: number | null };
+/** Each side's preferred width, or null while it is closed. */
+export type PanelPrefs = { left: number | null; right: number | null };
 /** The width each panel is drawn at; 0 while it is closed. */
 export type PanelWidths = Record<PanelSide, number>;
 
 /**
  * The order the panels give way in when the window is short of room: the sidebar first (the Pages and Layers lists
- * already work at 200px), then the AI column, whose conversation reflows, then the right panel, whose Inspector and
- * Site styles are where editing happens.
+ * already work at 200px), then the right side, the same way whichever of its sections shows.
  */
-const GIVE_WAY: readonly PanelSide[] = ["left", "ai", "right"];
+const GIVE_WAY: readonly PanelSide[] = ["left", "right"];
 
 export const clampPanel = (side: PanelSide, w: number) =>
   Math.round(
@@ -69,7 +69,7 @@ export const restorePanelWidth = (side: PanelSide, saved: unknown) =>
     : PANEL_DEFAULTS[side];
 
 const preferred = (prefs: PanelPrefs, side: PanelSide): number | null =>
-  prefs[side] ?? null;
+  prefs[side];
 
 /**
  * The widths the open panels are drawn at in a window `windowWidth` wide. Each keeps its preferred width
@@ -79,12 +79,12 @@ const preferred = (prefs: PanelPrefs, side: PanelSide): number | null =>
  */
 export function fitPanels(windowWidth: number, prefs: PanelPrefs): PanelWidths {
   const budget = Math.floor(windowWidth) - RAILS_WIDTH - CANVAS_MIN;
-  const widths: PanelWidths = { left: 0, right: 0, ai: 0 };
+  const widths: PanelWidths = { left: 0, right: 0 };
   for (const side of GIVE_WAY) {
     const p = preferred(prefs, side);
     if (p !== null) widths[side] = clampPanel(side, p);
   }
-  let over = widths.left + widths.right + widths.ai - budget;
+  let over = widths.left + widths.right - budget;
   for (const side of GIVE_WAY) {
     if (over <= 0) break;
     if (!widths[side]) continue;

@@ -41,10 +41,10 @@ const layoutOf = async (dir: string) => (await settings.recents()).find((r) => r
 describe('Recent projects saved layout', () => {
   it('reads the panels and page from the workspace file, and nothing else in it', async () => {
     const dir = await listed('florist', (p) =>
-      writeFileSync(p, JSON.stringify({ pageId: 'home', leftTab: 'layers', leftWidth: 300, rightWidth: 400, aiWidth: 380, aiOpen: false, viewport: 768, zoom: 0.5, rightTab: 'inspect', chatDrafts: { c1: 'An unsent message' } }))
+      writeFileSync(p, JSON.stringify({ pageId: 'home', leftTab: 'layers', leftWidth: 300, rightWidth: 400, aiOpen: false, viewport: 768, zoom: 0.5, rightTab: 'inspect', chatDrafts: { c1: 'An unsent message' } }))
     );
-    // The AI column's width and whether it showed too (#2895).
-    expect(await layoutOf(dir)).toEqual({ leftTab: 'layers', leftWidth: 300, rightWidth: 400, aiWidth: 380, aiOpen: false, viewport: 768, zoom: 0.5 });
+    // Whether the AI column showed too (#2895), and the right side's one width, whichever section shows (#3021).
+    expect(await layoutOf(dir)).toEqual({ leftTab: 'layers', leftWidth: 300, rightWidth: 400, aiOpen: false, viewport: 768, zoom: 0.5 });
   });
 
   it('keeps Fit as the zoom, and the fields there are when only some were saved', async () => {
@@ -53,7 +53,7 @@ describe('Recent projects saved layout', () => {
   });
 
   it('leaves out a field of the wrong kind, for the editor’s defaults', async () => {
-    const dir = await listed('dental', (p) => writeFileSync(p, JSON.stringify({ leftTab: false, leftWidth: '300', rightWidth: { w: 1 }, aiWidth: '360', aiOpen: 'yes', viewport: 768, zoom: 'half' })));
+    const dir = await listed('dental', (p) => writeFileSync(p, JSON.stringify({ leftTab: false, leftWidth: '300', rightWidth: { w: 1 }, aiOpen: 'yes', viewport: 768, zoom: 'half' })));
     expect(await layoutOf(dir)).toEqual({ viewport: 768 });
   });
 

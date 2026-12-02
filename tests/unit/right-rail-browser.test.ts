@@ -328,6 +328,40 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await expectShown({ dock: null, ai: true });
   });
 
+  it('keeps the right side one width, and the canvas where it is, however a section is switched to (#3021)', async () => {
+    await open(1440);
+    const ref = { owner: { kind: 'page', id: homeId }, instancePath: [], nodeId };
+    /** The canvas's edges and the right side's width: what a switch between sections must leave where it is. */
+    const edges = () =>
+      page!.evaluate<{ left: number; right: number; side: number }>(`(() => {
+        const c = document.querySelector('.canvas').getBoundingClientRect();
+        const w = (sel) => { const el = document.querySelector(sel); return el && el.getClientRects().length > 0 ? Math.round(el.getBoundingClientRect().width) : 0; };
+        return { left: Math.round(c.left), right: Math.round(c.right), side: w('#editor-dock') || w('#editor-ai') };
+      })()`);
+    // Resized in Site styles.
+    await item('Site styles').click();
+    await page!.getByRole('separator', { name: 'Resize right panel' }).focus();
+    for (let i = 0; i < 3; i++) await page!.keyboard.press('ArrowLeft');
+    const at = await edges();
+    expect(at.side).toBe(368);
+    const ways: [string, () => Promise<unknown>, { dock: string | null; ai: boolean }][] = [
+      ['the rail’s AI', () => item('AI').click(), { dock: null, ai: true }],
+      ['the rail’s Inspector', () => item('Inspector').click(), { dock: 'Inspector', ai: false }],
+      ['Cmd+J', async () => { await page!.locator('.canvas').focus(); await page!.keyboard.press('Meta+j'); }, { dock: null, ai: true }],
+      ['Site styles by name', () => route('openSiteStyles()'), { dock: 'Site styles', ai: false }],
+      ['the View menu’s AI', () => route(`runViewMenuAction('ai', 'w1')`), { dock: null, ai: true }],
+      ['Inspect', () => route(`inspectElement(${json(ref)})`), { dock: 'Inspector', ai: false }],
+      ['Ask AI about a selection', () => route(`askAiAbout(${json(ref)})`), { dock: null, ai: true }],
+      ['a link to an element', () => route(`openEditorDestination(${json({ kind: 'element', owner: ref.owner, nodeId })})`), { dock: 'Inspector', ai: false }]
+    ];
+    for (const [way, go, want] of ways) {
+      await go();
+      await expectShown(want);
+      expect({ way, ...(await edges()) }).toEqual({ way, ...at });
+    }
+    expect(await page!.evaluate(`window.__store.getState().rightWidth`)).toBe(368);
+  });
+
   it('is reached by Shift+F6 from outside the panes, and hands focus to its button when the panel hides around it', async () => {
     await open(1440);
     await page!.locator('.status-bar button').first().focus();

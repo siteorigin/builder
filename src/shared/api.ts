@@ -83,7 +83,7 @@ export interface RecentProject {
 }
 
 /** The parts of a project's saved workspace state that set the editor's panels and page (LocalWorkspaceState). */
-export type SavedLayout = Pick<LocalWorkspaceState, 'leftTab' | 'leftWidth' | 'rightWidth' | 'aiWidth' | 'aiOpen' | 'viewport' | 'zoom'>;
+export type SavedLayout = Pick<LocalWorkspaceState, 'leftTab' | 'leftWidth' | 'rightWidth' | 'aiOpen' | 'viewport' | 'zoom'>;
 
 export interface AppSettings {
   appearance: Appearance;
@@ -525,10 +525,12 @@ export interface LocalWorkspaceState {
   zoom?: number | 'fit';
   leftTab?: string;
   rightTab?: string;
-  /** The widths the sidebar, right panel and AI column were last given; a small window draws them narrower. */
+  /**
+   * The widths the sidebar and the right side were last given; a small window draws them narrower. The right side has one
+   * width, whichever of the AI, the Inspector and Site styles shows (#3021).
+   */
   leftWidth?: number;
   rightWidth?: number;
-  aiWidth?: number;
   /** Whether the AI column was showing (#2895). */
   aiOpen?: boolean;
   /** Unsent AI messages, keyed by the conversation they were written in. */
