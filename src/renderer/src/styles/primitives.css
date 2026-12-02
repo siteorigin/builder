@@ -39,9 +39,10 @@
   /* Unavailable is drawn, not faded (tokens.css): the neutral --disabled-fill under --disabled-ink, no edge, so an
      unavailable icon button keeps its shape and reads as off rather than as a quiet live one. */
   .icon-btn:is(:disabled, [aria-disabled='true']) { background: var(--disabled-fill); color: var(--disabled-ink); cursor: default; }
-  /* Pressed (a toggle that is on) is the one selected face the app uses, the same as a chosen segment's: raised, with
-     the 3:1 --border-control ring, never a tint alone. The left rail's view buttons are the one exception (layout.css):
-     they mark where you are, not a setting. A ghost button that toggles takes the same face. */
+  /* Pressed (a toggle that is on): raised, with the 3:1 --border-control ring, never a tint alone. A chosen segment
+     goes without the ring because its tray's border is already its edge; a pressed toggle has no tray around it. The
+     left rail's view buttons are the one exception (layout.css): they mark where you are, not a setting. A ghost button
+     that toggles takes the same face. */
   :is(.icon-btn, .btn-ghost)[aria-pressed='true']:not(:disabled, [aria-disabled='true']) { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-control), var(--shadow-sm); }
   :is(.icon-btn, .btn-ghost)[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) { background: color-mix(in srgb, var(--text) 5%, var(--raised)); }
   .icon-btn svg { width: 16px; height: 16px; }
@@ -184,16 +185,14 @@
 
   /* ---------- Segmented, Switch, Badge, Kbd, Spinner ---------- */
   /* Segmented: a --r-sm tray with --r-xs options (concentric across its edge and 2px padding). The tray takes the
-     3:1 --border-control edge every form control has, over a quiet fill (opaque --panel-2 in light, so the chosen
-     option's ring holds 3:1 against it on any surface; the sunken --track in dark). The chosen option (a radio's
-     aria-checked, a tab's aria-selected, or aria-pressed in a tray built by hand) takes the raised face and the same
-     ring. Chosen but unavailable keeps its
-     knob, drawn off: --disabled-fill, a --disabled-ink ring and ink. A tray with nothing available takes the
-     --border-strong edge of an unavailable control. Options are 22px tall; each one's hit area covers the tray's
+     3:1 --border-control edge every form control has, over the --seg-tray fill. That border is the control's one
+     edge: the chosen option (a radio's aria-checked, a tab's aria-selected, or aria-pressed in a tray built by hand)
+     is marked by the --seg-face fill, a small lift and its weight, with no ring of its own (#2988). Chosen but
+     unavailable keeps its knob, drawn off: the --raised face without the lift, in --disabled-ink. A tray with nothing
+     available takes the --border-strong edge of an unavailable control. Options are 22px tall; each one's hit area covers the tray's
      padding, so the target is the tray's full 28px (a tray that wraps keeps 6px between rows, so rows' targets
      never overlap). A label reserves its bold width, so choosing never shifts it. */
-  .segmented { display: inline-flex; align-self: flex-start; padding: 2px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--panel-2); gap: 6px 2px; }
-  :where(:root[data-appearance='dark']) .segmented { background: var(--track); }
+  .segmented { display: inline-flex; align-self: flex-start; padding: 2px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--seg-tray); gap: 6px 2px; }
   .segmented:not(:has(button:not(:disabled, [aria-disabled='true']))) { border-color: var(--border-strong); }
   .segmented button { position: relative; height: 22px; padding: 0 9px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--text-2); font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
   .segmented button::before { content: ''; position: absolute; inset: -3px -1px; }
@@ -202,8 +201,8 @@
   .segmented .seg-label::after { content: attr(data-label); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
   .segmented button:hover:not(:disabled, [aria-disabled='true'], [aria-checked='true'], [aria-selected='true'], [aria-pressed='true']) { background: var(--hover); color: var(--text); }
   .segmented button:is(:disabled, [aria-disabled='true']) { color: var(--disabled-ink); }
-  .segmented button:is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true']) { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border-control), var(--shadow-sm); }
-  .segmented button:is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']):is(:disabled, [aria-disabled='true']) { background: var(--disabled-fill); font-weight: 600; box-shadow: inset 0 0 0 1px var(--disabled-ink); }
+  .segmented button:is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true']) { background: var(--seg-face); color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm); }
+  .segmented button:is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']):is(:disabled, [aria-disabled='true']) { background: var(--raised); font-weight: 600; }
   .segmented.full { display: flex; align-self: stretch; }
   .segmented.full button { flex: 1; }
   /* Radio cards: options that need a word of explanation, side by side in a grid rather than one tray. Each card is a
@@ -298,7 +297,7 @@
      16px, a --r-xs square or a circle, the 3:1 --border-control edge on --raised. On, mixed and chosen take the solid
      --accent-fill face with an --on-accent tick, dash or dot, as the on switch and a primary button do, so the state
      is a shape as well as a colour. Unavailable is drawn, never faded: --disabled-fill, a --border-strong edge, and
-     when on it keeps its mark in --disabled-ink inside a --disabled-ink ring, as a chosen but unavailable segment does.
+     when on it keeps its mark in --disabled-ink inside a --disabled-ink ring.
      Invalid is a red edge and ring; the consumer adds the error line. Focus is the house outline (reset.css). The
      margin makes the box exactly one line tall, so it sits on the first line of a label that wraps and centres on
      one that does not, whatever the row's alignment. A surface remaps the colours with the --check-* properties (the
