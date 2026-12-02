@@ -342,6 +342,8 @@ const ENTRY_DETAILS: ReadonlyArray<{ key: string; label: string; from: string; g
     }
   }))
 ];
+/** The details an entry has here: a collection without a page for each entry gives its entries no address, so no slug. */
+const detailsOf = (routed: boolean) => (routed ? ENTRY_DETAILS : ENTRY_DETAILS.filter((d) => d.key !== 'slug'));
 /** Whether a custom field is one a sync never fills (a reference, a gallery): shown as such, never counted as empty. */
 const unsynced = (f: unknown) => Object.hasOwn(UNSYNCED_FIELDS, String((f as { type?: unknown } | null)?.type));
 /** A collection's groupings, by ID, as the sample names an entry's terms. */
@@ -352,20 +354,20 @@ const entryTitle = (e: unknown) => {
 };
 
 /** How many details this one entry leaves empty that the sample's empty-field group does not already name. */
-function emptiesIn(entry: unknown, paths: Record<string, string> | undefined, fields: [string, unknown][], named: ReadonlySet<string>, given: ReadonlySet<string>): number {
+function emptiesIn(entry: unknown, paths: Record<string, string> | undefined, fields: [string, unknown][], named: ReadonlySet<string>, given: ReadonlySet<string>, routed: boolean): number {
   const e = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
   const values = (e.values && typeof e.values === 'object' ? e.values : {}) as Record<string, unknown>;
   // Not being hidden from search engines is an answer, never an empty detail.
-  const details = ENTRY_DETAILS.filter((d) => d.key !== 'noindex' && (paths?.[d.from] || given.has(d.key)) && isEmpty(d.get(e))).length;
+  const details = detailsOf(routed).filter((d) => d.key !== 'noindex' && (paths?.[d.from] || given.has(d.key)) && isEmpty(d.get(e))).length;
   return details + fields.filter(([name, f]) => !named.has(name) && !unsynced(f) && isEmpty(values[name])).length;
 }
 
 /** The details any of these entries has: each is then a row of every entry's table, empty where that one lacks it. */
-const givenDetails = (entries: unknown[]): ReadonlySet<string> => {
+const givenDetails = (entries: unknown[], routed: boolean): ReadonlySet<string> => {
   const own = (e: unknown) => (e && typeof e === 'object' ? (e as Record<string, unknown>) : {});
   const terms = (e: unknown) => (own(e).terms && typeof own(e).terms === 'object' ? (own(e).terms as Record<string, unknown>) : {});
   return new Set([
-    ...ENTRY_DETAILS.filter((d) => entries.some((e) => e && typeof e === 'object' && !isEmpty(d.get(own(e))))).map((d) => d.key),
+    ...detailsOf(routed).filter((d) => entries.some((e) => e && typeof e === 'object' && !isEmpty(d.get(own(e))))).map((d) => d.key),
     // Each grouping any of them is filed under, as `terms.<grouping>`.
     ...entries.flatMap((e) => Object.entries(terms(e)).flatMap(([tax, ids]) => (Array.isArray(ids) && ids.length ? [`terms.${tax}`] : [])))
   ]);
@@ -389,13 +391,13 @@ const FoldHead = ({ title, name, empty, more }: { title: string; name?: string; 
  * One entry as a table of its details, in the form's order and words: what each holds, and (for details read by
  * path) the key in the record it came from. Every field of the collection is listed, so an empty one is seen.
  */
-function EntryTable({ entry, paths, given, named, fields, groupings, caption }: { entry: unknown; paths?: Record<string, string>; given: ReadonlySet<string>; named: ReadonlySet<string>; fields: [string, { label: string; type?: string }][]; groupings: Groupings; caption: string }) {
+function EntryTable({ entry, paths, given, named, fields, groupings, caption, routed }: { routed: boolean; entry: unknown; paths?: Record<string, string>; given: ReadonlySet<string>; named: ReadonlySet<string>; fields: [string, { label: string; type?: string }][]; groupings: Groupings; caption: string }) {
   const e = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
   const values = (e.values && typeof e.values === 'object' ? e.values : {}) as Record<string, unknown>;
   const terms = (e.terms && typeof e.terms === 'object' ? e.terms : {}) as Record<string, unknown>;
   const rows = [
     // Whether search engines may list it is said either way once it is read: not hidden is an answer too.
-    ...ENTRY_DETAILS.filter((d) => given.has(d.key) || paths?.[d.from]).map((d) => ({ key: d.key, label: d.label, from: paths?.[d.from], value: d.key === 'noindex' ? (d.get(e) ?? false) : d.get(e) })),
+    ...detailsOf(routed).filter((d) => given.has(d.key) || paths?.[d.from]).map((d) => ({ key: d.key, label: d.label, from: paths?.[d.from], value: d.key === 'noindex' ? (d.get(e) ?? false) : d.get(e) })),
     ...fields.map(([name, f]) => ({ key: `values.${name}`, label: f.label, from: paths?.[`values.${name}`], value: values[name], shared: named.has(name), never: unsynced(f), rows: f.type === 'list' })),
     // A grouping's terms by their names, for each grouping read or given: an entry filed under none is not missing one.
     ...groupings
@@ -755,7 +757,8 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
           })
       : [];
   const named = new Set(gaps.map((g) => g.name));
-  const given = givenDetails(sample?.result.ok ? sample.result.records : []);
+  const routed = collection.settings.pages?.detail !== false;
+  const given = givenDetails(sample?.result.ok ? sample.result.records : [], routed);
   /** The sample's repairs act on the form only while it reads records the way the sample did. */
   const repairable = !!sample && sample.shape === form.shape;
   /** The script's problems, while the failed Test is of the settings as they are now. */
@@ -1418,7 +1421,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                     <Fold
                       key={i}
                       open={i === 0}
-                      summary={<FoldHead title={`Record ${i + 1}`} name={name} empty={emptiesIn(entry, sample.paths, fields, named, given)} more={named.size > 0} />}
+                      summary={<FoldHead title={`Record ${i + 1}`} name={name} empty={emptiesIn(entry, sample.paths, fields, named, given, routed)} more={named.size > 0} />}
                     >
                       <div className="sd-record">
                         <div className="sd-record-side">
@@ -1427,7 +1430,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                         </div>
                         <div className="sd-record-side">
                           <p className="sd-record-head">As an entry</p>
-                          <EntryTable entry={entry} paths={sample.paths ?? {}} given={given} named={named} fields={fields} groupings={groupings} caption={`Record ${i + 1} as an entry`} />
+                          <EntryTable routed={routed} entry={entry} paths={sample.paths ?? {}} given={given} named={named} fields={fields} groupings={groupings} caption={`Record ${i + 1} as an entry`} />
                         </div>
                       </div>
                     </Fold>
@@ -1455,9 +1458,9 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                     <Fold
                       key={i}
                       open={i === 0}
-                      summary={<FoldHead title={`Entry ${i + 1}`} name={entryTitle(entry)} empty={emptiesIn(entry, undefined, fields, named, given)} more={named.size > 0} />}
+                      summary={<FoldHead title={`Entry ${i + 1}`} name={entryTitle(entry)} empty={emptiesIn(entry, undefined, fields, named, given, routed)} more={named.size > 0} />}
                     >
-                      <EntryTable entry={entry} given={given} named={named} fields={fields} groupings={groupings} caption={`Entry ${i + 1}`} />
+                      <EntryTable routed={routed} entry={entry} given={given} named={named} fields={fields} groupings={groupings} caption={`Entry ${i + 1}`} />
                     </Fold>
                   ))}
                 </div>
