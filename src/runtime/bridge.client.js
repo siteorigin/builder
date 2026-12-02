@@ -47,6 +47,13 @@ let toolbar = null; // { host, root, buttons, range, backward }
 const ownUi = (t) => !!t && ((linkEditor && t === linkEditor.host) || (toolbar && t === toolbar.host));
 /** Counts the link field's checks, so only the answer to the latest one is acted on. */
 let linkChecks = 0;
+/**
+ * How much larger the editor draws this page than it is laid out (its canvas zoom), as the editor last said. The
+ * editor's own controls drawn here are scaled by its inverse, so they keep the size of the editor's chrome at any zoom.
+ */
+let chromeScale = 1;
+/** The site's pages, `{ title, route }` in the editor's order, as the editor last said: the link field suggests them. */
+let sitePages = [];
 /** The id of the editor's page request on its way, if any (see the navigate message). */
 let navRequest = null;
 /** Larger commits than this would be dropped by the editor's message size check, or refused by the editor. */
@@ -2642,7 +2649,11 @@ function onEditKey(e) {
   const k = e.key.toLowerCase();
   if (mod && !e.altKey && !e.shiftKey && (k === 'b' || k === 'i' || k === 'u')) {
     e.preventDefault();
-    if (editing.rich && k !== 'u') document.execCommand(k === 'b' ? 'bold' : 'italic');
+    if (editing.rich && k !== 'u') {
+      document.execCommand(k === 'b' ? 'bold' : 'italic');
+      rememberRange();
+      updateToolbar();
+    }
     return;
   }
   if (mod && !e.altKey && !e.shiftKey && k === 'k') {
@@ -2684,21 +2695,142 @@ function onEditBlur(e) {
 }
 
 /**
- * The link field's width, window allowing: one width for drawing it and for placing it, so it starts where the words
- * do whichever way they run, and the reason it refuses a destination wraps inside it rather than past the window's edge.
+ * The editor's controls drawn on the page (the formatting toolbar, and the link field it turns into) are the editor's
+ * chrome over the author's site, drawn as its selection chip is (Canvas.css .ov-chip): the selection blue with white
+ * ink, a 28px row of 24px targets, 4px corners inside 6px, a white rim and a soft shade. The colours are fixed: they sit
+ * on the author's website, not on the app, so they do not follow the app's theme (tokens.css). States are drawn, never
+ * faded: a pressed or chosen control takes the white face, an unavailable one draws its glyph in white mixed into the
+ * blue. The host is scaled by the inverse of the canvas zoom (chromeScale), so all of it keeps the size of the editor's
+ * own chrome whatever the zoom, and `--room` keeps it inside the frame.
  */
-const LINK_EDITOR_ROOM = 336;
-const LINK_EDITOR_CSS = `
-  :host { display: block; width: min(${LINK_EDITOR_ROOM}px, calc(100vw - 16px)); }
-  form { display: flex; box-sizing: border-box; gap: 4px; padding: 4px; border-radius: 8px; background: #1b1d21; box-shadow: 0 6px 24px rgb(0 0 0 / 0.32); font: 13px/1.2 system-ui, sans-serif; }
-  input { flex: 1; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 8px; border: 1px solid #4a4e57; border-radius: 5px; background: #111316; color: #f4f5f7; font: inherit; outline: none; }
-  input:focus { border-color: #7aa7ff; }
-  input[aria-invalid='true'] { border-color: #ff7a7a; }
-  button { height: 28px; padding: 0 9px; border: 0; border-radius: 5px; background: #2d3037; color: #f4f5f7; font: inherit; cursor: pointer; }
-  button:hover, button:focus-visible { background: #40444d; outline: none; }
-  .error { box-sizing: border-box; margin: 4px 0 0; padding: 6px 8px; border-radius: 6px; background: #1b1d21; color: #ffb4b4; box-shadow: 0 6px 24px rgb(0 0 0 / 0.32); font: 12px/1.35 system-ui, sans-serif; }
-  .error[hidden] { display: none; }
+const CHROME_CSS = `
+  :host { all: initial; display: block; }
+  .bar { --ink: #fff; --select: #1766c0; --hover: color-mix(in srgb, #fff 10%, #1766c0); --rule: color-mix(in srgb, #fff 45%, #1766c0); --off: color-mix(in srgb, #fff 55%, #1766c0); --raised-hover: color-mix(in srgb, #1766c0 10%, #fff); --refuse: #b02e28;
+    box-sizing: border-box; width: max-content; max-width: var(--room, 100vw); margin: 0; padding: 2px; border-radius: 6px; background: var(--select); color: var(--ink);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.65), 0 2px 6px -2px rgb(16 24 40 / 0.35), 0 10px 24px -10px rgb(16 24 40 / 0.35);
+    font: 12px/16px -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; letter-spacing: 0.005em; -webkit-font-smoothing: antialiased; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; }
+  /* The link field: one width whatever it holds, so a refusal or the page list wraps inside it rather than widening
+     it; Remove link keeps only its glyph (and its name) where the frame is narrow. */
+  form.bar { width: min(var(--room, 100vw), 420px); container-type: inline-size; }
+  form .row { flex-wrap: nowrap; }
+  .actions { display: flex; align-items: center; gap: 1px; flex: none; }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: none; box-sizing: border-box; height: 24px; min-width: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+  button.text { padding: 0 8px; }
+  button.text svg { margin-left: -2px; width: 14px; height: 14px; }
+  button:hover:not([aria-disabled='true']) { background: var(--hover); }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+  button[aria-pressed='true'], button.on, button.raised { background: var(--ink); color: var(--select); }
+  :is(button[aria-pressed='true'], button.on, button.raised):hover:not([aria-disabled='true']) { background: var(--raised-hover); }
+  :is(button[aria-pressed='true'], button.on, button.raised):focus-visible { outline-color: var(--select); outline-offset: -3px; }
+  button[aria-disabled='true'] { color: var(--off); cursor: default; }
+  [hidden] { display: none !important; }
+  svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  i { flex: none; width: 1px; height: 14px; margin: 0 3px; background: var(--rule); }
+  .glyph { display: grid; place-items: center; width: 24px; height: 24px; flex: none; }
+  input { flex: 1 1 auto; width: 0; min-width: 0; box-sizing: border-box; height: 24px; margin: 0 3px 0 0; padding: 0 8px; border: 0; border-radius: 4px; background: #fff; color: #1c2742; font: inherit; font-size: 13px; line-height: 24px; font-weight: 400; outline: none; }
+  input::placeholder { color: #5c677d; }
+  /* The field's focus is the chip's ring on a raised face: a 2px ring a pixel inside its white edge, so it shows
+     against the blue round it. A refused destination keeps a red edge, drawn as that ring while it is typed in. */
+  input:focus-visible { box-shadow: inset 0 0 0 1px #fff, inset 0 0 0 3px var(--select); }
+  input[aria-invalid='true'] { box-shadow: inset 0 0 0 2px var(--refuse); }
+  input[aria-invalid='true']:focus-visible { box-shadow: inset 0 0 0 1px #fff, inset 0 0 0 3px var(--refuse); }
+  /* The refusal's glyph sits under the link glyph, and its words, like the pages' names, start where the typed
+     destination does: one left edge down the field. */
+  .error { display: flex; align-items: flex-start; gap: 14px; max-width: 100%; box-sizing: border-box; margin: 2px 0 0; padding: 4px 8px 4px 5px; border-radius: 4px; background: var(--refuse); color: #fff; font-weight: 500; }
+  .error svg { width: 14px; height: 14px; margin-top: 1px; }
+  [role='listbox'] { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 0; }
+  [role='option'] { display: flex; align-items: center; gap: 12px; height: 24px; padding: 0 8px 0 33px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+  [role='option'] b { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  [role='option'] span { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+  [role='option']:hover { background: var(--hover); }
+  [role='option'][aria-selected='true'] { background: var(--ink); color: var(--select); }
+  /* What a button does, and why it is unavailable, shown under it while it has keyboard focus (pointer users get the
+     same words on hover): the chip's ink on the chip's blue. */
+  .tip { position: absolute; top: 0; left: 0; z-index: 1; max-width: 280px; width: max-content; box-sizing: border-box; padding: 3px 8px; border-radius: 4px; background: #0f2a4f; color: #fff; font: 500 12px/16px -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; letter-spacing: 0.005em; -webkit-font-smoothing: antialiased; white-space: normal; pointer-events: none; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.65), 0 2px 6px -2px rgb(16 24 40 / 0.35); }
+  .wrap { position: relative; width: max-content; max-width: var(--room, 100vw); }
+  /* Narrow frames (these come last, to win over the rules above). Below 340px Remove link keeps only its glyph (and
+     its name); below 250px the destination takes its own row, readable, and the actions the next. */
+  @container (max-width: 340px) { button.text[data-act='remove'] { padding: 0; width: 24px; } button.text[data-act='remove'] .label { display: none; } button.text[data-act='remove'] svg { margin: 0; } }
+  @container (max-width: 250px) { form .row { flex-wrap: wrap; row-gap: 2px; } form .row input { flex: 1 1 calc(100% - 28px); margin: 0; } form .row .actions { margin-left: auto; } }
 `;
+/** Screen pixels between the text's box and the controls under it: clear of the editor's outline round the text. */
+const CHROME_GAP = 10;
+/** Screen pixels the controls keep from the frame's edges and from the site's header that stays at the top. */
+const CHROME_EDGE = 4;
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+/** A shortcut as the editor writes it on this computer. */
+const keyName = (k) => (MAC ? `⌘${k}` : `Ctrl+${k}`);
+/** Lucide glyphs, the app's icon set. */
+const ICONS = {
+  bold: '<path d="M6 12h9a4 4 0 010 8H7a1 1 0 01-1-1V5a1 1 0 011-1h7a4 4 0 010 8"/>',
+  italic: '<line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  unlink: '<path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"/><line x1="8" x2="8" y1="2" y2="5"/><line x1="2" x2="5" y1="8" y2="8"/><line x1="16" x2="16" y1="19" y2="22"/><line x1="19" x2="22" y1="16" y2="16"/>',
+  close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  alert: '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+  ul: '<path d="M3 6h.01M3 12h.01M3 18h.01M8 6h13M8 12h13M8 18h13"/>',
+  ol: '<path d="M10 6h11M10 12h11M10 18h11M4 6h1v4M4 10h2M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>',
+  add: '<path d="M5 12h14M12 5v14"/>',
+  remove: '<path d="M5 12h14"/>',
+  up: '<path d="m5 12 7-7 7 7M12 19V5"/>',
+  down: '<path d="M12 5v14m7-7-7 7-7-7"/>'
+};
+const glyph = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+/** What the editor says about how to draw its controls here: the canvas zoom, and the site's pages for the link field. */
+function setChrome(p) {
+  if (!p || typeof p !== 'object') return;
+  if (typeof p.scale === 'number' && Number.isFinite(p.scale) && p.scale > 0.05 && p.scale < 8) chromeScale = p.scale;
+  if (Array.isArray(p.pages)) sitePages = p.pages.filter((x) => x && typeof x.title === 'string' && typeof x.route === 'string').slice(0, 1000);
+  placeChrome();
+}
+/** Draw a control host at the editor's size, whatever the zoom, no wider than the frame. */
+function scaleHost(host) {
+  const k = 1 / chromeScale;
+  host.style.transformOrigin = '0 0';
+  host.style.transform = Math.abs(k - 1) < 1e-3 ? '' : `scale(${k})`;
+  host.style.setProperty('--room', `${Math.max(160, Math.floor(document.documentElement.clientWidth * chromeScale - 2 * CHROME_EDGE))}px`);
+}
+/**
+ * The toolbar, or the link field while it is open in the toolbar's place: under the text, lined up with where the text
+ * starts (its right edge in text running right to left), clear of the editor's outline round it. With no room below,
+ * at the end of the frame away from the text's top, where the editor's chip is. Never above the text, where the chip
+ * sits and would take the presses, and never over the site's header that stays at the top (#1109's measure), so text
+ * scrolled up under it keeps its controls just below it. Always inside the frame, its scrollbar left clear.
+ */
+function placeChrome() {
+  if (!editing) return;
+  const host = linkEditor ? linkEditor.host : toolbar ? toolbar.host : null;
+  if (!host) return;
+  scaleHost(host);
+  const k = 1 / chromeScale;
+  const r = editing.el.getBoundingClientRect();
+  const edge = CHROME_EDGE * k;
+  const doc = document.documentElement;
+  const roof = coveredTop() + edge;
+  const floor = doc.clientHeight - edge;
+  // Text scrolled wholly out of sight (under the site's header, or past the frame's foot) takes its controls with it,
+  // rather than leaving them over other words, unless they have the keyboard; reaching them brings the text back.
+  const held = host.shadowRoot && host.shadowRoot.activeElement;
+  if ((r.bottom <= roof || r.top >= floor) && !held) {
+    host.style.display = 'none';
+    return;
+  }
+  host.style.display = '';
+  const box = host.getBoundingClientRect();
+  const w = box.width || 260 * k;
+  const h = box.height || 28 * k;
+  const below = r.bottom + CHROME_GAP * k;
+  // No room under the text (it runs past the frame's foot): at the foot, over the text's later lines, while that
+  // leaves the caret's line and the text's top in sight; else at the frame's top, away from the chip over the text.
+  const foot = floor - h;
+  const caret = caretRect();
+  const top = below + h <= floor ? Math.max(roof, below) : foot >= r.top && (!caret || caret.bottom + CHROME_GAP * k <= foot) ? Math.max(roof, foot) : roof;
+  const x = getComputedStyle(editing.el).direction === 'rtl' ? r.right - w : r.left;
+  host.style.top = `${Math.round(top)}px`;
+  host.style.left = `${Math.round(Math.max(edge, Math.min(x, doc.clientWidth - w - edge)))}px`;
+}
 
 /**
  * The anchors that make up one link: words with different marks are saved as one link each, shown as neighbouring
@@ -2734,6 +2866,20 @@ function linkRun(anchor) {
   return [first, last];
 }
 /**
+ * The link a range is in: the anchor round it, or, for words of one link with different marks (saved as neighbouring
+ * anchors), the first of those anchors when the range's words are all in that one link.
+ */
+function linkAt(range) {
+  const at = elementOf(range.commonAncestorContainer);
+  const a = at && at.closest('a');
+  if (a && editing.el.contains(a)) return a;
+  if (range.collapsed) return null;
+  const { links, plain } = rangeLinks(range);
+  if (plain || !links.length) return null;
+  const [first] = linkRun(links[0]);
+  return links.every((l) => linkRun(l)[0] === first) ? links[0] : null;
+}
+/**
  * A box for the editor's own controls drawn in the page. They are the editor's, in its language and direction: a page
  * that runs right to left would otherwise turn their rows around, against the arrow keys that move along them.
  */
@@ -2744,58 +2890,186 @@ function editorHost() {
   return host;
 }
 /**
- * Where an editor control `width` wide starts under text whose box is `r`: lined up with where the text starts, which is
- * its right edge in text running right to left. Kept inside the window.
+ * The words being linked, marked while the link field has the keyboard (the page's own selection is not drawn then),
+ * in the editor's selection tint. Drawn with the page's highlight registry, so the text itself is untouched.
  */
-function atTextStart(el, r, width) {
-  const x = getComputedStyle(el).direction === 'rtl' ? r.right - width : r.left;
-  return Math.max(4, Math.min(x, innerWidth - width - 4));
+const LINK_WORDS = 'so-link-words';
+function markLinkWords(range) {
+  if (typeof Highlight !== 'function' || !window.CSS || !CSS.highlights) return;
+  if (!document.getElementById('so-link-words-style')) {
+    const style = document.createElement('style');
+    style.id = 'so-link-words-style';
+    // Opaque and with its own ink, so the words read the same on any page, light or dark (the selection blue, pale).
+    style.textContent = `::highlight(${LINK_WORDS}) { background-color: #cfe0f5; color: #0f2a4f; }`;
+    document.head.appendChild(style);
+  }
+  CSS.highlights.set(LINK_WORDS, new Highlight(range));
 }
-/** ⌘K while editing rich text: a small field for the selected words' link, or the link under the caret. */
+function unmarkLinkWords() {
+  if (window.CSS && CSS.highlights) CSS.highlights.delete(LINK_WORDS);
+}
+/** The site's pages the link field suggests for what is typed: none once it reads as an address of another kind. */
+function pagesFor(typed) {
+  const q = typed.trim().toLowerCase();
+  if (/[@:]|^www\.|^\+?[\d(]/.test(q)) return [];
+  // A page's address typed in full needs no suggesting.
+  if (q && sitePages.some((p) => p.route === typed.trim())) return [];
+  const found = sitePages.filter((p) => {
+    if (!q) return true;
+    const title = p.title.toLowerCase();
+    const route = p.route.toLowerCase();
+    // A page's name typed with more words ("about us" for About) still finds it.
+    return title.includes(q) || route.includes(q) || (title.length > 2 && q.includes(title));
+  });
+  return found.slice(0, 6);
+}
+function showPages() {
+  const ed = linkEditor;
+  if (!ed) return;
+  ed.pages = pagesFor(ed.input.value);
+  ed.active = -1;
+  ed.list.replaceChildren(
+    ...ed.pages.map((p, i) => {
+      const o = document.createElement('div');
+      o.setAttribute('role', 'option');
+      o.id = `so-link-page-${i}`;
+      o.setAttribute('aria-selected', 'false');
+      const title = document.createElement('b');
+      title.textContent = p.title;
+      const route = document.createElement('span');
+      route.textContent = p.route;
+      o.append(title, route);
+      o.addEventListener('click', () => choosePage(i));
+      return o;
+    })
+  );
+  ed.list.hidden = !ed.pages.length;
+  ed.input.setAttribute('aria-expanded', String(ed.pages.length > 0));
+  ed.input.removeAttribute('aria-activedescendant');
+  keepLinkInSight();
+}
+/** After the field grows (its pages listed, a refusal shown): the words it links stay in sight with it. */
+function keepLinkInSight() {
+  const ed = linkEditor;
+  if (!ed) return;
+  placeChrome();
+  // Where the destination has its own narrow row the full prompt would be cut off: a shorter one (the refusal and the
+  // pages listed say the rest).
+  const narrow = ed.input.closest('form').getBoundingClientRect().width * chromeScale < 250;
+  ed.input.placeholder = narrow ? 'Page or address' : 'Page, web address, email or phone';
+  revealEdit(ed.host.getBoundingClientRect().height * chromeScale, ed.range);
+  placeChrome();
+}
+function activatePage(i) {
+  const ed = linkEditor;
+  if (!ed || !ed.pages.length) return;
+  ed.active = (i + ed.pages.length) % ed.pages.length;
+  ed.list.querySelectorAll('[role="option"]').forEach((o, n) => o.setAttribute('aria-selected', String(n === ed.active)));
+  ed.input.setAttribute('aria-activedescendant', `so-link-page-${ed.active}`);
+}
+function choosePage(i) {
+  const ed = linkEditor;
+  if (!ed || !ed.pages[i]) return;
+  ed.input.value = ed.pages[i].route;
+  applyLink(ed.input.value);
+}
+/** What Apply, Enter and ⌘↩ all link to: the page picked in the list below the field, or else what is typed. */
+function chosenDestination() {
+  const ed = linkEditor;
+  if (!ed) return '';
+  if (ed.active >= 0 && ed.pages[ed.active]) ed.input.value = ed.pages[ed.active].route;
+  return ed.input.value;
+}
+/** Remove link: the link the field was opened on comes off its words, which stay selected. */
+function removeLink() {
+  if (!linkEditor || !linkEditor.anchor) return;
+  closeLinkEditor(true);
+  document.execCommand('unlink');
+  rememberRange();
+  updateToolbar();
+}
+/**
+ * ⌘K while editing rich text, or the toolbar's Link: the toolbar turns into a field for the selected words' link, or
+ * the link under the caret, in the toolbar's place. It suggests the site's pages, and the words stay marked.
+ */
 function openLinkEditor() {
   if (!editing || !editing.rich || linkEditor) return;
   const sel = getSelection();
   if (!sel.rangeCount) return;
-  const range = sel.getRangeAt(0).cloneRange();
+  // The caret or selection as it was, which closing the field without a change puts back, its direction included.
+  const before = sel.getRangeAt(0).cloneRange();
+  const backward = !sel.isCollapsed && sel.anchorNode === before.endContainer && sel.anchorOffset === before.endOffset;
+  const range = before.cloneRange();
   if (!editing.el.contains(range.commonAncestorContainer)) return;
-  const at = range.commonAncestorContainer;
-  const found = (at.nodeType === 1 ? at : at.parentElement).closest('a');
-  const anchor = found && editing.el.contains(found) ? found : null;
+  const anchor = linkAt(range);
   if (anchor) {
     const [first, last] = linkRun(anchor);
     range.setStart(first, 0);
     range.setEnd(last, last.childNodes.length);
-  } else if (range.collapsed) return;
-  const box = range.getBoundingClientRect();
+  } else if (range.collapsed) return say('Select words to add a link', 'link');
   const host = editorHost();
-  const top = box.bottom + 50 > innerHeight ? Math.max(8, box.top - 44) : box.bottom + 6;
-  host.style.cssText = `position: fixed; z-index: 2147483647; left: ${Math.max(8, Math.min(box.left, innerWidth - 340))}px; top: ${top}px;`;
+  host.style.cssText = 'position: fixed; z-index: 2147483647; left: 0; top: 0;';
   const root = host.attachShadow({ mode: 'open' });
-  root.innerHTML = `<style>${LINK_EDITOR_CSS}</style><form><input aria-label="Link destination" aria-describedby="so-link-error" placeholder="/about/, https://…, email or phone" spellcheck="false"><button type="submit">Apply</button>${anchor ? '<button type="button">Remove</button>' : ''}</form><p class="error" id="so-link-error" role="alert" hidden></p>`;
+  root.innerHTML = `<style>${CHROME_CSS}</style><div class="wrap"><form class="bar" role="group" aria-label="${anchor ? 'Edit link' : 'Add link'}" novalidate><div class="row"><span class="glyph">${glyph('link')}</span><input role="combobox" aria-label="Link destination" aria-autocomplete="list" aria-expanded="false" aria-controls="so-link-pages" aria-describedby="so-link-words so-link-error" placeholder="Page, web address, email or phone" spellcheck="false" autocomplete="off"><span class="actions"><button type="submit" class="text raised" title="Apply (Enter)">Apply</button>${anchor ? `<button type="button" class="text" data-act="remove" aria-label="Remove link" title="Remove link">${glyph('unlink')}<span class="label">Remove link</span></button>` : ''}<button type="button" data-act="cancel" aria-label="Cancel" title="Cancel (Esc)">${glyph('close')}</button></span></div><p class="error" id="so-link-error" hidden>${glyph('alert')}<span></span></p><span class="sr" role="alert" aria-atomic="true"></span><span class="sr" id="so-link-words"></span><div role="listbox" id="so-link-pages" aria-label="Pages on this site" hidden></div></form><div class="tip" aria-hidden="true" hidden></div></div>`;
   const input = root.querySelector('input');
   const error = root.querySelector('.error');
+  const list = root.querySelector('[role="listbox"]');
+  // Present from the start, so the first refusal is announced as well as every one after it.
+  const alert = root.querySelector('[role="alert"]');
+  // The words being linked, said as well as marked (the mark is only seen).
+  const words = range.toString().replace(/\s+/g, ' ').trim();
+  root.getElementById('so-link-words').textContent = `${anchor ? 'Link on' : 'Linking'} “${words.length > 60 ? `${words.slice(0, 57)}…` : words}”`;
+  root.addEventListener('focusin', (e) => {
+    const b = e.target.closest && e.target.closest('button');
+    if (b && b.matches(':focus-visible')) showTip(b, b.title);
+    else hideTip(root);
+  });
   input.value = anchor ? anchor.getAttribute('href') || '' : '';
-  // Pressing a button keeps focus in the field, so the edit does not end on the way to the click.
+  // Pressing a button or a page keeps focus in the field, so the edit does not end on the way to the click.
   root.addEventListener('mousedown', (e) => e.target !== input && e.preventDefault());
   root.querySelector('form').addEventListener('submit', (e) => {
     e.preventDefault();
-    applyLink(input.value);
+    if (linkEditor && linkEditor.input === input) applyLink(chosenDestination());
   });
-  const remove = root.querySelector('button[type="button"]');
-  if (remove) remove.addEventListener('click', () => applyLink(''));
+  root.querySelector('[data-act="remove"]')?.addEventListener('click', removeLink);
+  root.querySelector('[data-act="cancel"]').addEventListener('click', () => closeLinkEditor('cancel'));
   // Typing again clears what was said about the last destination, and any answer still on its way about it.
   input.addEventListener('input', () => {
     input.removeAttribute('aria-invalid');
     error.hidden = true;
-    error.textContent = '';
-    if (linkEditor && linkEditor.input === input) linkEditor.check = null;
+    error.lastElementChild.textContent = '';
+    alert.textContent = '';
+    if (linkEditor && linkEditor.input === input) {
+      clearTimeout(linkEditor.alertTimer);
+      linkEditor.check = null;
+      linkEditor.finish = false;
+      showPages();
+    }
   });
   root.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.isComposing || e.keyCode === 229) return;
+    const ed = linkEditor;
+    if (!ed || ed.input !== input) return;
     if (e.key === 'Escape') {
       e.preventDefault();
-      closeLinkEditor(true);
+      closeLinkEditor('cancel');
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target === input && ed.pages.length) {
+      e.preventDefault();
+      activatePage(ed.active < 0 && e.key === 'ArrowUp' ? ed.pages.length - 1 : ed.active + (e.key === 'ArrowDown' ? 1 : -1));
+    } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      // Done from the field: a changed destination (the page chosen below, when one is) is applied first, and the
+      // edit ends once it is taken. Nothing typed, or the link's own destination, changes nothing.
+      e.preventDefault();
+      const to = chosenDestination().trim();
+      const was = ed.anchor ? ed.anchor.getAttribute('href') || '' : '';
+      if (!to || to === was.trim()) {
+        closeLinkEditor(false);
+        endEditByKey(commitEdit);
+      } else {
+        ed.finish = true;
+        applyLink(to);
+      }
     }
   });
   root.addEventListener('focusout', (e) => {
@@ -2808,24 +3082,35 @@ function openLinkEditor() {
     // Leaving the field ends the edit (a destination still being checked is left out, and the editor told).
     commitEdit();
   });
-  linkEditor = { host, input, error, range, check: null };
+  linkEditor = { host, input, error, alert, list, range, before, backward, anchor, check: null, finish: false, pages: [], active: -1 };
+  // The toolbar gives its place to the field, which comes back to the toolbar when it closes.
+  if (toolbar) toolbar.host.style.visibility = 'hidden';
   document.documentElement.appendChild(host);
-  // Measured once it is in the page (its width is LINK_EDITOR_ROOM, or the window's less a margin): it starts where the
-  // selected words do, whichever way they run.
-  host.style.left = `${Math.round(atTextStart(editing.el, box, host.getBoundingClientRect().width || LINK_EDITOR_ROOM))}px`;
+  markLinkWords(range);
   input.focus();
   input.select();
+  // In sight with the words it links: the page scrolls if the field, its pages listed, would run past the frame.
+  showPages();
 }
+/**
+ * Close the link field, back to the toolbar. `restore` puts the keyboard back in the text: true selects the words the
+ * link was for (after it is applied or removed), 'cancel' puts back the caret or selection the field opened on.
+ */
 function closeLinkEditor(restore) {
   if (!linkEditor) return;
-  const { host, range } = linkEditor;
+  const { host, range, before, backward } = linkEditor;
   linkEditor = null;
   host.remove();
+  unmarkLinkWords();
+  if (toolbar) toolbar.host.style.visibility = '';
   if (restore && editing) {
     editing.el.focus();
     const s = getSelection();
-    s.removeAllRanges();
-    s.addRange(range);
+    if (restore === 'cancel' && backward) s.setBaseAndExtent(before.endContainer, before.endOffset, before.startContainer, before.startOffset);
+    else {
+      s.removeAllRanges();
+      s.addRange(restore === 'cancel' ? before : range);
+    }
   }
   updateToolbar();
 }
@@ -2836,13 +3121,15 @@ function closeLinkEditor(restore) {
  */
 function applyLink(raw) {
   const text = raw.trim();
-  if (!text) {
-    closeLinkEditor(true);
-    document.execCommand('unlink');
-    return;
-  }
+  // Nothing to link to: the field stays open and says what it needs (a link comes off only with Remove link, and
+  // Escape leaves without a change).
+  if (!text) return linkProblem(pagesFor('').length ? 'Enter a destination, or choose a page below.' : 'Enter a page address such as /about/, a web address, an email address or a phone number.');
   const href = /^[^\s@/:]+@[^\s@/]+\.[^\s@/]+$/.test(text) ? `mailto:${text}` : /^\+?\(?\d[\d ().-]{5,}$/.test(text) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(text) ? `tel:${text}` : /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(text) ? `https://${text}` : text;
-  if (href.length > 2000 || !/^(https?:\/\/\S|mailto:\S|tel:\S|#\S|\/)/i.test(href)) return linkProblem('Use a page address such as /about/, a web address, an email address or a phone number.');
+  if (href.length > 2000 || !/^(https?:\/\/\S|mailto:\S|tel:\S|#\S|\/)/i.test(href)) {
+    // A page's name, or part of one: the pages it could mean are listed under the refusal, so it points there first.
+    const pages = pagesFor(text);
+    return linkProblem(pages.length === 1 ? `Choose ${pages[0].title} below to use its page address.` : pages.length ? 'Choose a page below, or enter a web address, email address or phone number.' : 'Use a page address such as /about/, a web address, an email address or a phone number.');
+  }
   if (!linkRangeLive()) return linkProblem('The words to link have changed. Close this and select them again.');
   linkEditor.check = { id: ++linkChecks, href };
   send('checkLink', { editId: editing.editId, check: linkEditor.check.id, href });
@@ -2877,6 +3164,8 @@ function linkChecked(payload) {
     }
   // The link's options are set after the browser's input: what is kept of the edit has them too.
   keepTyped();
+  // ⌘↩ in the field: the link is in, and the edit is done.
+  if (ed.finish && editing) endEditByKey(commitEdit);
 }
 /** The part of a text node's words a range covers: a range that only reaches an element's edge covers none of it. */
 function coveredText(range, t) {
@@ -2909,45 +3198,71 @@ function linkRangeLive() {
 }
 function linkProblem(message) {
   if (!linkEditor) return;
+  linkEditor.finish = false;
   linkEditor.input.setAttribute('aria-invalid', 'true');
-  linkEditor.error.textContent = message;
+  linkEditor.error.lastElementChild.textContent = message;
   linkEditor.error.hidden = false;
+  // Said again even when it is the same refusal: the live region is emptied first, then given the words.
+  const { alert } = linkEditor;
+  alert.textContent = '';
+  clearTimeout(linkEditor.alertTimer);
+  linkEditor.alertTimer = setTimeout(() => {
+    if (alert.isConnected && linkEditor && linkEditor.alert === alert) alert.textContent = message;
+  }, 50);
+  keepLinkInSight();
 }
 // ---------------------------------------------------------------------------
 // Formatting toolbar: visible link and list controls while rich text is edited
 // ---------------------------------------------------------------------------
 
-const TOOLBAR_CSS = `
-  [role='toolbar'] { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 8px; background: #1b1d21; box-shadow: 0 6px 24px rgb(0 0 0 / 0.32); }
-  button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #f4f5f7; cursor: pointer; }
-  button:hover:not([aria-disabled='true']), button:focus-visible { background: #40444d; outline: none; }
-  button:focus-visible { box-shadow: 0 0 0 2px #7aa7ff; }
-  button[aria-pressed='true'] { background: #2f4a7a; }
-  button[aria-disabled='true'] { opacity: 0.4; cursor: default; }
-  svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-  i { width: 1px; height: 18px; margin: 0 3px; background: #4a4e57; }
-`;
-const TOOLBAR_BUTTONS = [
-  { cmd: 'link', label: 'Link', icon: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>' },
-  { cmd: 'ul', label: 'Bulleted list', icon: '<path d="M3 6h.01M3 12h.01M3 18h.01M8 6h13M8 12h13M8 18h13"/>', gap: true },
-  { cmd: 'ol', label: 'Numbered list', icon: '<path d="M10 6h11M10 12h11M10 18h11M4 6h1v4M4 10h2M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>' },
-  { cmd: 'add', label: 'Add item', icon: '<path d="M5 12h14M12 5v14"/>', gap: true },
-  { cmd: 'remove', label: 'Remove item', icon: '<path d="M5 12h14"/>' },
-  { cmd: 'up', label: 'Move item up', icon: '<path d="m5 12 7-7 7 7M12 19V5"/>' },
-  { cmd: 'down', label: 'Move item down', icon: '<path d="M12 5v14m7-7-7 7-7-7"/>' }
+/**
+ * The toolbar's groups, in the Inspector's order (RichTextField GROUPS): marks, the link, the kinds of list, then the
+ * list item commands, which show only while the caret is in a list.
+ */
+const TOOLBAR_GROUPS = [
+  [
+    { cmd: 'bold', label: 'Bold', key: 'B' },
+    { cmd: 'italic', label: 'Italic', key: 'I' }
+  ],
+  [{ cmd: 'link', label: 'Link', key: 'K' }],
+  [
+    { cmd: 'ul', label: 'Bulleted list' },
+    { cmd: 'ol', label: 'Numbered list' }
+  ],
+  [
+    { cmd: 'add', label: 'Add item' },
+    { cmd: 'remove', label: 'Remove item' },
+    { cmd: 'up', label: 'Move item up' },
+    { cmd: 'down', label: 'Move item down' }
+  ]
 ];
+const ITEM_COMMANDS = new Set(['add', 'remove', 'up', 'down']);
 const NEW_ITEM = 'New item';
 
-/** Shown while rich text is edited: link and list commands, reached with a press or with Tab from the text. */
+/** Shown while rich text is edited: marks, link and list commands, reached with a press or with Tab from the text. */
 function openToolbar() {
   closeToolbar();
   const host = editorHost();
   host.style.cssText = 'position: fixed; z-index: 2147483646; left: 0; top: 0;';
   const root = host.attachShadow({ mode: 'open' });
-  root.innerHTML = `<style>${TOOLBAR_CSS}</style><div role="toolbar" aria-label="Text formatting">${TOOLBAR_BUTTONS.map(
-    (b, i) => `${b.gap ? '<i aria-hidden="true"></i>' : ''}<button type="button" data-cmd="${b.cmd}" aria-label="${b.label}" title="${b.label}" tabindex="${i ? -1 : 0}"><svg viewBox="0 0 24 24" aria-hidden="true">${b.icon}</svg></button>`
-  ).join('')}</div>`;
+  let first = true;
+  root.innerHTML = `<style>${CHROME_CSS}</style><div class="wrap"><div class="bar row" role="toolbar" aria-label="Text formatting">${TOOLBAR_GROUPS.map(
+    (g, gi) =>
+      `${gi ? `<i aria-hidden="true"${ITEM_COMMANDS.has(g[0].cmd) ? ' data-items' : ''}></i>` : ''}${g
+        .map((b) => {
+          const html = `<button type="button" data-cmd="${b.cmd}" aria-label="${b.label}" title="${b.key ? `${b.label} (${keyName(b.key)})` : b.label}" tabindex="${first ? 0 : -1}">${glyph(b.cmd)}</button>`;
+          first = false;
+          return html;
+        })
+        .join('')}`
+  ).join('')}</div><div class="tip" aria-hidden="true" hidden></div><span class="sr" role="status"></span></div>`;
   const buttons = [...root.querySelectorAll('button')];
+  // Keyboard focus shows what the button does (and why it is unavailable), as hovering does.
+  root.addEventListener('focusin', (e) => {
+    const b = e.target.closest && e.target.closest('button');
+    if (b && b.matches(':focus-visible')) showTip(b, b.title);
+  });
+  root.addEventListener('focusout', () => hideTip());
   root.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('button');
     if (b && toolbar && toolbar.root === root) runToolbarCommand(b.dataset.cmd);
@@ -2960,10 +3275,10 @@ function openToolbar() {
     if (to && (root.contains(to) || to === editing.el || (linkEditor && to === linkEditor.host))) return;
     commitEdit();
   });
-  toolbar = { host, root, buttons, range: null, backward: false };
+  toolbar = { host, root, buttons, items: root.querySelector('[data-items]'), tip: root.querySelector('.tip'), status: root.querySelector('[role="status"]'), tipTimer: 0, range: null, backward: false };
   document.documentElement.appendChild(host);
-  addEventListener('scroll', placeToolbar, { capture: true, passive: true });
-  addEventListener('resize', placeToolbar);
+  addEventListener('scroll', placeChrome, { capture: true, passive: true });
+  addEventListener('resize', placeChrome);
   editing.el.addEventListener('input', onToolbarInput);
   rememberRange();
   updateToolbar();
@@ -2972,29 +3287,14 @@ function closeToolbar() {
   if (!toolbar) return;
   const { host } = toolbar;
   toolbar = null;
-  removeEventListener('scroll', placeToolbar, { capture: true });
-  removeEventListener('resize', placeToolbar);
+  removeEventListener('scroll', placeChrome, { capture: true });
+  removeEventListener('resize', placeChrome);
   if (editing) editing.el.removeEventListener('input', onToolbarInput);
   host.remove();
 }
 function onToolbarInput() {
   rememberRange();
   updateToolbar();
-}
-/**
- * Below the text, or at the foot of the window when that is off screen; always inside it. Never above the text:
- * the editor's selection chip sits there (or inside its top edge), over the page, where it would take the presses.
- */
-function placeToolbar() {
-  if (!toolbar || !editing) return;
-  const r = editing.el.getBoundingClientRect();
-  const bar = toolbar.host.getBoundingClientRect();
-  const h = bar.height || 34;
-  // No room below: the end of the window away from the text's top, where the chip is.
-  const top = r.bottom + 6 + h <= innerHeight - 4 ? Math.max(4, r.bottom + 6) : r.top > innerHeight / 2 ? 4 : Math.max(4, innerHeight - h - 4);
-  const left = atTextStart(editing.el, r, bar.width || 260);
-  toolbar.host.style.top = `${Math.round(top)}px`;
-  toolbar.host.style.left = `${Math.round(left)}px`;
 }
 /** The author's selection in the text, kept while the toolbar or the link field has focus. */
 function rememberRange() {
@@ -3023,24 +3323,50 @@ const siblingItem = (li, dir) => {
   const n = dir < 0 ? li.previousElementSibling : li.nextElementSibling;
   return n && n.tagName === 'LI' ? n : null;
 };
+/**
+ * Whether a mark (`strong, b` or `em, i`) is on: on every word the selection covers, or, at a caret, where it is (or
+ * what the browser will type next, which ⌘B with nothing selected changes).
+ */
+function markOn(r, sel, command) {
+  if (!r) return false;
+  const on = (n) => {
+    const m = elementOf(n) && elementOf(n).closest(sel);
+    return !!m && editing.el.contains(m);
+  };
+  if (r.collapsed) {
+    const live = editing.el.contains(getSelection().focusNode);
+    return live ? document.queryCommandState(command) : on(r.startContainer);
+  }
+  let any = false;
+  const walker = document.createTreeWalker(editing.el, NodeFilter.SHOW_TEXT);
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+    if (!coveredText(r, t).trim()) continue;
+    if (!on(t)) return false;
+    any = true;
+  }
+  return any;
+}
 function toolbarState() {
   const r = toolbar.range;
-  const at = r && elementOf(r.commonAncestorContainer);
-  const a = at && at.closest('a');
-  const inLink = !!a && editing.el.contains(a);
+  const inLink = !!r && !!linkAt(r);
   const li = currentItem();
   const list = li && li.parentElement;
   // Text whose own element is the list (an older code component's) is always that list.
   const rootList = editing.el.tagName === 'UL' || editing.el.tagName === 'OL';
+  const first = !!li && !siblingItem(li, -1);
+  const last = !!li && !siblingItem(li, 1);
   return {
-    link: { disabled: !inLink && (!r || r.collapsed), label: inLink ? 'Edit link' : 'Link' },
+    bold: { pressed: markOn(r, 'strong, b', 'bold') },
+    italic: { pressed: markOn(r, 'em, i', 'italic') },
+    // In a link, the button edits it and wears the chosen face; with nothing selected there is nothing to link.
+    link: { disabled: !inLink && (!r || r.collapsed), on: inLink, label: inLink ? 'Edit link' : 'Link', title: inLink ? `Edit link (${keyName('K')})` : !r || r.collapsed ? `Select words to add a link (${keyName('K')})` : `Link (${keyName('K')})` },
     // A check list shows check marks, not bullets: Bulleted list turns it into one.
     ul: { disabled: rootList, pressed: !!list && list.tagName === 'UL' && !list.classList.contains('so-rich--check') },
     ol: { disabled: rootList, pressed: !!list && list.tagName === 'OL' },
-    add: { disabled: !li },
-    remove: { disabled: !li },
-    up: { disabled: !li || !siblingItem(li, -1) },
-    down: { disabled: !li || !siblingItem(li, 1) }
+    add: { hidden: !li },
+    remove: { hidden: !li },
+    up: { hidden: !li, disabled: first, title: first ? 'Move item up: it is the first item' : 'Move item up' },
+    down: { hidden: !li, disabled: last, title: last ? 'Move item down: it is the last item' : 'Move item down' }
   };
 }
 function updateToolbar() {
@@ -3048,21 +3374,97 @@ function updateToolbar() {
   const state = toolbarState();
   for (const b of toolbar.buttons) {
     const st = state[b.dataset.cmd];
-    if (st.label) {
-      b.setAttribute('aria-label', st.label);
-      b.title = st.label;
-    }
+    if (st.label) b.setAttribute('aria-label', st.label);
+    if (st.title) b.title = st.title;
     if (st.pressed !== undefined) b.setAttribute('aria-pressed', String(st.pressed));
+    b.classList.toggle('on', !!st.on);
+    b.hidden = !!st.hidden;
     if (st.disabled) b.setAttribute('aria-disabled', 'true');
     else b.removeAttribute('aria-disabled');
   }
-  placeToolbar();
+  if (toolbar.items) toolbar.items.hidden = !currentItem();
+  const focused = toolbar.root.activeElement;
+  if (focused && !toolbar.tip.hidden && focused.matches(':focus-visible')) showTip(focused, focused.title);
+  // The one Tab stop moves to the list's kind when the button that held it is no longer shown.
+  const stop = toolbar.buttons.find((x) => x.tabIndex === 0);
+  if (!stop || stop.hidden) {
+    const to = toolbar.buttons.find((x) => (x.dataset.cmd === 'ul' || x.dataset.cmd === 'ol') && x.getAttribute('aria-pressed') === 'true') || toolbar.buttons[0];
+    for (const x of toolbar.buttons) x.tabIndex = x === to ? 0 : -1;
+  }
+  placeChrome();
+}
+/** Where the caret, or the selection's end, is on screen, inside the text being edited; null when it has no box. */
+function caretRect() {
+  if (!editing) return null;
+  const s = getSelection();
+  if (!s.rangeCount || !editing.el.contains(s.getRangeAt(0).startContainer)) return null;
+  const range = s.getRangeAt(0);
+  const rects = range.getClientRects();
+  const r = rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
+  // A caret at a line's end, or in an empty line, can have no box at all.
+  return r && (r.width || r.height) ? r : null;
+}
+/**
+ * Bring the words being edited into sight, clear of the site's header, with room under them for controls `h` screen
+ * pixels tall, before the controls take the keyboard: the whole text when it fits, else the caret's line.
+ */
+function revealEdit(h, range) {
+  if (!editing) return;
+  const k = 1 / chromeScale;
+  const roof = coveredTop() + 16 * k;
+  const floor = document.documentElement.clientHeight - CHROME_EDGE * k;
+  const need = (h || 30) * k + CHROME_GAP * k;
+  const el = editing.el.getBoundingClientRect();
+  const words = range && range.getClientRects();
+  const target = words && words.length ? words[words.length - 1] : caretRect();
+  const at = el.height + need <= floor - roof ? el : target || el;
+  if (at.top < roof) window.scrollBy({ top: at.top - roof, behavior: 'instant' });
+  else if (at.bottom + need > floor) window.scrollBy({ top: Math.min(at.bottom + need - floor, at.top - roof), behavior: 'instant' });
+}
+/** The tip under a button of the toolbar or the link field (over it, at the frame's foot). */
+function showTip(button, text) {
+  const tip = button.getRootNode().querySelector('.tip');
+  if (!tip || !text) return;
+  if (toolbar) clearTimeout(toolbar.tipTimer);
+  tip.textContent = text;
+  tip.hidden = false;
+  const wrap = tip.parentElement;
+  const offset = (el) => {
+    let x = 0;
+    let y = 0;
+    for (let n = el; n && n !== wrap; n = n.offsetParent) {
+      x += n.offsetLeft;
+      y += n.offsetTop;
+    }
+    return { x, y };
+  };
+  const at = offset(button);
+  tip.style.left = `${Math.max(0, Math.min(at.x, wrap.offsetWidth - tip.offsetWidth))}px`;
+  // Clear of everything the controls show: under the whole link field (its refusal and pages included), else above it.
+  const whole = !!wrap.querySelector('form');
+  tip.style.top = `${(whole ? wrap.offsetHeight : at.y + button.offsetHeight) + 6}px`;
+  if (tip.getBoundingClientRect().bottom > document.documentElement.clientHeight) tip.style.top = `${(whole ? 0 : at.y) - tip.offsetHeight - 6}px`;
+}
+function hideTip(root) {
+  if (toolbar) clearTimeout(toolbar.tipTimer);
+  const tip = (root || (toolbar && toolbar.root))?.querySelector('.tip');
+  if (tip) tip.hidden = true;
+}
+/** Say briefly why a command did nothing (⌘K with no words selected): under its button, and to a screen reader. */
+function say(message, cmd) {
+  if (!toolbar) return;
+  const b = toolbar.buttons.find((x) => x.dataset.cmd === cmd);
+  if (b && !b.hidden) showTip(b, message);
+  toolbar.status.textContent = '';
+  setTimeout(() => toolbar && (toolbar.status.textContent = message), 50);
+  toolbar.tipTimer = setTimeout(hideTip, 2500);
 }
 function focusToolbar() {
   if (!toolbar) return;
+  revealEdit(toolbar.host.getBoundingClientRect().height * chromeScale);
   rememberRange();
   updateToolbar();
-  const b = toolbar.buttons.find((x) => x.tabIndex === 0) || toolbar.buttons[0];
+  const b = toolbar.buttons.find((x) => x.tabIndex === 0 && !x.hidden) || toolbar.buttons[0];
   b.focus();
 }
 /** Focus back in the text, with the selection it had. */
@@ -3078,17 +3480,17 @@ function restoreText() {
     s.addRange(range);
   }
 }
-/** One Tab stop: the arrow keys, Home and End move between buttons; Escape and Shift+Tab go back to the text. */
+/** One Tab stop: the arrow keys, Home and End move between the buttons shown; Escape and Shift+Tab go back to the text. */
 function onToolbarKey(e) {
   e.stopPropagation();
   if (e.isComposing || e.keyCode === 229 || !toolbar) return;
-  const list = toolbar.buttons;
+  const list = toolbar.buttons.filter((b) => !b.hidden);
   const from = list.indexOf(toolbar.root.activeElement);
   const to = e.key === 'ArrowRight' ? from + 1 : e.key === 'ArrowLeft' ? from - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : null;
   if (to !== null) {
     e.preventDefault();
     const next = list[(to + list.length) % list.length];
-    for (const b of list) b.tabIndex = b === next ? 0 : -1;
+    for (const b of toolbar.buttons) b.tabIndex = b === next ? 0 : -1;
     next.focus();
   } else if (e.key === 'Escape' || (e.key === 'Tab' && e.shiftKey)) {
     e.preventDefault();
@@ -3102,7 +3504,7 @@ function onToolbarKey(e) {
 function runToolbarCommand(cmd) {
   if (!editing || !toolbar) return;
   const b = toolbar.buttons.find((x) => x.dataset.cmd === cmd);
-  if (!b || b.getAttribute('aria-disabled') === 'true') return;
+  if (!b || b.hidden || b.getAttribute('aria-disabled') === 'true') return;
   for (const x of toolbar.buttons) x.tabIndex = x === b ? 0 : -1;
   if (linkEditor) {
     const open = cmd === 'link';
@@ -3111,7 +3513,8 @@ function runToolbarCommand(cmd) {
   }
   restoreText();
   if (cmd === 'link') return openLinkEditor();
-  if (cmd === 'ul' || cmd === 'ol') toggleList(cmd);
+  if (cmd === 'bold' || cmd === 'italic') document.execCommand(cmd);
+  else if (cmd === 'ul' || cmd === 'ol') toggleList(cmd);
   else {
     const li = currentItem();
     if (!li) return;
@@ -5900,7 +6303,11 @@ window.addEventListener('message', async (e) => {
       setTyped(m.payload.target);
       break;
     case 'beginTextEdit':
+      setChrome(m.payload);
       beginTextEdit(m.payload.desc, m.payload.editId, m.payload.hit, m.payload.rich, m.payload.copyOnly, m.payload.within);
+      break;
+    case 'chromeScale':
+      setChrome(m.payload);
       break;
     case 'linkChecked':
       linkChecked(m.payload);
