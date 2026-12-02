@@ -4053,6 +4053,20 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     expect(planPostImport(dropped, await read(wxr([post]), dropped), '2026-11-24').posts[0]).not.toHaveProperty('redirectFrom');
   });
 
+  it('keeps an imported page’s WordPress address working when the page moves before any export (#3092)', async () => {
+    const s = site();
+    const about = page(31, { title: 'About us', 'wp:post_name': 'about-us', link: 'https://old.example/about-us/', 'wp:status': 'publish' }, '<p>Words.</p>');
+    const first = commit(s, await read(wxr([about]), s)).after;
+    const id = importedPageId('https://old.example', '31');
+    expect([first.pages[id].route, first.published?.pages ?? {}]).toEqual(['/about-us/', {}]);
+    const kept = (state: ProjectState) => redirectRecords(state).flatMap((r) => (r.pageId === id ? [r.from] : []));
+    const moved = applyOperations(first, [{ type: 'page.update', pageId: id, route: '/our-story/' }] as EditOperation[]).state;
+    expect([moved.pages[id].route, kept(moved)]).toEqual(['/our-story/', ['/about-us/']]);
+    // Moved again, the WordPress address still leads to where it is now, and the passing one is not kept.
+    const again = applyOperations(moved, [{ type: 'page.update', pageId: id, route: '/company/' }] as EditOperation[]).state;
+    expect(kept(again)).toEqual(['/about-us/']);
+  });
+
   it('gives an old category address a post already here now has to the category’s archive, skipping or updating it', async () => {
     const s = site();
     const filed = '<category domain="category" nicename="soil"><![CDATA[Soil]]></category>';

@@ -42,8 +42,16 @@ export function publishedOwnerAt(state: Pick<ProjectState, 'published'>, address
   return entryId !== undefined ? { entryId } : undefined;
 }
 
-/** Whether `address` was exported as the address of the page `pageId`, so it is kept working when the page leaves it. */
-export const wasPublishedFor = (state: Pick<ProjectState, 'published'>, address: string, pageId: string): boolean => publishedPageAt(state, address) === pageId;
+/**
+ * Whether `address` was published as the address of the page `pageId`, so it is kept working when the page leaves it:
+ * an export delivered it for the page, or the page was live there on the website a WordPress import brought it from
+ * (PageDoc.liveAddress, #3092), which visitors and search engines had before any export.
+ */
+export function wasPublishedFor(state: Pick<ProjectState, 'published'> & { pages?: Record<string, { liveAddress?: unknown }> }, address: string, pageId: string): boolean {
+  if (publishedPageAt(state, address) === pageId) return true;
+  const live = state.pages && Object.hasOwn(state.pages, pageId) ? state.pages[pageId]?.liveAddress : undefined;
+  return typeof live === 'string' && live === address.toLowerCase();
+}
 
 const sameOwner = (a: { pageId?: unknown; entryId?: unknown }, b: AddressOwner) => ('pageId' in b ? a.pageId === b.pageId : a.entryId === b.entryId);
 

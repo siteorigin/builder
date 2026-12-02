@@ -1484,6 +1484,8 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
   const language = op.language?.trim();
   if (language && !isLanguageCode(language)) fail(LANGUAGE_CODE_ERROR);
   if (language) page.language = language;
+  // An imported page's address, live on the website it came from: kept working once the page moves (#3092).
+  if (op.liveAddress) page.liveAddress = route.toLowerCase();
   // The starter's sections, from the components the theme has (see page-starters).
   if (op.starter) addPageStarter(state, page, op.starter);
   state.pages[id] = page;
@@ -1967,6 +1969,8 @@ function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult 
   delete page.translationGroup;
   // Nor is it the page a WordPress import filled: a later import updates the original.
   delete page.importedFrom;
+  // Nor was it ever live at the original's old address.
+  delete page.liveAddress;
   // Its own browser title and canonical URL say which page it is, so the copy starts without them, as a copied post
   // does: a kept canonical URL would tell search engines the copy is the original. A navigation label names the
   // original's title, so a copy under another title starts without it too.

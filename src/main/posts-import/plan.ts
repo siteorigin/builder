@@ -135,6 +135,11 @@ export interface PlannedPage {
   redirectFrom?: string;
   /** That old address, when it can't keep working (its note says why). */
   lostAddress?: string;
+  /**
+   * Its route is the address it was live at on the old site: the page keeps that address working once it moves, as
+   * an exported one is, since visitors and search engines had it before any export (#3092).
+   */
+  liveAddress?: true;
   /** It was the old site's front page, whose address (the website's own) stays with the project's Home page. */
   frontPage?: true;
   /**
@@ -1188,6 +1193,8 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
         notes.push(`Its old address (${p.oldPath}) can’t keep working, because ${why.charAt(0).toLowerCase()}${why.slice(1).replace(/\.$/, '')}.`);
       }
     }
+    // Published at the source at the address it keeps here: that address was live before any export (#3092).
+    const liveAddress = p !== intoHome && !frontPage && !p.draft && !p.unread && at !== null && at !== '/' && lower(at) === lower(pr);
     return {
       key: p.key,
       from: p.from,
@@ -1197,6 +1204,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
       ...(redirectFrom ? { redirectFrom } : {}),
       ...(lostAddress ? { lostAddress } : {}),
+      ...(liveAddress ? { liveAddress: true as const } : {}),
       ...(frontPage ? { frontPage: true as const } : {}),
       ...(p === intoHome ? { intoHome: { importedFrom: wordpressId(p)!, ...(!homePage!.rootIds.length ? pageIntro(state, title.text) : {}) } } : {}),
       draft,
@@ -2479,7 +2487,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   // once the entries it may link to are made too (#2278), each section named so a later update finds it (#2276).
   const pages = plan.pages.filter((p) => !p.existing);
   for (const p of pages) {
-    if (!p.intoHome) ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, starter: 'intro', ...(p.draft ? { draft: true } : {}) } as EditOperation);
+    if (!p.intoHome) ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, starter: 'intro', ...(p.draft ? { draft: true } : {}), ...(p.liveAddress ? { liveAddress: true } : {}) } as EditOperation);
     const socialImage = p.socialImage ? assetIds.get(p.socialImage) : undefined;
     // Home has settings of its own already, so what the source resets is reset there too.
     const seo = { ...seoFields(p.seo, !!p.intoHome), ...(socialImage ? { socialImage } : {}) };
