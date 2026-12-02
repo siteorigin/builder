@@ -3949,13 +3949,13 @@ export function Canvas() {
         </p>
         {/* Said once when a page with forms opens, for an author whose focus stays in the page and never meets the panel. */}
         <p className="sr-only" role="status">
-          {formsShown ? `Form sends are practice in Preview. ${practiceSentNote(shownForms, studioView ? null : origin)}` : ''}
+          {formsShown ? `Form sends are practice in Preview. ${practiceSentNote(forms, origin, !!studioView)}` : ''}
         </p>
         {formsShown && (
           <FormPractice
             key={formsView}
             forms={shownForms}
-            sentNote={practiceSentNote(shownForms, studioView ? null : origin)}
+            sentNote={practiceSentNote(forms, origin, !!studioView)}
             practice={practice}
             onPractice={setPractice}
             last={lastSend}

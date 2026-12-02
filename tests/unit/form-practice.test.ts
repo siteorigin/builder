@@ -132,9 +132,18 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
       expect(practiceSentNote([FORM, code], PREVIEW)).toBe('Only a real test, and a send to the site’s own API, is sent.');
       // An /api/ address on another site is a service's, practised like any other.
       expect(practiceSentNote([{ ...code, destination: 'https://forms.example/api/interest' }], PREVIEW)).toBe('Nothing is sent.');
-      // A page of the site's own, or no preview origin (Component Studio), sends nothing real.
+      // A page of the site's own, or no preview origin, sends nothing real.
       expect(practiceSentNote([{ ...code, destination: `${PREVIEW}/contact/` }], PREVIEW)).toBe('Nothing is sent.');
       expect(practiceSentNote([code], null)).toBe('Nothing is sent.');
+    });
+
+    it('says Component Studio’s canvas sends to the site’s own API for real, offers no real test, and practises the theme’s form there (#3039)', () => {
+      const code: PreviewForm = { ...OWN, id: 'own', live: false };
+      expect(practiceSentNote([code], PREVIEW, true)).toBe('Only a send to the site’s own API is sent.');
+      expect(practiceSentNote([FORM, code], PREVIEW, true)).toBe('Only a send to the site’s own API is sent.');
+      expect(practiceSentNote([FORM], PREVIEW, true)).toBe('Nothing is sent.');
+      // The theme's form that says it sends there (#1879) still practises in Studio.
+      expect(practiceSentNote([OWN], PREVIEW, true)).toBe('Nothing is sent.');
     });
   });
 });

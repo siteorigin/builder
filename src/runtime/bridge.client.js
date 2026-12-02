@@ -2155,15 +2155,21 @@ function carriesAnswers(submit, url, body) {
  * A write to one of the site's own API endpoints (/api/…), which the preview's server runs, reaches that endpoint, so
  * the page gets its real reply (#2828). Only a theme form that says it sends there (data-project-endpoint), just
  * submitted, keeps its practice send and confirmed live test (#1879). A component previewed on its own in Component
- * Studio is not the website's, and sends nothing real.
+ * Studio's canvas reaches those endpoints too, as its GETs there already do, so its code gets the reply it will get
+ * on the site (#3039); its other sends still practise, and it is offered no live test.
  */
+/**
+ * Whether this is Component Studio's canvas, which the author uses: not a frame the editor measures a component in, nor
+ * one opened on its own to photograph it, where nothing the component's code sends on its own reaches the site.
+ */
+const studioCanvas = () => !measuring && parentWin !== window;
 function sendingForm(url, method, body, beacon = false) {
   const write = method !== 'GET' && method !== 'HEAD';
   const to = destinationOf(url);
   // Still counted once the form has left the page or the visitor has moved on: its code may be sending yet.
   const recent = lastSubmit && Date.now() - lastSubmit.at < SUBMIT_WINDOW ? lastSubmit : null;
   // A beacon has no reply for the page to read, and one from a form is still dropped.
-  if (write && !beacon && mode === 'preview' && !window.__siteoriginPreview && ownApi(to)) {
+  if (write && !beacon && mode === 'preview' && ownApi(to) && (!window.__siteoriginPreview || studioCanvas())) {
     const declares = (form) => postsForm(form) && Element.prototype.hasAttribute.call(form, 'data-project-endpoint') && postsTo(form) === to;
     if (recent) return declares(recent.form) ? recent.form : null;
     // With no submission just made, a theme form that sends there still owns the send (its code may have waited).
