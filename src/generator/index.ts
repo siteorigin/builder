@@ -144,7 +144,7 @@ import { SHOPIFY_LIBRARY } from './shopify-files.generated';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { storefrontPath } from '@shared/storefront/routes';
 import { customTemplate, TEMPLATE_KINDS, withStorefrontTemplates } from '@engine/storefront-templates';
-import { addStorefront, listsStorefront, STOREFRONT_SITEMAP, STOREFRONT_TEXT_PREFIX, storefrontPaths } from './storefront';
+import { addStorefront, CART_LOADER, CART_LOADER_FILE, listsStorefront, STOREFRONT_SITEMAP, STOREFRONT_TEXT_PREFIX, storefrontPaths } from './storefront';
 import { CART_CONTENTS_FILE, CART_DRAWER_FILE, CART_ENDPOINT_FILE, CART_PAGE_FILE, CART_TEXT_KEYS, SHOPIFY_CART_CSS, SHOPIFY_CART_FILE, SHOPIFY_CART_JS, cartConfigJs, cartContentsSvelte, cartDrawerSvelte, cartEndpointJs, cartPageSvelte, keepsCartOnServer, sellsOnline } from './shopify-cart';
 import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
@@ -7396,7 +7396,10 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
     for (const r of redirectPages(state)) if (!archived.has(redirectFile(r.from))) files.set(redirectModuleFile(r.from), file(`redirect-module:${redirectSaid(r)}${r.from}:${r.to}`, (s) => generateRedirectModule(s, r.from, r)));
   // The cart page, on a site that sells, where none of the site's own pages, entries or old addresses is; and the
   // endpoint that keeps the cart's ID, on a published website with a server (see ./shopify-cart).
-  if (sellsOnline(state) && !cartAddressTaken(state)) files.set(CART_PAGE_FILE, cartPageSvelte());
+  if (sellsOnline(state) && !cartAddressTaken(state)) {
+    files.set(CART_PAGE_FILE, cartPageSvelte());
+    if (runsOnNode(state.site)) files.set(CART_LOADER_FILE, CART_LOADER);
+  }
   if (keepsCartOnServer(state, !!opts.instrument)) files.set(CART_ENDPOINT_FILE, file('cart-endpoint', cartEndpointJs));
   // A page served as plain HTML says so in a route module beside its file (see ./static-pages): only one whose file
   // nothing written above took over. The editor's preview runs its scripts. Which pages those are decides only which

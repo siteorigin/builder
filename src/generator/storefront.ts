@@ -358,9 +358,10 @@ const ROUTES: ReadonlyArray<{ kind: RouteKind; dir: string }> = [
 ];
 
 /**
- * Whether a route file imports the storefront's library, which goes when the store does or the site is built another way.
+ * Whether a route file is one the storefront wrote (its note says so, whatever else was edited) or imports its library,
+ * which goes when the store does or the site is built another way.
  */
-export const importsStorefront = (path: string, text: string): boolean => /^src\/routes\/(?:[^/]+\/)+\+(?:page|server)(?:\.server)?\.(?:js|svelte)$/.test(path) && text.includes('lib/siteorigin/storefront/');
+export const importsStorefront = (path: string, text: string): boolean => /^src\/routes\/(?:[^/]+\/)+\+(?:page|server)(?:\.server)?\.(?:js|svelte)$/.test(path) && (text.includes('lib/siteorigin/storefront/') || text.includes('for the site’s Shopify storefront'));
 
 const routePage = (kind: RouteKind, node: boolean) =>
   node
@@ -392,6 +393,10 @@ function routeModules(kind: RouteKind, node: boolean): Array<[file: string, sour
   if (kind === 'product' || kind === 'collection') out.push(['+page.server.js', `${NOTE}import { CATALOGUE } from 'LIB/catalogue.server.js';\n\n// The pages this build makes.\nexport const prerender = true;\n\nexport const entries = () => CATALOGUE.${kind}s.map((handle) => ({ handle }));\n`]);
   return out;
 }
+
+/** The route module of the cart page (./shopify-cart) on a site with a server: never kept by a cache on the way (#3219). */
+export const CART_LOADER_FILE = 'src/routes/cart/+page.server.js';
+export const CART_LOADER = `${NOTE}export const prerender = false;\n\nexport function load({ setHeaders }) {\n\tsetHeaders({ 'cache-control': 'private, no-store' });\n}\n`;
 
 /** What the storefront's files need of the generator: each template's file under src/lib/siteorigin/, and the site's sharing image. */
 export interface StorefrontParts {

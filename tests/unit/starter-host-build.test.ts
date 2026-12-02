@@ -571,7 +571,7 @@ globalThis.fetch = async (input, init) => {
 const m = await import(${JSON.stringify(pathToFileURL(entry).href)});
 const answer = ${call};
 const out = {};
-for (const path of ['${PRODUCT}', '/venue/products/nope/', '/venue/collections/earthen-glow-vessels/', '/venue/shop/', '/venue/search/?q=candle']) {
+for (const path of ['${PRODUCT}', '/venue/products/nope/', '/venue/cart/', '/venue/collections/earthen-glow-vessels/', '/venue/shop/', '/venue/search/?q=candle']) {
   const res = await answer(new Request('https://harbour.example' + path, { redirect: 'manual' }));
   out[path] = { status: res.status, cache: res.headers.get('cache-control'), body: await res.text() };
 }
@@ -590,6 +590,7 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
     expect(product.body).toContain(`<link rel="canonical" href="https://harbour.example${PRODUCT}"`);
     expect(product.body).toMatch(/application\/ld\+json">\{[^<]*"@type":"Offer"[^<]*"price":"25\.0"/);
     expect(got['/venue/products/nope/']).toMatchObject({ status: 404, cache: 'private, no-store' });
+    expect(got['/venue/cart/']).toMatchObject({ status: 200, cache: 'private, no-store' });
     expect(got['/venue/collections/earthen-glow-vessels/'].body).toMatch(/<h1[^>]*>(<!--.*?-->)*Earthen Glow Vessels/);
     expect(product.body).toMatch(/<h1[^>]*>(<!--.*?-->)*Deep Orange Soy Candle/);
     expect(product.cache).toBe('private, no-cache');
@@ -613,7 +614,7 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
       await expect.poll(() => /http:\/\/[\d.]+:(\d+)/.exec(log)?.[1], { timeout: 20_000, message: 'the server to listen' }).toBeTruthy();
       const origin = `http://127.0.0.1:${/http:\/\/[\d.]+:(\d+)/.exec(log)![1]}`;
       const got: Record<string, { status: number; cache: string | null; body: string }> = {};
-      for (const path of [PRODUCT, '/venue/products/nope/', '/venue/collections/earthen-glow-vessels/', '/venue/shop/', '/venue/search/?q=candle']) {
+      for (const path of [PRODUCT, '/venue/products/nope/', '/venue/cart/', '/venue/collections/earthen-glow-vessels/', '/venue/shop/', '/venue/search/?q=candle']) {
         const res = await fetch(origin + path, { redirect: 'manual' });
         got[path] = { status: res.status, cache: res.headers.get('cache-control'), body: await res.text() };
       }

@@ -43,7 +43,9 @@ describe('the storefront’s files', () => {
       expect(text(files, `src/routes/${r}/+page.server.js`)).toContain('prerender = false');
       expect(files.has(`src/routes/${r}/+page.js`), r).toBe(false);
     }
-    // The cart is #3221's: its page has no data of its own, and its endpoint keeps nothing on the way.
+    // The cart is #3221's: neither its page nor its endpoint is kept on the way.
+    expect(text(files, 'src/routes/cart/+page.server.js')).toContain("'private, no-store'");
+    expect(generateProject(site()).has('src/routes/cart/+page.server.js')).toBe(false);
     expect(text(files, 'src/routes/api/siteorigin/cart/+server.js')).toContain("'private, no-store'");
     expect(files.has('src/lib/siteorigin/storefront/storefront.server.js')).toBe(true);
     expect(files.has('src/lib/siteorigin/storefront/ask.js')).toBe(false);
@@ -162,7 +164,9 @@ describe('a storefront loader edited outside the app, then made obsolete by a sw
     try {
       for (const path of ['src/routes/shop/+page.server.js', 'src/routes/search/+page.server.js']) {
         const file = join(dir, path);
-        writeFileSync(file, `${readFileSync(file, 'utf8')}// mine\n`);
+        // The first keeps only its note and the flag that would stop a static build.
+        const own = readFileSync(file, 'utf8');
+        writeFileSync(file, path.includes('/shop/') ? `${own.split('\n')[0]}\nexport const prerender = false;\n` : `${own}// mine\n`);
       }
       await s.apply({ operations: [{ type: 'site.update', deployTarget: 'static' }] }, { label: 'Static' });
       for (const path of ['src/routes/shop/+page.server.js', 'src/routes/search/+page.server.js']) {
