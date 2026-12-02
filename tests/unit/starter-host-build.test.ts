@@ -35,6 +35,9 @@ import { serverArtifact } from '../../src/main/hosting/publish';
 import { entryConfig, loadNetlifyBootstrap, netlifyPayload } from '../../src/main/hosting/netlify-build';
 import { readZipEntries } from '../../src/main/unzip';
 
+/** The release's unit run has no browser: the checks that open a page in one skip themselves there. */
+const browserInstalled = existsSync(chromium.executablePath());
+
 const STARTER = join(__dirname, '../../templates/sveltekit-brochure/files');
 const npmCli = join(dirname(createRequire(import.meta.url).resolve('npm/package.json')), 'bin', 'npm-cli.js');
 
@@ -674,7 +677,7 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
     expect(existsSync(join(site, 'build/_shop/index.html'))).toBe(true);
   }, CASE_MS);
 
-  it('keeps the pages of one list when the store does not give the other, and shows a product back in the store since', async () => {
+  it.skipIf(!browserInstalled)('keeps the pages of one list when the store does not give the other, and shows a product back in the store since', async () => {
     write('static');
     const { code, out } = await npmBuild(withStore({ STORE_PART: 'collections', STORE_MISSING: 'rust-red-campfire-candle' }));
     expect(code, out).toBe(0);
@@ -705,7 +708,7 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
     }
   }, CASE_MS);
 
-  it('is still built while the store does not answer, and a deep link then asks it in the browser', async () => {
+  it.skipIf(!browserInstalled)('is still built while the store does not answer, and a deep link then asks it in the browser', async () => {
     write('static');
     const { code, out } = await npmBuild(withStore({ STORE_DOWN: '1' }));
     expect(code, out).toBe(0);
