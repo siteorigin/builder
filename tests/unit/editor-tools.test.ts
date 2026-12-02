@@ -291,7 +291,7 @@ describe('A question about reviewing with others is grounded in what Builder off
   it('tells a larger model when a live session ends, and that capturing an edition is not saving its sheet', async () => {
     const system = await systemFor('Explain which review work is available while the host is closed.', 'ask', native);
     expect(system).toContain("it ends when the host ends it, closes the project or the session's time runs out");
-    expect(system).toContain('kept in the project; saving it as an HTML review sheet is a separate step (Save HTML review sheet)');
+    expect(system).toContain('kept in the project; saving it as an HTML review sheet is a separate step: the Save as one file button on the edition in Client review');
     expect(system).toContain("The pictured site's links, menus and forms do not work in it, it never changes after it is captured");
   });
 
