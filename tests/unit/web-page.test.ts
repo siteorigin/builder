@@ -262,6 +262,15 @@ describe('the addresses the author names', () => {
     expect(named('Use acme.com?draft=42. Is it acme.org?')).toEqual(['https://acme.com/?draft=42', 'https://acme.org/']);
     expect(named('参考https://acme.com/关于。')).toEqual([new URL('https://acme.com/关于').href]);
   });
+  it('takes an address between < and > exactly, and never the end of a longer word for one', () => {
+    expect(named('Use <https://acme.com/copy!> and [x](<https://acme.com/a_(b)>).')).toEqual(['https://acme.com/copy!', 'https://acme.com/a_(b)']);
+    // In the order written, and only as far as an address can go.
+    expect(named('http://www.acme.com/menu/ then <https://acme.com/menu> and <https://acme.com/menu\\print>')).toEqual(['http://www.acme.com/menu/', 'https://acme.com/menu', 'https://acme.com/menu']);
+    expect(named('\u212A.com and K.com')).toEqual(['https://k.com/']);
+    // Written as a word of its own, an address in another script is still one.
+    expect(named('Ein Buch von bücher.de, café.com.br oder 参考acme.com')).toEqual(['https://acme.com/']);
+  });
+
   it('takes no file name, email address, abbreviation or sentence for one', () => {
     for (const text of ['Read notes.md and hero.png', 'Write to hello@acme.com', 'a list, e.g. node.js or index.html', 'All done.It is ready', 'version 1.2.3']) expect(named(text), text).toEqual([]);
   });

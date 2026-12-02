@@ -31,3 +31,11 @@ export function modelInfo(provider: ProviderId, id: string) {
   }
   return PROVIDER_MODELS[provider].find((m) => m.id === id) ?? { id, label: id, contextWindow: 128000, maxOutput: 32000 };
 }
+
+/**
+ * Whether a model takes a picture beside a tool's result and can see it (#3273): every model the app lists for a
+ * hosted provider does. A custom model ID, and a local model, are taken not to: a tool gives them its text alone.
+ */
+export function modelSees(provider: ProviderId, id: string): boolean {
+  return provider !== 'local' && PROVIDER_MODELS[provider].some((m) => m.id === id);
+}

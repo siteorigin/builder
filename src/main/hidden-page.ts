@@ -5,7 +5,7 @@
  * taken (main/thumb-capture). The job speaks to the page through the window's DevTools session only, so a test's
  * headless Chromium can run exactly the same steps (main/review-shot, main/page-check).
  */
-import { BrowserWindow, session as electronSession, type Session } from 'electron';
+import { BrowserWindow, session as electronSession, type Session, type WebContents } from 'electron';
 import type { CdpPage } from './review-shot';
 import { quietRequest } from '@shared/integrations';
 
@@ -45,6 +45,8 @@ export interface HiddenPageOptions {
   signal?: AbortSignal;
   /** Where the window is kept while it is open, so its owner can destroy it. */
   open?: Set<BrowserWindow>;
+  /** Set the new window's page up before it loads anything (a website's inspection keeps WebRTC off the network). */
+  prepare?: (wc: WebContents) => void;
 }
 
 /**
@@ -104,6 +106,8 @@ export async function inHiddenPage<T>(opts: HiddenPageOptions, job: (page: CdpPa
   const listeners = new Set<(method: string, params: Record<string, unknown>) => void>();
   const onMessage = (_e: unknown, method: string, params: Record<string, unknown>) => listeners.forEach((l) => l(method, params));
   try {
+    // Inside the try: a window whose preparation threw is destroyed with the rest.
+    opts.prepare?.(wc);
     // A window that has loaded nothing has no page to speak to yet: its DevTools session would never answer.
     let ready: ReturnType<typeof setTimeout> | undefined;
     const opened = await Promise.race([

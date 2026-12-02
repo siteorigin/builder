@@ -5,6 +5,7 @@
  */
 import type { EditorOpening, FieldLocation } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
+import type { ToolImage } from './types';
 
 export type { ToolError, ToolErrorCode };
 
@@ -29,6 +30,8 @@ interface Landed {
   results?: unknown[];
   /** A page measurement as the preview gave it, before it was cut to fit the result (inspect_layout). */
   report?: unknown;
+  /** A picture for a model that can see one (inspect_website), sent beside the result rather than in it. */
+  image?: ToolImage;
 }
 
 /**
@@ -105,6 +108,7 @@ const MORE: Record<string, string> = {
   read_collection_entry: 'Read the rest from a later offset.',
   read_layout: 'Read one section at a time with read_layout and its nodeId.',
   fetch_web_page: 'Read one part of the page at a time with part and offset.',
+  map_website: 'Read on through the pages with offset, or leave sections out with exclude.',
   audit_seo: 'Audit one page or one pillar, or page through the findings with offset.',
   audit_performance: 'Audit one page with route, or page through the rows with offset.'
 };

@@ -2599,6 +2599,21 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.site-map',
+    area: 'assistant',
+    intent: 'Have the assistant map the pages of my live website by its address, to plan rebuilding several of them',
+    start: 'A public website, named by its address in a chat message or an answer',
+    routes: ['chat:Message'],
+    outcome: 'The assistant maps the named site’s pages from its home page navigation, robots.txt and sitemaps (indexes and gzip files included), or its home page links without a sitemap, on that site’s origin alone; sections the request leaves out and pages past its limit are counted, not listed; the result shows sections by size, then pages a part at a time, within the model’s room; the pages it showed can then be read; the chat says Mapping a website; an unnamed, private or local site, and a redirect off the site, are refused; a collaborator’s request never maps one',
+    scenario: 'Business starter · fake model adapter · sites served by the test',
+    proof: [
+      { test: 'tests/unit/site-map.test.ts', kind: 'unit', step: 'reads the sitemaps its robots.txt names, an index and those it lists, with the navigation first, each page once' },
+      { test: 'tests/unit/site-map.test.ts', kind: 'unit', step: 'maps only a site the author named, never a private one, and asks nothing before deciding' },
+      { test: 'tests/unit/site-map-tool.test.ts', kind: 'unit', step: 'keeps each result to its room, and reads on through every page kept, each once' },
+      { test: 'tests/unit/agent-web-page.test.ts', kind: 'unit', step: 'maps a site the author named, without the sections they leave out, and lets the pages it showed be read' }
+    ]
+  },
+  {
     id: 'assistant.text-files',
     area: 'assistant',
     intent: 'Give the assistant my own copy from a Markdown, text, CSV, TSV or JSON file to build pages from',

@@ -3,7 +3,7 @@ import type { TokenUsage } from '@shared/api';
 import type { AdapterNote, AdapterOptions, AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolCall } from './types';
 import { classifyHttpError, stableToolCount, systemParts, withoutEnv } from './types';
 import { wireSchema } from './wire-schema';
-import { modelInfo } from './models';
+import { modelInfo, modelSees } from './models';
 
 /** A prompt cache breakpoint, kept for five minutes from its last read: a run's turns are seconds apart. */
 const CACHED = { cache_control: { type: 'ephemeral' as const } };
@@ -31,10 +31,12 @@ export class AnthropicAdapter implements AgentModelAdapter {
 
   capabilities(): ModelCapabilities {
     const info = modelInfo('anthropic', this.model);
-    return { toolCalling: 'native', streaming: true, strictSchemas: false, sharedSchemas: true, parallelToolCalls: true, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput };
+    return { toolCalling: 'native', streaming: true, strictSchemas: false, sharedSchemas: true, parallelToolCalls: true, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput, vision: modelSees('anthropic', this.model) };
   }
 
   private buildMessages(req: CanonicalModelRequest) {
+    // A picture goes only to a model the app knows can see it, whoever put it in the request (#3273).
+    const sees = modelSees('anthropic', req.model);
     const messages: Array<{ role: 'user' | 'assistant'; content: unknown }> = [];
     for (const it of req.items) {
       if (it.kind === 'user') {
@@ -50,7 +52,9 @@ export class AnthropicAdapter implements AgentModelAdapter {
             ];
         messages.push({ role: 'assistant', content });
       } else {
-        const block = { type: 'tool_result', tool_use_id: it.callId, content: it.content, ...(it.isError ? { is_error: true } : {}) };
+        // A picture the result carries (#3273) goes beside its text, in the same block.
+        const content = it.image && sees ? [{ type: 'text', text: it.content }, { type: 'image', source: { type: 'base64', media_type: it.image.mediaType, data: it.image.data } }] : it.content;
+        const block = { type: 'tool_result', tool_use_id: it.callId, content, ...(it.isError ? { is_error: true } : {}) };
         const last = messages[messages.length - 1];
         if (last?.role === 'user' && Array.isArray(last.content) && (last.content as Array<{ type: string }>).every((b) => b.type === 'tool_result')) (last.content as unknown[]).push(block);
         else messages.push({ role: 'user', content: [block] });

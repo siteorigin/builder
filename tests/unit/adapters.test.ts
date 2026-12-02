@@ -577,3 +577,63 @@ describe('cloud adapters and the environment', () => {
     expect(process.env.ANTHROPIC_CUSTOM_HEADERS).toContain('gateway-secret');
   });
 });
+
+describe('a picture beside a tool result (#3273)', () => {
+  const image = { mediaType: 'image/jpeg' as const, data: 'AAEC', width: 768, height: 1200, bytes: 3 };
+  const items = (withImage: boolean): CanonicalModelRequest['items'] => [
+    { kind: 'user', text: 'Match https://example.com' },
+    { kind: 'assistant', text: '', toolCalls: [{ id: 'call_1', name: 'inspect_website', arguments: '{"url":"https://example.com"}' }] },
+    { kind: 'tool_result', callId: 'call_1', name: 'inspect_website', content: '{"ok":true}', ...(withImage ? { image } : {}) }
+  ];
+
+  it('goes to OpenAI as an input image in the call output, after its text, and not at all without one', async () => {
+    const { fetch, bodies } = scripted([openaiTurn([message('Done.')], { text: 'Done.' }), openaiTurn([message('Done.')], { text: 'Done.' })]);
+    const adapter = new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch });
+    await collect(adapter.streamTurn(request({ items: items(true) }), new AbortController().signal));
+    await collect(adapter.streamTurn(request({ items: items(false) }), new AbortController().signal));
+    const output = (body: Record<string, unknown>) => (body.input as Array<Record<string, unknown>>).find((i) => i.type === 'function_call_output');
+    expect(output(bodies[0])).toEqual({
+      type: 'function_call_output',
+      call_id: 'call_1',
+      output: [
+        { type: 'input_text', text: '{"ok":true}' },
+        { type: 'input_image', image_url: 'data:image/jpeg;base64,AAEC', detail: 'auto' }
+      ]
+    });
+    expect(output(bodies[1])).toEqual({ type: 'function_call_output', call_id: 'call_1', output: '{"ok":true}' });
+  });
+
+  it('goes to Anthropic as a base64 image block in the tool result, after its text, and not at all without one', async () => {
+    const { fetch, bodies } = scripted([anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn'), anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn')]);
+    const adapter = new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch });
+    await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5', items: items(true) }), new AbortController().signal));
+    await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5', items: items(false) }), new AbortController().signal));
+    const result = (body: Record<string, unknown>) => (body.messages as Array<{ content: Array<Record<string, unknown>> }>).at(-1)!.content[0];
+    expect(result(bodies[0])).toEqual({
+      type: 'tool_result',
+      tool_use_id: 'call_1',
+      content: [
+        { type: 'text', text: '{"ok":true}' },
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAEC' } }
+      ]
+    });
+    expect(result(bodies[1])).toEqual({ type: 'tool_result', tool_use_id: 'call_1', content: '{"ok":true}' });
+  });
+
+  it('never goes to a model the app does not list, whoever put it in the request', async () => {
+    const openai = scripted([openaiTurn([message('Done.')], { text: 'Done.' })]);
+    await collect(new OpenAIAdapter('sk-test', 'my-fine-tune', { fetch: openai.fetch }).streamTurn(request({ model: 'my-fine-tune', items: items(true) }), new AbortController().signal));
+    expect((openai.bodies[0].input as Array<Record<string, unknown>>).find((i) => i.type === 'function_call_output')).toEqual({ type: 'function_call_output', call_id: 'call_1', output: '{"ok":true}' });
+    const anthropic = scripted([anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn')]);
+    await collect(new AnthropicAdapter('sk-ant-test', 'claude-custom', { fetch: anthropic.fetch }).streamTurn(request({ model: 'claude-custom', items: items(true) }), new AbortController().signal));
+    expect((anthropic.bodies[0].messages as Array<{ content: Array<Record<string, unknown>> }>).at(-1)!.content[0]).toEqual({ type: 'tool_result', tool_use_id: 'call_1', content: '{"ok":true}' });
+  });
+
+  it('is asked for only by a model the app lists, which can see one: a custom model ID is taken not to', () => {
+    expect(new OpenAIAdapter('sk-test', 'gpt-6.2-sol').capabilities().vision).toBe(true);
+    expect(new OpenAIAdapter('sk-test', 'gpt-6-luna').capabilities().vision).toBe(true);
+    expect(new AnthropicAdapter('sk-ant-test', 'claude-haiku-5-5').capabilities().vision).toBe(true);
+    expect(new OpenAIAdapter('sk-test', 'my-fine-tune').capabilities().vision).toBe(false);
+    expect(new AnthropicAdapter('sk-ant-test', 'claude-custom').capabilities().vision).toBe(false);
+  });
+});

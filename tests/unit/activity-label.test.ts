@@ -73,7 +73,8 @@ describe('activity labels', () => {
       update_endpoint: { file: 'src/routes/api/search/+server.ts' },
       delete_endpoint: { file: 'src/routes/api/search/+server.ts' },
       declare_endpoint_variables: { names: ['CRM_KEY'] },
-      test_endpoint: { method: 'POST', path: '/api/search?q=chairs' }
+      test_endpoint: { method: 'POST', path: '/api/search?q=chairs' },
+      inspect_website: { url: 'https://www.kloof.example.com/menu?ref=private_token' }
     };
     const names = Object.keys(TOOL_ARGS) as ToolName[];
     expect(names.length).toBeGreaterThan(40);
@@ -85,6 +86,15 @@ describe('activity labels', () => {
         // Without the run's design, still words.
         expect(label(name, a, { state }), name).not.toMatch(RAW);
       }
+  });
+
+  it("names a website it inspects by its host alone, never the address's path or query (#3273)", () => {
+    const state = site();
+    expect(label('inspect_website', { url: 'https://www.kloof.example.com/menu?ref=secret' }, { state })).toBe('Inspecting the design of kloof.example.com');
+    expect(label('inspect_website', { url: 'shop.example.org/about' }, { state })).toBe('Inspecting the design of shop.example.org');
+    expect(label('inspect_website', { url: 'www.kloof.example.com:8080/menu' }, { state })).toBe('Inspecting the design of kloof.example.com');
+    expect(label('inspect_website', { url: 'not a url at all' }, { state })).toBe('Inspecting a website’s design');
+    expect(label('inspect_website', {}, { state })).toBe('Inspecting a website’s design');
   });
 
   it("names each project brief action, never with the note's own words (#1981)", () => {

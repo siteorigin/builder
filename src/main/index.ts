@@ -60,6 +60,7 @@ import { createKeptPageCamera } from './kept-page-capture';
 import { KeptPageStore } from './kept-page-store';
 import { buildIdentity } from './kept-page-inputs';
 import { createPageChecker } from './page-check-window';
+import { createWebsiteInspector } from './website-inspection-window';
 import { readTableFile } from './text-file';
 import { desktopForLaunch, headlessSwitches, launchMode } from './headless-desktop';
 import { setEditorHandOff } from './external-editor';
@@ -167,6 +168,8 @@ controller.reviewShoot = (url, width, signal) =>
 /** Opens each page of a website export as a visitor's browser does (#1534), each in a hidden window of its own, while the editor is open. */
 const pageChecker = createPageChecker();
 controller.pageCheck = (url, signal, measureUntil, status, cookie) => (win && !win.isDestroyed() ? pageChecker.check(url, signal, measureUntil, status, cookie) : Promise.resolve({ status: 'unchecked' as const, detail: 'The editor is closed.' }));
+/** Opens a public website the author named for the AI assistant to read its design (#3273), in a hidden window of its own. */
+const websiteInspector = createWebsiteInspector();
 /** Pictures each project's page for its next opening (#1766), in a hidden window of its own, kept in the app's data folder. */
 const keptCamera = createKeptPageCamera();
 controller.keepPages({
@@ -180,6 +183,7 @@ controller.onSessionClosed = () => {
   thumbCapturer.dispose();
   reviewShooter.dispose();
   pageChecker.dispose();
+  websiteInspector.dispose();
   toolsChecker.release();
 };
 
@@ -603,6 +607,7 @@ const orchestrator = new Orchestrator({
   captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
   notes: { list: () => controller.notesForAi(), make: (draft) => controller.noteForAi(draft) },
   inspectComponent: (steps, signal, scheme) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) }, signal),
+  inspectWebsite: (url, opts) => (win && !win.isDestroyed() ? websiteInspector.inspect(url, opts) : Promise.resolve({ ok: false as const, reason: 'stopped' as const, message: 'The editor is closed.' })),
   sources: (signal, runId) => controller.agentSources(signal, runId),
   endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
   shopify: (session, runId, signal) => controller.agentShopify(session, runId, signal),
@@ -1851,6 +1856,7 @@ async function createWindow() {
     controller.cancelSiteExports();
     reviewShooter.dispose();
     pageChecker.dispose();
+    websiteInspector.dispose();
     menuCommands.closed(self);
     clearViewState(self);
     leaveGate.editorGone();

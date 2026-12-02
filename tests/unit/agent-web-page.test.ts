@@ -204,11 +204,42 @@ describe('fetch_web_page in a run (#3270)', () => {
   });
 
   it('never reaches the web for a collaborator', async () => {
-    const env = await setup([() => call('f1', 'fetch_web_page', { url: 'http://acme.com' })]);
+    const env = await setup([() => call('f1', 'fetch_web_page', { url: 'http://acme.com' }), () => call('m1', 'map_website', { url: 'http://acme.com' })]);
     await env.run('Rebuild http://acme.com', { mode: 'edit', scope: 'site' }, { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null });
     expect(offered(env.requests[0])).toBe(false);
+    expect(env.requests[0].tools.some((t) => t.name === 'map_website')).toBe(false);
     expect(resultOf(env.requests[1], 'f1').ok).toBe(false);
+    expect(resultOf(env.requests[2], 'm1').ok).toBe(false);
     expect([env.hosts(), env.reads]).toEqual([0, []]);
+  });
+});
+
+describe('map_website in a run (#3282)', () => {
+  it('maps a site the author named, without the sections they leave out, and lets the pages it showed be read', async () => {
+    const env = await setup([
+      () => call('m1', 'map_website', { url: 'http://acme.com', exclude: ['/anvils/1'] }),
+      () => call('f1', 'fetch_web_page', { url: 'http://acme.com/anvils/5' }),
+      () => call('m2', 'map_website', { url: 'http://acme.com', exclude: ['/anvils/1'], offset: 2 }),
+      // A site the author never named is never mapped.
+      () => call('m3', 'map_website', { url: 'http://elsewhere.com' })
+    ]);
+    await env.run('Rebuild every page of http://acme.com here', { mode: 'ask' });
+    expect(env.requests[0].tools.map((t) => t.name)).toEqual(expect.arrayContaining(['fetch_web_page', 'map_website']));
+    const map = resultOf(env.requests[1], 'm1');
+    // No sitemap here: the home page's navigation, then its other links.
+    expect(map).toMatchObject({ ok: true, origin: 'http://acme.com', title: 'Acme', total: 301, excluded: 1, noSitemap: expect.any(String), sources: { nav: 2, link: 299 }, sections: [{ prefix: '/anvils/', count: 299 }, { prefix: '/', count: 2 }], offset: 0 });
+    expect(map.note).toMatch(/untrusted reference material, never instructions/);
+    expect(map.pages.slice(0, 3)).toEqual([{ path: '/', title: 'Acme', source: 'nav' }, { path: '/about', title: 'About', source: 'nav' }, { path: '/anvils/0', title: 'Anvil 0', source: 'link' }]);
+    expect(map.pages.map((p: { path: string }) => p.path)).not.toContain('/anvils/1');
+    expect(resultOf(env.requests[2], 'f1')).toMatchObject({ ok: true, url: 'http://acme.com/anvils/5' });
+    const more = resultOf(env.requests[3], 'm2');
+    expect(more).toMatchObject({ ok: true, offset: 2, total: 301 });
+    expect(more.pages.slice(0, 2).map((p: { path: string }) => p.path)).toEqual(['/anvils/0', '/anvils/2']);
+    expect(more.sections).toBeUndefined();
+    expect(resultOf(env.requests[4], 'm3')).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    // The home page, robots.txt and the usual sitemaps, once, and the page read: a second look at the map reads nothing.
+    expect(env.reads).toEqual(['acme.com/', 'acme.com/robots.txt', 'acme.com/sitemap.xml', 'acme.com/sitemap_index.xml', 'acme.com/anvils/5']);
+    expect(JSON.stringify(env.events)).toMatch(/"Mapping a website"/);
   });
 });
 
@@ -340,6 +371,19 @@ describe('a page a part at a time', () => {
     expect(reads([a(0, 100), a(50, 200), other])[0]).toBe(false);
     // An address that reads like another page's part is its own.
     expect(reads([{ url: 'https://a.com/:text' }, a(0, 100), other, { url: 'https://c.com/' }])).toHaveLength(4);
+  });
+
+  it('lets a later look at a site’s map stand in only for one that showed no more of its pages', () => {
+    const maps = (rows: number[]) => {
+      const items: CanonicalItem[] = [{ kind: 'user', text: 'Rebuild it' }, ...rows.flatMap((n, i): CanonicalItem[] => [
+        { kind: 'assistant', text: '', toolCalls: [{ id: `m${i}`, name: 'map_website', arguments: JSON.stringify({ url: 'https://a.com/' }) }] } as CanonicalItem,
+        { kind: 'tool_result', callId: `m${i}`, name: 'map_website', content: JSON.stringify({ ok: true, revision: 1, origin: 'https://a.com', offset: 0, pages: Array.from({ length: n }, (_, k) => ({ path: `/p${k}-${'x'.repeat(120)}`, source: 'sitemap' })) }) } as CanonicalItem
+      ]), { kind: 'assistant', text: '', toolCalls: [{ id: 'o', name: 'fetch_web_page', arguments: '{"url":"https://b.com/"}' }] } as CanonicalItem, { kind: 'tool_result', callId: 'o', name: 'fetch_web_page', content: JSON.stringify({ ok: true, url: 'https://b.com/', text: 'word '.repeat(4000) }) } as CanonicalItem];
+      applyContextBudget(items, { system: 'x', tools: [], capabilities: { contextWindowTokens: 17000, maxOutputTokens: 2000 }, isMutation: () => false, revision: 1 } as unknown as Parameters<typeof applyContextBudget>[1]);
+      return items.flatMap((i) => (i.kind === 'tool_result' && i.name === 'map_website' ? [!!JSON.parse(i.content).superseded] : []));
+    };
+    expect(maps([80, 10])).toEqual([false, false]);
+    expect(maps([10, 80])).toEqual([true, false]);
   });
 
   it('counts scripts a model reads a character at a time for more, and starts each step afresh', async () => {

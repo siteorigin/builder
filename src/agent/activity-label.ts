@@ -10,6 +10,7 @@ import { normalizeRoute } from '@shared/routes';
 import { endpointRoute, isApiEndpointFile, newEndpointRoute } from '@shared/endpoints';
 import { MOCK_SHOP_STORES } from '@shared/shopify/connection';
 import { pageIdFor } from './context';
+import { withScheme } from './website-tools';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen } from './editor-nav';
 import { findPageToOpen, TOOL_ARGS, type ToolName } from './tools';
 import type { ToolCall } from './types';
@@ -333,6 +334,17 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   read_attached_file: () => 'Reading an attached file',
   // Never which: the address is the model's to write, and can be long or hold a token.
   fetch_web_page: () => 'Fetching a web page',
+  map_website: () => 'Mapping a website',
+  // The site's host alone: a path or query may carry what the author would not show in the feed.
+  inspect_website: (a) => {
+    let host = '';
+    try {
+      host = typeof a.url === 'string' ? new URL(withScheme(a.url)).hostname.replace(/^www\./, '') : '';
+    } catch {
+      host = '';
+    }
+    return host ? `Inspecting the design of ${host.slice(0, 80)}` : 'Inspecting a website’s design';
+  },
   create_download: (a) => `Making ${typeof a.filename === 'string' && a.filename.trim() ? `“${a.filename.trim().slice(0, 60)}”` : 'a file to save'}`,
   set_preview: (a, { state }) => previewLabel(a, state),
   step_history: (a) => {
