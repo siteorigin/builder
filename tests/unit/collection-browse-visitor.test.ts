@@ -453,11 +453,17 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       const search = page.getByRole('search', { name: 'Browse Homes' });
       // A filter makes the Clear button enabled too.
       await search.getByRole('checkbox').first().check();
-      const small = await page.evaluate(`[...document.querySelectorAll('.so-browse input[type=checkbox], .so-browse button, .so-archive__title a, .so-archive__category a')].filter((el) => {
+      const measure = () =>
+        page.evaluate(`[...document.querySelectorAll('.so-browse input[type=checkbox], .so-browse button, .so-archive__title a, .so-archive__category a')].filter((el) => {
         const box = (el.type === 'checkbox' ? el.closest('label') : el).getBoundingClientRect();
         return box.height < 43.5 || box.width < 43.5;
       }).map((el) => el.outerHTML.slice(0, 80))`);
-      expect(small).toEqual([]);
+      await expect(measure()).resolves.toEqual([]);
+      // Cliff Cottage is the one entry with a category link: search for it so the link is drawn.
+      await search.getByRole('searchbox', { name: 'Search' }).fill('cliff');
+      await expect.poll(() => titles(page)).toEqual(['Cliff Cottage']);
+      expect(await page.locator('.so-archive__category a').count()).toBeGreaterThan(0);
+      await expect(measure()).resolves.toEqual([]);
       expect(problems).toEqual([]);
     } finally {
       await page.close();
