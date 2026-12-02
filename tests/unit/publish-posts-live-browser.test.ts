@@ -35,22 +35,30 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(PostWriter, { hidden: false }), h(ConfirmHost))));",
   '};',
-  // Main's side of an edit: applied by the engine, the project sent on a revision later.
+  // Main's side of an edit: applied by the engine, the project sent on a revision later. With `window.late`, the reply
+  // comes first and the project only once the test delivers it (window.deliver), with whatever else it changes then.
   'window.edit = async (batch) => {',
   '  window.batches.push(batch);',
   '  const s = useStore.getState().snapshot;',
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== s.revision) return { ok: false, revision: s.revision, error: { code: 'STALE_REVISION', message: 'The project changed meanwhile.' } };",
   '  const r = applyOperations(s.state, batch.operations);',
   '  const revision = s.revision + 1;',
-  '  useStore.setState({ snapshot: { ...s, state: r.state, revision } });',
+  '  const send = (patch) => flushSync(() => useStore.setState({ snapshot: { ...useStore.getState().snapshot, state: r.state, revision, ...patch } }));',
+  '  if (window.late) window.deliverNow = send;',
+  '  else send({});',
   "  return { ok: true, revision, entryId: 'h' + revision, results: r.results };",
   '};',
   'window.so = {',
   "  draft: () => useStore.getState().snapshot.state.collections.posts.entries.en_spring.draft,",
   "  title: () => useStore.getState().snapshot.state.collections.posts.entries.en_spring.title,",
   '  toasts: () => useStore.getState().toasts.map((t) => ({ text: t.text, action: t.action?.label ?? null })),',
-  // Each time a publish to the host began: Publish changes reads the host's status first.
-  "  publishes: () => window.calls.filter((p) => p === 'project.hostingStatus').length,",
+  // Each time a publish to the host began (Publish changes reads the host's status first), and each one sent to it.
+  "  asked: () => window.calls.filter((p) => p === 'project.hostingStatus').length,",
+  '  publishes: () => window.publishes,',
+  '  modal: () => useStore.getState().modal?.kind ?? null,',
+  '  where: () => ({ leftTab: useStore.getState().leftTab, group: useStore.getState().siteSettingsGroup }),',
+  '  act: (text) => useStore.getState().toasts.find((t) => t.text === text)?.action?.run(),',
+  '  deliver: (patch) => window.deliverNow(patch),',
   '  run: () => useStore.getState().hostingRun?.source ?? null,',
   '  set: (patch) => flushSync(() => useStore.setState(patch)),',
   '  snap: (patch) => flushSync(() => useStore.setState({ snapshot: { ...useStore.getState().snapshot, ...patch } })),',
@@ -59,15 +67,25 @@ const ENTRY = [
   '};'
 ].join('\n');
 
-/** Every call is recorded; the host's status is held while `window.hold` says so, so the publish stays under way. */
+/**
+ * Every call is recorded. The host answers as a connected Netlify site would, and a publish sent to it is held there;
+ * while `window.hold` says so, the host's status is held instead, so the publish stays under way before it is sent.
+ */
 const BRIDGE = `
   window.batches = [];
   window.calls = [];
+  window.publishes = [];
   window.hold = false;
+  window.late = false;
+  const binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'test-studio', mode: 'static', receipt: null };
   const answers = {
     'project.apply': (batch) => window.edit(batch),
     'project.snapshot': () => Promise.resolve(null),
-    'project.hostingStatus': () => (window.hold ? new Promise(() => {}) : Promise.resolve({ ok: false }))
+    'project.hostingStatus': () => (window.hold ? new Promise(() => {}) : Promise.resolve({ ok: true, connections: [{ provider: 'netlify', available: true, connected: true, accounts: [{ id: 'hc_0123456789abcdef01234567', name: 'Studio', method: 'token' }], capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } } }] })),
+    'project.hostingBinding': () => Promise.resolve({ ok: true, binding }),
+    'project.staticExportEndpoints': () => Promise.resolve({ ok: true, routes: [], complete: true }),
+    'project.hostingProductionUrl': () => Promise.resolve({ ok: true, url: 'https://test-studio.netlify.app/' }),
+    'project.hostingPublish': (request) => new Promise(() => void window.publishes.push(request))
   };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
@@ -111,6 +129,8 @@ function site({ on = true, draft = true }: { on?: boolean; draft?: boolean } = {
     { type: 'collection.create', collectionId: 'posts' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt: '2001-06-01', draft, excerpt: 'Six weeks at the wheel.', featuredImage: 'img_cover', body: ['Six weeks at the wheel.'] }
   );
+  // Its Public URL is the address the host serves it at, so nothing stops a publish there.
+  made.site.baseUrl = 'https://test-studio.netlify.app/';
   return on ? { ...made, manifest: { ...made.manifest, publishPostsLive: true } } : made;
 }
 
@@ -152,14 +172,25 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     expect(errors).toEqual([]);
   });
 
-  it('says Publish updates the bound site, then publishes the post and the site', async () => {
+  const sent = (n: number) => page.waitForFunction((n) => (globalThis as unknown as { so: { publishes(): unknown[] } }).so.publishes().length === n, n);
+  const publishes = () => so<Array<{ checked?: number; bindingId: string }>>('publishes');
+
+  it('says Publish updates the bound site, then publishes the site once the post is published', async () => {
     await mount(site());
     expect((await hoverTip(page, button('Publish post'))).state).toBe('Publishes the post and updates test-studio.netlify.app now, with every saved change to the site');
+    await page.evaluate(() => ((globalThis as unknown as { late: boolean }).late = true));
     await button('Publish post').click();
+    await page.waitForFunction(() => (globalThis as unknown as { batches: unknown[] }).batches.length === 1);
+    // Saved, but not shown yet: nothing is published from a project that doesn't have the post published in it.
+    await page.waitForTimeout(150);
+    expect(await so('asked')).toBe(0);
+    await so('deliver', {});
     await draftIs(false);
     await said('Published: updating test-studio.netlify.app.');
-    await page.waitForFunction(() => (globalThis as unknown as { so: { publishes(): number } }).so.publishes() === 1);
-    // The entry's change was saved first, as its own edit.
+    await sent(1);
+    // To the site the bar named, built from the revision the post was published at.
+    expect(await publishes()).toMatchObject([{ bindingId: TARGET.bindingId, checked: 2 }]);
+    expect(await so('run')).toBe('toolbar');
     expect(await so('batches')).toHaveLength(1);
   });
 
@@ -169,7 +200,29 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     await button('Move to drafts').click();
     await draftIs(true);
     await said('Moved to drafts: updating test-studio.netlify.app.');
-    await page.waitForFunction(() => (globalThis as unknown as { so: { publishes(): number } }).so.publishes() === 1);
+    await sent(1);
+    expect(await publishes()).toMatchObject([{ bindingId: TARGET.bindingId, checked: 2 }]);
+  });
+
+  it('publishes nothing once the host is no longer bound by the time the post is shown published', async () => {
+    await mount(site());
+    await page.evaluate(() => ((globalThis as unknown as { late: boolean }).late = true));
+    await button('Publish post').click();
+    await page.waitForFunction(() => (globalThis as unknown as { batches: unknown[] }).batches.length === 1);
+    await so('deliver', { publishStatus: undefined });
+    await draftIs(false);
+    await said('Published: it is on the website from the next export.');
+    expect(await so('asked')).toBe(0);
+    expect(await so('modal')).toBeNull();
+  });
+
+  it('saves the post and opens the Publish dialog at what stops the site being published, saying it is not updated yet', async () => {
+    await mount(site(), { publishStatus: BOUND, conflicts: [{ path: 'siteorigin/site.json' }] });
+    await button('Publish post').click();
+    await draftIs(false);
+    await said('Published. test-studio.netlify.app isn’t updated yet: see what the Publish dialog asks first.');
+    expect(await so('modal')).toBe('export');
+    expect(await publishes()).toEqual([]);
   });
 
   it('never publishes the site while the setting is off, and offers it on the notice Publish gives', async () => {
@@ -179,11 +232,11 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     expect((await hoverTip(page, button('Move to drafts'))).state).toBe('Takes the post off the website at the next export and keeps it as a draft');
     await said('Published: it is on the website from the next export.');
     expect((await toasts()).find((t) => t.text.startsWith('Published:'))?.action).toBe('Update live site on publish…');
-    expect(await so('publishes')).toBe(0);
-    // Moved back to drafts: the export's words, and still no publish.
-    await button('Move to drafts').click();
-    await draftIs(true);
-    expect(await so('publishes')).toBe(0);
+    expect(await so('asked')).toBe(0);
+    expect(await so('modal')).toBeNull();
+    // The offer goes to the setting, in Site settings' Project group.
+    await so('act', 'Published: it is on the website from the next export.');
+    expect(await so('where')).toEqual({ leftTab: 'site', group: 'project' });
   });
 
   it('never publishes the site with no host bound, and offers nothing', async () => {
@@ -192,10 +245,11 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     await draftIs(false);
     await said('Published: it is on the website from the next export.');
     expect((await toasts()).find((t) => t.text.startsWith('Published:'))?.action).toBeNull();
-    expect(await so('publishes')).toBe(0);
+    expect(await so('asked')).toBe(0);
+    expect(await so('modal')).toBeNull();
   });
 
-  it('never joins a publish already under way, and keeps the entry’s change', async () => {
+  it('never joins a publish of the project already under way, and keeps the entry’s change', async () => {
     await page.evaluate(() => ((globalThis as unknown as { hold: boolean }).hold = true));
     await mount(site());
     await button('Publish post').click();
@@ -203,8 +257,8 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     await page.waitForFunction(() => (globalThis as unknown as { so: { run(): unknown } }).so.run() === 'toolbar');
     await button('Move to drafts').click();
     await draftIs(true);
-    await said('Moved to drafts. test-studio.netlify.app is being published already, so publish changes again once that finishes to update it.');
-    expect(await so('publishes')).toBe(1);
+    await said('Moved to drafts. test-studio.netlify.app is being published already: once that finishes, publish changes again if the post isn’t in it.');
+    expect(await so('asked')).toBe(1);
   });
 
   it('never publishes the site as the author types in a published post', async () => {
@@ -213,7 +267,7 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     await title.fill('Spring classes, now booking');
     await title.press('Tab');
     await page.waitForFunction(() => (globalThis as unknown as { so: { title(): string } }).so.title() === 'Spring classes, now booking');
-    expect(await so('publishes')).toBe(0);
+    expect(await so('asked')).toBe(0);
   });
 
   it('updates nothing from a project opened read-only, a live session’s copy, or one with no host', async () => {

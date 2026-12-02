@@ -4,7 +4,7 @@
  * website, a publication, or a live session's guests. Turning it on or off never stops an earlier step being undone.
  */
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -102,6 +102,31 @@ describe('updating the live site when publishing posts, in a project session', (
     await s.close();
   });
 
+  it('keeps it on through a redo too, in memory and on disk', async () => {
+    const { dir, s } = await open();
+    expect((await s.apply({ operations: [{ type: 'site.update', name: 'Riverside Ceramics' }] }, { label: 'Rename site' })).ok).toBe(true);
+    expect((await s.undo()).ok).toBe(true);
+    await s.setPublishPostsLive(true);
+    expect((await s.redo()).error).toBeUndefined();
+    expect(s.state.manifest).toMatchObject({ name: 'Riverside Ceramics', publishPostsLive: true });
+    expect(manifestOn(dir)).toMatchObject({ name: 'Riverside Ceramics', publishPostsLive: true });
+    await s.close();
+  });
+
+  it('still refuses an undo over another change made to the manifest outside the app', async () => {
+    const { dir, s } = await open();
+    expect((await s.apply({ operations: [{ type: 'site.update', name: 'Riverside Ceramics' }] }, { label: 'Rename site' })).ok).toBe(true);
+    await s.setPublishPostsLive(true);
+    await s.close();
+    // A key that reads as absent, but is not the manifest the rename left.
+    writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ ...manifestOn(dir), workingCopyName: null }, null, 2) + '\n');
+    const again = await ProjectSession.open(dir, 'test');
+    const undo = await again.undo();
+    expect(undo.ok).toBe(false);
+    expect(manifestOn(dir)).toHaveProperty('workingCopyName', null);
+    await again.close();
+  });
+
   it('leaves the setting out of a publication and a live session', () => {
     const state: ProjectState = { ...business(), manifest: { ...business().manifest, publishPostsLive: true } };
     expect(publicationState(state).manifest).not.toHaveProperty('publishPostsLive');
@@ -125,6 +150,10 @@ describe('updating the live site when publishing posts, through the Controller',
     expect(c.snapshot()!.state.manifest.publishPostsLive).toBeUndefined();
     expect(await c.setPublishPostsLive(opening, true)).toEqual({ ok: true });
     expect(c.snapshot()!.state.manifest.publishPostsLive).toBe(true);
+    // Off again, and on again for the handover.
+    expect(await c.setPublishPostsLive(opening, false)).toEqual({ ok: true });
+    expect(manifestOn(dir)).not.toHaveProperty('publishPostsLive');
+    expect(await c.setPublishPostsLive(opening, true)).toEqual({ ok: true });
 
     const zip = join(temp('zip'), 'handoff.zip');
     expect(await c.exportSourceTo(zip, 'zip')).toMatchObject({ ok: true });

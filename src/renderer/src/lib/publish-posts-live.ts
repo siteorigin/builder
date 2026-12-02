@@ -36,18 +36,20 @@ export const liveBinding = (s: Pick<State, 'snapshot' | 'remote'>): string | nul
 /**
  * After an entry of `opening` was published or moved to drafts at `revision`, with `bindingId` the site the writer said
  * it would update when it was clicked: publish the site, as Publish changes does, once that revision is shown and while
- * the same site is still the one to update. Its progress, a blocker (which opens the Publish dialog) and its result are
- * the toolbar's popover's, and the entry's change is saved whatever it comes to. `busy`: a publish already under way,
- * which is never interrupted or queued behind; `skipped`: the project, its target or the setting changed meanwhile, or
- * a dialog is open.
+ * the same site is still the one to update. Its progress, a later blocker and its result are the toolbar's popover's,
+ * and the entry's change is saved whatever it comes to. `started`: a publish is under way; `review`: something stops
+ * it now, and the Publish dialog is open at it; `busy`: this project's publish already under way, which is never
+ * interrupted or queued behind; `skipped`: the project, its target or the setting changed meanwhile, or a dialog is open.
  */
-export async function updateLiveAfterPublish(opening: string, bindingId: string, revision: number): Promise<'started' | 'busy' | 'skipped'> {
+export async function updateLiveAfterPublish(opening: string, bindingId: string, revision: number): Promise<'started' | 'review' | 'busy' | 'skipped'> {
   if (!(await shownAt(revision, opening))) return 'skipped';
   const s = getState();
   if (s.snapshot?.workspaceKey !== opening || liveBinding(s) !== bindingId || s.modal) return 'skipped';
-  if (hostingRunBusy()) return 'busy';
+  // Only a publish of this project's: one a project closed since left behind is let go when the next starts.
+  if (hostingRunBusy() && s.hostingRun?.opening === opening) return 'busy';
   publishChanges();
-  return 'started';
+  const now = getState();
+  return now.hostingRun?.opening === opening && now.hostingRun.busy ? 'started' : now.modal?.kind === 'export' ? 'review' : 'skipped';
 }
 
 /** Turn the setting on or off for the project shown. Whether it changed: a save refused says so in a toast. */

@@ -923,6 +923,14 @@ const historyManifest = (text: string): Record<string, unknown> => {
   for (const k of OUTSIDE_HISTORY) delete m[k];
   return m;
 };
+/** Whether two JSON values are the same document, key order aside: a null is never an absent key. */
+const sameDocument = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameDocument(v, b[i]));
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => Object.hasOwn(b, k) && sameDocument((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+};
 /** The manifest text `text` with the fields saved outside History as `now` has them. */
 const manifestKeeping = (text: string, now: ProjectState['manifest']): string => {
   const m = historyManifest(text);
@@ -6566,7 +6574,7 @@ export class ProjectSession extends EventEmitter {
   private async sameInHistory(path: string, cur: string | undefined, hash: string | null): Promise<boolean> {
     if (path !== MANIFEST_FILE || cur === undefined || hash === null) return false;
     try {
-      return sameValue(historyManifest(cur), historyManifest(await this.getBlob(hash)));
+      return sameDocument(historyManifest(cur), historyManifest(await this.getBlob(hash)));
     } catch {
       return false;
     }

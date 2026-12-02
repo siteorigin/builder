@@ -72,6 +72,14 @@ const BRIDGE = `
       if (path === 'on' || path.endsWith('.on') || /\\.on[A-Z]/.test(path)) return () => {};
       if (path === 'app.info') return Promise.resolve({ dev: false });
       if (path === 'project.apply') { window.calls.push(args[0]); return Promise.resolve({ ok: true, results: [] }); }
+      // Updating the live site when publishing posts (#3069): saved, and the project sent on with it.
+      if (path === 'project.setPublishPostsLive') {
+        window.calls.push({ setPublishPostsLive: args });
+        const s = window.__store.getState().snapshot;
+        const { publishPostsLive: _was, ...manifest } = s.state.manifest;
+        window.__store.setState({ snapshot: { ...s, state: { ...s.state, manifest: args[1] ? { ...manifest, publishPostsLive: true } : manifest } } });
+        return Promise.resolve({ ok: true });
+      }
       // The API endpoints section's lists, empty.
       if (path === 'project.listEndpoints') return Promise.resolve({ ok: true, endpoints: [] });
       if (path === 'project.endpointEnvironment') return Promise.resolve({ ok: true, environment: { variables: [] } });
@@ -226,6 +234,13 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     });
   }
 
+  it('lands the way to updating the live site on its row while the project can’t save it (#3069)', async () => {
+    await page.evaluate("window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))");
+    await page.evaluate("window.project('publishPostsLive')");
+    await landed('project-publish-posts-live-row');
+    expect(await page.locator('#project-publish-posts-live').isDisabled()).toBe(true);
+  });
+
   it('lands the way to the design lock on its row, which says why, while the project can’t save it (#2897)', async () => {
     await page.evaluate("window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))");
     await page.evaluate("window.project('contentMode')");
@@ -275,6 +290,16 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     // Set up for a client before the handover, as the lock is (#3069).
     await page.evaluate("window.project('publishPostsLive')");
     await landed('project-publish-posts-live');
+    // And turned on and off there, for this project's opening.
+    const live = page.locator('#project-publish-posts-live');
+    await live.click();
+    await expect.poll(() => live.getAttribute('aria-checked')).toBe('true');
+    await live.click();
+    await expect.poll(() => live.getAttribute('aria-checked')).toBe('false');
+    expect(await page.evaluate('window.calls.filter((c) => c.setPublishPostsLive).map((c) => c.setPublishPostsLive)')).toEqual([
+      ['w1', true],
+      ['w1', false]
+    ]);
     await page.evaluate('window.content(false)');
     await expect.poll(() => page.evaluate('window.offered()')).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'text']);
   });
@@ -287,6 +312,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       expect(await page.evaluate('window.offered()')).toEqual(['details', 'visibility', 'search', 'redirects', 'code', 'text']);
       expect(await page.locator('#project-summary, #project-notes, #project-handover, #project-content-mode, #project-publish-posts-live').count()).toBe(0);
       expect(await page.evaluate("window.project('notes')")).toBe(false);
+      expect(await page.evaluate("window.project('publishPostsLive')")).toBe(false);
     });
   }
 

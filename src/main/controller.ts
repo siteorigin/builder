@@ -4432,6 +4432,9 @@ export class Controller {
       manifest.projectId = projectId;
       manifest.name = name;
       manifest.workingCopyName = name;
+      // Whether the writer's Publish updates the live site (#3069) was the first client's choice: a fresh site's host,
+      // once one is connected, publishes from the writer only when its author turns that on.
+      if (opts.mode === 'fresh') delete manifest.publishPostsLive;
       manifest.createdAt = new Date().toISOString();
       await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
       await replaceEmptyFolder(tmp, dest, () => {
