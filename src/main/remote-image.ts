@@ -5,7 +5,7 @@
  */
 import http from 'node:http';
 import https from 'node:https';
-import { isIP, type LookupFunction } from 'node:net';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
 import os from 'node:os';
 import { pipeline, Readable } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
@@ -73,10 +73,25 @@ function stemOf(name: string): string {
   return stem.trim();
 }
 
-/** Whether a connection may go to `address`: never to the local network, nor to this computer by its own public address. */
+/**
+ * Where proxy apps resolve every public name to ("fake IP"), to send the connection on themselves: 198.18.0.0/15, kept
+ * for testing networks and used by no real ones. Refused, no image would reach anyone who runs one.
+ */
+const isProxied = (address: string): boolean => /^198\.1[89]\./.test(address);
+
+/** Whether a connection may go to `address`: never to the local network, this computer or one on a network it is joined to by a public address. */
 const isElsewhere = (address: string): boolean => {
-  const own = address.toLowerCase();
-  return !isLocalAddress(own) && !Object.values(os.networkInterfaces()).some((list) => list?.some((i) => i.address.toLowerCase() === own));
+  if (isLocalAddress(address)) return false;
+  if (isProxied(address)) return true;
+  const near = new BlockList();
+  for (const i of Object.values(os.networkInterfaces()).flatMap((list) => list ?? [])) {
+    const family = isIP(i.address) === 6 ? 'ipv6' : 'ipv4';
+    const prefix = Number(i.cidr?.split('/')[1]);
+    near.addAddress(i.address, family);
+    // A route to everything (a VPN's) is no network of its own.
+    if (prefix >= (family === 'ipv6' ? 48 : 8)) near.addSubnet(i.address, prefix, family);
+  }
+  return !near.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4');
 };
 
 const DECODERS: Readonly<Record<string, () => NodeJS.ReadWriteStream>> = { gzip: createGunzip, 'x-gzip': createGunzip, deflate: createInflate, br: createBrotliDecompress };

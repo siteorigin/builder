@@ -10268,6 +10268,9 @@ describe('importing images from the web (#3272)', () => {
     expect(answers[0]).not.toHaveProperty('existing');
     expect(answers[1]).toMatchObject({ ok: true, assetId: 'a_web1', existing: true });
     expect(answers[2]).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    const gone = await setup([() => [call('i', 'import_remote_image', { url: LOGO })], () => [call('d', 'apply_operations', { expectedRevision: gone.session.revision, operations: [{ type: 'asset.remove', assetId: 'a_web1' }] })], () => [call('i', 'import_remote_image', { url: LOGO })], () => finish('Done.')], { images: web([]) });
+    await gone.run(`Import ${LOGO}, then take it out`);
+    expect(JSON.parse((gone.adapter.requests.at(-1)!.items.at(-1) as { content: string }).content)).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
   });
 
   it('is never a collaborator’s: it is not offered, and a call made all the same downloads nothing', async () => {
@@ -10337,7 +10340,8 @@ describe('importing images from the web (#3272)', () => {
   it('reads a request’s words and addresses as its author wrote them', () => {
     for (const yes of ['Use https://kiln.example/a.webp?v=2 here', 'Rebuild https://kiln.example for me', 'Take the logo from www.kiln.example']) expect(asksToImportImages(yes), yes).toBe(true);
     for (const no of ['Add a hero image', 'Link the button to https://kiln.example', 'Copy the pricing section']) expect(asksToImportImages(no), no).toBe(false);
-    expect(addressesIn('See (https://kiln.example/a.png), or https://Kiln.example/b_(1).png#top.')).toEqual(expect.arrayContaining(['https://kiln.example/a.png', 'https://kiln.example/b_(1).png']));
+    expect(addressesIn('See (https://kiln.example/a.png), or https://Kiln.example/b_(1).png#top.')).toEqual(['https://kiln.example/a.png', 'https://kiln.example/b_(1).png']);
+    expect(addressesIn('https://kiln.example/a.png?signature=abc_ and https://kiln.example/wiki/Oven_(wood).')).toEqual(['https://kiln.example/a.png?signature=abc_', 'https://kiln.example/wiki/Oven_(wood)']);
   });
 });
 

@@ -258,8 +258,10 @@ export function asksToImportImages(text: string): boolean {
 /** The addresses a request gives whole, as they would be asked for: without a fragment or the punctuation after them. */
 export function addressesIn(text: string): string[] {
   return (text.match(/https?:\/\/[^\s<>"'`“”]+/gi) ?? []).flatMap((found) => {
-    // As written, and without what closes the sentence or the brackets around it.
-    return [found, found.replace(/[.,;:!?)\]}*_]+$/, '')].flatMap((a) => (URL.canParse(a) ? [withoutFragment(a)] : []));
+    let a = found;
+    // Without what closes the sentence, or brackets it did not open.
+    while (/[.,;:!?*\]}]$/.test(a) || (a.endsWith(')') && a.split(')').length > a.split('(').length)) a = a.slice(0, -1);
+    return URL.canParse(a) ? [withoutFragment(a)] : [];
   });
 }
 

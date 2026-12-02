@@ -3644,7 +3644,7 @@ export class Orchestrator {
       }
       const failed = (why: string, author?: string) => refused('VALIDATION_FAILED', `The image was not imported: ${why.replace(/\.$/, '')}.`, true, author);
       const problem = imageLibrary!.problem(image.url);
-      if (problem) return failed(problem, 'The image’s address is not one the app reads.');
+      if (problem) return failed(problem, `The image was not imported: ${problem}.`);
       const url = withoutFragment(image.url);
       const host = new URL(url).host;
       if (!allowedAddresses.has(url)) {
@@ -3669,7 +3669,7 @@ export class Orchestrator {
       const args = JSON.stringify(image);
       const prior = imagesByCall.get(key);
       // The change was recorded the first time: again, it is an image the library has.
-      if (prior) return prior.args === args ? prior.result.then((r) => (r.ok ? { ...r, existing: true, ops: [], revision: readRevision() } : r)) : Promise.resolve(refused('INVALID_ARGUMENT', 'That tool call ID was already used for a different request.', true));
+      if (prior) return prior.args === args ? prior.result.then((r) => (!r.ok ? r : !Object.hasOwn(session.state.assets.assets, r.asset.id) ? refused('CONFLICT', 'That image was imported, and is no longer in the library.', true) : { ...r, existing: true, ops: [], revision: readRevision() })) : Promise.resolve(refused('INVALID_ARGUMENT', 'That tool call ID was already used for a different request.', true));
       const result = landImage(image);
       imagesByCall.set(key, { args, result });
       return result;

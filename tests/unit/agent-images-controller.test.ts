@@ -1,6 +1,6 @@
 /** An image the assistant imports from the web (#3272), landing in the open project as one of its run's own changes. */
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -129,6 +129,10 @@ describe('an image the assistant imports', () => {
     unlinkSync(join(dir, first.record.file));
     await expect(importImageBytes(dir, 'oven.png', bytes, [other])).rejects.toThrow(/take the place of another image/);
     expect(existsSync(join(dir, first.record.file))).toBe(false);
+    // One no record names any more, kept for Undo.
+    writeFileSync(join(dir, first.record.file), 'another picture');
+    await expect(importImageBytes(dir, 'oven.png', bytes, [])).rejects.toThrow(/take the place of another image/);
+    expect(readFileSync(join(dir, first.record.file), 'utf8')).toBe('another picture');
   });
 
   it('writes nothing when the run is stopped as its turn to write comes', async () => {

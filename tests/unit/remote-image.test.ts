@@ -17,7 +17,7 @@ const live = () => new AbortController().signal;
 /** The fetcher over canned replies, every name on the public web unless `names` says otherwise. */
 function web(replies: Record<string, () => Response>, names: Record<string, string[]> = {}) {
   const asked: string[] = [];
-  const platform = (async (input: RequestInfo | URL) => {
+  const platform = (async (input: Parameters<typeof fetch>[0]) => {
     asked.push(String(input));
     const r = replies[String(input)];
     if (!r) throw new Error('unreachable');
@@ -25,7 +25,7 @@ function web(replies: Record<string, () => Response>, names: Record<string, stri
   }) as typeof fetch;
   return { asked, fetchImage: createFetchImage(async (host) => (names[host] ?? [PUBLIC]).map((address) => ({ address })), platform) };
 }
-const reply = (body: string | Uint8Array, type: string | null, headers: Record<string, string> = {}) => () => new Response(body as BodyInit, { headers: { ...(type ? { 'content-type': type } : {}), ...headers } });
+const reply = (body: string | Uint8Array, type: string | null, headers: Record<string, string> = {}) => () => new Response(body as ConstructorParameters<typeof Response>[0], { headers: { ...(type ? { 'content-type': type } : {}), ...headers } });
 const to = (location: string) => () => new Response(null, { status: 302, headers: { location } });
 
 const servers: Server[] = [];
@@ -133,10 +133,13 @@ describe('the connection it is downloaded over', () => {
     let hits = 0;
     const port = await serve((_req, res) => void (hits++, res.end(PNG)));
     await expect(createGuardedFetch()(`http://127.0.0.1:${port}/a.png`)).rejects.toThrow(/not one to connect to/);
-    const own = vi.spyOn(os, 'networkInterfaces').mockReturnValue({ en0: [{ address: PUBLIC }] } as never);
+    const own = vi.spyOn(os, 'networkInterfaces').mockReturnValue({ en0: [{ address: '93.184.215.1', cidr: '93.184.215.1/24' }, { address: '2606:4700::1', cidr: '2606:4700::1/64' }], utun0: [{ address: '8.8.8.1', cidr: '8.8.8.1/0' }] } as never);
     const named = createGuardedFetch(async () => [{ address: PUBLIC }]);
     await expect(createGuardedFetch()(`http://${PUBLIC}:${port}/a.png`)).rejects.toThrow(/not one to connect to/);
     await expect(named(`http://kiln.example:${port}/a.png`)).rejects.toThrow(/not one to connect to/);
+    await expect(createGuardedFetch()(`http://[2606:4700::99]:${port}/a.png`)).rejects.toThrow(/not one to connect to/);
+    // A network it is not on, and one a proxy app resolves names to, are tried: the abort alone ends these.
+    for (const away of ['203.0.113.9', '198.18.0.7']) await expect(createGuardedFetch(async () => [{ address: away }])(`http://kiln.example:${port}/a.png`, { signal: AbortSignal.timeout(50) })).rejects.not.toThrow(/not one to connect to/);
     own.mockRestore();
     expect(hits).toBe(0);
   });
