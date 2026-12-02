@@ -134,6 +134,7 @@ const api: BuilderApi = {
     hostingStatus: invoke('project:hostingStatus'),
     hostingConnect: invoke('project:hostingConnect'),
     hostingDisconnect: invoke('project:hostingDisconnect'),
+    hostingConnectionUsers: invoke('project:hostingConnectionUsers'),
     hostingSignIn: invoke('project:hostingSignIn'),
     hostingSignInCancel: invoke('project:hostingSignInCancel'),
     hostingListSites: invoke('project:hostingListSites'),

@@ -16,7 +16,7 @@ import { promises as fs } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { atomicWrite, safeJoin } from '../project/fsutil';
 import { opaqueOk } from '../remote/binding';
-import { HOSTING_CONNECTION_ID_RE, HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_SMOKE_KINDS, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, webServerAccountId, webServerFolderOk, webServerSiteName, type HostingBinding, type HostingBindings, type HostingPublishMode, type HostingReceipt, type HostingSmoke, type WebServerFolder } from '@shared/hosting';
+import { HOSTING_CONNECTION_ID_RE, HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_SMOKE_KINDS, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, webServerAccountId, webServerFolderOk, webServerSiteName, type HostingBinding, type HostingBindings, type HostingProviderId, type HostingPublishMode, type HostingReceipt, type HostingSmoke, type WebServerFolder } from '@shared/hosting';
 
 /** The file, relative to the project's folder. */
 export const DEPLOY_STATE_FILE = '.siteorigin/deploy.json';
@@ -296,4 +296,18 @@ function deployPath(dir: string): string {
   } catch {
     throw new DeployBindingError('Where this project publishes to is kept in a folder outside the project, so it was not used.');
   }
+}
+
+/**
+ * Whether the project in `dir` (canonical) publishes, either way, with the connection `connectionId` at `provider`
+ * (#3080): read as the project itself reads its targets, so a copy made in another folder, or a file chosen for another
+ * project (when `projectId` is known), says no. A file that can't be read says no rather than stopping the caller.
+ */
+export async function publishesWith(dir: string, provider: HostingProviderId, connectionId: string, projectId?: string): Promise<boolean> {
+  const stored = await readStoredSlots(dir).catch(() => null);
+  if (!stored || stored.owner.dir !== dir || (projectId !== undefined && stored.owner.projectId !== projectId)) return false;
+  return HOSTING_PUBLISH_MODES.some((m) => {
+    const slot = stored.slots[m];
+    return !!slot && slot !== 'damaged' && slot.provider === provider && slot.connectionId === connectionId;
+  });
 }

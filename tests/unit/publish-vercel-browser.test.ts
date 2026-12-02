@@ -22,10 +22,11 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { ExportModal } from ${renderer('panels/ExportModal')};`,
+  `import { ConfirmHost } from ${renderer('components/ConfirmDialog')};`,
   `import { useStore } from ${renderer('store')};`,
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state: window.__handover ? { ...window.__project, handover: window.__handover } : window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   "let root;",
-  "const show = () => flushSync(() => (root = createRoot(document.getElementById('root'))).render(h(ExportModal)));",
+  "const show = () => flushSync(() => (root = createRoot(document.getElementById('root'))).render(h('div', null, h(ExportModal), h(ConfirmHost))));",
   "show();",
   "window.__setVisibility = (v) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, visibility: v === 'public' ? undefined : v } } } })));",
   // The dialog closed and opened again.
@@ -304,7 +305,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     // Listing them chooses nothing.
     expect(await calls('bind')).toEqual([]);
     await useProject('harbour-lane');
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on ada’s Vercel');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on Vercel (ada)');
     // With the connection the projects were listed with.
     expect(await calls('bind')).toEqual([[{ provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static', accountName: 'Harbour Team', connectionId: 'hc_0e0123456789abcdef012345' }]]);
     // The destinations fold once it is chosen; opened again, the project in use is marked and offers no Use.
@@ -323,9 +324,9 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await open(TWO + BOUND);
     await expect.poll(() => accountPicker().locator('option').allInnerTexts()).toEqual(['ada (this website publishes with it)', 'Client Co']);
     expect(await accountPicker().inputValue()).toBe('hc_0e0123456789abcdef012345');
-    await expect.poll(account).toBe('Connected as ada · 2 accounts');
+    await expect.poll(account).toBe('Connected as ada');
     // The card names the account and the site it publishes to.
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on ada’s Vercel');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on Vercel (ada)');
     await expect.poll(inUse).toBe('harbour-lane');
 
     // The client's account: its own projects, listed with its connection; nothing of Ada's is shown or chosen.
@@ -336,7 +337,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await projects().locator('li.is-bound').count()).toBe(0);
     await useProject('client-site');
     expect((await calls('bind')).at(-1)).toEqual([{ provider: 'vercel', accountId: 'team_client', kind: 'site', siteId: 'prj_client', siteName: 'client-site', mode: 'static', accountName: 'Client team', connectionId: CLIENT_ID }]);
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to client-site on Client Co’s Vercel');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to client-site on Vercel (Client Co)');
     expect(await publish().getAttribute('aria-disabled')).toBeNull();
   });
 
@@ -345,6 +346,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await expect.poll(() => accountPicker().inputValue()).toBe(CLIENT_ID);
     await expect.poll(inUse).toBe('client-site');
     await button('Disconnect').click();
+    await page.getByRole('dialog', { name: /^Disconnect / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
     expect(await calls('disconnect')).toEqual([['vercel', CLIENT_ID]]);
     // Ada's account stays connected, and is shown next with its own projects.
     await expect.poll(account).toBe('Connected as ada');
@@ -455,7 +457,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     const name = card().getByLabel('Your website’s address', { exact: true });
     expect(await name.inputValue()).toBe('harbour-lane-studio');
     await name.press('Enter');
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane-studio on ada’s Vercel');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane-studio on Vercel (ada)');
     expect(await calls('create')).toEqual([['vercel', 'user-1', 'harbour-lane-studio', 'site']]);
     // Listed, and the one in use.
     await change();
@@ -580,6 +582,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   it('holds Publish in a dialog opened again while a disconnect is still under way', async () => {
     await open(CONNECTED + BOUND + "window.__hold = ['disconnect'];");
     await button('Disconnect').click();
+    await page.getByRole('dialog', { name: /^Disconnect / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
     await page.evaluate('window.__reopen()');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('harbour-lane');
     await expect.poll(() => publish().getAttribute('aria-disabled')).toBe('true');
@@ -641,6 +644,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await page.evaluate("window.__hold = ['list', 'status']");
     await checkAgain();
     await button('Disconnect').click();
+    await page.getByRole('dialog', { name: /^Disconnect / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
     await expect.poll(() => done('disconnect')).toBe(1);
     // The token is gone, and the shell has not heard yet: nothing is published meanwhile. The target still reads as
     // ready, so Cancel stands in Publish's place while the destinations are open (#2866): there is no Publish to press.
@@ -661,6 +665,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   it('keeps Vercel shown once disconnected, though shown only for being connected', async () => {
     await open(CONNECTED, false);
     await button('Disconnect').click();
+    await page.getByRole('dialog', { name: /^Disconnect / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
     await expect.poll(account).toBe('Not connected');
     expect(await page.getByTestId('publish-host').getAttribute('data-host')).toBe('vercel');
   });

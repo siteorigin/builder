@@ -1166,6 +1166,7 @@ function registerIpc() {
   handle('project:hostingStatus', () => controller.hostingStatus());
   handle('project:hostingConnect', (provider: unknown, token: unknown, replace?: unknown) => controller.hostingConnect(provider, token, replace));
   handle('project:hostingDisconnect', (provider: unknown, connectionId?: unknown) => controller.hostingDisconnect(provider, connectionId));
+  handle('project:hostingConnectionUsers', (provider: unknown, connectionId: unknown) => controller.hostingConnectionUsers(provider, connectionId));
   handle('project:hostingSignIn', (provider: unknown) => controller.hostingSignIn(provider));
   handle('project:hostingSignInCancel', () => controller.hostingSignInCancel());
   handle('project:hostingListSites', (provider: unknown, connectionId?: unknown) => controller.hostingListSites(provider, connectionId));

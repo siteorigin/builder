@@ -188,6 +188,8 @@ try {
 
   step('Cloudflare: signing out with Cloudflare out of reach forgets the sign-in here and says Cloudflare could not be told');
   await cf.getByRole('button', { name: 'Sign out' }).click();
+  // Asked first (#3080).
+  await win.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: 'Sign out', exact: true }).click();
   await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-connection').innerText(), 'Not connected'));
   await eventually(async () => assert.match(await cf.getByRole('alert').innerText(), /could not confirm the sign-in was revoked/));
   assert.deepEqual((await fake()).revoked, ['cloudflare-oauth'], 'Cloudflare was asked to revoke it');
@@ -220,6 +222,8 @@ try {
     await release();
   }
   await cf.getByRole('button', { name: 'Disconnect' }).click();
+  // Asked first (#3080).
+  await win.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
   await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-connection').innerText(), 'Not connected'));
 
   step('Netlify: its sign-in service out of reach, so the card says so and a token connects instead');
@@ -236,6 +240,8 @@ try {
   await eventually(async () => assert.equal(await nf.getByTestId('netlify-account').innerText(), 'Connected as Sam Pasted'));
   assert.equal(await nf.getByTestId('netlify-method').innerText(), 'Connected with an API token');
   await nf.getByRole('button', { name: 'Disconnect' }).click();
+  // Asked first (#3080).
+  await win.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
   await eventually(async () => assert.equal(await nf.getByTestId('netlify-account').innerText(), 'Not connected'));
 
   step('Netlify: signs out locally and explains how to revoke access at Netlify');
@@ -247,6 +253,8 @@ try {
   await eventually(async () => assert.equal(await nf.getByTestId('netlify-account').innerText(), 'Connected as Sam Browser'));
   assert.equal(await nf.getByTestId('netlify-method').innerText(), 'Signed in through your browser');
   await nf.getByRole('button', { name: 'Sign out' }).click();
+  // Asked first (#3080).
+  await win.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: 'Sign out', exact: true }).click();
   await eventually(async () => assert.equal(await nf.getByTestId('netlify-account').innerText(), 'Not connected'));
   await eventually(async () => assert.match(await nf.getByRole('alert').innerText(), /Sam Browser: Signed out of Netlify here\..*remove SiteOrigin Builder from your authorized applications in Netlify/));
   assert.deepEqual((await fake()).revoked, ['cloudflare-oauth'], 'Netlify leaves revocation to the account owner');

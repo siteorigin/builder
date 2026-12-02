@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
 import { formTestLine, listedPages } from '../lib/form-tests';
 import { CircleAlert, CircleCheck, Copy, ExternalLink, GitBranch, Info, TriangleAlert } from 'lucide-react';
-import { connectedAccount, namedAccount, HOSTING_KIND_LABELS, HOSTING_SUMMARIES, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
+import { connectedAccount, targetAccountName, HOSTING_KIND_LABELS, HOSTING_SUMMARIES, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
 import { DEPLOY_TARGET_DETAILS, DEPLOY_TARGET_LABELS, pickedDeployTarget, type ServerCode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { handoverPublication } from '@shared/handover-note';
@@ -499,8 +499,8 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       const at = live.current;
       // Only this project's publish holds it: one still being checked for a project closed since is let go as this starts.
       if (busy || holds.current || !at || !binding || !publishable) return;
-      // Named with the account it publishes with (#2653): “Publishing to client-site on Client Co’s Cloudflare”.
-      const accountName = namedAccount(bound, binding.connectionId);
+      // Named with the account it publishes with (#2653): “Publishing to client-site on Cloudflare (Client Co)”.
+      const accountName = targetAccountName(bound, binding);
       await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async (stopped) => (await ready(stopped)) ?? false, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}), ...(hostProtected ? { hostProtected: true } : {}), alive: () => mounted.current && live.current === at });
     },
     [binding, bound, mode, publishable, busy]
@@ -786,9 +786,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const wanted: HostingProviderId = chosen ?? binding?.provider ?? other?.provider ?? handedOver ?? connections?.find((c) => c.connected && c.provider !== 'web-server')?.provider ?? HOSTING_PROVIDERS[0];
   const shown: HostingProviderId = hostOff(wanted) ? (HOSTING_PROVIDERS.find((p) => !hostOff(p)) ?? wanted) : wanted;
   const bound = binding ? connection(binding.provider) : null;
-  // The account the target publishes with, while it is connected (#2653): “client-site on Client Co’s Cloudflare”.
+  // The account the target publishes with, while it is connected (#2653): “client-site on Cloudflare (Client Co)”.
   const boundAccount = binding ? connectedAccount(bound, binding.connectionId) : undefined;
-  const label = binding ? hostWithAccount(binding.provider, namedAccount(bound, binding.connectionId)) : '';
+  const label = binding ? hostWithAccount(binding.provider, targetAccountName(bound, binding)) : '';
   const live = outcome?.kind === 'live' ? outcome : null;
   const tone = !outcome
     ? ''

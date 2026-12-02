@@ -5,14 +5,14 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { HOSTING_PUBLISH_MODES, sameConnection, withConnection, type HostingAccount, type HostingSite } from '@shared/hosting';
+import { accountLabels, HOSTING_PUBLISH_MODES, sameConnection, withConnection, type HostingAccount, type HostingSite } from '@shared/hosting';
 import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { vercelProjectName } from '@shared/vercel-name';
 import { api, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
 import { Spinner } from '../components/ui';
 import { HostSignUp } from '../components/HostPlan';
-import { connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
+import { confirmDisconnect, connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import type { HostPanelProps } from './PublishPanel';
 import { HeadMark, HostHead, HostLink, HostProblem, HostSiteList, HostTokenForm, HostVerified, leadsWithHandedOver } from './HostPanelParts';
 
@@ -195,8 +195,15 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
     });
   };
 
-  const disconnect = () =>
-    void run('disconnect', async () => {
+  // What Disconnect's answer is checked against: the question may be open while a publish starts or another account is shown.
+  const disconnectNow = useRef({ disabled, connectionId });
+  disconnectNow.current = { disabled, connectionId };
+  const disconnect = async () => {
+    // Asked first (#3080): projects that publish with the account then ask for another.
+    if (working.current || disabled) return;
+    if (!(await confirmDisconnect('vercel', connectionId, who.account ? accountLabels(who.accounts).get(who.account.id) : undefined, who.account?.method))) return;
+    if (!mounted.current || disconnectNow.current.disabled || disconnectNow.current.connectionId !== connectionId) return;
+    await run('disconnect', async () => {
       const r = await api.project.hostingDisconnect('vercel', connectionId);
       if (!r.ok) return r.message;
       reads.current++;
@@ -212,6 +219,7 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
       await refresh();
       return null;
     });
+  };
 
   /** Choose `site` as the project this website publishes to. */
   const bind = async (site: HostingSite): Promise<string | null> => {
@@ -269,7 +277,7 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
     <div className="host-panel" role="group" aria-labelledby={`${ids}-title`} data-testid="vercel-host" ref={root}>
       <HostHead mark={<HeadMark provider="vercel" />} title="Vercel" titleId={`${ids}-title`} statusTestId="vercel-account" connected={connected && !replacing} refused={refused} status={!connected ? 'Not connected' : refused ? 'Vercel refused the saved token' : who.accounts.length > 1 ? connectedAs(who) : account ? `Connected as ${account.name}` : 'Connected'}>
         {connected && (
-          <button type="button" className="btn btn-ghost" aria-disabled={off || undefined} onClick={disconnect}>
+          <button type="button" className="btn btn-ghost" aria-disabled={off || undefined} onClick={() => void disconnect()}>
             {work === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}
           </button>
         )}

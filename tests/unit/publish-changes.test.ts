@@ -256,7 +256,7 @@ describe('Publish changes', () => {
     host.settle!({ ok: true, receipt, warnings: [], notes: [], firstPublish: false, form: null } as never);
     await until(() => !store.getState().hostingRun?.busy);
     // Named with the account it publishes with (#2653).
-    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', receipt, host: 'Client Co’s Netlify', siteName: 'bookshop' });
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', receipt, host: 'Netlify (Client Co)', siteName: 'bookshop' });
     expect(store.getState().modal).toBeNull();
   });
 
@@ -467,10 +467,10 @@ describe('Publish changes', () => {
     open();
     changes.publishChanges();
     await until(() => host.publishes.length === 1);
-    expect(store.getState().hostingRun).toMatchObject({ busy: true, host: 'Client Co’s Netlify', site: 'bookshop' });
+    expect(store.getState().hostingRun).toMatchObject({ busy: true, host: 'Netlify (Client Co)', site: 'bookshop' });
     host.settle!({ ok: true, receipt: { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 1, publishedAt: '2026-12-01T10:00:00.000Z' }, warnings: [], notes: [], firstPublish: false, form: null } as never);
     await until(() => !store.getState().hostingRun?.busy);
-    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', host: 'Client Co’s Netlify', siteName: 'bookshop' });
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', host: 'Netlify (Client Co)', siteName: 'bookshop' });
   });
 
   it('asks for a connected account in the dialog, publishing nothing, once the account the site publishes with is disconnected (#2653)', async () => {
