@@ -65,46 +65,79 @@ describe('Component Studio sample content', () => {
     expect(text).toContain('longer sample line');
   });
 
-  it('keeps the strings a component reads as data (URLs, slugs, identifiers, symbols, dates) as they are in long copy', () => {
-    const def: ComponentDefinition = {
-      ...catalogueComponent(starter().site.themeId, 'content.media')!,
-      properties: {
-        heading: { type: 'string', label: 'Heading', default: 'Services' },
-        dressCode: { type: 'string', label: 'Dress code', default: 'Smart casual' },
-        source: { type: 'string', label: 'Source', default: '../feed.json' },
-        propertySlug: { type: 'string', label: 'Property', default: 'cliffside-lantern' },
-        feedUrl: { type: 'string', label: 'Feed', default: 'https://api.example.com/v1/feed?limit=3' },
-        reviewsUrl: { type: 'string', label: 'Reviews', default: '' },
-        endpoint: { type: 'string', label: 'Endpoint', default: '/api/listings' },
-        currencySymbol: { type: 'string', label: 'Currency', default: '$' },
-        contact: { type: 'string', label: 'Contact', default: 'hello@example.com' },
-        sectionAnchor: { type: 'string', label: 'Anchor', default: '#pricing' },
-        endsOn: { type: 'string', label: 'Ends', default: '2026-12-31', format: 'date' },
+  describe('long copy keeps the strings a component reads as data', () => {
+    const longOf = (properties: ComponentDefinition['properties']) => studioSampleProps({ ...catalogueComponent(starter().site.themeId, 'content.media')!, properties }, 'long') ?? {};
+    const text = (entries: Record<string, string>) => Object.fromEntries(Object.entries(entries).map(([name, value]) => [name, { type: 'string' as const, label: name, default: value }]));
+    const grows = (long: Record<string, unknown>, name: string, from: string) => expect(long[name], name).toMatch(new RegExp(`^${from.replace(/[$^.*+?()[\]{}|\\]/g, '\\$&')}\\s+This is a longer sample line`));
+
+    it('by its value: an address, a path or a slug, under any name', () => {
+      const values = {
+        remote: 'https://api.example.com/v1/feed?limit=3',
+        mail: 'mailto:hello@example.com',
+        absolute: '/api/listings',
+        sibling: './feed.json',
+        parent: '../feed.json',
+        bare: 'api/v1/feed',
+        anchor: '#pricing',
+        query: '?page=2',
+        property: 'cliffside-lantern',
+        account: 'pk_live_123'
+      };
+      const long = longOf(text(values));
+      for (const name of Object.keys(values)) expect(long, name).not.toHaveProperty(name);
+    });
+
+    it('by its name: a URL, slug, key, symbol, currency or coordinate, whatever it holds', () => {
+      const values = { feedUrl: '', reviewsUrl: 'Reviews', propertySlug: 'Cliffside Lantern', APIKey: 'ABC123', currencySymbol: '$', currencyCode: 'USD', venueLatitude: '', longitude: '', supportEmail: 'Help' };
+      const long = longOf(text(values));
+      for (const name of Object.keys(values)) expect(long, name).not.toHaveProperty(name);
+    });
+
+    it('by its format: a date', () => {
+      expect(longOf({ endsOn: { type: 'string', label: 'Ends', default: '2026-12-31', format: 'date' }, until: { type: 'string', label: 'Until', default: 'Soon', format: 'date' } })).toEqual({});
+    });
+
+    it('while copy still grows: one word, a price, a figure, an email address shown as a label', () => {
+      const values = { heading: 'Services', dressCode: 'Smart casual', price: '$49', figure: '98%', label: 'hello@example.com', range: '9–5', both: 'and/or', keyPoint: 'Fast setup' };
+      const long = longOf(text(values));
+      for (const [name, value] of Object.entries(values)) grows(long, name, value);
+    });
+
+    it('inside list items and objects too', () => {
+      const long = longOf({
         listing: {
           type: 'object',
           label: 'Listing',
           fields: { title: { type: 'string', label: 'Title', default: '' }, apiKey: { type: 'string', label: 'Key', default: '' } },
           default: { title: 'Cottage', apiKey: 'ABC123' }
         },
-        stays: { type: 'list', label: 'Stays', itemLabel: 'Stay', fields: { name: { type: 'string', label: 'Name', default: '' }, slug: { type: 'string', label: 'Slug', default: '' } }, default: [{ id: 's1', name: 'Harbour view', slug: 'harbour-view' }] }
+        stays: { type: 'list', label: 'Stays', itemLabel: 'Stay', fields: { name: { type: 'string', label: 'Name', default: '' }, page: { type: 'string', label: 'Page', default: '' } }, default: [{ id: 's1', name: 'Harbour view', page: 'harbour-view' }] }
+      });
+      expect((long.listing as { apiKey: string }).apiKey).toBe('ABC123');
+      grows(long.listing as Record<string, unknown>, 'title', 'Cottage');
+      const stays = long.stays as Array<Record<string, unknown>>;
+      expect(stays.length).toBeGreaterThan(1);
+      for (const stay of stays) {
+        expect(stay.page).toBe('harbour-view');
+        grows(stay, 'name', 'Harbour view');
       }
-    };
-    const long = studioSampleProps(def, 'long')!;
-    // Prose still grows, a one-word heading included.
-    expect(long.heading).toMatch(/^Services This is a longer sample line/);
-    expect(long.dressCode).toMatch(/^Smart casual /);
-    for (const name of ['source', 'propertySlug', 'feedUrl', 'reviewsUrl', 'endpoint', 'currencySymbol', 'contact', 'sectionAnchor', 'endsOn']) expect(long, name).not.toHaveProperty(name);
-    expect(long.listing).toMatchObject({ apiKey: 'ABC123' });
-    expect((long.listing as { title: string }).title).toMatch(/^Cottage /);
-    const stays = long.stays as Array<{ name: string; slug: string }>;
-    expect(stays.map((s) => s.slug)).toEqual(stays.map(() => 'harbour-view'));
-    expect(stays[0].name).toMatch(/^Harbour view /);
-  });
+    });
 
-  it('keeps the form name a form service reads in long copy', () => {
-    const def = catalogueComponent(starter().site.themeId, 'contact.form')!;
-    expect(def.properties.formName).toMatchObject({ type: 'string' });
-    expect(studioSampleProps(def, 'long')).not.toHaveProperty('formName');
+    it('the setting a form service reads, written as a plain word', () => {
+      const def = catalogueComponent(starter().site.themeId, 'contact.form')!;
+      expect(def.properties.formName).toMatchObject({ type: 'string', default: 'contact' });
+      expect(studioSampleProps(def, 'long')).not.toHaveProperty('formName');
+      // A string of the same name on a component that is not a form is copy.
+      grows(longOf(text({ formName: 'contact' })), 'formName', 'contact');
+    });
+
+    it('the collection, category and tag an entry feed lists', () => {
+      const def = catalogueComponent(starter().site.themeId, 'blog.grid')!;
+      for (const name of ['collection', 'category', 'tag']) expect(def.properties[name], name).toMatchObject({ type: 'string' });
+      const long = studioSampleProps(def, 'long') ?? {};
+      for (const name of ['collection', 'category', 'tag']) expect(long, name).not.toHaveProperty(name);
+      grows(longOf(text({ category: 'News' })), 'category', 'News');
+    });
   });
 
   it('clears a link, so what shows only with one is seen without it', () => {

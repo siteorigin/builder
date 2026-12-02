@@ -52,16 +52,20 @@ function longerRich(value: unknown): RichText | undefined {
 }
 
 /**
- * The last word of a property's name that marks a string a component reads as data rather than shows as copy
- * (`feedUrl`, `propertySlug`, `apiKey`, `currencySymbol`).
+ * Words of a property's name that mark a string a component reads as data rather than shows as copy: the last word
+ * (`feedUrl`, `propertySlug`, `APIKey`, `currencySymbol`, `latitude`), or `currency` anywhere (`currencyCode`).
  */
-const DATA_NAME_WORDS = new Set(['url', 'uri', 'href', 'src', 'slug', 'endpoint', 'path', 'id', 'key', 'token', 'symbol', 'currency', 'email', 'domain', 'host']);
-const lastNameWord = (name: string) => name.split(/(?<=[\p{Ll}\d])(?=\p{Lu})|[_-]/u).pop()!.toLowerCase();
+const DATA_NAME_WORDS = new Set(['url', 'uri', 'href', 'src', 'slug', 'endpoint', 'path', 'id', 'key', 'token', 'symbol', 'currency', 'email', 'domain', 'host', 'latitude', 'longitude', 'lat', 'lng', 'lon']);
+const nameWords = (name: string) => name.split(/(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|[_-]/u).map((w) => w.toLowerCase());
+function dataNamed(name: string): boolean {
+  const words = nameWords(name);
+  return DATA_NAME_WORDS.has(words[words.length - 1]) || words.includes('currency');
+}
 
 /**
  * Whether a string value is shaped like data, not prose: one unbroken token that is an address (a URL, a path, an
- * anchor, an email address), a lowercase slug or identifier (`cliffside-lantern`, `pk_live_123`), or holds no letters
- * at all (`$`, `€`, `42`). A single word of copy (`Services`) is still prose.
+ * anchor) or a lowercase slug or identifier (`cliffside-lantern`, `pk_live_123`). A single word of copy (`Services`),
+ * a price (`$49`) or a figure (`98%`) is still copy.
  */
 function dataShaped(value: string): boolean {
   const v = value.trim();
@@ -69,9 +73,8 @@ function dataShaped(value: string): boolean {
   return (
     /^(?:https?|mailto|tel|wss?|ftp|data):/i.test(v) ||
     /^(?:\.{0,2}\/|#|\?)/.test(v) ||
-    /^[^@]+@[^@]+\.[^@]+$/.test(v) ||
-    /^[\p{Ll}\d]+(?:[-_.][\p{Ll}\d]+)+$/u.test(v) ||
-    !/\p{L}/u.test(v)
+    /^[^/]+(?:\/[^/]*){2,}$/.test(v) ||
+    /^[\p{Ll}\d]+(?:[-_.][\p{Ll}\d]+)+$/u.test(v)
   );
 }
 
@@ -80,7 +83,7 @@ function dataShaped(value: string): boolean {
  * slug, an identifier, a symbol), judged by its name and its value, so a component that fetches with it still loads.
  */
 function keepsAsData(name: string, schema: StringProp, value: string): boolean {
-  return !!schema.format || DATA_NAME_WORDS.has(lastNameWord(name)) || dataShaped(value);
+  return !!schema.format || dataNamed(name) || dataShaped(value);
 }
 
 /** A scalar's long sample, or undefined to keep its starting value (numbers, choices, links, images, icons and data). */
@@ -166,8 +169,10 @@ export function studioSampleProps(def: ComponentDefinition, sample: StudioSample
   const out: Record<string, unknown> = {};
   // A form's fields are sent under their names: those stay, so no two fields share one.
   const formKey = namesFormFields(def) ? 'name' : undefined;
-  // The setting a form service reads (a Netlify form name, an access key) is data however it is written.
-  const serviceProps = readsFormServices(def) ? new Set(Object.values(FORM_SERVICES).map((s) => s.prop)) : undefined;
+  // Settings read as data however they are written: what a form service needs (a Netlify form name, an access key),
+  // and the collection, category and tag an entry feed lists.
+  const dataProps = new Set<string>(readsFormServices(def) ? Object.values(FORM_SERVICES).map((s) => s.prop) : []);
+  if (Object.values(def.properties).some((s) => s.type === 'list' && s.feed === 'entries')) for (const p of ['collection', 'category', 'tag']) dataProps.add(p);
   for (const [name, schema] of Object.entries(def.properties) as Array<[string, PropSchema]>) {
     let v: unknown;
     if (schema.type === 'list') {
@@ -179,7 +184,7 @@ export function studioSampleProps(def: ComponentDefinition, sample: StudioSample
       const values = (schema as ObjectProp).default ?? {};
       v = sample === 'long' ? longFields(schema.fields, values) : fieldsOf(schema.fields, values, (s) => emptyScalar(s));
     } else if (schema.type === 'table') continue;
-    else if (sample === 'long' && serviceProps?.has(name)) continue;
+    else if (sample === 'long' && dataProps.has(name)) continue;
     else v = sample === 'long' ? longScalar(name, schema, schema.default) : emptyScalar(schema);
     if (v !== undefined) out[name] = v;
   }
