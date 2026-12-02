@@ -10109,6 +10109,41 @@ describe('deleting a library file the site uses (#2838)', () => {
       expect(env.session.state.assets.assets[other.id]).toBeDefined();
     });
 
+    it('weighs every file before asking: a file kept earlier refuses the batch wherever it comes in it', async () => {
+      const env = await setup([
+        () => remove('d1', env),
+        // The undecided courtyard comes first: it is not asked about, since the kept archive refuses the batch anyway.
+        () => [call('d2', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'asset.remove', assetId: other.id }, { type: 'asset.remove', assetId: archive.id }] })],
+        () => finish('Kept them.')
+      ]);
+      await withTwoPlaced(env);
+      const pending = env.run('Delete p01-archive and p02-courtyard.', from(env));
+      const q = await question(env);
+      expect(env.orch.answer(runIdOf(env), q.id!, KEEP)).toBe(true);
+      await pending;
+      expect(toolResult(env.adapter.requests[2], 'd2')).toMatchObject({ ok: false, error: { recoverable: false, message: expect.stringContaining('chose to keep “p01-archive”') } });
+      expect(deleteQuestions(env).size).toBe(1);
+      expect(env.session.state.assets.assets[archive.id]).toBeDefined();
+      expect(env.session.state.assets.assets[other.id]).toBeDefined();
+      expect(socialOf(env)).toBe(other.id);
+    });
+
+    it('leaves out a file unused all along and asks once about a file named twice', async () => {
+      const env = await setup([
+        () => [call('d1', 'apply_operations', { expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [unplace(env), { type: 'asset.remove', assetId: fresh.id }, { type: 'asset.remove', assetId: archive.id }, { type: 'asset.remove', assetId: archive.id }] })],
+        () => finish('Deleted them.')
+      ]);
+      await withTwoPlaced(env);
+      const pending = env.run('Delete p01-archive and p03-new-photo.', from(env));
+      const q = await question(env);
+      // The new photo was never used: only the archive photo is asked about, in its own question.
+      expect(q.text).toBe('Delete “p01-archive”? It is used in one place, listed below.');
+      expect(q.detail).not.toContain('p03-new-photo');
+      expect(env.orch.answer(runIdOf(env), q.id!, REMOVE)).toBe(true);
+      await pending;
+      expect(deleteQuestions(env).size).toBe(1);
+    });
+
     it('asks about only the file whose deletion is still undecided', async () => {
       const env = await setup([() => remove('d1', env), () => removeBoth('d2', env), () => finish('Done.')]);
       await withTwoPlaced(env);
