@@ -127,20 +127,10 @@ export interface CatalogueEntry {
   block?: true;
 }
 
-/**
- * Theme components nothing offers any more (#2318): Foundation's Article header and News list show dated article pages,
- * which Posts replaced. A placement already made still opens, renders and edits; Insert, Swap, the command menu and
- * the assistant never place a new one. The theme drops them in #2319, and this list goes with them.
- */
-export const RETIRED_COMPONENTS: ReadonlySet<string> = new Set(['content.article', 'content.news']);
-
-/** Whether a component, by its contract ID, is one nothing places any more (see RETIRED_COMPONENTS). */
-export const isRetiredComponent = (componentId: string | undefined): boolean => !!componentId && RETIRED_COMPONENTS.has(componentId);
-
-/** The theme's components an author or the assistant can place: its sections and blocks, less the shell and the retired. */
+/** The theme's components an author or the assistant can place: its sections and blocks, less the shell. */
 export function catalogueEntries(themeId: string): CatalogueEntry[] {
   return getTheme(themeId)
-    .components.filter((c) => c.category !== 'shell' && !isRetiredComponent(c.componentId))
+    .components.filter((c) => c.category !== 'shell')
     .map((c) => ({
       componentId: c.componentId,
       name: c.name,

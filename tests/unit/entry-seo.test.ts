@@ -409,7 +409,7 @@ describe('a page’s canonical URL, revision date and complete tags', () => {
     expect(generateSitemap(state)).toContain('<loc>https://example.com/studio/services/</loc></url>');
     expect(run(s, { type: 'page.update', pageId: services, updatedAt: null }).pages[services]).not.toHaveProperty('updatedAt');
     expect(refused(state, [{ type: 'page.update', pageId: services, updatedAt: '2027-02-30' }])).toMatch(/calendar date/);
-    const article = run(state, { type: 'page.create', pageId: 'pg_opening', title: 'Opening day', route: '/opening-day/', starter: 'article', articleDate: '2027-01-10', byline: 'Ana Ruiz' }, { type: 'page.update', pageId: 'pg_opening', updatedAt: '2027-01-12' });
+    const article = run(state, { type: 'page.create', pageId: 'pg_opening', title: 'Opening day', route: '/opening-day/', articleDate: '2027-01-10', byline: 'Ana Ruiz' }, { type: 'page.update', pageId: 'pg_opening', updatedAt: '2027-01-12' });
     const head = headOf(generatePage(article, article.pages.pg_opening, {}));
     expect(head.slice(2, 6)).toEqual([
       '<meta property="og:type" content="article" />',

@@ -2374,26 +2374,6 @@
 				}
 			},
 			{
-				"id": "news-latest",
-				"componentId": "content.news",
-				"keywords": [
-					"news",
-					"articles",
-					"posts",
-					"blog",
-					"announcements",
-					"updates",
-					"latest",
-					"recent",
-					"journal"
-				],
-				"description": "The latest dated articles, newest first. The cards fill themselves from the site's article pages: never send items. Make a page an article with page.create starter \"article\" or page.update articleDate",
-				"props": {
-					"eyebrow": "News",
-					"heading": "Latest from the market"
-				}
-			},
-			{
 				"id": "blog-featured",
 				"componentId": "blog.featured",
 				"keywords": [
@@ -2443,23 +2423,6 @@
 				"props": {
 					"heading": "Recent posts",
 					"count": 5
-				}
-			},
-			{
-				"id": "article-header",
-				"componentId": "content.article",
-				"keywords": [
-					"article",
-					"news",
-					"post",
-					"announcement",
-					"byline",
-					"date",
-					"published"
-				],
-				"description": "The top of a dated article page. Its title, date, byline and excerpt come from the page's article settings (page.update articleDate, byline, excerpt): never send them as props",
-				"props": {
-					"eyebrow": "Announcement"
 				}
 			},
 			{
@@ -4484,151 +4447,6 @@
 				"pack": "foundation-alt",
 				"packVersion": "0.1.0",
 				"componentId": "intro.page"
-			},
-			"license": "MIT-0"
-		},
-		{
-			"schemaVersion": 19,
-			"componentId": "content.article",
-			"contractVersion": 1,
-			"name": "Article header",
-			"description": "The top of a dated article: the page's title, publication date, byline and excerpt, taken from the page's article settings so they always match the News lists. Place it first on a news item or announcement, with a Text section below for the body.",
-			"category": "hero",
-			"tags": [
-				"article",
-				"news",
-				"news item",
-				"post",
-				"blog post",
-				"announcement",
-				"article header",
-				"byline",
-				"publication date",
-				"published",
-				"dated"
-			],
-			"icon": "file-text",
-			"properties": {
-				"eyebrow": {
-					"type": "string",
-					"label": "Eyebrow",
-					"default": ""
-				},
-				"article": {
-					"type": "list",
-					"label": "Article",
-					"itemLabel": "Article",
-					"fields": {
-						"pageLink": {
-							"type": "link",
-							"label": "Article",
-							"default": {
-								"type": "none",
-								"target": ""
-							}
-						},
-						"title": {
-							"type": "string",
-							"label": "Title",
-							"default": ""
-						},
-						"date": {
-							"type": "string",
-							"label": "Date",
-							"default": ""
-						},
-						"dateLabel": {
-							"type": "string",
-							"label": "Date as shown",
-							"default": ""
-						},
-						"byline": {
-							"type": "string",
-							"label": "Byline",
-							"default": ""
-						},
-						"excerpt": {
-							"type": "string",
-							"label": "Excerpt",
-							"default": "",
-							"multiline": true
-						}
-					},
-					"default": [],
-					"max": 1,
-					"titleField": "title",
-					"min": 0,
-					"feed": "currentPage"
-				}
-			},
-			"parts": {
-				"root": {
-					"nodeId": "root",
-					"label": "Section",
-					"styleControls": [
-						"paddingBlock",
-						"background"
-					]
-				},
-				"eyebrow": {
-					"nodeId": "eyebrow",
-					"label": "Eyebrow",
-					"styleControls": [
-						"textStyle",
-						"color"
-					]
-				},
-				"heading": {
-					"nodeId": "heading",
-					"label": "Title",
-					"styleControls": [
-						"textStyle",
-						"color"
-					]
-				},
-				"meta": {
-					"nodeId": "meta",
-					"label": "Date and byline",
-					"styleControls": [
-						"textStyle",
-						"color"
-					]
-				},
-				"lead": {
-					"nodeId": "lead",
-					"label": "Excerpt",
-					"styleControls": [
-						"textStyle",
-						"color"
-					]
-				}
-			},
-			"variantAxes": {
-				"tone": {
-					"label": "Tone",
-					"prop": "variant_tone",
-					"default": "muted",
-					"options": {
-						"default": {
-							"label": "Default"
-						},
-						"muted": {
-							"label": "Soft background"
-						},
-						"inverse": {
-							"label": "Dark"
-						}
-					}
-				}
-			},
-			"id": "foundation-alt.content.article",
-			"kind": "code",
-			"owner": "theme",
-			"source": "<script>\n\t/**\n\t * Article header: the top of a dated news item, its title, date, byline and excerpt taken from the page's own article\n\t * settings (the `article` feed holds the current page), so they always match the News lists.\n\t */\n\timport { has, isDate } from '../runtime/util.js';\n\n\tlet {\n\t\teyebrow = '',\n\t\tarticle = [],\n\t\tvariant_tone = 'muted',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst page = $derived(article[0]);\n</script>\n\n<section class={['article', 'so-section', `article--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"article__inner\">\n\t\t<div class=\"article__content\">\n\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class={['article__eyebrow', so_o?.eyebrow]}>{eyebrow}</p>{/if}\n\t\t\t{#if page}\n\t\t\t\t{#if has(page.title)}<h1 class={['article__heading', so_o?.heading]}>{page.title}</h1>{/if}\n\t\t\t\t{#if has(page.dateLabel) || has(page.byline)}\n\t\t\t\t\t<p class={['article__meta', so_o?.meta]}>\n\t\t\t\t\t\t{#if has(page.dateLabel)}\n\t\t\t\t\t\t\t<span>{#if isDate(page.date)}<time datetime={page.date}>{page.dateLabel}</time>{:else}{page.dateLabel}{/if}</span>\n\t\t\t\t\t\t{/if}\n\t\t\t\t\t\t{#if has(page.byline)}<span>{page.byline}</span>{/if}\n\t\t\t\t\t</p>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(page.excerpt)}<p class={['article__lead', so_o?.lead]}>{page.excerpt}</p>{/if}\n\t\t\t{/if}\n\t\t</div>\n\t</div>\n</section>\n\n<style>\n\t.article {\n\t\tpadding-block: clamp(3.5rem, 2.5rem + 4vw, 6rem);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.article:where(.article--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.article:where(.article--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.article__inner {\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.article__content {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-md);\n\t\tmax-width: 780px;\n\t}\n\n\t.article__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.article--tone-inverse) .article__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\n\t.article__heading {\n\t\tfont-family: var(--so-text-h1-family);\n\t\tfont-size: var(--so-text-h1-size);\n\t\tline-height: var(--so-text-h1-line-height);\n\t\tfont-weight: var(--so-text-h1-weight);\n\t\tletter-spacing: var(--so-text-h1-tracking);\n\t\ttext-transform: var(--so-text-h1-transform, none);\n\t}\n\n\t/* The date and byline on one line, wrapping apart where the line runs out. */\n\t.article__meta {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\tgap: var(--so-space-sm);\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t.article__lead {\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\ttext-transform: var(--so-text-lead-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t:where(.article--tone-inverse) .article__meta,\n\t:where(.article--tone-inverse) .article__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n</style>\n",
-			"provenance": {
-				"pack": "foundation-alt",
-				"packVersion": "0.1.0",
-				"componentId": "content.article"
 			},
 			"license": "MIT-0"
 		},
@@ -10079,240 +9897,6 @@
 		},
 		{
 			"schemaVersion": 19,
-			"componentId": "content.news",
-			"contractVersion": 1,
-			"name": "News list",
-			"description": "The site's dated articles, newest first, filled in automatically: each card shows an article's title (its link), publication date, byline and excerpt. A new article appears on its own; one kept as a draft or hidden from news lists does not. Use for news, announcements, updates or a blog index.",
-			"category": "content",
-			"tags": [
-				"news",
-				"articles",
-				"article list",
-				"posts",
-				"blog",
-				"announcements",
-				"updates",
-				"latest",
-				"recent",
-				"journal",
-				"press",
-				"dated"
-			],
-			"icon": "newspaper",
-			"properties": {
-				"eyebrow": {
-					"type": "string",
-					"label": "Eyebrow",
-					"default": ""
-				},
-				"heading": {
-					"type": "string",
-					"label": "Heading",
-					"default": "Latest news"
-				},
-				"headingLevel": {
-					"type": "enum",
-					"label": "Heading level",
-					"default": "h2",
-					"options": [
-						{
-							"value": "h1",
-							"label": "Heading 1 (page title)"
-						},
-						{
-							"value": "h2",
-							"label": "Heading 2"
-						},
-						{
-							"value": "h3",
-							"label": "Heading 3"
-						},
-						{
-							"value": "h4",
-							"label": "Heading 4"
-						},
-						{
-							"value": "h5",
-							"label": "Heading 5"
-						},
-						{
-							"value": "h6",
-							"label": "Heading 6"
-						}
-					],
-					"description": "Where this heading sits in the page outline that screen readers navigate. Use Heading 1 for the page title only. It does not change how the heading looks."
-				},
-				"lead": {
-					"type": "string",
-					"label": "Supporting text",
-					"default": "",
-					"multiline": true
-				},
-				"items": {
-					"type": "list",
-					"label": "Articles",
-					"itemLabel": "Article",
-					"fields": {
-						"pageLink": {
-							"type": "link",
-							"label": "Article",
-							"default": {
-								"type": "none",
-								"target": ""
-							}
-						},
-						"title": {
-							"type": "string",
-							"label": "Title",
-							"default": ""
-						},
-						"date": {
-							"type": "string",
-							"label": "Date",
-							"default": ""
-						},
-						"dateLabel": {
-							"type": "string",
-							"label": "Date as shown",
-							"default": ""
-						},
-						"byline": {
-							"type": "string",
-							"label": "Byline",
-							"default": ""
-						},
-						"excerpt": {
-							"type": "string",
-							"label": "Excerpt",
-							"default": "",
-							"multiline": true
-						}
-					},
-					"default": [],
-					"max": 12,
-					"titleField": "title",
-					"min": 0,
-					"feed": "articles"
-				}
-			},
-			"parts": {
-				"root": {
-					"nodeId": "root",
-					"label": "Section",
-					"styleControls": [
-						"paddingBlock",
-						"background"
-					]
-				},
-				"heading": {
-					"nodeId": "heading",
-					"label": "Heading",
-					"styleControls": [
-						"textStyle",
-						"color"
-					]
-				},
-				"grid": {
-					"nodeId": "grid",
-					"label": "Card grid",
-					"styleControls": [
-						"columns",
-						"gridAutoFlow",
-						"gridAutoRows",
-						"gap"
-					]
-				},
-				"card": {
-					"nodeId": "card",
-					"label": "Card",
-					"styleControls": [
-						"background",
-						"border",
-						"radius",
-						"shadow",
-						"paddingBlock",
-						"paddingInline",
-						"gap",
-						"translateX",
-						"translateY",
-						"scale",
-						"transition",
-						"transitionDuration",
-						"transitionEasing"
-					]
-				},
-				"cardTitle": {
-					"nodeId": "cardTitle",
-					"label": "Card title",
-					"styleControls": [
-						"textStyle",
-						"color"
-					]
-				},
-				"cardMeta": {
-					"nodeId": "cardMeta",
-					"label": "Date and byline",
-					"styleControls": [
-						"textStyle",
-						"color"
-					]
-				},
-				"cardText": {
-					"nodeId": "cardText",
-					"label": "Card excerpt",
-					"styleControls": [
-						"textStyle",
-						"color"
-					]
-				}
-			},
-			"variantAxes": {
-				"tone": {
-					"label": "Tone",
-					"prop": "variant_tone",
-					"default": "default",
-					"options": {
-						"default": {
-							"label": "Default"
-						},
-						"muted": {
-							"label": "Soft background"
-						},
-						"inverse": {
-							"label": "Dark"
-						}
-					}
-				},
-				"layout": {
-					"label": "Layout",
-					"prop": "variant_layout",
-					"default": "default",
-					"options": {
-						"default": {
-							"label": "Three columns"
-						},
-						"two-columns": {
-							"label": "Two columns"
-						},
-						"one-column": {
-							"label": "One column"
-						}
-					}
-				}
-			},
-			"id": "foundation-alt.content.news",
-			"kind": "code",
-			"owner": "theme",
-			"source": "<script>\n\t/**\n\t * News list: the site's dated articles, newest first, which the Builder fills in from the site's pages. Each card is\n\t * an article's title (its link), its date and byline, and its excerpt.\n\t */\n\timport { has, isDate } from '../runtime/util.js';\n\timport SoLink from '../runtime/Link.svelte';\n\n\tlet {\n\t\teyebrow = '',\n\t\theading = 'Latest news',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\titems = [],\n\t\tvariant_tone = 'default',\n\t\tvariant_layout = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n\tconst articles = $derived(items.filter((item) => has(item.pageLink)));\n</script>\n\n<section class={['news', 'so-section', `news--tone-${variant_tone}`, `news--layout-${variant_layout}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"news__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"news__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"news__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['news__heading', so_o?.heading]}>{heading}</svelte:element>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"news__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if articles.length > 0}\n\t\t\t<ul class={['news__grid', so_o?.grid]}>\n\t\t\t\t{#each articles as item (item.id)}\n\t\t\t\t\t<li class=\"news__item\">\n\t\t\t\t\t\t<article class={['news__card', so_o?.card]}>\n\t\t\t\t\t\t\t<SoLink link={item.pageLink} appearance=\"plain\" class={['news__title', 'so-stretched-link', so_o?.cardTitle]}>{item.title}</SoLink>\n\t\t\t\t\t\t\t{#if has(item.dateLabel) || has(item.byline)}\n\t\t\t\t\t\t\t\t<p class={['news__meta', so_o?.cardMeta]}>\n\t\t\t\t\t\t\t\t\t{#if has(item.dateLabel)}\n\t\t\t\t\t\t\t\t\t\t<span>{#if isDate(item.date)}<time datetime={item.date}>{item.dateLabel}</time>{:else}{item.dateLabel}{/if}</span>\n\t\t\t\t\t\t\t\t\t{/if}\n\t\t\t\t\t\t\t\t\t{#if has(item.byline)}<span>{item.byline}</span>{/if}\n\t\t\t\t\t\t\t\t</p>\n\t\t\t\t\t\t\t{/if}\n\t\t\t\t\t\t\t{#if has(item.excerpt)}<p class={['news__text', so_o?.cardText]}>{item.excerpt}</p>{/if}\n\t\t\t\t\t\t</article>\n\t\t\t\t\t</li>\n\t\t\t\t{/each}\n\t\t\t</ul>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.news {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.news:where(.news--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.news:where(.news--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.news__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.news__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.news__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.news--tone-inverse) .news__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.news__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.news__lead {\n\t\tmargin-block-start: var(--so-space-xs);\n\t\tmax-width: 620px;\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\ttext-transform: var(--so-text-lead-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.news--tone-inverse) .news__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t/* One column on phones, two on tablets, three from desktop, unless the layout asks for fewer. */\n\t.news__grid {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: repeat(1, minmax(0, 1fr));\n\t\tgap: var(--so-space-xl);\n\t}\n\t.news__card {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t}\n\t:where(.news__card) :global(.news__title) {\n\t\tfont-family: var(--so-text-h3-family);\n\t\tfont-size: var(--so-text-h3-size);\n\t\tline-height: var(--so-text-h3-line-height);\n\t\tfont-weight: var(--so-text-h3-weight);\n\t\tletter-spacing: var(--so-text-h3-tracking);\n\t\ttext-transform: var(--so-text-h3-transform, none);\n\t}\n\t.news__meta {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\tgap: var(--so-space-sm);\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t.news__text {\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.news--tone-inverse) .news__meta,\n\t:where(.news--tone-inverse) .news__text {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t@media (min-width: 768px) {\n\t\t.news__grid {\n\t\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\t}\n\t}\n\t@media (min-width: 1024px) {\n\t\t.news__lead {\n\t\t\tmargin-block-start: var(--so-space-md);\n\t\t}\n\t\t.news__grid {\n\t\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t\t}\n\t\t:where(.news--layout-two-columns) .news__grid {\n\t\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\t}\n\t}\n\t/* Last, so it holds at every width. */\n\t:where(.news--layout-one-column) .news__grid {\n\t\tgrid-template-columns: repeat(1, minmax(0, 1fr));\n\t}\n\n\t/* At phone width the title is a fingertip tall however short it is (WCAG 2.5.5's 44 px). */\n\t@media (max-width: 767.98px) {\n\t\t:where(.news__card) :global(a.news__title) {\n\t\t\tdisplay: block;\n\t\t\tmin-height: 44px;\n\t\t\talign-content: center;\n\t\t}\n\t}\n\t/* Wherever a finger can tap, the whole card follows its title's link; under a mouse alone its picture and text stay their own. */\n\t@media (any-pointer: coarse) {\n\t\t.news__card {\n\t\t\tposition: relative;\n\t\t\tisolation: isolate;\n\t\t}\n\t\t:where(.news__card) :global(a.news__title.so-stretched-link)::after {\n\t\t\tcontent: '';\n\t\t\tposition: absolute;\n\t\t\tinset: 0;\n\t\t\tz-index: 1;\n\t\t}\n\t}\n</style>\n",
-			"provenance": {
-				"pack": "foundation-alt",
-				"packVersion": "0.1.0",
-				"componentId": "content.news"
-			},
-			"license": "MIT-0"
-		},
-		{
-			"schemaVersion": 19,
 			"componentId": "blog.featured",
 			"contractVersion": 1,
 			"name": "Featured post",
@@ -15570,15 +15154,6 @@
 				}
 			}
 		},
-		"content.article": {
-			"default": "previews/content.article.webp",
-			"variants": {
-				"tone": {
-					"default": "previews/content.article--tone-default.webp",
-					"inverse": "previews/content.article--tone-inverse.webp"
-				}
-			}
-		},
 		"logos.strip": {
 			"default": "previews/logos.strip.webp",
 			"variants": {
@@ -15774,19 +15349,6 @@
 				},
 				"layout": {
 					"two-columns": "previews/content.pages--layout-two-columns.webp"
-				}
-			}
-		},
-		"content.news": {
-			"default": "previews/content.news.webp",
-			"variants": {
-				"tone": {
-					"muted": "previews/content.news--tone-muted.webp",
-					"inverse": "previews/content.news--tone-inverse.webp"
-				},
-				"layout": {
-					"two-columns": "previews/content.news--layout-two-columns.webp",
-					"one-column": "previews/content.news--layout-one-column.webp"
 				}
 			}
 		},
@@ -16521,18 +16083,6 @@
 			"size": 2222,
 			"sha256": "f8573711c757e3e45e6740b7a0db47627d19e61d8fc613d36e468b3475d95b03"
 		},
-		"previews/content.article--tone-default.webp": {
-			"size": 3814,
-			"sha256": "a5ea19718006c4d7a44097254dc247a49058be2a0ef066e2d968723e4a5152d5"
-		},
-		"previews/content.article--tone-inverse.webp": {
-			"size": 4256,
-			"sha256": "b5f6d0754d629c0a41f8780d44ae18c5ebc96197f818ef1c323933a6c7129369"
-		},
-		"previews/content.article.webp": {
-			"size": 3796,
-			"sha256": "4b3841a927072a1a9b408d92a8428020ff51d2bcd8e577eea04cb43dd71be61b"
-		},
 		"previews/content.media--layout-media-end.webp": {
 			"size": 3456,
 			"sha256": "b8b360f9c9275e49a2d09b614d3d7aedfdcd6ad1b8d35675f96681bd48cb7884"
@@ -16548,26 +16098,6 @@
 		"previews/content.media.webp": {
 			"size": 3246,
 			"sha256": "42d7a8a28732a64391cb189cdb749b0b8248ddbf2bd8081c53eb82b5e0021c1a"
-		},
-		"previews/content.news--layout-one-column.webp": {
-			"size": 6064,
-			"sha256": "6d7da85d3f17c2001002162733f9b35562618acbe90544d01ccca00a4146ab17"
-		},
-		"previews/content.news--layout-two-columns.webp": {
-			"size": 2560,
-			"sha256": "c4cd283ba0d725b2a15c5c7d86d82d9ea440e01f22d4fda28f2c98e23f482f23"
-		},
-		"previews/content.news--tone-inverse.webp": {
-			"size": 2466,
-			"sha256": "bef978b079770d95c1d5b3c2fabc1df55f770358df3d60bdd79212d03722b9ff"
-		},
-		"previews/content.news--tone-muted.webp": {
-			"size": 2266,
-			"sha256": "030dc270642429102beee2dbfcc5138c603470174b31729d40ba6e5e48e3f609"
-		},
-		"previews/content.news.webp": {
-			"size": 2290,
-			"sha256": "0b3d0a6be19dd94d27cb6717332b1cf1fd40bc709dbf9cf6dbf0314d1ee196f0"
 		},
 		"previews/content.pages--layout-two-columns.webp": {
 			"size": 2514,

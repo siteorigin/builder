@@ -8,7 +8,7 @@ import type { ComponentDefinition, ElementRef, NodeTree, OwnerRef, ProjectState 
 import type { Diagnostic } from '@engine/validate';
 import { childLists } from '@engine/tree';
 import { shownOnceSlots, slotDecl } from '@engine/slots';
-import { catalogueEntries, CATEGORY_LABELS, getTheme, isRetiredComponent } from '@catalogue/index';
+import { catalogueEntries, CATEGORY_LABELS, getTheme } from '@catalogue/index';
 import { catalogueRole, definitionRole, heldSlots, insertOps, slotRefuses, type InsertAt, type InsertRole } from './insert-at';
 import { dropRefusal, savingProblems } from './insert-drop';
 import { BASICS, basicHay, basicSpec, projectInsertDefinitions, type InsertSpec } from './insert-search';
@@ -230,7 +230,7 @@ function keptDesignItems(state: ProjectState, at: InsertAt): QuickItem[] {
   const theme = getTheme(state.site.themeId).components;
   return namedIds(state, at).flatMap((id) => {
     const d = own(state.components, id);
-    return d && d.owner === 'theme' && d.category !== 'shell' && !isRetiredComponent(d.componentId) && !theme.some((c) => c.id === id) ? [{ ...componentItem(d), group: 'From the theme' }] : [];
+    return d && d.owner === 'theme' && d.category !== 'shell' && !theme.some((c) => c.id === id) ? [{ ...componentItem(d), group: 'From the theme' }] : [];
   });
 }
 

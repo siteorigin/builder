@@ -1,7 +1,6 @@
 // Automatic lists capture harness: drives the real (built) app through the Inspector's lists that fill themselves (a
-// feed of a collection's posts, a news list of dated articles, an article header showing the page it is on) and the
-// Choices editor of a form's single-choice field, and writes one PNG per state and theme, cropped to the dock around
-// the field. Opt-in only, never part of `npm run test:e2e`:
+// feed of a collection's posts) and the Choices editor of a form's single-choice field, and writes one PNG per state
+// and theme, cropped to the dock around the field. Opt-in only, never part of `npm run test:e2e`:
 //
 //   npm run build && DESIGN_CAPTURE=1 DESIGN_CAPTURE_DIR=/abs/out node tests/e2e/design/automatic-lists.mjs
 //
@@ -125,7 +124,6 @@ async function openPage(title) {
 /** The Content section that holds the automatic list, settings and all. */
 const contentOf = (selector) => insp.locator('.section', { has: win.locator(selector) }).first();
 const FEED = '.computed-list[data-list="items"]';
-const ARTICLE = '.computed-list[data-list="article"]';
 
 // ---- Project ----
 await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
@@ -192,35 +190,6 @@ const featured = insp.locator('.computed-list[data-list="items"]');
 await featured.waitFor({ timeout: 15000 });
 await until(async () => (await featured.locator('li').count()) === 1, 'the featured post');
 await shot('feed-featured', contentOf(FEED), async () => (await featured.locator('li').count()) === 1, LIGHT);
-
-// ---- A news list, before and after the site has dated articles ----
-await insert('news list', 'News list');
-const news = insp.locator('.computed-list[data-list="items"]');
-await news.waitFor({ timeout: 15000 });
-await shot('news-empty', contentOf(FEED), async () => (await news.locator('li').count()) === 0, LIGHT);
-await apply(
-  [
-    ['Spring open studio weekend', '2026-09-28', 'Mere Tane'],
-    ['We’ve joined the Master Builders association', '2026-08-12', 'Sam Okafor'],
-    ['New showroom hours from October', '2026-07-01', '']
-  ].map(([title, articleDate, byline], i) => ({ type: 'page.create', pageId: `pg_news${i}`, title, route: `/news/item-${i}/`, starter: 'article', articleDate, ...(byline ? { byline } : {}), ...(i === 0 ? { excerpt: 'Two days of open doors at the Harbour Lane studio, with samples, sketches and coffee.' } : {}) })),
-  'Add articles'
-);
-await select('News list');
-await until(async () => (await news.locator('li').count()) === 3, 'three articles');
-await shot('news-populated', contentOf(FEED), async () => (await news.locator('li').count()) === 3, BOTH);
-
-// ---- An article header, on a dated article and on an ordinary page ----
-await openPage('Spring open studio weekend');
-await select('Article header');
-const header = insp.locator('.computed-list[data-list="article"]');
-await header.waitFor({ timeout: 15000 });
-await shot('article-on-article', contentOf(ARTICLE), async () => (await header.innerText()).includes('page settings'), BOTH);
-
-await openPage('About');
-await insert('article header', 'Article header');
-await header.waitFor({ timeout: 15000 });
-await shot('article-on-page', contentOf(ARTICLE), async () => (await header.innerText()).toLowerCase().includes('dated article'), LIGHT);
 
 // ---- Choices, on a contact form's single-choice field ----
 await openPage('Home');

@@ -155,7 +155,7 @@ await openSwap();
 await shot('opened', ['Change section design']);
 await pick('Centered hero');
 await shot('keeps-everything', []);
-await pick('Article header');
+await pick('Page introduction');
 await shot('drops-most', []);
 await pick('Studio hero');
 await shot('own-component', []);
@@ -213,7 +213,7 @@ await closeModal();
 // ---- What the picked design would drop changes while the dialog is open ----
 await select(hero);
 await openSwap();
-await pick('Article header');
+await pick('Page introduction');
 await apply([{ type: 'instance.setProp', owner: page, nodeId: hero, prop: 'secondaryLabel', value: '' }], 'Clear the second button');
 await pause(600);
 await shot('losses-changed', ['has changed since you picked it'], { themes: ['light'] });
@@ -224,9 +224,9 @@ await pause(400);
 // ---- Forced colors: the picked row and the plan ----
 await select(hero);
 await openSwap();
-await pick('Article header');
+await pick('Page introduction');
 await win.emulateMedia({ forcedColors: 'active' });
-await shot('forced-colors', ['Article header'], { themes: ['dark'] });
+await shot('forced-colors', ['Page introduction'], { themes: ['dark'] });
 await win.emulateMedia({ forcedColors: 'none' });
 await closeModal();
 

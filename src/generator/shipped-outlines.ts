@@ -117,12 +117,6 @@ const OUTLINES: Readonly<Record<string, Build>> = {
   'hero.split': (b) => b.el('root', 'section', {}, [b.el('container', 'div', {}, [...intro(b), b.el('actions', 'div', {}, buttons(b))])]),
   'hero.screenshot': (b) => b.el('root', 'section', {}, [b.el('container', 'div', {}, [...intro(b), b.el('actions', 'div', {}, buttons(b)), b.text('caption', 'figcaption', prop('caption'))])]),
   'intro.page': (b) => b.el('root', 'section', {}, intro(b)),
-  // The article's own title, date, byline and summary, from the page it is placed on.
-  'content.article': (b) =>
-    b.el('root', 'section', {}, [
-      b.text('eyebrow', 'p', prop('eyebrow')),
-      b.repeat('md-article', 'article', [b.text('heading', 'h1', item('title'), { when: item('title') }), b.el('meta', 'p', {}, [b.text('md-date', 'span', item('dateLabel')), b.text('md-byline', 'span', item('byline'))]), b.text('lead', 'p', item('excerpt'))])
-    ]),
   // A logo's name shows only while it has no picture.
   'logos.strip': (b) => b.el('root', 'section', {}, [b.text('heading', 'p', prop('heading')), b.el('row', 'ul', {}, [b.repeat('md-logos', 'logos', [b.el('md-logo', 'li', {}, [b.text('wordmark', 'span', item('name'), { unless: item('logo') })])])])]),
   'features.grid': (b) =>
@@ -225,7 +219,6 @@ const OUTLINES: Readonly<Record<string, Build>> = {
         b.repeat('md-items', 'items', [b.el('md-item', 'li', { when: item('pageLink') }, [b.el('card', 'div', { when: item('title') }, [b.link('cardTitle', item('pageLink'), item('title'), 'plain'), b.text('cardText', 'p', item('description'))])])])
       ])
     ]),
-  'content.news': (b) => b.el('root', 'section', {}, [...intro(b), b.el('grid', 'ul', {}, [b.repeat('md-items', 'items', [b.el('md-item', 'li', {}, [row(b, { card: 'card', title: 'cardTitle', meta: 'cardMeta', text: 'cardText' })])])])]),
   'blog.featured': (b) => b.el('root', 'section', {}, [...intro(b), b.repeat('md-items', 'items', [row(b, { card: 'card', category: 'cardCategory', title: 'cardTitle', meta: 'cardMeta', text: 'cardText' })])]),
   'blog.grid': (b) =>
     b.el('root', 'section', {}, [...intro(b), b.el('grid', 'ul', {}, [b.repeat('md-items', 'items', [b.el('md-item', 'li', {}, [row(b, { card: 'card', category: 'cardCategory', title: 'cardTitle', meta: 'cardMeta', text: 'cardText' })])])])]),

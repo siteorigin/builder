@@ -26,7 +26,6 @@ const LIFTS: Record<string, string[]> = {
   'pricing.plans': ['plan'],
   'pricing.toggle': ['plan'],
   'content.pages': ['card'],
-  'content.news': ['card'],
   'blog.featured': ['card'],
   'blog.grid': ['card'],
   'team.grid': ['card'],

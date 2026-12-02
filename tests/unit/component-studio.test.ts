@@ -9,6 +9,7 @@ import { NEW_STUDIO, StudioLoads, placementOption, studioContent, studioContentC
 import { applyOperations } from '@engine/apply';
 import { defFile, generateProject } from '@generator/index';
 import { mediaBlock, servicesGrid } from './fixtures/component-studio-designs';
+import { addArticleHeader } from './fixtures/articles-designs';
 
 const starter = () => createStarterState('blank', 'Studio Test', false);
 const own = (id: string) => ({ kind: 'component' as const, id });
@@ -285,7 +286,7 @@ describe('Component Studio: the content of a real placement (#1147)', () => {
 
   it('works a computed list out for the page the placement is on', () => {
     const state = starter();
-    const id = installComponent(state, 'content.article');
+    const id = addArticleHeader(state);
     const def = state.components[id];
     const home = state.site.homePageId;
     state.pages[home].title = 'A page title only this page has';

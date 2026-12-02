@@ -150,7 +150,7 @@ describe('createSeoResolver', () => {
 
   it('marks a dated article page as one news lists show, unless it is hidden from them', () => {
     const { state } = seoSite();
-    const s = run(state, { type: 'page.create', pageId: 'pg_opening', title: 'Opening day', route: '/opening-day/', starter: 'article', articleDate: '2027-01-10' });
+    const s = run(state, { type: 'page.create', pageId: 'pg_opening', title: 'Opening day', route: '/opening-day/', articleDate: '2027-01-10' });
     expect(page(s, 'pg_opening').visibility.news).toBe(true);
     expect(page(run(s, { type: 'page.update', pageId: 'pg_opening', newsHidden: true }), 'pg_opening').visibility.news).toBe(false);
     expect(page(run(s, { type: 'page.update', pageId: 'pg_opening', draft: true }), 'pg_opening').visibility.news).toBe(false);

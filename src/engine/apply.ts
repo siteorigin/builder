@@ -56,7 +56,7 @@ import { checkSiteUrl, publicUrl } from '@shared/public-url';
 import { patchIdentity } from '@shared/site-identity';
 import { patchPageStructuredData } from '@shared/page-structured-data';
 import { blocksAiReaders, crawlerRules, patchCrawlerPolicy } from '@shared/crawler-policy';
-import { isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
+import { isArticleDate, pageArticle } from '@shared/articles';
 import { checkCanonicalUrl } from '@shared/seo';
 import { isSitePassword, shownPageMode } from '@shared/site-visibility';
 import { isWebMcpForm, toolOverrides, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX, webMcpToolName } from '@shared/webmcp';
@@ -1488,9 +1488,8 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
   if (language) page.language = language;
   // The starter's sections, from the components the theme has (see page-starters).
   if (op.starter) addPageStarter(state, page, op.starter);
-  // An article is dated when it is made: the date given, or today for the article starter.
-  const articleDate = op.articleDate ?? (op.starter === 'article' ? todayArticleDate() : undefined);
-  applyArticle(page, { articleDate, byline: op.byline, excerpt: op.excerpt, newsHidden: op.newsHidden });
+  // An article is dated when it is made with a date.
+  applyArticle(page, { articleDate: op.articleDate, byline: op.byline, excerpt: op.excerpt, newsHidden: op.newsHidden });
   state.pages[id] = page;
   // Listed after the page named, else at the end of the section of the page it is inside (#2693), so the Pages list
   // draws it there and not apart from it; a page inside none (or in one not listed) goes last.

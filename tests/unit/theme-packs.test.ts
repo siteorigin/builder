@@ -89,8 +89,8 @@ describe('authoring a pack', () => {
     const foundation = findTheme('foundation')!;
     const alt = findTheme('foundation-alt')!;
     expect(foundation.components.map((c) => c.componentId)).toEqual([
-      'shell.header', 'shell.footer', 'hero.centered', 'hero.split', 'hero.screenshot', 'intro.page', 'content.article', 'logos.strip', 'features.grid', 'features.bento', 'content.media', 'features.alternating', 'tabs.showcase', 'content.steps-media', 'content.steps', 'content.text', 'stats.row',
-      'testimonials.grid', 'team.grid', 'pricing.plans', 'pricing.toggle', 'pricing.compare', 'data.table', 'faq.list', 'content.pages', 'content.news', 'blog.featured', 'blog.grid', 'blog.list', 'media.gallery', 'media.carousel', 'media.video', 'media.audio', 'media.map', 'media.embed', 'cta.banner', 'contact.details', 'contact.form', 'site.search', 'layout.section', 'layout.split',
+      'shell.header', 'shell.footer', 'hero.centered', 'hero.split', 'hero.screenshot', 'intro.page', 'logos.strip', 'features.grid', 'features.bento', 'content.media', 'features.alternating', 'tabs.showcase', 'content.steps-media', 'content.steps', 'content.text', 'stats.row',
+      'testimonials.grid', 'team.grid', 'pricing.plans', 'pricing.toggle', 'pricing.compare', 'data.table', 'faq.list', 'content.pages', 'blog.featured', 'blog.grid', 'blog.list', 'media.gallery', 'media.carousel', 'media.video', 'media.audio', 'media.map', 'media.embed', 'cta.banner', 'contact.details', 'contact.form', 'site.search', 'layout.section', 'layout.split',
       'block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed'
     ]);
     expect(alt.components.map((c) => c.componentId)).toEqual(foundation.components.map((c) => c.componentId));

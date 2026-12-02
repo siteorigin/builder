@@ -1,6 +1,6 @@
 /**
  * Foundation's card, contact and profile links at phone width (#2017, #2694), in a real browser as the exported site
- * prerenders them: every link in an unmodified Page list, News list, Featured post, Post grid, Post list, Contact details
+ * prerenders them: every link in an unmodified Page list, Featured post, Post grid, Post list, Contact details
  * and linked Team measures
  * at least 44×44px on its own box below 768px, as the preview's tap-target check (bridge.client.js `readability`)
  * measures it, so a clean page build reports no small tap targets. On a touch screen a card whose only destination is
@@ -45,7 +45,6 @@ const PHOTO: AssetRecord = {
 /** Each section's root class, the class of its card (or row), and of the card's title link. */
 const SECTIONS = {
   'content.pages': { root: 'page-list', card: 'page-list__card', title: 'page-list__title' },
-  'content.news': { root: 'news', card: 'news__card', title: 'news__title' },
   'blog.featured': { root: 'featured-post', card: 'featured-post__card', title: 'featured-post__title' },
   'blog.grid': { root: 'post-grid', card: 'post-grid__card', title: 'post-grid__title' },
   'blog.list': { root: 'post-list', card: 'post-list__row', title: 'post-list__title' },
@@ -53,10 +52,10 @@ const SECTIONS = {
   'team.grid': { root: 'team', card: 'team__member', title: 'team__link' }
 } as const;
 /** The cards whose only destination is their title's page, which take a tap anywhere on them on a touch screen. */
-const WHOLE_CARDS = ['content.pages', 'content.news', 'blog.featured', 'blog.grid'] as const;
+const WHOLE_CARDS = ['content.pages', 'blog.featured', 'blog.grid'] as const;
 
 /**
- * Home with only the seven sections as an author places them, over a few short-titled posts and pages to list: the
+ * Home with only the six sections as an author places them, over a few short-titled posts and pages to list: the
  * pages in two categories, so the Page list shows its filter pills, and a contact method whose label and value are a
  * word each, so its text is narrower than a fingertip. Every Team member has a profile link, one under a name as short.
  */
@@ -75,10 +74,6 @@ function project(): ProjectState {
   s = applyOperations(s, s.pages[s.site.homePageId].rootIds.map((nodeId): EditOperation => ({ type: 'node.remove', owner, nodeId }))).state;
   const others = Object.keys(s.pages).filter((id) => id !== s.site.homePageId);
   const pages = others.slice(0, 2).map((id, i) => ({ id: `item-${i + 1}`, pageLink: { type: 'page', target: id }, title: s.pages[id].title, description: 'A short description.', image: { assetId: i === 0 ? PHOTO.id : null, alt: '' }, group: i === 0 ? 'Studio' : 'Kitchens' }));
-  s = applyOperations(s, [
-    { type: 'page.create', pageId: 'pg_spring', title: 'Spring fair', starter: 'article', articleDate: '2026-03-02', excerpt: 'Twenty new stallholders join in March.' },
-    { type: 'page.create', pageId: 'pg_winter', title: 'Winter hours', starter: 'article', articleDate: '2025-11-14', excerpt: 'Shorter days from December.' }
-  ] as EditOperation[]).state;
   const contact = catalogueComponent('foundation', 'contact.details')!.properties.items.default as Array<Record<string, unknown>>;
   const people = (catalogueComponent('foundation', 'team.grid')!.properties.people.default as Array<Record<string, unknown>>).map((person, i) => ({ ...person, ...(i === 0 ? { name: 'Jo' } : {}), link: { type: 'url', target: `https://a.test/${i}` } }));
   const props: Record<string, Record<string, unknown>> = {
@@ -160,7 +155,7 @@ describe.skipIf(!browserInstalled)('Foundation’s card and contact links at pho
     return { page, close: () => context.close() };
   }
 
-  it.each([320, 390, 767])('gives every link and button in the seven sections a 44×44px box at %ipx', async (width) => {
+  it.each([320, 390, 767])('gives every link and button in the six sections a 44×44px box at %ipx', async (width) => {
     const { page, close } = await open(width);
     try {
       const measured = (await page.evaluate(`Object.entries(${JSON.stringify(SECTIONS)}).map(([section, c]) => ({

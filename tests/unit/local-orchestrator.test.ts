@@ -23,6 +23,7 @@ import type { CanonicalItem, ToolDefinition } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { registerSecondTheme } from './second-theme';
 import { withManaged } from './fixtures/component-contract-designs';
+import { addArticleList } from './fixtures/articles-designs';
 import { closedPort, envelopeReply, MockOpenAIServer, renderStrictTemplate, sseChunk, textReply, toolCallReply } from './mock-openai-server';
 
 // Only Foundation ships, so the brand tool's theme switch (and the room its grammar needs) is measured against a second theme.
@@ -1259,9 +1260,11 @@ describe('the open page in the first request (#513)', () => {
     expect((tight.sections as unknown[]).length).toBeLessThan(8);
     expect((tight.sections as Array<{ id: string; text?: string }>).every((x, i) => x.id === roots[i] && x.text === undefined)).toBe(true);
     expect(tight.omittedSections).toBe(30 - (tight.sections as unknown[]).length);
-    // A News list fills itself from the site's articles: what it stores counts for nothing.
-    const news = applyOperations(state, [{ type: 'node.insert', owner: { kind: 'page', id: home }, index: 0, componentId: 'content.news' }]).state;
-    expect((pageGlance(news, home, 4096)!.sections as Array<{ componentId: string; lists?: unknown }>)[0]).toMatchObject({ componentId: 'content.news' });
+    // An article list fills itself from the site's articles: what it stores counts for nothing.
+    const withList = structuredClone(state);
+    const list = addArticleList(withList);
+    const news = applyOperations(withList, [{ type: 'node.insert', owner: { kind: 'page', id: home }, index: 0, definitionId: list }]).state;
+    expect((pageGlance(news, home, 4096)!.sections as Array<{ componentId: string; lists?: unknown }>)[0]).toMatchObject({ componentId: list });
     expect((pageGlance(news, home, 4096)!.sections as Array<{ lists?: unknown }>)[0].lists).toBeUndefined();
     // An empty page says so in a few bytes, and a page that has gone gives nothing.
     const empty = applyOperations(state, [{ type: 'page.create', pageId: 'pg_empty001', title: 'Empty', route: '/empty/' }]).state;

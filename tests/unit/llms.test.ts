@@ -379,11 +379,10 @@ describe('Markdown copies', () => {
     }
   });
 
-  it('writes the words Foundation’s sections show beyond what the canvas types into: a featured card, both periods’ prices, a comparison and a news list’s rows', () => {
-    const { state, home, services } = designedSite();
-    let s = discovery(run(state, { type: 'page.update', pageId: services, articleDate: '2027-01-05', excerpt: `Classes ${SECRET}` } as never));
+  it('writes the words Foundation’s sections show beyond what the canvas types into: a featured card, both periods’ prices and a comparison', () => {
+    const { state, home } = designedSite();
+    let s = discovery(state);
     for (const section of ['features.bento', 'pricing.toggle', 'pricing.compare']) s = insert(s, home, section, {}).state;
-    s = insert(s, home, 'content.news', { heading: 'Studio news' }).state;
     const md = files(s).get('static/index.html.md')!;
     expect(md).toContain('- **One designer, start to finish**\n  The designer who walks your rooms');
     // Both billing periods are on the page, the switch showing one at a time, each named by its label there.
@@ -391,12 +390,6 @@ describe('Markdown copies', () => {
     expect(md).toContain('**Annual** $290 per year, billed once');
     expect(md).toContain('|   | Consultation | Design (Recommended) | Full service |\n| --- | --- | --- | --- |\n|   | $350 One session | $4,800 From, per project | Custom Quoted after the visit |\n| Site visit: Two hours at your home, with measurements | Included | Included | Included |');
     expect(md).toContain('Fees exclude furniture and building work, which are quoted separately.');
-    expect(md).toContain(`### Studio news\n\n- [Services](https://example.com/studio/services/)\n  January 5, 2027\n  Classes ${SECRET}`);
-    // Hidden from search engines, the article leaves the list: nothing of it is shown.
-    const hidden = files(run(s, { type: 'page.update', pageId: services, noindex: true })).get('static/index.html.md')!;
-    expect(hidden).toContain('### Studio news');
-    expect(hidden).not.toContain(SECRET);
-    expect(hidden).not.toContain('services');
   });
 
   it('writes Foundation’s comparison of plans as a table, as its placement shows it', () => {
@@ -612,7 +605,7 @@ describe('Markdown copies', () => {
     s = insert(s, home, d.news, { heading: 'Studio news' }).state;
     const md = files(s).get('static/index.html.md')!;
     expect(md).toContain(`[Spring pottery classes](https://example.com/studio${postRoute(s)})`);
-    expect(md).toContain(`[Services](https://example.com/studio/services/)`);
+    expect(md).toContain(`### Studio news\n\n- [Services](https://example.com/studio/services/)\n  January 5, 2027\n  Classes ${SECRET}`);
     // Hidden from search engines, the article leaves the list: nothing of it is shown.
     const hidden = files(run(s, { type: 'page.update', pageId: services, noindex: true })).get('static/index.html.md')!;
     expect(hidden).toContain('### Studio news');

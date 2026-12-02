@@ -204,11 +204,11 @@ describe('a selection the project no longer has is let go when the project chang
   it('a News card goes when its article leaves the list, and stays while it is listed', () => {
     let s = createStarterState('business', 'Riverside Market', false);
     s = applyOperations(s, [
-      { type: 'page.create', pageId: 'pg_spring', title: 'Spring makers announced', starter: 'article', articleDate: '2027-03-02' },
-      { type: 'page.create', pageId: 'pg_winter', title: 'Winter opening hours', starter: 'article', articleDate: '2026-11-14' }
+      { type: 'page.create', pageId: 'pg_spring', title: 'Spring makers announced', articleDate: '2027-03-02' },
+      { type: 'page.create', pageId: 'pg_winter', title: 'Winter opening hours', articleDate: '2026-11-14' }
     ]).state;
     const home = s.site.homePageId;
-    // A News list built in the editor: the release's News list is code, whose cards are not picked one by one.
+    // A news list built in the editor, whose cards are picked one by one.
     const newsId = install(s, NEWS);
     const r = applyOperations(s, [{ type: 'node.insert', owner: page(home), definitionId: newsId } as EditOperation]);
     const news = r.results[0].nodeId as string;

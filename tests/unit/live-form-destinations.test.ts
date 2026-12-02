@@ -147,8 +147,8 @@ describe('where a contact form sends its messages', () => {
 
   it('keeps adding dated articles to the host; a copy of one is an ordinary page (#2318)', () => {
     const { state } = project();
-    expect(guestEditProblem(state, run(state, [{ type: 'page.create', title: 'Spring news', starter: 'article' }]).state)).toMatch(/Only the host can add an article/);
-    const article = run(state, [{ type: 'page.create', title: 'Spring news', starter: 'article' }]);
+    expect(guestEditProblem(state, run(state, [{ type: 'page.create', title: 'Spring news', articleDate: '2027-03-02' }]).state)).toMatch(/Only the host can add an article/);
+    const article = run(state, [{ type: 'page.create', title: 'Spring news', articleDate: '2027-03-02' }]);
     const withArticle = article.state;
     const articleId = article.results[0].pageId as string;
     expect(guestEditProblem(withArticle, run(withArticle, [{ type: 'page.duplicate', pageId: articleId }]).state)).toBeNull();

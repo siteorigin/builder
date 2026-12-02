@@ -235,9 +235,9 @@ describe('change descriptions', () => {
       'Changed the shared header of page お問い合わせ copy'
     ]);
 
-    // Article starter created without an explicit date still reports redating and removing article status.
+    // An article made with a date reports redating and removing its article status.
     const articleRedate = run(state, [
-      () => [{ type: 'page.create', pageId: 'pg_news', title: 'Update', route: '/update/', starter: 'article' }],
+      () => [{ type: 'page.create', pageId: 'pg_news', title: 'Update', route: '/update/', articleDate: '2026-06-01' }],
       () => [{ type: 'page.update', pageId: 'pg_news', articleDate: '2025-01-15' }]
     ]);
     expect(articleRedate.changes.map((c) => c.label)).toEqual([
@@ -246,7 +246,7 @@ describe('change descriptions', () => {
     ]);
 
     const articleClear = run(state, [
-      () => [{ type: 'page.create', pageId: 'pg_news', title: 'Update', route: '/update/', starter: 'article' }],
+      () => [{ type: 'page.create', pageId: 'pg_news', title: 'Update', route: '/update/', articleDate: '2026-06-01' }],
       () => [{ type: 'page.update', pageId: 'pg_news', article: false }]
     ]);
     expect(articleClear.changes.map((c) => c.label)).toEqual([
