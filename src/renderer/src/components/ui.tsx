@@ -2520,10 +2520,9 @@ export function Toasts() {
   const [aboveIds, setAboveIds] = useState('');
   // A kept notice is shown only once no dialog holds it back, and only while its action still applies; it then
   // returns as a new status message, so its Undo is announced again.
-  // An Update live site (#3068) applies only to the site it was offered for, while the project can publish, and only
-  // the newest one: an older offer a dialog or the pointer keeps on screen says what is no longer so.
-  const newestLive = Math.max(0, ...[...toasts, ...times.kept].filter((t) => t.action?.live).map((t) => t.id));
-  const liveHolds = (t: ToastItem) => !t.action?.live || (t.id === newestLive && !snapshot?.readOnly && snapshot?.publishStatus?.hostTarget?.bindingId === t.action.live);
+  // An Update live site (#3068) applies only while the store still offers it: it takes one down once it no longer
+  // applies, or a newer one takes its place, and one a dialog or the pointer keeps on screen says what is no longer so.
+  const liveHolds = (t: ToastItem) => !t.action?.live || toasts.some((n) => n.id === t.id);
   const actionable = (t: ToastItem) => {
     const a = t.action;
     return !!a && (!a.undoes || undoAvailable(a.undoes, snapshot)) && (!a.stops || aiRunId === a.stops) && (!a.opening || snapshot?.workspaceKey === a.opening) && liveHolds(t);

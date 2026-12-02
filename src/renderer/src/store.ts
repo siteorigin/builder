@@ -240,9 +240,8 @@ export interface Toast {
   here?: true;
   /** A notice can outlive what its action is for, so the action is withdrawn once that has gone: `stops` names the
    *  AI request a Stop AI is for, and `opening` the opening of the project whose content the action goes to; `live`
-   *  the host binding an Update live site publishes to (#3068), withdrawn once the project publishes elsewhere, opens
-   *  read-only, or a newer one is offered. */
-  action?: { label: string; run: () => void; undoes?: UndoTarget; stops?: string; opening?: string; copies?: { label: string; text: string }; live?: string };
+   *  marks an Update live site (#3068), offered only while the store holds it (lib/publish-changes.ts takes it down). */
+  action?: { label: string; run: () => void; undoes?: UndoTarget; stops?: string; opening?: string; copies?: { label: string; text: string }; live?: true };
 }
 
 /** A refusal's details when it has already been explained some other way (a live session's ending kept the text, with

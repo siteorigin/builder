@@ -202,7 +202,7 @@ export function sayWebsiteChange(text: string, opening: string): void {
   const target = liveUpdateTarget(s);
   if (!target) return toast(text, 'success');
   const { bindingId } = target;
-  const id = toastWithId(text, 'info', { label: 'Update live site', opening, live: bindingId, run: () => updateLiveSite(bindingId, opening) }, true);
+  const id = toastWithId(text, 'info', { label: 'Update live site', opening, live: true, run: () => updateLiveSite(bindingId, opening) }, true);
   liveOffer = { toast: id, bindingId, opening, state: target.state };
 }
 

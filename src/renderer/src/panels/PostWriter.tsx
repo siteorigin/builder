@@ -23,7 +23,7 @@ import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Se
 import { guestHeld, shellRole } from '../lib/remote-session';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { RevisionDateField } from '../components/SeoFields';
-import { seoSlugUnsaved } from '../lib/post-seo';
+import { seoSlugKept, seoSlugUnsaved } from '../lib/post-seo';
 import { LinkRelControls } from '../components/LinkRelControls';
 import { seoSummary } from '../lib/sharing';
 import { AssetImage } from '../components/AssetImage';
@@ -1724,8 +1724,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // Update live site (#3068): a published entry, everything in it saved, and saved changes the bound host doesn't have
   // yet. Never to a guest or in a read-only opening (liveUpdateTarget), and gone while a publish is under way, which the
   // toolbar shows.
-  // A search address the SEO view holds unsaved counts, as it does for Publish.
-  const settled = !problem && !fieldHeld && !status.saving && fieldsSaving === 0 && !status.dirty && !fieldEditing && !slugHeld();
+  // A search address the SEO view holds unsaved counts, as it does for Publish: only looked up here, while rendering.
+  const settled = !problem && !fieldHeld && !status.saving && fieldsSaving === 0 && !status.dirty && !fieldEditing && !seoSlugKept(workspaceKey, post, entry.slug);
   const offerLive = !gone && published && !readOnly && !guest && settled && liveTarget?.state === 'changes' && !liveRunning;
   /** Typing in a field of the post (not the text, nor a box that only finds something): the bar says Editing… until it commits. */
   const typedInField = (e: React.SyntheticEvent) => {
