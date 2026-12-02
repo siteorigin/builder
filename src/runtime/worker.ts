@@ -19,6 +19,7 @@ import { createPublicationGate, type GateServer, type PublicationGate } from './
 import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage } from './preview-ready';
 import { PREVIEW_FIRST_PAGE, type PreviewStartStep } from '@shared/preview-start';
 import { serveBuilt } from './serve-built';
+import { allowLinksWithoutPrivilege } from './windows-links';
 
 type Msg =
   | { type: 'start'; dir: string; port?: number; packaged?: boolean; perf?: boolean }
@@ -63,6 +64,9 @@ let idle: IdleCollector | null = null;
  * replaces nothing they are still reading. Under the editor's own wait for the answer (HOLD_ACK_MS).
  */
 const CATCH_UP_MS = 600;
+
+/** How long a finished build's worker waits for the editor to end it before it goes on its own (see the build message). */
+export const BUILT_EXIT_MS = 30_000;
 
 /**
  * The benchmark's timing marks (scripts/perf/README.md): sent to the main process, which writes them to its trace, only
@@ -288,6 +292,8 @@ async function build(dir: string) {
   // Progress lines are only read when the build fails; a successful build reports warnings and errors alone.
   const info: string[] = [];
   try {
+    // An adapter's links must not need Windows' symbolic-link privilege (windows-links).
+    allowLinksWithoutPrivilege();
     // Finding the project and loading its Vite are part of the build: a failure there is a build failure.
     const real = useRealProjectDir(dir);
     const vite = await loadVite(real);
@@ -362,7 +368,10 @@ port.on('message', async (ev) => {
     } else if (m.type === 'release') gate?.release(m.id, Array.isArray(m.files) ? m.files : []);
     else if (m.type === 'build') {
       await build(m.dir);
-      process.exit(0);
+      // The editor ends this worker once it has the result. Exiting here instead could lose it: on Windows the message
+      // is still being written when the process goes, and the build read as one that exited without a word. Only a
+      // worker nobody ended goes on its own, long after.
+      setTimeout(() => process.exit(0), BUILT_EXIT_MS).unref();
     } else if (m.type === 'serve-built') {
       // Run from the folder the main process chose for it (the worker's cwd), never the build being delivered.
       const { url } = await serveBuilt(canonicalDir(m.dir));

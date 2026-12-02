@@ -137,7 +137,9 @@ const toggledTo = async (scheme, what) => {
 const inTopRight = async (what) => {
   const box = await toggle().boundingBox();
   const { width } = win.viewportSize();
-  assert.ok(box.y >= 0 && box.y + box.height <= 44 && box.x + box.width <= width && box.x + box.width > width - 40, `${what}: the toggle sits in the top right strip (${JSON.stringify(box)})`);
+  // Off macOS the window's own controls take the end of the strip (--chrome-end, window-chrome.ts): the toggle sits before them.
+  const right = width - (await win.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--chrome-end')) || 0));
+  assert.ok(box.y >= 0 && box.y + box.height <= 44 && box.x + box.width <= right && box.x + box.width > right - 40, `${what}: the toggle sits in the top right strip (${JSON.stringify(box)}, its end at ${right})`);
   assert.equal(await toggle().evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')), 'no-drag', `${what}: the toggle is out of the drag region`);
 };
 const openSettings = async () => {

@@ -35,6 +35,9 @@ import { serverArtifact } from '../../src/main/hosting/publish';
 import { entryConfig, loadNetlifyBootstrap, netlifyPayload } from '../../src/main/hosting/netlify-build';
 import { readZipEntries } from '../../src/main/unzip';
 
+/** The release's unit run has no browser: the checks that open a page in one skip themselves there. */
+const browserInstalled = existsSync(chromium.executablePath());
+
 const STARTER = join(__dirname, '../../templates/sveltekit-brochure/files');
 const npmCli = join(dirname(createRequire(import.meta.url).resolve('npm/package.json')), 'bin', 'npm-cli.js');
 
@@ -267,14 +270,16 @@ describe('a website built as a server, for each host', () => {
     const fn = functionFor('/venue/api/hello');
     expect(functionFor('/venue/old/')).toBe(fn);
     expect(realpathSync(join(output, 'functions/api/hello.func'))).toBe(fn);
+    // Handed over as plain files: the route's link is gone, and its route leads to the function itself. Its settings are
+    // read as handed over: built on Windows, the handler is only written as Vercel reads it then (windowsHandler).
+    const { artifact } = await expectHandedOver('vercel');
     const vc = JSON.parse(readFileSync(join(fn, '.vc-config.json'), 'utf8'));
     expect(vc).toMatchObject({ launcherType: 'Nodejs', framework: { slug: 'sveltekit' } });
     expect(vc.runtime).toMatch(/^nodejs\d+\.x$/);
+    expect(vc.handler).not.toContain('\\');
     expect(existsSync(join(fn, vc.handler))).toBe(true);
     expect(holding(fn, HOOK).length).toBeGreaterThan(0);
     expectServerCode(await answers(fn, join(fn, vc.handler), '(r) => m.default.fetch(r)'));
-    // Handed over as plain files: the route's link is gone, and its route leads to the function itself.
-    const { artifact } = await expectHandedOver('vercel');
     expect(artifact.server.entries).toEqual([`${relative(join(output, 'functions'), fn).split('\\').join('/')}/${vc.handler}`]);
     expect(existsSync(join(output, 'functions/api/hello.func'))).toBe(false);
   }, CASE_MS);
@@ -674,7 +679,7 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
     expect(existsSync(join(site, 'build/_shop/index.html'))).toBe(true);
   }, CASE_MS);
 
-  it('keeps the pages of one list when the store does not give the other, and shows a product back in the store since', async () => {
+  it.skipIf(!browserInstalled)('keeps the pages of one list when the store does not give the other, and shows a product back in the store since', async () => {
     write('static');
     const { code, out } = await npmBuild(withStore({ STORE_PART: 'collections', STORE_MISSING: 'rust-red-campfire-candle' }));
     expect(code, out).toBe(0);
@@ -705,7 +710,7 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
     }
   }, CASE_MS);
 
-  it('is still built while the store does not answer, and a deep link then asks it in the browser', async () => {
+  it.skipIf(!browserInstalled)('is still built while the store does not answer, and a deep link then asks it in the browser', async () => {
     write('static');
     const { code, out } = await npmBuild(withStore({ STORE_DOWN: '1' }));
     expect(code, out).toBe(0);

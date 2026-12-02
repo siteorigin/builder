@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { join } from 'node:path';
 import type { PerfRecord } from '../../src/shared/perf';
 import type { ProjectState } from '../../src/shared/types';
 import { Collector, Trace } from '../../scripts/perf/results';
@@ -2341,7 +2342,7 @@ describe('memory', () => {
       }
     };
     new Function('require', 'process', main)((id: string) => (id === 'electron' ? electronStub : undefined), { platform: 'darwin' });
-    expect(calls).toEqual(['setPath userData /scratch/profile', 'setPath crashDumps /scratch/profile/Crashpad', 'switch use-mock-keychain', 'policy accessory', 'on window-all-closed']);
+    expect(calls).toEqual(['setPath userData /scratch/profile', `setPath crashDumps ${join('/scratch/profile', 'Crashpad')}`, 'switch use-mock-keychain', 'policy accessory', 'on window-all-closed']);
     (ready as unknown as () => void)();
     expect(calls.slice(5)).toEqual(['window {"width":1480,"height":920,"show":false}', `load ${EMPTY_PAGE}`]);
     handlers['window-all-closed']();

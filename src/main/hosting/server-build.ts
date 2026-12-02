@@ -139,6 +139,23 @@ export async function vercelAliases(output: string): Promise<void> {
   for (const d of [...new Set(dirs)].sort((a, b) => b.length - a.length)) await fs.rmdir(join(functions, ...d.split('/'))).catch(() => undefined);
 }
 
+/**
+ * The handler of a function adapter-vercel built on Windows, as the function holds it: adapter-vercel 7 writes it with
+ * backslashes and measures it from the drive's root written twice (`C:\C:\…`), so it climbs out of the function
+ * (`..\..\..\Users\me\site\.svelte-kit\vercel-tmp\fn\index.js`). A function folder keeps its files as they
+ * were below the project, so the longest end of that path that is one of `files` (the function's own, with forward
+ * slashes) is its handler. Null for a handler with no backslash, or one no file of the function ends.
+ */
+export function windowsHandler(handler: string, files: readonly string[]): string | null {
+  if (!handler.includes('\\')) return null;
+  const parts = handler.split(/[\\/]+/).filter((p) => p !== '' && p !== '.' && p !== '..');
+  for (let i = 0; i < parts.length; i++) {
+    const end = parts.slice(i).join('/');
+    if (files.includes(end)) return end;
+  }
+  return null;
+}
+
 async function vercelBuild(project: string): Promise<LocatedServerBuild> {
   const root = join(project, '.vercel', 'output');
   // Settling Vercel's links writes in its output: only ever in plain folders of the staged project, never through a
@@ -162,8 +179,20 @@ async function vercelBuild(project: string): Promise<LocatedServerBuild> {
   const server = functions.filter((f) => !settings.includes(f));
   const entries: string[] = [];
   for (const s of settings) {
-    const { handler } = await readJson(join(root, 'functions', ...s.split('/')), `.vercel/output/functions/${s}`);
-    const entry = typeof handler === 'string' && inside(handler) ? posix.join(posix.dirname(s), handler) : '';
+    const file = join(root, 'functions', ...s.split('/'));
+    const vc = await readJson(file, `.vercel/output/functions/${s}`);
+    let { handler } = vc;
+    const fn = posix.dirname(s);
+    // Built on Windows: the handler as the function holds it, written back as Vercel reads it.
+    const recovered = typeof handler === 'string' ? windowsHandler(handler, server.filter((f) => f.startsWith(`${fn}/`)).map((f) => f.slice(fn.length + 1))) : null;
+    if (recovered) {
+      handler = recovered;
+      // Beside it and moved into its place, as the routes are: never written through a hard link.
+      const written = `${file}.siteorigin-${process.pid}`;
+      await fs.writeFile(written, JSON.stringify({ ...vc, handler }, null, '\t'));
+      await fs.rename(written, file);
+    }
+    const entry = typeof handler === 'string' && inside(handler) ? posix.join(fn, handler) : '';
     if (!server.includes(entry)) throw new ServerBuildError(`The website’s server build has a function (${posix.dirname(s)}) without the module it starts from, so it was not published. Publish again.`);
     entries.push(entry);
   }

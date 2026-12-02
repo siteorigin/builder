@@ -1138,7 +1138,7 @@ step('#393: the sitemap under /studio lists each published post with the day it 
   assert.ok(!sitemap.includes('category/events'), 'the sitemap lists no archive of a category with only a draft');
   assert.match(readFileSync(join(studioStat.path, 'blog', 'opening-times', 'index.html'), 'utf8'), /<link rel="canonical" href="https:\/\/example.com\/studio\/blog\/opening-times\/"/, 'the post names its public address');
 }
-assert.ok(studioStat.hosting?.includes('set the 404 error document to /studio/404.html (on Apache: ErrorDocument 404 /studio/404.html)'), `the export names the not-found page under /studio: ${studioStat.hosting}`);
+assert.ok(studioStat.hosting?.includes('have those hosts show /studio/404.html for missing addresses under /studio/') && studioStat.hosting.includes('(ErrorDocument 404 /studio/404.html)'), `the export names the not-found page under /studio: ${studioStat.hosting}`);
 assert.ok(!/automatically/.test(studioStat.hosting), `under /studio the guidance does not promise the host finds the page on its own: ${studioStat.hosting}`);
 assert.ok(!studioStat.warnings.some((w) => /404\.html/.test(w)), `#817: the hosting guidance is not one of the warnings under /studio: ${studioStat.warnings.join(' ')}`);
 const missingStudio = new URL('customer-storie/deep/', studioStat.previewUrl).href;

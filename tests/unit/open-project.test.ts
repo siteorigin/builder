@@ -23,6 +23,9 @@ import { loadSettings, trust, untrust } from '../../src/main/settings';
 import { NOT_A_PROJECT_ZIP, WEBSITE_ZIP } from '../../src/main/unzip';
 import { zipDirectory } from '../../src/main/zip';
 
+/** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
+const ODD = process.platform === 'win32' ? '#' : '?';
+
 const dirs: string[] = [];
 const tmp = (p: string) => {
   const d = realpathSync(mkdtempSync(join(tmpdir(), p)));
@@ -240,11 +243,11 @@ describe('opening a project ZIP file (#263)', () => {
     chooseFolder(hashed);
     expect(await c.open(zip)).toEqual({ ok: false, message: 'The preview can’t run from a folder whose path contains “#”, and “Client #47” does. Choose a folder with no “#” or “?” anywhere in its path, or rename that folder.' });
     // One inside a folder with a “?”, and a link with a plain name that leads into the first.
-    const asked = join(parent, 'Client ?47', 'zips');
+    const asked = join(parent, `Client ${ODD}48`, 'zips');
     mkdirSync(asked, { recursive: true });
     symlinkSync(hashed, join(parent, 'linked'));
     for (const [where, folder, char] of [
-      [asked, 'Client ?47', '?'],
+      [asked, `Client ${ODD}48`, ODD],
       [join(parent, 'linked'), 'Client #47', '#']
     ] as const) {
       chooseFolder(where);

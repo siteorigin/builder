@@ -8,12 +8,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeployFile } from '../../src/main/hosting/provider';
 import { ExistingSiteError, inspectWebServer, PUBLISH_RECORD, PUBLISH_RECORD_TEMP, privateKeyLines, reasonOf, credentialSecrets, uploadToWebServer, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
-import { writeWebServerBackup } from '../../src/main/hosting/web-server-backup';
+import { backupName, writeWebServerBackup } from '../../src/main/hosting/web-server-backup';
 import { FTPS_HOST_AVAILABLE, startFtpsHost, type FtpsHost } from './ftps-test-server';
 import { startSftpHost, type SftpHost } from './sftp-test-server';
 
@@ -307,7 +307,7 @@ describe('the backup on this computer', () => {
     ]);
     expect(b.files).toBe(2);
     expect(dirname(b.path)).toBe(root);
-    expect(b.path.split('/').pop()).toMatch(/^ftp\.example\.com-\d{8}-\d{6}Z-[0-9a-f]{6}$/);
+    expect(basename(b.path)).toMatch(/^ftp\.example\.com-\d{8}-\d{6}Z-[0-9a-f]{6}$/);
     expect(tree(b.path)).toEqual(['.htaccess', 'about/index.html']);
     expect(readFileSync(join(b.path, 'about/index.html'), 'utf8')).toBe('old about');
     if (process.platform !== 'win32') {
@@ -319,7 +319,7 @@ describe('the backup on this computer', () => {
     expect(more).toEqual({ path: b.path, files: 4 });
     expect(readFileSync(join(b.path, '.htaccess'), 'utf8')).toBe('old rules');
     expect(readFileSync(join(b.path, '.htaccess (2)'), 'utf8')).toBe('newer');
-    expect(readdirSync(root)).toEqual([b.path.split('/').pop()]);
+    expect(readdirSync(root)).toEqual([basename(b.path)]);
   });
 
   it('keeps two names a case-insensitive disk takes as one, side by side', async () => {
@@ -330,6 +330,30 @@ describe('the backup on this computer', () => {
     ]);
     const kept = tree(b.path).map((p) => readFileSync(join(b.path, p), 'utf8')).sort();
     expect(kept).toEqual(['lower', 'upper']);
+  });
+
+  it('keeps a server file whose name Windows cannot hold, under a name it can, on Windows alone', async () => {
+    expect(backupName('what?.html', 'win32')).toBe('what%3F.html');
+    expect(backupName('a:b', 'win32')).toBe('a%3Ab');
+    expect(backupName('100%.txt', 'win32')).toBe('100%25.txt');
+    expect(backupName('star*|"<>', 'win32')).toBe('star%2A%7C%22%3C%3E');
+    expect(backupName('trailing. ', 'win32')).toBe('trailing%2E%20');
+    expect(backupName('nul', 'win32')).toBe('nul%');
+    expect(backupName('CON.txt', 'win32')).toBe('CON%.txt');
+    expect(backupName('console.txt', 'win32')).toBe('console.txt');
+    expect(backupName('com1', 'win32')).toBe('com1%');
+    expect(backupName('Lpt9.log', 'win32')).toBe('Lpt9%.log');
+    expect(backupName('CONIN$', 'win32')).toBe('CONIN$%');
+    expect(backupName('conout$.txt', 'win32')).toBe('conout$%.txt');
+    expect(backupName('tab\there', 'win32')).toBe('tab%09here');
+    expect(backupName('index.html', 'win32')).toBe('index.html');
+    expect(backupName('what?.html', 'linux')).toBe('what?.html');
+    // Written through the same naming: a `:` makes a file of its own, not a hidden stream of another.
+    const root = join(temp(), 'web-server-backups');
+    // Each folder of the path too, not only the file's name.
+    const b = await writeWebServerBackup(root, 'host', [{ path: 'docs/a:b.txt', bytes: Buffer.from('colon') }, { path: 'docs/a', bytes: Buffer.from('plain') }, { path: 'aux/what?.html', bytes: Buffer.from('q') }], new Date(), undefined, 'win32');
+    expect(tree(b.path).sort()).toEqual(['aux%/what%3F.html', 'docs/a', 'docs/a%3Ab.txt']);
+    expect(readFileSync(join(b.path, 'docs', 'a%3Ab.txt'), 'utf8')).toBe('colon');
   });
 
   it('leaves nothing behind when a file can’t be kept, and refuses a path out of the backup', async () => {
