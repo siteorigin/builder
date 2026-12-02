@@ -370,6 +370,8 @@ describe('the Endpoints panel', () => {
     expect(await c.setSourceSecret('api-key', 'tok-api-own-1', opening)).toEqual({ ok: true });
     expect(await c.linkSourceSecret('api-key', 'CMS_TOKEN', opening)).toEqual({ ok: false, message: expect.stringContaining('which has no value on this computer') });
     expect(await c.linkSourceSecret('api-key', 'cms-token', opening)).toMatchObject({ ok: false, message: expect.stringContaining('letters, numbers and underscores') });
+    // Nor a public variable, whose value goes to every visitor (#3041).
+    expect(await c.linkSourceSecret('api-key', 'PUBLIC_TOKEN', opening)).toMatchObject({ ok: false, message: expect.stringContaining('sent to the browser') });
     await c.changeEndpointVariable({ name: 'CMS_TOKEN', value: 'tok-cms-fourth-4' }, opening);
     expect(await c.linkSourceSecret('api-key', 'CMS_TOKEN', opening)).toEqual({ ok: true });
     expect(await secrets.resolve(projectId, ['api-key', 'cms-token'])).toEqual({ 'api-key': 'tok-cms-fourth-4', 'cms-token': 'tok-cms-fourth-4' });
@@ -392,6 +394,9 @@ describe('the Endpoints panel', () => {
     writeFileSync(join(dir, '.env'), 'CMS_TOKEN=tok-cms-fifth-5\nVITE_SHOWN=${OTHER_TOKEN}\n');
     expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({ ok: false, message: 'VITE_SHOWN is made from OTHER_TOKEN, and a public variable’s value is sent to browsers, so "api-key" is not given to OTHER_TOKEN.' });
     writeFileSync(join(dir, '.env'), 'CMS_TOKEN=tok-cms-fifth-5\n');
+    // Nor to a public variable itself (#3041): refused before the secret's value is written anywhere.
+    expect(await c.changeEndpointVariable({ name: 'PUBLIC_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({ ok: false, message: expect.stringContaining('sent to the browser') });
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('CMS_TOKEN=tok-cms-fifth-5\n');
     // Nor, as a variable added, to one that already has a value: that is its own Change value.
     expect(await c.changeEndpointVariable({ name: 'CMS_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({ ok: false, message: 'CMS_TOKEN already has a value here: give it api-key’s value with its Change value instead.' });
     expect(await secrets.entries(projectId)).toEqual([

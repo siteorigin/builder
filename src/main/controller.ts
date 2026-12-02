@@ -249,7 +249,7 @@ import { createEndpoint, deleteEndpoint, endpointDigests, listEndpoints, readEnd
 import { changeEndpointVariable, LocalEnvReferenceError, localEnvOverride, publicEnvAlias, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, readPublicEnvValues, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
-import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, isPublicEnvName, type EndpointEnvironment, type EndpointVariableChange, type PublicEnvResult } from '@shared/endpoint-env';
+import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envLinkProblem, envNameProblem, envValueProblem, isPublicEnvName, type EndpointEnvironment, type EndpointVariableChange, type PublicEnvResult } from '@shared/endpoint-env';
 import { defaultAssetName } from '@shared/asset-name';
 import { newId } from '@shared/ids';
 import { MAX_PACKAGE_BYTES, packageFileName, type ComponentPackage } from '@shared/component-package';
@@ -6473,7 +6473,7 @@ export class Controller {
         await secrets.set(projectId, name, linked.value);
         return { ok: true };
       }
-      const problem = typeof env === 'string' ? envNameProblem(env) : 'Name the endpoint variable.';
+      const problem = typeof env === 'string' ? envLinkProblem(env) : 'Name the endpoint variable.';
       if (problem) return { ok: false, message: problem };
       const at = await this.endpointsSession(opening, { write: true });
       if ('message' in at) return { ok: false, message: at.message };
@@ -6742,6 +6742,9 @@ export class Controller {
       return { ok: true, environment: await this.withSourceSecrets(at.s, r.environment) };
     }
     if (!isSecretName(from) || rest.value !== undefined) return { ok: false, message: 'That source secret cannot be used here.' };
+    // Never into a public variable, whose value goes to every visitor (#3041): refused before the value is copied.
+    const linkProblem = typeof rest.name === 'string' ? envLinkProblem(rest.name) : null;
+    if (linkProblem) return { ok: false, message: linkProblem };
     const projectId = at.s.state.manifest.projectId;
     const secrets = sourceStores(at.s).secrets;
     let value: string;

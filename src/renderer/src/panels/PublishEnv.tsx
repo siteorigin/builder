@@ -16,6 +16,7 @@ import { isPublicEnvName } from '@shared/endpoint-env';
 import { api, confirmDialog, useStore, withdrawConfirm } from '../store';
 import { siteSectionShown } from '../lib/site-settings';
 import type { HostingState } from './PublishPanel';
+import { Tooltip } from '../components/Tooltip';
 
 /** Where a variable is set, as the dialog says it. */
 export type EnvPlace = 'host' | 'local' | 'none';
@@ -401,9 +402,10 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
 /** Said beside a public variable's name: its value goes to every visitor's browser (#3041). */
 function PublicTag() {
   return (
-    <span className="publish-env-public" title="Public: its value is sent to every visitor’s browser">
-      Public
-    </span>
+    // Its visible word names it; the bubble, and a screen reader's description, say what that means.
+    <Tooltip state="Its value is sent to every visitor’s browser">
+      <span className="publish-env-public">Public</span>
+    </Tooltip>
   );
 }
 

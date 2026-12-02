@@ -75,6 +75,14 @@ export function envNameProblem(name: string): string | null {
   return null;
 }
 
+/**
+ * Why a source secret cannot share its value with the variable `name` (#3045), or null when it can: a public one's
+ * value is sent to every visitor's browser (#3041), so a secret is never kept in one.
+ */
+export function envLinkProblem(name: string): string | null {
+  return envNameProblem(name) ?? (isPublicEnvName(name) ? `A name starting with ${PUBLIC_ENV_PREFIX} is for values sent to the browser, so a source secret never shares one. Choose another name.` : null);
+}
+
 /** Why `value` cannot be kept as a variable's local value, or null when it can. */
 export function envValueProblem(value: string): string | null {
   if (value.length > MAX_ENV_VALUE) return `A value can be at most ${MAX_ENV_VALUE} characters.`;
