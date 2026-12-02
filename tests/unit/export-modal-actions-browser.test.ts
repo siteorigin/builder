@@ -2049,7 +2049,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => page.evaluate('document.activeElement?.dataset.testid')).toBe('git-publish-outcome');
 
     // A refusal from the host is said with what to do.
-    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'The branch at the host holds history of its own, which this project did not publish, so nothing was sent and the branch was left as it is.', actual: null }`);
+    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'The branch at the host holds history of its own, which this project did not push, so nothing was sent and the branch was left as it is.', actual: null }`);
     await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('such as gh-pages');
 

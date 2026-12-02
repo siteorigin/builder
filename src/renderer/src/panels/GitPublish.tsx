@@ -158,7 +158,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         setAuthor(r.author);
         setEditingAuthor(false);
         setAuthorTried(false);
-        say({ tone: 'ok', message: `Publications are now by ${r.author.name} <${r.author.email}>.` });
+        say({ tone: 'ok', message: `Commits are now by ${r.author.name} <${r.author.email}>.` });
       } else say({ tone: 'danger', message: r.message });
     } catch {
       say({ tone: 'danger', message: 'Who you push as could not be saved.' });
@@ -340,7 +340,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     <form className="git-publish-form git-publish-author" onSubmit={(e) => void saveAuthor(e)} noValidate data-testid="git-publish-author-form">
       <fieldset disabled={anyBusy}>
         <span className="field-hint" id={`${formId}-author-hint`}>
-          Publications name you as their author. Use the name and email of the Git account that can deploy the site: Vercel, for one, builds a private repository’s commits only from authors it knows.
+          Pushed commits name you as their author. Use the name and email of the Git account that can deploy the site: Vercel, for one, builds a private repository’s commits only from authors it knows.
         </span>
         <div className="git-publish-pair">
           <div className="field">
@@ -481,7 +481,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
                     <label htmlFor={`${formId}-branch`}>Branch</label>
                     <input id={`${formId}-branch`} className="input" autoComplete="off" spellCheck={false} placeholder="Chosen when connecting" value={branch} aria-invalid={!!branchProblem || undefined} aria-describedby={[...(shownProblem === branchProblem && shownProblem ? [`${formId}-problem`] : []), `${formId}-branch-hint`].join(' ')} onChange={(e) => setBranch(e.target.value)} />
                     <span className="field-hint" id={`${formId}-branch-hint`}>
-                      Left empty, an empty repository gets its host’s default branch (main when it names none), and one with history gets “{DEFAULT_PUBLISH_BRANCH}”, a branch of its own. A branch you name, such as gh-pages, must be empty or hold only this project’s publications.
+                      Left empty, an empty repository gets its host’s default branch (main when it names none), and one with history gets “{DEFAULT_PUBLISH_BRANCH}”, a branch of its own. A branch you name, such as gh-pages, must be empty or hold only this project’s pushes.
                     </span>
                   </div>
                   {author !== undefined && (editingAuthor || author === null ? authorFields : authorLine)}
