@@ -174,6 +174,8 @@ describe('a preview start’s first page (#3264)', () => {
     expect(PREVIEW_FIRST_PAGE.timeoutMs).toBeGreaterThan(20_000);
     expect(PREVIEW_FIRST_PAGE.requestMs).toBeGreaterThan(5000);
     expect(PREVIEW_FIRST_PAGE.answeredMs).toBe(20_000);
+    // Its last request, and the routes check after it, still end before the step's limit.
+    expect(PREVIEW_FIRST_PAGE.timeoutMs + PREVIEW_FIRST_PAGE.requestMs + 5000).toBeLessThan(PREVIEW_STEP_LIMIT_MS);
   });
 
   it('lets a slow request finish rather than calling it off and asking again', async () => {

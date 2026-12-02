@@ -947,8 +947,9 @@ export class DevServer {
    * secrets masked; `skip`, a line given in the details already.
    */
   private tail(since: number, skip = -1): string[] {
-    const lines = causeLines(this.logs.filter((l) => l.seq > since && l.seq !== skip).map((l) => l.message)).slice(-TAIL_LINES);
-    return lines.length ? ['', 'Last output:', ...lines.map((l) => maskSecrets(l).slice(0, 2000))] : [];
+    // Masked whole, before it is split, so a credential written over two lines is still found.
+    const lines = causeLines(this.logs.filter((l) => l.seq > since && l.seq !== skip).map((l) => maskSecrets(l.message))).slice(-TAIL_LINES);
+    return lines.length ? ['', 'Last output:', ...lines.map((l) => l.slice(0, 2000))] : [];
   }
 
   /**
@@ -958,12 +959,15 @@ export class DevServer {
   private reportExit(proc: UtilityProcess, message: string, detail: () => string) {
     const said: RuntimeStatus = { state: 'error', message, detail: detail() };
     this.set(said);
-    void pipesEnded(proc, START_LIMITS.pipeWaitMs).then(() => {
+    this.diagnosed = pipesEnded(proc, START_LIMITS.pipeWaitMs).then(() => {
       if (this.status !== said || this.stopped || this.proc) return;
       const full = detail();
       if (full !== said.detail) this.set({ state: 'error', message, detail: full });
     });
   }
+
+  /** Settles once the last failure this server reported has its full details (reportExit): soon, and never rejects. */
+  diagnosed: Promise<void> = Promise.resolve();
 
   async start(): Promise<void> {
     this.stopped = false;
@@ -1016,7 +1020,9 @@ export class DevServer {
       };
       watch();
       this.settleStart = settle;
-      proc.on('message', (m: { type: string; url?: string; message?: string; level?: string; id?: string; revision?: number; ticket?: unknown; name?: unknown; at?: unknown; step?: unknown }) => {
+      proc.on('message', (m: { type: string; url?: string; message?: unknown; level?: string; id?: string; revision?: number; ticket?: unknown; name?: unknown; at?: unknown; step?: unknown }) => {
+        // What it says in words is text, whatever arrives.
+        const said = typeof m.message === 'string' ? m.message : '';
         // The worker's own timing marks, taken at the time it gives (src/runtime/worker.ts; sent only while marks are on).
         if (m.type === 'perf') {
           if (typeof m.name === 'string' && m.name.startsWith('runtime.') && typeof m.at === 'number' && Number.isFinite(m.at)) perf.mark(m.name, { worker }, m.at);
@@ -1041,15 +1047,15 @@ export class DevServer {
           settle();
           this.restarts = 0;
           this.set({ state: 'ready', url: m.url! });
-        } else if (m.type === 'log') this.log(m.level ?? 'info', m.message ?? '');
-        else if (m.type === 'trace' && typeof m.message === 'string') trace('preview worker', m.message.slice(0, 600));
+        } else if (m.type === 'log') this.log(m.level ?? 'info', said);
+        else if (m.type === 'trace' && said) trace('preview worker', said.slice(0, 600));
         else if (m.type === 'start-failed') {
-          this.log('error', m.message ?? '');
+          this.log('error', said);
           if (ready) return;
           // What it threw is the cause: said on the card, and first in the details, before how far the start got. The
           // process, its start over with nothing to serve, is stopped.
           const thrown = logSeq;
-          const stack = (m.message ?? '').trim();
+          const stack = said.trim();
           const message = `The preview hit an error while ${phrase()}${stack ? `: ${causeLine(stack)}` : '.'}`;
           reported = null;
           this.abandon(proc, { state: 'error', message, detail: details(stack || message, Date.now(), thrown) });
@@ -1057,8 +1063,8 @@ export class DevServer {
         } else if (m.type === 'error') {
           // Reported while the start goes on (an error nothing caught), which it may well survive: kept, and given
           // first in the details should the start then stall or the process exit; the start is still waited for.
-          this.log('error', m.message ?? '');
-          if (!ready && !reported && m.message?.trim()) reported = { stack: m.message.trim(), seq: logSeq };
+          this.log('error', said);
+          if (!ready && !reported && said.trim()) reported = { stack: said.trim(), seq: logSeq };
         }
       });
       proc.on('exit', (code) => {

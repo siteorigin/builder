@@ -80,9 +80,9 @@ export async function waitForPreviewPage(
   request: typeof fetch = fetch,
   timeoutMs = 20_000,
   /**
-   * A server's first page can take a while to compile (#3264): `requestMs` is how long each request may take, and once
-   * the server has answered at all, `answeredMs` is how long it then has to serve the page, so one that answers with an
-   * error is reported in that time rather than at `timeoutMs`.
+   * A server's first page can take a while to compile (#3264): `requestMs` is how long each request may take (the last
+   * one may run that long past `timeoutMs`), and once the server has answered at all, `answeredMs` is how long it then
+   * has to serve the page, so one that answers with an error is reported in that time rather than at `timeoutMs`.
    */
   { requestMs = 5000, answeredMs = timeoutMs }: { requestMs?: number; answeredMs?: number } = {}
 ): Promise<void> {
@@ -92,7 +92,7 @@ export async function waitForPreviewPage(
   let last = 'No response';
   do {
     try {
-      const response = await request(url, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(Math.max(1, Math.min(requestMs, deadline - Date.now()))) });
+      const response = await request(url, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(requestMs) });
       if (!answered) {
         answered = true;
         deadline = Math.min(deadline, Date.now() + answeredMs);

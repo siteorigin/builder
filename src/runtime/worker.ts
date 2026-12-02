@@ -38,6 +38,8 @@ const step = (name: PreviewStartStep) => post({ type: 'step', step: name });
 
 type Ws = { send: (p: unknown) => void; on: (event: string, fn: (data: unknown) => void) => void; clients: Set<unknown> };
 let server: { close: () => Promise<void>; ws: Ws; httpServer: unknown } | null = null;
+/** A server a failed start is closing: a stop waits for it, as it would for a server that had started. */
+let closing: Promise<void> | null = null;
 /** Holds the preview's hot updates while the editor publishes a batch of files (see publication-gate). */
 let gate: PublicationGate | null = null;
 /** Gives the server's memory back once it has gone quiet after some work (see idle-collect). */
@@ -226,8 +228,9 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
     // transformed from now, ahead of it, while the browser fetches and runs what it already has.
     warmHomeClient(s, dir, home.route, quiet);
   } catch (e) {
-    // Said before anything is waited for: the editor stops this process once it hears the start failed (#3264).
-    if (server) void server.close().catch(() => undefined);
+    // Said before anything is waited for, the editor stopping this process once it hears the start failed (#3264);
+    // the stop waits for the close.
+    if (server) closing = server.close().catch(() => undefined);
     server = null;
     gate = null;
     quiet.dispose();
@@ -311,7 +314,9 @@ port.on('message', async (ev) => {
         await start(useRealProjectDir(m.dir), m.port, m.packaged !== false);
       } catch (e) {
         // The start itself failed, unlike an error reported while it goes on (reportUncaught), which it may survive.
-        post({ type: 'start-failed', message: (e as Error).stack ?? String(e) });
+        // Read as the serializer reads it: whatever was thrown, even nothing, is the start's failure.
+        const failure = serializeBuildError(e);
+        post({ type: 'start-failed', message: failure.stack ?? failure.message });
       }
     }
     // The editor waits for this, so it never runs ahead of the batch's own update.
@@ -344,7 +349,7 @@ port.on('message', async (ev) => {
     } else if (m.type === 'stop') {
       idle?.dispose();
       gate?.close();
-      await server?.close();
+      await (server?.close() ?? closing);
       process.exit(0);
     }
   } catch (e) {

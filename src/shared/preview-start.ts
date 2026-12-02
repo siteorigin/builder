@@ -37,13 +37,13 @@ export interface PreviewStartMark {
 export const PREVIEW_STEP_LIMIT_MS = 120_000;
 
 /**
- * How the start waits for the home page (src/runtime/preview-ready.ts): while the server has not answered at all (it
- * is compiling the page, the first time slowly), up to `timeoutMs`, inside the step's own limit, so what it last got
- * arrives before the start is taken as stuck; each request up to `requestMs`, so a slow first compile is not cut off
- * and asked for again and again; and once it has answered, `answeredMs` to serve the page, so a page that answers
- * with an error says so soon.
+ * How the start waits for the home page (src/runtime/preview-ready.ts): each request up to `requestMs`, so a slow first
+ * compile is not cut off and asked for again and again; while the server has not answered at all, until `timeoutMs`;
+ * and once it has answered, `answeredMs` to serve the page, so a page that answers with an error says so soon. The
+ * last request may run `requestMs` past `timeoutMs`, and its check of the browser's routes a few seconds more: all of
+ * it inside the step's own limit, so what it last got arrives before the start is taken as stuck.
  */
-export const PREVIEW_FIRST_PAGE = { timeoutMs: PREVIEW_STEP_LIMIT_MS - 10_000, requestMs: 30_000, answeredMs: 20_000 };
+export const PREVIEW_FIRST_PAGE = { timeoutMs: PREVIEW_STEP_LIMIT_MS - 40_000, requestMs: 30_000, answeredMs: 20_000 };
 
 /** A duration as the canvas and the details say it: “39 s”, “2 min 5 s”. */
 export function formatStepTime(ms: number): string {

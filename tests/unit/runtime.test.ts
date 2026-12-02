@@ -735,6 +735,27 @@ describe('a preview start that takes its time (#3264)', () => {
     expect(seen.filter((s) => s.state === 'starting')).toHaveLength(2);
   });
 
+  it('takes a failed start that says nothing readable as a failure all the same', async () => {
+    const dev = new DevServer('/project');
+    const started = dev.start();
+    workers[0].emit('message', { type: 'step', step: 'loading' });
+    workers[0].emit('message', { type: 'start-failed', message: { not: 'text' } });
+    await started;
+    expect(dev.status).toMatchObject({ state: 'error', message: 'The preview hit an error while loading Vite.' });
+    expect(workers[0].posted).toContainEqual({ type: 'stop' });
+  });
+
+  it('hides a credential printed over two lines in a stopped preview’s details', async () => {
+    const dev = new DevServer('/project');
+    const started = dev.start();
+    workers[0].stderr.emit('data', 'config failed: api_key:\n  "vendor-secret-8899"\n');
+    workers[0].emit('exit', 1);
+    await started;
+    await new Promise((r) => setTimeout(r, 0));
+    expect((dev.status as Stopped).detail).toContain('config failed');
+    expect((dev.status as Stopped).detail).not.toContain('vendor-secret-8899');
+  });
+
   it('gives a stopped preview’s own output alone, not the last one’s', async () => {
     const dev = new DevServer('/project');
     const first = dev.start();
