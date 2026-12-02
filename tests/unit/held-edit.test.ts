@@ -547,6 +547,9 @@ describe('heldHeading', () => {
     expect(heldHeading('Edit Hero on Home', 'Home')).toBe('Edit Hero on Home');
     expect(heldHeading('Edit Logo in Header', 'Header')).toBe('Edit Logo in Header');
     expect(heldHeading('Home', 'Home')).toBe('Home');
+    expect(heldHeading('Change browser title (Home)', 'Home')).toBe('Change browser title (Home)');
+    expect(heldHeading('Change description (Services on Home)', 'Home')).toBe('Change description (Services on Home)');
+    expect(heldHeading('Edit Heading in the Posts layout', 'Posts layout')).toBe('Edit Heading in the Posts layout');
   });
   it('adds the place when the label does not name it', () => {
     expect(heldHeading('Edit heading', 'Home')).toBe('Edit heading · Home');
