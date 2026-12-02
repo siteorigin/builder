@@ -172,6 +172,9 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     // Without an address, it names the site.
     await page.evaluate(`window.store.setState((s) => ({ modal: { kind: 'handover', opening: 'w1' }, snapshot: { ...s.snapshot, state: { ...s.snapshot.state, handover: { ...s.snapshot.state.handover, published: { provider: 'netlify', kind: 'site', siteName: 'harbour-pottery' } } } } }))`);
     expect(await page.getByRole('button', { name: /^Publish/ }).innerText()).toMatch(/^Publish\s*To harbour-pottery$/);
+    // A web server is not connected but entered.
+    await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, handover: { ...s.snapshot.state.handover, published: { provider: 'web-server', kind: 'folder', siteName: 'deploy@books.example:public_html' } } } } }))`);
+    expect(await page.getByTestId('handover-published').innerText()).toContain('To publish there, choose Publish, then Web server, and enter that server’s details.');
     // Opened read-only, it waits, as Export does.
     await page.evaluate("window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))");
     expect(await page.getByRole('button', { name: /^Publish/ }).isDisabled()).toBe(true);

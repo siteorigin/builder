@@ -252,6 +252,12 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await card().locator('.btn-primary').allInnerTexts()).toEqual(['Use this site']);
     expect(await card().getByLabel('Your website’s address').inputValue()).toBe('');
     expect(await useButton('harbour-docs').innerText()).toBe('Replace this site…');
+    // Another account shown: making a site leads there again, under the website's own name.
+    await scope.selectOption('user-1');
+    await expect.poll(() => card().locator('.btn-primary').allInnerTexts()).toEqual(['Create site']);
+    expect(await card().getByLabel('Your website’s address').inputValue()).toBe('harbour-lane-studio');
+    await scope.selectOption('team_harbour');
+    await expect.poll(() => card().locator('.btn-primary').allInnerTexts()).toEqual(['Use this site']);
     // Chosen at once: main finds it is the site the note names, so nothing is asked.
     await useButton('harbour-lane').click();
     await expect.poll(() => calls('bind')).toHaveLength(1);

@@ -14,7 +14,7 @@ import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOSTING_CANCELLED, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_OUTCOME_UNKNOWN, NETLIFY_AUTHORIZED_APPS_URL, type HostingLiveDeployment } from '@shared/hosting';
-import { SCHEMA_VERSION, type HandoverPublication } from '@shared/types';
+import { SCHEMA_VERSION, type HandoverPublication, type ProjectState } from '@shared/types';
 import { BASELINE_SECURITY_HEADERS, generateHostRedirects, onHost } from '@generator/host-redirects';
 import { websiteForms } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
@@ -2912,7 +2912,7 @@ describe('publishing over what a site serves (#2656)', () => {
 
   it('asks about a site of the handover’s name it cannot tell is the one the note means (#3070)', async () => {
     // Another account's name than the one the note names.
-    let { c, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', accountName: 'Someone else' });
+    let { c, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', accountName: 'Someone else', url: 'https://old-bookshop.netlify.app/' });
     theirs(host);
     expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
     // The same name in two accounts, and neither the account nor an address to tell them apart.
@@ -2920,11 +2920,39 @@ describe('publishing over what a site serves (#2656)', () => {
     theirs(host);
     host.sites.push({ id: 'site-twin', name: 'old-bookshop', accountId: 'team_empty', kind: 'site', url: 'https://old-bookshop-2.netlify.app/' });
     expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
-    // The name and account the note gives, at another address than its own, listed and live: perhaps another site
-    // that took the name since.
-    ({ c, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', accountName: 'Bookshop team', url: 'https://bookshop-before.netlify.app/' }));
+    // No account named, and only one site of the name: nothing says it is the note's but the name, so it is asked about.
+    ({ c, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop' }));
     theirs(host);
     expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
+  });
+
+  it('takes the site in the account the note names whatever its address now, and with no account named, the one at its address (#3070)', async () => {
+    // The account the note names, at another address than the note's (a custom domain added since, say): its own.
+    let { c, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', accountName: 'Bookshop team', url: 'https://www.old-bookshop.example/' });
+    theirs(host);
+    expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: true, binding: { siteId: 'site-theirs' } });
+    // No account named: the site at the note's address is its own, and one at another address is asked about.
+    ({ c, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', url: 'https://old-bookshop.netlify.app/' }));
+    theirs(host);
+    expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: true, binding: { siteId: 'site-theirs' } });
+    ({ c, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', url: 'https://bookshop-before.netlify.app/' }));
+    theirs(host);
+    expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
+  });
+
+  it('asks afresh when the handover note changes while the host’s sites are read (#3070)', async () => {
+    const { c, dir, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', accountName: 'Bookshop team' });
+    theirs(host);
+    const session = (c as unknown as { session: { state: ProjectState } }).session;
+    const list = host.adapter.listSites.bind(host.adapter);
+    host.adapter.listSites = async (token) => {
+      const listed = await list(token);
+      // The note says another site now, as History or another window put it back.
+      session.state = { ...session.state, handover: { ...session.state.handover!, published: { provider: 'netlify', kind: 'site', siteName: 'other-shop' } } };
+      return listed;
+    };
+    expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'busy' });
+    expect(existsSync(join(dir, DEPLOY_STATE_FILE))).toBe(false);
   });
 
   it('chooses the same site again the other way without asking, as it serves this project’s last publish', async () => {

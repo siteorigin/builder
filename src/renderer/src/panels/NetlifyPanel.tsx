@@ -86,12 +86,10 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const published = handoverPublication(handover);
   const publishedHere = published?.provider === 'netlify' && published.kind === 'site' ? published : null;
   const wasPublished = publishedHere && sites ? publishedSiteIn(publishedHere, 'netlify', sites, new Map(teams.map((t) => [t.id, t.name]))) : null;
-  // The new site's name as typed, made an address as it is typed (#2815); until something is typed, the website's own,
-  // unless the site the handover names is listed: that name is taken, by the site to use instead (#3070).
+  // The new site's name as typed, made an address as it is typed (#2815); until something is typed, the website's own
+  // (typed, below), unless the site the handover names is shown: that one is to be used instead (#3070).
   const siteName = useStore((s) => s.snapshot?.state.site.name ?? '');
   const [name, setName] = useState<string | null>(null);
-  const typed = name ?? (wasPublished ? '' : netlifySiteNameTyped(siteName));
-  const address = netlifySiteName(typed);
   // Left as it is while an input method composes it (a Japanese or Chinese one, say): made an address once committed.
   const composing = useRef(false);
   // Where the caret goes once what was typed is made an address: after what it followed, as that is made one.
@@ -419,6 +417,8 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     .map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s.id === wasPublished?.id ? { note: <span data-testid="netlify-was-published">Published here before</span> } : {}) }));
   // The site the handover names, shown and not yet chosen: its Use this site leads, not Create site (#3070).
   const handedOver = leadsWithHandedOver(rows, bound);
+  const typed = name ?? (rows.some((r) => r.id === wasPublished?.id) ? '' : netlifySiteNameTyped(siteName));
+  const address = netlifySiteName(typed);
   return (
     <div className="host-panel" ref={root} data-testid="publish-netlify">
       <HostHead

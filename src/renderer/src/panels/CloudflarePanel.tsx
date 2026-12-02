@@ -277,13 +277,13 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const published = handoverPublication(handover);
   const publishedHere = published?.provider === 'cloudflare' && published.kind === k.kind ? published : null;
   const wasPublished = publishedHere && sites && accounts ? publishedSiteIn(publishedHere, 'cloudflare', sites, new Map(accounts.map((a) => [a.id, a.name]))) : null;
-  // Offered as the address it will be: the site's name made into one (letters, digits and hyphens), unless the site the
-  // handover names is listed: the name is that site's (#3070).
-  const typed = name ?? (wasPublished ? '' : k.nameOf(siteName));
   // The account shown: the one chosen here, else the target's, else the one that holds the published site, else the first.
   const reachable = (a: string) => !!accounts?.some((x) => x.id === a);
   const account = reachable(accountId) ? accountId : binding && reachable(binding.accountId) ? binding.accountId : wasPublished ? wasPublished.accountId : (accounts?.[0]?.id ?? '');
   const shownSites = (sites ?? []).filter((s) => s.accountId === account && s.kind === k.kind).sort((a, b) => Number(b === wasPublished) - Number(a === wasPublished));
+  // Offered as the address it will be: the site's name made into one (letters, digits and hyphens), unless the site the
+  // handover names is shown: that one is to be used instead (#3070).
+  const typed = name ?? (wasPublished && shownSites.includes(wasPublished) ? '' : k.nameOf(siteName));
   // The target only with the connection it was listed with: one chosen with a connection since removed is chosen again.
   const bound = (s: HostingSite) => !!binding && binding.kind === k.kind && binding.mode === mode && binding.accountId === s.accountId && binding.siteId === s.id && sameConnection(binding.connectionId, rowsWith.current.get(rowKey(s)));
   const siteRows = shownSites.map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s === wasPublished ? { note: <span data-testid="cloudflare-was-published">Published here before</span> } : {}) }));

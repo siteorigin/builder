@@ -179,8 +179,8 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
   const projects = listed && account ? listed.sites.filter((s) => s.accountId === account.id).sort((a, b) => Number(b === wasPublished) - Number(a === wasPublished) || a.name.localeCompare(b.name)) : [];
   // Only of the account the target publishes with: another account's projects never have it.
   const missing = !!listed && !!binding && binding.connectionId === connectionId && !listed.sites.some((s) => s.id === binding.siteId && s.accountId === binding.accountId);
-  // The website's own name until one is typed, unless the site the handover names is listed: the name is that site's (#3070).
-  const typed = name ?? (wasPublished ? '' : vercelProjectName(siteName));
+  // The website's own name until one is typed, unless the site the handover names is shown: that one is to be used instead (#3070).
+  const typed = name ?? (wasPublished && projects.includes(wasPublished) ? '' : vercelProjectName(siteName));
   const off = disabled || !!work;
   const rows = projects.map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s === wasPublished ? { note: <span data-testid="vercel-was-published">Published here before</span> } : {}) }));
   const boundId = projects.find((s) => !!binding && binding.siteId === s.id && binding.accountId === s.accountId && binding.mode === mode && sameConnection(binding.connectionId, rowsWith.current.get(`${s.accountId} ${s.id}`)))?.id ?? '';

@@ -4491,8 +4491,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await newSite().inputValue()).toBe('');
     await chooseNetlifySite('other-site');
     expect((await calls('bind'))[0][1]).toEqual({ provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static', accountName: 'Test team' });
-    await page.evaluate('window.__settleBind()');
+    // As main chooses it: over what its author left live there, which the first publish replaces.
+    await page.evaluate("window.__bind({ id: 'hb_fedcba9876543210fedcba98', ...window.__calls.filter((c) => c[0] === 'bind')[0][1], receipt: null, replaces: 'dpl_before' }); window.__settleBind({ ok: true, binding: window.__binding })");
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site');
+    expect(await page.getByTestId('publish-target').innerText()).toContain('Ready. Publishing replaces what’s live there now.');
+    expect(await page.getByTestId('publish-target').innerText()).not.toContain('Nothing is live');
     expect(await page.getByText('Publishing will replace').count()).toBe(0);
 
     // Not among the sites the token reaches: making one leads, under the website's own name, as for any website.

@@ -9296,6 +9296,8 @@ export class Controller {
     let replaces: string | null = null;
     /** Whether what it serves was asked of its host: a target chosen again as it is asks nothing. */
     let looked = false;
+    /** The handover note's record of where the site is published, when that made the target this project's own (#3070). */
+    let handedOverAs: string | null = null;
     if (t) {
       // Both ways of publishing's targets (#2530): the same site may be the other way's, published to from here.
       const both = await readDeployBindingsToReplace(s.dir, owner).catch((): HostingBindings => ({ static: null, full: null }));
@@ -9318,9 +9320,9 @@ export class Controller {
         if (!own && o.replaceLive !== live.deployId) {
           // Or the site the handover note names (#3070): what its author published there is this website, handed on
           // without the deploy record, which stays with the folder it was written in. Chosen without asking.
-          const handedOver = await this.handedOverSite(s, access, t as HostingBinding, live.url);
+          handedOverAs = await this.handedOverSite(s, access, t as HostingBinding, live.url);
           if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
-          if (!handedOver) return Controller.liveAsked('live-elsewhere', t.siteName!, live);
+          if (handedOverAs === null) return Controller.liveAsked('live-elsewhere', t.siteName!, live);
         }
         replaces = live?.deployId ?? null;
       }
@@ -9341,6 +9343,8 @@ export class Controller {
         const same = old && sameAs(old) ? old : null;
         // Changed meanwhile from the target it was chosen again as, so never looked at: chosen again, it is asked about.
         if (!same && !looked) return void (busy = true);
+        // Chosen as the site the handover note names, which changed meanwhile: chosen again, it is asked about afresh.
+        if (handedOverAs !== null && JSON.stringify(handoverPublicationOf(s.state.handover?.published)) !== handedOverAs) return void (busy = true);
         // A receipt edited by hand to name a token is not kept, nor sent.
         const receipt = same?.receipt && holdsSecretValue(`${same.receipt.url}\n${same.receipt.deployId}\n${same.receipt.envDeployId ?? ''}`, tokens) ? null : (old?.receipt ?? null);
         next = same
@@ -9361,20 +9365,20 @@ export class Controller {
   /**
    * Whether `t` is the site the open project's handover note says it was published to (#2655, #3070): the one that note
    * names among the sites the connection reaches now, found as the host's list in the editor finds it (publishedSiteIn),
-   * by the host's own names and address rather than what the editor sent. Any doubt (no note, another name, the same
-   * name twice, an address the note gives that neither the listed site nor what it serves now (`liveUrl`) has, a list
-   * that could not be read) is no.
+   * by the host's own names and address rather than what the editor sent. Found in the account the note names; or, with
+   * no account named, at the address it gives, as listed or as served now (`liveUrl`). Any doubt (no note, another name,
+   * the same name twice, no account and no address to go by, a list that could not be read) is no. The note's record,
+   * as it was when found (to check it is unchanged when the target is saved), or null.
    */
-  private async handedOverSite(s: ProjectSession, access: { adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; secrets: string[] }, t: Pick<HostingBinding, 'provider' | 'accountId' | 'kind' | 'siteId' | 'siteName'>, liveUrl: string | null | undefined): Promise<boolean> {
+  private async handedOverSite(s: ProjectSession, access: { adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; secrets: string[] }, t: Pick<HostingBinding, 'provider' | 'accountId' | 'kind' | 'siteId' | 'siteName'>, liveUrl: string | null | undefined): Promise<string | null> {
     const published = handoverPublicationOf(s.state.handover?.published);
-    if (!published || published.provider !== t.provider || published.kind !== t.kind || published.siteName !== t.siteName) return false;
+    if (!published || published.provider !== t.provider || published.kind !== t.kind || published.siteName !== t.siteName) return null;
     try {
       const listed = await access.adapter.listSites(access.token);
       const sites = (Array.isArray(listed?.sites) ? listed.sites : []).map((site) => this.shownSite(access.adapter.id, site, access.secrets)).filter((site): site is HostingSite => !!site);
       const accounts = this.shownAccounts(access.adapter.id, listed?.accounts, access.secrets);
       const found = publishedSiteIn(published, t.provider, sites, new Map(accounts.map((a) => [a.id, a.name])));
-      if (!found || found.accountId !== t.accountId || found.kind !== t.kind || found.id !== t.siteId) return false;
-      // Another address than the note's, listed and live: perhaps another site that took the name since, so it is asked about.
+      if (!found || found.accountId !== t.accountId || found.kind !== t.kind || found.id !== t.siteId) return null;
       const host = (url: string | null | undefined) => {
         try {
           return url ? new URL(url).host : '';
@@ -9382,10 +9386,13 @@ export class Controller {
           return '';
         }
       };
-      const now = [host(found.url), host(liveUrl)].filter(Boolean);
-      return !published.url || now.length === 0 || now.includes(host(published.url));
+      // The account's name is the host's own. Without one, a site of that name anywhere the token reaches is only
+      // the note's at its address: a custom domain added since, say, is asked about once.
+      const at = host(published.url);
+      const known = !!published.accountName || (!!at && [host(found.url), host(liveUrl)].includes(at));
+      return known ? JSON.stringify(published) : null;
     } catch {
-      return false;
+      return null;
     }
   }
 
