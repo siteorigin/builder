@@ -7415,14 +7415,15 @@ export class ProjectSession extends EventEmitter {
    * step takes them back and puts them back with them. `conflict` names a file changed meanwhile: nothing more is written.
    * `allowed` is asked as the writes are about to happen (the run may still use these files: Developer mode still on).
    * `refused`, asked first where nothing else writes meanwhile, says why nothing may be written (a new endpoint's route
-   * taken since the run looked), or null.
+   * taken since the run looked), or null. A failure after some files were written names them (`written`): the run's
+   * marker keeps them, as its History step does.
    */
   writeRunFiles(
     runId: string,
     changes: Array<{ path: string; expected: string | null; next: string | null }>,
     allowed: () => boolean = () => true,
     refused?: () => Promise<string | null>
-  ): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }> {
+  ): Promise<{ ok: true } | { ok: false; message: string; conflict?: string; written?: string[] }> {
     return this.serialize(async () => {
       const run = this.activeRun;
       if (!run || run.id !== runId) return { ok: false, message: 'That AI request is no longer running.' };
@@ -7481,8 +7482,9 @@ export class ProjectSession extends EventEmitter {
         // Changed in the moment before it was replaced (or the run may no longer write): it keeps what it holds, as do
         // the files after it, never written, and the marker says so.
         await unwritten(changes.slice(i));
-        if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
-        return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder as it was being saved. Read it again.` };
+        const written = i ? { written: changes.slice(0, i).map((w) => w.path) } : {};
+        if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.', ...written };
+        return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder as it was being saved. Read it again.`, ...written };
       }
       return { ok: true };
     });

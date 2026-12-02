@@ -104,7 +104,7 @@ describe('the products and product endpoints', () => {
     expect(f.sent.every((s) => s.url === `https://${LIVE.shopDomain}/api/2026-10/graphql.json` && s.headers['X-Shopify-Storefront-Access-Token'] === LIVE.publicToken)).toBe(true);
     // A demo store, which needs no token, is asked with none.
     const demo = storefront({ ListProducts: productsPage1 });
-    expect((await shopifyProxy(DEMO, {}).products(get('/api/shopify/products'))).status).toBe(200);
+    expect((await shopifyProxy(DEMO, { domain: undefined }).products(get('/api/shopify/products'))).status).toBe(200);
     expect(demo.sent.map((s) => [s.url, Object.keys(s.headers).filter((h) => /token/i.test(h))])).toEqual([['https://candles.mock.shop/api', []]]);
     // Another store named, or a private token with no store named, still answers nothing.
     for (const env of [{ domain: 'other.myshopify.com' }, { domain: 'candles.mock.shop' }, { domain: undefined, privateToken: PRIVATE_TOKEN }])

@@ -52,6 +52,8 @@ export async function shopifyEndpointsState(dir: string): Promise<ShopifyEndpoin
   for (const name of SHOPIFY_ENV_NAMES) out.local[name] = !!env?.variables.some((v) => v.name === name && v.local);
   out.declared = SHOPIFY_ENV_NAMES.every((name) => !!env?.variables.some((v) => v.name === name && v.declared));
   out.domain = await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV).catch(() => null);
+  // A private token is one the endpoints sign in with: an empty one, as they read it, is none.
+  if (out.local[SHOPIFY_PRIVATE_TOKEN_ENV]) out.local[SHOPIFY_PRIVATE_TOKEN_ENV] = await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV).then((v) => v === null || !!v.trim(), () => true);
   return out;
 }
 
@@ -195,14 +197,17 @@ export async function setShopifyPrivateToken(dir: string, opts: { domain: string
       const r = await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: token }, inline);
       // Endpoints that named no store yet (the assistant's install, #3222) name this one once its token is in place:
       // until then a token with no store named answers nothing, so no token is ever beside another store's address.
+      let addressed = false;
       if (r.ok && named === null && token !== null) {
         const domain = await changeEndpointVariable(dir, { name: SHOPIFY_DOMAIN_ENV, value: opts.domain }, inline);
         if (!domain.ok) {
           outcome = domain;
           return;
         }
+        addressed = domain.changed;
       }
-      outcome = r.ok ? { ok: true, changed: r.changed } : r;
+      // Changed when either was: a retry that only names the store still restarts the preview.
+      outcome = r.ok ? { ok: true, changed: r.changed || addressed } : r;
     });
     if (!wrote) return { ok: false, message: 'The project can’t be changed here now.' };
   } catch (e) {

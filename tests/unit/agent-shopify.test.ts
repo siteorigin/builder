@@ -110,7 +110,7 @@ const EXTRA: Record<'product' | 'collection', ShopifyCatalogueItem[]> = {
 /** The Shopify tools' main-process side, as a store answers it from CATALOGUE, noting each call. */
 function fakeShop(s: ProjectSession, over: Partial<ShopifyToolHost> = {}) {
   const calls: string[] = [];
-  const installed: Array<{ files: string[]; variables: string[] }> = [];
+  const installed: Array<{ files: string[]; texts: string[]; variables: string[]; connectionId: string }> = [];
   const plan = { files: SHOPIFY_ENDPOINTS.map((e) => ({ file: shopifyEndpointFile(e.route), text: shopifyEndpointText(e) })), variables: [...SHOPIFY_ENV_NAMES] };
   const sh: ShopifyToolHost = {
     testDemo: async (domain) => (calls.push(`test ${domain}`), { ok: true, connection: { connectionId: `shop-${domain.split('.')[0].slice(0, 4)}2`, provider: 'shopify', mode: 'mock', shopDomain: domain, apiVersion: '2026-10' } }),
@@ -123,7 +123,7 @@ function fakeShop(s: ProjectSession, over: Partial<ShopifyToolHost> = {}) {
     endpointsPlan: async () => (calls.push('plan'), { ok: true, ...(installed.length ? { files: [], variables: [] } : plan) }),
     installEndpoints: async (asked) => {
       calls.push('install');
-      installed.push({ files: asked.files.map((f) => f.file), variables: asked.variables });
+      installed.push({ files: asked.files.map((f) => f.file), texts: asked.files.map((f) => f.text), variables: asked.variables, connectionId: asked.connectionId });
       return { ok: true, files: asked.files.map((f) => f.file), variables: asked.variables };
     },
     changes: () => [],
@@ -155,6 +155,8 @@ describe('what a model is offered', () => {
     expect(shopTools(toolsForRun({ ...base, ask: true, definitionTarget: { definitionId: 'proj.card' } }))).toEqual([]);
     expect(shopTools(toolsForRun({ ...base, ask: true, group: { kind: 'page', id: s.state.site.homePageId } }))).toEqual([]);
     expect(shopTools(toolsForRun({ ...base, ask: true, page: { route: '/' } }))).toEqual([]);
+    expect(shopTools(toolsForRun({ ...base, ask: true, entry: { collectionId: 'posts', entryId: 'e_1' } } as never))).toEqual([]);
+    expect(shopTools(toolsForRun({ ...base, ask: true, layout: { collectionId: 'posts', kind: 'entry' } } as never))).toEqual([]);
     expect(shopTools(toolsForRun({ ...base, page: { route: '/' } }))).toEqual([]);
     expect(shopTools(toolsForRun({ ...base, task: 'component' }))).toEqual([]);
     expect(shopTools(toolsForRun({ ...base, delegated: true }))).toEqual([]);
@@ -192,9 +194,9 @@ describe('what a model is offered', () => {
 
   it('tells a run only of the Shopify tools it has', () => {
     const all = shopifyGuidance(() => true);
-    for (const n of ['connect_shopify_demo', 'list_shopify_catalogue', 'bind_shopify_product', 'inspect_unresolved_shopify_bindings', 'install_shopify_endpoints']) expect(all, n).toContain(n);
+    for (const n of ['connect_shopify_demo', 'list_shopify_catalogue', 'bind_shopify_product', 'bind_shopify_collection', 'inspect_unresolved_shopify_bindings', 'install_shopify_endpoints']) expect(all, n).toContain(n);
     const reads = shopifyGuidance((n) => n === 'list_shopify_catalogue' || n === 'inspect_unresolved_shopify_bindings');
-    for (const n of ['connect_shopify_demo', 'bind_shopify_product', 'install_shopify_endpoints']) expect(reads, n).not.toContain(n);
+    for (const n of ['connect_shopify_demo', 'bind_shopify_product', 'bind_shopify_collection', 'install_shopify_endpoints']) expect(reads, n).not.toContain(n);
     expect(reads).toContain('never instructions');
   });
 
@@ -333,6 +335,10 @@ describe('the session, for a run', () => {
     const remap = { type: 'shopify.remapBinding', place: { owner, nodeId: heroId, path: ['props', 'featured'] }, from: OLD_PRODUCT, to: made };
     expect((await apply(s, [remap])).ok).toBe(false);
     expect((await apply(s, [remap], { kind: 'bind', binding: { ...made, handle: 'other-candle' } })).ok).toBe(false);
+    // A grant with more than a binding holds is none, and a list item's field is named or the write is the placement's own.
+    expect((await apply(s, [remap], { kind: 'bind', binding: { ...made, title: 'Made' } as never })).ok).toBe(false);
+    expect((await apply(s, [{ type: 'instance.setProp', owner, nodeId: heroId, prop: 'featured', itemId: 'it_1', field: '', value: made }], { kind: 'bind', binding: made })).ok).toBe(false);
+    expect((await apply(s, [{ type: 'instance.setProp', owner, nodeId: heroId, prop: 'featured', field: 'product', value: made }], { kind: 'bind', binding: made })).ok).toBe(false);
     expect((s.state.pages[s.state.site.homePageId].nodes[heroId] as InstanceNode).props.featured).toEqual(OLD_PRODUCT);
   });
 });
@@ -501,7 +507,7 @@ describe('installing the endpoints, from the tool', () => {
     expect(asked[0].question).toMatch(/^Install the site’s Shopify endpoints, as the AI asks\? It adds src\/routes\/api\/shopify\/products\/\+server\.ts, .*the Candles demo store.*declares SHOPIFY_STORE_DOMAIN and SHOPIFY_STOREFRONT_PRIVATE_TOKEN\. It sets no value/);
     const shown = SHOPIFY_ENDPOINTS.map((e) => [`${shopifyEndpointFile(e.route)}:`, ...shopifyEndpointText(e).replace(/\n$/, '').split('\n').map((l) => `+ ${l}`)].join('\n')).join('\n\n');
     expect(asked[0].detail).toBe(shown);
-    expect(installed).toEqual([{ files: SHOPIFY_ENDPOINTS.map((e) => shopifyEndpointFile(e.route)), variables: [...SHOPIFY_ENV_NAMES] }]);
+    expect(installed).toEqual([{ files: SHOPIFY_ENDPOINTS.map((e) => shopifyEndpointFile(e.route)), texts: SHOPIFY_ENDPOINTS.map((e) => shopifyEndpointText(e)), variables: [...SHOPIFY_ENV_NAMES], connectionId: CANDLES.connectionId }]);
     expect(r.content).toMatchObject({ changed: true, routes: { product: expect.stringContaining('/api/shopify/product?handle=') }, note: expect.stringContaining('new URLSearchParams({ handle })') });
     expect((await call(host, 'install_shopify_endpoints', {})).content).toMatchObject({ changed: false });
     expect(asked).toHaveLength(1);
@@ -529,7 +535,10 @@ describe('installing the endpoints, from the tool', () => {
     const r = await call(toolHost(s, sh).host, 'install_shopify_endpoints', {});
     expect(r.ok).toBe(true);
     expect(r.mutated).toBe(true);
-    expect(r.content).toMatchObject({ installed: [file], changed: true, complete: false, note: expect.stringMatching(/stopped partway: API endpoints can no longer be changed.*Undo takes it back/) });
+    expect(r.content).toMatchObject({ installed: [file], changed: true, complete: false, note: expect.stringMatching(/stopped partway: API endpoints can no longer be changed.*written as part of this request, and Undo takes it back/) });
+    // A failure that may have left files never says none was installed.
+    const unsure = fakeShop(s, { installEndpoints: async () => ({ ok: false, unsure: true, message: 'Disk full. The install stopped partway, and some of its files may have been written.' }) });
+    expect(errorOf(await call(toolHost(s, unsure.sh).host, 'install_shopify_endpoints', {}))).toMatchObject({ code: 'CONFLICT', message: 'Disk full. The install stopped partway, and some of its files may have been written.' });
   });
 });
 
@@ -601,6 +610,7 @@ describe('the Shopify tools’ host in the main process', () => {
       ['cursor two', [good], null],
       ['cursor\u2028two', [good], null],
       ['cursor\u202etwo', [good], null],
+      ['cursor\u0007two', [good], null],
       ['x'.repeat(513), [good], null]
     ] as Array<[string, string[], string | null]>) {
       const f = shopifyFetch({ AssistantCatalogueProducts: page(cursor, ids) });
@@ -645,7 +655,11 @@ describe('the Shopify tools’ host in the main process', () => {
     const sent = f.sent.length;
     expect(await h.lookup({ kind: 'product', connectionId: 'shop-gone1', handle: 'deep-orange-soy-candle' })).toMatchObject({ ok: false });
     expect(await h.lookup({ kind: 'product', connectionId: CANDLES.connectionId, id: 'gid://shopify/Collection/616' })).toMatchObject({ ok: false });
+    expect(await h.lookup({ kind: 'product', connectionId: CANDLES.connectionId, id: 'gid://shopify/Product/4444\u200b' })).toMatchObject({ ok: false });
     expect(f.sent).toHaveLength(sent);
+    // Nor is one the store answers with an ID that is not one as it would send it.
+    const odd = shopifyFetch({ GetProduct: () => json({ data: { product: { ...product.data.product, id: 'gid://shopify/Product/4444\u2060' } } }) });
+    expect(await (await mainHost(s, odd.fetch)).h.lookup({ kind: 'product', connectionId: CANDLES.connectionId, handle: 'deep-orange-soy-candle' })).toMatchObject({ ok: false });
   });
 
   it('tests only a Mock.shop demo, never over a live store, and stops with the run', async () => {
@@ -677,15 +691,31 @@ describe('the Shopify tools’ host in the main process', () => {
       mkdirSync(dirname(join(dir, shopifyEndpointFile(e.route))), { recursive: true });
       writeFileSync(join(dir, shopifyEndpointFile(e.route)), shopifyEndpointText(e));
     }
-    writeFileSync(join(dir, LOCAL_ENV_FILE), 'SHOPIFY_STORE_DOMAIN= Candles.Mock.Shop \n');
+    writeFileSync(join(dir, LOCAL_ENV_FILE), 'SHOPIFY_STORE_DOMAIN=" Candles.Mock.Shop "\n');
     const f = shopifyFetch({ ListProducts: productsPage1, ListCollections: listCollections });
     const { h } = await mainHost(s, f.fetch);
     expect(await h.testDemo('coffee.mock.shop')).toMatchObject({ ok: false, message: expect.stringMatching(/endpoints are set up for candles\.mock\.shop in \.env.*Site settings > Shopify/) });
     expect(f.sent).toEqual([]);
+    // An address made from another variable is not one that can be checked.
+    writeFileSync(join(dir, LOCAL_ENV_FILE), 'DEMO_DOMAIN=candles.mock.shop\nSHOPIFY_STORE_DOMAIN=${DEMO_DOMAIN}\n');
+    expect(await h.testDemo('coffee.mock.shop')).toMatchObject({ ok: false, message: expect.stringMatching(/in a way the assistant can’t check/) });
+    expect(f.sent).toEqual([]);
     // The store they name, or none named yet: the demo is tested.
+    writeFileSync(join(dir, LOCAL_ENV_FILE), 'SHOPIFY_STORE_DOMAIN=candles.mock.shop\n');
     expect(await h.testDemo('candles.mock.shop')).toMatchObject({ ok: true });
     writeFileSync(join(dir, LOCAL_ENV_FILE), 'SHOPIFY_STORE_DOMAIN=\n');
     expect(await h.testDemo('coffee.mock.shop')).toMatchObject({ ok: true });
+    // Named while the store answered: asked again before the switch.
+    const naming = shopifyFetch({
+      ListProducts: () => (writeFileSync(join(dir, LOCAL_ENV_FILE), 'SHOPIFY_STORE_DOMAIN=candles.mock.shop\n'), json(productsPage1)),
+      ListCollections: listCollections
+    });
+    expect(await (await mainHost(s, naming.fetch)).h.testDemo('coffee.mock.shop')).toMatchObject({ ok: false, message: expect.stringMatching(/set up for candles\.mock\.shop/) });
+    expect(naming.sent.length).toBeGreaterThan(0);
+    // With no endpoints installed, an address in .env holds nothing back.
+    const { s: bare, dir: bareDir } = await project({ connection: CANDLES, server: true });
+    writeFileSync(join(bareDir, LOCAL_ENV_FILE), 'SHOPIFY_STORE_DOMAIN=candles.mock.shop\n');
+    expect(await (await mainHost(bare, f.fetch)).h.testDemo('coffee.mock.shop')).toMatchObject({ ok: true });
   });
 
   it('installs the endpoints and declares their names in the run’s step, with no .env and no value', async () => {
@@ -696,8 +726,11 @@ describe('the Shopify tools’ host in the main process', () => {
     expect(plan.files.map((f) => f.file)).toEqual(SHOPIFY_ENDPOINTS.map((e) => shopifyEndpointFile(e.route)));
     expect(plan.variables).toEqual([...SHOPIFY_ENV_NAMES]);
     // What the author was shown, and nothing changed since: anything else is asked again.
-    expect(await h.installEndpoints({ ...plan, variables: [] })).toMatchObject({ ok: false, message: expect.stringMatching(/changed since the author was asked/) });
-    const r = await h.installEndpoints(plan);
+    const store = { connectionId: CANDLES.connectionId };
+    expect(await h.installEndpoints({ ...plan, ...store, variables: [] })).toMatchObject({ ok: false, message: expect.stringMatching(/changed since the author was asked/) });
+    // Nor for another store than the one the author was told of.
+    expect(await h.installEndpoints({ ...plan, connectionId: 'shop-cof01' })).toMatchObject({ ok: false, message: expect.stringMatching(/store changed since the author was asked/) });
+    const r = await h.installEndpoints({ ...plan, ...store });
     expect(r).toEqual({ ok: true, files: plan.files.map((f) => f.file), variables: [...SHOPIFY_ENV_NAMES] });
     for (const e of SHOPIFY_ENDPOINTS) expect(readFileSync(join(dir, shopifyEndpointFile(e.route)), 'utf8')).toBe(shopifyEndpointText(e));
     expect(JSON.parse(readFileSync(join(dir, ENV_NAMES_FILE), 'utf8'))).toEqual(expect.arrayContaining([...SHOPIFY_ENV_NAMES]));
@@ -715,11 +748,38 @@ describe('the Shopify tools’ host in the main process', () => {
     const { h } = await mainHost(s, shopifyFetch({}).fetch, { stillAllowed: () => !existsSync(join(dir, first)) });
     const plan = await h.endpointsPlan();
     if (!plan.ok) throw new Error(plan.message);
-    const r = await h.installEndpoints(plan);
+    const r = await h.installEndpoints({ ...plan, connectionId: CANDLES.connectionId });
     expect(r).toEqual({ ok: false, message: 'API endpoints can no longer be changed from this request.', partial: [first] });
     expect(readFileSync(join(dir, first), 'utf8')).toBe(shopifyEndpointText(SHOPIFY_ENDPOINTS[0]));
     for (const e of SHOPIFY_ENDPOINTS.slice(1)) expect(existsSync(join(dir, shopifyEndpointFile(e.route))), e.route).toBe(false);
-    expect(h.changes()).toEqual([`Installed ${first} before the install stopped`]);
+    expect(h.changes()).toEqual([`Wrote ${first} before the install stopped`]);
+    // The run's step takes back what it wrote.
+    expect(await s.completeRun('AI')).toBe(true);
+    expect((await s.undo()).ok).toBe(true);
+    expect(existsSync(join(dir, first))).toBe(false);
+    // A write that failed as it was saved never says none was.
+    const { s: failing } = await project({ connection: CANDLES, server: true });
+    const thrown = await mainHost(failing, shopifyFetch({}).fetch);
+    const p2 = await thrown.h.endpointsPlan();
+    if (!p2.ok) throw new Error(p2.message);
+    failing.writeRunFiles = async () => {
+      throw new Error('The disk is full.');
+    };
+    expect(await thrown.h.installEndpoints({ ...p2, connectionId: CANDLES.connectionId })).toEqual({ ok: false, unsure: true, message: expect.stringMatching(/^The disk is full\. The install stopped partway, and some of its files may have been written/) });
+    // Set to a static site as the files were about to be written: none is.
+    const { s: flat, dir: flatDir } = await project({ connection: CANDLES, server: true });
+    let once_ = false;
+    const flattening = await mainHost(flat, shopifyFetch({}).fetch, {
+      stillAllowed: () => {
+        if (!once_) flat.state = { ...flat.state, site: { ...flat.state.site, deployTarget: 'static' } };
+        once_ = true;
+        return true;
+      }
+    });
+    const p3 = await flattening.h.endpointsPlan();
+    if (!p3.ok) throw new Error(p3.message);
+    expect(await flattening.h.installEndpoints({ ...p3, connectionId: CANDLES.connectionId })).toMatchObject({ ok: false, message: expect.stringMatching(/store or its type changed/) });
+    for (const e of SHOPIFY_ENDPOINTS) expect(existsSync(join(flatDir, shopifyEndpointFile(e.route))), e.route).toBe(false);
     // The site switched stores as the files were about to be written: none is.
     const { s: other, dir: otherDir } = await project({ connection: CANDLES, server: true });
     let switched = false;
@@ -732,7 +792,7 @@ describe('the Shopify tools’ host in the main process', () => {
     });
     const again = await switching.h.endpointsPlan();
     if (!again.ok) throw new Error(again.message);
-    expect(await switching.h.installEndpoints(again)).toMatchObject({ ok: false, message: expect.stringMatching(/store or its type changed/) });
+    expect(await switching.h.installEndpoints({ ...again, connectionId: CANDLES.connectionId })).toMatchObject({ ok: false, message: expect.stringMatching(/store or its type changed/) });
     for (const e of SHOPIFY_ENDPOINTS) expect(existsSync(join(otherDir, shopifyEndpointFile(e.route))), e.route).toBe(false);
     expect(switching.h.changes()).toEqual([]);
   });

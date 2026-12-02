@@ -13,21 +13,21 @@ import { isShopifyConnection, isShopifyHandle, MOCK_SHOP_STORES, type ShopifyBin
 import { createStorefrontClient } from '@shared/shopify/client';
 import { isShopifyGid } from '@shared/shopify/gid';
 import { StorefrontError, storefrontTransport, type StorefrontAuth } from '@shared/shopify/transport';
-import { failureCheck, SHOPIFY_ENDPOINTS, shopifyEndpointFile, shopifyEndpointText } from '@shared/shopify-setup';
+import { failureCheck, SHOPIFY_DOMAIN_ENV, SHOPIFY_ENDPOINTS, shopifyEndpointFile, shopifyEndpointText } from '@shared/shopify-setup';
 import { ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNamesJson, readEnvNames } from '@shared/endpoint-env';
 import { runsOnNode } from '@shared/deploy-target';
 import type { ShopifyCatalogueItem, ShopifyEndpointPlanFile, ShopifyKind, ShopifyToolHost } from '@agent/shopify-tools';
 import { CATALOGUE_MAX } from '@agent/shopify-tools';
 import { draftShopifyConnection, testShopifyConnection } from '../shopify-connect';
 import { shopifyEndpointsState, shopifyInstallPlan } from './shopify-endpoints';
-import { declarationsManaged } from './endpoint-env';
+import { declarationsManaged, readLocalEnvValue } from './endpoint-env';
 import { readRunFile } from './run-files';
 
 /** The session the run holds, as the host reads and writes through it. */
 export interface AgentShopifySession {
   readonly dir: string;
   readonly state: ProjectState;
-  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed?: () => boolean, refused?: () => Promise<string | null>): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }>;
+  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed?: () => boolean, refused?: () => Promise<string | null>): Promise<{ ok: true } | { ok: false; message: string; conflict?: string; written?: string[] }>;
 }
 
 export interface AgentShopifyDeps {
@@ -178,6 +178,24 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
   /** The site's connection, when it can be used. */
   const connection = (): ShopifyConnection | null => (isShopifyConnection(session.state.site.shopify) ? session.state.site.shopify : null);
 
+  /**
+   * Why switching the site to the demo at `domain` would leave its installed endpoints asking another store, or null.
+   * Endpoints Site settings set up for the store the site sells from now go on asking it: only Site settings, which
+   * points them at the new one too, switches such a site. An address .env makes from another variable is not one the
+   * assistant can check, so it is refused too.
+   */
+  async function endpointsElsewhere(domain: string): Promise<string | null> {
+    const endpoints = await shopifyEndpointsState(session.dir).catch(() => null);
+    if (!endpoints?.installed.length) return null;
+    let named: string | null;
+    try {
+      named = (await readLocalEnvValue(session.dir, SHOPIFY_DOMAIN_ENV))?.trim().toLowerCase() || null;
+    } catch {
+      return 'The site’s Shopify endpoints read their store’s address from .env in a way the assistant can’t check, so it does not switch stores here. The author switches stores in Site settings > Shopify.';
+    }
+    return named && named !== domain ? `The site’s Shopify endpoints are set up for ${named} in .env, so switching here would leave them answering nothing. The author switches stores in Site settings > Shopify, which points them at the new one too.` : null;
+  }
+
   /** What an install writes now, or why it can't: asked again where nothing else writes. */
   async function plan(): Promise<{ ok: true; files: ShopifyEndpointPlanFile[]; variables: string[] } | { ok: false; message: string }> {
     const no = await deps.blocked({ write: true, code: true });
@@ -196,11 +214,8 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
       if (!MOCK_SHOP_STORES.some((s) => s.domain === domain)) return { ok: false, message: 'Only Mock.shop’s demo stores are connected by the assistant.' };
       const now = session.state.site.shopify;
       if (now?.mode === 'live') return { ok: false, message: 'The site sells from a live store, which only the author changes, in Site settings > Shopify.' };
-      // Endpoints Site settings set up for the store the site sells from now go on asking it: only Site settings, which
-      // points them at the new one too, switches such a site.
-      const endpoints = await shopifyEndpointsState(session.dir).catch(() => null);
-      const named = endpoints?.installed.length ? endpoints.domain?.trim().toLowerCase() : '';
-      if (named && named !== domain) return { ok: false, message: `The site’s Shopify endpoints are set up for ${named} in .env, so switching here would leave them answering nothing. The author switches stores in Site settings > Shopify, which points them at the new one too.` };
+      const elsewhere = await endpointsElsewhere(domain);
+      if (elsewhere) return { ok: false, message: elsewhere };
       const made = draftShopifyConnection(now, { mode: 'mock', shopDomain: domain });
       if ('message' in made) return { ok: false, message: made.message };
       const tested = await request((s) => testShopifyConnection(made.connection, { ...transportOptions, signal: s }));
@@ -208,6 +223,9 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
       if (!tested.ok) return { ok: false, message: tested.message, ...(tested.canceled ? { canceled: true } : {}) };
       // Its own words for what it found, never the store's: a demo that read its catalogue, or an empty one.
       if (tested.check.state !== 'connected-demo' && tested.check.state !== 'empty-catalog') return { ok: false, message: tested.check.message };
+      // Asked again: .env may have been changed while the store answered.
+      const since = await endpointsElsewhere(domain);
+      if (since) return { ok: false, message: since };
       return { ok: true, connection: made.connection };
     },
 
@@ -240,7 +258,7 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
       const c = connection();
       if (!c || c.connectionId !== connectionId) return { ok: false, message: 'That is not the store the site is connected to now.' };
       const type = kind === 'product' ? 'Product' : 'Collection';
-      if (id !== undefined && !isShopifyGid(id, type)) return { ok: false, message: `That is not a ${kind}’s id (gid://shopify/${type}/…).` };
+      if (id !== undefined && (!opaque(id, MAX_ID) || !isShopifyGid(id, type))) return { ok: false, message: `That is not a ${kind}’s id (gid://shopify/${type}/…).` };
       if (handle !== undefined && !isShopifyHandle(handle)) return { ok: false, message: `That is not a ${kind}’s handle.` };
       const lookup = id !== undefined ? { id } : { handle: handle! };
       let found: { id?: unknown; handle?: unknown; title?: unknown } | null;
@@ -251,7 +269,7 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
         return { ok: false, message: failed(e, c, signal) };
       }
       // Exactly the one asked for, as the store names it: never another found by a looser match.
-      if (!found || !isShopifyGid(found.id, type) || !isShopifyHandle(found.handle) || (id !== undefined ? found.id !== id : found.handle !== handle))
+      if (!found || !opaque(found.id, MAX_ID) || !isShopifyGid(found.id, type) || !isShopifyHandle(found.handle) || (id !== undefined ? found.id !== id : found.handle !== handle))
         return { ok: false, message: `The store has no ${kind} with that ${id !== undefined ? 'id' : 'handle'} on its storefront.` };
       if (connection()?.connectionId !== c.connectionId) return { ok: false, message: 'The site’s Shopify store changed while it was read.' };
       const binding: ShopifyBinding = { kind, connectionId: c.connectionId, id: found.id, handle: found.handle };
@@ -263,6 +281,8 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
     async installEndpoints(asked) {
       const now = await plan();
       if (!now.ok) return now;
+      // For the store the author was told of, and no other.
+      if (connection()?.connectionId !== asked.connectionId) return { ok: false, message: 'The site’s Shopify store changed since the author was asked.' };
       // What the author allowed, and nothing else: anything changed since is asked about again.
       const same = (a: { files: ShopifyEndpointPlanFile[]; variables: string[] }) => JSON.stringify([a.files.map((f) => [f.file, f.text]), a.variables]);
       if (same(now) !== same(asked)) return { ok: false, message: 'The project’s endpoints changed since the author was asked.' };
@@ -287,20 +307,24 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
       if (!changes.length) return { ok: true, files: [], variables: [] };
       // Asked again where nothing else writes: the same files and names as the author allowed, for the same store, on a
       // site with a server. An endpoint or page the developer made or removed meanwhile is asked about again.
-      const store = connection()?.connectionId;
       const refused = async () => {
-        if (connection()?.connectionId !== store || !runsOnNode(session.state.site)) return 'The site’s Shopify store or its type changed since the author was asked.';
+        if (connection()?.connectionId !== asked.connectionId || !runsOnNode(session.state.site)) return 'The site’s Shopify store or its type changed since the author was asked.';
         const again = await shopifyInstallPlan(session.dir);
         if ('message' in again) return again.message;
         const files = again.files.filter((f) => f.is === 'missing').map((f) => ({ file: f.file, text: shopifyEndpointText(f.endpoint) }));
         return same({ files, variables: again.declare }) === same(now) ? null : 'The project’s endpoints changed since the author was asked.';
       };
-      const w = await session.writeRunFiles(runId, changes, deps.stillAllowed, refused).catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }));
+      let w: Awaited<ReturnType<typeof session.writeRunFiles>>;
+      try {
+        w = await session.writeRunFiles(runId, changes, deps.stillAllowed, refused);
+      } catch (e) {
+        // A file that failed as it was saved may have been written, and those before it were: never said to be none.
+        return { ok: false, unsure: true, message: `${e instanceof Error ? e.message : String(e)} The install stopped partway, and some of its files may have been written: Site settings > Shopify shows which endpoints are there.` };
+      }
       if (!w.ok) {
-        // A write refused partway keeps what it wrote in the run, which its Undo takes back: said as it is.
-        const made: string[] = [];
-        for (const f of now.files) if ((await readRunFile(session.dir, f.file).catch(() => null)) === f.text) made.push(f.file);
-        for (const f of made) done.set(f, `Installed ${f} before the install stopped`);
+        // A write refused partway keeps what it wrote in the run, which its Undo takes back: said as the session wrote it.
+        const made = w.written ?? [];
+        for (const f of made) done.set(f, `Wrote ${f} before the install stopped`);
         return { ok: false, message: w.message, ...(made.length ? { partial: made } : {}) };
       }
       if (added.length) deps.restartPreview();

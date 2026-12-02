@@ -152,7 +152,9 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
       'fetch(`${resolve(\'/api/shopify/product\')}?handle=${encodeURIComponent(handle)}`, { redirect: \'error\' })',
       // A slash, colon or comma written in the query is still query.
       `fetch('/api/shopify/product?handle=' + encodeURIComponent(handle) + '&return=/shop', { redirect: 'error' })`,
-      'fetch(`/api/shopify/search?q=${encodeURIComponent(handle)}&sort=price:asc,title`, { redirect: \'error\' })'
+      'fetch(`/api/shopify/search?q=${encodeURIComponent(handle)}&sort=price:asc,title`, { redirect: \'error\' })',
+      `fetch('/api/shopify/search?from=a@b/c:d,e&q=' + encodeURIComponent(handle), { redirect: 'error' })`,
+      `fetch('/api/shopify/search?from=a@b/c:d,e', { redirect: 'error' })`
     ])
       expect(await messages(`\tlet { handle = 'candle', first = 4 } = $props();\n\tasync function load() {\n\t\tconst res = await ${call};\n\t\treturn res.status;\n\t}`, '<button type="button" onclick={load}>Load</button>'), call).toEqual([]);
   });
@@ -174,6 +176,9 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
       `fetch('/apix/x?' + new URLSearchParams({ handle }))`,
       'fetch(`/api/x#?handle=${encodeURIComponent(handle)}`)',
       'fetch(`/api/x?a=${encodeURIComponent(handle)}#frag`)',
+      // Those characters before the ? are still the path's, which takes none of them.
+      `fetch('/api/x@evil/y?' + new URLSearchParams({ handle }))`,
+      `fetch('/api/x:8080/y?' + new URLSearchParams({ handle }))`,
       // Something filled in first.
       'fetch(`${handle}/api/x?h=${encodeURIComponent(handle)}`)',
       `fetch(encodeURIComponent(handle) + '/api/x?')`,

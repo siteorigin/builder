@@ -297,6 +297,22 @@ describe('after the endpoints are installed', () => {
     expect(written?.trim().toLowerCase()).toBe(DOMAIN);
     expect(await setShopifyPrivateToken(spaced, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toEqual({ ok: true, changed: true });
     expect(await readLocalEnvValues(spaced, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({ [SHOPIFY_DOMAIN_ENV]: written, [SHOPIFY_PRIVATE_TOKEN_ENV]: PRIVATE_TOKEN });
+    // The same token again where its store was not named yet names it, and says it changed, so the preview restarts.
+    const retried = temp();
+    await installShopifyEndpoints(retried, { domain: DOMAIN }, open);
+    await changeEndpointVariable(retried, { name: SHOPIFY_DOMAIN_ENV, value: null }, open);
+    await changeEndpointVariable(retried, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: PRIVATE_TOKEN }, open);
+    expect(await setShopifyPrivateToken(retried, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toEqual({ ok: true, changed: true });
+    expect(await readLocalEnvValue(retried, SHOPIFY_DOMAIN_ENV)).toBe(DOMAIN);
+  });
+
+  it('counts an empty private token as none, as the endpoints read it (#3222)', async () => {
+    const dir = temp();
+    await installShopifyEndpoints(dir, { domain: DOMAIN }, open);
+    await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: '' }, open);
+    expect((await shopifyEndpointsState(dir)).local[SHOPIFY_PRIVATE_TOKEN_ENV]).toBe(false);
+    await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: PRIVATE_TOKEN }, open);
+    expect((await shopifyEndpointsState(dir)).local[SHOPIFY_PRIVATE_TOKEN_ENV]).toBe(true);
   });
 
   it('changes nothing of names the endpoints did not install, on a switch of store', async () => {

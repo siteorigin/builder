@@ -163,6 +163,7 @@ export function shopifyGrantRefusal(state: ProjectState, ops: readonly EditOpera
   }
   if (op.type === 'shopify.remapBinding') return sameBinding(op.to, grant.binding) ? null : 'A Shopify bind tool puts in only the product or collection it looked up.';
   // A placement's own property, or one field of one of its list's items: never a whole item.
-  if (op.type === 'instance.setProp' && (op.itemId === undefined) === (op.field === undefined)) return sameBinding(op.value, grant.binding) ? null : 'A Shopify bind tool sets only the product or collection it looked up.';
+  const item = op.type === 'instance.setProp' && (op.itemId === undefined && op.field === undefined ? true : typeof op.itemId === 'string' && !!op.itemId && typeof op.field === 'string' && !!op.field);
+  if (op.type === 'instance.setProp' && item) return sameBinding(op.value, grant.binding) ? null : 'A Shopify bind tool sets only the product or collection it looked up.';
   return 'A Shopify bind tool sets one placement’s product or collection, and nothing else.';
 }
