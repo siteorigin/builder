@@ -167,6 +167,8 @@ describe('what a page tells search engines', () => {
 
   it('lists the shop, the products and the collections in the sitemap', () => {
     const xml = storefrontSitemap(SITE.url!, { products: ['a', 'bad/handle', 'a'], collections: ['c'] });
+    const closed = storefrontSitemap(SITE.url!, { products: ['a'], collections: ['c'] }, { closed: ['/collections/'], ownShop: true });
+    expect([...closed.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1])).toEqual([`${SITE.url}/products/a/`]);
     expect([...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1])).toEqual(['/shop/', '/products/a/', '/collections/c/'].map((p) => SITE.url + p));
   });
 });

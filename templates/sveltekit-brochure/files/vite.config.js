@@ -94,19 +94,19 @@ function buildVersion(day, catalogue) {
 const CATALOGUE_LIMIT = 500;
 async function storeCatalogue(settings) {
 	const none = { products: [], collections: [], digest: '' };
-	const { endpoint, token } = settings.deployTarget === 'node' ? {} : (settings.storefront ?? {});
+	const { endpoint, token, market } = settings.deployTarget === 'node' ? {} : (settings.storefront ?? {});
 	if (typeof endpoint !== 'string') return none;
 	if (!isMainThread && process.env.SITEORIGIN_CATALOGUE !== undefined) return { ...none, digest: process.env.SITEORIGIN_CATALOGUE };
 	const hash = createHash('sha256');
 	const list = async (field) => {
 		const handles = new Set();
 		for (let after = null; handles.size < CATALOGUE_LIMIT; ) {
-			const response = await fetch(endpoint, {
+			// Which products a store shows depends on the country, so it is asked as the pages ask it.
+			const response = await answered(endpoint, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json', ...(token ? { 'x-shopify-storefront-access-token': token } : {}) },
-				body: JSON.stringify({ query: `query ($after: String) { ${field}(first: 100, after: $after) { nodes { handle updatedAt } pageInfo { hasNextPage endCursor } } }`, variables: { after } }),
-				redirect: 'error',
-				signal: AbortSignal.timeout(15000)
+				body: JSON.stringify({ query: `query ($after: String, $country: CountryCode, $language: LanguageCode) @inContext(country: $country, language: $language) { ${field}(first: 100, after: $after) { nodes { handle updatedAt } pageInfo { hasNextPage endCursor } } }`, variables: { after, country: market?.country, language: market?.language } }),
+				redirect: 'error'
 			});
 			const page = response.ok ? (await response.json()).data?.[field] : null;
 			if (!page) throw new Error(`it answered ${response.status}`);
@@ -121,16 +121,30 @@ async function storeCatalogue(settings) {
 		if (handles.size >= CATALOGUE_LIMIT) console.warn(`The build makes pages of the first ${CATALOGUE_LIMIT} ${field} of the store. The others are made in the visitor’s browser.`);
 		return [...handles];
 	};
-	try {
-		const products = await list('products');
-		const collections = await list('collections');
-		const digest = hash.digest('hex');
-		process.env.SITEORIGIN_CATALOGUE = digest;
-		return { products, collections, digest };
-	} catch (e) {
-		process.env.SITEORIGIN_CATALOGUE = '';
-		console.warn(`The Shopify store could not be reached (${e.message}), so no product or collection pages are built ahead: each is made in the visitor’s browser.`);
-		return none;
+	// One list the store does not give leaves the other's pages as they are.
+	const found = {};
+	for (const field of ['products', 'collections'])
+		try {
+			found[field] = await list(field);
+		} catch (e) {
+			found[field] = [];
+			console.warn(`The Shopify store did not give its ${field} (${e.message}), so no ${field} pages are built ahead: each is made in the visitor’s browser.`);
+		}
+	const digest = found.products.length || found.collections.length ? hash.digest('hex') : '';
+	process.env.SITEORIGIN_CATALOGUE = digest;
+	return { ...found, digest };
+}
+
+// A request to the store, sent again after a moment when it fails in a way that can pass.
+async function answered(endpoint, request) {
+	for (let tries = 1; ; tries++) {
+		try {
+			const response = await fetch(endpoint, { ...request, signal: AbortSignal.timeout(15000) });
+			if (tries === 3 || (response.status !== 429 && response.status < 500)) return response;
+		} catch (e) {
+			if (tries === 3) throw e;
+		}
+		await new Promise((done) => setTimeout(done, tries * 500));
 	}
 }
 
@@ -349,7 +363,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 				adapter: await adapter(settings, command === 'build'),
 				paths: { base: publishedBase(settings) },
 				...(command === 'build' ? { version: { name: buildVersion(day, catalogue) } } : {}),
-				...(command === 'build' && settings.storefront && settings.deployTarget !== 'node' ? { prerender: { handleUnseenRoutes: unseenRoutes } } : {}),
+				...(command === 'build' && settings.storefront && settings.deployTarget !== 'node' ? { prerender: { handleUnseenRoutes: unseenRoutes, concurrency: 8 } } : {}),
 				...(testing ? { outDir: '.svelte-kit/vitest' } : {})
 			})
 		],

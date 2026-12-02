@@ -13,6 +13,7 @@
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { CatalogueKind } from '@shared/storefront/routes';
 import { STOREFRONT_PAGES } from '@shared/storefront/routes';
+import { crawlerRules } from '@shared/crawler-policy';
 import { CACHE_SECONDS } from '@shared/storefront/cache';
 import { publicUrl } from '@shared/public-url';
 import { storefrontEndpoint } from '@shared/shopify/connection';
@@ -37,7 +38,7 @@ const js = (v: string) => JSON.stringify(v);
 export const listsStorefront = (state: Pick<ProjectState, 'site'>): boolean => hasStorefront(state.site) && !!publicUrl(state.site) && !siteNoindex(state.site);
 
 /** The connection and the site as every storefront page reads them: nothing in it is secret. */
-function config(state: ProjectState, image: string | null): string {
+function config(state: ProjectState, image: string | null, ownShop: boolean): string {
   const { site } = state;
   const own = {
     name: site.name,
@@ -45,13 +46,20 @@ function config(state: ProjectState, image: string | null): string {
     url: publicUrl(site)?.replace(/\/+$/, '') ?? null,
     image,
     locale: siteLanguage(site),
-    noindex: siteNoindex(site)
+    noindex: siteNoindex(site),
+    // What the storefront's sitemap leaves out (storefrontSitemap).
+    closed: crawlerRules(site).paths,
+    ownShop
   };
   const seconds = site.storefront?.cacheSeconds;
+  const ahead = site.storefront?.prerender !== false;
   return `${NOTE}// Sent to visitors' browsers: the store's public connection, and never a private token.
 export const CONNECTION = ${JSON.stringify(site.shopify, null, '\t')};
 
 export const SITE = ${JSON.stringify(own, null, '\t')};
+
+/** Whether a static website's build asks the store for its pages; off, the visitor's browser asks for each. */
+export const AHEAD = ${ahead};
 
 /** How many seconds a server keeps a catalogue answer; 0 asks Shopify on every visit. */
 export const KEEP_SECONDS = ${typeof seconds === 'number' && seconds >= 0 ? seconds : CACHE_SECONDS};
@@ -130,7 +138,8 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 	onMount(() => () => stop.abort());
 	// Only the page a visitor arrives at was built earlier: one they go on to has just asked.
 	afterNavigate(({ type }) => {
-		if (!again || type !== 'enter') return;
+		// Nor was one the build asked nothing for: SvelteKit keeps what a build was answered in the page itself.
+		if (!again || type !== 'enter' || !document.querySelector('script[data-sveltekit-fetched]')) return;
 		const of = data;
 		again(stop.signal).then(
 			(now) => (asked = { of, now, failed: false }),
@@ -209,7 +218,7 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 const ASK_JS = `${NOTE}import { building } from '$app/env';
 import { error } from '@sveltejs/kit';
 import { createStorefrontClient } from '../shopify/client';
-import { CONNECTION } from './config.js';
+import { AHEAD, CONNECTION } from './config.js';
 import { loadCollection, loadProduct, loadSearch, loadShop } from './pages';
 
 /** What the store says of one page now, or null for a product or collection it does not have. */
@@ -230,11 +239,13 @@ export function ask(kind, { handle, url, fetch, signal }) {
  */
 export async function page(kind, { params, url, fetch }) {
 	const about = { handle: params.handle, url, fetch };
-	if (building) return { storefront: await ask(kind, about).catch(() => null) };
+	if (building) return { storefront: AHEAD ? await ask(kind, about).catch(() => null) : null };
 	const storefront = await ask(kind, about).catch(() => undefined);
 	if (storefront === undefined) return { storefront: null, failed: true };
-	if (storefront === null) error(404, 'Not found');
-	return { storefront };
+	// A page built while the store had no such product replays that answer: only the store's word now is the last one.
+	const now = storefront ?? (await ask(kind, { handle: params.handle, url }).catch(() => null));
+	if (now === null) error(404, 'Not found');
+	return { storefront: now };
 }
 `;
 
@@ -321,7 +332,7 @@ export const prerender = false;
 
 export async function GET(event) {
 	const listed = await handles(event, ${SITEMAP_LIMIT});
-	return new Response(storefrontSitemap(SITE.url, listed), { headers: { 'content-type': 'application/xml', 'cache-control': 'private, no-cache' } });
+	return new Response(storefrontSitemap(SITE.url, listed, SITE), { headers: { 'content-type': 'application/xml', 'cache-control': 'private, no-cache' } });
 }
 `
     : `import { SITE } from 'LIB/config.js';
@@ -331,7 +342,7 @@ import { storefrontSitemap } from 'LIB/pages';
 export const prerender = true;
 
 // The products and collections this build made pages of.
-export const GET = () => new Response(storefrontSitemap(SITE.url, CATALOGUE), { headers: { 'content-type': 'application/xml' } });
+export const GET = () => new Response(storefrontSitemap(SITE.url, CATALOGUE, SITE), { headers: { 'content-type': 'application/xml' } });
 `
 }`;
 
@@ -397,7 +408,7 @@ export function addStorefront(state: ProjectState, files: Map<string, string>, f
   if (!hasStorefront(state.site)) return;
   const { node } = parts;
   for (const [name, source] of STOREFRONT_LIBRARY) files.set(`${STOREFRONT_DIR}/${name}`, NOTE + source);
-  files.set(`${STOREFRONT_DIR}/config.js`, file('storefront-config', (s) => config(s, parts.image(s))));
+  files.set(`${STOREFRONT_DIR}/config.js`, file('storefront-config', (s) => config(s, parts.image(s), files.has(parts.pageFile(STOREFRONT_PAGES.shop)))));
   files.set(`${STOREFRONT_DIR}/Head.svelte`, HEAD_SVELTE);
   files.set(`${STOREFRONT_DIR}/StorefrontPage.svelte`, pageSvelte(parts.template(storefrontTemplate(state, 'product')), parts.template(storefrontTemplate(state, 'collection'))));
   if (node) files.set(`${STOREFRONT_DIR}/storefront.server.js`, SERVER_JS);
@@ -421,5 +432,5 @@ export function addStorefront(state: ProjectState, files: Map<string, string>, f
 export function storefrontPaths(state: ProjectState): { storefront?: object } {
   const { shopify, storefront } = state.site;
   if (!hasStorefront(state.site) || !shopify) return {};
-  return { storefront: storefront?.prerender === false ? {} : { endpoint: storefrontEndpoint(shopify), ...(shopify.publicToken ? { token: shopify.publicToken } : {}) } };
+  return { storefront: storefront?.prerender === false ? {} : { endpoint: storefrontEndpoint(shopify), ...(shopify.publicToken ? { token: shopify.publicToken } : {}), ...(shopify.market ? { market: shopify.market } : {}) } };
 }

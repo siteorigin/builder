@@ -28,6 +28,7 @@ import { applyOperations } from '@engine/apply';
 import { generateProject } from '@generator/index';
 import { SERVER_HEADERS_FILE } from '@generator/host-redirects';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
+import type { ProjectState } from '@shared/types';
 import type { ShopifyConnection } from '@shared/shopify/connection';
 import { locateServerBuild, unservedBuiltFile } from '../../src/main/hosting/server-build';
 import { serverArtifact } from '../../src/main/hosting/publish';
@@ -526,10 +527,10 @@ describe('a Shopify storefront', () => {
   const stub = () => pathToFileURL(join(site, 'shopify-stub.mjs')).href;
   const withStore = (extra: Record<string, string> = {}) => ({ NODE_OPTIONS: `--import ${stub()}`, ...extra });
 
-  function write(deployTarget: 'node' | 'static') {
+  function write(deployTarget: 'node' | 'static', storefront: ProjectState['site']['storefront'] = undefined) {
     for (const dir of ['src', 'static', SERVER_HEADERS_FILE]) rmSync(join(site, dir), { recursive: true, force: true });
     const s = createStarterState('blank', 'Harbour Lane', false);
-    const state = { ...s, site: { ...s.site, baseUrl: 'https://harbour.example/venue', deployTarget, shopify: { ...SHOP, publicToken: PUBLIC } } };
+    const state = { ...s, site: { ...s.site, baseUrl: 'https://harbour.example/venue', deployTarget, shopify: { ...SHOP, publicToken: PUBLIC, market: { country: 'GB', language: 'EN' } }, ...(storefront ? { storefront } : {}) } };
     for (const [path, body] of generateProject(state) as Map<string, string>) put(path, body);
     // The icons the app draws beside the generator's files: the pages link to them, so the build looks for them.
     for (const icon of ['apple-touch-icon.png', 'favicon.ico', 'favicon.svg', 'icon-192.png', 'icon-512.png']) if (!existsSync(join(site, 'static', icon))) put(`static/${icon}`, 'icon');
@@ -546,7 +547,9 @@ globalThis.fetch = async (input, init) => {
 	if (!url.includes('myshopify.com')) return real(input, init);
 	if (process.env.STORE_DOWN) return new Response('upstream detail', { status: 500 });
 	const { query, variables } = JSON.parse(init?.body ?? (await input.text()));
-	// The build's own list of handles is asked for without a name.
+	// The build's own list of handles is asked for without a name, in the site's own market.
+	if (!/^(query|mutation) \\w/.test(query) && variables.country !== 'GB') return new Response('wrong market', { status: 400 });
+	if (process.env.STORE_PART && query.includes('{ ' + process.env.STORE_PART + '(')) return new Response('busy', { status: 503 });
 	const name = /(?:query|mutation) (\\w+)/.exec(query)?.[1] ?? (query.includes('{ products(') ? 'ListProducts' : 'ListCollections');
 	const headers = new Headers(init?.headers ?? input.headers);
 	if (process.env.STORE_LOG) console.log('STORE', name, headers.get('shopify-storefront-private-token') ?? 'public');
@@ -554,7 +557,7 @@ globalThis.fetch = async (input, init) => {
 	if (name === 'GetProduct') {
 		// Each product the list names, with a name of its own; any other handle is none of the store's.
 		const listed = ANSWERS.ListProducts.data.products.nodes.find((p) => p.handle === variables.handle);
-		answer = listed ? { data: { product: { ...ANSWERS.GetProduct.data.product, handle: listed.handle, title: listed.title, seo: { title: null, description: null } } } } : ANSWERS.none;
+		answer = listed && listed.handle !== process.env.STORE_MISSING ? { data: { product: { ...ANSWERS.GetProduct.data.product, handle: listed.handle, title: listed.title, seo: { title: null, description: null } } } } : ANSWERS.none;
 	}
 	// As Shopify answers: SvelteKit holds a page's loader to the browser's own rules.
 	return Response.json(answer, { headers: { 'access-control-allow-origin': '*' } });
@@ -659,6 +662,40 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
     expect(read('build/404.html')).toContain('_shop');
 // Even a build given the private token leaves it, and its variable, out of the website.
     for (const name of ['SHOPIFY_STOREFRONT_PRIVATE_TOKEN', PRIVATE]) for (const f of filesIn(join(site, 'build'))) expect(read(`build/${f}`).includes(name), `${f} names ${name}`).toBe(false);
+  }, CASE_MS);
+
+  it('makes no product page ahead when that is turned off, whatever the shop links to', async () => {
+    write('static', { prerender: false });
+    const { code, out } = await npmBuild(withStore());
+    expect(code, out).toBe(0);
+    expect(existsSync(join(site, 'build/products'))).toBe(false);
+    expect(existsSync(join(site, 'build/_shop/index.html'))).toBe(true);
+  }, CASE_MS);
+
+  it('keeps the pages of one list when the store does not give the other, and shows a product back in the store since', async () => {
+    write('static');
+    const { code, out } = await npmBuild(withStore({ STORE_PART: 'collections', STORE_MISSING: 'rust-red-campfire-candle' }));
+    expect(code, out).toBe(0);
+    expect(out).toContain('did not give its collections');
+    expect(read('build/products/deep-orange-soy-candle/index.html')).toContain('Deep Orange Soy Candle');
+    expect(read('build/products/rust-red-campfire-candle/index.html')).not.toContain('"@type":"Offer"');
+    const listed = JSON.parse(readFileSync(join(__dirname, 'fixtures/shopify/product.multi-variant.json'), 'utf8'));
+    Object.assign(listed.data.product, { handle: 'rust-red-campfire-candle', title: 'Back again' });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        if (url.hostname.endsWith('myshopify.com')) return route.fulfill({ json: listed, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+        const file = join(site, 'build', decodeURIComponent(url.pathname.replace(/^\/venue/, '').replace(/\/$/, '/index.html')));
+        const there = existsSync(file) && lstatSync(file).isFile();
+        return route.fulfill({ status: there ? 200 : 404, path: there ? file : join(site, 'build/404.html') });
+      });
+      await page.goto('https://harbour.example/venue/products/rust-red-campfire-candle/');
+      await page.getByRole('heading', { level: 1, name: 'Back again' }).waitFor({ timeout: 20_000 });
+    } finally {
+      await browser.close();
+    }
   }, CASE_MS);
 
   it('is still built while the store does not answer, and a deep link then asks it in the browser', async () => {

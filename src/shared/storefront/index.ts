@@ -6,3 +6,4 @@
 export * from './routes';
 export * from './pages';
 export * from './cache';
+export * from './crawler-paths';

@@ -11,6 +11,7 @@
 import type { StorefrontClient } from '../shopify/client';
 import { compareMoney, formatMoney, isMoney, isSalePrice, type MoneyV2 } from '../shopify/money';
 import type { Collection, CollectionSummary, Page, Product, ProductSummary, ProductVariant, SearchResults, ShopifyImage } from '../shopify/operations';
+import { crawlerPathMatches } from './crawler-paths';
 import { cataloguePath, STOREFRONT_PAGES, storefrontPath } from './routes';
 
 /** What a storefront page is made from, as its `data.storefront`: only what visitors may see. */
@@ -274,11 +275,16 @@ export async function catalogueHandles(client: StorefrontClient, limit: number, 
   return { products, collections };
 }
 
-/** The storefront's sitemap: the shop's page, then each product and collection, at the site's public address. */
-export function storefrontSitemap(url: string, handles: { products: readonly string[]; collections: readonly string[] }): string {
-  const paths = [STOREFRONT_PAGES.shop, ...handles.products.map((h) => cataloguePath('product', h)), ...handles.collections.map((h) => cataloguePath('collection', h))];
+/**
+ * The storefront's sitemap: the shop's page, then each product and collection, at the site's public address, but none
+ * robots.txt closes to every crawler (`closed`), and no shop page while the site has a page of its own at /shop/
+ * (`ownShop`): the site's sitemap says whether that one is listed.
+ */
+export function storefrontSitemap(url: string, handles: { products: readonly string[]; collections: readonly string[] }, rules: { closed?: readonly string[]; ownShop?: boolean } = {}): string {
+  const open = (path: string) => !(rules.closed ?? []).some((pattern) => crawlerPathMatches(pattern, path));
+  const paths = [...(rules.ownShop ? [] : [STOREFRONT_PAGES.shop]), ...handles.products.map((h) => cataloguePath('product', h)), ...handles.collections.map((h) => cataloguePath('collection', h))];
   const escaped = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/'/g, '&apos;');
-  const urls = [...new Set(paths.filter((p): p is string => p !== null))].map((p) => `\t<url><loc>${escaped(url + p)}</loc></url>`);
+  const urls = [...new Set(paths.filter((p): p is string => p !== null && open(p)))].map((p) => `\t<url><loc>${escaped(url + p)}</loc></url>`);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
 }
 
