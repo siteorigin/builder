@@ -377,41 +377,62 @@ export async function testWebServer(target: WebServerTarget, connect: WebServerC
   const secrets = credentialSecrets(target);
   const folder = normalizeFolder(target.folder);
   const where = folder === '.' ? 'your account’s home folder' : `the folder ${folder}`;
+  const Where = `${where[0].toUpperCase()}${where.slice(1)}`;
   const remote = await connect(target, signal);
   let timedOut = false;
   const onAbort = () => remote.close();
   const timer = setTimeout(() => ((timedOut = true), remote.close()), opts.timeoutMs ?? TEST_TIMEOUT_MS);
   signal.addEventListener('abort', onAbort, { once: true });
-  /** The step under way, and what failing at it is said as. */
-  let failing = (reason: string) => `${where[0].toUpperCase()}${where.slice(1)} could not be read on the server: ${reason}.`;
+  /** What failing at the step under way is said as. */
+  let failing = (reason: string) => `${Where} could not be read on the server: ${reason}.`;
+  /** The test file, once it may be on the server. */
+  let probe: string | null = null;
   try {
-    if (signal.aborted) throw new WebServerError('cancelled', HOSTING_CANCELLED, 'folder');
+    if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
     let root = await remote.list(folder);
     if (!root) {
       const parent = folder === '/' ? null : posix.dirname(folder);
-      if (!opts.makeFolder || parent === null || (await remote.list(parent)) === null) throw new WebServerError('not-found', `The server has no folder ${folder}. Check its name, or choose it with Browse….`, 'folder');
+      if (!opts.makeFolder || parent === null || (await remote.list(parent)) === null) throw new WebServerError('not-found', `The server has no folder ${folder}, or won’t list it. Check its name, or choose it with Browse….`, 'folder');
       failing = (reason) => `The folder ${folder} could not be made on the server: ${reason}.`;
       await remote.mkdir(folder);
-      root = new Map();
+      root = await remote.list(folder);
+      if (!root) throw new WebServerError('failed', `The folder ${folder} was made on the server, but can’t be opened.`, 'folder');
     }
-    const probe = `${WRITE_TEST_PREFIX}${randomBytes(6).toString('hex')}`;
+    let name: string;
+    do name = `${WRITE_TEST_PREFIX}${randomBytes(8).toString('hex')}`;
+    while (root.has(name));
+    const at = remoteOf(folder, name);
     failing = (reason) => `SiteOrigin Builder can’t put files in ${where} on the server: ${reason}. Check the folder’s permissions, or choose another folder.`;
-    await remote.write(remoteOf(folder, probe), Buffer.from('SiteOrigin Builder checked it can publish to this folder. It deletes this file at once.\n'));
-    failing = (reason) => `SiteOrigin Builder could put a file in ${where} on the server but not delete it (${probe}): ${reason}. Publishing deletes old files, so check the folder’s permissions.`;
-    await remote.remove(remoteOf(folder, probe));
-    failing = (reason) => `${where[0].toUpperCase()}${where.slice(1)} could not be read on the server: ${reason}.`;
-    return { found: await siteFoundIn(remote, folder, root, opts.owner) };
+    probe = name;
+    try {
+      await remote.write(at, Buffer.from('SiteOrigin Builder checked it can publish to this folder. It deletes this file at once.\n'));
+    } catch (e) {
+      // A write refused part way may have left the file: taken away when the connection still allows it.
+      if (!(e instanceof ConnectionLost)) await remote.remove(at).then(() => (probe = null), () => undefined);
+      throw e;
+    }
+    failing = (reason) => `SiteOrigin Builder could put a file in ${where} on the server but not delete it (${name}): ${reason}. Publishing deletes old files, so check the folder’s permissions.`;
+    await remote.remove(at);
+    probe = null;
+    failing = (reason) => `${Where} could not be read on the server: ${reason}.`;
+    const found = await siteFoundIn(remote, folder, root, opts.owner);
+    if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
+    return { found };
   } catch (e) {
     if (e instanceof WebServerError) throw e;
-    if (signal.aborted) throw new WebServerError('cancelled', HOSTING_CANCELLED, 'folder');
-    if (timedOut) throw new WebServerError('failed', `The server at ${target.host} did not answer in time.`, 'folder');
-    throw new WebServerError('failed', failing(reasonOf(e, secrets)), 'folder');
+    if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
+    const left = probe ? ` A test file, ${probe}, may be left in ${where}: it can be deleted.` : '';
+    if (timedOut) throw new WebServerError('failed', `The server at ${target.host} did not answer in time.${left}`, 'folder');
+    throw new WebServerError('failed', `${failing(reasonOf(e, secrets))}${e instanceof ConnectionLost ? left : ''}`, 'folder');
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', onAbort);
     remote.close();
   }
 }
+
+/** What a Test and connect called off says: nothing was saved. */
+export const WEB_SERVER_TEST_CANCELLED = 'Testing the connection was canceled, so the web server wasn’t saved.';
 
 /** The target folder as the server is asked for it: `.` for the home folder, without a trailing slash. */
 /** How long a browse waits for the server to list a folder before giving up. */
