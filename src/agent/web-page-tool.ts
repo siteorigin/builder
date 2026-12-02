@@ -119,7 +119,10 @@ function listPart<T>(list: readonly T[], offset: number, room: number, moving = 
   let at = Math.min(offset, list.length);
   while (at < list.length && (used += size(list[at]) + 1) <= room) items.push(list[at++]);
   // One too long for that keeps its address whole, and the start of its words.
-  if (moving && !items.length && at < list.length) items.push(Object.fromEntries(Object.entries(list[at++] as object).map(([k, v]) => [k, typeof v === 'string' && k !== 'href' && k !== 'src' ? clip(v, 60) : v])) as T);
+  if (moving && !items.length && at < list.length) {
+    const item = Object.fromEntries(Object.entries(list[at++] as object).map(([k, v]) => [k, typeof v === 'string' && k !== 'href' && k !== 'src' ? clip(v, 60) : v]));
+    items.push((size(item) <= room ? item : { ...item, href: undefined, src: undefined, omitted: 'Its address is too long to show.' }) as T);
+  }
   return { items, nextOffset: at < list.length ? at : null };
 }
 
@@ -157,7 +160,7 @@ async function readPage(a: z.infer<typeof FETCH_WEB_PAGE_ARGS>, reader: WebPageH
   if (!read.ok) return read.kind === 'cancelled' ? toolError('CANCELLED', read.message) : toolError(read.kind === 'refused' ? 'SCOPE_MISMATCH' : 'VALIDATION_FAILED', read.message, { recoverable: true });
   const { page } = read;
   // An address long enough to crowd out the page is the one the model asked for, or where that led: left out.
-  const head = { note: NOTE, ...(page.url.length <= room * 0.2 ? { url: page.url } : {}), status: page.status };
+  const head = { note: NOTE, ...(size(page.url) <= room * 0.2 ? { url: page.url } : {}), status: page.status };
   const end = page.cutShort ? { cutShort: 'The page’s words go on past what is kept of them.' } : {};
   if (a.part) {
     const offset = a.offset ?? 0;
@@ -170,13 +173,13 @@ async function readPage(a: z.infer<typeof FETCH_WEB_PAGE_ARGS>, reader: WebPageH
     return { ok: true, content: { ...head, part: a.part, offset: Math.min(offset, list.length), nextOffset: part.nextOffset, total: list.length, [a.part]: part.items } };
   }
   const details: Record<string, unknown> = { ...head, title: clipTo(page.title, 200, room * 0.1) };
-  if (page.description) details.description = clipTo(page.description, 400, room * 0.12);
+  if (page.description) details.description = clipTo(page.description, 400, room * 0.1);
   if (page.language) details.language = page.language;
-  if (page.canonical && page.canonical !== page.url && page.canonical.length < 300) details.canonical = page.canonical;
+  if (page.canonical && page.canonical !== page.url && size(page.canonical) <= room * 0.05) details.canonical = page.canonical;
   const more: Record<string, { total: number; nextOffset?: number | null }> = {};
   // Hints, not read on in: those that fit, and how many there are when some do not.
   const graph = Object.entries(page.openGraph).map(([k, v]) => [k, clip(v, 300)] as const);
-  const shown = fitting(graph, room * 0.1);
+  const shown = fitting(graph, room * 0.08);
   if (shown.length) details.openGraph = Object.fromEntries(shown);
   if (shown.length < graph.length) more.openGraph = { total: graph.length };
   for (const name of ['stylesheets', 'fonts'] as const) {

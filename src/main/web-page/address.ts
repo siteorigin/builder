@@ -17,14 +17,31 @@ for (const [net, prefix] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16],
 const nat64 = new BlockList();
 nat64.addSubnet('64:ff9b::', 96, 'ipv6');
 
-/** The IPv4 address a NAT64 address asks for, or null for any other. */
-function translated(ip: string): string | null {
-  if (isIP(ip) !== 6 || ip.includes('%') || !nat64.check(ip, 'ipv6')) return null;
-  // Written by the platform with its last two groups in hexadecimal, whichever way it was given.
-  const groups = new URL(`http://[${ip}]`).hostname.slice(1, -1).split('::').at(-1)!.split(':');
-  const [hi, lo] = [0, 0, ...groups.map((g) => parseInt(g || '0', 16))].slice(-2);
-  return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+/** An IPv6 address's 16 bytes. */
+function bytesOf(ip: string): number[] {
+  // Written by the platform in hexadecimal groups alone, whichever way it was given.
+  const [head, tail] = new URL(`http://[${ip}]`).hostname.slice(1, -1).split('::').map((s) => (s ? s.split(':') : []));
+  const groups = tail ? [...head, ...Array<string>(8 - head.length - tail.length).fill('0'), ...tail] : head;
+  return groups.flatMap((g) => [parseInt(g, 16) >> 8, parseInt(g, 16) & 255]);
 }
+
+/** Where a NAT64 address keeps the IPv4 address it asks for, by the length of the network's prefix in bytes (RFC 6052). */
+const PLACES: ReadonlyArray<readonly number[]> = [[4, 5, 6, 7], [5, 6, 7, 9], [6, 7, 9, 10], [7, 9, 10, 11], [9, 10, 11, 12], [12, 13, 14, 15]];
+/** The name that only has IPv4 addresses, 192.0.0.170 and .171: an IPv6 one for it shows the prefix this network translates at (RFC 7050). */
+export const NAT64_PROBE = 'ipv4only.arpa';
+
+/** The IPv4 addresses `ip` leads to on a network whose translator answered NAT64_PROBE with `probed`. */
+export function translatedBy(ip: string, probed: readonly string[]): string[] {
+  if (isIP(ip) !== 6 || ip.includes('%')) return [];
+  const to = bytesOf(ip);
+  return probed.filter((p) => isIP(p) === 6 && !p.includes('%')).flatMap((p) => {
+    const shown = bytesOf(p);
+    return PLACES.filter((at) => /^192\.0\.0\.17[01]$/.test(at.map((i) => shown[i]).join('.')) && shown.slice(0, at[0] === 9 ? 8 : at[0]).every((v, i) => v === to[i])).map((at) => at.map((i) => to[i]).join('.'));
+  });
+}
+
+/** The IPv4 address an address at NAT64's own prefix asks for, or null for any other. */
+const translated = (ip: string): string | null => (isIP(ip) === 6 && !ip.includes('%') && nat64.check(ip, 'ipv6') ? bytesOf(ip).slice(12).join('.') : null);
 
 /** Whether an IP address (as a name resolves to it, or as written) is one on the public internet. */
 export function isPublicAddress(ip: string): boolean {

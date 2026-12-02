@@ -3,7 +3,7 @@ import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addressProblem, isPublicAddress, onOwnNetwork } from '../../src/main/web-page/address';
+import { addressProblem, isPublicAddress, onOwnNetwork, translatedBy } from '../../src/main/web-page/address';
 import { extractWebPage } from '../../src/main/web-page/extract';
 import { fetchPage } from '../../src/main/web-page/fetch';
 import { addressesIn, createWebPageHost } from '../../src/main/web-page/host';
@@ -118,6 +118,18 @@ describe('which addresses are read', () => {
     expect(asked).not.toHaveBeenCalled();
   });
 
+  it('refuses a private address reached through the network’s own IPv4 translator', async () => {
+    // The translator's prefix, /96 then /64, as it answers for the name that only has IPv4 addresses.
+    for (const [probe, inside, outside] of [['2606:4700:64::c000:aa', '2606:4700:64::a00:1', '2606:4700:64::808:808'], ['2606:4700:64:0:c0:0:aa00:0', '2606:4700:64:0:a:0:100:0', '2606:4700:64:0:8:808:800:0']]) {
+      expect(translatedBy(inside, [probe])).toEqual(['10.0.0.1']);
+      expect(translatedBy(outside, [probe])).toEqual(['8.8.8.8']);
+      expect(translatedBy('2606:4700:99::a00:1', [probe])).toEqual([]);
+      const lookup = vi.fn(async (host: string) => [{ address: host === 'ipv4only.arpa' ? probe : inside, family: 6 }]);
+      await expect(fetchPage('http://nat.test.com/', { lookup, isPublic: (ip) => isPublicAddress(ip), timeoutMs: 3000 })).rejects.toMatchObject({ kind: 'refused' });
+      expect(lookup).toHaveBeenCalledWith('ipv4only.arpa');
+    }
+  });
+
   it('refuses a redirect to a private address or another scheme', async () => {
     for (const location of ['http://127.0.0.1/admin', 'http://169.254.169.254/latest/', 'file:///etc/passwd']) {
       const paths: string[] = [];
@@ -198,7 +210,7 @@ describe('fetching', () => {
   it('says so of a file that is no page, by its type or its bytes', async () => {
     const pdf = await serve(html('%PDF', { 'content-type': 'application/pdf' }));
     await expect(fetchPage('http://acme.com/a.pdf', pdf)).rejects.toMatchObject({ kind: 'failed', message: expect.stringContaining('application/pdf') });
-    const bogus = await serve(html('PK\u0000\u0001', { 'content-type': 'text/html; charset=utf-16bogus' }));
+    const bogus = await serve(html('PK\u0000\u0001', { 'content-type': 'text/html; charset=utf16le' }));
     await expect(fetchPage('http://acme.com/', bogus)).rejects.toMatchObject({ kind: 'failed', message: expect.stringContaining('binary') });
     const mislabelled = await serve(html('PK\u0000\u0001'));
     await expect(fetchPage('http://acme.com/', mislabelled)).rejects.toMatchObject({ kind: 'failed', message: expect.stringContaining('binary') });
@@ -296,6 +308,18 @@ describe("a run's reads", () => {
     expect(await title('http://acme.com/old')).toBe('/team/');
     expect(await title('http://acme.com/team')).toBe('/team');
     expect(paths).toEqual(['acme.com/team', 'www.acme.com/team/', 'acme.com/old', 'acme.com/team/']);
+  });
+
+  it('never takes an address that once redirected for the page now at it', async () => {
+    let moved = true;
+    const { host } = await start((req, res) => {
+      if (req.url === '/second' || (req.url === '/target' && moved)) res.writeHead(302, { location: req.url === '/second' ? '/target' : '/earlier' }).end();
+      else html(`<title>${req.url}</title>`)(req, res);
+    });
+    host.name('http://acme.com/target and http://acme.com/second');
+    expect(await host.read('http://acme.com/target')).toMatchObject({ page: { title: '/earlier' } });
+    moved = false;
+    for (const url of ['http://acme.com/second', 'http://acme.com/target']) expect(await host.read(url)).toMatchObject({ page: { url: 'http://acme.com/target', title: '/target' } });
   });
 
   it('keeps one reading of a page, whichever address led to it', async () => {

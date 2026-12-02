@@ -10,7 +10,7 @@ import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { pipeline } from 'node:stream/promises';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
-import { addressProblem, hostName, isPublicAddress, onOwnNetwork } from './address';
+import { addressProblem, hostName, isPublicAddress, onOwnNetwork, NAT64_PROBE, translatedBy } from './address';
 
 /** The most a page may be, as sent and once decompressed. */
 export const MAX_PAGE_BYTES = 4 * 1024 * 1024;
@@ -67,10 +67,15 @@ async function publicAddresses(u: URL, opts: FetchPageOptions, signal: AbortSign
   signal.throwIfAborted();
   const host = hostName(u);
   const family = isIP(host);
-  const found = family ? [{ address: host, family }] : await until((opts.lookup ?? ((h: string) => systemLookup(h, { all: true })))(host), signal).catch(() => [] as Address[]);
+  const look = opts.lookup ?? ((h: string) => systemLookup(h, { all: true }));
+  const found = family ? [{ address: host, family }] : await until(look(host), signal).catch(() => [] as Address[]);
   signal.throwIfAborted();
   if (!found.length) throw new WebPageError('failed', `The site ${host.slice(0, 120)} could not be found. Check the address with the author.`);
-  if (!found.every((a) => (opts.isPublic ?? ((ip: string) => isPublicAddress(ip) && !onOwnNetwork(ip)))(a.address))) throw new WebPageError('refused', 'That site’s name leads to this computer or a private network, which is never read. Only public web pages can be.');
+  const open = opts.isPublic ?? ((ip: string) => isPublicAddress(ip) && !onOwnNetwork(ip));
+  // An IPv6 address can be an IPv4 one, through this network's own translator.
+  const probed = found.some((a) => a.family === 6) ? (await until(look(NAT64_PROBE), signal).catch(() => [] as Address[])).map((a) => a.address) : [];
+  signal.throwIfAborted();
+  if (!found.every((a) => [a.address, ...translatedBy(a.address, probed)].every(open))) throw new WebPageError('refused', 'That site’s name leads to this computer or a private network, which is never read. Only public web pages can be.');
   return found;
 }
 
@@ -162,7 +167,7 @@ function decode(bytes: Buffer, contentType: string, html: boolean): string {
 }
 
 /** Whether a page's bytes look like no text at all: only text in UTF-16, which says so, has zeros in it. */
-const binary = (bytes: Buffer, contentType: string): boolean => !(bytes[0] >= 0xfe && bytes[1] >= 0xfe) && !/charset\s*=\s*["']?utf-?16(?:le|be)?(?![\w:.-])/i.test(contentType) && bytes.subarray(0, 1024).includes(0);
+const binary = (bytes: Buffer, contentType: string): boolean => !(bytes[0] >= 0xfe && bytes[1] >= 0xfe) && !/charset\s*=\s*["']?utf-16(?:le|be)?(?![\w:.-])/i.test(contentType) && bytes.subarray(0, 1024).includes(0);
 
 export async function fetchPage(address: string, opts: FetchPageOptions = {}): Promise<FetchedPage> {
   const deadline = AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS);

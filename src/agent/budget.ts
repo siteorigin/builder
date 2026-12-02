@@ -192,7 +192,8 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   }
   if (item.name === 'fetch_web_page') {
     // A web page (#3270), kept by the run as it was first read: its first look and each part of it are reads of their own.
-    const url = String(body?.url ?? args.url ?? '');
+    // A result that left its long address out names no page: it is never taken for another's.
+    const url = String(body?.url ?? (body ? `#${index}` : args.url) ?? '');
     if (!url) return null;
     const target = `web:${JSON.stringify([url, args.part ? String(args.part) : null])}`;
     // A first look is replaced only by one that shows as many of the page's words.

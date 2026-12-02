@@ -255,8 +255,8 @@ describe('a page a part at a time', () => {
     const long = [{ text: 'a', href: `https://acme.com/${'x'.repeat(2000)}` }, { text: 'b', href: 'https://acme.com/b' }];
     const first = await read({ url: 'https://acme.com' }, host(3000, { links: long }));
     expect(first).toMatchObject({ links: [], more: { links: { total: 2, nextOffset: 0 } } });
-    expect(await read({ url: 'https://acme.com', part: 'links', offset: 0 }, host(2500, { links: long }))).toMatchObject({ links: [long[0]], nextOffset: 1 });
-    expect(await read({ url: 'https://acme.com', part: 'links', offset: 9 }, host(2500, { links: long }))).toMatchObject({ links: [], offset: 2, nextOffset: null });
+    expect(await read({ url: 'https://acme.com', part: 'links', offset: 0 }, host(3000, { links: long }))).toMatchObject({ links: [long[0]], nextOffset: 1 });
+    expect(await read({ url: 'https://acme.com', part: 'links', offset: 9 }, host(3000, { links: long }))).toMatchObject({ links: [], offset: 2, nextOffset: null });
     // One hint too long to show hides none after it.
     expect(await read({ url: 'https://acme.com' }, host(3000, { stylesheets: [`https://acme.com/${'x'.repeat(700)}`, '/site.css'] }))).toMatchObject({ stylesheets: ['/site.css'], more: { stylesheets: { total: 2 } } });
     expect(await runFetchWebPage({ url: 'https://acme.com', offset: 10 }, host(3000))).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
@@ -265,7 +265,8 @@ describe('a page a part at a time', () => {
   it('keeps every result to its room, however long the address and wide the words', async () => {
     const weigh = (v: unknown) => [...JSON.stringify(v)].reduce((n, c) => n + (c.charCodeAt(0) >= 0x2e80 ? 4 : c.charCodeAt(0) >= 0x80 ? 2 : 1), 0);
     const wide = '界'.repeat(2000);
-    const far = `https://acme.com/${'u'.repeat(2000)}`;
+    // An address's query keeps its backslashes, each two characters as JSON.
+    const far = `https://acme.com/?${'\\'.repeat(2000)}`;
     const items = [0, 1, 2].map((n) => ({ text: wide.slice(0, 200), href: `${far}${n}` }));
     const heavy: Partial<WebPage> = { url: far, title: wide, description: wide, canonical: far, text: wide, links: items, navigation: items, headings: [{ level: 1, text: wide.slice(0, 300) }], images: items.map((l) => ({ src: l.href, alt: wide.slice(0, 300) })), openGraph: { 'og:title': wide } };
     for (const room of [3000, 8000, 16000])
@@ -273,8 +274,17 @@ describe('a page a part at a time', () => {
         for (const part of [undefined, 'text', 'links', 'navigation', 'headings', 'images'] as const) {
           const r = await read({ url: 'https://acme.com', ...(part ? { part } : {}) }, host(room, { ...heavy, url }));
           expect(weigh(r), `${room} ${part} ${url.length}`).toBeLessThanOrEqual(room);
-          if (part === 'links') expect(r.links[0].href).toBe(items[0].href);
+          if (part === 'links') expect(r.links[0]).toMatchObject(room === 3000 ? { omitted: expect.any(String) } : { href: items[0].href });
         }
+  });
+
+  it('never gives up a page whose address was too long to show for another', () => {
+    const items: CanonicalItem[] = [{ kind: 'user', text: 'Rebuild it' }, ...[0, 1, 2, 3].flatMap((n): CanonicalItem[] => [
+      { kind: 'assistant', text: '', toolCalls: [{ id: `f${n}`, name: 'fetch_web_page', arguments: JSON.stringify({ url: 'https://a.com/' }) }] } as CanonicalItem,
+      { kind: 'tool_result', callId: `f${n}`, name: 'fetch_web_page', content: JSON.stringify({ ok: true, revision: 1, text: 'word '.repeat(2000) }) } as CanonicalItem
+    ])];
+    applyContextBudget(items, { system: 'x', tools: [], capabilities: { contextWindowTokens: 17000, maxOutputTokens: 2000 }, isMutation: () => false, revision: 1 } as unknown as Parameters<typeof applyContextBudget>[1]);
+    expect(items.flatMap((i) => (i.kind === 'tool_result' ? [!!JSON.parse(i.content).superseded] : []))).toEqual([false, false, false, false]);
   });
 
   it('keeps a fuller first look when a shorter one follows', () => {

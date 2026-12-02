@@ -67,8 +67,9 @@ export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptio
   /** What may be asked, exactly as given, and which of them an address written a little differently means. */
   const allowed = new Set<string>();
   const alias = new Map<string, string>();
-  /** The pages read, by the address asked. */
+  /** The pages read, by the address asked, and by the one they were at: a page is one reading to the end of the request. */
   const pages = new Map<string, WebPage>();
+  const finals = new Map<string, WebPage>();
   let fetches = 0;
   const allow = (url: URL, first = false) => {
     const href = exact(url);
@@ -97,7 +98,7 @@ export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptio
           kind: 'refused',
           message: 'Only an address the author wrote in their own messages can be read, or a same-site link of a page read in this request, exactly as given. Read the page that links to it first, or ask the author for the address.'
         };
-      const had = pages.get(href);
+      const had = finals.get(href) ?? pages.get(href);
       if (had) return { ok: true, page: had };
       if (fetches >= MAX_FETCHES) return { ok: false, kind: 'failed', message: `This request has read the ${MAX_FETCHES} pages it may. Finish with what you have, and tell the author which pages are left.` };
       fetches++;
@@ -112,11 +113,10 @@ export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptio
         // Copied, so a page kept never holds on to the whole reply its words were cut from.
         const page = JSON.parse(JSON.stringify({ url: fetched.url, status: fetched.status, ...content })) as WebPage;
         allow(at);
-        // A page already read is one reading to the end of the request, whichever address led to it.
-        const kept = pages.get(exact(at));
+        const kept = finals.get(exact(at));
         pages.set(href, kept ?? page);
         if (kept) return { ok: true, page: kept };
-        pages.set(exact(at), page);
+        finals.set(exact(at), page);
         for (const l of [...page.navigation, ...page.links]) {
           const to = new URL(l.href);
           if (/^https?:$/.test(to.protocol) && sameSite(at, to)) allow(to);
