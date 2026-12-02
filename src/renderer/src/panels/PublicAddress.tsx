@@ -268,11 +268,11 @@ function AskPublicUrl({ address, ask, saved, editable, disabled, onPublish }: { 
         )}
         <span className="export-blocker-actions">
           {!contentOn && (
-            <button type="submit" className="btn btn-sm btn-primary" disabled={off || !settable}>
+            <button type="submit" className="btn btn-primary" disabled={off || !settable}>
               Save and publish
             </button>
           )}
-          <button type="button" className="btn btn-sm" disabled={off} aria-describedby={`${ids}-why`} onClick={publishWithout}>
+          <button type="button" className="btn" disabled={off} aria-describedby={`${ids}-why`} onClick={publishWithout}>
             {!saved ? 'Publish without it' : settable ? `Remove ${saved} and publish` : `Publish with ${saved}`}
           </button>
         </span>
@@ -345,13 +345,13 @@ export function PublicUrlNotes({ address, editable, disabled, publishing, onPubl
               </span>
             </span>
             <span className="export-blocker-actions">
-              <button type="button" className="btn btn-sm" disabled={disabled || !editable || contentOn} aria-describedby={`${ids}-mismatch`} onClick={() => void address.save(live).then((ok) => ok && document.querySelector<HTMLElement>('[data-testid="publish-target"] .publish-go')?.focus())}>
+              <button type="button" className="btn" disabled={disabled || !editable || contentOn} aria-describedby={`${ids}-mismatch`} onClick={() => void address.save(live).then((ok) => ok && document.querySelector<HTMLElement>('[data-testid="publish-target"] .publish-go')?.focus())}>
                 <span>
                   Use <bdi dir="ltr">{shortAddress(live)}</bdi>
                 </span>
               </button>
               {!fixed && !moves && (
-                <button type="button" className="btn btn-sm" disabled={disabled} aria-describedby={`${ids}-mismatch`} onClick={() => (keepPublicUrl({ url: saved, live }), focusSoon('publish-url-kept'))}>
+                <button type="button" className="btn" disabled={disabled} aria-describedby={`${ids}-mismatch`} onClick={() => (keepPublicUrl({ url: saved, live }), focusSoon('publish-url-kept'))}>
                   <span>
                     Keep <bdi dir="ltr">{shortAddress(saved)}</bdi>
                   </span>

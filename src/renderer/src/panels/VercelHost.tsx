@@ -210,7 +210,7 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
     <div className="host-panel" role="group" aria-labelledby={`${ids}-title`} data-testid="vercel-host" ref={root}>
       <HostHead mark={<HeadMark provider="vercel" />} title="Vercel" titleId={`${ids}-title`} statusTestId="vercel-account" connected={connected} status={!connected ? 'Not connected' : who.accounts.length > 1 ? connectedAs(who) : account ? `Connected as ${account.name}` : 'Connected'}>
         {connected && (
-          <button type="button" className="btn btn-sm btn-ghost" aria-disabled={off || undefined} onClick={disconnect}>
+          <button type="button" className="btn btn-ghost" aria-disabled={off || undefined} onClick={disconnect}>
             {work === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}
           </button>
         )}
@@ -240,7 +240,7 @@ export function VercelHost({ connection, binding, mode, disabled, refresh, setTa
           {said('list', 'disconnect')}
           {problem?.at === 'list' && (
             <div className="host-panel-actions">
-              <button type="button" className="btn btn-sm" aria-disabled={off || loading || undefined} onClick={() => !off && !loading && void load()}>
+              <button type="button" className="btn" aria-disabled={off || loading || undefined} onClick={() => !off && !loading && void load()}>
                 <RefreshCw size={12} aria-hidden /> Try again
               </button>
             </div>

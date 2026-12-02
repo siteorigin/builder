@@ -354,13 +354,13 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         </div>
         {shownAuthorProblem && <HostProblem id={`${formId}-author-problem`}>{shownAuthorProblem}</HostProblem>}
         <div className="git-publish-actions">
-          <button type="submit" className="btn btn-sm" aria-disabled={anyBusy || undefined}>
+          <button type="submit" className="btn" aria-disabled={anyBusy || undefined}>
             Save author
           </button>
           {author && (
             <button
               type="button"
-              className="btn btn-sm btn-ghost"
+              className="btn btn-ghost"
               onClick={() => {
                 setEditingAuthor(false);
                 setAuthorTried(false);
@@ -420,7 +420,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     <section className="git-publish host-panel" aria-labelledby={`${bodyId}-title`} data-testid="git-publish">
       <HostHead mark={<GitBranch className="host-panel-mark" aria-hidden />} title="Git repository" titleId={`${bodyId}-title`} connected={!!remote} status={remote === undefined ? (open ? 'Checking…' : '') : remote ? `Connected to ${remote.branch}` : 'Not connected'} statusTestId="git-publish-state">
         {remote && (
-          <button type="button" className="btn btn-sm btn-ghost" aria-disabled={anyBusy || readOnly || undefined} onClick={() => void disconnect()}>
+          <button type="button" className="btn btn-ghost" aria-disabled={anyBusy || readOnly || undefined} onClick={() => void disconnect()}>
             Disconnect
           </button>
         )}
@@ -447,7 +447,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
               <button type="button" className="btn btn-primary" aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined} onClick={() => void publish()}>
                 Push to branch
               </button>
-              <button type="button" className="btn btn-sm" aria-disabled={anyBusy || undefined} onClick={() => void check()}>
+              <button type="button" className="btn" aria-disabled={anyBusy || undefined} onClick={() => void check()}>
                 Check branch
               </button>
             </div>
@@ -505,7 +505,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         </span>
         {busy === 'publish' && (
           <div className="git-publish-actions">
-            <button type="button" className="btn btn-sm" aria-disabled={stopping || undefined} onClick={stop}>
+            <button type="button" className="btn" aria-disabled={stopping || undefined} onClick={stop}>
               {stopping ? 'Stopping…' : 'Stop pushing'}
             </button>
           </div>

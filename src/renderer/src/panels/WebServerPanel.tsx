@@ -263,7 +263,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
             <span>{`${WEB_SERVER_PROTOCOL_LABELS[server.protocol]} to ${server.username}@${server.host}${server.port === WEB_SERVER_DEFAULT_PORTS[server.protocol] ? '' : `:${server.port}`}, folder ${server.folder}`}</span>
           </span>
           {server && !editing && (
-            <button type="button" className="btn btn-sm" aria-disabled={off || undefined} onClick={() => !off && (closeBrowse(), setAccepted(null), setDraft(fresh()), setEditing(true), setNote(''), requestAnimationFrame(() => hostRef.current?.focus()))}>
+            <button type="button" className="btn" aria-disabled={off || undefined} onClick={() => !off && (closeBrowse(), setAccepted(null), setDraft(fresh()), setEditing(true), setNote(''), requestAnimationFrame(() => hostRef.current?.focus()))}>
               Change
             </button>
           )}
@@ -359,11 +359,11 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
             <span className="field-hint">The address visitors reach that folder at. Search and sharing links use it.</span>
           </div>
           <div className="web-server-actions">
-            <button type="submit" className="btn btn-sm btn-primary" aria-disabled={off || browse?.status === 'loading' || undefined} aria-describedby={problem ? `${ids}-problem` : undefined}>
+            <button type="submit" className="btn btn-primary" aria-disabled={off || browse?.status === 'loading' || undefined} aria-describedby={problem ? `${ids}-problem` : undefined}>
               <Server size={13} aria-hidden /> {server ? 'Save changes' : 'Use this server'}
             </button>
             {server && (
-              <button type="button" className="btn btn-sm" aria-disabled={saving || undefined} onClick={() => !saving && (setEditing(false), closeBrowse(), setAccepted(null), setDraft(fresh()), setProblem(''), setNote(''))}>
+              <button type="button" className="btn" aria-disabled={saving || undefined} onClick={() => !saving && (setEditing(false), closeBrowse(), setAccepted(null), setDraft(fresh()), setProblem(''), setNote(''))}>
                 Cancel
               </button>
             )}
@@ -402,10 +402,10 @@ function FolderBrowser({ id, browse, off, open, trust, choose, close }: { id: st
             {browse.identity.kind === 'host-key' ? 'Host key fingerprint' : 'Certificate fingerprint'}: <code data-testid="web-server-fingerprint">{browse.identity.fingerprint}</code>
           </span>
           <div className="web-server-actions">
-            <button type="button" className="btn btn-sm btn-primary" aria-disabled={off || undefined} onClick={() => !off && trust(browse.identity.fingerprint)}>
+            <button type="button" className="btn btn-primary" aria-disabled={off || undefined} onClick={() => !off && trust(browse.identity.fingerprint)}>
               <ShieldCheck size={13} aria-hidden /> Trust this server
             </button>
-            <button type="button" className="btn btn-sm" onClick={close}>
+            <button type="button" className="btn" onClick={close}>
               Close
             </button>
           </div>
@@ -414,7 +414,7 @@ function FolderBrowser({ id, browse, off, open, trust, choose, close }: { id: st
         <>
           <div className="web-server-browser-head">
             <Tooltip label="Up one folder">
-              <button type="button" className="btn btn-sm" aria-label="Up one folder" aria-disabled={off || up === null || browse.status === 'loading' || undefined} onClick={() => !off && up !== null && browse.status !== 'loading' && open(up)}>
+              <button type="button" className="btn" aria-label="Up one folder" aria-disabled={off || up === null || browse.status === 'loading' || undefined} onClick={() => !off && up !== null && browse.status !== 'loading' && open(up)}>
                 <ArrowUp size={13} aria-hidden />
               </button>
             </Tooltip>
@@ -451,10 +451,10 @@ function FolderBrowser({ id, browse, off, open, trust, choose, close }: { id: st
             </>
           )}
           <div className="web-server-actions">
-            <button type="button" className="btn btn-sm btn-primary" aria-disabled={off || browse.status !== 'list' || undefined} onClick={() => !off && browse.status === 'list' && choose(dir)}>
+            <button type="button" className="btn btn-primary" aria-disabled={off || browse.status !== 'list' || undefined} onClick={() => !off && browse.status === 'list' && choose(dir)}>
               Use {dir === '.' ? 'the home folder' : dir.split('/').filter(Boolean).pop() ?? dir}
             </button>
-            <button type="button" className="btn btn-sm" onClick={close}>
+            <button type="button" className="btn" onClick={close}>
               Close
             </button>
           </div>

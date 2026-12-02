@@ -133,13 +133,13 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
         <div className="host-sign-in-waiting" role="status">
           <Spinner decorative />
           <span>Waiting for you to sign in to {label} in your browser…</span>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={cancel}>
+          <button type="button" className="btn btn-ghost" onClick={cancel}>
             Cancel
           </button>
         </div>
       ) : (
         <div className="host-panel-actions">
-          <button type="button" className={secondary ? 'btn btn-sm' : 'btn btn-sm btn-primary'} aria-disabled={disabled || undefined} onClick={() => void start()}>
+          <button type="button" className={secondary ? 'btn' : 'btn btn-primary'} aria-disabled={disabled || undefined} onClick={() => void start()}>
             Sign in with {label}
           </button>
           <span className="host-sign-in-hint">Opens {label} in your browser.</span>
@@ -158,7 +158,7 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
       )}
       {other && !waiting && (
         <div className="host-panel-actions">
-          <button type="button" className="btn btn-sm btn-ghost" onClick={cancelOther}>
+          <button type="button" className="btn btn-ghost" onClick={cancelOther}>
             Cancel the other sign-in
           </button>
         </div>

@@ -563,7 +563,7 @@ function publishedOn(iso: string): string {
 /** Open what a site serves now, at its address, to see it before replacing it (#2656). */
 function OpenLive({ url, describedBy }: { url: string; describedBy: string }) {
   return (
-    <button type="button" className="btn btn-sm" aria-describedby={describedBy} onClick={() => void api.app.openExternal(url)}>
+    <button type="button" className="btn" aria-describedby={describedBy} onClick={() => void api.app.openExternal(url)}>
       <ExternalLink size={13} aria-hidden /> Open live site
     </button>
   );
@@ -596,10 +596,10 @@ export function LiveReceipt({ receipt, title, line, openLabel = 'Open live site'
       {line && <span className="publish-receipt-line">{line}</span>}
       <span className="publish-receipt-actions">
         {/* The one primary action of a fresh receipt; under the target, Publish is. */}
-        <button type="button" className={`btn btn-sm${title ? ' btn-primary' : ''}`} aria-describedby={urlId} onClick={() => void api.app.openExternal(receipt.url)}>
+        <button type="button" className={`btn${title ? ' btn-primary' : ''}`} aria-describedby={urlId} onClick={() => void api.app.openExternal(receipt.url)}>
           <ExternalLink size={13} aria-hidden /> {openLabel}
         </button>
-        <button type="button" className="btn btn-sm" aria-describedby={urlId} onClick={() => void copy()}>
+        <button type="button" className="btn" aria-describedby={urlId} onClick={() => void copy()}>
           <Copy size={13} aria-hidden /> Copy address
         </button>
         <span className="faint publish-receipt-copied" role="status">
@@ -960,7 +960,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                     Nothing was sent: the website builds the same as what {outcome.host} serves. After a change made at {outcome.host}, such as turning on form detection or setting a variable, publish anyway to deploy it again.
                   </span>
                   {/* Shown only while its target is still the one chosen (outcome, above): Publish anyway goes there. */}
-                  <button type="button" className="btn btn-sm" aria-describedby={unconfirmed ? `${targetId}-password` : undefined} aria-disabled={publishOff || undefined} onClick={() => !publishOff && onPublish({ force: true })} data-testid="publish-anyway">
+                  <button type="button" className="btn" aria-describedby={unconfirmed ? `${targetId}-password` : undefined} aria-disabled={publishOff || undefined} onClick={() => !publishOff && onPublish({ force: true })} data-testid="publish-anyway">
                     Publish anyway
                   </button>
                 </span>
@@ -1008,10 +1008,10 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <>
                 <strong id={`${targetId}-replace`}>{outcome.message}</strong>
                 <span className="publish-receipt-actions">
-                  <button type="button" className="btn btn-sm btn-primary" aria-describedby={[`${targetId}-replace`, ...(unconfirmed ? [`${targetId}-password`] : [])].join(' ')} aria-disabled={locked || unavailable || !hosting.publishable || unconfirmed || undefined} onClick={() => !(locked || unavailable || !hosting.publishable || unconfirmed) && onPublish({ replaceLive: outcome.live.deployId })}>
+                  <button type="button" className="btn btn-primary" aria-describedby={[`${targetId}-replace`, ...(unconfirmed ? [`${targetId}-password`] : [])].join(' ')} aria-disabled={locked || unavailable || !hosting.publishable || unconfirmed || undefined} onClick={() => !(locked || unavailable || !hosting.publishable || unconfirmed) && onPublish({ replaceLive: outcome.live.deployId })}>
                     Replace live site
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={() => (hosting.dismiss(), backToDestination())}>
+                  <button type="button" className="btn" onClick={() => (hosting.dismiss(), backToDestination())}>
                     Keep live site
                   </button>
                   {outcome.live.url && <OpenLive url={outcome.live.url} describedBy={`${targetId}-replace`} />}
@@ -1025,10 +1025,10 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                   {outcome.identity.kind === 'host-key' ? 'Host key fingerprint' : 'Certificate fingerprint'}: <code>{outcome.identity.fingerprint}</code>
                 </span>
                 <span className="publish-receipt-actions">
-                  <button type="button" className="btn btn-sm btn-primary" aria-describedby={`${targetId}-trust ${targetId}-trust-message ${targetId}-fingerprint`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => !(locked || unavailable || !hosting.publishable) && void hosting.trustServer().then((ok) => ok && onPublish())}>
+                  <button type="button" className="btn btn-primary" aria-describedby={`${targetId}-trust ${targetId}-trust-message ${targetId}-fingerprint`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => !(locked || unavailable || !hosting.publishable) && void hosting.trustServer().then((ok) => ok && onPublish())}>
                     {outcome.identity.changed ? 'Trust the new identity and publish' : 'Trust this server and publish'}
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={() => (hosting.dismiss(), backToDestination())}>
+                  <button type="button" className="btn" onClick={() => (hosting.dismiss(), backToDestination())}>
                     Don’t publish
                   </button>
                 </span>
@@ -1039,7 +1039,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 <span className="publish-receipt-actions">
                   <button
                     type="button"
-                    className="btn btn-sm btn-primary"
+                    className="btn btn-primary"
                     aria-describedby={`${targetId}-existing`}
                     aria-disabled={locked || !binding?.server || undefined}
                     onClick={() => {
@@ -1054,7 +1054,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                   >
                     Try it in a subfolder
                   </button>
-                  <button type="button" className="btn btn-sm" aria-describedby={`${targetId}-existing`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => !(locked || unavailable || !hosting.publishable) && onPublish({ replaceSite: true })}>
+                  <button type="button" className="btn" aria-describedby={`${targetId}-existing`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => !(locked || unavailable || !hosting.publishable) && onPublish({ replaceSite: true })}>
                     Back up and replace the site
                   </button>
                 </span>
@@ -1064,7 +1064,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 <strong id={`${targetId}-failed`}>{outcome.message}</strong>
                 {outcome.code === 'outcome-unknown' && binding && !binding.server && (
                   <span className="publish-receipt-actions">
-                    <button type="button" className="btn btn-sm btn-primary" aria-describedby={`${targetId}-failed`} aria-disabled={locked || hosting.checking || undefined} onClick={() => !locked && !hosting.checking && void hosting.checkLive()}>
+                    <button type="button" className="btn btn-primary" aria-describedby={`${targetId}-failed`} aria-disabled={locked || hosting.checking || undefined} onClick={() => !locked && !hosting.checking && void hosting.checkLive()}>
                       {hosting.checking ? 'Checking…' : 'Check what’s live'}
                     </button>
                   </span>
@@ -1112,7 +1112,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
             {/* While another destination is being chosen, the card only names where it publishes now, with Cancel in
                 Publish's place: Publish waits. Otherwise Publish is the card's one button on this row (#2866). */}
             {changing && boundReady ? (
-              <button type="button" className="btn btn-sm publish-change" aria-expanded aria-controls={`${targetId}-dest`} disabled={locked} onClick={() => (pendingTarget && void hosting.confirmTarget(false), setChosen(null), setGitChosen(false), setChanging(false))}>
+              <button type="button" className="btn publish-change" aria-expanded aria-controls={`${targetId}-dest`} disabled={locked} onClick={() => (pendingTarget && void hosting.confirmTarget(false), setChosen(null), setGitChosen(false), setChanging(false))}>
                 Cancel
               </button>
             ) : (
@@ -1267,10 +1267,10 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <strong id={`${targetId}-pending`}>Publishing will replace what’s live at {pendingTarget.live.url ? <bdi dir="ltr">{pendingTarget.live.url.replace(/\/$/, '')}</bdi> : pendingTarget.target.siteName}.</strong>
               <span>Nothing changes there until you publish.</span>
               <span className="publish-receipt-actions">
-                <button type="button" className="btn btn-sm btn-primary" aria-describedby={`${targetId}-pending`} disabled={locked} onClick={() => void hosting.confirmTarget(true)}>
+                <button type="button" className="btn btn-primary" aria-describedby={`${targetId}-pending`} disabled={locked} onClick={() => void hosting.confirmTarget(true)}>
                   Replace on next publish
                 </button>
-                <button type="button" className="btn btn-sm" onClick={() => (void hosting.confirmTarget(false), requestAnimationFrame(() => destRef.current?.querySelector<HTMLElement>('.option-select-button')?.focus()))}>
+                <button type="button" className="btn" onClick={() => (void hosting.confirmTarget(false), requestAnimationFrame(() => destRef.current?.querySelector<HTMLElement>('.option-select-button')?.focus()))}>
                   {binding ? 'Keep current site' : 'Cancel'}
                 </button>
                 {pendingTarget.live.url && <OpenLive url={pendingTarget.live.url} describedBy={`${targetId}-pending`} />}
