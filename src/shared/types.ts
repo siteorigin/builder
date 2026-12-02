@@ -98,7 +98,7 @@ export type StyleProps = Record<string, StyleValue>;
  */
 export type ResponsiveStyles = Partial<Record<StyleScopeKey, StyleProps>>;
 
-export type LinkType = 'none' | 'page' | 'url' | 'email' | 'tel' | 'anchor' | 'document' | 'entry' | 'collection';
+export type LinkType = 'none' | 'page' | 'url' | 'email' | 'tel' | 'anchor' | 'document' | 'entry' | 'collection' | 'feed';
 /** The relationships an author can declare on a link to another site, in the order they are stored and written. */
 export const LINK_RELS = ['nofollow', 'sponsored', 'ugc'] as const;
 export type LinkRel = (typeof LINK_RELS)[number];
@@ -106,7 +106,7 @@ export interface LinkValue {
   type: LinkType;
   /**
    * Page ID, URL, email address, telephone number, anchor ID, a document's asset ID, a collection entry's ID or (for
-   * a link to a collection's index, the first page of its list) the collection's ID, depending on `type`. Entry IDs are
+   * a link to a collection's index, the first page of its list) the collection's ID, depending on `type`. A `feed` link's target is the site's RSS feed's address, `/rss.xml`. Entry IDs are
    * unique across the project, so an entry link names no collection.
    */
   target: string;

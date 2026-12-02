@@ -1622,6 +1622,12 @@ export function Canvas() {
           toast(`Visitors download ${name} from this link. The preview doesn’t download files; export the website to try it.`, 'info');
           break;
         }
+        case 'feed': {
+          // Previewing: a link to one of the site's RSS feeds (#3139), which feed readers read: the preview shows pages.
+          const path = typeof p.path === 'string' ? p.path.slice(0, 100) : '/rss.xml';
+          toast(`Visitors open the site’s RSS feed (${path}) from this link, or add it to their feed reader. The preview shows pages, so it stays here.`, 'info');
+          break;
+        }
         case 'componentLeave': {
           // Previewing in Component Studio: a link or form that would leave the component stays.
           if (!showsStudio()) break;

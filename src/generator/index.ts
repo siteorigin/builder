@@ -161,7 +161,7 @@ import { verificationHead } from '@shared/site-verification';
 import { adaptedForm, declaresFormTool, formTool, pageToolNames, shellToolNames, showsSiteSearch, WEBMCP_SEARCH_FILE, webMcpSearchJs } from './webmcp';
 import { BREADCRUMB_CONTEXT, documentTrail, graphScript, inGenerationRun, perRun, searchPageRoute, searchPageRoutes, treeShowsBreadcrumb } from './structured-data';
 import type { TrailStep } from './seo-graph';
-import { RSS_PATH, collectionFeedLink, collectionFeedPath, feedCollectionIds, feedLink, generateCollectionRssFeed, generateRssFeed } from './rss';
+import { RSS_HREF, RSS_PATH, collectionFeedLink, collectionFeedPath, feedCollectionIds, feedLink, hasSiteFeed, generateCollectionRssFeed, generateRssFeed } from './rss';
 import { siteTwitterHandle } from '@shared/site-identity';
 
 export interface GenerateOptions {
@@ -417,6 +417,13 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
       href = routes[link.target];
       break;
     }
+    case 'feed':
+      // The site's RSS feed, at its address on this site so Preview opens the one it builds (#3139), while the site has
+      // one: without a Public URL, or with no published entry listed in it, there is no feed, and the link shows its
+      // words alone.
+      if (link.target !== RSS_HREF || !hasSiteFeed(ctx.state)) return null;
+      href = RSS_HREF;
+      break;
   }
   const rels = linkRels(link);
   const out: { href: string; newTab?: boolean; rel?: string } = link.newTab ? { href, newTab: true } : { href };
