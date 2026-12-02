@@ -470,6 +470,14 @@ describe('loading a theme pack release', () => {
       hero.tree!.nodes.plans = { id: 'plans', kind: 'repeat', list: { $prop: 'samplePlans' }, children: [], styles: { base: { layout: 'grid' } } } as never;
       (hero.tree!.nodes[root] as { children: string[] }).children.push('plans');
     }), /node "plans" is a list, which renders no element of its own, so it cannot have styles/],
+    ['a look that styles a list, which renders no element of its own (issue #3091)', (d) => edit(d, (m) => {
+      const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
+      hero.properties = { ...hero.properties, ...structuredClone(sampleProperties()) };
+      const root = hero.tree!.rootIds[0];
+      hero.tree!.nodes.plans = { id: 'plans', kind: 'repeat', list: { $prop: 'samplePlans' }, children: [] } as never;
+      (hero.tree!.nodes[root] as { children: string[] }).children.push('plans');
+      hero.variantAxes = { look: { label: 'Look', default: 'plain', options: { plain: { label: 'Plain' }, grid: { label: 'Grid', styles: { plans: { base: { layout: 'grid' } } } } } } } as never;
+    }), /a look styles node "plans", a list, which renders no element of its own/],
     ['a WOFF2 file cut short', (d) => {
       const f = firstFont(d);
       replaceListed(d, f, readFileSync(join(d, f)).subarray(0, 200));

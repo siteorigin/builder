@@ -1706,7 +1706,7 @@ function nodeStructure(styles: StyleContext, lookups: Map<string, (nodeId: strin
     if (!def && (n as { overlay?: unknown }).overlay !== undefined)
       out.push({ severity: 'error', code: 'OVERLAY_INVALID', message: `${label}: ${nodeLabel(n)} shows over the page as a dialog or drawer, which only a container in a component’s design can.`, owner, nodeId: n.id, site: `${n.id}|overlay` });
     // A list or a slot renders what it holds and no element of its own, so styles on one would show nowhere (#3091).
-    if ((n.kind === 'repeat' || n.kind === 'slot') && Object.hasOwn(n, 'styles'))
+    if ((n.kind === 'repeat' || n.kind === 'slot') && n.styles != null)
       out.push({
         severity: 'error',
         code: n.kind === 'repeat' ? 'REPEAT_STYLES' : 'SLOT_STYLES',
@@ -1790,7 +1790,7 @@ function designStructure(styles: StyleContext, { owner, tree, label }: CheckedTr
     for (const [nid, st] of Object.entries(v.styles ?? {})) {
       const styled = Object.hasOwn(tree.nodes, nid) ? tree.nodes[nid] : undefined;
       // A list or a slot renders no element of its own for the look's rule to style (#3091).
-      if (styled && (styled.kind === 'repeat' || styled.kind === 'slot'))
+      if (st != null && styled && (styled.kind === 'repeat' || styled.kind === 'slot'))
         out.push({
           severity: 'error',
           code: styled.kind === 'repeat' ? 'REPEAT_STYLES' : 'SLOT_STYLES',

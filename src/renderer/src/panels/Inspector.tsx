@@ -2862,7 +2862,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
         )}
       </Section>
       {node.kind === 'repeat' || node.kind === 'slot' ? (
-        <UnstyledStructure node={node} id="prim-style" onClear={() => void applyOps([{ type: 'node.resetStyles', owner, nodeId: node.id }], forLabel(state, 'Clear styles', refTo(owner, node.id)))} />
+        <UnstyledStructure node={node} id="prim-style" stored={node.styles != null} onClear={() => void applyOps([{ type: 'node.resetStyles', owner, nodeId: node.id }], forLabel(state, 'Clear styles', refTo(owner, node.id)))} />
       ) : (
       <Section title="Style" id="prim-style" level={LEVEL} scope={countStyles(node.styles) ? changes(countStyles(node.styles)) : undefined}>
         <StyleControls
@@ -3592,7 +3592,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
         />
       )}
       {node.kind === 'repeat' || node.kind === 'slot' ? (
-        <UnstyledStructure node={node} id="def-style" onClear={() => void applyOps([{ type: 'node.resetStyles', owner, nodeId: node.id }], forLabel(state, 'Clear styles', refTo(owner, node.id)))} />
+        <UnstyledStructure node={node} id="def-style" stored={node.styles != null || structuralLooks(def, node.id).length > 0} onClear={() => void applyOps(structuralResets(def, owner, node.id), forLabel(state, 'Clear styles', refTo(owner, node.id)))} />
       ) : (
       <Section title="Style" id="def-style" level={LEVEL} scope={[look ? `${lookAxis!.label}: ${lookOption!.label}` : '', repeated ? `Every ${itemWord ?? 'item'}` : '', placements].filter(Boolean).join(' · ')}>
         <StyleTargetField def={def} target={look} disabledReason={lookable ? undefined : 'A look styles the elements inside this, not this itself.'} />
@@ -3696,18 +3696,28 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
   );
 }
 
+/** The looks of a design with a rule on one of its nodes. */
+function structuralLooks(def: ComponentDefinition, nodeId: string): Array<{ axis: string; option: string }> {
+  return Object.entries(def.variantAxes ?? {}).flatMap(([axis, a]) => Object.entries(a.options ?? {}).flatMap(([option, o]) => (o.styles && Object.hasOwn(o.styles, nodeId) ? [{ axis, option }] : [])));
+}
+
+/** Clears every style a list or a slot of a design holds: its own and each look's rule on it. */
+function structuralResets(def: ComponentDefinition, owner: OwnerRef, nodeId: string): EditOperation[] {
+  return [{ type: 'node.resetStyles', owner, nodeId }, ...structuralLooks(def, nodeId).map(({ axis, option }): EditOperation => ({ type: 'node.resetStyles', owner, nodeId, variant: option, axis }))];
+}
+
 /**
  * The Style section of a list or a slot: each renders what it holds and no element of its own, so nothing styled on it
  * would show (#3091). It says where the styles go instead, and clears any a hand edit left on it.
  */
-function UnstyledStructure({ node, id, onClear }: { node: GraphNode & { kind: 'repeat' | 'slot' }; id: string; onClear: () => void }) {
+function UnstyledStructure({ node, id, stored, onClear }: { node: GraphNode & { kind: 'repeat' | 'slot' }; id: string; stored: boolean; onClear: () => void }) {
   return (
     <Section title="Style" id={id} level={LEVEL}>
       <p className="faint insp-note">
         {node.kind === 'repeat' ? 'A list' : 'A slot'} shows what it holds with no element of its own, so it has no styles. Select the container around it to lay out its{' '}
         {node.kind === 'repeat' ? 'items' : 'content'}, or an element inside it to style that.
       </p>
-      {node.styles !== undefined && (
+      {stored && (
         <button className="insp-mini" onClick={onClear}>
           Clear the styles stored on it
         </button>

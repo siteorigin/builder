@@ -194,16 +194,21 @@ describe('component.upsert: building a managed component in one operation (#358)
   });
 
   it('reports a look that styles a list, and lets its rule be cleared (#3091)', () => {
-    let st = applyOperations(createStarterState('blank', 'Expo', false), [pricing()]).state;
+    const st = applyOperations(createStarterState('blank', 'Expo', false), [pricing()]).state;
     const id = Object.values(st.components).find((d) => d.name === 'Pricing table')!.id;
     const owner = { kind: 'component' as const, id };
     expect(() => applyOperations(st, [{ type: 'node.setStyle', owner, nodeId: 'plans', variant: 'grid', axis: 'layout', scope: 'desktop', property: 'columns', value: 2 }])).toThrow(/render no element of their own/);
     // As a package import could store it.
     st.components[id].variantAxes!.layout.options.grid.styles = { plans: { desktop: { columns: 2 } } };
     expect(errors(st).map((d) => [d.code, d.nodeId])).toEqual([['REPEAT_STYLES', 'plans']]);
-    st = applyOperations(st, [{ type: 'node.setStyle', owner, nodeId: 'plans', variant: 'grid', axis: 'layout', scope: 'desktop', property: 'columns', value: null }]).state;
-    expect(st.components[id].variantAxes!.layout.options.grid.styles).toBeUndefined();
-    expect(errors(st)).toEqual([]);
+    const cleared = applyOperations(st, [{ type: 'node.setStyle', owner, nodeId: 'plans', variant: 'grid', axis: 'layout', scope: 'desktop', property: 'columns', value: null }]).state;
+    expect(cleared.components[id].variantAxes!.layout.options.grid.styles).toBeUndefined();
+    expect(errors(cleared)).toEqual([]);
+    // Or the whole rule at once, as the Inspector's Clear does.
+    st.components[id].variantAxes!.layout.options.grid.styles = { plans: { desktop: { columns: 2 } }, list: { desktop: { columns: 4 } } };
+    const reset = applyOperations(st, [{ type: 'node.resetStyles', owner, nodeId: 'plans', variant: 'grid', axis: 'layout' }]).state;
+    expect(reset.components[id].variantAxes!.layout.options.grid.styles).toEqual({ list: { desktop: { columns: 4 } } });
+    expect(errors(reset)).toEqual([]);
   });
 
   it('refuses a design that breaks its root, its bindings, its slots or its parts, and changes nothing', async () => {
