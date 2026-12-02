@@ -153,6 +153,11 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     return name ? `Reading the ${name} component` : 'Reading a component';
   },
   search_assets: () => 'Looking through assets',
+  import_remote_image: (a) => {
+    // Its site alone: an address can be long, and can hold more than its name.
+    const host = typeof a.url === 'string' && URL.canParse(a.url) ? text(new URL(a.url).hostname, 60) : '';
+    return `Importing an image${host ? ` from ${host}` : ''}`;
+  },
   search_site_content: (a) => (text(a.query, 40) ? `Searching the site for “${text(a.query, 40)}”` : 'Searching the site'),
   replace_site_text: (a) => (text(a.query, 40) ? `Replacing “${text(a.query, 40)}”` : 'Replacing text'),
   apply_operations: (a) => {

@@ -46,6 +46,8 @@ const MIME: Record<string, string> = {
   ...Object.fromEntries(AUDIO_EXTENSIONS.map((ext) => [`.${ext}`, AUDIO_FORMATS[ext].mime]))
 };
 const MAX_BYTES = 25 * 1024 * 1024;
+/** The largest image the library takes as it is. */
+export const MAX_IMAGE_BYTES = MAX_BYTES;
 /** File extensions of the images the library stores (for file pickers that need one as it is). */
 export const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'svg'];
 /** The type of a picture the library takes, by its extension (".jpg"), or undefined for anything else. */
@@ -1134,6 +1136,26 @@ export async function importPackageImage(
     ...(stored.variants ? { variants: stored.variants } : {})
   };
   return { record, existing: false };
+}
+
+/**
+ * Import a picture held in memory (one the assistant downloaded, #3272) as importAsset imports the file `fileName`:
+ * checked, an SVG rebuilt without what no site image may have, its copies made, and written only while `fence` allows.
+ * The same picture already in the library is that record, given its file back when it left the project folder.
+ */
+export async function importImageBytes(projectDir: string, fileName: string, bytes: Buffer, existing: AssetRecord[], fence: WriteFence = unfenced): Promise<{ record: AssetRecord; existing: boolean; restored?: true }> {
+  const refuse = refusal(fileName, 'was not imported');
+  const ext = extname(fileName).toLowerCase();
+  const mime = pictureMime(ext);
+  if (!mime) throw refuse('it is not a picture the library takes.');
+  if (bytes.length > MAX_BYTES) throw new Error(`${fileName} is larger than 25 MB.`);
+  const p = await prepareBytes(fileName, bytes, mime, ext, refuse);
+  const dup = sameFile(existing, p);
+  if (!dup) return storePrepared(projectDir, fileName, p, existing, fence, {}, refuse);
+  if (await isFile(safeJoin(projectDir, dup.file))) return { record: dup, existing: true };
+  const { written } = await restoreAssetFiles(projectDir, dup, p.buf, fence);
+  if (!written.includes(dup.file)) throw refuse(`${NOT_WRITTEN}.`);
+  return { record: dup, existing: true, restored: true };
 }
 
 /** A file the importer named, inside static/assets/: the only kind a library image, document, video or recording may be restored to. */
