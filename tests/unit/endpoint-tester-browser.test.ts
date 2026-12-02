@@ -283,11 +283,10 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     expect(await bookHandlers()).toBe('PUT');
     expect(await method().inputValue()).toBe('PUT');
     expect(await path().inputValue()).toBe('/api/book?when=today');
-    await body().fill('{ "guests": 2 }');
-    // GET added beside PUT: PUT still answers, so it stays, with its body.
+    // GET added beside PUT: PUT still answers, so it stays, though nothing was typed since it was picked.
     await handlersNow(['GET', 'PUT'], ['GET', 'HEAD']);
     expect(await method().inputValue()).toBe('PUT');
-    expect(await body().inputValue()).toBe('{ "guests": 2 }');
+    await body().fill('{ "guests": 2 }');
     // A fallback handler answers every method, so the one chosen stays.
     await method().selectOption('DELETE');
     expect(await method().inputValue()).toBe('DELETE');

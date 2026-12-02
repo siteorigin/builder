@@ -186,6 +186,7 @@ export function EndpointsPanel() {
     const route = newEndpointRoute(newRoute);
     if (!route) return setNewError(newEndpointProblem(newRoute.startsWith('/api/') ? newRoute : `/api/${newRoute.replace(/^\/+/, '')}`) ?? 'Enter an address, such as /api/search.');
     // Held from before the question about unsaved changes, so a second submit can't ask it again.
+    const fromForm = !!document.activeElement?.closest('.ep-new');
     creatingNow.current = true;
     setCreating(true);
     try {
@@ -210,7 +211,7 @@ export function EndpointsPanel() {
       setMessage({ text: `Made ${r.endpoint.file}.`, tone: 'info' });
     } finally {
       const at = document.activeElement;
-      refocusNew.current = !at || at === document.body;
+      refocusNew.current = fromForm && (!at || at === document.body);
       creatingNow.current = false;
       setCreating(false);
     }
