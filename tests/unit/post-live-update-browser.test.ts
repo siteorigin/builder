@@ -132,7 +132,13 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
 
   const mount = (state: ProjectState, extra: Record<string, unknown> = {}, remote?: unknown) => page.evaluate(([state, extra, remote]) => (globalThis as unknown as { mount(s: unknown, e: unknown, r: unknown): void }).mount(state, extra, remote), [state, extra, remote] as const);
   const so = <T,>(fn: string, ...args: unknown[]) => page.evaluate(([fn, args]) => (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[fn as string](...(args as unknown[])), [fn, args] as const) as Promise<T>;
-  const saveState = () => page.locator('.post-save-state').innerText();
+  // The save state is the app header's; the bar's Published badge says when what is changed here reaches the website.
+  const liveWhen = () => page.locator('.post-bar .badge').first().textContent();
+  // Move to drafts is behind the bar's More button.
+  const moveToDrafts = async () => {
+    await page.locator('.post-bar').getByRole('button', { name: 'More post actions' }).click();
+    return page.getByRole('menuitem', { name: /^Move to drafts/ });
+  };
   const liveButton = () => page.locator('.post-bar').getByRole('button', { name: 'Update live site', exact: true });
   const toasts = () => so<Array<{ text: string; kind: string; action: string | null }>>('toasts');
   const published = () => page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === false);
@@ -163,9 +169,9 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
 
   it('says the next export, and offers nothing to update, with no host bound', async () => {
     await mount(site(PUBLISHED));
-    expect(await saveState()).toBe('Saved · changes go live at the next export');
+    expect(await liveWhen()).toBe('Published, changes go live at the next export');
     expect(await liveButton().count()).toBe(0);
-    await page.getByRole('button', { name: 'Move to drafts' }).click();
+    await (await moveToDrafts()).click();
     await page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === true);
     await page.getByRole('button', { name: 'Publish post' }).click();
     await published();
@@ -182,7 +188,7 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
     await page.getByRole('button', { name: 'Publish post' }).click();
     await published();
     expect(await toasts()).toEqual([{ text: `Published: it is on the website once ${SITE_NAME} is updated.`, kind: 'info', action: 'Update live site' }]);
-    expect(await saveState()).toBe(`Saved · changes go live once ${SITE_NAME} is updated`);
+    expect(await liveWhen()).toBe(`Published, changes go live once ${SITE_NAME} is updated`);
     // Published, saved, and the host without its changes: the bar offers it too. Nothing has been published.
     await liveButton().waitFor();
     expect(await so<unknown[]>('publishes')).toEqual([]);
@@ -203,7 +209,7 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
 
   it('offers Update live site in the bar of a published entry while the host lacks saved changes, and publishes from it', async () => {
     await mount(site(PUBLISHED), bound('live'));
-    expect(await saveState()).toBe(`Saved · changes go live once ${SITE_NAME} is updated`);
+    expect(await liveWhen()).toBe(`Published, changes go live once ${SITE_NAME} is updated`);
     expect(await liveButton().count()).toBe(0);
     await so('hostState', 'never');
     expect(await liveButton().count()).toBe(0);
@@ -223,9 +229,9 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
 
   it('says Move to drafts takes it off the bound site once updated, and offers Update live site after it', async () => {
     await mount(site(PUBLISHED), bound('changes'));
-    await page.getByRole('button', { name: 'Move to drafts' }).hover();
-    await page.getByText(`Takes the post off the website once ${SITE_NAME} is updated and keeps it as a draft`).waitFor();
-    await page.getByRole('button', { name: 'Move to drafts' }).click();
+    const item = await moveToDrafts();
+    expect(await item.textContent()).toContain(`Takes the post off the website once ${SITE_NAME} is updated`);
+    await item.click();
     await page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === true);
     expect(await toasts()).toEqual([{ text: `Moved to drafts: it comes off the website once ${SITE_NAME} is updated.`, kind: 'info', action: 'Update live site' }]);
     // A draft now: the bar's Update live site goes with Move to drafts.
@@ -261,7 +267,7 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
     ['a live session’s guest', { workspaceKey: 'remote:join-1' }, GUEST]
   ])('offers no live-site update to %s', async (_, extra, remote) => {
     await mount(site(PUBLISHED), { ...bound('changes'), ...extra }, remote);
-    await page.locator('.post-save-state').waitFor();
+    await page.locator('.post-bar-actions').waitFor();
     expect(await liveButton().count()).toBe(0);
   });
 });

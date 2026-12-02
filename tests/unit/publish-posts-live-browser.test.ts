@@ -147,6 +147,15 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
   const mount = (state: ProjectState, extra: Record<string, unknown> = { publishStatus: BOUND }) => page.evaluate(([state, extra]) => (globalThis as unknown as { mount(s: unknown, e: unknown): void }).mount(state, extra), [state, extra] as const);
   const so = <T,>(fn: string, ...args: unknown[]) => page.evaluate(([fn, args]) => (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[fn as string](...(args as unknown[])), [fn, args] as const) as Promise<T>;
   const button = (name: string) => page.getByRole('button', { name, exact: true });
+  /** Move to drafts, behind the writer bar's More button: its item, with what it does under its name. */
+  const moveItem = async () => {
+    await page.locator('.post-bar').getByRole('button', { name: 'More post actions' }).click();
+    return page.getByRole('menuitem', { name: /^Move to drafts/ });
+  };
+  const moveToDrafts = async () => {
+    await (await moveItem()).focus();
+    await page.keyboard.press('Enter');
+  };
   const draftIs = (value: boolean) => page.waitForFunction((value) => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === value, value);
   const said = (text: string) => page.waitForFunction((text) => (globalThis as unknown as { so: { toasts(): Array<{ text: string }> } }).so.toasts().some((t) => t.text === text), text);
   const toasts = () => so<Array<{ text: string; action: string | null }>>('toasts');
@@ -201,8 +210,9 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
 
   it('says Move to drafts updates the bound site, then saves the draft and publishes the site', async () => {
     await mount(site({ draft: false }));
-    expect((await hoverTip(page, button('Move to drafts'))).state).toBe('Takes the post off the website and updates test-studio.netlify.app now, with every saved change to the site');
-    await button('Move to drafts').click();
+    expect(await (await moveItem()).textContent()).toContain('Takes the post off the website and updates test-studio.netlify.app now');
+    await page.keyboard.press('Escape');
+    await moveToDrafts();
     await draftIs(true);
     await said('Moved to drafts: updating test-studio.netlify.app.');
     await sent(1);
@@ -235,7 +245,8 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     expect((await hoverTip(page, button('Publish post'))).state).toBe('Publishes the post: it is on the website once test-studio.netlify.app is updated. To update the live site with each Publish, turn on Update live site when publishing posts in Site settings › Project.');
     await button('Publish post').click();
     await draftIs(false);
-    expect((await hoverTip(page, button('Move to drafts'))).state).toBe('Takes the post off the website once test-studio.netlify.app is updated and keeps it as a draft');
+    expect(await (await moveItem()).textContent()).toContain('Takes the post off the website once test-studio.netlify.app is updated');
+    await page.keyboard.press('Escape');
     await said('Published: it is on the website once test-studio.netlify.app is updated.');
     // The notice's action is Update live site (#3068): nothing is published until it is clicked, then once.
     expect((await toasts()).find((t) => t.text.startsWith('Published:'))?.action).toBe('Update live site');
@@ -262,7 +273,7 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     await button('Publish post').click();
     await draftIs(false);
     await page.waitForFunction(() => (globalThis as unknown as { so: { run(): unknown } }).so.run() === 'toolbar');
-    await button('Move to drafts').click();
+    await moveToDrafts();
     await draftIs(true);
     await said('Moved to drafts. test-studio.netlify.app is being published already: publish changes again once that finishes, so it has this change too.');
     expect(await so('asked')).toBe(1);

@@ -60,7 +60,7 @@ describe('reviewing a draft article before it is published (#3032)', () => {
   });
 
   it('says a featured image with no description, its own or the library’s', () => {
-    expect(findings(site({ featuredImage: 'img_plain' }))).toEqual([{ kind: 'risk', text: 'Accessibility: the featured image has no description. Describe it in Assets, or mark it decorative.' }]);
+    expect(findings(site({ featuredImage: 'img_plain' }))).toEqual([{ kind: 'risk', text: 'Accessibility: the featured image has no description. Describe it in Post details, or mark it decorative.' }]);
     // The library's description stands for it, and so does the entry's own.
     expect(findings(site({ featuredImage: 'img_cover' }))).toEqual([]);
     expect(findings(site({ featuredImage: 'img_plain', featuredImageAlt: 'A wheel in the studio' }))).toEqual([]);
@@ -69,18 +69,18 @@ describe('reviewing a draft article before it is published (#3032)', () => {
   });
 
   it('suggests an excerpt and a featured image, as optional', () => {
-    expect(findings(site({ featuredImage: undefined }))).toEqual([{ kind: 'note', text: 'Optional: add a featured image, the picture lists and shared links show.' }]);
-    expect(findings(site({ excerpt: '   ' }))).toEqual([{ kind: 'note', text: 'Optional: add an excerpt, the summary lists and search results show.' }]);
+    expect(findings(site({ featuredImage: undefined }))).toEqual([{ kind: 'note', text: 'Optional: add a featured image in Post details to show in lists and shared links.' }]);
+    expect(findings(site({ excerpt: '   ' }))).toEqual([{ kind: 'note', text: 'Optional: add an excerpt in Post details to show in lists and search results.' }]);
     expect(findings(site({ excerpt: undefined, featuredImage: undefined }))).toEqual([
-      { kind: 'note', text: 'Optional: add an excerpt, the summary lists and search results show.' },
-      { kind: 'note', text: 'Optional: add a featured image, the picture lists and shared links show.' }
+      { kind: 'note', text: 'Optional: add an excerpt in Post details to show in lists and search results.' },
+      { kind: 'note', text: 'Optional: add a featured image in Post details to show in lists and shared links.' }
     ]);
   });
 
   it('leaves a picture missing from the library, and a text the collection does not have, to Project Health', () => {
     expect(findings(site({ featuredImage: 'img_gone', body: [{ type: 'image', assetId: 'img_gone', alt: '' }] }))).toEqual([]);
     // Without a text of its own, the rest of the article is still reviewed.
-    expect(findings(site({ excerpt: undefined, body: [{ type: 'image', assetId: 'img_plain', alt: '' }] }, { hasBody: false }))).toEqual([{ kind: 'note', text: 'Optional: add an excerpt, the summary lists and search results show.' }]);
+    expect(findings(site({ excerpt: undefined, body: [{ type: 'image', assetId: 'img_plain', alt: '' }] }, { hasBody: false }))).toEqual([{ kind: 'note', text: 'Optional: add an excerpt in Post details to show in lists and search results.' }]);
   });
 
   it('reviews nothing of a record of a structured collection', () => {
@@ -91,13 +91,13 @@ describe('reviewing a draft article before it is published (#3032)', () => {
   it('asks once, with Publish anyway and Keep as draft, and says the next export includes it', () => {
     const q = review(site({ excerpt: undefined, body: [{ type: 'image', assetId: 'img_plain', alt: '' }] }))!;
     expect(q.title).toBe('Publish this post as it is?');
-    expect(q.body).toContain('Published now, it is included in the next export.');
+    expect(q.body).toBe('Once published, it goes on the website at the next export.');
     expect(q.confirmLabel).toBe('Publish anyway');
+    expect(q.icon).toBe('warning');
     expect(q.cancelLabel).toBe('Keep as draft');
     expect(q.details).toEqual([
       { kind: 'risk', text: 'Accessibility: 1 picture in the text has no description. Describe it, or mark it decorative.' },
-      { kind: 'note', text: 'Optional: add an excerpt, the summary lists and search results show.' },
-      { kind: 'keep', text: 'Kept as a draft, it stays off the website until you publish it.' }
+      { kind: 'note', text: 'Optional: add an excerpt in Post details to show in lists and search results.' }
     ]);
   });
 
@@ -105,19 +105,26 @@ describe('reviewing a draft article before it is published (#3032)', () => {
     const q = review(site({ publishedAt: '2026-11-28', excerpt: undefined }))!;
     expect(q.details).toEqual([
       { kind: 'risk', text: 'It is dated 28 November 2026, which has not come yet. A future date doesn’t schedule publishing.' },
-      { kind: 'note', text: 'Optional: add an excerpt, the summary lists and search results show.' },
-      { kind: 'keep', text: 'Kept as a draft, it stays off the website until you publish it.' }
+      { kind: 'note', text: 'Optional: add an excerpt in Post details to show in lists and search results.' }
     ]);
     expect(review(site({ publishedAt: '2026-11-28' }))).toEqual(futurePublishQuestion('2026-11-28', 'post', 'en-GB', today));
     // The collection's own noun.
     const s = site({ excerpt: undefined });
-    expect(publishReview(s, s.collections.posts, entryOf(s), 'case study', 'en-GB', today)?.title).toBe('Publish this case study as it is?');
+    expect(publishReview(s, s.collections.posts, entryOf(s), 'case study', 'en-GB', today)?.title).toBe('Publish this case study?');
+  });
+
+  it('asks about suggestions alone without a warning, naming Publish as the noun’s', () => {
+    const s = site({ excerpt: undefined });
+    const q = publishReview(s, s.collections.posts, entryOf(s), 'case study', 'en-GB', today)!;
+    expect(q.icon).toBe('publish');
+    expect(q.confirmLabel).toBe('Publish case study');
+    expect(q.details.map((d) => d.kind)).toEqual(['note']);
   });
 
   it('says the bound site’s next update includes it when the project publishes to a host (#3068)', () => {
     const s = site({ excerpt: undefined });
     const q = publishReview(s, s.collections.posts, entryOf(s), 'post', 'en-GB', today, 'bookshop.netlify.app')!;
-    expect(q.body).toBe('Published now, it is included in the next update of bookshop.netlify.app. Check these first:');
+    expect(q.body).toBe('Once published, it goes on the website once bookshop.netlify.app is updated.');
     const dated = site({ publishedAt: '2026-11-28' });
     expect(publishReview(dated, dated.collections.posts, entryOf(dated), 'post', 'en-GB', today, 'bookshop.netlify.app')).toEqual(futurePublishQuestion('2026-11-28', 'post', 'en-GB', today, 'bookshop.netlify.app'));
   });

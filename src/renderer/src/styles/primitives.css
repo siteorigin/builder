@@ -32,11 +32,11 @@
     display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-sm);
     border: 0; background: transparent; color: var(--text-2); transition: background 120ms, color 120ms;
   }
-  /* Hover is a 10% ink tint in light; dark keeps --hover, which lightens. */
-  .icon-btn:hover:not(:disabled, [aria-disabled='true']) { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
-  :where(:root[data-appearance='dark']) .icon-btn:hover:not(:disabled, [aria-disabled='true']) { background: var(--hover); }
-  /* Unavailable is drawn, not faded (tokens.css): its glyph in --disabled-ink (3:1 on the panels) on no fill at all. A
-     tile with no edge is how a pressed or open control is drawn, so a filled off button read as the one that was on. */
+  .icon-btn:hover:not(:disabled, [aria-disabled='true']) { background: var(--hover); color: var(--text); }
+  /* Unavailable is drawn, not faded (tokens.css): the glyph in --disabled-ink (3:1 on its surface, visibly quieter
+     than a live glyph) on no fill and with no hover. An icon button has no face at rest, so a tile is what marks it
+     pressed, hovered or holding an open menu: an unavailable one must never take one, or the tools that do less look
+     like the ones that are on. */
   .icon-btn:is(:disabled, [aria-disabled='true']) { background: transparent; color: var(--disabled-ink); cursor: default; }
   /* Pressed (a toggle that is on): raised, with the 3:1 --border-control ring, never a tint alone. A chosen segment
      goes without the ring because its tray's border is already its edge; a pressed toggle has no tray around it. The

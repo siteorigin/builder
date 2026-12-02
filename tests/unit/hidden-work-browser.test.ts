@@ -54,8 +54,6 @@ const ENTRY = [
   '  change: (state) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, state, assetUsage: { ...s.assetUsage }, revision: s.revision + 1 } }); }),',
   // The editor's own counter of the website read for a post's address in its previews (lib/perf, marks on).
   "  routes: () => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c['seo.routes'] ?? 0; },",
-  // What Undo can take back, as main says it with a change.
-  '  history: (canUndo) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, history: { ...s.history, canUndo }, revision: s.revision + 1 } }); }),',
   // What an element shows: its tone, else its text; or, after an @, one of its attributes.
   '  read: (sel) => { const [css, attr] = sel.split("@"); const el = document.querySelector(css); return !el ? null : attr ? el.getAttribute(attr) : (el.getAttribute("data-tone") ?? el.textContent); },',
   // Shows a panel, and reads what it shows in that same commit, before any effect or later render.
@@ -220,27 +218,15 @@ describe.skipIf(!browserInstalled)('hidden panels that stay live work out nothin
     expect(index.join('\n')).not.toMatch(/“Home”|“Services”/);
   });
 
-  it('leave the writer’s bar and toolbar as they were while hidden, and up to date at once when shown', async () => {
-    const undo = '#writer [data-tool="undo"]@aria-disabled';
-    expect(await so('read', undo)).toBe('true');
-    await so('set', { leftTab: null, workspace: null, aiOpen: false });
-    // An edit elsewhere gives Undo something to take back while the writer is put away.
-    await so('history', true);
-    expect(await so('read', undo)).toBe('true');
-    // Shown, its Undo is on in that same commit.
-    expect(await so<Array<string | null>>('showing', { leftTab: 'posts' }, [undo])).toEqual([null]);
-  });
-
   it('keep the writer’s bar following the post while hidden, so a button pressed as it shows is the post’s as it is now', async () => {
-    // The post is published: the writer offers to move it to drafts.
+    // The post is published: the writer has nothing to publish (Move to drafts is in its More menu).
     await so('set', { leftTab: 'posts' });
-    expect(await so<string[]>('barAsShown', {})).toContain('Move to drafts');
+    expect(await so<string[]>('barAsShown', {})).not.toContain('Publish post');
     // Put away under the SEO view, the post goes back to being a draft (an Undo, the AI).
     await so('set', { leftTab: 'seo' });
     await so('change', sent(run(start, { type: 'entry.update', collectionId: 'posts', entryId: POST, draft: true })));
     // Shown and pressed in one go, its bar already offers Publish post.
     const bar = await so<string[]>('barAsShown', { leftTab: 'posts' });
     expect(bar).toContain('Publish post');
-    expect(bar).not.toContain('Move to drafts');
   });
 });

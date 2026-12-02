@@ -137,10 +137,17 @@ describe.skipIf(!browserInstalled)(
     let page: Page;
     let errors: string[];
 
-    const button = () =>
+    /** The bar's More menu, and its Go to post details item. */
+    const more = () =>
       page
         .locator("#writer .post-bar")
-        .getByRole("button", { name: "Post details" });
+        .getByRole("button", { name: "More post actions" });
+    const button = () => ({
+      click: async () => {
+        await more().click();
+        await page.getByRole("menuitem", { name: /^Go to post details/ }).click();
+      },
+    });
     const head = () =>
       page.locator('#writer [data-section="post-details"] .section-head');
     const mount = (state: ProjectState) =>
@@ -168,7 +175,8 @@ describe.skipIf(!browserInstalled)(
       await page.waitForFunction(`(() => {
       const scroller = document.querySelector('#writer .post-scroll');
       const section = document.querySelector('#writer [data-section="post-details"]');
-      return Math.abs(section.getBoundingClientRect().top - scroller.getBoundingClientRect().top) < 4;
+      // Brought to the top, with a little room above its heading for the focus ring.
+      return Math.abs(section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 12) < 4;
     })()`);
     };
     const focused = () =>
@@ -248,7 +256,7 @@ describe.skipIf(!browserInstalled)(
       expect(await focused()).toBe(true);
     });
 
-    it("gives a structured collection no button", async () => {
+    it("gives a structured collection no jump to details", async () => {
       await mount(
         site((state) => {
           (state.collections.posts.settings as { kind?: string }).kind =
@@ -256,7 +264,12 @@ describe.skipIf(!browserInstalled)(
         }),
       );
       await page.locator("#writer .post-bar").waitFor();
-      expect(await button().count()).toBe(0);
+      // A draft record still has its More menu (Save draft), without the jump to details.
+      if (await more().count()) {
+        await more().click();
+        await page.getByRole("menu").waitFor();
+        expect(await page.getByRole("menuitem", { name: /^Go to post details/ }).count()).toBe(0);
+      }
     });
   },
 );

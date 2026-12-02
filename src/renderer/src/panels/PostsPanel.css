@@ -24,39 +24,50 @@
   .post-back { flex: none; display: flex; align-items: center; min-height: 36px; padding: 4px 10px; border-bottom: 1px solid var(--border); background: var(--panel); }
   .post-none { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--text-3); text-align: center; padding: 24px; }
   .post-none svg { width: 28px; height: 28px; }
-  /* The bar wraps rather than clipping when the writer is narrow: the state on one row, the actions on the next. */
-  .post-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 44px; padding: 7px 16px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; }
+  /* One row at every width the writer usually has: the open entry's crumb gives way first (it is the page's title too),
+     then the actions wrap below only when the writer is very narrow. */
+  .post-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px 8px; min-height: 44px; padding: 7px 12px 7px 16px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; }
+  .post-bar > .badge { flex: none; }
   /* Where the writer is in Content: Content › the collection › the open entry. The ways up are quiet links at the bar's
      text size; the place itself is the strongest of the three and gives way first when the bar is narrow. A rule
      sets the path apart from the entry's status after it. */
   .post-crumbs { display: flex; min-width: 0; max-width: 100%; flex: 0 1 auto; }
   .post-crumbs ol { display: flex; align-items: center; min-width: 0; margin: 0; padding: 0; list-style: none; }
-  .post-crumbs li { display: flex; align-items: center; min-width: 0; flex: none; }
-  .post-crumbs li:last-child { flex: 0 1 auto; }
+  /* Every crumb gives way before the actions do, the open entry's first. */
+  .post-crumbs li { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; }
+  .post-crumbs li:last-child { flex-shrink: 1000; }
+  .post-crumbs li:first-child { flex-shrink: 0; }
   .post-crumbs button.post-crumb { max-width: 18em; }
   .post-crumbs button.post-crumb > .ellipsis { min-width: 0; }
   .post-crumb { display: inline-flex; align-items: center; min-width: 0; height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: 13px; font-weight: 500; white-space: nowrap; }
   button.post-crumb:hover { background: var(--hover); color: var(--text); }
-  button.post-crumb:focus-visible { outline-offset: -2px; }
+  /* The open entry's own crumb is read out, not shown: its title is the page's heading right below and the app header's
+     item, so the bar keeps Content › collection, its status beside it at the same place for every entry. */
+  .post-crumbs .post-crumb-entry { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .post-crumb.current { display: block; height: auto; line-height: 26px; color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
   .post-crumbs li:first-child .post-crumb { margin-left: -6px; }
   .post-crumb-sep.lucide { flex: none; width: 14px; height: 14px; color: var(--text-3); }
   .post-crumbs:has(+ .badge)::after { content: ''; flex: none; align-self: center; width: 1px; height: 16px; margin: 0 4px 0 8px; background: var(--border-strong); }
-  .post-bar-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; max-width: 100%; }
+  /* The actions give way only for a Publish label too long for the row (a noun a person typed): it wraps inside. */
+  .post-bar-actions { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; max-width: 100%; }
+  /* The … button sits a little apart from the buttons it does not belong with. */
+  .post-bar-actions .icon-btn { width: 28px; height: 28px; }
+  .post-bar-actions .post-bar-more { margin-left: -2px; }
   /* Publish names the entry's noun, which a person types: a long one wraps inside the bar. */
-  .post-bar-actions .btn-details { height: auto; min-height: 26px; padding-block: 2px; white-space: normal; overflow-wrap: anywhere; }
   .post-bar-actions .btn-primary { height: auto; min-height: 26px; max-width: 100%; padding-block: 2px; white-space: normal; overflow-wrap: anywhere; }
   .post-save-state { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); }
   .post-save-state svg { width: 13px; height: 13px; flex: none; }
   .post-save-state.busy { color: var(--text-2); font-weight: 500; }
   .post-save-state.problem { color: var(--red-ink); font-weight: 600; }
   /* Text that is not saved: a band between the bar and the page, so it never scrolls away or hides under the toolbar. */
-  .post-problem.scope-note { flex: none; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 16px; border-radius: 0; border-bottom: 1px solid var(--border); }
+  /* Its icon stays on the message's first line however it wraps; the actions stay centred on it. */
+  .post-problem.scope-note { flex: none; flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; padding: 10px 16px; border-radius: 0; border-bottom: 1px solid var(--border); }
   .post-problem > p { flex: 1 1 260px; margin: 0; }
-  .post-problem-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  .post-problem-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; align-self: center; }
   /* Scrolling to a line or a field leaves room for the sticky toolbar above it (WCAG 2.4.11). */
   .post-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; scroll-padding-top: 60px; }
-  .post-page { max-width: calc(68ch + 96px); margin: 28px auto 80px; padding: 36px 48px 56px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: 0 1px 3px rgb(17 24 39 / 0.06); }
+  /* The paper keeps a gutter of the canvas on both sides, however narrow the writer, so it always reads as a page. */
+  .post-page { width: min(calc(68ch + 96px), calc(100% - 24px)); margin: 16px auto 80px; padding: 26px 48px 56px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: 0 1px 3px rgb(17 24 39 / 0.06); }
   /* The title is a text field like any other: it shows the house focus outline, with room around its words for it. */
   .post-title-input.input { display: block; width: calc(100% + 16px); height: auto; min-height: 0; max-height: none; margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: var(--r-sm); background: transparent; box-shadow: none; font-size: 32px; line-height: 1.2; font-weight: 700; color: var(--text); field-sizing: content; resize: none; overflow: hidden; overflow-wrap: anywhere; }
   /* Its count says something only while it is being typed in, or once it is over, under the title: a heading with no
@@ -65,17 +76,22 @@
   .post-title-input + .field-count:not(.field-error) { position: static; display: block; height: auto; }
   /* Off (a synced or deleted entry): quieter, not boxed, still readable and selectable as the entry's name. */
   .post-title-input.input:disabled { background: transparent; color: var(--text-2); }
-  .post-title-input:not(:focus) + .field-count:not(.field-error) { visibility: hidden; }
+  /* At rest the ordinary count is out of the way altogether, so the settings sit right under the title. */
+  .post-title-input:not(:focus) + .field-count:not(.field-error) { position: absolute; visibility: hidden; }
   /* Too long: the red edge every field takes, drawn as a full ring since the title has no border of its own. */
   .post-title-input.input[aria-invalid='true'] { box-shadow: inset 0 0 0 1px var(--red); }
   .post-title-note { margin: 6px 0 0; color: var(--text-2); }
   /* The entry's settings: closed sections between the title and the text, each heading saying what it holds. */
-  .post-sections { margin: 4px 0 22px; border-top: 1px solid var(--border); }
+  .post-sections { margin: 12px 0 10px; border-top: 1px solid var(--border); }
   /* A record with no text ends at its last section: the paper closes under it rather than leaving a gap for text. */
   .post-page:not(:has(.post-body)) { padding-bottom: 36px; }
   .post-page:not(:has(.post-body)) .post-sections { margin-bottom: 0; }
   .post-sections .section > .row { padding-right: 0; }
-  .post-sections .section-head { height: 40px; padding: 0 2px; gap: 8px; white-space: nowrap; }
+  .post-sections .section-head { height: 34px; padding: 0 2px; gap: 8px; white-space: nowrap; }
+  /* The column has room around its rows for the house ring, drawn outside as on every other control here. */
+  .post-sections .section-head:focus-visible { outline-offset: 2px; }
+  /* Open, a section's fields say what its summary did: the heading keeps only its name. */
+  .post-sections .section-head[aria-expanded='true'] .scope { display: none; }
   .post-sections .section-head .scope { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font-weight: 400; }
   .post-sections .section-body { padding: 2px 2px 20px; gap: 0; }
   .post-custom { padding-bottom: 16px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
@@ -104,18 +120,25 @@
   .post-translation > span { min-width: 0; overflow-wrap: anywhere; }
   /* Its name reads as a field's label, as its neighbours' do, not as a heading. */
   .post-page .insp-image > .insp-group-title { font-weight: 500; color: var(--text-2); }
-  /* Its background bleeds past the column so text scrolls cleanly under it; its rule stays the column's width, as the
-     sections' rules do. */
-  .post-tools { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 8px 7px 2px; margin: 0 -8px 12px; background: linear-gradient(var(--border), var(--border)) 8px 100% / calc(100% - 16px) 1px no-repeat, var(--panel); }
+  /* Its background bleeds past the column (past the text's focus outline too, so none of that shows beside it) so text
+     scrolls cleanly under it; its rule stays the column's width, as the sections' rules do. */
+  .post-tools { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 14px 7px 10px; margin: 0 -18px 8px; background: linear-gradient(var(--border), var(--border)) 18px 100% / calc(100% - 36px) 1px no-repeat, var(--panel); }
   .post-tools .icon-btn { width: 28px; height: 28px; }
-  /* A group of tools (blocks, inline, lists, links, picture, history) wraps as one when the writer is narrow. */
-  .post-tools-group { display: inline-flex; flex-wrap: nowrap; gap: 2px; }
+  /* A group of tools (text style, inline, lists, links, inserts) wraps as one only when the writer is very narrow. */
+  .post-tools-group { position: relative; display: inline-flex; flex-wrap: nowrap; gap: 2px; }
+  /* A hairline between groups, in the space they already keep apart. */
   .post-tools-group + .post-tools-group { margin-left: 6px; }
-  /* The block at the caret and the text's length, at the end of the bar; on a line of their own, still at its end, when
-     the tools fill it. */
-  .post-tools-meta { margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; column-gap: 12px; min-width: 0; padding-right: 6px; font-size: 12px; color: var(--text-3); }
-  .post-block-name, .post-word-count { white-space: nowrap; }
-  .post-word-count { font-variant-numeric: tabular-nums; }
+  .post-tools-group + .post-tools-group::before { content: ''; position: absolute; left: -5px; top: 6px; bottom: 6px; width: 1px; background: var(--border); }
+  /* The text style menu names the block at the caret, its chevron right after the name. Its group keeps one width, so the
+     tools after it never move as the caret does. */
+  .post-tools-group:first-child { width: 124px; }
+  .post-tools .post-style-btn { max-width: 100%; height: 28px; gap: 4px; padding: 0 6px 0 8px; font-size: 13px; font-weight: 500; }
+  .post-tools .post-style-btn:not(:disabled, [aria-disabled='true']) { color: var(--text); }
+  .post-style-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .post-tools .post-style-btn svg { width: 14px; height: 14px; }
+  .post-tools .post-style-btn:not(:disabled, [aria-disabled='true']) svg { color: var(--text-3); }
+  /* The text's length, quiet at the foot of the paper. */
+  .post-word-count { margin: 20px 0 0; font-size: 12px; line-height: 16px; color: var(--text-3); font-variant-numeric: tabular-nums; }
   /* The text is a text field too: the house focus outline, drawn clear of its words. Lines never re-break above the caret. */
   /* Selectable even while it cannot be changed (a deleted entry's text, kept to copy): the app turns selection off. */
   .post-body { user-select: text; min-height: 320px; margin: 0 -12px; padding: 4px 12px; border-radius: var(--r-sm); font-size: 18px; line-height: 1.7; color: var(--text); overflow-wrap: break-word; }
@@ -150,17 +173,24 @@
   .post-link-top { height: 20px; margin: -2px -6px -2px 0; padding: 0 6px; font-size: 12px; font-weight: 500; }
   .post-dialog-stale { margin: 4px 0 12px; }
   .post-link-none { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--panel-2); color: var(--text-2); font-size: 13px; line-height: 18px; }
+  /* A medium writer (a 960px window): the paper gives up some of its own margin, so the text keeps its measure and the
+     toolbar its one row. */
+  @container writer (max-width: 760px) { .post-page { padding-inline: 36px; } }
+  /* Narrower still, the toolbar keeps its one row by taking more of the paper's margin. */
+  @container writer (max-width: 700px) { .post-page { padding-inline: 28px; } }
+  @container writer (max-width: 560px) { .post-preview-where { display: none; } }
   /* A narrow writer (a small window, wide side panels): the paper keeps its text, not its margins. */
   @container writer (max-width: 620px) {
-    .post-page { margin: 12px 8px 48px; padding: 22px 20px 40px; }
+    .post-page { width: calc(100% - 16px); margin: 12px auto 48px; padding: 20px 20px 40px; }
     .post-title-input.input { font-size: 26px; }
     .post-fields { grid-template-columns: 1fr; }
     .post-page .insp-image:not([class*='plain-']) > :is(.field, .switch-row, .insp-image-fits, .col),
     .post-image-field > :is(.switch-row, .post-image-hint) { margin-left: 0; }
-    .post-block-name { display: none; }
     .post-bar { padding: 6px 12px; }
-    /* The toolbar may take two rows here: scrolling to a line leaves room for both. */
+    /* The toolbar may take two rows here: scrolling to a line leaves room for both. The bar's actions wrap below its
+       crumbs. */
     .post-scroll { scroll-padding-top: 96px; }
+    .post-bar { flex-wrap: wrap; }
   }
 
   /* The Content tab (#675): the Posts panel (PostsPanel.tsx), the Pages panel's sibling, built the same way. The head

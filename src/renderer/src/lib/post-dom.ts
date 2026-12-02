@@ -1080,7 +1080,30 @@ const nested = (list: HTMLElement) => list.parentElement?.tagName === 'LI';
 export function indentItem(root: HTMLElement): boolean {
   const item = caretItem(root);
   const prev = item?.li.previousElementSibling as HTMLElement | null;
-  if (!item || !prev || prev.tagName !== 'LI') return false;
+  if (!item || !prev || prev.tagName !== 'LI' || !indentRoom(item)) return false;
+  const kind = listKind(item.list)!;
+  keepingCaret(item.li, () => {
+    const end = prev.lastElementChild as HTMLElement | null;
+    const into = end && listKind(end) === kind ? end : prev.appendChild(newList(root.ownerDocument, kind));
+    into.appendChild(item.li);
+    return item.li;
+  });
+  return true;
+}
+
+/** Whether the item at the caret can go one level deeper (Tab): an item above it, and room under the depth limit. */
+export function canIndentItem(root: HTMLElement): boolean {
+  const item = caretItem(root);
+  return !!item && item.li.previousElementSibling?.tagName === 'LI' && indentRoom(item);
+}
+
+/** Whether the item at the caret is in a list inside an item, so Shift+Tab can bring it out. */
+export function canOutdentItem(root: HTMLElement): boolean {
+  const item = caretItem(root);
+  return !!item && nested(item.list);
+}
+
+function indentRoom(item: NonNullable<ReturnType<typeof caretItem>>): boolean {
   // As deep as an article's lists go.
   let depth = 0;
   for (let l: HTMLElement | null = item.list; l && nested(l); l = l.parentElement!.parentElement) depth++;
@@ -1091,15 +1114,7 @@ export function indentItem(root: HTMLElement): boolean {
     for (let p = l.parentElement; p && p !== item.li; p = p.parentElement) if (p.tagName === 'UL' || p.tagName === 'OL') d++;
     below = Math.max(below, d);
   }
-  if (depth + below >= MAX_LIST_DEPTH) return false;
-  const kind = listKind(item.list)!;
-  keepingCaret(item.li, () => {
-    const end = prev.lastElementChild as HTMLElement | null;
-    const into = end && listKind(end) === kind ? end : prev.appendChild(newList(root.ownerDocument, kind));
-    into.appendChild(item.li);
-    return item.li;
-  });
-  return true;
+  return depth + below < MAX_LIST_DEPTH;
 }
 
 /**

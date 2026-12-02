@@ -269,7 +269,7 @@
   .version-tools .icon-btn:not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
   .version-tools .icon-btn:hover:not(:disabled, [aria-disabled='true']) { color: var(--text); }
   .version-tools .icon-btn[aria-disabled='true'] { color: var(--disabled-ink); cursor: not-allowed; }
-  .version-tools .icon-btn.version-rename-save { color: var(--accent-text); }
+  .version-tools .icon-btn.version-rename-save:not(:disabled, [aria-disabled='true']) { color: var(--accent-text); }
 
   /* ---------- Page dialogs (Dialogs.tsx: Delete page, Make home page) ----------
      Members of the confirmation family (.confirm-*): the page set apart with its address, then the decision the action

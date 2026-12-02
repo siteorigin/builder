@@ -2,7 +2,7 @@
  * The article writer's word count and reading time (#3029), in the real writer, store and stylesheet in a real browser,
  * over a stand-in for the preload bridge: counted once the writer shows, again once typing pauses (never on each key),
  * after Undo and Redo, and when the saved text replaces what was typed. Never a live region; not shown for entries
- * without text; and at the end of the formatting bar, clear of the block name, however narrow the writer.
+ * without text; and whole on one line at the foot of the paper, however narrow the writer.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -183,9 +183,10 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
   it('counts what is typed once the typing pauses, not on each key, and is never a live region', async () => {
     await open(para('One two three'), { clock: true });
     await expect.poll(count).toBe('3 words · 1 min read');
-    // Neither it nor anything holding it is announced as it changes; it is read when reached, in the toolbar.
+    // Neither it nor anything holding it is announced as it changes; it is read when reached, at the foot of the paper.
     expect(await page.evaluate(`!!document.querySelector('#writer .post-word-count').closest('[aria-live], [role="status"], [role="alert"], [role="log"], [aria-hidden="true"]')`)).toBe(false);
-    expect(await page.getByRole('toolbar', { name: 'Formatting' }).ariaSnapshot()).toContain('3 words · 1 min read');
+    expect(await page.locator('#writer .post-page').ariaSnapshot()).toContain('3 words · 1 min read');
+    expect(await page.getByRole('toolbar', { name: 'Formatting' }).ariaSnapshot()).not.toContain('words');
     await caretAtEnd();
     await pauseClock();
     // Two edits 300ms apart: no count 400ms after the first, one 400ms after the last, before the text is saved.
@@ -210,12 +211,12 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     await expect.poll(count).toBe('4 words · 1 min read');
     // Saved as its own step, then taken back and brought back again.
     await expect.poll(saved).toContain('three four');
-    const tools = page.getByRole('toolbar', { name: 'Formatting' });
-    await tools.getByRole('button', { name: 'Undo' }).click();
+    // The writer's Undo and Redo are the keys (the app header's buttons run the same).
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(count).toBe('2 words · 1 min read');
     expect(await page.locator('#writer .post-body').textContent()).toBe('One two');
     expect(await saved()).not.toContain('three');
-    await tools.getByRole('button', { name: 'Redo' }).click();
+    await page.keyboard.press('ControlOrMeta+Shift+z');
     await expect.poll(count).toBe('4 words · 1 min read');
     // A paste of several paragraphs, on a line of its own.
     await caretAtEnd();
@@ -257,31 +258,24 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     expect(await page.locator('#writer .post-body').count()).toBe(0);
   });
 
-  it('stays whole at the end of the formatting bar, clear of the block name, as the writer narrows', async () => {
+  it('stays whole on one line at the foot of the paper, under the text, as the writer narrows', async () => {
     for (const width of [900, 700, 640, 600, 380]) {
       await open(para(words(1234)), { width });
       await expect.poll(count).toBe('1,234 words · 7 min read');
-      await page.locator('#writer .post-body').click();
-      await expect.poll(() => page.locator('#writer .post-block-name').textContent()).toBe('Paragraph');
       const geometry = await page.evaluate(`(() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect();
-        const bar = box('#writer .post-tools');
-        const name = box('#writer .post-block-name');
+        const paper = box('#writer .post-page');
+        const body = box('#writer .post-body');
         const words = document.querySelector('#writer .post-word-count');
         const w = words.getBoundingClientRect();
-        const overlaps = name.width > 0 && name.left < w.right && w.left < name.right && name.top < w.bottom && w.top < name.bottom;
         return {
-          inside: w.left >= bar.left && w.right <= bar.right + 0.5 && w.top >= bar.top && w.bottom <= bar.bottom,
-          // At the bar's end, inside its padding.
-          atEnd: bar.right - w.right < 24,
-          nameShown: name.width > 0,
-          overlaps,
+          inside: w.left >= paper.left && w.right <= paper.right + 0.5,
+          under: w.top >= body.bottom,
           clipped: words.scrollWidth > words.clientWidth + 0.5,
           oneLine: w.height < 24
         };
       })()`);
-      // A narrow writer (620px and under) leaves the block name out, as it did before the count.
-      expect(geometry, `at ${width}px`).toEqual({ inside: true, atEnd: true, nameShown: width > 620, overlaps: false, clipped: false, oneLine: true });
+      expect(geometry, `at ${width}px`).toEqual({ inside: true, under: true, clipped: false, oneLine: true });
       await page.context().close();
     }
   });

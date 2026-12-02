@@ -20,6 +20,7 @@ import { useToolbarChrome } from '../lib/window-chrome';
 import { closeProject } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
 import { listedCollection, postShown } from '../lib/posts';
+import { runWriterHistory, writerHasTyping } from '../lib/post-draft';
 import { entryNoun, isArticleCollection } from '../lib/content';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { shortcutLabel } from '../lib/shortcut-keys';
@@ -82,7 +83,10 @@ export function Toolbar() {
   const sitePreviewAt = useStore(previewAddress);
   const pending = useStore((s) => s.pendingSave);
   const drafting = useStore((s) => s.drafting > 0);
+  // Read each time the drafts change (the counts above): whether the writer's text has typing not saved yet.
+  const writerTyped = useStore((s) => s.drafting) > 0 && writerHasTyping();
   const refused = useStore((s) => s.refusedDrafts > 0);
+  const refusedNote = useStore((s) => s.refusedNote);
   // The save state is about the author's work and the AI's changes; a read-only question has none.
   const runStatus = useStore(editRunStatus);
   const definitionMode = useStore((s) => s.definitionMode);
@@ -313,9 +317,9 @@ export function Toolbar() {
               : held
                 ? { kind: 'wait', icon: <Pencil />, text: 'Edit on hold', title: 'An edit you made is waiting for you. Review it below' }
                 : refused
-                  ? { kind: 'pending', icon: <Pencil />, text: 'Not saved', title: 'Some text is too long to save. Shorten it where it is marked, or press Escape there to put back the saved text.' }
+                  ? { kind: 'pending', icon: <Pencil />, text: 'Not saved', title: refusedNote ?? 'Some text is too long to save. Shorten it where it is marked, or press Escape there to put back the saved text.' }
                   : drafting
-                    ? { kind: 'pending', icon: <Pencil />, text: 'Unsaved change', title: 'Press Enter or click away to save this change' }
+                    ? { kind: 'pending', icon: <Pencil />, text: 'Unsaved change', title: workspace === 'write' && writerTyped ? 'Your text is saved as you pause typing' : 'Press Enter or click away to save this change' }
                     : pending
                       ? { kind: 'pending', icon: spin, text: 'Saving…', title: remoteShell ? 'Sending your change to the host' : 'Saving to this computer' }
                       : { kind: 'saved', icon: <Check />, text: 'Saved', title: remoteShell ? 'Your changes are saved on the host’s computer' : 'All changes are saved on this computer' };
@@ -338,7 +342,15 @@ export function Toolbar() {
   const projectName = projectDisplayName(state);
   const named = projectName === siteName ? projectName : `${projectName} (site name: ${siteName})`;
   // Named once for the tooltip and the button: what the next press undoes or redoes.
-  const undoName = snap.history.undoLabel ? `Undo ${snap.history.undoLabel}` : 'Undo';
+  // The post writer in front has no Undo and Redo of its own: these are its, run as it runs them (its text typed and not
+  // saved yet is saved first, as a step of its own, lib/post-draft), so Undo is there for that text too.
+  const writing = workspace === 'write';
+  const history = (action: 'undo' | 'redo') => (writing && runWriterHistory(action)) || projectHistory(action);
+  // Typing not saved yet is what Undo takes back first, and saving it ends what Redo could bring back.
+  const typed = writing && writerTyped;
+  const canUndo = snap.history.canUndo || typed;
+  const canRedo = snap.history.canRedo && !typed;
+  const undoName = typed ? 'Undo typing' : snap.history.undoLabel ? `Undo ${snap.history.undoLabel}` : 'Undo';
   const redoName = snap.history.redoLabel ? `Redo ${snap.history.redoLabel}` : 'Redo';
   const shown = workspace === 'write' || workspace === 'preview' ? postShown(state, workspace, post, postPreviewAt, listed, contentIndex) : null;
   const shownPage = shown?.kind === 'page' && Object.hasOwn(state.pages, shown.pageId) ? state.pages[shown.pageId] : null;
@@ -678,14 +690,14 @@ export function Toolbar() {
       </div>
 
       <div className="toolbar-end">
-        <Tooltip label={undoName} shortcut="undo" state={snap.history.canUndo ? undefined : 'Nothing to undo'}>
+        <Tooltip label={undoName} shortcut="undo" state={canUndo ? undefined : 'Nothing to undo'}>
           {/* Kept in the Tab order while there is nothing to undo, so its tooltip can say so. */}
-          <button className="icon-btn" aria-disabled={!snap.history.canUndo || undefined} aria-label={undoName} onClick={() => snap.history.canUndo && projectHistory('undo')}>
+          <button className="icon-btn" aria-disabled={!canUndo || undefined} aria-label={undoName} onClick={() => canUndo && history('undo')}>
             <Undo2 />
           </button>
         </Tooltip>
-        <Tooltip label={redoName} shortcut="redo" state={snap.history.canRedo ? undefined : 'Nothing to redo'}>
-          <button className="icon-btn" aria-disabled={!snap.history.canRedo || undefined} aria-label={redoName} onClick={() => snap.history.canRedo && projectHistory('redo')}>
+        <Tooltip label={redoName} shortcut="redo" state={canRedo ? undefined : 'Nothing to redo'}>
+          <button className="icon-btn" aria-disabled={!canRedo || undefined} aria-label={redoName} onClick={() => canRedo && history('redo')}>
             <Redo2 />
           </button>
         </Tooltip>

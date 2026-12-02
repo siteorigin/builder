@@ -2730,6 +2730,7 @@ export const INTERACTIONS: Interaction[] = [
       'tab:posts',
       'panel:Posts › New post',
       'panel:Posts › writer',
+      'item:PostWriter:<data>',
       'panel:Posts › Featured image',
       'item:Posts:Open *',
       'item:Posts:Open (already open)',
@@ -2780,7 +2781,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Publish a post, backdated if need be, and set how it shows in search and shared links',
     start: 'A post being written',
-    routes: ['panel:Posts › Save draft', 'panel:Posts › Date', 'panel:Posts › Publish post (named for the collection’s noun)', 'panel:Posts › Preview in site', 'panel:Posts › Search & sharing'],
+    routes: ['item:PostWriter:Save draft', 'item:PostWriter:Go to * details', 'item:PostWriter:Move to drafts', 'panel:Posts › Date', 'panel:Posts › Publish post (named for the collection’s noun)', 'panel:Posts › Preview in site', 'panel:Posts › Search & sharing'],
     outcome: 'The draft previews in the site’s header and footer; backdated and published it shows in the site; Search & sharing previews it as results, a shared link and structured data as it is typed; the exported website has the published posts, keeps a renamed one’s old address, and leaves the draft out of pages and sitemap',
     scenario: 'Business starter · none',
     proof: [

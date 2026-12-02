@@ -18,7 +18,7 @@ import { waitingQuestion } from './lib/chatQuestions';
 import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages, type ChatTextFiles } from './lib/chatDrafts';
 import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
-import { draftCount, HELD_DRAFT, refusedDraftCount, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
+import { draftCount, HELD_DRAFT, refusedDraftCount, refusedDraftNote, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
 import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, sameValue, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
 import type { RevealedItem, TypedText } from './lib/reveal';
@@ -417,6 +417,8 @@ export interface State {
   drafting: number;
   /** Of those, fields whose text was refused as too long to save: kept for the author to shorten. */
   refusedDrafts: number;
+  /** What the first of those says about why it is still open (its field's words, or the post writer's note). */
+  refusedNote: string | undefined;
   /** Bumped when text refused somewhere else (an inline rename) is handed to a page's settings: they show it afresh. */
   keptHandoff: number;
   /** The project is about to close (pending edits are saved): the editor takes no more input. */
@@ -738,6 +740,7 @@ const live = create<State>((set) => ({
   frameStudio: false,
   drafting: 0,
   refusedDrafts: 0,
+  refusedNote: undefined,
   keptHandoff: 0,
   leaving: false,
   previewIssue: null,
@@ -3063,9 +3066,9 @@ useStore.subscribe((s, prev) => {
   if (!options || !Object.hasOwn(options, v.variant)) useStore.setState({ variantStyle: null });
 });
 
-export function markDraft(key: string, on: boolean, note?: string) {
+export function markDraft(key: string, on: boolean, note?: string | null) {
   if (!setDraft(key, on, note)) return;
-  useStore.setState({ drafting: draftCount(), refusedDrafts: refusedDraftCount() });
+  useStore.setState({ drafting: draftCount(), refusedDrafts: refusedDraftCount(), refusedNote: refusedDraftNote() });
   // A new draft retires any "saved" notice still on screen: it no longer describes what you are typing.
   if (on) {
     const toasts = useStore.getState().toasts;
@@ -3073,7 +3076,7 @@ export function markDraft(key: string, on: boolean, note?: string) {
   }
 }
 
-export type ConfirmIcon = 'delete' | 'discard' | 'revert' | 'replace' | 'unlock' | 'leave' | 'key' | 'web' | 'email' | 'phone' | 'warning' | 'code';
+export type ConfirmIcon = 'delete' | 'discard' | 'revert' | 'replace' | 'unlock' | 'leave' | 'key' | 'web' | 'email' | 'phone' | 'warning' | 'code' | 'publish';
 export interface ConfirmDetail {
   kind: 'lose' | 'risk' | 'keep' | 'undo' | 'final' | 'note';
   text: string;

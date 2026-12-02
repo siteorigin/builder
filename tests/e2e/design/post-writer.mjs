@@ -48,7 +48,7 @@ async function until(check, what, ms = 20000) {
 
 const holder = win.locator('.post-writer-holder');
 /** Capture the writer in the given themes; `verify` must hold at the moment of capture. */
-async function shot(state, verify, themes = BOTH, { moveMouse = true, whole = false } = {}) {
+async function shot(state, verify, themes = BOTH, { moveMouse = true, whole = false, top = false, below = 140 } = {}) {
   for (const theme of themes) {
     await win.emulateMedia({ colorScheme: theme });
     await pause(250);
@@ -57,7 +57,12 @@ async function shot(state, verify, themes = BOTH, { moveMouse = true, whole = fa
     if (!(await verify().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     if (whole) await win.screenshot({ path });
-    else await holder.screenshot({ path });
+    // The writer's top: its bar, the title, the closed details and the toolbar, the full width of the writer.
+    else if (top) {
+      const box = await holder.boundingBox();
+      const tools = await win.locator('.post-tools').boundingBox();
+      await win.screenshot({ path, clip: { x: box.x, y: box.y, width: box.width, height: Math.min(box.height, tools.y + tools.height + below - box.y) } });
+    } else await holder.screenshot({ path });
     written.push(path);
     console.log('wrote', path);
   }
@@ -149,10 +154,25 @@ await apply([
 await apply([{ type: 'entry.create', collectionId: 'case-studies', entryId: 'en_case0001', title: 'A dinner service for the harbour restaurant', author: 'Mere Tākao', values: { client: 'The Wharf Kitchen', sector: 'Hospitality', duration: 'Six months' }, body: ['The brief was simple: plates that look like the harbour on a grey morning.'] }]);
 await pause(600);
 
+/** The whole window at a medium and a narrow width, then back to the usual 1440. */
+async function atWidths(state, verify, themes = LIGHT) {
+  for (const [width, height] of [[1280, 800], [960, 900]]) {
+    await win.setViewportSize({ width, height });
+    await pause(600);
+    await shot(`${state}-${width}-window`, verify, themes, { whole: true });
+  }
+  await win.setViewportSize({ width: 1440, height: 960 });
+  await pause(600);
+}
+
 /** Open an entry of a collection in the writer. */
 async function open(collectionId, title) {
-  await win.locator(`.content-collection-open[data-collection="${collectionId}"]`).click();
-  await win.locator('.post-row .post-open', { hasText: title }).first().click();
+  const back = win.locator('.posts-panel .posts-back');
+  if (await back.isVisible().catch(() => false)) { await back.click(); await pause(400); }
+  await win.locator(`.posts-panel [data-collection="${collectionId}"]`).first().click();
+  await pause(500);
+  const row = win.locator('.post-row', { hasText: title }).first();
+  await (await row.locator('.post-open').count() ? row.locator('.post-open').first() : row).click();
   await until(async () => (await win.locator('.post-title-input').inputValue()) === title, `the writer to show “${title}”`);
   await win.locator('.post-scroll').evaluate((el) => (el.scrollTop = 0));
   await pause(500);
@@ -160,13 +180,39 @@ async function open(collectionId, title) {
 const bodyShows = (text) => async () => (await holder.isVisible()) && (await win.locator('.post-body').innerText()).includes(text);
 
 // ---- Nothing chosen ----
-await win.locator('.content-collection-open[data-collection="posts"]').click();
+await win.locator('.posts-panel [data-collection="posts"]').first().click().catch(() => undefined);
 if (await win.locator('.post-none').isVisible().catch(() => false)) await shot('writer-none', () => win.locator('.post-none').isVisible(), LIGHT);
 else console.log('skipped writer-none: the Content tab opened an entry straight away');
 
 // ---- A draft post, at rest ----
 await open('posts', 'Opening the kiln after the spring glaze firing');
 await shot('draft-rest', bodyShows('Every firing'));
+await shot('draft-rest-window', bodyShows('Every firing'), BOTH, { whole: true });
+await shot('draft-top', bodyShows('Every firing'), BOTH, { top: true });
+await atWidths('draft', bodyShows('Every firing'));
+
+// ---- The formatting toolbar: its pressed and unavailable buttons ----
+/** Put the caret at the end of the first block of the text matching `selector`. */
+async function caretIn(selector, hasText) {
+  const el = win.locator(`.post-body ${selector}`, { hasText }).first();
+  await el.click();
+  await win.keyboard.press('End');
+  await pause(300);
+}
+await caretIn('h3', 'What we changed');
+await shot('toolbar-heading', async () => /Heading 3/.test(await win.locator('.post-tools [data-tool="style"]').innerText()), BOTH, { top: true });
+await caretIn('li', 'slower climb');
+await shot('toolbar-list', async () => (await win.locator('.post-tools [data-tool="ul"]').getAttribute('aria-pressed')) === 'true' && (await win.locator('.post-tools [data-tool="indent"]').getAttribute('aria-disabled')) === null, LIGHT, { top: true });
+await win.locator('.post-body strong', { hasText: 'celadon' }).first().dblclick();
+await pause(300);
+await shot('toolbar-bold', async () => (await win.locator('.post-tools [data-tool="bold"]').getAttribute('aria-pressed')) === 'true', BOTH, { top: true });
+await caretIn('h3', 'What we changed');
+await win.locator('.post-tools [data-tool="style"]').click();
+await shot('toolbar-style-menu', async () => (await win.locator('[role="menu"]').count()) > 0, BOTH, { top: true, moveMouse: false, below: 260 });
+await win.keyboard.press('Escape');
+await pause(300);
+await win.evaluate(() => { document.getSelection()?.removeAllRanges(); document.activeElement?.blur(); });
+await pause(300);
 
 // Its details open: the date, address, author, excerpt, picture, and the categories and tags.
 const details = win.locator('.post-page details.post-details').first();
@@ -214,22 +260,31 @@ await win.evaluate(() => document.activeElement?.blur());
 await win.locator('.post-scroll').evaluate((el) => (el.scrollTop = 0));
 await pause(400);
 await shot('problem-changed', async () => /changed somewhere else/.test(await win.locator('.post-problem').innerText()));
+await atWidths('problem-changed', async () => /changed somewhere else/.test(await win.locator('.post-problem').innerText()));
 // The note scrolled: what still says the text is not saved.
 await win.locator('.post-scroll').evaluate((el) => (el.scrollTop = 640));
 await pause(300);
-await shot('problem-scrolled', async () => /Not saved/.test(await win.locator('.post-bar').innerText()), LIGHT);
+await shot('problem-scrolled', async () => /Not saved/.test(await win.locator('.save-state').first().innerText()), LIGHT);
 await win.locator('.post-scroll').evaluate((el) => (el.scrollTop = 0));
 // The saved text, read before choosing it over the author's.
 await win.getByRole('button', { name: 'Review the saved text' }).click();
 await shot('review-saved', async () => /rewrote this post/.test(await win.locator('.modal').innerText()), LIGHT, { whole: true });
-await win.locator('.modal').getByRole('button', { name: 'Keep my text' }).click();
+await win.locator('.modal').getByRole('button', { name: 'Replace with my text' }).click();
 await until(async () => !(await win.locator('.modal').isVisible()), 'the dialog to close');
 await until(async () => !(await win.locator('.post-problem').isVisible()), 'the note to go');
 await pause(800);
 
 // ---- A published post ----
 await open('posts', 'Open studio weekend');
-await shot('published-rest', bodyShows('three hundred'), LIGHT);
+await shot('published-rest', bodyShows('three hundred'), BOTH);
+await shot('published-top', bodyShows('three hundred'), LIGHT, { top: true });
+await atWidths('published', bodyShows('three hundred'));
+// Its Search & sharing and Language opened together: what they hold, under the details.
+for (const id of ['post-seo', 'post-translations']) await win.locator(`.post-page [data-section="${id}"] .section-head`).first().click().catch(() => undefined);
+await pause(400);
+await shot('published-sections-open', bodyShows('three hundred'), LIGHT);
+for (const id of ['post-seo', 'post-translations']) await win.locator(`.post-page [data-section="${id}"] .section-head`).first().click().catch(() => undefined);
+await pause(300);
 
 // ---- An article collection of its own, with fields ----
 await open('case-studies', 'A dinner service for the harbour restaurant');
@@ -241,7 +296,7 @@ await shot('custom-details-open', async () => (await win.locator('.post-page .po
 await win.locator('.post-page .post-details .section-head').first().click();
 
 // ---- A record ----
-if (await win.locator('.content-collection-open[data-collection="projects"]').count()) {
+if ((await snapshot()).state.collections.projects) {
   await open('projects', 'Tableware for Kōwhai Café');
   await shot('record', bodyShows('Eighty place'), LIGHT);
 }
@@ -268,6 +323,20 @@ await shot('narrow', bodyShows('three hundred'), LIGHT, { whole: true });
 await open('case-studies', 'A dinner service for the harbour restaurant');
 await shot('narrow-draft', bodyShows('harbour on a grey'), LIGHT, { whole: true });
 
+await win.setViewportSize({ width: 1440, height: 960 });
+await pause(500);
+await win.locator('.post-bar .btn-primary').first().click();
+await pause(900);
+await shot('publish-review', async () => await win.locator('.modal').isVisible(), BOTH, { whole: true });
+// With a risk too (a date not come yet): the warning, set apart from the suggestions.
+await win.locator('.modal').getByRole('button', { name: 'Keep as draft' }).click();
+await until(async () => !(await win.locator('.modal').isVisible()), 'the review to close');
+await apply([{ type: 'entry.update', collectionId: 'case-studies', entryId: 'en_case0001', publishedAt: '2099-01-15' }], 'Date it ahead');
+await pause(600);
+await win.locator('.post-bar .btn-primary').first().click();
+await pause(900);
+await shot('publish-review-risk', async () => /has not come yet/.test(await win.locator('.modal').innerText()), LIGHT, { whole: true });
+await win.locator('.modal').getByRole('button', { name: 'Keep as draft' }).click();
 if (errors.length) console.log('page errors:', errors.join('\n'));
 await app.close();
 rmSync(WORK, { recursive: true, force: true });

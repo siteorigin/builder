@@ -126,7 +126,8 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
   const mount = (state: ProjectState) => page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), state);
   const so = <T,>(fn: string, ...args: unknown[]) => page.evaluate(([fn, args]) => (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[fn as string](...(args as unknown[])), [fn, args] as const) as Promise<T>;
   const publish = () => page.getByRole('button', { name: 'Publish post', exact: true }).click();
-  const dialog = () => page.getByRole('dialog', { name: 'Publish this post as it is?' });
+  // Titled by what it holds: "as it is?" with a risk, plain with suggestions alone.
+  const dialog = () => page.getByRole('dialog', { name: /^Publish this post( as it is)?\?$/ });
   const published = () => page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === false);
   const said = (text: string) => page.waitForFunction((text) => (globalThis as unknown as { so: { toasts(): string[] } }).so.toasts().includes(text), text);
   const revisions = async () => (await so<Array<{ expectedRevision?: number }>>('batches')).map((b) => b.expectedRevision);
@@ -169,7 +170,7 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
     await publish();
     await dialog().waitFor({ state: 'visible' });
     expect(await dialog().getByText(UNDESCRIBED_LINE).count()).toBe(1);
-    expect(await dialog().getByText('Optional: add an excerpt, the summary lists and search results show.').count()).toBe(1);
+    expect(await dialog().getByText('Optional: add an excerpt in Post details to show in lists and search results.').count()).toBe(1);
     await dialog().getByRole('button', { name: 'Keep as draft' }).click();
     await dialog().waitFor({ state: 'detached' });
     expect(await so('draft')).toBe(true);
