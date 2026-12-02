@@ -446,13 +446,13 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'projects.publish-posts-live',
     area: 'projects',
-    intent: 'Have Publish and Move to drafts in the writer update the live site at once, on a project bound to a host (#3069)',
+    intent: 'Have the writer’s Publish post and site and Move to drafts publish the site at once, on a project bound to a host (#3069)',
     start: 'A project open, bound to a host it publishes to in one click',
     routes: ['command:publish-posts-live', 'panel:Site settings › Project › Publish the site with each post'],
-    outcome: 'Off by default; on, the writer’s Publish and Move to drafts say they update the bound site, save the post’s change, then publish the site as Publish changes does; a live-session guest never has the setting',
+    outcome: 'Off by default; on, the writer’s Add to next publish becomes Publish post and site, and it and Move to drafts say they publish the bound site, save the post’s change, then publish the site as Publish changes does; a live-session guest never has the setting',
     scenario: 'Blank starter · posts',
     proof: [
-      { test: 'tests/unit/publish-posts-live-browser.test.ts', kind: 'unit', step: 'says Publish updates the bound site, then publishes the site once the post is published' },
+      { test: 'tests/unit/publish-posts-live-browser.test.ts', kind: 'unit', step: 'says Publish post and site publishes the bound site, then publishes the site once the post is out of drafts' },
       { test: 'tests/unit/site-settings-destinations-browser.test.ts', kind: 'unit', step: 'keeps only the Project group in Content mode, open when the lock turns on' }
     ],
     gaps: [{ missing: 'No e2e script publishes a post to a fake host with the setting on', owner: 'projects' }]
@@ -2781,7 +2781,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Publish a post, backdated if need be, and set how it shows in search and shared links',
     start: 'A post being written',
-    routes: ['item:PostWriter:Save draft', 'item:PostWriter:Go to * details', 'item:PostWriter:Move to drafts', 'panel:Posts › Date', 'panel:Posts › Publish post (named for the collection’s noun)', 'panel:Posts › Preview in site', 'panel:Posts › Search & sharing'],
+    routes: ['item:PostWriter:Save draft', 'item:PostWriter:Go to * details', 'item:PostWriter:Move to drafts', 'panel:Posts › Date', 'panel:Posts › Add to next publish', 'panel:Posts › Preview in site', 'panel:Posts › Search & sharing'],
     outcome: 'The draft previews in the site’s header and footer; backdated and published it shows in the site; Search & sharing previews it as results, a shared link and structured data as it is typed; the exported website has the published posts, keeps a renamed one’s old address, and leaves the draft out of pages and sitemap',
     scenario: 'Business starter · none',
     proof: [
@@ -2819,27 +2819,27 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'posts.bulk',
     area: 'posts',
-    intent: 'Pick several posts and publish, unpublish, file or delete them together',
+    intent: 'Pick several posts and add them to the next publish, move them to drafts, file or delete them together',
     start: 'Business site with five posts, some drafts',
     routes: [
       'item:Posts:Select *',
       'item:Posts:Deselect *',
       'item:Posts:Select all * shown',
       'item:Posts:Clear selection',
-      'item:Posts:Publish',
-      'item:Posts:Publish * *',
+      'item:Posts:Add to next publish',
+      'item:Posts:Add * * to next publish',
       'item:Posts:Move to drafts',
       'item:Posts:Move * to drafts',
       'item:Posts:*…',
       'item:Posts:Delete *…'
     ],
-    outcome: 'Shift+click and Shift+Down pick a range, Cmd+click one more or one less, Cmd+Space one more, and Select all what the filter shows; a filter lets go of the picked posts it hides; the picked posts are published, filed under a category or deleted as one change, and a picked row’s menu offers what is done to them all; publishing or unpublishing several changes only those not already so',
+    outcome: 'Shift+click and Shift+Down pick a range, Cmd+click one more or one less, Cmd+Space one more, and Select all what the filter shows; a filter lets go of the picked posts it hides; the picked posts are added to the next publish, filed under a category or deleted as one change, and a picked row’s menu offers what is done to them all; adding several or moving them to drafts changes only those not already so',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'picks a range with Shift+click and one more or one less with Cmd+click, keeping the open post apart' },
       { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'picks from the keyboard: Shift+Down for a range, Cmd+Space for one more, Cmd+A for all shown' },
       { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'a filter that hides picked posts lets go of them, so nothing hidden is changed' },
-      { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'selects all a filter shows, publishes them as one change, and leaves the posts it hides alone' },
+      { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'selects all a filter shows, adds them to the next publish as one change, and leaves the posts it hides alone' },
       { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'files the picked posts under a category from the dialog, in one change' },
       { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'deletes the picked posts with one question and one change, and keeps the one that is linked to picked' },
       { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'a picked row’s menu offers what is done to them all, and its own commands' },
@@ -2847,7 +2847,7 @@ export const INTERACTIONS: Interaction[] = [
     ],
     gaps: [
       {
-        missing: 'From the picked posts’ Actions menu, Move to drafts (counted or not), Publish when only some are drafts, Select all and Clear selection are never chosen by a test, nor a row menu’s Select post; Select all is chosen only from the list’s options',
+        missing: 'From the picked posts’ Actions menu, Move to drafts (counted or not), Add to next publish when only some are drafts, Select all and Clear selection are never chosen by a test, nor a row menu’s Select post; Select all is chosen only from the list’s options',
         owner: 'posts'
       }
     ]

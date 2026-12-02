@@ -269,9 +269,9 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     expect(await group.getByLabel('AI working notes').count()).toBe(1);
     expect(await group.getByRole('switch', { name: /Lock design \(Content mode\)/ }).count()).toBe(1);
     // Off by default, saying what it publishes (#3069).
-    const live = group.getByRole('switch', { name: /Update live site when publishing posts/ });
+    const live = group.getByRole('switch', { name: /Publish the site with each post/ });
     expect(await live.getAttribute('aria-checked')).toBe('false');
-    expect(await group.getByText('Updating it publishes every saved change to the site, not just the post.', { exact: false }).count()).toBe(1);
+    expect(await group.getByText('Publishing the site sends every saved change, not just the post.', { exact: false }).count()).toBe(1);
     await page.keyboard.type('A pottery studio in Hobart.');
     await page.keyboard.press('Tab');
     await expect.poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)')).toEqual([{ type: 'brief.update', description: 'A pottery studio in Hobart.' }]);

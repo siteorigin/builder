@@ -27,7 +27,13 @@ describe('publishStatus', () => {
     const newer = record({ publishedAt: '2026-05-04T10:00:00.000Z' });
     expect(status(targets, { git: newer, host })).toMatchObject({ by: 'git', publishedAt: newer.publishedAt });
     // Publish changes still goes to the host while the Git repository was published to last (#2650).
-    expect(status(targets, { git: newer, host })?.hostTarget).toEqual({ bindingId: 'hb_1', host: 'Cloudflare', site: 'bookshop', provider: 'cloudflare', state: 'live', publishedAt: host.publishedAt });
+    expect(status(targets, { git: newer, host })?.hostTarget).toEqual({ bindingId: 'hb_1', host: 'Cloudflare', site: 'bookshop', provider: 'cloudflare', state: 'live', publishedAt: host.publishedAt, entries: {} });
+    // Which entries the host doesn't have as they are now: new to it, changed since, or gone from it.
+    const then = { site: { h: 'one' }, 'entry:gone': { h: '1' }, 'entry:edited': { h: '1' }, 'entry:same': { h: '1' } };
+    const now = { site: { h: 'one' }, 'entry:edited': { h: '2' }, 'entry:same': { h: '1' }, 'entry:added': { h: '1' } };
+    expect(status(targets, { host: record({ ...host, print: then }) }, now)?.hostTarget).toMatchObject({ state: 'changes', entries: { gone: 'removed', edited: 'changed', added: 'new' } });
+    // Unknown with no record of what was delivered there.
+    expect(status(targets, { git: newer })?.hostTarget).not.toHaveProperty('entries');
     expect(status({ ...targets, host: null }, { git: newer })?.hostTarget).toBeUndefined();
   });
 

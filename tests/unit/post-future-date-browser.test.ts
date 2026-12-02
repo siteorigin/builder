@@ -80,7 +80,7 @@ const site = (publishedAt: string, draft = false): ProjectState =>
   run(createStarterState('blank', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt, draft });
 
 const BACKDATE = 'A date in the past backdates the post.';
-const DRAFT = 'This post stays a draft until it is published. A future date doesn’t schedule publishing.';
+const DRAFT = 'This post stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.';
 
 describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -96,7 +96,8 @@ describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)'
       return el.ownerDocument.getElementById(el.getAttribute('aria-describedby')).textContent;
     });
   const badge = () => page.locator('#writer .post-bar').getByText('Future date', { exact: true });
-  const announced = () => page.locator('#writer .post-bar .sr-only[role="status"]').textContent();
+  // The bar's own status for the date (the post's standing has another, post-live-said).
+  const announced = () => page.locator('#writer .post-bar .sr-only[role="status"]:not([data-testid="post-live-said"])').textContent();
   const openDetails = () => page.locator('#writer .post-details:not(.post-seo, .post-translations) .section-head').click();
   const mount = (state: ProjectState) => page.evaluate((state) => (globalThis as unknown as { mount(s: unknown, post: string, usage: unknown): void }).mount(state, 'en_spring', {}), state);
   const change = (state: ProjectState) => page.evaluate((state) => (globalThis as unknown as { so: { change(s: unknown): void } }).so.change(state), state);
@@ -125,8 +126,8 @@ describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)'
     expect(errors).toEqual([]);
   });
 
-  const SAID = 'This post is published, so it is still in the next export, dated January 1, 2099.';
-  const WHY = 'Static exports don’t schedule publishing.';
+  const SAID = 'This post isn’t a draft, so it is still in the next site publish, dated January 1, 2099.';
+  const WHY = 'A future date doesn’t schedule publishing.';
 
   it('warns once a published post’s date is moved past today, with the details closed or open, until it is moved back', async () => {
     await mount(site('2001-06-01'));
@@ -174,10 +175,10 @@ describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)'
     expect(await announced()).toBe('');
   });
 
-  // #2782: the toolbar's Publish opens the website's dialog, the writer's publishes the entry at once.
+  // #2782: the toolbar's Publish opens the website's dialog, the writer's adds the entry to the next publish at once.
   it.each([
-    ['a blog post', undefined, 'Publish post'],
-    ['an entry of a collection with a noun of its own', 'Case Study', 'Publish case study']
+    ['a blog post', undefined, 'Add to next publish'],
+    ['an entry of a collection with a noun of its own', 'Case Study', 'Add to next publish']
   ])('names what the writer’s Publish publishes for %s, apart from the toolbar’s', async (_, singularName, label) => {
     const made = site('2001-06-01', true);
     if (singularName) made.collections.posts.settings.singularName = singularName;

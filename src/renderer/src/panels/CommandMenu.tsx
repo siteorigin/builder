@@ -312,7 +312,6 @@ export function CommandMenu() {
       { id: 'brief-notes', label: 'AI working notes', keywords: 'project brief notes ai reads instructions client audience goals private', action: 'Open AI working notes in Site settings', group: 'Project', icon: <NotebookPen />, run: () => void openProjectSettings('notes') },
       { id: 'handover', label: 'Handover note', keywords: 'client welcome handover note hand over private', action: 'Open Handover note in Site settings', group: 'Project', icon: <NotebookPen />, run: () => void openProjectSettings('handover') },
       { id: 'content-mode', label: 'Lock design (Content mode)', keywords: 'content mode lock unlock design protect client editing', action: 'Open the design lock in Site settings', group: 'Project', icon: <ShieldCheck />, run: () => void openProjectSettings('contentMode') },
-      { id: 'publish-posts-live', label: 'Publish the site with each post', keywords: 'publish post blog live site host automatically one click writer update add to next publish', action: 'Open the setting in Site settings', group: 'Project', icon: <Upload />, run: () => void openProjectSettings('publishPostsLive') },
       // The project's to-do list (#1927, #2890), in the status bar's Notes & tasks popover: shown, or ready for a new task.
       { id: 'tasks', label: 'Project tasks', keywords: 'to-do todo list checklist follow-up work remaining private', action: 'Open the to-do list in Notes & tasks', group: 'Project', icon: <ListTodo />, run: () => showProjectTasks(false) },
       ...(snap.readOnly ? [] : [{ id: 'add-task', label: 'Add a project task…', keywords: 'to-do todo new task checklist follow-up reminder', action: 'Type a new task in Notes & tasks', group: 'Project', icon: <ListTodo />, run: () => showProjectTasks(true) }]),
@@ -329,6 +328,8 @@ export function CommandMenu() {
       { id: 'tablet', label: 'Preview at tablet width', group: 'View', icon: <Tablet />, run: () => setViewport(VIEWPORT_PRESETS.tablet) },
       { id: 'phone', label: 'Preview at phone width', group: 'View', icon: <Smartphone />, run: () => setViewport(VIEWPORT_PRESETS.phone) },
       { id: 'export', kbd: '⌘E', label: 'Publish or export your website…', keywords: 'export publish deploy host upload download zip folder', action: 'Open Publish', group: 'Project', icon: <Upload />, run: () => setState({ modal: { kind: 'export' } }) },
+      // After Publish: both start with the word, and a tie goes to the one listed first, so "Publish" + Enter opens Publish.
+      { id: 'publish-posts-live', label: 'Publish the site with each post', keywords: 'publish post blog live site host automatically one click writer update add to next publish', action: 'Open the setting in Site settings', group: 'Project', icon: <Upload />, run: () => void openProjectSettings('publishPostsLive') },
       // Both are the host's own (#1809): a guest in someone else's live session has neither Export nor Share.
       ...(remote
         ? []

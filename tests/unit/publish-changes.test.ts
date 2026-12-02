@@ -746,7 +746,7 @@ describe('Publish changes', () => {
 describe('Update live site from Content (#3068)', () => {
   type Toasted = { id: number; text: string; kind: string; action?: { label: string; run: () => void; opening?: string } };
   const toasts = () => store.getState().toasts as unknown as Toasted[];
-  const offer = () => toasts().find((t) => t.action?.label === 'Update live site');
+  const offer = () => toasts().find((t) => t.action?.label === 'Publish changes');
   const status = (bindingId = BINDING.id) => ({ state: 'changes', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: 'https://bookshop.netlify.app/', hostTarget: { bindingId, host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state: 'changes' } });
   const fresh = (extra: Record<string, unknown> = {}) => {
     open(clean, extra);
@@ -767,7 +767,7 @@ describe('Update live site from Content (#3068)', () => {
     expect(changes.liveUpdateTarget(store.getState())).toBeNull();
   });
 
-  it('offers Update live site with a change to the website, publishing nothing until it is clicked, then publishes once', async () => {
+  it('offers Publish changes with a change to the website, publishing nothing until it is clicked, then publishes once', async () => {
     fresh();
     changes.sayWebsiteChange('Published: it is on the website once bookshop.netlify.app is updated.', 'w1');
     const t = offer();
@@ -782,20 +782,24 @@ describe('Update live site from Content (#3068)', () => {
     expect(store.getState().publishOpen).toBe('focus');
     await until(() => host.publishes.length === 1);
     expect(host.publishes[0]).toMatchObject({ bindingId: BINDING.id });
-    // Clicked again (a later notice) while it runs: the publish under way is shown, and none is started.
+    // A later notice clicked while it runs: the publish under way started before that change and doesn't carry it, so
+    // it says so, starts none, and the offer stays up for once it finishes.
     store.setState({ publishOpen: false });
     changes.sayWebsiteChange('Moved to drafts: it comes off the website once bookshop.netlify.app is updated.', 'w1');
-    offer()!.action!.run();
-    expect(store.getState().publishOpen).toBe('focus');
+    const later = offer()!;
+    later.action!.run();
+    expect(store.getState().publishOpen).toBe(false);
+    expect(toasts().map((x) => x.text)).toContain('A publish already under way doesn’t include this change. Publish again once it finishes.');
     await tick();
     expect(host.publishes).toHaveLength(1);
+    expect(offer()?.id).toBe(later.id);
   }, 10_000);
 
   it('keeps one offer at a time, and says a change plainly with no host to update', () => {
     fresh();
     changes.sayWebsiteChange('Published: one.', 'w1');
     changes.sayWebsiteChange('Published: two.', 'w1');
-    expect(toasts().filter((t) => t.action?.label === 'Update live site').map((t) => t.text)).toEqual(['Published: two.']);
+    expect(toasts().filter((t) => t.action?.label === 'Publish changes').map((t) => t.text)).toEqual(['Published: two.']);
     fresh({ publishStatus: null });
     changes.sayWebsiteChange('Published: it is on the website from the next export.', 'w1');
     expect(toasts()).toEqual([expect.objectContaining({ text: 'Published: it is on the website from the next export.', kind: 'success' })]);
