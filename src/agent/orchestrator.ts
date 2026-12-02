@@ -46,6 +46,7 @@ import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
 import { isSampleFinding } from '@engine/sample-content';
+import { asksAboutLivePage, WEB_PAGE_ADDRESS_GUIDANCE, newWebRoom, type WebPageHost } from './web-page-tool';
 import { attachedFileChars, attachedFileLabel, attachedFileMap, attachedFilesContext, messageTextFiles } from './attached-files';
 import { checkTextFiles } from '@shared/chat-text-files';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
@@ -130,6 +131,13 @@ export const LIMITS = {
 
 /** How many places in components that are not reusable yet the result card names; the rest are counted. */
 const REUSABILITY_CHECKS = 5;
+
+/**
+ * What the author typed as their answer to a question, or null when they chose what it offered (the model's words, or a
+ * picture's name), or the app itself asked it. A stored question that cannot be read has none.
+ */
+const typedAnswer = (q: NonNullable<ChatMessage['questions']>[number] | null | undefined): string | null =>
+  q && typeof q.answered === 'string' && Array.isArray(q.choices) && !q.choices.includes(q.answered) && !q.answeredAssetId && !q.formRouting && !q.own ? q.answered : null;
 
 /** Tools that ask the user a question and wait for the answer. */
 const QUESTION_TOOLS = new Set(['request_clarification', 'request_wider_scope']);
@@ -301,6 +309,8 @@ export interface OrchestratorDeps {
    * are never offered.
    */
   endpoints?(session: RunSession, runId: string, signal: AbortSignal): EndpointToolHost | null;
+  /** One run's reads of the web pages its author names (#3270), ended with `signal`; without it the tool is never offered. */
+  webPages?(signal: AbortSignal): WebPageHost;
   onBusyChange(busy: boolean): void;
   /** Whether code components may be created or edited (Developer mode). */
   codeEnabled?(): Promise<boolean>;
@@ -1362,7 +1372,7 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean, destination: string): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained, destination) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '');
+  return modeInstructions(state, run, constrained, destination) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '') + (run.webPageAsked && !offered('fetch_web_page') ? WEB_PAGE_ADDRESS_GUIDANCE : '');
 }
 
 /** Sections and elements the author locked (#2404): only told to a run that can change the site while the project has one. */
@@ -2940,6 +2950,18 @@ export class Orchestrator {
     /** The text files this request attached (#1925), and every one its run may read: these and the earlier requests' it hears. */
     const requestFiles = messageTextFiles(userMsg);
     const attachedFiles = attachedFileMap([...earlier, userMsg]);
+    /**
+     * The web pages this run may read (#3270): those the author's own words name, in this request (or the one a
+     * "Continue" carries on), in an earlier one, or in an answer they typed. Never a pinned note's words, a choice the
+     * model wrote, or a collaborator's request, whose run never reaches the web from the host's computer.
+     */
+    const webPages = delegation ? null : (this.deps.webPages?.(signal) ?? null);
+    const webRoom = newWebRoom(capabilities.contextWindowTokens);
+    if (webPages) {
+      const typed = (m: ChatMessage) => (Array.isArray(m.questions) ? m.questions : []).flatMap((q) => typedAnswer(q) ?? []);
+      for (const m of earlier) for (const said of m.role === 'user' ? (typeof m.text === 'string' ? [m.text] : []) : typed(m)) webPages.name(maskMentions(withoutNoteFeedback(said)), true);
+      webPages.name(masked);
+    }
     /** The run's tools, with update_project_brief when the author's message asked to change the brief. A narrower scope
      *  keeps it: the brief and the to-do list are the author's private notes, so the tools' own grants pass a page's or a
      *  selection's scope check without widening it (#2272). */
@@ -2965,9 +2987,11 @@ export class Orchestrator {
     // Content mode (#2407) has the last word on what is offered, whatever the request, its scope or the brief asks for.
     const stopAsked = asksAboutStopping(gateText);
     const importAsked = asksAboutImportingPosts(gateText);
+    const webPageAsked = !!webPages && asksAboutLivePage(masked);
     /** The run's tools with each tool group open as `open` says. */
     const buildTools = (open: (g: ToolGroup) => boolean): RunTools => contentModeRun(withLibraryTools(withBriefTool({
       ...(stopAsked ? { stopAsked } : {}),
+      ...(webPageAsked ? { webPageAsked } : {}),
       ...(importAsked || (open('import_posts') && !groupAsked.import_posts) ? { importAsked: true } : {}),
       ...toolsForRun({
         editor,
@@ -3015,6 +3039,7 @@ export class Orchestrator {
         ...(notesWanted?.list ? { notesRequest: notesWanted } : {}),
         attachedImages: !!userMsg.images?.length,
         attachedFiles: attachedFiles.size > 0,
+        ...(webPages?.named() ? { webPages: true } : {}),
         ask,
         focused: onlyFocused,
         page: authority.kind === 'page' && Object.hasOwn(session.state.pages, authority.pageId) ? { route: session.state.pages[authority.pageId].route } : null,
@@ -3054,6 +3079,8 @@ export class Orchestrator {
     const previous = previousTurn?.result;
     // An unfinished request that changed the site carries on only while its changes are known to be in it.
     const continuing = !ask && CONTINUE.test(userMsg.text) && canCarryOn(previousTurn);
+    // A request carried on reads exactly what it named, its queries too; a "continue" that carries on nothing does not.
+    if (continuing && requestGate) webPages?.name(maskMentions(requestGate));
     if (continuing) {
       // Carried as they were, Content mode or not: pages owed from before it was turned on are still named as unfinished.
       for (const p of previous!.unfinished ?? []) rememberPage(wanted, { title: p.title, ...(p.route ? { route: p.route } : {}), ...(p.existing ? { existing: p.existing } : {}), reason: 'carried' });
@@ -3449,6 +3476,9 @@ export class Orchestrator {
             // Stop settles the question too; the run is stopping, not working again.
             if (signal.aborted) return resolve(a);
             this.setStatus(resume);
+            // An address the author typed as their answer is one they named; a choice offered is the model's own words.
+            const typed = typedAnswer(msg.questions?.find((q) => q.id === id));
+            if (typed) webPages?.name(maskMentions(withoutNoteFeedback(typed)));
             if (widen && (a === yes || TYPED_YES.test(a))) {
               authority = { kind: 'site' };
               // The request's own context says so too, so its allowedScope never contradicts the answer (#1961).
@@ -3472,7 +3502,7 @@ export class Orchestrator {
         };
         // Each question is added to the turn, so earlier questions and their answers stay with it.
         // Only the app's own question about where a form sends (approveRouting) carries its review, for its dialog.
-        (msg.questions ??= []).push({ id, text: question, choices: offered, ...(widen ? { widen: true } : {}), ...(!widen && descriptions?.some((d) => d) && descriptions.length === choices.length ? { choiceDescriptions: descriptions } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}), ...(!widen && own?.detail ? { detail: own.detail } : {}) });
+        (msg.questions ??= []).push({ id, text: question, choices: offered, ...(widen ? { widen: true } : {}), ...(!widen && descriptions?.some((d) => d) && descriptions.length === choices.length ? { choiceDescriptions: descriptions } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}), ...(!widen && own ? { own: true } : {}), ...(!widen && own?.detail ? { detail: own.detail } : {}) });
         run.learn?.({ type: 'question', question: msg.questions.at(-1) });
         this.setStatus('awaiting-input');
         this.emitMessage(msg, runId);
@@ -3934,6 +3964,7 @@ export class Orchestrator {
       ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal, runId) } : {}),
       ...(endpointHost ? { endpoints: endpointHost } : {}),
       attachedFile: (id) => attachedFiles.get(id) ?? null,
+      ...(webPages ? { webPages: { read: (url: string) => webPages.read(url), room: () => webRoom.left(turns), took: (chars: number) => webRoom.took(chars) } } : {}),
       ...(groupPossible('download') ? { makeDownload: (file: { name: string; format: DownloadFormat; content: string; bytes: number }) => keepDownload(file) } : {}),
       ask: (question, choices, widenScope, images, descriptions) => askUser(question, choices, widenScope, images, 'running', undefined, undefined, descriptions),
       // The app's own question (#1964, #1974), worded by the tool from what the main process found, with what it would
