@@ -167,8 +167,8 @@ const NOT_YET = Object.freeze({ ok: false, reason: 'failed', messages: [] });
 
 /**
  * Where the browser keeps the cart's ID: in its storage, or for this page alone where storage is refused. Once storage
- * refuses a change (full), the page keeps its cart to itself from then on: it never goes back to an ID it has moved on
- * from, and never writes its own over a cart another tab has kept there since.
+ * refuses a change (full), the page keeps its cart to itself until the key is free or its own again: it never goes
+ * back to an ID it has moved on from, and never writes its own over a cart another tab has kept there since.
  */
 function storedId(key) {
 	let kept = null;
@@ -184,9 +184,11 @@ function storedId(key) {
 		},
 		set(id) {
 			kept = id;
-			if (own) return;
 			try {
+				const there = localStorage.getItem(key);
+				if (own && there !== null && there !== id) return;
 				localStorage.setItem(key, id);
+				own = false;
 			} catch {
 				own = true;
 			}

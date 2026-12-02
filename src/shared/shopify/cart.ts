@@ -727,21 +727,25 @@ export function cartController(opts: CartControllerOptions) {
       }
       set({ checkingOut: true });
       const attempt = ++handoffs;
+      // A later checkout (after Back) is never given back by what this one leaves behind.
+      const giveBack = () => {
+        if (attempt === handoffs && state.checkingOut) set({ checkingOut: false });
+      };
       const handoff = queue(async () => {
         let r: CartResponse;
         try {
           r = await opts.run({ type: 'checkout' });
         } catch {
-          set({ checkingOut: false });
+          giveBack();
           return failed('failed', 'checkout-failed');
         }
         take(r, null);
         if (r.expired) {
-          set({ checkingOut: false });
+          giveBack();
           return { ok: false, reason: 'expired', messages: [] };
         }
         if (!r.cart || !r.cart.lines.length || !r.cart.complete || !r.checkoutUrl || !opts.navigate) {
-          set({ checkingOut: false });
+          giveBack();
           return failed('failed', r.cart && !r.cart.complete ? 'incomplete' : 'checkout-failed');
         }
         // The page stays held (checkingOut) while the browser leaves it, and is given back if it is still here after
@@ -749,9 +753,10 @@ export function cartController(opts: CartControllerOptions) {
         try {
           opts.navigate(r.checkoutUrl);
         } catch {
-          set({ checkingOut: false });
+          giveBack();
           return failed('failed', 'checkout-failed');
         }
+        if (disposed) return { ok: true, warnings: [] };
         unhold();
         hold = setTimeout(() => {
           hold = null;

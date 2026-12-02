@@ -571,6 +571,27 @@ describe('checkout', () => {
     expect(navigate).toHaveBeenCalledTimes(2);
   });
 
+  it('never lets a checkout the buyer came back from give back a later one when it fails', async () => {
+    const shop = memoryShop();
+    const run = cartService(shop.client, memoryIds(), { connection: LIVE });
+    const navigate = vi.fn();
+    const cart = cartController({ run, checkout: 'live', navigate });
+    await cart.add(A);
+    shop.hold();
+    shop.fault('getCheckout', { kind: 'network', commit: false });
+    const first = cart.checkout();
+    void cart.resume();
+    const second = cart.checkout();
+    shop.release();
+    expect((await first).ok).toBe(false);
+    // The second is still on its way: the page stays held for it.
+    expect(cart.state.checkingOut).toBe(true);
+    expect(await cart.add(B)).toMatchObject({ ok: false, reason: 'checking-out' });
+    expect((await second).ok).toBe(true);
+    expect(navigate).toHaveBeenCalledOnce();
+    cart.dispose();
+  });
+
   it('gives the cart back when the browser cannot leave for checkout', async () => {
     const { cart, navigate } = setup();
     await cart.add(A);
