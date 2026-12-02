@@ -203,8 +203,8 @@ describe('an export’s staging folder', () => {
     const refused = await (await openProject(false, unreadable)).exportStatic('folder');
     expect(refused).toMatchObject({ ok: false, message: expect.stringContaining('The website’s public variables could not be read from this project’s .env, so it wasn’t built.') });
     expect(env.builds).toEqual([]);
-    // Held (Maintenance, #2616), the website is its holding page alone: none is read, so the same .env stops nothing,
-    // and none is said to be missing. (The stand-in build writes no holding page, which the export then looks for.)
+    // Held (Maintenance, #2616), the website is its holding page alone, which reads none of them: the same .env stops
+    // nothing, and none is said to be missing. (The stand-in build writes no holding page, which the export looks for.)
     const held = await openProject(false, (dir, state) => {
       unreadable(dir);
       state.site.visibility = 'maintenance';
@@ -212,6 +212,15 @@ describe('an export’s staging folder', () => {
     const heldDone = await held.exportStatic('folder');
     expect(env.builds).toEqual([{ publicEnv: {}, dotenv: false }]);
     expect(JSON.stringify(heldDone)).not.toMatch(/PUBLIC_MAP_KEY|public variables/);
+    // Those .env does give are still given, for declarations of the project's own that need them as it builds.
+    env.builds = [];
+    const heldSet = await openProject(false, (dir, state) => {
+      declare(dir);
+      state.site.visibility = 'maintenance';
+    });
+    const heldSetDone = await heldSet.exportStatic('folder');
+    expect(env.builds).toEqual([{ publicEnv: { PUBLIC_MAP_KEY: 'pk_123', PUBLIC_EMPTY: '' }, dotenv: false }]);
+    expect(JSON.stringify(heldSetDone)).not.toContain('PUBLIC_FEED_URL');
   });
 
   it('is removed when the export ends, whether it worked or not', async () => {

@@ -49,15 +49,18 @@ describe('endpointDiagnostics', () => {
       });
 
       it('names a default import of either module, which has none, and leaves a namespace import alone (#3041)', () => {
-        const text = "import env from '$app/env/public';\nimport * as all from '$app/env/private';\nimport secrets, { CRM_KEY } from '$app/env/private';\nexport const GET = () => new Response(env.PUBLIC_MAP_KEY + all.CRM_KEY + secrets + CRM_KEY);\n";
+        const text = "import env from '$app/env/public';\nimport * as all from '$app/env/private';\nimport secrets, { CRM_KEY } from '$app/env/private';\nimport { default as named } from '$app/env/public';\nexport const GET = () => new Response(env.PUBLIC_MAP_KEY + all.CRM_KEY + secrets + CRM_KEY + named);\n";
         const found = endpointDiagnostics(language, text, ['PUBLIC_MAP_KEY', 'CRM_KEY']);
-        expect(found.map((d) => [d.line, d.column, d.severity, d.message.split(':')[0]])).toEqual([
+        const said = (d: { line: number; column: number; severity: string; message: string }) => [d.line, d.column, d.severity, d.message.split(':')[0]];
+        expect(found.map(said)).toEqual([
           [1, 7, 'error', '$app/env/public has no default export'],
-          [3, 7, 'error', '$app/env/private has no default export']
+          [3, 7, 'error', '$app/env/private has no default export'],
+          [4, 9, 'error', '$app/env/public has no default export']
         ]);
         expect(found[0].message).toContain("import { PUBLIC_MAP_KEY } from '$app/env/public'");
-        // A project of its own declarations is not second-guessed.
-        expect(endpointDiagnostics(language, text, null)).toEqual([]);
+        // Whoever declares the variables, SvelteKit makes neither module a default export; a name is theirs to check.
+        expect(endpointDiagnostics(language, text, null).map(said)).toEqual(found.map(said));
+        expect(endpointDiagnostics(language, "import { ANYTHING } from '$app/env/private';\n", null)).toEqual([]);
       });
 
       it('clears once every imported name is declared', () => {

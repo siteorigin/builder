@@ -11425,13 +11425,14 @@ export class Controller {
     // A static website has its public variables built in (#3041): those the copy's declarations name (src/env-names.json)
     // with the values .env on this computer gives them, read from the project, as the copy has no .env. Only public ones:
     // no private value ever reaches the build this way. A site with a server, a Node.js server's included, reads them
-    // where it runs, as it does its private ones; a holding page reads none.
+    // where it runs, as it does its private ones. A holding page reads none of the site's, so for one they are given
+    // as far as they can be read, and none missing, or a .env that can't be read, stops it or is said.
     let publicEnv: { values: Record<string, string>; missing: string[] } = { values: {}, missing: [] };
-    if (!runsOnNode(live.site) && !holding) {
+    if (!runsOnNode(live.site)) {
       try {
         publicEnv = await readPublicEnvValues(s.dir, await readDeclaredEnvNames(project));
       } catch (e) {
-        return { ok: false, message: `The website’s public variables could not be read from this project’s .env, so it wasn’t built. ${e instanceof Error ? e.message : String(e)}`, warnings: [] };
+        if (!holding) return { ok: false, message: `The website’s public variables could not be read from this project’s .env, so it wasn’t built. ${e instanceof Error ? e.message : String(e)}`, warnings: [] };
       }
     }
     job?.stage({ phase: 'build' });
@@ -11514,7 +11515,7 @@ export class Controller {
     const warnings = () => notes.map((n) => n.message);
     if (snap.unsaved) warn(snap.unsaved);
     // A public variable .env on this computer doesn't set went out without a value: the site's code reads none (#3041).
-    if (!opts.review && publicEnv.missing.length) notes.push({ message: publicEnvMissingNote(publicEnv.missing, opts.deploy ? 'publish' : 'export'), destination: { kind: 'siteSection', section: 'site-endpoints' } });
+    if (!opts.review && !holding && publicEnv.missing.length) notes.push({ message: publicEnvMissingNote(publicEnv.missing, opts.deploy ? 'publish' : 'export'), destination: { kind: 'siteSection', section: 'site-endpoints' } });
     if (!opts.review && !opts.deploy && hostChecks && passwordProtected(live.site)) notes.push({ message: HOST_PASSWORD_EXPORT_NOTE, destination: { kind: 'site', field: 'visibility' } });
     notes.push(...hostRuleMessages(live).map((message): ExportNote => ({ message, destination: { kind: 'site', field: 'redirects' } })));
     // Only Apache and LiteSpeed read .htaccess: a full site's host would serve one the build carries (the project's own,
