@@ -70,6 +70,19 @@
     height: 14px;
     color: var(--text-3);
   }
+  /* The heading and its count on one line. Where a wider font leaves no room for both (Linux's sans at the sidebar's
+     200px minimum, say), the count wraps to a second line that is never shown, rather than pushing the heading out
+     of the button: the meter still shows the count. */
+  .get-started-label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 6px;
+    height: 20px;
+    overflow: hidden;
+  }
   .get-started-title {
     flex: none;
     font-size: 13px;
@@ -106,8 +119,14 @@
     .gs-count-slash {
       display: inline;
     }
+    /* The few pixels "Get started" and "0/5" need side by side, from the button's own gaps and its end padding. */
     .get-started-toggle {
       position: relative;
+      gap: 4px;
+      padding-inline-end: 2px;
+    }
+    .get-started-label {
+      column-gap: 4px;
     }
     .gs-step {
       gap: 7px;

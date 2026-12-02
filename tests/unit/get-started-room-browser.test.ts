@@ -301,6 +301,19 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         `(() => { const t = document.querySelector('.get-started-toggle'); return t.scrollWidth > t.clientWidth + 0.5; })()`
       );
       expect(toggleCut).toBe(false);
+      // At the default font the count stays, as "0/5", on the heading's line.
+      const count = () => page.evaluate<{ shown: boolean; slash: boolean }>(
+        `(() => { const t = document.querySelector('.get-started-label').getBoundingClientRect(); const c = document.querySelector('.get-started-count').getBoundingClientRect(); return { shown: c.top >= t.top - 0.5 && c.bottom <= t.bottom + 0.5 && c.right <= t.right + 0.5, slash: getComputedStyle(document.querySelector('.gs-count-slash')).display !== 'none' }; })()`
+      );
+      expect(await count()).toEqual({ shown: true, slash: true });
+      // A wider font (Linux's fallback sans, here Verdana) has no room for both: the count steps aside, the heading
+      // stays whole and in the button.
+      await page.addStyleTag({ content: '.get-started { font-family: Verdana, "DejaVu Sans", sans-serif !important }' });
+      expect(await page.evaluate<boolean>(`(() => { const t = document.querySelector('.get-started-toggle'); return t.scrollWidth > t.clientWidth + 0.5; })()`)).toBe(false);
+      expect(
+        await page.evaluate<boolean>(`(() => { const t = document.querySelector('.get-started-title'); const b = document.querySelector('.get-started-toggle').getBoundingClientRect(); const r = t.getBoundingClientRect(); return t.scrollWidth <= t.clientWidth && r.right <= b.right + 0.5; })()`)
+      ).toBe(true);
+      expect((await count()).shown).toBe(false);
     } finally {
       await page.context().close();
     }
