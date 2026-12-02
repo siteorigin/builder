@@ -3965,7 +3965,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
       await page.evaluate("window.__settlePublish({ ok: false, code: 'auth-rejected', message: 'Cloudflare refused the API token. It may be mistyped, rolled or expired: create a new token, then connect again.', warnings: [] })");
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
-      expect(await page.getByTestId('publish-target').innerText()).toContain('refused the saved token');
+      expect(await page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Cloudflare accepts the account again.');
       await host().getByRole('button', { name: 'Disconnect' }).click();
       await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
       await host().getByRole('button', { name: 'Test and connect' }).click();
@@ -4216,7 +4216,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await host().waitFor();
         await expect.poll(() => host().getByTestId('cloudflare-permission').innerText()).toContain('Account › Workers Scripts › Edit');
         // Cloudflare already said no: nothing is built for it.
-        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Cloudflare refused the saved token.');
+        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Cloudflare accepts the account again.');
         expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
         await publishButton().click({ force: true });
         expect(await page.evaluate('window.__publishes.length')).toBe(0);
@@ -4237,7 +4237,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await chooseDestination(page, 'Netlify');
         await radio('Site with server').click();
         await expect.poll(() => radio('Site with server').getAttribute('aria-checked')).toBe('true');
-        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Cloudflare refused the saved token.');
+        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Cloudflare accepts the account again.');
         expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
         // A Worker in an account the token may use is chosen: the full site publishes there.
         await showCloudflare();
@@ -4259,7 +4259,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await radio('Site with server').click();
         await expect.poll(() => radio('Site with server').getAttribute('aria-checked')).toBe('true');
         await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-api on Studio’s Cloudflare');
-        expect(await page.getByTestId('publish-target').innerText()).toContain('Cloudflare refused the saved token.');
+        expect(await page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Cloudflare accepts the account again.');
         expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
       });
 
@@ -4575,7 +4575,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await netlify().getByRole('button', { name: 'Try again' }).click();
     await page.waitForTimeout(200);
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
-    expect(await page.getByTestId('publish-target').innerText()).toContain('refused the saved token');
+    expect(await page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Netlify accepts the account again.');
   });
 
   it('holds Publish once Netlify refuses the saved token, on whichever host is shown, until it is replaced', async () => {
@@ -4583,7 +4583,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('it may have been revoked');
     await chooseDestination(page, 'Vercel');
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
-    expect(await page.getByTestId('publish-target').innerText()).toContain('refused the saved token');
+    expect(await page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Netlify accepts the account again.');
     await chooseDestination(page, 'Netlify');
     await netlify().getByRole('button', { name: 'Replace token' }).click();
     await page.evaluate('window.__listAnswer = undefined');

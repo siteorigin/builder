@@ -156,7 +156,7 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
     if (!token.trim()) return setProblem({ at: 'connect', message: 'Paste your Vercel access token, then test it.' });
     void run('connect', async () => {
       // A token replacing a refused one takes that account's place; any other is another account's, beside it.
-      const r = await api.project.hostingConnect('vercel', token, replacing ? connectionId : undefined);
+      const r = replacing && connectionId ? await api.project.hostingConnect('vercel', token, connectionId) : await api.project.hostingConnect('vercel', token);
       if (!r.ok) {
         if (mounted.current) focusNext.current = 'token';
         return r.message;
