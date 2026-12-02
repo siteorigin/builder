@@ -139,7 +139,7 @@ export type PostShown = { kind: 'post'; ref: PostRef | null; title: string; draf
 
 const named = (ref: PostRef, e: EntryDoc): PostShown => ({ kind: 'post', ref, title: typeof e.title === 'string' && e.title ? e.title : 'Untitled', draft: e.draft !== false });
 
-export function postShown(state: ProjectState, workspace: 'write' | 'preview', post: PostRef | null, at: string | null, listed: string | null = null): PostShown {
+export function postShown(state: ProjectState, workspace: 'write' | 'preview', post: PostRef | null, at: string | null, listed: string | null = null, index = false): PostShown {
   if (workspace === 'preview' && at !== null) {
     // As the canvas resolves an address (lib/template-view viewAt): an entry's page first, then the site's pages.
     const same = (route: string) => route === at || route === `${at}/`;
@@ -151,8 +151,8 @@ export function postShown(state: ProjectState, workspace: 'write' | 'preview', p
   const entry = postAt(state, post);
   if (entry && post) return named(post, entry);
   // None open: the workspace, named as its list's head names it (the collection it shows, by its own name, or Content
-  // while the project has no collection yet).
-  const collection = listedCollection(state, listed, post);
+  // while the sidebar shows all the collections, or the project has none yet).
+  const collection = index ? undefined : listedCollection(state, listed, post);
   return { kind: 'post', ref: null, title: collection ? collection.settings.name : 'Content', draft: false };
 }
 

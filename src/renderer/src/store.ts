@@ -325,6 +325,11 @@ export interface State {
    * list's head.
    */
   contentCollection: string | null;
+  /**
+   * Whether the Content sidebar shows its top level, the project's collections, rather than one collection's entries
+   * (lib/actions showContentIndex). An entry may stay open in the writer beside it.
+   */
+  contentIndex: boolean;
   /** Whether the Posts workspace shows its writer, or the post on the canvas as visitors see it. */
   postView: 'write' | 'preview';
   /**
@@ -696,6 +701,7 @@ const live = create<State>((set) => ({
   pageReveal: null,
   post: null,
   contentCollection: null,
+  contentIndex: false,
   postView: 'write',
   postPreviewAt: null,
   sitePreviewAt: null,

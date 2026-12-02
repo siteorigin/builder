@@ -1,6 +1,6 @@
 import './PostsPanel.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowLeft, Bold, Check, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, Heading3, Heading4, ImageOff, ImagePlus, Info, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, Library, ListOrdered, Minus, Newspaper, Pilcrow, Plus, Quote, Redo2, Search, Send, SquareCode, Table, TriangleAlert, Undo2, Unlink, Upload } from 'lucide-react';
+import { ArrowLeft, Bold, Check, ChevronRight, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, Heading3, Heading4, ImageOff, ImagePlus, Info, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, LayoutTemplate, Library, ListOrdered, Minus, Newspaper, Pilcrow, Plus, Quote, Redo2, Search, Send, Settings2, SquareCode, Table, TriangleAlert, Undo2, Unlink, Upload } from 'lucide-react';
 import type { Collection, EntryDoc, ImageValue, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
@@ -44,7 +44,8 @@ import { MAX_POST_TITLE, futureDateWarning, futureDraftNote, futurePublishChoice
 import { PostTermFields, postTaxonomies } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
-import { openSeoView, setMode } from '../lib/actions';
+import { closeOpenEntry, openLayout, openSeoView, setMode, showContentIndex } from '../lib/actions';
+import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { visitAddress } from './Canvas';
 import { SeoInlineActions, subjectKey, useDocumentPreview, useTypedSeo } from './SeoPreview';
 import { Hideable, useShownValue } from '../lib/hideable';
@@ -175,6 +176,59 @@ function unlinkSelection(root: HTMLElement): void {
  * The Posts workspace's main area: the post chosen in the Posts panel, written on a page of its own, centred and
  * comfortably wide. Stays mounted while hidden (another panel, the preview), so nothing typed, and no caret, is lost.
  */
+/**
+ * Where the writer is in Content, as a breadcrumb at the start of its bar: Content, then the collection, then the open
+ * entry. Content goes up to the project's collections and the collection to its entries, each closing the entry open
+ * here once it is saved (it stays open when it could not be). The last is where the writer is, and is not a link.
+ */
+function ContentCrumbs({ collection, entryTitle, noun }: { collection?: Collection; entryTitle?: string; noun?: string }) {
+  const name = collection?.settings.name;
+  const sep = <ChevronRight className="post-crumb-sep" aria-hidden="true" />;
+  return (
+    <nav className="post-crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li>
+          {collection ? (
+            <Tooltip state={entryTitle !== undefined ? `Close this ${noun} and show all collections` : 'Show all collections'}>
+              <button className="post-crumb" onClick={() => void showContentIndex(entryTitle !== undefined)}>
+                Content
+              </button>
+            </Tooltip>
+          ) : (
+            <span className="post-crumb current" aria-current="page">
+              Content
+            </span>
+          )}
+        </li>
+        {collection && (
+          <li>
+            {sep}
+            {entryTitle !== undefined ? (
+              <Tooltip state={`Close this ${noun} and show ${name}`}>
+                <button className="post-crumb" onClick={() => void closeOpenEntry()}>
+                  <span className="ellipsis">{name}</span>
+                </button>
+              </Tooltip>
+            ) : (
+              <span className="post-crumb current ellipsis" aria-current="page">
+                {name}
+              </span>
+            )}
+          </li>
+        )}
+        {entryTitle !== undefined && (
+          <li className="post-crumb-entry">
+            {sep}
+            <span className="post-crumb current ellipsis" aria-current="page">
+              {entryTitle.trim() || 'Untitled'}
+            </span>
+          </li>
+        )}
+      </ol>
+    </nav>
+  );
+}
+
 export function PostWriter({ hidden }: { hidden: boolean }) {
   const snap = useStore((s) => s.snapshot);
   const state = snap?.state;
@@ -184,6 +238,16 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
   const post = useStore((s) => s.post);
   // With nothing open: what to do next, for the collection the list shows (lib/content nothingOpenNote).
   const listed = useStore((s) => (s.snapshot ? listedCollection(s.snapshot.state, s.contentCollection, s.post) : undefined));
+  /** The sidebar shows Content's collections rather than one collection's entries. */
+  const atIndex = useStore((s) => s.contentIndex);
+  /** A collection's settings, from the bar over its entries. */
+  const [schema, setSchema] = useState<string | null>(null);
+  const canChange = !guest && !readOnly;
+  // Who can add an entry, as the list's New does: the host, and a live session's writing guests while not paused.
+  const role = useStore(shellRole);
+  const paused = useStore(guestHeld);
+  // A copy editor's read-only state carries its grant, which still adds entries; a paused one is `paused`.
+  const canAdd = !(readOnly && !readOnly.copyOnly) && !paused && (role === null || role === 'collaborator' || role === 'copy-editor');
   const exists = useStore((s) => !!(s.snapshot && postAt(s.snapshot.state, s.post)));
   // A writer already open stays while the post is gone from the project (the AI, an Undo): it may hold unsaved text,
   // which it offers to keep. It lets go of the post itself once nothing is left unsaved.
@@ -256,11 +320,38 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
       <div className="post-hold" inert={!!opening} aria-busy={opening ? true : undefined}>
         {post && keep ? (
           <PostEditor key={`${post.collectionId}/${post.entryId}`} post={post} hidden={hidden} />
-        ) : listed ? (
+        ) : listed && atIndex ? (
+          // Content itself: the sidebar's head and the toolbar already name it, so no bar repeats it here.
           <div className="post-none">
-            {isArticleCollection(listed) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
-            <p>{nothingOpenNote(listed)}</p>
+            <Library aria-hidden="true" />
+            <p>Choose a collection to see its entries.</p>
           </div>
+        ) : listed ? (
+          <>
+            {/* The collection's own place: where it is in Content, and its settings and layout. */}
+            <div className="post-bar" role="group" aria-label={listed.settings.name}>
+              <ContentCrumbs collection={listed} />
+              {canChange && (
+                <div className="post-bar-actions">
+                  <button className="btn btn-sm btn-ghost" onClick={() => setSchema(listed.settings.id)}>
+                    <Settings2 aria-hidden="true" /> Collection settings
+                  </button>
+                  {hasDetailPages(listed.settings) && (
+                    <Tooltip state={`The layout every ${entryNounLower(listed)}’s page is shown with`}>
+                      <button className="btn btn-sm btn-ghost" onClick={() => openLayout(listed.settings.id)}>
+                        <LayoutTemplate aria-hidden="true" /> Edit layout
+                      </button>
+                    </Tooltip>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="post-none">
+              {isArticleCollection(listed) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
+              <p>{nothingOpenNote(listed, canAdd)}</p>
+            </div>
+            {schema && <CollectionSchemaDialog collectionId={schema} onClose={() => setSchema(null)} />}
+          </>
         ) : state ? (
           guest ? (
             <div className="post-none">
@@ -1322,6 +1413,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
   const preview = async () => {
     const key = getState().snapshot?.workspaceKey;
+    const from = document.activeElement;
     const away = putAway.current;
     // The preview shows what is saved: text that could not be saved stays in view with its note.
     if (!(await saveAll())) return notSaved(`Part of the ${entryNounLower(collection)} is not saved yet, so the preview would not show it.`);
@@ -1334,6 +1426,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     setMode('preview');
     // Once the canvas shows again; a preview still starting opens the post once it is ready.
     requestAnimationFrame(() => {
+      // The writer (and the button pressed) is hidden now: focus goes to the sidebar's way back to it.
+      const now = document.activeElement;
+      if (!now || now === document.body || now === from || now.closest('[hidden]')) document.querySelector<HTMLElement>('.posts-panel .posts-previewing .btn')?.focus();
       // The preview ended before it began (a page chosen): the canvas stays on the page the editor names (#578).
       if (getState().postView !== 'preview' || getState().post?.entryId !== post.entryId) return;
       const c = getState().snapshot?.state.collections[post.collectionId];
@@ -1630,9 +1725,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   return (
     <>
       <div className="post-bar" role="group" aria-label={`${noun} status and actions`}>
+        <ContentCrumbs collection={collection} entryTitle={entry.title} noun={nounLower} />
         {/* A deleted entry is neither: the band says what it is. */}
         {!gone && (
-          <span className={`badge ${published ? 'green' : ''}`}>
+          <span className={`badge ${published ? 'green' : 'amber'}`}>
             {published && <Check aria-hidden="true" />}
             {published ? 'Published' : 'Draft'}
           </span>
@@ -1675,7 +1771,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             )}
             {paged && (
               <Tooltip state={`See the ${nounLower} on the canvas as visitors will, in the site’s header and footer`}>
-                <button className="btn btn-sm" disabled={held} onClick={() => void preview()}>
+                <button className="btn btn-sm post-preview-btn" disabled={held} onClick={() => void preview()}>
                   <Eye aria-hidden="true" /> Preview in site
                 </button>
               </Tooltip>

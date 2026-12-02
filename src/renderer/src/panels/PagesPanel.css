@@ -105,8 +105,6 @@
   .page-draft.badge,
   .page-review.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; border-radius: var(--r-sm); background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel); }
   .pages-list .page-review.compact svg { width: 11px; height: 11px; color: inherit; }
-  /* On the selected row's tint the badge keeps a solid fill, so its small text stays readable. */
-  .pages-list .page-row.selected :is(.page-draft, .page-review) { background: var(--panel); box-shadow: inset 0 0 0 1px currentColor; }
   /* What matched is set semibold, as the command menu marks it: no underline, so a match never reads as a link. In the
      quieter address line it also takes the next text colour up. */
   .pages-list mark { background: none; color: inherit; font-weight: 600; }

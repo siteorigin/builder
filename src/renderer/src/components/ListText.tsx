@@ -1,7 +1,7 @@
 // The text of the sidebar lists (Pages, Posts): words found by a find field marked where they are, the short dates a
 // row has room for, and the card that shows a row's whole title when the row cuts it short.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { fold, folded } from '../lib/fold';
 
@@ -16,7 +16,36 @@ export { fold, folded };
  * longer cut short (a wider sidebar, titles shown in full), coming back without focus having to move. It is for the
  * eye: the row's accessible name and description already carry both. Keyed by its row, so another row starts afresh.
  */
-export function ListPeek({ row: find, cut, title, route, note }: { row: () => HTMLElement | null | undefined; cut: (row: HTMLElement) => boolean; title: string; route?: string; note?: string }) {
+export function ListPeek({
+  row: find,
+  cut,
+  title,
+  route,
+  note,
+  media,
+  mediaShape = 'wide',
+  meta,
+  text,
+  onPointerEnter,
+  onPointerLeave
+}: {
+  row: () => HTMLElement | null | undefined;
+  cut: (row: HTMLElement) => boolean;
+  title: string;
+  route?: string;
+  note?: string;
+  media?: ReactNode;
+  /** A portrait's frame is taller and shows its top. */
+  mediaShape?: 'wide' | 'tall';
+  meta?: ReactNode;
+  text?: string;
+  /** A card the pointer can reach (a preview's): it stays while pointed at, so its words can be read. */
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
+}) {
+  // With more than the title to show (Content's preview of an entry: its picture, status and opening words), the card
+  // is a fixed width, as a preview is, rather than as wide as its words.
+  const rich = media !== undefined || meta !== undefined || text !== undefined;
   const card = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number; width: number } | null>(null);
   const place = useRef(() => {});
@@ -28,7 +57,7 @@ export function ListPeek({ row: find, cut, title, route, note }: { row: () => HT
     const view = row.closest<HTMLElement>('.panel-body')?.getBoundingClientRect();
     if (view && (r.bottom <= view.top || r.top >= view.bottom)) return setAt(null);
     const left = Math.round((row.closest<HTMLElement>('.side-panel') ?? row).getBoundingClientRect().right + 8);
-    const width = Math.round(Math.max(200, Math.min(320, window.innerWidth - left - 12)));
+    const width = Math.round(Math.max(200, Math.min(rich ? 280 : 320, window.innerWidth - left - 12)));
     // Its height at that width, so a card for a row near the bottom stays on screen.
     el.style.width = `${width}px`;
     const top = Math.round(Math.max(8, Math.min(r.top, window.innerHeight - el.offsetHeight - 8)));
@@ -51,8 +80,11 @@ export function ListPeek({ row: find, cut, title, route, note }: { row: () => HT
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return createPortal(
-    <div ref={card} className="list-peek" aria-hidden="true" style={at ?? { left: 0, top: 0, visibility: 'hidden' }}>
+    <div ref={card} className={`list-peek${rich ? ' rich' : ''}${onPointerEnter ? ' reachable' : ''}`} aria-hidden="true" style={at ?? { left: 0, top: 0, visibility: 'hidden' }} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
+      {media && <span className={`list-peek-media${mediaShape === 'tall' ? ' tall' : ''}`}>{media}</span>}
       <span className="list-peek-title">{title}</span>
+      {meta && <span className="list-peek-meta">{meta}</span>}
+      {text && <span className="list-peek-text">{text}</span>}
       {route && <span className="list-peek-route">{route}</span>}
       {note && <span className="list-peek-route">{note}</span>}
     </div>,

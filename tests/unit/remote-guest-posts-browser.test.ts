@@ -97,7 +97,7 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     expect(errors).toEqual([]);
   });
 
-  const load = async (role: Role, entryId: string, paused = false, shown: ProjectState = state, width = 1280) => {
+  const load = async (role: Role, entryId: string, paused = false, shown: ProjectState = state, width = 1280, ready = '.post-writer .post-bar-actions') => {
     page = await (await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -111,7 +111,7 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
       });
     });
     await page.goto(`${SITE}/`);
-    await page.locator('.post-writer .post-bar-actions').waitFor();
+    await page.locator(ready).waitFor();
   };
   const bar = () => page.locator('.post-bar-actions');
   const optionLabels = async () => {
@@ -158,6 +158,13 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     await terms.locator('.post-terms-add input').fill('Events');
     expect(await terms.locator('.post-terms-add-btn').isDisabled()).toBe(true);
     expect(await terms.locator('.post-terms-hint').textContent()).toBe('No category is called “Events”. Only the host can add one.');
+  });
+
+  it('offers a copy editor the first post of an empty blog', async () => {
+    const empty = applyOperations(createStarterState('blank', 'Acme', false), [{ type: 'collection.create', collectionId: 'posts' }]).state;
+    await load('copy-editor', 'en_none01', false, empty, 1280, '.post-writer .post-none');
+    expect(await page.getByRole('button', { name: 'Write the first post' }).count()).toBe(1);
+    expect(await page.locator('.post-writer .post-none').innerText()).toContain('Write the first post from the sidebar.');
   });
 
   it.each(['collaborator', 'copy-editor'] as const)('locks the writer and adds no draft while a %s’s editing is paused', async (role) => {

@@ -17,7 +17,7 @@ import { activeWorkspace, canvasCovered, panelAfter, workspaceFor } from './work
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
 import { leaveField } from './leave-field';
-import { postAt, postWorkspace } from './posts';
+import { listedCollection, postAt, postWorkspace } from './posts';
 import { withTypedSeo, type TypedSeo } from './seo-preview';
 import type { SeoSubject } from '@shared/seo';
 import { imageDropOps, imageInsertOps, type ImageTarget } from './image-drop';
@@ -2132,8 +2132,58 @@ export async function openCollectionList(collectionId: string, still: () => bool
     toast('That collection is no longer in the site.', 'info');
     return false;
   }
-  setState({ leftTab: 'posts', contentCollection: collectionId, post: null, postView: 'write', postReveal: null });
+  setState({ leftTab: 'posts', contentCollection: collectionId, contentIndex: false, post: null, postView: 'write', postReveal: null });
   return true;
+}
+
+/** Focus a control of the Content sidebar once it has drawn, unless the author has put focus somewhere else meanwhile. */
+function focusContent(selector: string, from: Element | null, fallbacks: string[] = []) {
+  requestAnimationFrame(() => {
+    // Put somewhere else meanwhile (the command menu, another panel): it stays there.
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== from) return;
+    for (const s of [selector, ...fallbacks]) {
+      const el = document.querySelector<HTMLElement>(s);
+      if (el) return el.focus();
+    }
+  });
+}
+
+/**
+ * Content's top level, the project's collections (the sidebar's ‹ Content, the writer's Content crumb). With `close`,
+ * the open entry is saved and let go of first, and stays when it could not be saved; without, it stays open beside
+ * the list. Focus goes to the collection it came from.
+ */
+export async function showContentIndex(close: boolean) {
+  const from = document.activeElement;
+  noteContentChoice();
+  const choice = contentChoiceCount();
+  const open = getState().post;
+  if (close && open) {
+    if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
+    if (choice !== contentChoiceCount() || getState().post !== open) return;
+  }
+  const s = getState();
+  const shown = s.snapshot ? listedCollection(s.snapshot.state, s.contentCollection, s.post)?.settings.id : undefined;
+  setState({ leftTab: 'posts', contentIndex: true, ...(shown ? { contentCollection: shown } : {}), ...(close ? { post: null, postView: 'write' as const, postReveal: null } : {}) });
+  focusContent(shown ? `.posts-panel [data-collection="${CSS.escape(shown)}"]` : '.posts-panel [data-collection]', from);
+}
+
+/**
+ * Close the open entry and show its collection's list (the writer's crumb for the collection): what it holds is saved
+ * first, and it stays open when something could not be. Focus goes to its row.
+ */
+export async function closeOpenEntry() {
+  const open = getState().post;
+  if (!open) return;
+  const from = document.activeElement;
+  noteContentChoice();
+  const choice = contentChoiceCount();
+  if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
+  if (choice !== contentChoiceCount() || getState().post !== open) return;
+  setState({ leftTab: 'posts', post: null, postView: 'write', postReveal: null, contentCollection: open.collectionId, contentIndex: false });
+  // Its row, or where the list is entered when a find or filter hides it.
+  focusContent(`.posts-panel [data-post="${CSS.escape(open.entryId)}"]`, from, ['.posts-panel [role="option"][tabindex="0"]', '.posts-panel .posts-none .btn', '.posts-panel .posts-empty .btn', '.posts-panel .posts-back']);
 }
 
 /**

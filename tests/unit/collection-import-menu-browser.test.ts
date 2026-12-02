@@ -207,7 +207,7 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     const names = await items('courses');
     expect(names.some((t) => t.startsWith('Export as a spreadsheet') && t.includes('to read in a spreadsheet'))).toBe(true);
     expect(names.some((t) => /^Import/.test(t))).toBe(false);
-    expect(await page.getByText('Courses has no entries yet.').count()).toBe(1);
+    expect(await page.getByText('No courses yet.').count()).toBe(1);
     expect(await page.getByTestId('records-import-empty').count()).toBe(0);
   });
 
