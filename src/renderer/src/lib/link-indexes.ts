@@ -1,5 +1,5 @@
 import type { ProjectState } from '@shared/types';
-import { linkableIndexes } from '@shared/archives';
+import { archiveGroupings, archivePages, archiveTerms, groupingName, linkableIndexes, termArchiveKey, termArchiveRoutes } from '@shared/archives';
 
 type Indexes = ReturnType<typeof linkableIndexes>;
 
@@ -29,4 +29,35 @@ export function linkIndexes(state: ProjectState): Indexes {
   const indexes = linkableIndexes(state);
   kept.set(collections, { site: state.site, pages, indexes });
   return indexes;
+}
+
+/** One term of a collection a link can go to the archive of (#3140), with its archive's address while the website has it. */
+export interface LinkTerm {
+  taxonomy: string;
+  id: string;
+  label: string;
+  route?: string;
+}
+
+/**
+ * The terms of `collectionId` a link can go to the archive of, by grouping, in the order their archives come
+ * (categories, tags, then the collection's own groupings): each with its archive's address while it has one, which a
+ * term without a published entry, or of a collection whose term archives are off, has not.
+ */
+export function linkTerms(state: ProjectState, collectionId: string): Array<{ taxonomy: string; name: string; terms: LinkTerm[] }> {
+  const c = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
+  if (!c) return [];
+  const groupings = archiveGroupings(c);
+  if (!groupings.length) return [];
+  const routes = termArchiveRoutes(archivePages(state));
+  return groupings
+    .map((taxonomy) => ({
+      taxonomy,
+      name: groupingName(c, taxonomy),
+      terms: archiveTerms(c, taxonomy).map((t) => {
+        const key = termArchiveKey(collectionId, { taxonomy, id: t.id });
+        return { taxonomy, id: t.id, label: t.label, ...(Object.hasOwn(routes, key) ? { route: routes[key] } : {}) };
+      })
+    }))
+    .filter((g) => g.terms.length > 0);
 }

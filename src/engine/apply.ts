@@ -1676,8 +1676,9 @@ function relabelIndexLinks(state: ProjectState, collectionId: string, from: stri
     if (!Array.isArray(list) || (node.listSources && Object.hasOwn(node.listSources, 'links'))) continue;
     let changed = false;
     const next = list.map((item: Record<string, unknown>) => {
-      const link = item?.link as { type?: unknown; target?: unknown } | undefined;
-      if (link?.type !== 'collection' || link.target !== collectionId || typeof item.label !== 'string' || words(item.label) !== words(from)) return item;
+      const link = item?.link as { type?: unknown; target?: unknown; term?: unknown } | undefined;
+      // A link to one of its terms' archives reads as the term, not the collection (#3140).
+      if (link?.type !== 'collection' || link.target !== collectionId || link.term || typeof item.label !== 'string' || words(item.label) !== words(from)) return item;
       let label: unknown;
       try {
         label = normalizeScalar(schema.fields.label, to, state, `${schema.label} → ${schema.fields.label.label}`, item.label);

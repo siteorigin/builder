@@ -7,7 +7,7 @@ import type { EditorDestination } from '@shared/api';
 import type { ElementRef, GraphNode, InstanceNode, LinkValue, ListItem, NodeTree, OwnerRef, ProjectState, RichListType, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isTextBlock, spanRuns, toRichText } from '@shared/richtext';
-import { collectionIndexRoutes } from '@shared/archives';
+import { archivePages, collectionIndexRoutes, termArchiveKey, termArchiveRoutes } from '@shared/archives';
 import { renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
 import { applyOperations } from '@engine/apply';
 import { BUSINESS_DETAILS, DETAIL_NAMES, detailTexts, says } from '@engine/business-details';
@@ -174,6 +174,13 @@ const indexRoute = (state: ProjectState, id: string): string | undefined => {
   let routes = indexRoutes.get(state);
   if (!routes) indexRoutes.set(state, (routes = collectionIndexRoutes(state)));
   return own(routes, id);
+};
+const termRoutes = new WeakMap<ProjectState, Record<string, string>>();
+/** The address of a link's term archive (#3140), while the website has it. */
+const termRoute = (state: ProjectState, id: string, term: NonNullable<LinkValue['term']>): string | undefined => {
+  let routes = termRoutes.get(state);
+  if (!routes) termRoutes.set(state, (routes = termArchiveRoutes(archivePages(state))));
+  return own(routes, termArchiveKey(id, term));
 };
 const isLink = (v: unknown): v is LinkValue => !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
 const sameLink = (a: LinkValue | undefined, b: LinkValue | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -561,6 +568,11 @@ function linkPart(state: ProjectState, link: LinkValue, path: string): Part | nu
       return route ? { path, kind: 'link', text: route + (link.query ?? ''), blocked: 'This goes to an entry of the site. Choose another destination for it in the inspector.' } : null;
     }
     case 'collection': {
+      // A term's archive by its address, while the website has it (#3140).
+      if (link.term) {
+        const route = termRoute(state, link.target, link.term);
+        return route ? { path, kind: 'link', text: route, blocked: 'This goes to a category’s or tag’s archive. Choose another destination for it in the inspector.' } : null;
+      }
       // Found by the index's address, while the website has one; the collection is chosen in the inspector.
       const route = indexRoute(state, link.target);
       return route ? { path, kind: 'link', text: route, blocked: 'This goes to a collection’s index. Choose another destination for it in the inspector.' } : null;
@@ -593,6 +605,12 @@ export function describeLink(state: ProjectState, link: unknown): string {
     }
     case 'collection': {
       const c = own(state.collections ?? {}, link.target);
+      if (c && link.term) {
+        const t = own(c.settings.taxonomies ?? {}, link.term.taxonomy);
+        const label = own(t?.terms ?? {}, link.term.id)?.label?.trim() || link.term.id;
+        const route = termRoute(state, link.target, link.term);
+        return `${label} archive of ${c.settings.name}${route ? ` (${route})` : ''}`;
+      }
       const route = indexRoute(state, link.target);
       return c ? `${c.settings.name} index${route ? ` (${route})` : ''}` : 'Missing collection';
     }

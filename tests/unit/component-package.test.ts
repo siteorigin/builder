@@ -1081,6 +1081,20 @@ describe('component packages: export and import (#371)', () => {
     await Promise.all([src.s.close(), dest.close()]);
   });
 
+  it('leaves out a button’s link to the source site’s category archive, as its index (#3140)', async () => {
+    const src = await pricingCard();
+    ok(await src.s.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Soil' }] }, { label: 'Blog' }));
+    const root = src.s.state.components[src.rootId];
+    const owner = { kind: 'component' as const, id: src.rootId };
+    const sectionNode = root.tree!.nodes[root.tree!.rootIds[0]] as InstanceNode | ElementNode;
+    const button = ok(await src.s.apply({ operations: [{ type: 'node.insert', owner, parentId: sectionNode.id, slot: 'content', primitive: 'button', text: 'Soil' }] }, { label: 'Button' })).results![0].nodeId as string;
+    ok(await src.s.apply({ operations: [{ type: 'node.setContent', owner, nodeId: button, field: 'link', value: { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil' } } }] }, { label: 'Link' }));
+    const { path, notes } = await exportTo(src.s, src.rootId);
+    expect(notes).toEqual(["A link to this site's pages or documents was left out, as another site doesn't have them."]);
+    expect(readFileSync(path, 'utf8')).not.toContain('"soil"');
+    await src.s.close();
+  });
+
   it('names the project fonts a design uses, by style or site style, and lands them where the project lacks the font (#1418)', async () => {
     const src = await pricingCard();
     const shoreline = { id: 'a_shore', name: 'Shoreline Display', file: 'static/assets/shoreline-1a2b3c4d.woff2', mime: 'font/woff2', bytes: 1000, hash: 'hash-shore', kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family: 'Shoreline Display', weight: '400', style: 'normal' as const } };
