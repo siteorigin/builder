@@ -207,6 +207,18 @@ export const managedDeclarations = (text: string | null): boolean => text === nu
  */
 export const OTHER_DECLARATION_FILES = ['src/env.ts', 'src/env', 'src/env/index.js', 'src/env/index.ts'];
 
+/**
+ * A public variable as a static website's publish reviews it (#3041): whether .env on this computer gives it a value
+ * the website can be built with. Never the value.
+ */
+export interface PublicEnvVariable {
+  name: string;
+  local: boolean;
+}
+
+/** The public variables the project declares, as a static website's publish reviews them; never a private one. */
+export type PublicEnvResult = { ok: true; variables: PublicEnvVariable[] } | { ok: false; message: string };
+
 /** A change to one variable: declared or not (`declare`), and its local value set or removed (`value`, null removes it). */
 export interface EnvChange {
   name: string;

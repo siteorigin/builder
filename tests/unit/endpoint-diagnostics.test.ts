@@ -34,6 +34,18 @@ describe('endpointDiagnostics', () => {
         expect(found[0].message).toMatch(/Environment variables/);
       });
 
+      it('names a declared variable imported from the module that doesn’t have it, public or private (#3041)', () => {
+        const text = "import { PUBLIC_MAP_KEY, CRM_KEY } from '$app/env/private';\nimport { CRM_KEY as k, PUBLIC_FEED_URL, PUBLIC_TYPO } from '$app/env/public';\nexport const GET = () => new Response(PUBLIC_MAP_KEY + CRM_KEY + k + PUBLIC_FEED_URL);\n";
+        const found = endpointDiagnostics(language, text, ['PUBLIC_MAP_KEY', 'CRM_KEY', 'PUBLIC_FEED_URL']);
+        expect(found.map((d) => [d.line, d.column, d.message.split(':')[0]])).toEqual([
+          [1, 9, 'PUBLIC_MAP_KEY is a public variable, which $app/env/private doesn’t have'],
+          [2, 9, 'CRM_KEY is a private variable, which $app/env/public doesn’t have'],
+          [2, 40, 'PUBLIC_TYPO is not a declared environment variable, so the endpoint can’t read it']
+        ]);
+        expect(found[0].message).toContain('import it from $app/env/public');
+        expect(found[1].message).toContain('import it from $app/env/private');
+      });
+
       it('clears once every imported name is declared', () => {
         const text = "import { SEARCH_KEY } from '$app/env/private';\nexport const GET = () => new Response(SEARCH_KEY);\n";
         expect(endpointDiagnostics(language, text, [])).toHaveLength(1);

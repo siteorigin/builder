@@ -220,10 +220,12 @@ describe('syntax-tree code checks', () => {
     expect((await errors(imp('$env/static/private'))).length).toBeGreaterThan(0);
   });
 
-  it('accepts $app/env, refuses server-only $app/env/private, and flags deprecated $app/environment (#2180)', async () => {
+  it('accepts $app/env and $app/env/public, refuses server-only $app/env/private, and flags deprecated $app/environment (#2180)', async () => {
     const imp = (spec: string) => `<script>\n\timport { browser } from '${spec}';\n</script>\n<p>{browser}</p>\n`;
     for (const strict of [false, true]) {
       expect(await errors(imp('$app/env'), strict)).toEqual([]);
+      // A public variable's value goes to the browser by design (#3041): any component reads it.
+      expect(await errors(`<script>\n\timport { PUBLIC_MAP_KEY } from '$app/env/public';\n</script>\n<p>{PUBLIC_MAP_KEY}</p>\n`, strict)).toEqual([]);
       expect((await errors(imp('$app/env/private'), strict)).length).toBeGreaterThan(0);
       expect((await errors(imp('$app/env/./private'), strict)).length).toBeGreaterThan(0);
     }

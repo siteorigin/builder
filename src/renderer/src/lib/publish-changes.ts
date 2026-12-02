@@ -56,6 +56,18 @@ async function envMissing(bindingId: string): Promise<boolean> {
 }
 
 /**
+ * A static website's public variables, read again just before it is published, as the dialog's review reads them
+ * (#3041): one .env on this computer gives no value, which the website would be built without, or an answer that
+ * couldn't say, is reviewed in the dialog first. None declared reads nothing and stops nothing.
+ */
+async function publicEnvMissing(opening: string): Promise<boolean> {
+  const r = await Promise.resolve()
+    .then(() => api.project.publicEnv(opening))
+    .catch(() => null);
+  return !r?.ok || r.variables.some((v) => !v.local);
+}
+
+/**
  * The address the target is served at, read from its host as the dialog reads it (#2641): null when the host has none,
  * or couldn't say.
  */
@@ -114,7 +126,8 @@ export function publishChanges(): void {
       return t;
     },
     // Checked again once the edits are saved, as the dialog's Publish does: for a full site its variables on the host,
-    // for a static site the endpoints of the site's own that need a server, which its build would stop at; the Public
+    // for a static site its public variables on this computer (#3041) and the endpoints of the site's own that need a
+    // server, which its build would stop at; the Public
     // URL against the site's address (#2641); then, last, with nothing more to wait for, everything the dialog shows,
     // on the revision the build must then be made from, with the Public URL it is built with.
     ready: async () => {
@@ -128,6 +141,7 @@ export function publishChanges(): void {
         if (settled && (settled === 'node' ? 'full' : 'static') !== mode) return { stop: 'endpoints' };
       }
       if (mode === 'full' && env && (await envMissing(bindingId))) return { stop: 'env' };
+      if (mode === 'static' && (await publicEnvMissing(opening))) return { stop: 'env' };
       // None set needs no read: the dialog sets or asks for it.
       const live = publicUrlUnset(getState().snapshot?.state.site.baseUrl) ? null : await liveAddress(bindingId);
       const now = getState();
