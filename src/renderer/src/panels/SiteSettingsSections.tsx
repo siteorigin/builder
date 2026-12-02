@@ -7,14 +7,13 @@
 import type { ReactNode } from 'react';
 import type { SiteSettingsGroup } from '@shared/api';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget } from '@shared/deploy-target';
-import { redirectRecords } from '@shared/redirects';
 import { applyOps, commitOps, useStore } from '../store';
 import { ChoiceField, Section } from '../components/ui';
 import { siteSectionShown } from '../lib/site-settings';
 import { SiteVisibilityFields, siteVisibilityScope } from './SiteVisibility';
 import { SiteSearchFields, siteSearchScope } from './SiteSearchFields';
 import { AgentDiscoveryFields, agentsScope } from './AgentDiscovery';
-import { CrawlerPolicyFields } from './CrawlerPolicy';
+import { CrawlerPolicyFields, crawlersScope } from './CrawlerPolicy';
 import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScope, siteCodeScope, verificationScope } from './SiteCode';
 import { EndpointsPanel } from './EndpointsPanel';
 import { RedirectsFields } from './RedirectsManager';
@@ -22,8 +21,6 @@ import { VisitorTextFields, visitorTextScope } from './VisitorText';
 import { NotFoundFields, NotFoundRecoveryFields } from './NotFoundRecovery';
 import { notFoundScope } from './site-details';
 import './SiteStyles.css';
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** A group's sections, in order. `say` is the workspace's status region, for what a section changes out of sight. */
 export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup; say: (text: string) => void }): ReactNode {
@@ -37,29 +34,29 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
   const { site } = st;
   const opening = snap.workspaceKey;
   const updSite = (patch: Record<string, unknown>) => void applyOps([{ type: 'site.update', ...patch }], 'Update site settings');
-  const redirectCount = redirectRecords(st).length;
-  // A group with one section opens it: the group's heading and the section's would otherwise be two doors to one room.
-  const only = group === 'search' || group === 'redirects';
-  const section = { defaultOpen: only, level: 4 } as const;
+  // What a group is for shows when it opens; what is looked at less, or is long, waits behind its title, which says what
+  // it is set to. Under the bar's group title, each section's title is the next level down.
+  const section = { level: 3 } as const;
+  const closed = { ...section, defaultOpen: false } as const;
 
   if (group === 'visibility')
     return (
       <>
-        <Section title="Site visibility" id="site-visibility" {...section} scope={siteVisibilityScope(site)}>
+        <Section title="Site visibility" id="site-visibility" {...section} scope={siteVisibilityScope(site) ?? 'Public'}>
           <SiteVisibilityFields site={site} opening={opening} readOnly={!!snap.readOnly} onChange={(patch, label) => applyOps([{ type: 'site.update', ...patch }], label)} />
         </Section>
 
-        <Section title="Crawlers" id="site-crawlers" {...section} keepMounted>
+        <Section title="Crawlers" id="site-crawlers" {...section} keepMounted scope={crawlersScope(st)}>
           {/* Keyed by the project's opening: lines typed in one project are never previewed in the next. */}
           <CrawlerPolicyFields key={`crawlers-${opening}`} state={st} onChange={updSite} />
         </Section>
 
-        <Section title="AI agents" id="site-agents" {...section} scope={agentsScope(site)}>
+        <Section title="AI agents" id="site-agents" {...closed} scope={agentsScope(site)}>
           {/* Keyed by the project's opening: a summary typed in one project is never previewed in the next. */}
           <AgentDiscoveryFields key={`agents-${opening}`} state={st} onChange={updSite} />
         </Section>
 
-        <Section title="Search engine verification" id="site-verification" {...section} keepMounted scope={verificationScope(site)}>
+        <Section title="Search engine verification" id="site-verification" {...closed} keepMounted scope={verificationScope(site) ?? 'None'}>
           {/* Keyed by the project's opening: a code typed in one project is never offered in the next. */}
           <VerificationFields key={`verification-${opening}`} site={site} onChange={(patch, label) => applyOps([{ type: 'site.update', ...patch }], label)} />
         </Section>
@@ -68,30 +65,31 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
 
   if (group === 'search')
     return (
-      <Section title="Site search" id="site-search" {...section} keepMounted scope={siteSearchScope(site)}>
+      // The group's one section, shown whole under the group's title rather than folded under a second one.
+      <div className="ssv-card" data-section="site-search">
         {/* Keyed by the project's opening: an address typed in one project is never offered in the next. */}
         <SiteSearchFields key={`search-${opening}`} state={st} onChange={updSite} />
-      </Section>
+      </div>
     );
 
   if (group === 'redirects')
     return (
-      <Section title="Redirects" id="site-redirects" {...section} keepMounted scope={redirectCount ? plural(redirectCount, 'redirect', 'redirects') : undefined}>
+      <div className="ssv-card" data-section="site-redirects">
         {/* Keyed by the project's opening: a redirect half typed in one project is never offered in the next. */}
         <RedirectsFields key={`redirects-${opening}`} state={st} problems={snap.diagnostics ?? []} revision={snap.revision} />
-      </Section>
+      </div>
     );
 
   if (group === 'code')
     return (
       <>
-        <Section title="Integrations" id="site-integrations" {...section} keepMounted scope={integrationsScope(site)}>
+        <Section title="Integrations" id="site-integrations" {...section} keepMounted scope={integrationsScope(site) ?? 'None added'}>
           {/* Keyed by the project's opening: a site ID typed in one project is never offered in the next. */}
           {/* Its saves report back, so an ID refused while the AI changes the site stays in its form. */}
           <IntegrationFields key={`integrations-${opening}`} site={site} onChange={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update site settings')} />
         </Section>
 
-        <Section title="Custom code" id="site-code" {...section} keepMounted scope={siteCodeScope(site)}>
+        <Section title="Custom code" id="site-code" {...closed} keepMounted scope={siteCodeScope(site) ?? (developer ? 'None' : 'Needs Developer mode')}>
           <SiteCodeFields key={`code-${opening}`} site={site} developer={developer} onChange={updSite} />
         </Section>
       </>
@@ -128,12 +126,12 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
   if (group === 'text')
     return (
       <>
-        <Section title="Visitor text" id="site-visitor-text" {...section} scope={visitorTextScope(site)}>
+        <Section title="Visitor text" id="site-visitor-text" {...closed} scope={visitorTextScope(site) ?? 'Built-in wording'}>
           {/* Its saves report back, so a wording put back is said only once it has saved. */}
           <VisitorTextFields state={st} onCommit={(language, key, value) => applyOps([{ type: 'site.update', visitorText: { language, text: { [key]: value } } }], 'Update site settings')} />
         </Section>
 
-        <Section title="Not-found page" id="site-not-found" {...section} keepMounted scope={notFoundScope(site)}>
+        <Section title="Not-found page" id="site-not-found" {...section} keepMounted scope={notFoundScope(site) ?? 'Built-in wording'}>
           {/* Its saves report back, so a wording put back is said only once it has saved. */}
           <NotFoundFields key={`not-found-${opening}`} state={st} say={say} onCommit={(language, key, value) => applyOps([{ type: 'site.update', visitorText: { language, text: { [key]: value } } }], 'Update site settings')} />
           <NotFoundRecoveryFields

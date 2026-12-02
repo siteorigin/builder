@@ -72,7 +72,10 @@ function ProjectFields() {
       <BlockedStatus block={block} lifted="You can edit the project’s settings again." />
       {/* Said before anything is typed, so nothing typed here is lost to a save that cannot happen. */}
       {block && <BlockedNote block={block} id={HELD_NOTE} live={false} />}
-      <div className="brief-fields">
+      <section className="ssv-card brief-fields" aria-labelledby="project-brief-title">
+        <h3 className="ssv-card-title" id="project-brief-title">
+          Brief
+        </h3>
         {locked ? (
           // Read-only fields stay focusable, so the brief can still be read, selected and copied.
           <>
@@ -93,12 +96,14 @@ function ProjectFields() {
             </Field>
           </>
         )}
-      </div>
+      </section>
       {/* The note for whoever the project is handed to (#2406): unlike the brief, it travels with the project. */}
       <HandoverField locked={locked} held={held} />
-      <Recovery />
       {/* How the project opens for editing (#2403): turned on before it is handed to a client. */}
-      <div className="brief-content-mode" id="project-content-mode-row" tabIndex={-1} role="group" aria-labelledby="project-content-mode-l">
+      <div className="ssv-card brief-content-mode" id="project-content-mode-row" tabIndex={-1} role="group" aria-labelledby="project-design-lock-title">
+        <h3 className="ssv-card-title" id="project-design-lock-title">
+          Design lock
+        </h3>
         <ContentModeSetting id="project-content-mode" label="Lock design (Content mode)" hint={CONTENT_MODE_HINT} />
       </div>
     </div>
@@ -116,7 +121,10 @@ function HandoverField({ locked, held }: { locked: boolean; held: string | undef
   const note = handoverNote(doc);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   return (
-    <div className="brief-fields brief-handover">
+    <section className="ssv-card brief-fields brief-handover" aria-labelledby="project-handover-title">
+      <h3 className="ssv-card-title" id="project-handover-title">
+        Client handover
+      </h3>
       <Field label="Handover note" hint={HANDOVER_HINT}>
         {locked ? (
           <textarea id="project-handover" className="textarea" readOnly rows={4} value={note} aria-describedby={held} />
@@ -144,6 +152,7 @@ function HandoverField({ locked, held }: { locked: boolean; held: string | undef
           Show welcome card
         </button>
       )}
-    </div>
+      <Recovery />
+    </section>
   );
 }

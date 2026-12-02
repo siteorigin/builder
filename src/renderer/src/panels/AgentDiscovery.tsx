@@ -10,11 +10,12 @@ import { generateLlmsTxt } from '@generator/llms';
 import { DisclosureMark, DraftInput, Field, SwitchRow } from '../components/ui';
 import { CopyText } from '../components/CopyText';
 
-/** How many of the section's four features are on, for its closed heading ("2 on", "All off"). */
+/** Which of the section's four features are on, for its closed heading ("Page index on", "3 on", "All off"). */
 export function agentsScope(site: SiteDoc): string {
   const s = agentDiscovery(site);
-  const on = [s.llmsTxt, s.llmsFull, s.markdownMirrors, webMcpOn(site)].filter(Boolean).length;
-  return on ? `${on} on` : 'All off';
+  // Named while one or two are on, so the closed heading says which; counted past that.
+  const on = ([[s.llmsTxt, 'Page index'], [s.llmsFull, 'Full text'], [s.markdownMirrors, 'Page copies'], [webMcpOn(site), 'WebMCP']] as const).filter(([v]) => v).map(([, name]) => name);
+  return !on.length ? 'All off' : on.length > 2 ? `${on.length} on` : `${on.join(' and ')} on`;
 }
 
 /** A switch's label: what it does in plain words, then the file or standard it writes, as secondary text. */
@@ -72,7 +73,7 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
         {settings.llmsTxt && (
           <div className="agents-sub">
             <Field label="Index summary" hint={summaryHint}>
-              <DraftInput multiline rows={2} limit={TEXT_LIMITS.siteDescription} keep="site:llmsSummary" value={own} placeholder={described ? (site.description as string) : 'One or two sentences the index opens with'} onDirty={shown} onCommit={(v) => onChange({ llmsSummary: v })} />
+              <DraftInput multiline rows={2} limit={TEXT_LIMITS.siteDescription} quietCount keep="site:llmsSummary" value={own} placeholder={described ? (site.description as string) : 'One or two sentences the index opens with'} onDirty={shown} onCommit={(v) => onChange({ llmsSummary: v })} />
             </Field>
             {/* No file while Site visibility hides the site: the summary stays editable for when it is written. */}
             {preview !== null && (

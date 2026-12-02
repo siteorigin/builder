@@ -12,19 +12,24 @@ export function siteVisibilityScope(site: SiteDoc): string | undefined {
   return siteNoindex(site) ? 'Hidden from search engines' : undefined;
 }
 
-/** What the switch says under its label: what it does, and what it never does (keep visitors out). */
+/** What the switch says under its label while it is on: what it does, and what it never does (keep visitors out). */
 export const SITE_NOINDEX_HINT = 'Search engines are asked not to list any page of the site. Anyone with its address can still open it.';
+/** What it says while it is off, so the line under it never reads as a request already made. */
+export const SITE_NOINDEX_OFF_HINT = 'Search engines may list the site’s pages. Turn this on for a staging site.';
 /** What it says while the site is held: the holding page is all there is to list. */
 export const HOLDING_NOINDEX_HINT = 'Search engines are asked not to list the holding page. On by default while visitors see it.';
 /** What it says while the site is Password protected: what visitors who give the password see. */
 export const PASSWORD_NOINDEX_HINT = 'Search engines are asked not to list any page of the site. On by default while it is password protected.';
+/** What it says while the site is held or locked and the switch has been turned off. */
+const HELD_NOINDEX_OFF_HINT = 'Search engines may list the holding page. On by default while visitors see it.';
+const PASSWORD_NOINDEX_OFF_HINT = 'Search engines may list the lock page. On by default while the site is password protected.';
 
 /** What each choice of Who can see the site does, said under the choice. */
 export const SITE_VISIBILITY_HINTS: Record<SiteVisibilityMode, string> = {
-  public: 'Visitors see the whole website.',
-  'coming-soon': 'Visitors see one holding page at every address until the site launches. The project keeps every page.',
-  maintenance: 'Visitors see one holding page at every address while the site is being worked on. The project keeps every page.',
-  password: 'Visitors see a lock page at every address until they enter the password, then the whole website.'
+  public: 'Once published, visitors see the whole website.',
+  'coming-soon': 'Once published, visitors see one holding page at every address until the site launches. The project keeps every page.',
+  maintenance: 'Once published, visitors see one holding page at every address while the site is worked on. The project keeps every page.',
+  password: 'Once published, visitors see a lock page at every address until they enter the password, then the whole website.'
 };
 
 /** What Password protected does for a static website whose host checks the password (#2620). */
@@ -86,6 +91,8 @@ function SitePasswordField({ isSet, onChange, opening, readOnly }: { isSet: bool
           maxLength={PASSWORD_MAX}
           value={value}
           disabled={readOnly}
+          aria-describedby={`${id}-password-note`}
+          aria-invalid={error ? true : undefined}
           placeholder={isSet ? '••••••••' : ''}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), void save())}
@@ -133,7 +140,7 @@ export function SiteVisibilityFields({ site, onChange, opening, readOnly }: Prop
           options={SITE_VISIBILITY_MODES.map((m) => ({ value: m, label: SITE_VISIBILITY_LABELS[m] }))}
           onChange={(v) => onChange({ visibility: v }, v === 'public' ? 'Make the site public' : `Turn on ${SITE_VISIBILITY_LABELS[v]}`)}
           hint={atHost ? HOST_PASSWORD_HINT : SITE_VISIBILITY_HINTS[mode]}
-          info="Coming soon and Maintenance both show the holding page below, drawn in the site’s own styles with its logo. The exported or published website holds only that page: every other page, post, archive, feed, search index and Markdown copy is left out, so no other address answers. Password protected keeps the whole website, and asks every visitor for the password before it sends any page or file, on a Node.js server or on Cloudflare Pages and Workers. A static website written for another host, or one published to Vercel or Netlify, relies on the host’s own password protection instead. Search engines are asked not to list the site in these modes unless you turn that off. Set it back to Public and the next export or publish brings the whole website back, with each page’s own search settings as they were."
+          info="Coming soon and Maintenance publish one holding page in place of the site; setting it back to Public brings every page back as it was."
         />
       </div>
       {atHost && (
@@ -178,9 +185,9 @@ export function SiteVisibilityFields({ site, onChange, opening, readOnly }: Prop
         checked={on}
         onChange={(v) => onChange({ noindex: v }, v ? 'Hide the site from search engines' : 'Let search engines list the site')}
         label="Hide from search engines"
-        hint={locked ? PASSWORD_NOINDEX_HINT : held ? HOLDING_NOINDEX_HINT : SITE_NOINDEX_HINT}
+        hint={locked ? (on ? PASSWORD_NOINDEX_HINT : PASSWORD_NOINDEX_OFF_HINT) : held ? (on ? HOLDING_NOINDEX_HINT : HELD_NOINDEX_OFF_HINT) : on ? SITE_NOINDEX_HINT : SITE_NOINDEX_OFF_HINT}
         infoLabel="Hide from search engines"
-        info="Every page, entry and archive asks search engines not to list it, and the sitemap, llms.txt, llms-full.txt and Markdown copies are left out. On a static host that reads _headers or vercel.json, files such as PDFs are covered too; a Node.js server needs that header set at the server or proxy. Crawlers keeps its rules: crawlers it lets in read this, and any it keeps out can’t. Each page’s own Hide from search engines setting is kept for when this is turned off. Public and the holding modes each keep their own setting. This doesn’t keep anyone out: for a private site, such as an intranet, limit who can reach it at your host or on your network."
+        info="The sitemap, llms.txt and Markdown copies are left out too, and each page’s own setting is kept for when this is turned off. It never keeps anyone out: for that, choose Password protected."
       />
     </>
   );

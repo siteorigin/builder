@@ -174,9 +174,11 @@ export function openSiteSettings(field?: SiteDetailsField | null, opts: { group?
     if (section && box && box.getClientRects().length) {
       // Its body opens once it is built (a group is built the first time it shows): asked again until the control is there.
       openSection(section, { scroll: false });
-      const head = box.querySelector<HTMLElement>('.section-head');
+      // A group's one section has no fold of its own (Site search, Redirects): the group's title stands for it.
+      const fold = box.querySelector<HTMLElement>('.section-head');
+      const head = fold ?? (group ? view?.querySelector<HTMLElement>(`#site-settings-${group}`) : null) ?? null;
       el = control ? find(box) : head;
-      if ((!el || !el.getClientRects().length) && control && frames >= CONTROL_FRAMES && head?.getAttribute('aria-expanded') === 'true') el = head;
+      if ((!el || !el.getClientRects().length) && control && frames >= CONTROL_FRAMES && (!fold || fold.getAttribute('aria-expanded') === 'true')) el = head;
     } else if (!section && box && control) el = find(box);
     if (el && el.getClientRects().length) {
       el.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });

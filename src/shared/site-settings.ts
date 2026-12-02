@@ -16,14 +16,14 @@ export const isSiteDetailsField = (field: string): field is SiteDetailsField => 
  * holds, in order. Site details' fields and Project's (#2897) are not sections: they are always shown.
  */
 export const SITE_SETTINGS_GROUP_LIST: ReadonlyArray<{ id: SiteSettingsGroup; label: string; description: string; sections: readonly SiteSettingsSection[] }> = [
-  { id: 'details', label: 'Site details', description: 'Name, search description, address, language, icons and publisher', sections: [] },
-  { id: 'project', label: 'Project', description: 'Summary, AI working notes, handover and design lock. Private, not on the website', sections: [] },
-  { id: 'visibility', label: 'Search visibility', description: 'Who can see the site, crawlers, AI agents and search engine verification', sections: ['site-visibility', 'site-crawlers', 'site-agents', 'site-verification'] },
+  { id: 'details', label: 'Site details', description: 'Name, address, language, images and publisher', sections: [] },
+  { id: 'project', label: 'Project', description: 'Private brief, client handover and design lock', sections: [] },
+  { id: 'visibility', label: 'Search visibility', description: 'Who can see the site, search engines and AI agents', sections: ['site-visibility', 'site-crawlers', 'site-agents', 'site-verification'] },
   { id: 'search', label: 'Site search', description: 'The search box on the website', sections: ['site-search'] },
   { id: 'redirects', label: 'Redirects', description: 'Old addresses that lead to new ones', sections: ['site-redirects'] },
-  { id: 'code', label: 'Integrations and code', description: 'Analytics, consent banner, head code and custom CSS', sections: ['site-integrations', 'site-code'] },
+  { id: 'code', label: 'Integrations and code', description: 'Analytics, consent banner and custom code', sections: ['site-integrations', 'site-code'] },
   { id: 'deployment', label: 'Deployment and API endpoints', description: 'How the website is built, and its server endpoints', sections: ['site-deployment', 'site-endpoints'] },
-  { id: 'text', label: 'Visitor text and not-found page', description: 'The wording visitors read, and the page at a missing address', sections: ['site-visitor-text', 'site-not-found'] }
+  { id: 'text', label: 'Visitor text and not-found page', description: 'Wording visitors read, and the not‑found page', sections: ['site-visitor-text', 'site-not-found'] }
 ];
 
 /** What each section is called, as its heading and the command menu say it. */

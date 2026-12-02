@@ -94,6 +94,9 @@ function CheckedLines({ id, label, hint, info, value, placeholder, toPatch, toLi
   );
 }
 
+/** What the Crawlers section's closed heading says: the policy in force. */
+export const crawlersScope = (state: ProjectState): string => CRAWLER_PRESET_LABELS[crawlerRules(state.site).preset];
+
 /**
  * Site settings' Crawlers section: which crawlers the website's robots.txt keeps out (see shared/crawler-policy.ts),
  * whether its pages ask AI services not to train on them, and the robots.txt it writes, shown as it will be while

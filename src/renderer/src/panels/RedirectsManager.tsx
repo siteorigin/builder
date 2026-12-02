@@ -19,6 +19,13 @@ const HOST_HINTS: Record<RedirectHost, string> = {
   vercel: 'Writes vercel.json beside the website, and _redirects for Cloudflare Pages.',
   apache: 'Writes .htaccess as Apache and LiteSpeed read it (the usual cPanel hosting): a 301 or 302 redirect for each old address, and the not-found page.'
 };
+/** The select's one-line hint: the file each host choice writes. */
+const HOST_LINES: Record<RedirectHost, string> = {
+  cloudflare: 'Written to _redirects, as Cloudflare Pages reads it',
+  netlify: 'Written to _redirects, as Netlify reads it',
+  vercel: 'Written to vercel.json, and _redirects for Cloudflare Pages',
+  apache: 'Written to .htaccess, as Apache and LiteSpeed read it'
+};
 const HOST_LABELS: Record<RedirectHost, string> = { cloudflare: 'Cloudflare Pages or another host', netlify: 'Netlify', vercel: 'Vercel', apache: 'Apache or LiteSpeed (cPanel)' };
 
 type Kind = 'page' | 'post' | 'path';
@@ -276,6 +283,7 @@ export function RedirectsFields({ state, problems, revision, boundHost }: { stat
           radio
           full
           labelledBy={`${uid}-status`}
+          describedBy={`${uid}-status-hint`}
           value={draft.temporary ? '302' : '301'}
           onChange={(v) => setDraft({ ...draft, temporary: v === '302' })}
           options={[
@@ -283,7 +291,7 @@ export function RedirectsFields({ state, problems, revision, boundHost }: { stat
             { value: '302', label: 'Temporary (302)' }
           ]}
         />
-        <p className="field-hint">{draft.temporary ? 'For now only: browsers and search engines keep asking for the old address.' : 'For a move that is here to stay: browsers and search engines remember it.'}</p>
+        <p className="field-hint" id={`${uid}-status-hint`}>{draft.temporary ? 'For now only: browsers and search engines keep asking for the old address.' : 'For a move that is here to stay: browsers and search engines remember it.'}</p>
       </div>
       <div className="so-redirect-actions">
         <button type="button" className="btn btn-sm" onClick={close}>
@@ -302,7 +310,7 @@ export function RedirectsFields({ state, problems, revision, boundHost }: { stat
       {runsOnNode(state.site) ? (
         <p className="faint so-redirects-node">The site is built as a Node.js server, so the server answers each old address with a permanent redirect (HTTP 301){list.some((r) => r.temporary) ? ', or a temporary one (302)' : ''}. No host rules are needed.</p>
       ) : (
-        <Field label="Published on" info={HOST_HINTS[host]} hint={bound ? boundHostHint(bound) : undefined}>
+        <Field label="Published on" info={HOST_HINTS[host]} hint={bound ? boundHostHint(bound) : HOST_LINES[host]}>
           <select id="site-redirect-host" className="select" value={host} onChange={(e) => void applyOps([{ type: 'site.update', redirectHost: e.target.value as RedirectHost }], 'Update site settings')}>
             {(['cloudflare', 'netlify', 'vercel', 'apache'] as const).map((h) => (
               <option key={h} value={h}>
@@ -312,12 +320,22 @@ export function RedirectsFields({ state, problems, revision, boundHost }: { stat
           </select>
         </Field>
       )}
-      {list.length ? (
+      {/* How many there are, and the way to add one, above the list, where it stays in reach as the list grows. */}
+      <div className="so-redirects-head">
+        <span className={list.length ? 'so-redirects-count' : 'field-hint'}>{list.length ? `${list.length} ${list.length === 1 ? 'redirect' : 'redirects'}` : 'No redirects yet · moving a page adds one'}</span>
+        {draft?.from !== null && (
+          <button type="button" id="site-redirects-add" className="btn btn-sm" onClick={() => open(null)}>
+            Add redirect
+          </button>
+        )}
+      </div>
+      {draft?.from === null && form}
+      {list.length > 0 && (
         <ul className="so-redirects" aria-label="Redirects">
           {list.map((r) => {
             const where = destination(state, r, live.get(r.from));
             // A permanent one that leads through a temporary one is sent as temporary.
-            const status = r.temporary ? 'Temporary (302)' : live.get(r.from)?.temporary ? 'Sent as temporary (302), through a temporary one' : '';
+            const status = r.temporary ? 'Temporary (302)' : live.get(r.from)?.temporary ? 'Sent as temporary (302), through a temporary one' : 'Permanent (301)';
             const held = draftAt.get(r.from.toLowerCase());
             const found = findings(r.from);
             const tone = found.some((d) => d.severity === 'error') ? ' has-error' : found.length ? ' has-warning' : '';
@@ -364,15 +382,6 @@ export function RedirectsFields({ state, problems, revision, boundHost }: { stat
             );
           })}
         </ul>
-      ) : (
-        <p className="field-hint">No redirects yet · moving a page adds one</p>
-      )}
-      {draft?.from === null ? (
-        form
-      ) : (
-        <button type="button" id="site-redirects-add" className="btn btn-sm" onClick={() => open(null)}>
-          Add redirect
-        </button>
       )}
     </div>
   );

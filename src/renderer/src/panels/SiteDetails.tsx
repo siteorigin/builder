@@ -147,10 +147,10 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
   const shown = publisherDetailNotes(state);
   const shownAt = (detail: BusinessDetail) => shown[detail];
   return (
-    <div className="ss-group sd-group" role="group" aria-labelledby={`${uid}-identity`}>
-      <div className="ss-group-label" id={`${uid}-identity`}>
+    <section className="ssv-card" aria-labelledby={`${uid}-identity`}>
+      <h3 className="ssv-card-title" id={`${uid}-identity`}>
         Publisher
-      </div>
+      </h3>
       <Field
         label="Published by"
         hint={kind === 'LocalBusiness' && (identity.areaServed || identity.openingHours || identity.hoursNote || identity.priceRange || identity.geo || identity.businessType) ? 'Another kind clears service areas, hours, prices and map position' : undefined}
@@ -165,7 +165,7 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
           ))}
         </select>
       </Field>
-      <Field label="Name">
+      <Field label="Name" hint={textOf(identity.name).trim() ? undefined : 'Uses the site name until you give another'}>
         <DraftInput id="site-identity-name" value={textOf(identity.name)} placeholder={state.site.name} limit={IDENTITY_LIMITS.name} quietCount onCommit={(v) => onPatch({ name: v.trim() || null })} />
       </Field>
       <CheckedField
@@ -195,6 +195,7 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
         onCommit={(v) => commitChecked(checkProfiles(v), (sameAs) => onPatch({ sameAs }))}
       />
       <CheckedField key={key('x')} id="site-identity-x" label="X handle" value={identity.twitterSite} placeholder="@" check={(v) => refusalOf(checkTwitterHandle(v))} unusable={unusable} onCommit={(v) => commitChecked(checkTwitterHandle(v), (handle) => onPatch({ twitterSite: handle || null }))} />
+      <h4 className="ssv-card-part">Contact</h4>
       <Field label="Address" info={shownAt('address')}>
         <DraftInput id="site-identity-address" value={textOf(identity.address)} limit={IDENTITY_LIMITS.address} quietCount onCommit={(v) => onPatch({ address: v.trim() || null })} />
       </Field>
@@ -202,6 +203,7 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
       <CheckedField key={key('email')} id="site-identity-email" label="Email" info={shownAt('email')} value={identity.email} check={(v) => refusalOf(checkEmail(v))} unusable={unusable} onCommit={(v) => commitChecked(checkEmail(v), (email) => onPatch({ email: email || null }))} />
       {kind === 'LocalBusiness' && (
         <>
+          <h4 className="ssv-card-part">Local business</h4>
           <CheckedField
             key={key('areas')}
             id="site-identity-areas"
@@ -299,7 +301,7 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
           />
         </>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -317,10 +319,10 @@ export function SiteDetailsFields() {
   const updSite = (patch: Record<string, unknown>) => void applyOps([{ type: 'site.update', ...patch }], 'Update site settings');
   return (
     <>
-        <div className="ss-group sd-group" role="group" aria-labelledby="site-details-website">
-          <div className="ss-group-label" id="site-details-website">
+        <section className="ssv-card" aria-labelledby="site-details-website">
+          <h3 className="ssv-card-title" id="site-details-website">
             Website
-          </div>
+          </h3>
           <CheckedField key={`name-${snap?.workspaceKey}`} id="site-name" label="Site name" info={siteNameNote(st)} value={site.name} check={siteNameCheck(st)} unusable="" onCommit={(v) => (v.trim() ? updSite({ name: v.trim() }) : false)} />
           {/* Visitors' words for the whole site, apart from the project's private description and a page's own. */}
           <Field label="Default search description" info={siteDescriptionNote(st)}>
@@ -339,15 +341,15 @@ export function SiteDetailsFields() {
             unusable="The website is built without it until it is corrected."
             onCommit={(v) => updSite({ baseUrl: v.trim() })}
           />
-        </div>
-        <div className="ss-group sd-group" role="group" aria-labelledby="site-details-language">
-          <div className="ss-group-label" id="site-details-language">
+        </section>
+        <section className="ssv-card" aria-labelledby="site-details-language">
+          <h3 className="ssv-card-title" id="site-details-language">
             Language and direction
-          </div>
+          </h3>
           <CheckedField
             key={`lang-${snap?.workspaceKey}`}
             label="Language"
-            hint={namedLanguage(siteLanguage(site)) ? <strong className="sd-lang-name">{namedLanguage(siteLanguage(site))}</strong> : undefined}
+            hint={namedLanguage(siteLanguage(site))}
             info="Type a language or a code, such as Spanish or en-AU."
             className="input ss-lang"
             value={site.language}
@@ -374,6 +376,7 @@ export function SiteDetailsFields() {
             checked={site.languageSwitcher === true}
             onChange={(v) => updSite({ languageSwitcher: v })}
             label="Language switcher in the header"
+            hint="Links to the other languages at the end of the header’s menu"
             infoLabel="Language switcher in the header"
             info="The header’s menu ends with a link to each of the site’s other languages, named in its own language: from each page to its translation, else to that language’s home page. It shows once pages are in more than one language."
           />
@@ -382,17 +385,17 @@ export function SiteDetailsFields() {
             checked={site.languageSelector === true}
             onChange={(v) => updSite({ languageSelector: v })}
             label="Language selector"
-            hint={site.languageSelector === true && !languageSelectorSets(st).length ? 'No page shows it yet: it shows on pages with the header and a published translation (Translations in Page settings).' : undefined}
-            info="A bar above the header on each page with published translations, leading to the page in each of its languages, each named in its own language."
+            hint={site.languageSelector === true && !languageSelectorSets(st).length ? 'No page shows it yet: it shows on pages with the header and a published translation (Translations in Page settings).' : 'A bar above the header on pages that have translations'}
+            info="Each language is listed by its own name."
           />
-        </div>
-        <div className="ss-group sd-group" role="group" aria-labelledby="site-details-images">
-          <div className="ss-group-label" id="site-details-images">
+        </section>
+        <section className="ssv-card" aria-labelledby="site-details-images">
+          <h3 className="ssv-card-title" id="site-details-images">
             Images
-          </div>
+          </h3>
           <SiteImage id="site-favicon" title="Favicon" plain="favicon" state={st} value={site.favicon} onChange={(id) => updSite({ favicon: id })} hint="Square, larger than 48 × 48 pixels" />
           <SiteImage id="site-social-image" title="Social sharing image" plain="social" state={st} value={site.socialImage} onChange={(id) => updSite({ socialImage: id })} hint={socialCrop ? `Wide, about 1200 × 630 pixels. ${socialCrop}` : 'Wide, about 1200 × 630 pixels'} />
-        </div>
+        </section>
         <IdentityFields state={st} workspaceKey={snap?.workspaceKey} onPatch={(identity) => updSite({ identity })} />
     </>
   );

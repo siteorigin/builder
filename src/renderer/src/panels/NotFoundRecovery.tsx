@@ -189,9 +189,6 @@ export function NotFoundRecoveryFields({
   const seen = new Map<string, number>();
   return (
     <div className="nf-recovery">
-      <button type="button" id="site-not-found-preview" className="btn btn-sm" onClick={previewNotFound}>
-        Preview not-found page
-      </button>
       <SwitchRow
         id="site-not-found-search"
         checked={searchOn}
@@ -273,6 +270,10 @@ export function NotFoundRecoveryFields({
           </button>
         )}
       </Field>
+      {/* After every field the page shows, beside the picture of it that follows. */}
+      <button type="button" id="site-not-found-preview" className="btn btn-sm" onClick={previewNotFound}>
+        Preview not-found page
+      </button>
     </div>
   );
 }
