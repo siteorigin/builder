@@ -11,6 +11,7 @@ import { resolveAssetIcon } from '@shared/asset-icons';
 import { api, copyTextAction, getState, markDraft, setState, toast, useStore, type PendingEdit } from '../store';
 import { isImeComposing } from '../lib/ime';
 import { linkFieldProblem } from '../lib/link-problems';
+import { isHeadingLevel } from '../lib/component-contract';
 import { readNumberDraft } from '../lib/number-draft';
 import type { ListPlace, TypedText } from '../lib/reveal';
 import { CutTip } from '../components/CutTip';
@@ -569,7 +570,7 @@ const hasAny = (o: object | undefined): boolean => {
  * places it: it offers no section "on this page", since one page's section is not on the others. Any link can go to a
  * collection entry with a page of its own (#2764).
  */
-export function LinkEditor({ value, onChange, state, label, everywhere, invalid, describedBy, sameTab }: { value: LinkValue; onChange: (v: LinkValue, edit?: PendingEdit) => void; state: ProjectState; label?: string; everywhere?: boolean; invalid?: boolean; describedBy?: string; sameTab?: boolean }) {
+export function LinkEditor({ value, onChange, state, label, everywhere, invalid, describedBy, sameTab, kindId: givenKindId, caption }: { value: LinkValue; onChange: (v: LinkValue, edit?: PendingEdit) => void; state: ProjectState; label?: string; everywhere?: boolean; invalid?: boolean; describedBy?: string; sameTab?: boolean; /** The ID of the kind of link's select, for a caller whose visible label (“Link”) is a label for it. */ kindId?: string; /** That visible label, kept in the select's name when its own name ("… link type") doesn't already say it. */ caption?: string }) {
   const v = value ?? { type: 'none', target: '' };
   const sectionId = useId();
   const missingId = useId();
@@ -661,7 +662,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
   // the project would refuse. Said once, after the reason, so the author knows the saved link still works.
   const saved = savedDestination(v, state, savedSectionGone, shared);
   const still = pending && v.type !== 'none' ? `Until you choose where it goes, the link still ${saved}.` : problem && v.type === type && v.target ? `Until it’s corrected, the link still ${saved}.` : null;
-  const kindId = `${pendingId}-kind`;
+  const kindId = givenKindId ?? `${pendingId}-kind`;
   const destId = `${pendingId}-dest`;
   const destLabel = type === 'page' ? 'Page' : type === 'collection' ? 'Collection' : type === 'entry' ? 'Entry' : type === 'document' ? 'Document' : type === 'anchor' ? 'Section' : type === 'tel' ? 'Number' : 'Address';
   const destMissing = !pending && v.type === 'collection' && !indexes.some((x) => x.id === v.target);
@@ -672,13 +673,10 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
   const droppedNote = dropped.current && v.type === 'page' && v.target === dropped.current.page && !v.anchor && !pageIds(state, v.target).has(dropped.current.section) ? `${state.pages[v.target]?.title ?? 'That page'} has no “#${dropped.current.section}” section, so the link opens at its top.` : null;
   return (
     <div className="insp-link">
-      {/* Each control has its name beside it (stacked when the panel is narrow), and what is wrong with a control is
-          said under that control, once. */}
+      {/* The kind of link is named by the field's own label ("Link"), so it takes no second name on screen; each
+          control after it is named above it, and what is wrong with a control is said under that control, once. */}
       <div className="insp-link-grid">
-        <label className="insp-link-sub" htmlFor={kindId}>
-          Type
-        </label>
-        <select id={kindId} className="select sm" value={type} aria-label={named('Link type')} aria-invalid={(invalid && !pending) || undefined} aria-describedby={describedBy} onChange={(e) => pickType(e.target.value as LinkValue['type'])}>
+        <select id={kindId} className="select sm" value={type} aria-label={caption && !named('Link type').toLowerCase().includes(caption.toLowerCase()) ? `${caption}, ${named('Link type').toLowerCase()}` : named('Link type')} aria-invalid={(invalid && !pending) || undefined} aria-describedby={describedBy} onChange={(e) => pickType(e.target.value as LinkValue['type'])}>
           <option value="none">No link</option>
           <optgroup label="On this site">
             <option value="page">Page</option>
@@ -2271,7 +2269,8 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
       // A text with a limit of its own (a photo's caption) counts against it, and keeps text over it to shorten.
       // In the content's language, but running the way its own text starts: a text property may be copy (a heading in
       // Arabic) or an address, a key or a field's name, which stay left to right.
-      return <DraftInput {...wired} autosave multiline={schema.multiline} rows={2} value={String(value ?? '')} onCommit={onChange} onLive={onLive} onRevert={onRevert} ariaLabel={name} placeholder={placeholder} prose="auto" {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true } : {})} />;
+      // A one-line text wraps rather than hiding its end (a heading, a button's words), and Enter still saves it.
+      return <DraftInput {...wired} autosave multiline={schema.multiline} wrap={!schema.multiline} className={schema.multiline ? undefined : 'input input-wrap'} rows={schema.multiline ? 2 : undefined} value={String(value ?? '')} onCommit={onChange} onLive={onLive} onRevert={onRevert} ariaLabel={name} placeholder={placeholder} prose="auto" {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true } : {})} />;
     case 'richtext':
       return (
         <RichTextField
@@ -2789,19 +2788,20 @@ export function ScalarField({ schema, value, onChange, read, state, label, hint,
   if (schema.type === 'link')
     return (
       <div className="field" role="group" aria-labelledby={`${id}-l`} aria-describedby={[error || note ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined}>
+        {/* The label names the link as a whole and is the label of its first control, the kind of link. */}
         {info ? (
           <div className="field-head">
-            <div className="field-label" id={`${id}-l`}>
+            <label className="field-label" id={`${id}-l`} htmlFor={`${id}-kind`}>
               {named}
-            </div>
+            </label>
             <InfoTip label={shown}>{info}</InfoTip>
           </div>
         ) : (
-          <div className="field-label" id={`${id}-l`}>
+          <label className="field-label" id={`${id}-l`} htmlFor={`${id}-kind`}>
             {named}
-          </div>
+          </label>
         )}
-        <LinkEditor value={value as LinkValue} onChange={onChange} state={state} label={schema.label} everywhere={everywhere} invalid={!!error} describedBy={[error ? `${id}-note` : '', notedBy ?? ''].filter(Boolean).join(' ') || undefined} sameTab={sameTab} />
+        <LinkEditor value={value as LinkValue} onChange={onChange} state={state} label={schema.label} kindId={`${id}-kind`} caption={shown} everywhere={everywhere} invalid={!!error} describedBy={[error ? `${id}-note` : '', notedBy ?? ''].filter(Boolean).join(' ') || undefined} sameTab={sameTab} />
         {error ? (
           <div className="field-error" id={`${id}-note`}>
             {error}
@@ -3440,41 +3440,70 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
   );
 }
 
-/** Renders grouped fields: a group gets a heading and a quiet frame, a lone field renders as itself. */
 /** Names the field it holds, so a search result can open the inspector at that field. Takes no space of its own. */
-function FieldSlot({ name, children }: { name: string; children: ReactNode }) {
-  return (
+function FieldSlot({ name, children, after }: { name: string; children: ReactNode; /** The first loose field after a block, which a rule sets apart from it. */ after?: boolean }) {
+  return after ? (
+    <div data-field={name} className="field-after-block">
+      {children}
+    </div>
+  ) : (
     <div data-field={name} style={{ display: 'contents' }}>
       {children}
     </div>
   );
 }
 
-export function FieldGroups<T>({ groups, render }: { groups: Array<PropGroup<T>>; render: (item: PropGroup<T>['items'][number]) => ReactNode }) {
+/** A field that draws its own block, title over rule: an object's fields, a picture. */
+const titlesItself = (type: string) => type === 'object' || type === 'image';
+/** A group that draws its own rule: a declared group, or a field that titles itself. */
+const ownRule = <T,>(g: PropGroup<T>) => !!g.title || titlesItself(g.items[0].schema.type);
+/** A block among the fields: one with its own rule, or a list or table, whose rows are a block of their own. */
+const isBlock = <T,>(g: PropGroup<T>) => ownRule(g) || g.items[0].schema.type === 'list' || g.items[0].schema.type === 'table';
+/** A declared group holding one field that titles itself ("Media" around one picture) is drawn as that field alone. */
+const unwrap = <T,>(g: PropGroup<T>): PropGroup<T> => (g.title && !g.groups && g.items.length === 1 && titlesItself(g.items[0].schema.type) ? { items: g.items } : g);
+
+/**
+ * Renders grouped fields. Every group is a block: its title over a rule, at the same left edge and width as a field
+ * that stands alone, so a component that declares groups and one that doesn't read as one form. A list or a table is a
+ * block too. A field that stands alone after a titled block takes a rule of its own, so it isn't read as the block's
+ * last; one right after a list or table stays with it (a table's "first column as row headings"), and a heading level,
+ * which sets the page outline rather than anything above it, always stands apart.
+ */
+export function FieldGroups<T>({ groups: given, render }: { groups: Array<PropGroup<T>>; render: (item: PropGroup<T>['items'][number]) => ReactNode }) {
+  const groups = given.map(unwrap);
   return (
-    <>
+    <div className="field-groups">
       {groups.map((g, gi) =>
         g.title ? (
-          <fieldset key={gi} className="insp-group">
-            <legend className="insp-group-title">{g.title}</legend>
-            {/* A declared group draws the buttons inside it as groups of their own. */}
-            {g.groups ? (
+          // A declared group made only of buttons ("Actions": "Primary button", "Secondary button") shows each button's
+          // name as its heading; the declared name stays the group's name for assistive technology.
+          g.groups && g.groups.every((x) => x.title) ? (
+            <fieldset key={gi} className="insp-group of-groups">
+              <legend className="sr-only">{g.title}</legend>
               <FieldGroups groups={g.groups} render={render} />
-            ) : (
-              g.items.map((it) => (
-                <FieldSlot key={it.key} name={it.key}>
-                  {render(it)}
-                </FieldSlot>
-              ))
-            )}
-          </fieldset>
+            </fieldset>
+          ) : (
+            <fieldset key={gi} className="insp-group">
+              <legend className="insp-group-title">{g.title}</legend>
+              {/* A declared group that mixes buttons with other fields draws its buttons as groups inside it. */}
+              {g.groups ? (
+                <FieldGroups groups={g.groups} render={render} />
+              ) : (
+                g.items.map((it) => (
+                  <FieldSlot key={it.key} name={it.key}>
+                    {render(it)}
+                  </FieldSlot>
+                ))
+              )}
+            </fieldset>
+          )
         ) : (
-          <FieldSlot key={g.items[0].key} name={g.items[0].key}>
+          <FieldSlot key={g.items[0].key} name={g.items[0].key} after={gi > 0 && !ownRule(g) && (isBlock(g) || isHeadingLevel(g.items[0].schema) || ownRule(groups[gi - 1]))}>
             {render(g.items[0])}
           </FieldSlot>
         )
       )}
-    </>
+    </div>
   );
 }
 
@@ -4017,14 +4046,20 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
               )}
               {/* While the order is set elsewhere, or the list has one item, there is no move to offer; a locked list's
                   note above the rows says why. */}
+              {/* At either end the move there is unavailable but stays in the Tab order (aria-disabled), so a row that
+                  reaches an end keeps the focus and says why the move is off. */}
               {canDrag && (
                 <>
-                  <button className="icon-btn sm" aria-label={`Move ${nameOf(it, i)} up`} id={`list-up-${it.id}`} disabled={i === 0} onClick={() => move(it, i, 'up')}>
-                    <ArrowUp />
-                  </button>
-                  <button className="icon-btn sm" aria-label={`Move ${nameOf(it, i)} down`} id={`list-down-${it.id}`} disabled={i === items.length - 1} onClick={() => move(it, i, 'down')}>
-                    <ArrowDown />
-                  </button>
+                  <Tooltip label={i === 0 ? 'Already first' : 'Move up'}>
+                    <button className="icon-btn sm" aria-label={`Move ${nameOf(it, i)} up`} id={`list-up-${it.id}`} aria-disabled={i === 0 || undefined} onClick={() => i > 0 && move(it, i, 'up')}>
+                      <ArrowUp />
+                    </button>
+                  </Tooltip>
+                  <Tooltip label={i === items.length - 1 ? 'Already last' : 'Move down'}>
+                    <button className="icon-btn sm" aria-label={`Move ${nameOf(it, i)} down`} id={`list-down-${it.id}`} aria-disabled={i === items.length - 1 || undefined} onClick={() => i < items.length - 1 && move(it, i, 'down')}>
+                      <ArrowDown />
+                    </button>
+                  </Tooltip>
                 </>
               )}
               {/* A full top level still takes a link under each link there: at the end of its submenu. */}
@@ -4054,7 +4089,8 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
               </Tooltip>
             </div>
             {/* The controlled region always exists, so aria-controls resolves while the item is closed. */}
-            <div className="list-editor-body" id={`list-item-${it.id}`} hidden={openId !== it.id} {...(openId === it.id ? reveal.handlers : {})}>
+            {/* Named by its row, so a field inside is heard as this item's. */}
+            <div className="list-editor-body" id={`list-item-${it.id}`} role="group" aria-labelledby={`list-head-${it.id}`} hidden={openId !== it.id} {...(openId === it.id ? reveal.handlers : {})}>
               {openId === it.id && (
                 <>
                   <FieldGroups

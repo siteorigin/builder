@@ -5,8 +5,9 @@
   .table-editor > .field-label { font-weight: 600; color: var(--text); }
   .table-editor .insp-count, .table-grid, .table-col-num { font-variant-numeric: tabular-nums; }
   .table-editor-part { display: flex; flex-direction: column; gap: 6px; }
-  /* Columns are the table's shape, a step back from its content: they sit under a straight divider. */
-  .table-editor-part + .table-editor-part { margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
+  /* Columns are the table's shape, a step back from its content: set apart by space, not a rule, since the rule is the
+     table block's own edge among the Content fields and a second one would read as the next block. */
+  .table-editor-part + .table-editor-part { margin-top: 10px; }
   .table-editor-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 26px; font-size: 12px; font-weight: 600; color: var(--text-2); }
   .table-editor-heading .insp-add { margin-left: auto; }
   .table-editor-heading .table-jump { margin-left: auto; padding: 0 7px; color: var(--text-2); font-weight: 500; }
@@ -103,12 +104,17 @@
   /* The columns, numbered in the order the site shows them: name, move pair, and Remove set apart. */
   .table-cols { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .table-col { display: flex; align-items: flex-start; gap: 4px; }
-  .table-col-num { flex: none; width: 16px; height: 26px; display: grid; place-items: center end; font-size: 11px; font-weight: 600; color: var(--text-3); }
+  .table-col-num { flex: none; width: 16px; height: 26px; display: grid; place-items: center end; font-size: 12px; font-weight: 600; color: var(--text-3); }
   .table-col > .table-wrap { flex: 1; margin-right: 2px; }
   .table-col > :is(.table-move, .table-remove) { flex: none; margin-top: 1px; }
   .table-col > .table-remove { margin-left: 6px; }
   /* A column's alignment, beside its name: short enough to leave the name most of the row. */
   .table-col > .table-col-align { flex: none; width: 76px; margin-top: 1px; }
+  /* Over the rows, each word over the control it names: the name after the 20px number, the alignment over its
+     76px menu, clear of the move pair and Remove (88px) at the end. */
+  .table-cols-head { display: flex; gap: 6px; padding: 0 88px 0 20px; margin-bottom: -2px; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--text-2); }
+  .table-cols-name { flex: 1; min-width: 0; }
+  .table-cols-align { flex: none; width: 76px; }
   /* The grid shows each column's values where the site puts them. */
   .table-grid :is(thead th, .table-grid-row > td).is-center { text-align: center; }
   .table-grid :is(thead th, .table-grid-row > td).is-end { text-align: right; }

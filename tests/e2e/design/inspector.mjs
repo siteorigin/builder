@@ -169,10 +169,10 @@ await shot('primitive-image', '.insp-image, .image-picker', LIGHT);
 await clearSelection();
 
 // ---- Preview mode, nothing selected ----
-await win.getByRole('button', { name: /Preview/ }).first().click();
+await win.getByRole('radio', { name: 'Preview' }).first().click();
 await pause(600);
 await shot('page-preview', '.insp-head', LIGHT);
-await win.getByRole('button', { name: /Edit/ }).first().click();
+await win.getByRole('radio', { name: 'Edit' }).first().click();
 await pause(400);
 
 // ---- Editing a component everywhere ----

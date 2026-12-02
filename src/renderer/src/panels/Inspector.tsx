@@ -1552,11 +1552,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const hidden = contentHiddenProps(state, def, node.props);
   // A heading level changes the page outline, not the look: it comes after the content rather than between a
   // heading and the words under it.
-  const fields = groupFields(
-    placementOrder(def)
-      .filter((key) => !hidden.includes(key))
-      .map((key) => ({ key, schema: def.properties[key], data: null }))
-  );
+  const fields = groupFields(contentEntries(def.properties, placementOrder(def).filter((key) => !hidden.includes(key)), true));
   // Buttons with no link are left out of the site: flag each at the field that sets its link. Hide is offered there
   // only when that field and the label belong to the same one button (not a link or label every item shares).
   const unlinked = unlinkedAt(state, owner, node.id);
@@ -2806,23 +2802,17 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
             ) : (
               <div data-field="label">
                 <Field label="Label">
-                  <DraftInput prose value={String(node.label)} onCommit={(v) => content('label', v)} />
+                  <DraftInput prose wrap className="input input-wrap" value={String(node.label)} onCommit={(v) => content('label', v)} />
                 </Field>
               </div>
             )}
             <EntryBoundNote state={state} owner={owner} node={node} value={node.link} label="Link" />
             {!isBinding(node.link) && (
               <div className="field" data-field="link" role="group" aria-labelledby={`${node.id}-dest`}>
-                <div className="field-label" id={`${node.id}-dest`}>
+                <label className="field-label" id={`${node.id}-dest`} htmlFor={`${node.id}-link-kind`}>
                   Link
-                </div>
-                <LinkEditor value={node.link} onChange={(v, edit) => content('link', v, edit)} state={state} label={kind.name} />
-                {/* The problem itself is said once, above the sections; beside the control is the other way out. */}
-                {unlinked && removable && (
-                  <button className="btn btn-sm insp-inline-btn" onClick={() => void deleteSelection()}>
-                    <Trash2 /> Remove button
-                  </button>
-                )}
+                </label>
+                <LinkEditor value={node.link} onChange={(v, edit) => content('link', v, edit)} state={state} label={kind.name} kindId={`${node.id}-link-kind`} />
               </div>
             )}
             <Field label="Appearance">
@@ -2833,6 +2823,15 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
                 <option value="link">Underlined link</option>
               </select>
             </Field>
+            {/* The problem itself is said once, above the sections; the other way out removes the whole button, so it
+                sits after all of the button's fields, set apart, rather than inside its link. */}
+            {unlinked && removable && !isBinding(node.link) && (
+              <div className="insp-remove-element">
+                <button className="btn btn-sm insp-inline-btn" onClick={() => void deleteSelection()}>
+                  <Trash2 /> Remove button
+                </button>
+              </div>
+            )}
           </>
         )}
         {node.kind === 'icon' && (
@@ -3138,7 +3137,7 @@ function DesignContentSection({ state, def, node }: { state: ProjectState; def: 
         return (
           <div key={f.field} data-field="label">
             <Field label={`${kind} text`} hint={hint}>
-              <DraftInput prose value={String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'label', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:label`)} />
+              <DraftInput prose wrap className="input input-wrap" value={String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'label', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:label`)} />
             </Field>
           </div>
         );
@@ -3146,10 +3145,10 @@ function DesignContentSection({ state, def, node }: { state: ProjectState; def: 
         // A destination fixed in the design: a button without one is left out of every placement.
         return (
           <div key={f.field} className="field" data-field="link" role="group" aria-labelledby={`${node.id}-def-dest`}>
-            <div className="field-label" id={`${node.id}-def-dest`}>
+            <label className="field-label" id={`${node.id}-def-dest`} htmlFor={`${node.id}-def-link-kind`}>
               Link
-            </div>
-            <LinkEditor value={f.value as LinkValue} onChange={set(f, fieldLabel(state, 'link', here, true))} state={state} label={kind} everywhere />
+            </label>
+            <LinkEditor value={f.value as LinkValue} onChange={set(f, fieldLabel(state, 'link', here, true))} state={state} label={kind} kindId={`${node.id}-def-link-kind`} everywhere />
             {hint && <div className="field-hint">{hint}</div>}
           </div>
         );
@@ -3237,11 +3236,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
   const hostWarning = formServiceHostWarning({ def: placedDef, props: node.props }, host);
   // The settings that change nothing as the others stand are left out here too, as on a page (#2176).
   const hidden = contentHiddenProps(state, placedDef, node.props);
-  const fields = groupFields(
-    Object.entries(placedDef.properties)
-      .filter(([key]) => !hidden.includes(key))
-      .map(([key, schema]) => ({ key, schema: schema as PropSchema, data: null }))
-  );
+  const fields = groupFields(contentEntries(placedDef.properties, Object.keys(placedDef.properties).filter((key) => !hidden.includes(key))));
   if (!fields.length) return null;
   return (
     <Section title="Content" id="content" level={LEVEL} scope="Same in every placement">
@@ -4312,3 +4307,19 @@ function LayoutOverview({ state, collectionId, entryId, archive }: { state: Proj
   );
 }
 
+/**
+ * Content's fields, in the order given, as groupFields takes them. A heading level moved after the content
+ * (`levelsLast`, placementOrder) leaves the group it was declared in, rather than drawing a second group of that name around itself. A leading group named
+ * "Text" holds the section's own opening words: under Content they are the section's first fields, as they are in a
+ * section that declares no groups, not a second heading that adds nothing.
+ */
+function contentEntries(properties: Record<string, PropSchema>, keys: string[], levelsLast = false) {
+  const lead = keys.length ? properties[keys[0]].group : undefined;
+  let leading = lead?.trim().toLowerCase() === 'text';
+  return keys.map((key) => {
+    const schema = properties[key];
+    const inLead = leading && schema.group === lead;
+    if (!inLead) leading = false;
+    return { key, schema: (inLead || (levelsLast && isHeadingLevel(schema))) && schema.group ? { ...schema, group: undefined } : schema, data: null };
+  });
+}
