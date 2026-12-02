@@ -17,6 +17,7 @@ import { GenerationCache } from '@generator/cache';
 import { effectiveProps } from '@generator/checks';
 import { connectedChoices, takesChoiceSources } from '@shared/form-choice-sources';
 import { showsCollection } from '@engine/collection-sources';
+import { planSwap } from '@engine/swap';
 import { describeOps } from '@agent/report';
 import { removeRendered, serverHtml } from './generated-site';
 
@@ -318,6 +319,8 @@ describe('edits that change one part of a connection', () => {
     other.source = other.source!.replaceAll('choicesOf', 'answersOf');
     s.components[other.id] = other;
     expect(takesChoiceSources(other)).toBe(false);
+    // The Change design dialog previews the plan, so the loss is in it before anything is applied.
+    expect(planSwap(s, home(s), s.pages[s.site.homePageId], node, other).dropped.map((d) => d.label)).toContain('the collections its questions take their choices from');
     expect(refusal(s, { type: 'instance.swapComponent', owner: home(s), nodeId: formId, definitionId: other.id } as EditOperation)).toMatch(/the collections its questions take their choices from/);
     const swapped = run(s, { type: 'instance.swapComponent', owner: home(s), nodeId: formId, definitionId: other.id, allowDrops: true } as EditOperation);
     expect((swapped.pages[swapped.site.homePageId].nodes[formId] as InstanceNode).choiceSources).toBeUndefined();
