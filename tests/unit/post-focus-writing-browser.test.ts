@@ -255,7 +255,7 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
       document.querySelector('.post-writer-holder .post-scroll').scrollTop = 0;
       document.querySelector('.post-title-input').setSelectionRange(2, 6, 'backward');`);
     await page!.waitForTimeout(100);
-    const field = () => inPage<{ active: boolean; start: number; end: number; dir: string; value: string }>(`
+    const field = () => inPage<{ active: boolean; start: number; end: number; dir: string; value: string; top: number }>(`
       const t = document.querySelector('.post-title-input');
       return { active: document.activeElement === t, start: t.selectionStart, end: t.selectionEnd, dir: t.selectionDirection, value: t.value, top: Math.round(t.getBoundingClientRect().top) };`);
     const before = await field();
