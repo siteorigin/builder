@@ -13,6 +13,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedState } from '@generator/index';
 import { publicationPlan, siteLinks } from '@generator/checks';
+import { visitorTextFor } from '@shared/visitor-text';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 
@@ -371,5 +372,124 @@ describe('entry text an index shows whole', () => {
     // A layout of the collection's own takes the whole posts' place, and their text with it.
     const designed = run(linked, { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation);
     expect(bodyLinks(designed)).toEqual([]);
+  });
+});
+
+describe('a layout of its own, started from the ready-made one (#3095)', () => {
+  const start = (s: ProjectState, collectionId = 'posts') => run(s, { type: 'collection.update', collectionId, archiveTemplate: 'start' } as EditOperation);
+  const tree = (s: ProjectState, collectionId = 'posts') => s.collections[collectionId].settings.archiveTemplate!;
+  const nodes = (s: ProjectState, collectionId = 'posts') => Object.values(tree(s, collectionId).nodes) as unknown as Array<Record<string, unknown>>;
+  const reads = (s: ProjectState, collectionId = 'posts') => nodes(s, collectionId).flatMap((n) => ['text', 'label', 'image', 'datetime', 'link'].flatMap((k) => (n[k] && typeof n[k] === 'object' && '$item' in (n[k] as object) ? [(n[k] as { $item: string }).$item] : [])));
+  const section = (s: ProjectState, collectionId = 'posts') => tree(s, collectionId).nodes[tree(s, collectionId).rootIds[0]];
+  const picture = (s: ProjectState, collectionId = 'posts') => nodes(s, collectionId).find((n) => n.kind === 'image');
+
+  it('keeps the columns, the picture’s shape and the parts the cards show', () => {
+    const s = start(set(blog(), { layout: 'grid', columns: 4, imageShape: '1/1', show: { author: false, readMore: true } }));
+    expect(validateState(s).filter((i) => i.severity === 'error')).toEqual([]);
+    expect(s.collections.posts.settings.archivePreset).toEqual({ layout: 'grid', columns: 4, imageShape: '1/1', show: { author: false, readMore: true } });
+    expect(section(s).styles).toMatchObject({ base: { layout: 'grid', columns: 4 }, tablet: { columns: 2 }, phone: { columns: 1 } });
+    expect(picture(s)).toMatchObject({ image: { $item: 'featuredImage' }, when: { $item: 'featuredImage' }, styles: { base: { aspectRatio: '1/1', objectFit: 'cover' } } });
+    expect(reads(s)).toEqual(expect.arrayContaining(['featuredImage', 'categories.links', 'title', 'entryLink', 'publishedAt', 'excerpt']));
+    expect(reads(s)).not.toContain('author');
+    expect(nodes(s).some((n) => n.name === 'Read more')).toBe(true);
+    const page = markup(index(s));
+    expect(page).toContain('Delta in short.');
+    expect(page).not.toContain('so-archive__card');
+  });
+
+  it('leaves out each part the cards leave out, and shows the author when asked', () => {
+    const s = start(set(blog(), { layout: 'standard', show: { categories: false, date: false, excerpt: false, readMore: false, author: true } }));
+    expect(reads(s).sort()).toEqual(['entryLink', 'featuredImage', 'title', 'author'].sort());
+    const shown = start(set(blog(), { layout: 'standard', show: { readMore: true } }));
+    // The cue leads to the post too, and the categories to their archives.
+    expect(nodes(shown).find((n) => n.name === 'Read more')).toMatchObject({ kind: 'link', link: { $item: 'entryLink' }, label: 'Read more' });
+    expect(nodes(shown).find((n) => n.name === 'Categories')).toMatchObject({ rich: true, text: { $item: 'categories.links' }, when: { $item: 'categories' } });
+    expect(markup(index(shown))).toContain('Read more');
+  });
+
+  it('starts Full post from each post’s summary, its picture in its own shape', () => {
+    const s = start(set(blog(), { layout: 'full' }));
+    expect(reads(s)).toContain('excerpt');
+    expect(reads(s)).not.toContain('body');
+    expect((picture(s) as { styles: { base: object } }).styles.base).not.toHaveProperty('aspectRatio');
+    expect(markup(index(s))).toContain('Delta in short.');
+  });
+
+  it('starts Text only without pictures, and one column of the default with its three', () => {
+    const text = start(set(blog(), { layout: 'text' }));
+    expect(picture(text)).toBeUndefined();
+    expect(section(text).styles).toMatchObject({ base: { layout: 'stack' } });
+    const featured = start(blog());
+    expect(section(featured).styles).toMatchObject({ base: { layout: 'grid', columns: 3 }, tablet: { columns: 2 }, phone: { columns: 1 } });
+    expect(picture(featured)).toMatchObject({ styles: { base: { aspectRatio: '3/2' } } });
+    // Masonry leaves each picture its shape.
+    expect((picture(start(set(blog(), { layout: 'masonry', columns: 2 }))) as { styles: { base: object } }).styles.base).not.toHaveProperty('aspectRatio');
+  });
+
+  it('sets the picture beside the text from tablets, on the side the layout names', () => {
+    const right = start(set(blog(), { layout: 'image-right' }));
+    const media = nodes(right).find((n) => n.name === 'Picture') as { styles: { base: Record<string, unknown>; phone: Record<string, unknown> } };
+    expect(media.styles.base).toMatchObject({ width: '40%', order: 1 });
+    const card = nodes(right).find((n) => n.kind === 'element' && n.tag === 'article') as { styles: { base: object; phone: object } };
+    expect(card.styles).toMatchObject({ base: { layout: 'row' }, phone: { layout: 'stack' } });
+    const left = start(set(blog(), { layout: 'image-left' }));
+    // Right to left, the sides are the screen's: the left picture goes after the text there. Wording and direction
+    // are those the same change gives the collection.
+    const rtl = (layout: 'image-left' | 'image-right' | 'alternating') => run(blog(), { type: 'collection.update', collectionId: 'posts', archivePreset: { layout, show: { readMore: true } } } as EditOperation, { type: 'collection.update', collectionId: 'posts', language: 'ar', archiveTemplate: 'start' } as EditOperation);
+    const mediaOf = (s: ProjectState) => nodes(s).find((n) => n.name === 'Picture') as { styles: { base: Record<string, unknown>; phone: Record<string, unknown> } };
+    expect(mediaOf(rtl('image-left')).styles.base).toMatchObject({ order: 1 });
+    expect(mediaOf(rtl('image-right')).styles.base).not.toHaveProperty('order');
+    expect(mediaOf(rtl('alternating')).styles.base).not.toHaveProperty('order');
+    expect(mediaOf(rtl('image-left')).styles.phone).toEqual({ width: 'fill', order: 0 });
+    expect(nodes(rtl('image-left')).find((n) => n.name === 'Read more')!.label).toBe(visitorTextFor({}, 'ar').archiveReadMore);
+    expect(visitorTextFor({}, 'ar').archiveReadMore).not.toBe('Read more');
+    const alternating = start(set(blog(), { layout: 'alternating' }));
+    const alternatingCard = nodes(alternating).find((n) => n.tag === 'article') as { children: string[]; styles: object };
+    expect(alternatingCard.styles).toMatchObject({ base: { layout: 'row' } });
+    expect(tree(alternating).nodes[alternatingCard.children[0]]).toMatchObject({ name: 'Picture' });
+    expect((nodes(left).find((n) => n.name === 'Picture') as { styles: { base: object } }).styles.base).not.toHaveProperty('order');
+    expect(validateState(right).filter((i) => i.severity === 'error')).toEqual([]);
+  });
+
+  it('shows a record’s facts where an article’s card shows its date, and never its publication date', () => {
+    let s = run(
+      blog(),
+      { type: 'collection.create', collectionId: 'projects', kind: 'structured', singularName: 'Project', route: '/work/', pages: { detail: true, archive: true }, fields: { client: { type: 'string', label: 'Client' }, notes: { type: 'string', label: 'Notes', multiline: true }, completed: { type: 'date', label: 'Completed' }, budget: { type: 'number', label: 'Budget' }, size: { type: 'number', label: 'Size' } } } as EditOperation,
+      { type: 'entry.create', collectionId: 'projects', entryId: 'en_mill', title: 'The Old Mill', slug: 'old-mill', draft: false, publishedAt: '2026-03-01', featuredImage: PHOTO.id, values: { client: 'Hart Family', completed: '2025-11-20' } } as EditOperation,
+      { type: 'entry.create', collectionId: 'projects', entryId: 'en_dock', title: 'Dockside Offices', slug: 'dockside', draft: false, publishedAt: '2026-05-01', values: { client: 'Northwind Ltd' } } as EditOperation,
+      { type: 'collection.update', collectionId: 'projects', archivePreset: { layout: 'grid', imageShape: '3/2', show: { date: true, author: true } } } as EditOperation
+    );
+    // An article's card keeps its date and author, whatever facts its fields could give.
+    const editorial = start(run(blog(), { type: 'collection.update', collectionId: 'posts', fields: { venue: { type: 'string', label: 'Venue' } } } as EditOperation));
+    expect(reads(editorial)).toEqual(expect.arrayContaining(['publishedAt', 'author']));
+    expect(reads(editorial).some((f) => f.startsWith('field.'))).toBe(false);
+    const first = start(s, 'projects');
+    expect(validateState(first).filter((i) => i.severity === 'error')).toEqual([]);
+    // The first three facts, a passage not among them.
+    expect(reads(first, 'projects')).toEqual(expect.arrayContaining(['field.client', 'field.completed', 'field.budget']));
+    expect(reads(first, 'projects')).not.toEqual(expect.arrayContaining(['publishedAt']));
+    expect(reads(first, 'projects')).not.toContain('author');
+    expect(reads(first, 'projects')).not.toContain('field.notes');
+    expect(reads(first, 'projects')).not.toContain('field.size');
+    expect(nodes(first, 'projects').find((n) => n.tag === 'dd' && JSON.stringify(n.text) === '{"$item":"field.completed"}')).toMatchObject({ datetime: { $item: 'field.completed' } });
+    const page = markup(files(first).get('src/routes/work/+page.svelte')!);
+    expect(page).toContain('Hart Family');
+    expect(page).toContain('Client');
+    expect(page).not.toContain('2026-03-01');
+    // The facts its cards are set to show, when it chose them.
+    s = run(s, { type: 'collection.update', collectionId: 'projects', cardFields: ['size'] } as EditOperation);
+    const chosen = start(s, 'projects');
+    expect(reads(chosen, 'projects').filter((f) => f.startsWith('field.'))).toEqual(['field.size']);
+    // None, when its cards are set to show none.
+    const none = start(run(s, { type: 'collection.update', collectionId: 'projects', cardFields: [] } as EditOperation), 'projects');
+    expect(reads(none, 'projects').filter((f) => f.startsWith('field.'))).toEqual([]);
+    expect(nodes(none, 'projects').some((n) => n.tag === 'dl')).toBe(false);
+    // A field the same change removes is never shown, nor one in its place.
+    const removed = run(run(s, { type: 'collection.update', collectionId: 'projects', cardFields: ['client'] } as EditOperation), { type: 'collection.update', collectionId: 'projects', fields: { notes: { type: 'string', label: 'Notes', multiline: true }, completed: { type: 'date', label: 'Completed' }, budget: { type: 'number', label: 'Budget' }, size: { type: 'number', label: 'Size' } }, archiveTemplate: 'start' } as EditOperation);
+    expect(validateState(removed).filter((i) => i.severity === 'error')).toEqual([]);
+    expect(reads(removed, 'projects').filter((f) => f.startsWith('field.'))).toEqual([]);
+    // Settled by the rest of the same change: a fact it chooses there is the one its cards show.
+    const same = run(s, { type: 'collection.update', collectionId: 'projects', cardFields: ['client'], archiveTemplate: 'start' } as EditOperation);
+    expect(reads(same, 'projects').filter((f) => f.startsWith('field.'))).toEqual(['field.client']);
   });
 });

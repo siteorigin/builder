@@ -84,7 +84,8 @@ describe('styles on a repeat (#3091)', () => {
     expect(loop.styles).toBeUndefined();
     const section = layout.nodes[layout.rootIds[0]];
     expect(section.kind === 'element' && section.children).toEqual([loop.id]);
-    expect(section.styles?.base).toMatchObject({ layout: 'stack', gap: { token: 'space.xl' } });
+    // The default ready-made layout, Featured first, starts as a grid of its three columns (#3095).
+    expect(section.styles?.base).toMatchObject({ layout: 'grid', columns: 3, gap: { token: 'space.xl' } });
     expect(errors(s)).toEqual([]);
   });
 });

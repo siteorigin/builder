@@ -324,7 +324,13 @@ describe('an index with a design of its own', () => {
     // Each published entry, in the index's order, with the row the layout's loop shows for it, and never a draft.
     const rows = buildLayoutBrowseIndex(s, 'homes');
     expect(rows.map((r) => r.id)).toEqual(['en_reef', 'en_quay', 'en_orchard', 'en_dune', 'en_harbour', 'en_cliff']);
-    expect(rows[3].loops[0]).toMatchObject({ id: 'en_dune', f0: { href: '/homes/dune-house/' }, f1: 'Dune House' });
+    // The layout's loop reads the entry's link and title, each under one key of its row that the page's loop reads.
+    const row = rows[3].loops[0] as Record<string, unknown>;
+    expect(row.id).toBe('en_dune');
+    const keyOf = (value: unknown) => Object.keys(row).filter((k) => JSON.stringify(row[k]) === JSON.stringify(value));
+    const [hrefKey, titleKey] = [keyOf({ href: '/homes/dune-house/' }), keyOf('Dune House')];
+    expect([hrefKey.length, titleKey.length]).toEqual([1, 1]);
+    expect(page).toMatch(new RegExp(`<SoLink link=\\{item\\.${hrefKey[0]}\\}[^>]*>\\{item\\.${titleKey[0]}\\}</SoLink>`));
     expect(rows[3]).not.toHaveProperty('route');
     // Searched by what its own design shows: never the facts the ready-made cards would have shown (#2228).
     expect(rows[3].text).toBe('Dune House\nNorth Coast');
