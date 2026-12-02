@@ -37,13 +37,16 @@ function digests(dir) {
   return out;
 }
 
-/** The files sent to public_html in the requests from `from` on, by the path each was for, the record left out. */
+/** The file Test and connect puts in the folder and deletes again (#3161). */
+const WRITE_TEST = '.siteorigin-write-test-';
+
+/** The files sent to public_html in the requests from `from` on, by the path each was for, the record and Test and connect's file left out. */
 const sentFrom = (from) =>
   sftp.requests
     .slice(from)
     .filter((r) => r.startsWith('OPEN w /public_html/'))
     .map((r) => r.slice('OPEN w /public_html/'.length))
-    .filter((p) => p !== `${RECORD}.part` && !p.endsWith(`/${RECORD}.part`))
+    .filter((p) => p !== `${RECORD}.part` && !p.endsWith(`/${RECORD}.part`) && !p.startsWith(WRITE_TEST))
     .map((p) => p.replace(/(^|\/)\.([^/]+)\.[0-9a-f]{16}\.so-part$/, '$1$2'));
 
 try {
@@ -93,11 +96,24 @@ try {
   assert.equal(await panel.getByLabel('Folder', { exact: true }).inputValue(), 'public_html');
   assert.equal(existsSync(join(served, RECORD)), false, 'browsing changed nothing on the server');
 
-  step('saved with the site’s address: the target keeps the host key accepted, and the password stays in the main process');
+  step('Test and connect says a wrong password under the button, and saves nothing');
   await panel.getByRole('textbox', { name: 'Website address', exact: true }).fill(ADDRESS);
-  await panel.getByRole('button', { name: 'Use this server' }).click();
+  assert.equal(await panel.getByRole('button', { name: 'Use this server' }).count(), 0);
+  await panel.locator('input[type="password"]').fill('not-the-password');
+  await panel.getByRole('button', { name: 'Test and connect' }).click();
+  await eventually(async () => assert.match(await panel.getByRole('alert').innerText(), /refused the username, password or key/), 30000);
+  assert.equal((await hosting('hostingBinding', 'static')).binding, null);
+
+  step('saved with the site’s address once it signs in and puts a file in the folder: the target keeps the host key accepted, and the password stays in the main process');
+  await panel.locator('input[type="password"]').fill(PASSWORD);
+  const testMark = sftp.requests.length;
+  await panel.getByRole('button', { name: 'Test and connect' }).click();
   const target = dialog.getByTestId('publish-target');
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane\.studio on Web server/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane\.studio on Web server/), 30000);
+  const tested = sftp.requests.slice(testMark);
+  assert.equal(tested.filter((r) => r.startsWith(`OPEN w /public_html/${WRITE_TEST}`)).length, 1, 'Test and connect put one file in the folder');
+  assert.equal(tested.filter((r) => r.startsWith(`REMOVE /public_html/${WRITE_TEST}`)).length, 1, 'and deleted it again');
+  assert.match(await panel.getByTestId('web-server-note').innerText(), /already holds a website/);
   const bound = (await hosting('hostingBinding', 'static')).binding;
   assert.deepEqual([bound.provider, bound.kind, bound.siteId, bound.server.protocol, bound.server.port, bound.server.trustedFingerprint], ['web-server', 'folder', 'public_html', 'sftp', sftp.port, sftp.fingerprint]);
   assert.equal((await win.evaluate(() => window.builder.project.snapshot())).state.site.baseUrl, ADDRESS, 'Site details › Public URL follows the address');
@@ -110,7 +126,7 @@ try {
   assert.match(await outcome.innerText(), /already holds a website \(index\.html, \.htaccess\)/);
   assert.equal(readFileSync(join(served, 'index.html'), 'utf8'), '<h1>The old site</h1>');
   assert.equal(existsSync(join(served, RECORD)), false);
-  assert.deepEqual(sentFrom(0), [], 'no file was sent');
+  assert.deepEqual(sentFrom(0), [], 'no file of the website was sent');
 
   step('replaced at the author’s word, the old files backed up first, and live at the address given');
   await outcome.getByRole('button', { name: 'Back up and replace the site' }).click();

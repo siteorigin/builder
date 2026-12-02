@@ -770,11 +770,25 @@ export interface WebServerBindingRequest {
   privateKey?: string;
   passphrase?: string;
   /**
-   * The identity the author accepted while browsing the server's folders (#2660), kept with the target so the first
-   * publish doesn't ask again. Taken only when a browse of this very server, from this project, signed in with it.
+   * The identity the author accepted (#2660, #3161): one this very server showed a browse of its folders, or the save
+   * before this one, from this project. Saving signs in with it, and keeps it with the target once that sign-in works,
+   * so the first publish doesn't ask again. Any other fingerprint is not signed in with: the server is asked again.
    */
   trustedFingerprint?: string;
+  /**
+   * Make the folder when it isn't there and its parent is (#3161): set only for a subfolder the author was asked to
+   * choose beside a website already in the folder. Otherwise a folder that isn't there is refused (`not-found`).
+   */
+  makeFolder?: true;
 }
+
+/**
+ * Saving a web server folder (#3161), which first signs in, checks the folder is there and puts a file in it and
+ * deletes it again. `existingSite`: the folder holds a website Builder didn't put there, which the first publish asks
+ * about. `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it, and
+ * nothing was saved; saving again with its fingerprint accepts it.
+ */
+export type WebServerBindingResult = { ok: true; binding: HostingBinding; existingSite: boolean } | HostingFailure | WebServerTrustFailure;
 
 /**
  * Look at the folders on the author's own web server before choosing one (#2660): the connection as the form holds it

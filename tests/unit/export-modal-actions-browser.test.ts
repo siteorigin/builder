@@ -421,12 +421,16 @@ const HOSTING_BRIDGE = `
     : key === 'saveLocalState' ? async (patch) => void window.__local.push(patch)
     : key === 'hostingCancel' ? async (id) => (window.__calls.push(['cancel', id]), window.__cancelAnswer)
     : key === 'hostingCheckLive' ? async (id) => (window.__calls.push(['checkLive', id]), window.__checkLive)
-    // The author's own web server (#2659): a folder bound with its password, which the editor never gets back.
+    // The author's own web server (#2659): a folder bound with its password, which the editor never gets back. Test and
+    // connect (#3161) is held while window.__setHold is set, and answered by window.__setAnswer(request) when it gives one.
     : key === 'hostingSetWebServer' ? async (request) => {
         window.__calls.push(['setWebServer', { ...request }]);
+        if (window.__setHold) await new Promise((r) => (window.__settleSet = r));
+        const answer = window.__setAnswer?.(request);
+        if (answer) return answer;
         const port = request.port ?? (request.protocol === 'sftp' ? 22 : 21);
-        window.__bind({ id: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: 'folder', siteId: request.folder, siteName: request.publicUrl.replace('https://', ''), mode: 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: null } });
-        return { ok: true, binding: window.__binding };
+        window.__bind({ id: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: 'folder', siteId: request.folder, siteName: request.publicUrl.replace('https://', ''), mode: 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: request.trustedFingerprint ?? null } });
+        return { ok: true, binding: window.__binding, existingSite: !!window.__existingSite };
       }
     // Its folders (#2660): each browse is answered by window.__browseAnswer(request), held while window.__browseHold is set.
     : key === 'hostingBrowseWebServer' ? async (request) => {
@@ -2368,7 +2372,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   });
 
   it('sets up the author’s own web server, accepts its host key, and replaces an old site there with a backup (#2659)', async () => {
-    await open({ setup: 'window.__binding = null;' });
+    const key = 'SHA256:' + 'h'.repeat(43);
+    // Test and connect (#3161): the server's host key is asked about first, and a wrong password is said under the button.
+    await open({
+      setup: `window.__binding = null; window.__setAnswer = (r) => !r.trustedFingerprint ? { ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 is new to Builder.', identity: { kind: 'host-key', fingerprint: '${key}', changed: false } } : r.password === 'wrong' ? { ok: false, code: 'auth-rejected', message: 'The server at ftp.example.com:22 refused the username, password or key.' } : null;`
+    });
     await chooseDestination(page, 'Web server');
     const panel = page.getByTestId('web-server-host');
     // FTPS first, as most cPanel hosting uses it; SFTP chosen here.
@@ -2380,13 +2388,38 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // No folder is assumed: one is chosen or typed before the server is used.
     expect(await panel.getByLabel('Folder', { exact: true }).inputValue()).toBe('');
     await panel.getByLabel('Website address').fill('https://books.example/');
-    await panel.getByRole('button', { name: 'Use this server' }).click();
+    expect(await panel.getByRole('button', { name: 'Use this server' }).count()).toBe(0);
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => panel.getByRole('alert').innerText()).toContain('Choose the folder the website goes in.');
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(0);
     await panel.getByLabel('Folder', { exact: true }).fill('public_html');
-    await panel.getByRole('button', { name: 'Use this server' }).click();
+    // While it signs in, the button says so.
+    await page.evaluate('window.__setHold = true');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => panel.locator('button[type="submit"]').innerText()).toContain('Connecting…');
+    await page.evaluate('window.__setHold = false; window.__settleSet()');
+    // The host key is new: asked about under the button, and nothing is saved until the author trusts it.
+    const trust = panel.getByTestId('web-server-trust');
+    await expect.poll(() => trust.count()).toBe(1);
+    expect(await trust.getByTestId('web-server-fingerprint').innerText()).toBe(key);
+    expect(await page.evaluate('window.__binding')).toBeNull();
+    expect(await panel.locator('button[type="submit"]').innerText()).toContain('Test and connect');
+    // The question is the server's: it stays while the password is changed, and trusting signs in with what is typed.
+    await panel.locator('input[type="password"]').fill('wrong');
+    expect(await trust.count()).toBe(1);
+    await trust.getByRole('button', { name: 'Trust this server' }).click();
+    // A refused password is said under the button, and nothing is saved.
+    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('refused the username, password or key');
+    expect(await page.evaluate('window.__binding')).toBeNull();
+    // The identity accepted is kept: the right password connects without asking again.
+    await panel.locator('input[type="password"]').fill('s3cret-password');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
-    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer")')).toEqual([['setWebServer', { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password' }]]);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
+      { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password' },
+      { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 'wrong', trustedFingerprint: key },
+      { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password', trustedFingerprint: key }
+    ]);
     // The website is built for where it is served: Site details › Public URL is set to the address, as an edit.
     expect(await page.evaluate('window.__applied.map((a) => a.operations)')).toEqual([[{ type: 'site.update', baseUrl: 'https://books.example' }]]);
     // Saved: the form closes, and the password is not kept on screen.
@@ -2394,7 +2427,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.locator('body').innerHTML()).not.toContain('s3cret-password');
     expect(await panel.innerText()).toContain('SFTP to books@ftp.example.com, folder public_html');
 
-    // The first publish asks to accept the host key, which is accepted by its fingerprint before publishing again.
+    // The server's host key changed since: the publish asks to accept it, by its fingerprint, before publishing again.
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     const fingerprint = 'SHA256:' + 'k'.repeat(43);
@@ -2414,6 +2447,25 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => panel.getByLabel('Folder').inputValue()).toBe('public_html/new-site');
     expect(await panel.getByLabel('Website address').inputValue()).toBe('https://books.example/new-site');
     expect(await panel.getByTestId('web-server-note').innerText()).toContain('subfolder');
+    // Saved as it is, the subfolder is made on the server if it isn't there; a folder typed elsewhere, or for another
+    // account on the server, never is.
+    await page.evaluate(`window.__setAnswer = (r) => ({ ok: false, code: 'not-found', message: 'The server has no folder ' + r.folder + ', or won’t list it.' })`);
+    await panel.getByLabel('Folder', { exact: true }).fill('elsewhere/new-site');
+    await panel.getByRole('button', { name: 'Save changes' }).click();
+    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('The server has no folder elsewhere/new-site');
+    await panel.getByLabel('Folder', { exact: true }).fill('public_html/new-site');
+    await panel.getByLabel('User name').fill('someone-else');
+    await panel.getByRole('button', { name: 'Save changes' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(5);
+    await panel.getByLabel('User name').fill('books');
+    await panel.getByRole('button', { name: 'Save changes' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(6);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").slice(3).map((c) => [c[1].username, c[1].folder, c[1].makeFolder])')).toEqual([
+      ['books', 'elsewhere/new-site', undefined],
+      ['someone-else', 'public_html/new-site', undefined],
+      ['books', 'public_html/new-site', true]
+    ]);
+    await page.evaluate('window.__setAnswer = null');
     await panel.getByRole('button', { name: 'Cancel' }).click();
     // The subfolder was tried from behind Change (#2866): the target card holds Publish back, with Cancel in its place,
     // until the author is done choosing.
@@ -2479,7 +2531,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html', trustedFingerprint: fingerprint }
     ]);
     await panel.getByLabel('Website address').fill('https://books.example/');
-    await panel.getByRole('button', { name: 'Use this server' }).click();
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
     // Saved with the identity accepted while browsing, so the first publish doesn't ask again.
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
@@ -2516,7 +2568,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByLabel('Port').fill('21');
     await panel.getByLabel('Folder', { exact: true }).fill('public_html');
     await panel.getByLabel('Website address').fill('https://books.example/');
-    await panel.getByRole('button', { name: 'Use this server' }).click();
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(1);
     expect(await page.evaluate('window.__calls.find((c) => c[0] === "setWebServer")[1]')).not.toHaveProperty('trustedFingerprint');
   });
