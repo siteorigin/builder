@@ -172,7 +172,7 @@ export const WRITE_SOURCE_ARGS = z
 const KINDS = ['rest', 'graphql', 'wordpress', 'contentful', 'sanity', 'strapi'] as const;
 const pairs = (what: string) =>
   z
-    .array(z.object({ name: z.string().min(1).max(100), value: z.string().max(2000).describe('A credential is never written here: name a saved secret as ${secret:NAME}, after a scheme such as "Bearer ".') }).strict())
+    .array(z.object({ name: z.string().min(1).max(100), value: z.string().max(2000).describe('A credential is never written here: name a saved secret as ${secret:NAME}, alone, or in an Authorization header after its scheme, such as "Bearer ${secret:NAME}".') }).strict())
     .max(30)
     .optional()
     .describe(`${what}, each sent with every request. Sent, the list replaces the one saved; [] sends none.`);
