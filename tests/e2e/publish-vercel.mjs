@@ -118,7 +118,7 @@ try {
   assert.equal(await outcome.getByTestId('publish-receipt-url').innerText(), LIVE);
   assert.equal((await fake()).deployedTo, 'prj_harbour-lane-two');
   assert.equal(await outcome.getByRole('button', { name: 'Open live site' }).count(), 1);
-  assert.equal(await outcome.getByRole('button', { name: 'Copy address' }).count(), 1);
+  assert.equal(await outcome.getByTestId('publish-receipt').getByRole('button', { name: 'Copy address' }).count(), 1);
   await eventually(async () => assert.match(await target.innerText(), /Last published .*, revision \d+\./));
   assert.equal((await hosting('hostingBinding')).binding.receipt.deployId, 'dpl_e2e');
   await shoot('published');

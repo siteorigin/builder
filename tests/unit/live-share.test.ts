@@ -377,12 +377,14 @@ describe('the waiting room', () => {
     expect(html).toContain('Answer once the session reconnects.');
     expect(html).not.toContain('Admit as viewer');
     expect(html).not.toContain('Answer once this dialog is closed.');
-    // Several waiting: Review in Share still works while it reconnects, so a dialog is still what holds it back.
+    // Several waiting: Review in Share still works while it reconnects, but the answers in Share wait for the session,
+    // so the notice says that rather than the dialog line (#3071).
     const group = { ...active('/sites/acme#1', 'run-1', [pending('Ann', 'g1'), pending('Mo', 'g3')]), phase: 'reconnecting' } as LiveHostState;
     const many = renderToStaticMarkup(createElement(join.JoinRequestList as never, { live: group }));
     expect(many).toContain('Review in Share');
-    expect(many).toContain('Answer once this dialog is closed.');
-    expect(many).not.toContain('Answer once the session reconnects.');
+    expect(many).toContain('Answer once the session reconnects.');
+    expect(many).not.toContain('Answer once this dialog is closed.');
+    expect(many).not.toContain('Admit as viewer');
   });
 
   it('numbers guests who share a name, in the order they arrived, across those waiting and those in the session (#1796)', () => {

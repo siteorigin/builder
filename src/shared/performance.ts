@@ -6,7 +6,7 @@
  * browsers to cache the hashed files every page shares. Project health shows it and the assistant reads it
  * (agent/performance-report.ts), so both say the same thing. Everything here is plain data and pure functions.
  */
-import type { RedirectHost } from './types';
+import type { StaticHost } from './types';
 
 /** What a downloaded file is, for the page's breakdown. */
 export type PerformanceKind = 'html' | 'js' | 'css' | 'fonts' | 'images' | 'other';
@@ -130,7 +130,7 @@ export interface PagePerformance {
 
 /** How the website's hashed files (SvelteKit's /_app/immutable/) are cached, as the exported files ask the host to. */
 export interface CachePolicy {
-  host: RedirectHost;
+  host: StaticHost;
   /** The file holding the rule: `_headers` (Cloudflare Pages, Netlify) or `vercel.json` (Vercel). Null when there is none. */
   file: string | null;
   /** The address the rule was looked up for: one of the website's hashed files. */
@@ -402,7 +402,7 @@ export function unmeasuredPage(route: string, title: string, detail: string): Pa
 }
 
 /** The hosts' names, as the report says them. */
-export const HOST_NAMES: Readonly<Record<RedirectHost, string>> = { cloudflare: 'Cloudflare Pages', netlify: 'Netlify', vercel: 'Vercel', apache: 'Apache' };
+export const HOST_NAMES: Readonly<Record<StaticHost, string>> = { cloudflare: 'Cloudflare Pages', netlify: 'Netlify', vercel: 'Vercel', apache: 'Apache' };
 
 /** The rule the report suggests for the website's hashed files. */
 export const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';

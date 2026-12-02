@@ -46,9 +46,15 @@ describe('the Blog header-menu checkbox in the Add a collection starters (#1314)
   it('sits inside the Blog posts starter’s own list item, not after the whole list', () => {
     const open = src.indexOf('<ul className="content-starters">');
     const end = src.indexOf('</ul>', open);
-    expect(src.slice(open, end)).toMatch(/c\.id === POSTS_COLLECTION_ID && offersBlog && \(\s*<label className="content-check content-starter-option">/);
-    // Its words name the menus that take the link (#1882), written once, inside that item.
-    expect(src.match(/blogMenuLabel\(menus\)/g)).toHaveLength(1);
-    expect(src.slice(open, end)).toContain('{blogMenuLabel(menus)}');
+    const list = src.slice(open, end);
+    expect(list).toMatch(/const option = c\.id === POSTS_COLLECTION_ID && offersBlog;/);
+    // Within the starter's own card (each starter's <li>), after its button.
+    const item = list.slice(list.indexOf('<li key={c.id}'), list.indexOf('</li>'));
+    expect(item).toMatch(/<\/button>\s*\{option && \(\s*<label className="content-check content-starter-option">/);
+    // Its words name the menus that take the link (#1882), only inside that item: as the checkbox's label, and said
+    // with the starter's button while it is ticked.
+    expect(src.match(/blogMenuLabel\(menus\)/g)).toHaveLength(2);
+    expect(item.match(/blogMenuLabel\(menus\)/g)).toHaveLength(2);
+    expect(item).toContain('<span>{blogMenuLabel(menus)}</span>');
   });
 });

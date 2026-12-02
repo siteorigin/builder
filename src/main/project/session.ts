@@ -136,10 +136,10 @@ const OBSOLETE_REDIRECTS_REASON = 'These redirect rules were edited outside Site
 /** Why a page's route module the page no longer has, edited outside the app, is in conflict (generator/static-pages.ts). */
 const OBSOLETE_PAGE_MODULE_REASON = 'This page’s route module was edited outside SiteOrigin Builder, and the page no longer has one, so a build would still serve the page as it says, perhaps without the scripts the page needs now. Restore it to remove it (your version is kept as a copy), or move it.';
 /** An obsolete generated file that stays claimed while edited outside the app, since a build would still act on it. */
-/** vercel.json, once the site's host is no longer Vercel: it holds Vercel's caching rule as well as any redirects. */
-const OBSOLETE_VERCEL_REASON = 'This vercel.json was edited outside SiteOrigin Builder, and the website is no longer published on Vercel, so Vercel would still follow its rules if the site went back there, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
-/** .htaccess, once the site's host is no longer Apache: it holds the not-found page as well as any redirects (#2643). */
-const OBSOLETE_HTACCESS_REASON = 'This .htaccess was edited outside SiteOrigin Builder, and the website is no longer published on Apache, so another host would serve it as a public file, and Apache would still follow its rules if the site went back there. Restore it to remove it (your version is kept as a copy), or rename it.';
+/** vercel.json, once the site is built as a Node.js server: it holds Vercel's caching rule as well as any redirects. */
+const OBSOLETE_VERCEL_REASON = 'This vercel.json was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Vercel would still follow its rules, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
+/** .htaccess, once the site is built as a Node.js server: it holds the not-found page as well as any redirects (#2643). */
+const OBSOLETE_HTACCESS_REASON = 'This .htaccess was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Apache would still follow its rules if the site went there as plain files. Restore it to remove it (your version is kept as a copy), or rename it.';
 const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path) || isPageModule(path);
 const UNREADABLE_REASON = 'Generated file could not be read, so SiteOrigin Builder left it as it is. Check that it is a file you can open, then restore it.';
 
@@ -3602,9 +3602,9 @@ export class ProjectSession extends EventEmitter {
       }
       if (!initial && diskHash !== null && !known(path)) {
         // A file we never wrote already lives here: never overwrite someone's own work. One that only tunes caching
-        // (the host's _headers, a vercel.json with no redirect) gives way to it unnamed.
+        // (the host's _headers), or one host's own configuration (.htaccess, vercel.json), gives way to it unnamed.
         delete nextFiles[path];
-        if (yieldsToOwnFile(path, content)) continue;
+        if (yieldsToOwnFile(path)) continue;
         this.conflicts.push({ path, reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.', kind: 'generated' });
         continue;
       }
@@ -7312,8 +7312,15 @@ export class ProjectSession extends EventEmitter {
    * every version before any is written, so a rollback or a crash takes them back with its documents, and its History
    * step takes them back and puts them back with them. `conflict` names a file changed meanwhile: nothing more is written.
    * `allowed` is asked as the writes are about to happen (the run may still use these files: Developer mode still on).
+   * `refused`, asked first where nothing else writes meanwhile, says why nothing may be written (a new endpoint's route
+   * taken since the run looked), or null.
    */
-  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed: () => boolean = () => true): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }> {
+  writeRunFiles(
+    runId: string,
+    changes: Array<{ path: string; expected: string | null; next: string | null }>,
+    allowed: () => boolean = () => true,
+    refused?: () => Promise<string | null>
+  ): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }> {
     return this.serialize(async () => {
       const run = this.activeRun;
       if (!run || run.id !== runId) return { ok: false, message: 'That AI request is no longer running.' };
@@ -7323,6 +7330,9 @@ export class ProjectSession extends EventEmitter {
       // The site's own server code is never content (#2407): Content mode keeps every file the run would write as it is.
       if (contentModeOn(this.state)) return { ok: false, message: `The site’s API endpoints and their settings are part of how it is built. ${CONTENT_MODE_UNLOCK}` };
       if (!changes.length || new Set(changes.map((c) => c.path)).size !== changes.length) return { ok: false, message: 'Name each file to change once.' };
+      if (refused && !allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
+      const no = await refused?.().catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+      if (no) return { ok: false, message: no };
       for (const c of changes) {
         if (!isRunFile(c.path)) return { ok: false, message: `${String(c.path)} is not a file an AI request may change.` };
         if (c.next !== null && Buffer.byteLength(c.next) > MAX_ENDPOINT_BYTES) return { ok: false, message: `${c.path} can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };

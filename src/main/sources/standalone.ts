@@ -510,7 +510,7 @@ async function generatedWrites(dir: string, start: ProjectState, state: ProjectS
       if (hash !== null && !ours(rel, hash)) throw edited(rel);
     } else if (hash !== null) {
       // A file SiteOrigin Builder never wrote is the author's own, as it is in the app. One that only tunes caching gives way unsaid.
-      if (!yieldsToOwnFile(rel, text)) log(`${rel} is a file of your own, so it was kept as it is in place of the one SiteOrigin Builder writes there.`);
+      if (!yieldsToOwnFile(rel)) log(`${rel} is a file of your own, so it was kept as it is in place of the one SiteOrigin Builder writes there.`);
       continue;
     }
     // A page with route files of the project's own runs as they say, as the export leaves it (settlePageModules): no module of the app's beside them.

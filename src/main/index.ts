@@ -1034,11 +1034,20 @@ function registerIpc() {
     // Null makes Posts when the project has none; anything else names a collection, which must be there.
     controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? ''), collectionId === null ? null : String(collectionId ?? ''))
   );
-  handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown) =>
+  handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown, replaceStarter: unknown) =>
     // Post types by their WordPress keys only: the controller takes those the review offered. A download names the
     // way of importing whose offer it takes, and nothing else (#2131).
     Array.isArray(postTypes) && postTypes.length <= 100 && postTypes.every((t) => typeof t === 'string' && /^[a-z0-9_-]{1,20}$/.test(t))
-      ? controller.refreshPostImport(String(id ?? ''), String(opening ?? ''), [...new Set(postTypes as string[])], download === 'skip' || download === 'update' ? download : undefined, intoHome === true)
+      ? controller.refreshPostImport(
+          String(id ?? ''),
+          String(opening ?? ''),
+          [...new Set(postTypes as string[])],
+          download === 'skip' || download === 'update' ? download : undefined,
+          intoHome === true,
+          // The starter pages imported pages take the place of (#3097), each by the ID the page is imported as and the starter
+          // page's: the plan offers no other.
+          Array.isArray(replaceStarter) ? [...new Set(replaceStarter.filter((k): k is string => typeof k === 'string' && /^pg_wp[0-9a-f]{24}>[A-Za-z0-9_-]{1,64}$/.test(k)))].slice(0, 1000) : []
+        )
       : { ok: false, message: 'Those post types can’t be imported.' }
   );
   handle('project:commitPostImport', (id: unknown, opening: unknown, addToNavigation: unknown, existing: unknown) =>
@@ -1154,10 +1163,10 @@ function registerIpc() {
     if (!opts) return { ok: false, message: BAD_SOURCE_EXPORT_OPTIONS, warnings: [] };
     return readOnlyReason() ? { ok: false, message: readOnlyReason(), warnings: [] } : controller.exportSource(format === 'zip' ? 'zip' : 'folder', exportNotesConsent(notes), opts);
   });
-  handle('project:exportStatic', (format?: unknown, published?: unknown, id?: unknown) =>
+  handle('project:exportStatic', (format?: unknown, published?: unknown, id?: unknown, options?: unknown) =>
     readOnlyReason()
       ? { ok: false, message: readOnlyReason(), warnings: [] }
-      : controller.exportStatic(format === 'zip' ? 'zip' : 'folder', Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined, typeof id === 'string' ? id : undefined)
+      : controller.exportStatic(format === 'zip' ? 'zip' : 'folder', Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined, typeof id === 'string' ? id : undefined, { cloudflarePages: !!options && typeof options === 'object' && (options as { cloudflarePages?: unknown }).cloudflarePages === true })
   );
   // The author calls a website export off from its dialog (#1891): only the one asked for with that ID.
   handle('project:stopExport', (id: unknown) => controller.stopExport(id));

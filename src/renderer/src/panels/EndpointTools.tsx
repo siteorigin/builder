@@ -7,7 +7,7 @@
  */
 import './EndpointsPanel.css';
 import { useEffect, useId, useRef, useState } from 'react';
-import { ENDPOINT_METHODS, parseHeaderLines, shownBody, type EndpointMethod, type EndpointResponse } from '@shared/endpoints';
+import { ENDPOINT_METHODS, exampleAddress, parseHeaderLines, shownBody, type EndpointMethod, type EndpointResponse } from '@shared/endpoints';
 import { envNameProblem, envValueProblem, type EndpointEnvironment } from '@shared/endpoint-env';
 import { api, confirmDialog, setState } from '../store';
 import { ENDPOINTS_SHOWN } from '../lib/site-settings';
@@ -112,6 +112,9 @@ export function EndpointTester({ opening, route, target, methods, previewReady, 
     setAnswer(r);
   };
   const shown = answer?.ok ? shownBody(answer.body, answer.headers) : null;
+  // An address with parameters (`/api/appointments/[id]`) is tested at one it answers, its parts filled in.
+  const unfilled = /\[[^\]/]*\]/.test(path.split('?', 1)[0]);
+  const hintId = `${labelId}-path-hint`;
   return (
     <div className="ep-tester" role="group" aria-labelledby={labelId}>
       <div className="ss-group-label" id={labelId}>
@@ -126,8 +129,13 @@ export function EndpointTester({ opening, route, target, methods, previewReady, 
             </option>
           ))}
         </select>
-        <input className="input ep-path" aria-label="Address and query" value={path} spellCheck={false} placeholder="/api/search?q=chairs" onChange={(e) => setPath(e.target.value)} />
+        <input className="input ep-path" aria-label="Address and query" value={path} spellCheck={false} placeholder="/api/search?q=chairs" aria-describedby={unfilled ? hintId : undefined} onChange={(e) => setPath(e.target.value)} />
       </div>
+      {unfilled && (
+        <p className="faint ep-path-hint" id={hintId}>
+          Replace each part in brackets with a value to test, as {exampleAddress(route)}.
+        </p>
+      )}
       <Field label="Headers" hint="One per line, as Name: value.">
         <textarea className="textarea ep-text ep-headers-text" rows={2} spellCheck={false} value={headers} onChange={(e) => setHeaders(e.target.value)} />
       </Field>

@@ -54,9 +54,11 @@ export interface HostSignInProps {
   onWaiting?(waiting: boolean): void;
   /** The browser leg could not start, or the sign-in failed: the card's token is the way to connect now. */
   onUseToken?(): void;
+  /** Another account is being added and its token form isn't shown yet: Cancel stops adding it (#3082). */
+  onCancel?(): void;
 }
 
-export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaiting, onUseToken }: HostSignInProps) {
+export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaiting, onUseToken, onCancel }: HostSignInProps) {
   const label = HOSTING_PROVIDER_LABELS[provider];
   const [waiting, setWaiting] = useState(false);
   const [problem, setProblem] = useState('');
@@ -147,6 +149,12 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
           {!secondary && onUseToken && (
             <button type="button" className="link-btn host-sign-in-token" aria-disabled={disabled || undefined} onClick={() => !disabled && onUseToken()}>
               Paste a token instead
+            </button>
+          )}
+          {/* Beside the action it calls off; once the token form is shown, its Cancel is beside Test and connect. */}
+          {!secondary && onCancel && (
+            <button type="button" className="btn btn-ghost" aria-disabled={disabled || undefined} onClick={() => !disabled && onCancel()}>
+              Cancel
             </button>
           )}
         </div>

@@ -743,6 +743,13 @@ export interface StorageInfo {
 
 /** Exports are written as a new folder or a single ZIP file. */
 export type ExportFormat = 'folder' | 'zip';
+/**
+ * How a website export is made: `cloudflarePages` puts the check Cloudflare Pages runs in front of a Password protected
+ * static website (#2619, #3101); without it, its files leave the password to the host (#2620).
+ */
+export interface StaticExportOptions {
+  cloudflarePages?: boolean;
+}
 
 /** Which of a project's private documents an editable export is asked to carry (#2194). */
 export interface ExportNotesChoice {
@@ -1743,6 +1750,12 @@ export interface PostImportPreview {
    */
   frontPage?: { title: string; into: boolean; sections: number };
   /**
+   * The imported pages that can take the place of a page the starter made, untouched since, at their old address
+   * (#3097): each by `key`, its `title`, that `route`, the starter page's title (`starter`), and whether this review
+   * puts it there (`into`) rather than at an address of its own. The author chooses with refreshPostImport.
+   */
+  starterPages?: Array<{ key: string; title: string; route: string; starter: string; into: boolean }>;
+  /**
    * The new pages' old addresses: how many keep working (at the page itself, or sending visitors to it), of those how
    * many only once their page is published, and how many can't (each page's note says why).
    */
@@ -2358,7 +2371,7 @@ export interface BuilderApi {
      * With `download`, the pictures review `id` offered to download for that way of importing the posts already here
      * are downloaded from the old site first (#2131): the only way an import asks the web for anything.
      */
-    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome?: boolean): Promise<PostImportReviewResult>;
+    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome?: boolean, replaceStarter?: string[]): Promise<PostImportReviewResult>;
     /** Import the posts of review `id`, as one change, while the project is still as it was reviewed. */
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
     /** Forget review `id`: nothing of it is imported. */
@@ -2485,7 +2498,7 @@ export interface BuilderApi {
      * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen. With `id`,
      * its stages are sent as `export:progress` events carrying it, and stopExport(id) calls it off (#1891).
      */
-    exportStatic(format?: ExportFormat, published?: string[], id?: string): Promise<ExportResult>;
+    exportStatic(format?: ExportFormat, published?: string[], id?: string, options?: StaticExportOptions): Promise<ExportResult>;
     /**
      * Call off the website export asked for with `id` (#1891), unless its files are already being put in place: it then
      * ends `cancelled`, having delivered and recorded nothing. Any other export, or one already saving, goes on.

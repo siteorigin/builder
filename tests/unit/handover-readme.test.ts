@@ -121,11 +121,11 @@ describe('the handover section of an exported README', () => {
 
   it('names the host the site publishes to, beside the host the folder’s own rules are written for (#2642)', () => {
     const s = createStarterState('business', 'Plain', false);
-    expect(projectHandover(s, trees(s))).toContain('- Redirect and caching rules are written for Cloudflare Pages\n');
+    expect(projectHandover(s, trees(s))).toContain('- Redirect and caching rules are written for Cloudflare Pages, Netlify, Vercel and Apache or LiteSpeed (cPanel hosting)\n');
     expect(projectHandover(s, trees(s))).not.toContain('Published to');
     const text = projectHandover(s, trees(s), { provider: 'netlify', kind: 'site', siteName: 'harbour-studio' });
     expect(text).toContain('- Published to: Netlify, the site `harbour-studio`, with that host’s own redirect and caching rules\n');
-    expect(text).toContain('- Redirect and caching rules in this folder, for a build of its own, are written for Cloudflare Pages\n');
+    expect(text).toContain('- Redirect and caching rules in this folder, for a build of its own, are written for Cloudflare Pages, Netlify, Vercel and Apache or LiteSpeed (cPanel hosting)\n');
     expect(projectHandover(s, trees(s), { provider: 'cloudflare', kind: 'pages', siteName: 'harbour' })).toContain('- Published to: Cloudflare, the Pages project `harbour`, with');
     // A site name that could not be checked is left out; the host is still named.
     expect(projectHandover(s, trees(s), { provider: 'netlify', kind: 'site' })).toContain('- Published to: Netlify, with that host’s own redirect and caching rules\n');
@@ -151,13 +151,13 @@ describe('the handover section of an exported README', () => {
 
   it('goes into the README before the notices and leaves it one the app wrote', () => {
     const s = handoverSite();
-    const readme = projectReadme('Harbour Studio', false, undefined, false, 'cloudflare', true, null, false, false, projectHandover(s, trees(s)));
+    const readme = projectReadme('Harbour Studio', false, undefined, false, true, null, false, false, projectHandover(s, trees(s)));
     expect(readme.indexOf(HANDOVER_HEADING)).toBeGreaterThan(0);
     expect(readme.indexOf(HANDOVER_HEADING)).toBeLessThan(readme.indexOf('## Notices'));
     expect(isGeneratedReadme(readme)).toBe(true);
     // Another project's handover is as much the app's; the owner's own change to the rest is not.
     expect(isGeneratedReadme(readme.replace('npm run dev', 'npm run dev -- --host'))).toBe(false);
-    expect(readme.replace(/\n## Handover[\s\S]*?(?=\n## Notices)/, '')).toBe(projectReadme('Harbour Studio', false, undefined, false, 'cloudflare', true));
+    expect(readme.replace(/\n## Handover[\s\S]*?(?=\n## Notices)/, '')).toBe(projectReadme('Harbour Studio', false, undefined, false, true));
   });
 
   it('leaks no credential from an address, a token or a name, and survives odd settings', () => {

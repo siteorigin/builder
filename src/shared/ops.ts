@@ -565,7 +565,8 @@ export const OPERATION_SCHEMAS = {
       .optional()
       .describe('Only once the author has checked this page against the newer changes of its versions in other languages: marks it up to date, clearing its translation review.'),
     structuredData: STRUCTURED_DATA_PATCH.optional().describe('What the page is for search engines: one of the publisher\'s own services, products or events, with its facts. Only from facts the author gave or the page shows, never invented. Only the fields given change; "" clears one.'),
-    importedFrom: z.string().regex(/^pg_wp[0-9a-f]{24}$/).optional().describe('Internal: the WordPress page a posts import filled this page with.')
+    importedFrom: z.string().regex(/^pg_wp[0-9a-f]{24}$/).optional().describe('Internal: the WordPress page a posts import filled this page with.'),
+    liveAddress: z.literal(true).optional().describe('Internal: a posts import filled the page from a website where its route was already live, so the route keeps working once the page moves. Not offered to the model.')
   }).strict(),
   'page.duplicate': z.object({ type: z.literal('page.duplicate'), pageId: z.string(), title: z.string().optional(), draft: z.boolean().optional() }),
   'page.reorder': z.object({ type: z.literal('page.reorder'), pageIds: z.array(z.string()) }),
@@ -979,10 +980,6 @@ export const OPERATION_SCHEMAS = {
       .optional()
       .describe('Ask visitors before analytics load: every integration, and the head code’s scripts, preconnects and cross-server stylesheet/font links, wait until they Accept a banner on the published website (shown only while something waits). Its words are visitor text consent*. Default false.'),
     verification: SITE_VERIFICATION_PATCH.optional(),
-    redirectHost: z
-      .enum(['cloudflare', 'netlify', 'vercel', 'apache'])
-      .optional()
-      .describe('The host the website is published on, for its HTTP 301 redirect rules: "cloudflare" (default) writes _redirects for Cloudflare Pages, "netlify" for Netlify, "vercel" also writes vercel.json, "apache" writes .htaccess (with the not-found page) for Apache or LiteSpeed, the usual cPanel hosting.'),
     deployTarget: z
       .enum(['static', 'node'])
       .nullable()

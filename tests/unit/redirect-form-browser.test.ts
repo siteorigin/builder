@@ -148,7 +148,7 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     }, state);
     const row = page.locator('[data-from="/old-studio/"]');
     await row.waitFor();
-    expect(await row.locator('.so-redirect-main').innerText()).toMatch(/About \(\/about\/\)\s+Added by you\s+Draft “Studio rewrite” takes it over once published$/);
+    expect(await row.locator('.so-redirect-main').innerText()).toMatch(/About \(\/about\/\)\s+Added by you · Permanent \(301\)\s+Draft “Studio rewrite” takes it over once published$/);
   });
 
   it('says an old address to a term archive only a draft is filed under waits for a published post there (#2784)', async () => {
@@ -170,7 +170,7 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     const state = ops.reduce((s, op) => applyOperations(s, [op]).state, before);
     await show(state);
     const text = (from: string) => page.locator(`[data-from="${from}"] .so-redirect-main`).innerText();
-    expect(await text('/category/internal/')).toMatch(/Added by you · not exported until a post is published in \/blog\/category\/internal\/$/);
+    expect(await text('/category/internal/')).toMatch(/Added by you · Permanent \(301\) · not exported until a post is published in \/blog\/category\/internal\/$/);
     expect(await text('/category/gone/')).not.toMatch(/not exported until/);
     await show(applyOperations(state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_soon', draft: false }]).state);
     await expect.poll(() => text('/category/internal/')).not.toMatch(/not exported until/);

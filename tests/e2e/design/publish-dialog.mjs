@@ -274,8 +274,8 @@ await shot('connected', '.modal [data-testid="publish-netlify"]', LIGHT, { revea
 // Another account, added by pasting its token.
 await netlify.getByTestId('host-account-add').click();
 await pause(400);
-await shot('account-adding', '.modal [data-host="netlify"] .host-accounts-adding', LIGHT, { reveal: true });
-await netlify.locator('.host-accounts-adding').getByRole('button', { name: 'Cancel' }).click();
+await shot('account-adding', '.modal [data-testid="publish-netlify"]', LIGHT, { reveal: true });
+await netlify.locator('.host-panel-row').getByRole('button', { name: 'Cancel', exact: true }).click();
 await pause(300);
 
 // ---- A site chosen: ready to publish ----

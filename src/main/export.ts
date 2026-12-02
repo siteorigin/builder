@@ -9,7 +9,7 @@ import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdirSync, statSync, type Dirent } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
-import { SCHEMA_VERSION, type AssetRecord, type ComponentDefinition, type HandoverPublication, type NodeTree, type PageDoc, type ProjectManifest, type ProjectState, type RedirectHost, type SourceDoc } from '@shared/types';
+import { SCHEMA_VERSION, type AssetRecord, type ComponentDefinition, type HandoverPublication, type NodeTree, type PageDoc, type ProjectManifest, type ProjectState, type SourceDoc } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
 import { audioFormat } from '@shared/audio-files';
 import { audioAssetId, audioAssetPath } from '@shared/audio';
@@ -39,7 +39,8 @@ import { SEARCH_INDEX_FILE } from '@generator/search';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
 import { hasFeedEntries, isRssPath, xmlText } from '@generator/rss';
-import { generateHostRedirects, generateVercelConfig, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
+import type { HostingProviderId } from '@shared/hosting';
+import { generateHostRedirects, generateHtaccess, generateVercelConfig, HOST_REDIRECTS_FILE, HTACCESS_FILE, IMMUTABLE_CACHE_CONTROL, tunesCachingOnly, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, MANIFEST_FILE, sourceDocPath, storedSourceDoc } from './project/documents';
@@ -2057,21 +2058,22 @@ export async function projectInventory(dir: string, opts: { cache?: ExportHashes
 }
 
 /**
- * Puts the staged project's vercel.json (its redirect and caching rules for Vercel, the redirects already without the drafts) at the root of the
- * built website, where Vercel reads it when that folder is deployed: while the site is published on Vercel, and only
- * the one SiteOrigin Builder generated (a vercel.json of the author's own beside package.json configures their
- * project, not the website). A file of the author's own already in the website (from static/) is never replaced:
- * the reason the export stops is returned.
+ * Puts the staged project's vercel.json (its redirect and caching rules for Vercel, the redirects already without the
+ * drafts) at the root of the built website, where Vercel reads it when that folder is deployed: in every website export
+ * (#3101), and in a publish straight to Vercel (`provider`), never to another host. Only the one SiteOrigin Builder
+ * generated goes (a vercel.json of the author's own beside package.json configures their project, not the website). A
+ * file of the author's own already in the website (from static/) is never replaced: the reason the export stops is
+ * returned.
  */
-export async function deliverVercelConfig(project: string, out: string, live: ProjectState, publishing = false): Promise<string | null> {
-  if (redirectHost(live.site) !== 'vercel') return null;
+export async function deliverVercelConfig(project: string, out: string, live: ProjectState, provider: HostingProviderId | null = null): Promise<string | null> {
+  if (provider !== null && provider !== 'vercel') return null;
   // A publish straight to Vercel (#2642) uploads only the built website: its rules go there as the site makes them,
   // whatever lies beside package.json (an author's own vercel.json configures their project, and is never uploaded).
-  if (publishing) {
+  if (provider === 'vercel') {
     const made = generateVercelConfig(live);
     if (made === null) return null;
     const there = join(out, VERCEL_CONFIG_FILE);
-    if (existsSync(there) && yieldsToOwnFile(VERCEL_CONFIG_FILE, made)) return null;
+    if (existsSync(there) && tunesCachingOnly(made)) return null;
     if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then publish again.`;
     await fs.writeFile(there, made);
     return null;
@@ -2083,36 +2085,43 @@ export async function deliverVercelConfig(project: string, out: string, live: Pr
   } catch {
     return null;
   }
-  if (!Object.hasOwn(manifest.files ?? {}, VERCEL_CONFIG_FILE) || !isPlainFile(join(project, VERCEL_CONFIG_FILE))) return null;
-  const config = await readExportFile(join(project, VERCEL_CONFIG_FILE));
+  // A vercel.json of the author's own beside package.json configures their Vercel project (yieldsToOwnFile): the
+  // exported website still carries the rules the site makes (#3101).
+  const listed = Object.hasOwn(manifest.files ?? {}, VERCEL_CONFIG_FILE) && isPlainFile(join(project, VERCEL_CONFIG_FILE));
+  const config = listed ? await readExportFile(join(project, VERCEL_CONFIG_FILE)) : generateVercelConfig(live);
+  if (config === null) return null;
   const there = join(out, VERCEL_CONFIG_FILE);
   // One of the author's own (from static/) takes the place of a vercel.json that only tunes caching.
-  if (existsSync(there) && yieldsToOwnFile(VERCEL_CONFIG_FILE, config.toString('utf8'))) return null;
-  if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, or choose another host in Site settings under Redirects, then export again.`;
+  if (existsSync(there) && tunesCachingOnly(config.toString('utf8'))) return null;
+  if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then export again.`;
   await fs.writeFile(there, config);
   return null;
 }
 
 /**
- * Why the `_redirects` a publish straight to Cloudflare Pages or Netlify needs (#2642) is not in the staged project at
- * `project`, or null when it is: `live` is the site with that host's rules (onHost). A file of the author's own there
- * is never written over (leaveOutDrafts), and the host would then serve the old addresses as pages that are there, or
- * not at all: the publish stops instead of going out without them. Vercel's go with the website (deliverVercelConfig).
+ * Why the redirect rules a publish straight to a host (`provider`) needs (#2642) are not in the staged project at
+ * `project`, or null when they are: `_redirects` for Cloudflare Pages and Netlify, `.htaccess` for the author's own web
+ * server (#3101). A file of the author's own there is never written over (leaveOutDrafts), and the host would then serve
+ * the old addresses as pages that are there, or not at all: the publish stops instead of going out without them.
+ * Vercel's go with the website (deliverVercelConfig).
  */
-export async function hostRulesStop(project: string, live: ProjectState): Promise<string | null> {
-  const host = redirectHost(live.site);
-  if (host === 'vercel' || generateHostRedirects(live) === null) return null;
+export async function hostRulesStop(project: string, live: ProjectState, provider: HostingProviderId): Promise<string | null> {
+  if (provider === 'vercel' || generateHostRedirects(live) === null) return null;
+  // Apache's file holds a rule only for an old address it can write (unwrittenApacheRules).
+  if (provider === 'web-server' && !/^[ \t]*RedirectMatch[ \t]/m.test(generateHtaccess(live) ?? '')) return null;
+  const file = provider === 'web-server' ? HTACCESS_FILE : HOST_REDIRECTS_FILE;
+  const host = provider === 'web-server' ? 'Apache and LiteSpeed' : provider === 'netlify' ? 'Netlify' : 'Cloudflare Pages';
   let manifest: { files?: Record<string, string>; pending?: Record<string, string> } = {};
   try {
     manifest = JSON.parse((await readExportText(join(project, MANIFEST_PATH))) ?? '{}');
   } catch {
     // Read as listing nothing: the rules are then the author's.
   }
-  const staged = isPlainFile(join(project, HOST_REDIRECTS_FILE)) ? await readExportText(join(project, HOST_REDIRECTS_FILE)) : null;
+  const staged = isPlainFile(join(project, file)) ? await readExportText(join(project, file)) : null;
   // The app's own: listed as generated, or written and waiting to be listed (a restore whose list was not saved).
-  const ours = staged !== null && (Object.hasOwn(manifest.files ?? {}, HOST_REDIRECTS_FILE) || (Object.hasOwn(manifest.pending ?? {}, HOST_REDIRECTS_FILE) && manifest.pending![HOST_REDIRECTS_FILE] === sha(staged)));
+  const ours = staged !== null && (Object.hasOwn(manifest.files ?? {}, file) || (Object.hasOwn(manifest.pending ?? {}, file) && manifest.pending![file] === sha(staged)));
   if (ours) return null;
-  return `The website has its own ${HOST_REDIRECTS_FILE}, which would take the place of the redirect rules SiteOrigin Builder writes for ${host === 'netlify' ? 'Netlify' : 'Cloudflare Pages'}, so nothing was published. Delete or rename it, then publish again.`;
+  return `The website has its own ${file}, which would take the place of the redirect rules SiteOrigin Builder writes for ${host}, so nothing was published. ${provider === 'web-server' ? 'Delete or rename it (moving the lines you need into the host’s own settings)' : 'Delete or rename it'}, then publish again.`;
 }
 
 /** Where an exported project's sync script is (#680), and the package script that runs it. */
@@ -2281,7 +2290,7 @@ export async function finishExportedSource(dest: string, state: ProjectState, no
   // An image cropped or rotated keeps its original (#1932), which an editable export holds out of the build.
   const originals = Object.values(state.assets.assets).some((a) => !!a.edit);
   const published = await readHandoverPublication(dest);
-  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), fontNoticesIn(dest)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))], bound, published)));
+  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), fontNoticesIn(dest)), siteEntries(state).some((e) => isDraftEntry(e.entry)), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))], bound, published)));
   const usesSamples = STARTER_ASSETS.some((a) => state.assets.assets[a.id]);
   if (usesSamples && !existsSync(join(dest, 'NOTICE.md')) && existsSync(noticePath)) await fs.copyFile(noticePath, join(dest, 'NOTICE.md'));
   // A site that searches through SearchSocket gets a starting point for indexing it, never in place of the owner's own.
@@ -2344,7 +2353,7 @@ Vercel, Netlify and Cloudflare can build this website from its Git repository. I
 - **Netlify**: Add new project > Import an existing project. Build command \`npm run build\`, publish directory \`build\`.
 - **Cloudflare Workers**: Workers & Pages > Create > Import a repository. Enter the build command \`npm run build\` (Cloudflare calls it optional, but this website needs it). ${node ? 'Change the deploy command to `npx wrangler deploy --keep-vars`, which keeps the variables set in Cloudflare’s dashboard.' : 'Keep the deploy command, `npx wrangler deploy`.'} There is no output folder to set.
 ${node ? '- **Cloudflare Pages** cannot run this website’s server code: import it into Cloudflare Workers.' : '- **Cloudflare Pages**: Workers & Pages > Create > Pages > Connect to Git. Choose the SvelteKit framework preset: build command \`npm run build\`, build output directory \`.svelte-kit/cloudflare\`.'}
-${node ? '' : '\nRules for old addresses are written for one host (see Redirects below): choose the host you import into before publishing.\n'}`;
+${node ? '' : '\nRules for old addresses are written for each of those hosts (see Redirects below), so there is nothing to choose before importing.\n'}`;
 
 /** How a README says the static website is published. */
 const STATIC_DEPLOYING = `The static website is written to \`build/\`. Upload the contents of that folder to any static host. If the site lives in a sub-folder (for example on GitHub Pages), publish them there: the build takes that path from \`src/lib/siteorigin/paths.json\`. On GitHub Pages, keep the hidden \`.nojekyll\` file (\`static/.nojekyll\`, \`build/.nojekyll\` after a build) at the top of the folder it publishes (the branch's root or its \`docs/\` folder), above any sub-folder the site lives in: without it, GitHub Pages leaves out \`_app/\`, the folder of the site's scripts, styles and fonts.
@@ -2398,7 +2407,7 @@ export function isGeneratedReadme(text: string): boolean {
   const named = normalized.match(/\n## Editing in SiteOrigin Builder\n\nThis project uses the installed theme (.+) \(`([^`\n]+)`\) ([^\s,]+), /);
   const theme = named ? { name: named[1], id: named[2], version: named[3] } : null;
   return notices
-    .flatMap((n) => (Object.keys(README_HOSTS) as RedirectHost[]).flatMap((h) => [false, true].flatMap((drafts) => [false, true].flatMap((entries) => [false, true].flatMap((sources) => [false, true].flatMap((node) => [false, true].map((originals) => projectReadme(title, drafts, n, entries, h, sources, theme, node, originals))))))))
+    .flatMap((n) => [false, true].flatMap((drafts) => [false, true].flatMap((entries) => [false, true].flatMap((sources) => [false, true].flatMap((node) => [false, true].map((originals) => projectReadme(title, drafts, n, entries, sources, theme, node, originals)))))))
     .includes(normalized);
 }
 
@@ -2471,39 +2480,23 @@ export function themeNotice(theme: { name: string; license: string }, fonts: Fon
 }
 /** The notices of a site on Foundation, the theme every new project starts with, which ships the theme's fonts. */
 const NOTICE = themeNotice({ name: 'Foundation', license: 'MIT-0' }, { theme: true, served: true });
-/** What the README says about each host a site's redirect rules can be written for (see redirectHost). */
-const README_HOSTS: Record<RedirectHost, { notFound: string; redirects: string; caching: string }> = {
-  cloudflare: {
-    notFound: 'Cloudflare Pages, Netlify and Vercel use it automatically',
-    redirects:
-      'The rules are in `static/_redirects`, written for Cloudflare Pages. The build copies the file to `build/_redirects`. Cloudflare Pages reads it only at the root of the folder you publish: if the contents of `build/` go into a sub-folder of that, move the file up to the root (its addresses already include the sub-folder). On another host, set up the redirects in its own settings. For rules written for Netlify or Vercel, choose that host in SiteOrigin Builder (Site settings, under Redirects) and export again.',
-    caching: 'Cloudflare Pages reads `_headers` only at the root of the folder you publish: if the contents of `build/` go into a sub-folder of that, move the file up to the root (its paths already include the sub-folder).'
-  },
-  netlify: {
-    notFound: 'Netlify uses it automatically',
-    redirects:
-      'The rules are in `static/_redirects`, written for Netlify, each forced (`301!`) so that it applies ahead of the old address’s own page. The build copies the file to `build/_redirects`. Netlify reads it only at the root of the folder you publish: if the contents of `build/` go into a sub-folder of that, move the file up to the root (its addresses already include the sub-folder). On another host, set up the redirects in its own settings. For rules written for Cloudflare Pages or Vercel, choose that host in SiteOrigin Builder (Site settings, under Redirects) and export again.',
-    caching: 'Netlify reads `_headers` only at the root of the folder you publish: if the contents of `build/` go into a sub-folder of that, move the file up to the root (its paths already include the sub-folder).'
-  },
-  vercel: {
-    notFound: 'Vercel uses it automatically',
-    redirects:
-      'The rules for Vercel are in `vercel.json`, beside `package.json`. Vercel reads that file from the root of what you deploy. When Vercel builds this project, it is already there: leave the Vercel project’s Output Directory unset. When you deploy `build/` by itself, copy `vercel.json` into `build/` after each build: `npm run build` does not. If the contents of `build/` go into a sub-folder of what you deploy, put `vercel.json` at the root instead (its addresses already include the sub-folder). `static/_redirects` holds the same redirects for Cloudflare Pages.',
-    caching: 'For Vercel, the same rule is in the `headers` of `vercel.json`, beside `package.json`, whether or not the site keeps old addresses. Vercel reads that file from the root of what you deploy: when Vercel builds this project, it is already there; when you deploy `build/` by itself, copy `vercel.json` into `build/` after each build (`npm run build` does not); if the contents of `build/` go into a sub-folder of what you deploy, put `vercel.json` at the root instead (its paths already include the sub-folder).'
-  },
-  apache: {
-    notFound: 'Apache and LiteSpeed (the usual cPanel hosting) show it through `.htaccess`, which sets it as the 404 error document,',
-    redirects:
-      'The rules are in `static/.htaccess`, written for Apache and LiteSpeed (the usual cPanel hosting), with the not-found page as its 404 error document. The build copies the file to `build/.htaccess`: upload it with the rest of `build/` into the folder the website is served from (usually `public_html`, or the sub-folder the site is in, since its addresses already include the sub-folder). Its name starts with a dot, so FTP programs and cPanel’s File Manager hide it unless you turn on hidden files. If the folder already has an `.htaccess`, keep the lines cPanel added to it (Directory Privacy, the PHP version) and replace the rest, such as an old WordPress site’s rewrite rules, with this one’s. Remove an old `index.php` there (left by a WordPress site, say): Apache serves it ahead of `index.html`. A rule `.htaccess` can’t hold (an escaped slash or a quote in its address) is left out, and the export names it. For rules written for another host, choose that host in SiteOrigin Builder (Site settings, under Redirects) and export again.',
-    caching: 'For Apache and LiteSpeed, `.htaccess` sets that header on `_app/immutable/` (with the sub-folder in front when the site is in one) with mod_headers, and the baseline security headers on every response.'
-  }
-};
-
 /**
- * The README an exported project gets, for the host its redirect rules are written for. One exported with drafts
- * says how its build treats them.
+ * What the README says about the rules a static website carries for each host (#3101): `_redirects` for Cloudflare
+ * Pages and Netlify, `vercel.json` for Vercel, `.htaccess` for Apache and LiteSpeed (see generator/host-redirects.ts).
  */
-export function projectReadme(name: string, drafts = false, notice = NOTICE, draftEntries = false, host: RedirectHost = 'cloudflare', sources = false, theme: { id: string; name: string; version: string } | null = null, node = false, originals = false, handover = ''): string {
+const README_REDIRECTS = `The rules are written for Cloudflare Pages, Netlify, Vercel and Apache, so they hold on whichever of those hosts the website goes to:
+
+- \`static/_redirects\`, for Cloudflare Pages and Netlify. Each old address has a forced rule (\`301!\`) first, which Netlify applies ahead of the old address’s own page, then plain rules, which Cloudflare Pages reads (it skips the forced ones). The build copies the file to \`build/_redirects\`. Both hosts read it only at the root of the folder you publish: if the contents of \`build/\` go into a sub-folder of that, move the file up to the root (its addresses already include the sub-folder).
+- \`vercel.json\`, beside \`package.json\`, for Vercel. Vercel reads that file from the root of what you deploy. When Vercel builds this project, it is already there: leave the Vercel project’s Output Directory unset. When you deploy \`build/\` by itself, copy \`vercel.json\` into \`build/\` after each build: \`npm run build\` does not. If the contents of \`build/\` go into a sub-folder of what you deploy, put \`vercel.json\` at the root instead (its addresses already include the sub-folder).
+- \`static/.htaccess\`, for Apache and LiteSpeed (the usual cPanel hosting), with the not-found page as its 404 error document. The build copies the file to \`build/.htaccess\`: upload it with the rest of \`build/\` into the folder the website is served from (usually \`public_html\`, or the sub-folder the site is in, since its addresses already include the sub-folder). Its name starts with a dot, so FTP programs and cPanel’s File Manager hide it unless you turn on hidden files. If the folder already has an \`.htaccess\`, keep the lines cPanel added to it (Directory Privacy, the PHP version) and replace the rest, such as an old WordPress site’s rewrite rules, with this one’s. Remove an old \`index.php\` there (left by a WordPress site, say): Apache serves it ahead of \`index.html\`. A rule \`.htaccess\` can’t hold (an escaped slash or a quote in its address) is left out, and the export names it.
+
+Each host reads only its own file. On another host, set up the redirects in its own settings.`;
+
+/** What the README says about the caching rules each host reads (see generator/host-redirects.ts). */
+const README_CACHING = `Cloudflare Pages and Netlify read \`_headers\` only at the root of the folder you publish: if the contents of \`build/\` go into a sub-folder of that, move the file up to the root (its paths already include the sub-folder). For Vercel, the same rule is in the \`headers\` of \`vercel.json\`, beside \`package.json\` (see Redirects above for where Vercel reads it). For Apache and LiteSpeed, \`.htaccess\` sets that header on \`_app/immutable/\` (with the sub-folder in front when the site is in one) with mod_headers, and the baseline security headers on every response. Other hosts read none of these files: give \`_app/immutable/\` that header in the host's own settings.`;
+
+/** The README an exported project gets. One exported with drafts says how its build treats them. */
+export function projectReadme(name: string, drafts = false, notice = NOTICE, draftEntries = false, sources = false, theme: { id: string; name: string; version: string } | null = null, node = false, originals = false, handover = ''): string {
   return `# ${name}
 
 ${README_INTRO} It is a normal [SvelteKit](https://svelte.dev/docs/kit) project and does not need SiteOrigin Builder to run or build.
@@ -2525,7 +2518,7 @@ npm run preview # preview the production build
 
 ${node ? NODE_DEPLOYING : STATIC_DEPLOYING}${node ? '' : `### Not-found page
 
-Addresses the site does not have should show its not-found page, \`build/404.html\`. ${README_HOSTS[host].notFound} when the contents of \`build/\` are the root of what you publish. Otherwise, if the host has a 404 error document setting, set it to \`/404.html\`, with the sub-folder in front when the site is in one (\`/my-site/404.html\`). On Apache, that is \`ErrorDocument 404 /404.html\`.
+Addresses the site does not have should show its not-found page, \`build/404.html\`. Cloudflare Pages, Netlify and Vercel use it automatically, and Apache and LiteSpeed (the usual cPanel hosting) show it through \`.htaccess\`, which sets it as the 404 error document, when the contents of \`build/\` are the root of what you publish. Otherwise, if the host has a 404 error document setting, set it to \`/404.html\`, with the sub-folder in front when the site is in one (\`/my-site/404.html\`). On Apache, that is \`ErrorDocument 404 /404.html\`.
 
 On a site with Home in more than one language, the page reads in the language of the translated Home that a missing address is under (\`/fr/old-page\` under \`/fr/\`), and its link leads to that Home; anywhere else it reads in the site's language. It changes language once it has started in the visitor's browser, so the host has to show \`404.html\` at the missing address itself, with HTTP 404, as the hosts above and an error document setting do. A host that redirects to \`404.html\` instead shows it in the site's language, as does a browser with JavaScript turned off.
 
@@ -2533,17 +2526,17 @@ On a site with Home in more than one language, the page reads in the language of
 
 When the site keeps old addresses (of pages that have moved, say), each gets a page of its own that sends visitors on. Those pages work on any static host, but answer as pages that are there (HTTP 200). Rules for the host give a permanent redirect (HTTP 301), or a temporary one (302), instead. Where a redirect names a query of its own, it takes the place of the old link's on Cloudflare Pages and Netlify; check what another host does with the old link's query once the website is there. An old address of a file (such as \`/about.html\` or \`/brochure.pdf\`) has no page: only the host's rules send visitors on from it. A site with no old addresses has no redirect rules, so there is nothing more to set up.
 
-${README_HOSTS[host].redirects}
+${README_REDIRECTS}
 
 ### Caching
 
-The build names each file in \`build/_app/immutable/\` (the site's scripts, styles and fonts) by its contents, so a file that changes gets a new address. ${host === 'apache' ? `Browsers may use those files for a year without asking for them again (\`Cache-Control: ${IMMUTABLE_CACHE_CONTROL}\`). ${README_HOSTS[host].caching}` : `\`static/_headers\` (\`build/_headers\` after a build) tells Cloudflare Pages and Netlify that browsers may use those files for a year without asking for them again (\`Cache-Control: ${IMMUTABLE_CACHE_CONTROL}\`). ${README_HOSTS[host].caching} Other hosts read neither file: give \`_app/immutable/\` (with the sub-folder in front when the site is in one) that header in the host's own settings.`} Every other file keeps the host's own caching, since its address stays the same when it changes.
+The build names each file in \`build/_app/immutable/\` (the site's scripts, styles and fonts) by its contents, so a file that changes gets a new address. \`static/_headers\` (\`build/_headers\` after a build) tells Cloudflare Pages and Netlify that browsers may use those files for a year without asking for them again (\`Cache-Control: ${IMMUTABLE_CACHE_CONTROL}\`). ${README_CACHING} Every other file keeps the host's own caching, since its address stays the same when it changes.
 
 `}## Project layout
 
 - \`src/\`: the website's source. \`src/routes/\` and \`src/lib/siteorigin/\` hold the generated SvelteKit pages, components and styles.
 - \`src/lib/siteorigin/custom/\`: code components you wrote. These are yours to edit.
-- \`static/\`: files the build copies into the website as they are, such as images (in \`static/assets/\`), icons, the web app manifest and \`robots.txt\`. Depending on the site and its settings, it also holds \`sitemap.xml\`, \`rss.xml\`, \`llms.txt\`, \`llms-full.txt\`, Markdown copies of pages${node || host === 'apache' ? '' : ' and \`_redirects\`'}.${node ? '' : host === 'apache' ? ' It always holds \`.htaccess\`, the not-found page and redirect rules Apache and LiteSpeed read (see Redirects above).' : ' It always holds \`_headers\`, the caching rules Cloudflare Pages and Netlify read (see Caching above).'}
+- \`static/\`: files the build copies into the website as they are, such as images (in \`static/assets/\`), icons, the web app manifest and \`robots.txt\`. Depending on the site and its settings, it also holds \`sitemap.xml\`, \`rss.xml\`, \`llms.txt\`, \`llms-full.txt\`, Markdown copies of pages${node ? '' : ' and \`_redirects\`'}.${node ? '' : ' It always holds \`_headers\`, the caching rules Cloudflare Pages and Netlify read (see Caching above), and \`.htaccess\`, the not-found page, redirect, caching and security header rules Apache and LiteSpeed read (see Redirects and Caching above).'}
 ${node ? `- \`_headers\`: the baseline security headers (and \`X-Robots-Tag: noindex\` while the site is hidden from search engines) for the files the host serves as they are. SvelteKit's Cloudflare and Netlify adapters copy it into the build; the server hook sends the same headers with every page and answer the server makes.
 ` : ''}- \`siteorigin/\` and \`siteorigin.project.json\`: SiteOrigin Builder's editable documents. Keep them if you want to keep editing visually.
 
@@ -3499,23 +3492,22 @@ export function notFoundAddressWarning(html: string): string | null {
 }
 
 /**
- * What an author needs to know to have their host show the not-found page, for a site published under `base` on the
- * host its redirect rules are written for. Information, not a warning: nothing in the project needs fixing. The hosts
- * named are the ones the Redirects setting offers; the default is Cloudflare Pages or another host.
+ * What an author needs to know to have their host show the not-found page, for a site published under `base`.
+ * Information, not a warning: nothing in the project needs fixing. The hosts named are those the website carries rules
+ * for (#3101): Cloudflare Pages, Netlify, Vercel, and Apache and LiteSpeed (the usual cPanel hosting).
  */
-export function notFoundHostNote(base: string, host: RedirectHost, sections: string[] = [], rootFiles: string[] = []): string {
-  const note = notFoundPlacementNote(base, host);
+export function notFoundHostNote(base: string, sections: string[] = [], rootFiles: string[] = []): string {
+  const note = notFoundPlacementNote(base);
   // The page finds the language section from the address it is shown at, in the visitor's browser (#1910).
   const under = sections.map((route) => `${base}${route.replace(/\/$/, '')}/…`).join(', ');
   const language = sections.length ? ` At a missing address under a translated Home (${under}), the page changes to that Home’s language once it has started in the browser, so the host must show it at the missing address itself, never redirect to it.` : '';
-  const root = base ? rootPlacementNote(base, host, rootFiles) : '';
-  const cpanel = host === 'apache' ? ` ${cpanelNote(base)}` : '';
-  return `${note}${language}${root ? ` ${root}` : ''}${cpanel}`;
+  const root = base ? rootPlacementNote(base, rootFiles) : '';
+  return `${note}${language}${root ? ` ${root}` : ''} ${cpanelNote(base)}`;
 }
 
 /**
- * How a website whose rules are written for Apache goes onto cPanel hosting (#2643): its files into the document root
- * (or the site's sub-folder there), .htaccess with them, and nothing left that Apache serves ahead of its home page.
+ * How a website goes onto cPanel hosting (#2643): its files into the document root (or the site's sub-folder there),
+ * .htaccess with them, and nothing left that Apache serves ahead of its home page.
  */
 function cpanelNote(base: string): string {
   let folder = base;
@@ -3541,20 +3533,20 @@ export function rootOnlyFiles(out: string): string[] {
  * only at the root of what it publishes, and crawlers read robots.txt only at the root of the domain. Their lines
  * already name the sub-path, so they work once moved or merged there.
  */
-function rootPlacementNote(base: string, host: RedirectHost, files: string[]): string {
+function rootPlacementNote(base: string, files: string[]): string {
   // Apache reads .htaccess in the folder the website is in, so it needs no moving.
-  const rules = host === 'apache' ? [] : files.filter((name) => (host === 'vercel' ? name === VERCEL_CONFIG_FILE : name === '_headers' || name === '_redirects'));
+  const rules = files.filter((name) => name === '_headers' || name === '_redirects');
   const parts: string[] = [];
   const named = `the rules SiteOrigin Builder writes there already name ${base}/`;
-  if (host === 'vercel' && rules.length)
-    parts.push(`Vercel reads vercel.json only at the root of what you deploy: when the website goes into ${base}/ there, put the file at that root, or add its headers and redirects to the vercel.json already there (${named}).`);
-  else if (rules.length) {
+  if (rules.length) {
     const one = rules.length === 1;
-    parts.push(`${host === 'netlify' ? 'Netlify' : 'Cloudflare Pages'} reads ${rules.join(' and ')} only at the root of what it publishes: when the website goes into ${base}/ there, move ${one ? 'it' : 'them'} up to that root, or add ${one ? 'its' : 'their'} lines to the ${one ? 'file' : 'files'} already there, ahead of any catch-all rule (${named}).`);
+    parts.push(`Cloudflare Pages and Netlify read ${rules.join(' and ')} only at the root of what they publish: when the website goes into ${base}/ there, move ${one ? 'it' : 'them'} up to that root, or add ${one ? 'its' : 'their'} lines to the ${one ? 'file' : 'files'} already there, ahead of any catch-all rule (${named}).`);
   }
+  if (files.includes(VERCEL_CONFIG_FILE))
+    parts.push(`Vercel reads vercel.json only at the root of what you deploy: when the website goes into ${base}/ there, put the file at that root, or add its headers and redirects to the vercel.json already there (${named}).`);
   // A password-protected website's check (#2619) runs only from the root of what Cloudflare Pages publishes, and a
   // project runs one: it can't be merged with another.
-  if (host === 'cloudflare' && files.includes('_worker.js'))
+  if (files.includes('_worker.js'))
     parts.push(`Cloudflare Pages runs _worker.js, the password check, only from the root of what it publishes, and only one: when the website goes into ${base}/ there, move it up to that root, where no other _worker.js may be.`);
   if (files.includes('robots.txt'))
     parts.push(`Crawlers read robots.txt only at the root of the domain (/robots.txt): put it there, or merge its lines into the domain’s own robots.txt and give each crawler group the domain’s own rules for that crawler too.`);
@@ -3562,19 +3554,14 @@ function rootPlacementNote(base: string, host: RedirectHost, files: string[]): s
 }
 
 /** Where a host must be pointed to show the not-found page (notFoundHostNote). */
-function notFoundPlacementNote(base: string, host: RedirectHost): string {
+function notFoundPlacementNote(base: string): string {
   const path = notFoundPath(base);
   const page = `Addresses your site does not have show its not-found page, ${NOT_FOUND_FILE}.`;
-  const errorDocument = `set the 404 error document to ${path} (on Apache: ErrorDocument 404 ${path})`;
-  if (host === 'apache') return `${page} The .htaccess beside it, which Apache and LiteSpeed read, sets it as the 404 error document (ErrorDocument 404 ${path}).`;
-  const named = host === 'netlify' ? 'Netlify' : host === 'vercel' ? 'Vercel' : null;
-  // The hosts find 404.html on their own only at the root they publish: under a sub-path, the author has to point them at it.
-  if (base) {
-    const served = `The website is built to be served under ${base}/`;
-    return named ? `${page} ${served}, where ${named} does not find it on its own: have it show ${path} for missing addresses under ${base}/.` : `${page} ${served}, so ${errorDocument}.`;
-  }
-  if (named) return `${page} ${named} uses it automatically when it publishes the exported website as it is.`;
-  return `${page} Cloudflare Pages, Netlify and Vercel use it automatically when they publish the exported website as it is. On another host, ${errorDocument}.`;
+  const apache = `The .htaccess beside it, which Apache and LiteSpeed read, sets it as the 404 error document (ErrorDocument 404 ${path}).`;
+  // Netlify and Vercel find 404.html on their own only at the root they publish: under a sub-path, the author has to
+  // point them at it. Cloudflare Pages looks for the nearest one up the address.
+  if (base) return `${page} The website is built to be served under ${base}/, where Cloudflare Pages finds it on its own (it shows the nearest 404.html), but Netlify and Vercel don’t: have those hosts show ${path} for missing addresses under ${base}/. ${apache}`;
+  return `${page} Cloudflare Pages, Netlify and Vercel use it automatically when they publish the exported website as it is. ${apache} On another host, set the 404 error document to ${path}.`;
 }
 
 /** The Node.js version a website built as a Node.js server needs, as the project's own package.json names it. */

@@ -1275,12 +1275,6 @@ export interface SiteDoc {
    */
   droppedAddresses?: Array<{ from: string; pageId: string } | { from: string; entryId: string }>;
   /**
-   * The host the website is published on, for the HTTP 301 rules written beside each old address's page
-   * (src/generator/host-redirects.ts): `netlify` forces its `_redirects` rules past those pages, `vercel` adds a
-   * `vercel.json`. Absent: `_redirects` as Cloudflare Pages reads it.
-   */
-  redirectHost?: RedirectHost;
-  /**
    * How the website is built and deployed (src/shared/deploy-target.ts): `static` or absent, a static website of
    * prerendered pages any static host serves; `node`, a Node.js server (SvelteKit's adapter-node) that also answers the
    * project's own API endpoints (`src/routes/**\/+server.js` or `.ts`) when visitors ask, while its pages stay
@@ -1496,8 +1490,11 @@ export type SiteRedirect = { from: string; custom?: true; temporary?: true; arch
   | { to: string; pageId?: never; entryId?: never }
 );
 
-/** Where the website is published, as its redirect rules are written for it (see SiteDoc.redirectHost). */
-export type RedirectHost = 'cloudflare' | 'netlify' | 'vercel' | 'apache';
+/**
+ * A host that serves a static website from rule files of its own, which the website carries for each (#3101): how it
+ * caches the website's files is read from its own (src/main/cache-policy.ts).
+ */
+export type StaticHost = 'cloudflare' | 'netlify' | 'vercel' | 'apache';
 
 /** How the website is built and deployed (see SiteDoc.deployTarget). */
 export type DeployTarget = 'static' | 'node';
@@ -1613,6 +1610,11 @@ export interface ProjectManifest {
    * …"): Project health still knows that text as the starter's after the site is renamed.
    */
   starterSiteName?: string;
+  /**
+   * The pages the starter made besides Home, by ID, each with what it was as the starter made it (see starterPageMark):
+   * while a page is still exactly that, a WordPress import may put a page with the same address in its place (#3097).
+   */
+  starterPages?: Record<string, string>;
   /**
    * The `name` SiteOrigin Builder gave package.json and its lockfile when it made the project (#2755). While
    * package.json still has it, an editable export renames the package after the site as it is called then; a name of

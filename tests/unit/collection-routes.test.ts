@@ -125,7 +125,7 @@ describe('collection entries on the website', () => {
     expect(layout).toContain('ctaLink={{"href":"/journal/spring-open-studio/","newTab":true}}');
     expect(navLinks(layout)).toContain('{"href":"/journal/glazing-evenings/"}');
     // Only the old address's redirects still name it.
-    expect([...generateProject(s)].filter(([, t]) => t.includes('/blog/winter-workshop/')).map(([f]) => f)).toEqual(['src/routes/blog/winter-workshop/+page.svelte', 'static/_redirects']);
+    expect([...generateProject(s)].filter(([, t]) => t.includes('/blog/winter-workshop/')).map(([f]) => f).sort()).toEqual(['src/routes/blog/winter-workshop/+page.svelte', 'static/.htaccess', 'static/_redirects', 'vercel.json']);
     // The entry only the header's button links to can't be deleted from under it; with a replacement, the link follows.
     expect(() => run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' })).toThrow();
     const replaced = run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring', replacementEntryId: 'en_winter' });
@@ -519,7 +519,8 @@ describe('a renamed entry in a cached run', () => {
     made();
     s = run(s, rename('en_winter', 'glazing-evenings'));
     expect(made()).toEqual([
-      // The host's 301 rules gain the old address (#581).
+      // Each host's 301 rules gain the old address (#581, #3101): Apache's, Cloudflare Pages' and Netlify's, Vercel's.
+      '.htaccess',
       '_redirects',
       // The collection's index links to the entry at its new address (#397).
       'archive:posts:/blog/',
@@ -535,7 +536,8 @@ describe('a renamed entry in a cached run', () => {
       // The RSS feeds link to the entry at its address (#398), the site's and its collection's own (#2128).
       'rss.xml',
       'rss/posts.xml',
-      'sitemap.xml'
+      'sitemap.xml',
+      'vercel.json'
     ]);
     // A change to its text afterwards reaches its own page alone, not its old address.
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['New words.'] });

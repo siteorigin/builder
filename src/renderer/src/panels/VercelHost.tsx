@@ -12,7 +12,7 @@ import { api, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
 import { Spinner } from '../components/ui';
 import { HostSignUp } from '../components/HostPlan';
-import { confirmDisconnect, connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
+import { cancelAdding, confirmDisconnect, connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import type { HostPanelProps } from './PublishPanel';
 import { HeadMark, HostHead, HostLink, HostProblem, HostSiteList, HostTokenForm, HostVerified, leadsWithHandedOver } from './HostPanelParts';
 
@@ -273,6 +273,9 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
 
   const said = (...at: Array<Work | 'list'>) => (problem && at.includes(problem.at) ? <HostProblem id={`${ids}-problem`}>{problem.message}</HostProblem> : null);
 
+  // Another account no longer added (#3082): its form closes, with nothing typed kept, and focus goes back to what opened it.
+  const stopAdding = () => (setToken(''), setProblem((p) => (p?.at === 'connect' ? null : p)), cancelAdding(who, root.current));
+
   return (
     <div className="host-panel" role="group" aria-labelledby={`${ids}-title`} data-testid="vercel-host" ref={root}>
       <HostHead mark={<HeadMark provider="vercel" />} title="Vercel" titleId={`${ids}-title`} statusTestId="vercel-account" connected={connected && !replacing} refused={refused} status={!connected ? 'Not connected' : refused ? 'Vercel refused the saved token' : who.accounts.length > 1 ? connectedAs(who) : account ? `Connected as ${account.name}` : 'Connected'}>
@@ -283,21 +286,24 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
         )}
       </HostHead>
       {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
-      {connected && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="vercel" host={who} boundId={binding?.connectionId} disabled={off} />}
+      {connected && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="vercel" host={who} boundId={binding?.connectionId} disabled={off} headingId={`${ids}-connect`} replacing={replacing} />}
       {!connected || who.adding || replacing ? (
         <HostTokenForm
           inputId={`${ids}-token`}
           hintId={`${ids}-hint`}
           labelledBy={`${ids}-connect`}
           label="Access token"
-          intro={replacing ? 'Paste a new access token from Vercel to test it and use it in place of the saved one.' : who.adding ? 'Paste an access token from the other Vercel account or team.' : 'Connect your Vercel account in three steps. A token lets SiteOrigin Builder publish there for you.'}
+          intro={replacing ? 'Paste a new access token from Vercel to test it and use it in place of the saved one.' : who.adding ? undefined : 'Connect your Vercel account in three steps. A token lets SiteOrigin Builder publish there for you.'}
           input={<input ref={tokenRef} id={`${ids}-token`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the token here" value={token} readOnly={off} aria-invalid={problem?.at === 'connect' || undefined} aria-describedby={`${problem?.at === 'connect' ? `${ids}-problem ` : ''}${ids}-hint`} onChange={(e) => setToken(e.target.value)} />}
           testing={work === 'connect'}
           submitDisabled={off}
           problem={said('connect', 'disconnect')}
-          {...(who.adding || replacing
-            ? { links: <HostLink url={VERCEL_TOKENS_URL}>Create a token in Vercel</HostLink> }
-            : { account: <HostSignUp provider="vercel" />, token: <HostLink url={VERCEL_TOKENS_URL}>Create a token in Vercel</HostLink>, tokenNote: 'Choose Create, give it access to the account or team you publish to, then copy the token Vercel shows.' })}
+          token={<HostLink url={VERCEL_TOKENS_URL}>Create a token in Vercel</HostLink>}
+          tokenNote="Choose Create, give it access to the account or team you publish to, then copy the token Vercel shows."
+          // Another account added, or a refused token replaced: two steps, as there is an account already (#3082).
+          account={who.adding || replacing ? undefined : <HostSignUp provider="vercel" />}
+          onCancel={who.adding && !replacing ? stopAdding : undefined}
+          cancelDisabled={off}
           onSubmit={connect}
         />
       ) : (
@@ -398,7 +404,7 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
           )}
         </>
       )}
-      {connected && !asking && who.accounts.length <= 1 && !who.adding && <HostAccounts provider="vercel" host={who} boundId={binding?.connectionId} disabled={off} />}
+      {connected && !replacing && !asking && who.accounts.length <= 1 && !who.adding && <HostAccounts provider="vercel" host={who} boundId={binding?.connectionId} disabled={off} />}
       <span className="host-panel-status" role="status">
         {(work || loading) && (
           <>

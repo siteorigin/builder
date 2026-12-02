@@ -268,7 +268,7 @@ export function EndpointsPanel() {
             void create();
           }}
         >
-          <Field label="New endpoint" error={newError ?? undefined}>
+          <Field label="New endpoint" hint="A part in brackets is a parameter, as /api/appointments/[id]." error={newError ?? undefined}>
             <input ref={newRouteInput} id="ep-new-route" className="input" value={newRoute} disabled={creating} placeholder="/api/search" spellCheck={false} onChange={(e) => (setNewError(null), setNewRoute(e.target.value))} />
           </Field>
           <div className="ep-new-row">
