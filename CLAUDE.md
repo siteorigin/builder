@@ -36,9 +36,9 @@ Definition of done for a change: typecheck green, unit tests covering the change
 
 **The `design-review` label** routes an issue to `/design-review` (an expensive scored visual loop) instead of `/work`. Use it only when the job is taking a surface that works and making it look, work or interact better, so that the answer is an open design question worth iterating on. Never use it for something one agent can fix against a clear acceptance check: logic bugs, overflow or clipping with a known expected result, small CSS fixes, copy, i18n, or wiring a missing indicator or control.
 
-## Audit and issue screenshots (R2)
+## Audit, issue and PR screenshots (R2)
 
-GitHub CLI cannot upload local images into issue bodies directly, so visual evidence for GitHub issues and usability audits goes into the public Cloudflare R2 bucket `siteorigin-builder-audit`. The repository is public, so all objects in this bucket are served publicly by default at `https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev`.
+GitHub CLI cannot upload local images into issue or pull request bodies directly, so visual evidence for GitHub issues, pull requests and usability audits goes into the public Cloudflare R2 bucket `siteorigin-builder-audit`. The repository is public, so all objects in this bucket are served publicly by default at `https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev`.
 
 Organize uploads in date-stamped folders (`YYYY-MM-DD/<category>/<filename>.png`, for example `2026-11-27/annotated/01-issue.png` or `2026-11-27/deep-dives/example.png`):
 
@@ -47,4 +47,6 @@ wrangler r2 object put "siteorigin-builder-audit/$(date +%F)/annotated/example.p
   --file path/to/example.png --content-type "image/png" --remote
 ```
 
-Embed the resulting URL directly in GitHub issue markdown (`![Short description](https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/YYYY-MM-DD/annotated/example.png)`).
+Embed the resulting URL directly in GitHub issue or pull request markdown (`![Short description](https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/YYYY-MM-DD/annotated/example.png)`).
+
+**Pull requests get screenshots too.** Images make a PR easier to review, so add them whenever a picture shows the change better than words: always for design reviews (`/design-review` PRs show the final result, with before and after where it changed), and for any visible UI change, layout fix or new surface. Upload them to the same bucket, under a `pr` category (for example `2026-12-02/pr/3025-before.png`), and embed them in the PR description.
