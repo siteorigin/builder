@@ -10,9 +10,10 @@ import { join } from 'node:path';
 import { MAX_URL_IMAGES, type UrlImage } from '@shared/api';
 import { AdapterError } from './sources/registry';
 import { imageAddressProblem } from './sources/protocol';
-import { fetchImage as platformFetchImage } from './sources/fetch-image';
+import { createFetchImage, systemLookup } from './sources/fetch-image';
+import { createCheckedFetch } from './checked-fetch';
 import type { ImageFetcher } from './sources/run';
-import { imageProblem } from './project/media';
+import { imageProblem, isAnimatedPng } from './project/media';
 import { photoType } from './project/assets';
 import { sanitizeSvg } from './project/svg';
 import { fileName } from './posts-import/download';
@@ -29,8 +30,9 @@ const MAX_FILE_BYTES = 25 * MB;
 
 const NOT_A_PICTURE = 'This is not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image.';
 const LOCAL = 'This address leads to this computer or the local network, which images are never imported from.';
-/** What a server says of a file whose type it does not know. */
-const UNSAID = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
+/** An SVG's root, after any declaration, comment or doctype: how one is known where its server gives another type. */
+const SVG_ROOT = /^\uFEFF?\s*(?:<[?!][^>]*>\s*)*<svg[\s>]/i;
+const platformFetchImage = createFetchImage(systemLookup, createCheckedFetch());
 
 /** Why an address is not one a picture is imported from, or null: a public http(s) address, at every hop. */
 export function urlImageProblem(url: string): string | null {
@@ -47,13 +49,11 @@ export function urlImageProblem(url: string): string | null {
 }
 
 /** What `bytes` are, by what they hold rather than what their server calls them, as the extension the importer knows; or why they are no picture. */
-function pictureIn(bytes: Buffer, mime: string, url: string): { ext: string } | { problem: string } {
+function pictureIn(bytes: Buffer, mime: string): { ext: string } | { problem: string } {
   if (!bytes.length) return { problem: 'The file at this address is empty.' };
-  if (!mime.startsWith('image/') && !UNSAID.has(mime)) return { problem: NOT_A_PICTURE };
   const type = photoType(bytes);
   if (!type) {
-    // An SVG is text, so its type says it, or its address where the server says none.
-    if (mime !== 'image/svg+xml' && !(UNSAID.has(mime) && /\.svg$/i.test(new URL(url).pathname))) return { problem: NOT_A_PICTURE };
+    if (mime !== 'image/svg+xml' && !SVG_ROOT.test(bytes.toString('utf8', 0, 4096))) return { problem: NOT_A_PICTURE };
     if (bytes.length > MAX_FILE_BYTES) return { problem: tooLarge(MAX_FILE_BYTES) };
     try {
       sanitizeSvg(bytes);
@@ -63,7 +63,8 @@ function pictureIn(bytes: Buffer, mime: string, url: string): { ext: string } | 
     return { ext: '.svg' };
   }
   const { stored, ext } = type === 'heic' ? { stored: 'image/heic', ext: '.heic' } : type;
-  const photo = ext === '.jpg' || ext === '.png' || ext === '.heic';
+  // No still copy is made of an animation, so it is kept as it is or not at all.
+  const photo = ext === '.jpg' || ext === '.heic' || (ext === '.png' && !isAnimatedPng(bytes));
   if (!photo && bytes.length > MAX_FILE_BYTES) return { problem: tooLarge(MAX_FILE_BYTES) };
   const bad = imageProblem(bytes, stored);
   if (bad) return { problem: bad === 'incomplete' ? 'The image arrived incomplete. Try again.' : 'The image is damaged and can’t be read.' };
@@ -100,6 +101,8 @@ async function one(url: string, dir: string, signal: AbortSignal, opts: UrlImage
   const timer = AbortSignal.timeout(opts.timeoutMs ?? URL_IMAGE_TIMEOUT_MS);
   const ended = AbortSignal.any([signal, timer]);
   let gaveUp: (() => void) | undefined;
+  // The hop being asked, which a redirect can have led to another host: what went wrong is told of that one.
+  let hop = url;
   try {
     ended.throwIfAborted();
     // A host's address still being looked up does not stop for the signal, so it is not waited for.
@@ -111,14 +114,15 @@ async function one(url: string, dir: string, signal: AbortSignal, opts: UrlImage
     const check = (address: string): string | null => {
       const wrong = urlImageProblem(address);
       if (wrong) return wrong;
-      const now = address.startsWith('https:');
+      hop = address;
+      const now = new URL(address).protocol === 'https:';
       if (secure && !now) return 'This secure address redirects to one that is not secure.';
       secure = now;
       return null;
     };
     const got = await Promise.race([(opts.fetchImage ?? platformFetchImage)(url, MAX_PHOTO_BYTES, ended, check), over]);
     const bytes = got.bytes ? Buffer.from(got.bytes.buffer, got.bytes.byteOffset, got.bytes.byteLength) : Buffer.alloc(0);
-    const picture = pictureIn(bytes, got.mime.split(';')[0].trim().toLowerCase(), url);
+    const picture = pictureIn(bytes, got.mime.split(';')[0].trim().toLowerCase());
     if ('problem' in picture) return { url, problem: picture.problem };
     await mkdir(dir, { mode: 0o700 });
     const path = join(dir, fileName(url, picture.ext));
@@ -126,9 +130,9 @@ async function one(url: string, dir: string, signal: AbortSignal, opts: UrlImage
     return { url, path };
   } catch (e) {
     if (signal.aborted) return { url, problem: 'Canceled.' };
-    if (timer.aborted) return { url, problem: `${new URL(url).host} took too long to send the image.` };
+    if (timer.aborted) return { url, problem: `${new URL(hop).host} took too long to send the image.` };
     if ((e as NodeJS.ErrnoException).syscall) return { url, problem: 'The image could not be saved on this computer.' };
-    return { url, problem: failure(url, e) };
+    return { url, problem: failure(hop, e) };
   } finally {
     if (gaveUp) ended.removeEventListener('abort', gaveUp);
   }

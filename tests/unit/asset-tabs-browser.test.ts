@@ -226,10 +226,23 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       await dialog.getByRole('alert').getByText('There is no image at this address.').waitFor();
       expect(await field.getAttribute('aria-invalid')).toBe('true');
       expect(await calls('project.importAssets')).toEqual([]);
-      // Edited, it is no longer the address that failed.
+      // Edited, it is no longer the address that failed; one still there keeps its reason.
+      await field.fill('https://example.com/bad.png\nhttps://example.com/bad2.png');
+      await dialog.getByRole('button', { name: 'Import 2 images' }).click();
+      await dialog.locator('.url-import-problems p').nth(1).waitFor();
+      await field.fill('https://example.com/better.png\nhttps://example.com/bad2.png');
+      expect(await dialog.locator('.url-import-problems p').allTextContents()).toEqual(['https://example.com/bad2.pngThere is no image at this address.']);
+      // A file dropped on the dialog is not for the panel behind it.
+      await field.evaluate((e) => {
+        const w = globalThis as unknown as { DataTransfer: new () => { items: { add(f: unknown): void } }; File: new (b: string[], n: string) => unknown; DragEvent: new (t: string, o: unknown) => unknown };
+        const dataTransfer = new w.DataTransfer();
+        dataTransfer.items.add(new w.File(['x'], 'x.png'));
+        (e as unknown as { dispatchEvent(e: unknown): void }).dispatchEvent(new w.DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer }));
+      });
+      expect(await page.locator('.asset-drop-overlay').count()).toBe(0);
       await field.fill('https://example.com/a.png\n\nhttps://example.com/bad.png\n https://example.com/b.png ');
       await dialog.getByRole('button', { name: 'Import 3 images' }).click();
-      await page.waitForFunction('(window.calls["project.releasePastedImages"] ?? []).length === 2');
+      await page.waitForFunction('(window.calls["project.releasePastedImages"] ?? []).length === 3');
       expect((await calls<Array<[string[]]>>('project.importAssets')).map((c) => c[0])).toEqual([['/tmp/d/a.png', '/tmp/d/b.png']]);
       const batches = (await calls<Array<[string]>>('project.downloadImages')).map((c) => c[0]);
       expect((await calls<Array<[string]>>('project.releasePastedImages')).map((c) => c[0])).toEqual(batches);
@@ -243,7 +256,16 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await dialog.waitFor({ state: 'detached' });
       await page.evaluate('window.finish()');
-      expect(await calls<unknown[]>('project.releasePastedImages')).toHaveLength(3);
+      expect(await calls<unknown[]>('project.releasePastedImages')).toHaveLength(4);
+      expect(await calls<unknown[]>('project.importAssets')).toHaveLength(1);
+      // The ordinary import's review closed: nothing is added, and the addresses are all back.
+      await page.evaluate(`Object.assign(window.answers, { 'project.downloadImages': (batch, urls) => urls.map((url) => ({ url, path: '/tmp/d/big.png' })), 'project.reviewImport': () => null })`);
+      await page.getByRole('button', { name: 'Import from URL' }).click();
+      await field.fill('https://example.com/big.png');
+      await dialog.getByRole('button', { name: 'Import image' }).click();
+      await page.waitForFunction('window.calls["project.releasePastedImages"].length === 5');
+      await field.waitFor();
+      expect(await field.inputValue()).toBe('https://example.com/big.png');
       expect(await calls<unknown[]>('project.importAssets')).toHaveLength(1);
     } finally {
       await close();

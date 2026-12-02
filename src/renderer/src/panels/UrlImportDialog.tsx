@@ -18,10 +18,11 @@ const addressesIn = (text: string) => [...new Set(text.split(/\r?\n/).map((l) =>
 
 /**
  * Import images from the web by address (#3283). The main process downloads them; what arrived goes on to the ordinary
- * import (`onDownloaded`, which calls `release` once it is done with the files), and what did not stays here with why.
+ * import (`onDownloaded`, given the addresses as typed and why each that failed did, which calls `release` once it is
+ * done with the files); with none, the dialog stays and says why.
  * Closing the dialog calls the download off.
  */
-export function UrlImportDialog({ draft, onClose, onDownloaded }: { draft: UrlImportDraft; onClose: () => void; onDownloaded: (paths: string[], left: UrlImportDraft | null, release: () => void) => void }) {
+export function UrlImportDialog({ draft, onClose, onDownloaded }: { draft: UrlImportDraft; onClose: () => void; onDownloaded: (paths: string[], draft: UrlImportDraft, release: () => void) => void }) {
   const [text, setText] = useState(draft.text);
   const [problems, setProblems] = useState(draft.problems);
   const [failed, setFailed] = useState('');
@@ -61,7 +62,7 @@ export function UrlImportDialog({ draft, onClose, onDownloaded }: { draft: UrlIm
     batch.current = null;
     const paths = (got ?? []).flatMap((g) => ('path' in g ? [g.path] : []));
     const bad = (got ?? []).flatMap((g) => ('problem' in g ? [g] : []));
-    if (paths.length) return onDownloaded(paths, bad.length ? { text: bad.map((b) => b.url).join('\n'), problems: bad } : null, () => release(id));
+    if (paths.length) return onDownloaded(paths, { text, problems: bad }, () => release(id));
     release(id);
     setBusy(false);
     setProblems(bad);
@@ -70,7 +71,7 @@ export function UrlImportDialog({ draft, onClose, onDownloaded }: { draft: UrlIm
   };
 
   const error = over ? (
-    `Import at most ${MAX_URL_IMAGES} images at a time.`
+    <div role="alert">Import at most {MAX_URL_IMAGES} images at a time.</div>
   ) : failed || shown.length ? (
     <div role="alert" className="url-import-problems" data-testid="url-import-problems">
       {failed && <p>{failed}</p>}

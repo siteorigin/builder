@@ -454,6 +454,7 @@ describe('importing a reviewed batch', () => {
     const r = await pasted.reading(paths, () => c.importAssets(paths, 'image', { opening: c.openingKey!, files }));
     await pasted.release('batch');
     expect(r.message).toBeUndefined();
+    expect(r.note).toMatch(/hero\.png and same\.png match/);
     expect(r.assetIds.map((id) => c.session!.state.assets.assets[id]).map((a) => [a.name, a.mime, a.width])).toEqual([['hero', 'image/jpeg', 2560], ['logo', 'image/svg+xml', 10]]);
     await c.session!.undo();
     expect(r.assetIds.some((id) => id in c.session!.state.assets.assets)).toBe(false);

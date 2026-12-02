@@ -1840,6 +1840,8 @@ async function createWindow() {
   });
   self.on('closed', () => {
     recovery.settle();
+    // Nobody is left to release the images it pasted or was downloading.
+    pastedImages.releaseAll();
     if (win === self) win = null;
     // Its page held the editor's copy of the project: the next window is sent it whole.
     controller.forgetEditorCopy();

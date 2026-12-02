@@ -4,13 +4,17 @@
  * go with their batch, and releasing it calls the download off.
  */
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MAX_URL_IMAGES } from '@shared/api';
 import { MAX_PASTED_BATCHES, PastedImages } from '../../src/main/pasted-images';
 import { createFetchImage } from '../../src/main/sources/fetch-image';
+import { createCheckedFetch } from '../../src/main/checked-fetch';
 import type { ImageFetcher } from '../../src/main/sources/run';
 import { downloadUrlImages, urlImageProblem } from '../../src/main/url-images';
 
@@ -72,6 +76,42 @@ describe('the addresses an image may be imported from', () => {
     const got = await get(['http://inside.example/b.png', 'https://example.com/a.png', 'http://example.com/b.png', 'https://example.com/c.png'], fetchImage);
     expect(got.map((r) => ('problem' in r ? r.problem : r.path))).toEqual([expect.stringMatching(/local network/), expect.stringMatching(/local network/), expect.stringMatching(/local network/), expect.stringMatching(/not secure/)]);
     expect(asked.sort()).toEqual(['http://example.com/b.png', 'https://example.com/a.png', 'https://example.com/c.png']);
+    // However its scheme is written, and whatever kind of address a redirect names.
+    expect(await problemOf('HTTPS://example.com/c.png', { 'HTTPS://example.com/c.png': { to: 'http://example.com/c.png' }, 'http://example.com/c.png': { type: 'image/png', body } })).toMatch(/not secure/);
+    expect(await problemOf('https://example.com/d.png', { 'https://example.com/d.png': { to: 'data:image/png;base64,AAAA' } })).toMatch(/Only addresses starting with/);
+    // A bad address never reaches the fetcher.
+    const none = web({});
+    const never: ImageFetcher = async (url) => (none.asked.push(url), { bytes: body, size: body.length, mime: 'image/png' });
+    const bad = await get(['nonsense', `https://example.com/${'a'.repeat(9000)}.png`], never);
+    expect(bad.map((r) => 'problem' in r && r.problem)).toEqual([expect.stringMatching(/full web address/), expect.stringMatching(/too long/)]);
+    expect(none.asked).toEqual([]);
+  });
+
+  it('connects only where its name leads as it connects, and reads what is served there', async () => {
+    const server = createServer((req, res) => {
+      if (req.url === '/to') return void res.writeHead(302, { location: '/logo' }).end();
+      if (req.url === '/none') return void res.writeHead(204).end();
+      res.writeHead(200, { 'content-type': 'image/svg+xml', 'content-encoding': 'gzip' }).end(gzipSync(SVG));
+    });
+    let reached = 0;
+    server.on('connection', () => reached++);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as AddressInfo;
+    const here = async () => [{ address: '127.0.0.1' }];
+    try {
+      // The fetcher's own look at the name found a public address; the connection finds this computer.
+      const rebound = createFetchImage(async () => [{ address: '93.184.216.34' }], createCheckedFetch(here));
+      expect(await get([`http://example.com:${port}/logo`], rebound)).toEqual([{ url: `http://example.com:${port}/logo`, problem: `example.com:${port} could not be reached.` }]);
+      expect(reached).toBe(0);
+      // Allowed there, a relative redirect is followed and a compressed SVG unpacked.
+      const open = createFetchImage(async () => [{ address: '93.184.216.34' }], createCheckedFetch(here, () => false));
+      const [got, none] = await get([`http://example.com:${port}/to`, `http://example.com:${port}/none`], open);
+      expect('path' in got ? readFileSync(got.path, 'utf8') : got.problem).toBe(SVG);
+      expect('problem' in none && none.problem).toMatch(/could not be reached/);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+    }
   });
 });
 
@@ -98,6 +138,17 @@ describe('the images downloaded', () => {
     expect(asked).toHaveLength(5);
   });
 
+  it('goes by the bytes where the server says another type, and tells of the host a redirect led to', async () => {
+    const png = await raster('png');
+    const url = 'https://example.com/a';
+    expect(await problemOf(url, { [url]: { type: 'text/plain', body: png } })).toBe('kept a.png');
+    expect(await problemOf(url, { [url]: { type: 'text/xml', body: text(`<?xml version="1.0"?>\n<!-- logo -->\n${SVG}`) } })).toBe('kept a.svg');
+    expect(await problemOf(url, { [url]: { type: 'text/html', body: text(`<!doctype html><html>${SVG}</html>`) } })).toMatch(/not a JPEG, PNG/);
+    expect(await problemOf(url, { [url]: { to: 'https://cdn.example/a' }, 'https://cdn.example/a': { status: 404 } })).toMatch(/cdn\.example answered 404/);
+    // A name Windows keeps for a device is not used as it is.
+    expect(await problemOf('https://example.com/aux.png', { 'https://example.com/aux.png': { type: 'image/png', body: png } })).toBe('kept image-aux.png');
+  });
+
   it('says why each that could not be had was not', async () => {
     const url = 'https://example.com/a.png';
     const png = await raster('png');
@@ -122,6 +173,18 @@ describe('the images downloaded', () => {
     big.set(webp);
     const url = 'https://example.com/a.webp';
     expect(await problemOf(url, { [url]: { type: 'image/webp', body: big } })).toBe('This image is larger than 25 MB.');
+  });
+
+  it('fetches four at a time, and begins none after a release', async () => {
+    const off = new AbortController();
+    const signals: AbortSignal[] = [];
+    const held: ImageFetcher = (_url, _max, signal) => (signals.push(signal), new Promise(() => undefined));
+    const got = get(Array.from({ length: 9 }, (_, i) => `https://example.com/${i}.png`), held, temp(), off.signal);
+    expect(signals).toHaveLength(4);
+    off.abort();
+    expect((await got).map((r) => 'problem' in r && r.problem)).toEqual(Array(9).fill('Canceled.'));
+    expect(signals).toHaveLength(4);
+    expect(signals.every((s) => s.aborted)).toBe(true);
   });
 
   it('gives up on a server that stalls, and takes no more than its limit at once', async () => {
@@ -162,8 +225,10 @@ describe('the folder downloaded images are kept in', () => {
     const root = temp();
     const pasted = new PastedImages(() => root);
     for (const bad of ['', 7, undefined, 'x'.repeat(101)]) expect(await pasted.fill(bad, async () => 1)).toBeNull();
-    for (let i = 0; i < MAX_PASTED_BATCHES; i++) expect(await pasted.fill(`b${i}`, async () => i)).toBe(i);
-    expect(await pasted.fill('b0', async () => 1)).toBeNull();
+    for (let i = 0; i < MAX_PASTED_BATCHES; i++) {
+      expect(await pasted.fill(`b${i}`, async () => i)).toBe(i);
+      expect(await pasted.fill('b0', async () => 1)).toBeNull();
+    }
     expect(await pasted.fill('more', async () => 1)).toBeNull();
     await pasted.release('b0');
     await expect(pasted.fill('b0', async () => Promise.reject(new Error('full')))).rejects.toThrow('full');
