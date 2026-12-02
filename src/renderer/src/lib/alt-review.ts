@@ -26,7 +26,7 @@ export interface AltCheck {
   prop?: string;
   part?: string;
   /** A picture in a post's text: the post, and the picture the writer opens at. */
-  post?: { collectionId: string; entryId: string; n?: number };
+  post?: { collectionId: string; entryId: string; n?: number; field?: 'featuredImageAlt'; value?: string };
 }
 
 /** The uses still to check after a replacement with `withId` (see altStillToCheck), named as the Assets panel lists them. */

@@ -30,7 +30,7 @@ const OLD = 'The old entrance';
 const NEW = 'The new entrance';
 
 const FIELDS = {
-  hero: { type: 'image', label: 'Hero' },
+  hero: { type: 'image', label: 'Hero', default: { assetId: 'a_old', alt: 'Our usual hero' } },
   photos: { type: 'gallery', label: 'Photos' },
   steps: { type: 'list', label: 'Steps', itemLabel: 'Step', fields: { title: { type: 'string', label: 'Title' }, shot: { type: 'image', label: 'Shot' } } }
 };
@@ -73,7 +73,10 @@ function studio() {
         ]
       }
     } as unknown as EditOperation,
-    { type: 'entry.create', collectionId: 'projects', entryId: 'en_shop', title: 'Corner shop', draft: true, featuredImage: 'a_old' } as unknown as EditOperation
+    { type: 'entry.create', collectionId: 'projects', entryId: 'en_shop', title: 'Corner shop', draft: true, featuredImage: 'a_old' } as unknown as EditOperation,
+    // Already described as the new picture, and shown as nothing: neither needs checking.
+    { type: 'entry.create', collectionId: 'projects', entryId: 'en_new', title: 'New wing', draft: true, featuredImage: 'a_old', featuredImageAlt: NEW, values: { hero: { assetId: 'a_old', alt: NEW } } } as unknown as EditOperation,
+    { type: 'entry.create', collectionId: 'projects', entryId: 'en_plain', title: 'Plain', draft: true, featuredImage: 'a_old', featuredImageAlt: 'Unseen', featuredImageDecorative: true } as unknown as EditOperation
   );
   return { state, owner, imageId };
 }
@@ -100,13 +103,16 @@ describe('replacing an image everywhere lists its uses in collection entries for
       { assetId: 'a_new', alt: 'The doors, open' },
       { assetId: 'a_new', alt: 'Shown as nothing', decorative: true }
     ]);
-    // Each is named as the Assets panel names its use, and opens its entry.
+    // Each is named as the Assets panel names its use, and opens its entry at the control for its words.
     expect(altChecks(r.state, 'a_new', review).map((c) => [c.icon, c.where, c.what, c.post])).toEqual([
       ['page', 'Home', expect.any(String), undefined],
-      ['post', 'Town hall', 'Featured image', { collectionId: 'projects', entryId: 'en_hall' }],
-      ['post', 'Town hall', 'Photos: photo 2', { collectionId: 'projects', entryId: 'en_hall' }],
-      ['post', 'Town hall', 'Steps › Shot: row 1', { collectionId: 'projects', entryId: 'en_hall' }]
+      ['post', 'Town hall', 'Featured image', { collectionId: 'projects', entryId: 'en_hall', field: 'featuredImageAlt' }],
+      ['post', 'Town hall', 'Photos: photo 2', { collectionId: 'projects', entryId: 'en_hall', value: 'photos' }],
+      ['post', 'Town hall', 'Steps › Shot: row 1', { collectionId: 'projects', entryId: 'en_hall', value: 'steps' }]
     ]);
+    // A field's default is in no one entry: it shows the new picture, keeps its words, and is not listed.
+    expect(r.state.collections.projects.settings.fields!.hero.default).toEqual({ assetId: 'a_new', alt: 'Our usual hero' });
+    expect(r.state.collections.projects.entries.en_new.values.hero).toEqual({ assetId: 'a_new', alt: NEW });
   });
 
   it('lists the ones left with no description when the new image suggests none', () => {
@@ -115,7 +121,9 @@ describe('replacing an image everywhere lists its uses in collection entries for
     expect(entryRows(r.results[0].altReview as AltReview[]).map((x) => [x.entryId, x.path, x.reason, x.alt])).toEqual([
       ['en_hall', ['featuredImage'], 'custom', 'The hall at dusk'],
       ['en_shop', ['featuredImage'], 'missing', ''],
+      ['en_new', ['featuredImage'], 'custom', NEW],
       ['en_hall', ['values', 'hero'], 'missing', ''],
+      ['en_new', ['values', 'hero'], 'custom', NEW],
       ['en_hall', ['values', 'photos', 'p1', 'image'], 'missing', ''],
       ['en_hall', ['values', 'photos', 'p2', 'image'], 'custom', 'The doors, open'],
       ['en_hall', ['values', 'steps', 's1', 'shot'], 'custom', 'Surveying the steps']
@@ -129,11 +137,11 @@ describe('replacing an image everywhere lists its uses in collection entries for
     const r = applyOperations(state, [{ type: 'asset.replace', assetId: 'a_old', withAssetId: 'a_bare' }]);
     const review = r.results[0].altReview as AltReview[];
     const left = (s: ProjectState) => entryRows(altStillToCheck(s, 'a_bare', review)).map((x) => `${x.entryId}:${x.path.join('.')}`);
-    expect(left(r.state)).toHaveLength(6);
+    expect(left(r.state)).toHaveLength(8);
     // Reordered, each photo is found by its own ID and still listed.
     const photos = r.state.collections.projects.entries.en_hall.values.photos as unknown[];
     const reordered = run(r.state, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', values: { photos: [...photos].reverse() } } as unknown as EditOperation);
-    expect(left(reordered)).toHaveLength(6);
+    expect(left(reordered)).toHaveLength(8);
     expect(altChecks(reordered, 'a_bare', review).find((c) => c.key.includes('p1'))?.what).toBe('Photos: photo 3');
     // The cover's words rewritten, or marked decorative, drop out.
     const written = run(r.state, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', featuredImageAlt: 'The hall at night' } as unknown as EditOperation);
@@ -143,14 +151,22 @@ describe('replacing an image everywhere lists its uses in collection entries for
     // Once the image suggests a description, the uses with none show it: only the ones with words of their own are left.
     const suggested = structuredClone(r.state);
     suggested.assets.assets.a_bare.altSuggestion = 'A bare wall';
-    expect(left(suggested)).toEqual(['en_hall:featuredImage', 'en_hall:values.photos.p2.image', 'en_hall:values.steps.s1.shot']);
+    expect(left(suggested)).toEqual(['en_hall:featuredImage', 'en_new:featuredImage', 'en_new:values.hero', 'en_hall:values.photos.p2.image', 'en_hall:values.steps.s1.shot']);
+    // Given another picture, a use drops out too.
+    const other = run(r.state, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', values: { hero: { assetId: 'a_new', alt: '' } } } as unknown as EditOperation);
+    expect(left(other)).not.toContain('en_hall:values.hero');
   });
 
   it('keeps every description and lists nothing for a copy of the same picture, or a replacement in some places only', () => {
     const { state, owner, imageId } = studio();
-    expect(applyOperations(state, [{ type: 'asset.replace', assetId: 'a_old', withAssetId: 'a_bare', keepAlt: true }]).results[0].altReview).toEqual([]);
+    const copy = applyOperations(state, [{ type: 'asset.replace', assetId: 'a_old', withAssetId: 'a_bare', keepAlt: true }]);
+    expect(copy.results[0].altReview).toEqual([]);
+    const hall = copy.state.collections.projects.entries.en_hall;
+    expect([hall.featuredImage, hall.featuredImageAlt, hall.values.hero]).toEqual(['a_bare', 'The hall at dusk', { assetId: 'a_bare', alt: '' }]);
+    expect((hall.values.photos as Array<{ image: unknown }>)[0].image).toEqual({ assetId: 'a_bare', alt: OLD });
     const some = applyOperations(state, [{ type: 'asset.replace', assetId: 'a_old', withAssetId: 'a_bare', uses: [{ kind: 'node', owner, nodeId: imageId, path: ['image'] }] }]);
     expect(entryRows(some.results[0].altReview as AltReview[])).toEqual([]);
+    expect(some.state.collections).toEqual(state.collections);
     expect(((some.state.pages[owner.id].nodes[imageId] as ImageNode).image as { assetId: string }).assetId).toBe('a_bare');
   });
 
@@ -163,7 +179,9 @@ describe('replacing an image everywhere lists its uses in collection entries for
       { ...review[0], path: ['featuredImage', 'x'] },
       { ...review[0], path: ['values', 0] },
       { ...review[0], path: ['values', 'photos', 'p1'] },
-      { ...review[0], path: ['values', 'photos', '', 'image'] }
+      { ...review[0], path: ['values', 'photos', '', 'image'] },
+      { ...review[0], path: ['values', 'photos', 'p 1', 'image'] },
+      { ...review[0], path: ['values', 'hero'], definitionId: 'def' }
     ];
     expect(readAltReviews(snap, [{ entryId: 'h1', assetId: 'a_old', withId: 'a_bare', review: [...review, ...bad] }])[0]?.review).toEqual(review);
   });
@@ -176,10 +194,24 @@ describe('Locate file lists the uses in collection entries for checking (#3115)'
     expect(entryRows(r.results[0].altReview as AltReview[]).map((x) => [x.entryId, x.path, x.reason, x.alt])).toEqual([
       ['en_hall', ['featuredImage'], 'custom', 'The hall at dusk'],
       ['en_shop', ['featuredImage'], 'missing', ''],
+      ['en_new', ['featuredImage'], 'custom', NEW],
       ['en_hall', ['values', 'hero'], 'missing', ''],
+      ['en_new', ['values', 'hero'], 'custom', NEW],
       ['en_hall', ['values', 'photos', 'p1', 'image'], 'custom', OLD],
       ['en_hall', ['values', 'photos', 'p2', 'image'], 'custom', 'The doors, open'],
       ['en_hall', ['values', 'steps', 's1', 'shot'], 'custom', 'Surveying the steps']
     ]);
+  });
+});
+
+describe('a gallery holding one photo ID twice (#3115)', () => {
+  it('lists only the photo its ID finds again', () => {
+    const { state } = studio();
+    const hall = state.collections.projects.entries.en_hall;
+    const rows = hall.values.photos as Array<Record<string, unknown>>;
+    hall.values.photos = [{ id: 'p2', image: { assetId: 'a_old', alt: 'A copy' }, caption: '' }, ...rows];
+    const r = applyOperations(state, [{ type: 'asset.replace', assetId: 'a_old', withAssetId: 'a_new' }]);
+    const photos = entryRows(r.results[0].altReview as AltReview[]).filter((x) => x.path[1] === 'photos');
+    expect(photos.map((x) => [x.path, x.alt])).toEqual([[['values', 'photos', 'p2', 'image'], 'A copy']]);
   });
 });

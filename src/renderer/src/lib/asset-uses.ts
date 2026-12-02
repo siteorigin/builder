@@ -34,8 +34,12 @@ export interface PlaceLabel {
   /** For a starting value: the property it is the starting value of, and for an object property, which field. */
   prop?: string;
   part?: string;
-  /** A collection entry's featured image or a picture in its text opens that entry in Posts, at picture `n` of its text. */
-  post?: { collectionId: string; entryId: string; n?: number };
+  /**
+   * A collection entry's featured image or a picture in its text opens that entry in Posts, at picture `n` of its text;
+   * an alt text check opens it at the control that changes the words (#3115): the featured image's alt text (`field`),
+   * or the picture, gallery or list field `value`.
+   */
+  post?: { collectionId: string; entryId: string; n?: number; field?: 'featuredImageAlt'; value?: string };
 }
 
 /** The row of a list property an image is in ("Image 3: Custom"): its position, and its title when it has one. */
@@ -126,10 +130,11 @@ export function describeEntryPlace(state: ProjectState, place: EntryPlace): Plac
   const e = placeRoot(state, place) as EntryDoc | undefined;
   if (!e || typeof e !== 'object') return null;
   const where = typeof e.title === 'string' && e.title ? e.title : e.id;
-  const entry = { icon: 'post' as const, where, post: { collectionId: place.collectionId, entryId: place.entryId } };
+  const at = { collectionId: place.collectionId, entryId: place.entryId };
   const [head, name, row, cell] = place.path;
-  if (head === 'featuredImage' && place.path.length === 1) return { ...entry, what: 'Featured image' };
+  if (head === 'featuredImage' && place.path.length === 1) return { icon: 'post', where, what: 'Featured image', post: { ...at, field: 'featuredImageAlt' } };
   if (head === 'values' && typeof name === 'string') {
+    const entry = { icon: 'post' as const, where, post: { ...at, value: name } };
     const fields = state.collections[place.collectionId]?.settings.fields ?? {};
     const f = Object.hasOwn(fields, name) ? fields[name] : undefined;
     const value = e.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined;

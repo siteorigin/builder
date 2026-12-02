@@ -19,6 +19,7 @@ import { Picture, Thumb } from '../components/AssetPicture';
 import { gridMeasures, WindowedGrid, type WindowedGridApi } from '../components/WindowedGrid';
 import { openSiteSettings } from '../lib/site-settings';
 import { isSiteDetailsField } from '@shared/site-settings';
+import { openEntryField } from '../lib/open-destination';
 import { assetDropRefusal, goToShellPart, imagePlacement, openComponentStudio, openPost, openSiteStyles, placeAsset, selectPage, openLayout } from '../lib/actions';
 import { beginAssetDrag } from '../lib/asset-drag';
 import { SHOW_ASSET_EVENT, takeShowAsset } from '../lib/place';
@@ -612,6 +613,8 @@ const editable = (state: ProjectState, definitionId: string) => state.components
 function goToPlace(state: ProjectState, p: Pick<PlaceLabel, 'at' | 'field' | 'what' | 'definitionId' | 'prop' | 'part' | 'post'>): (() => void) | undefined {
   if (p.at) return revealUse(p.at.owner, p.at.nodeId, p.field, p.what);
   const post = p.post;
+  // An alt text check of an entry's featured image or picture field opens the entry at the control for its words (#3115).
+  if (post?.field || post?.value) return () => void openEntryField(post.collectionId, post.entryId, post.field ?? 'title', undefined, undefined, post.value);
   if (post) return () => void openPost(post.collectionId, post.entryId, post.n);
   return p.definitionId && editable(state, p.definitionId) ? openComponentDefaults(p.definitionId, p.prop, 'image', p.part) : undefined;
 }

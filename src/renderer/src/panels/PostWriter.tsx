@@ -31,6 +31,7 @@ import { fitFor } from '../components/AssetPicture';
 import { missingKey } from './ImagesPicker';
 import { SiteImageField } from './PropEditors';
 import { TEXT_LIMITS } from '@shared/text-limits';
+import { libraryAlt } from '@shared/asset-alt';
 import { isImeComposing } from '../lib/ime';
 import { assetArrived, reviewImport } from '../lib/import-review';
 import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../lib/pending';
@@ -1342,22 +1343,6 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       <p className="field-hint post-image-hint" id={`${groupId}-featured`}>
         {entry.featuredImage ? (entry.featuredImageDecorative ? 'Screen readers skip it.' : entry.featuredImageAlt?.trim() ? `Described in this ${nounLower}’s own words.` : 'Described as it is in Assets.') : 'Its description comes from Assets.'}
       </p>
-      {/* The entry's own words for it, which Replace everywhere lists for checking against a new picture (#3115). Left
-          empty, the picture's suggested alt text in Assets shows, as the placeholder says. */}
-      {entry.featuredImage && !entry.featuredImageDecorative && (
-        <div data-entry-field="featuredImageAlt" className="post-field-wide">
-          <Field label="Featured image alt text" hint="What the picture shows, for people who cannot see it. Leave empty to use its description in Assets.">
-            <DraftInput
-              autosave
-              wrap
-              value={entry.featuredImageAlt ?? ''}
-              limit={TEXT_LIMITS.imageAlt}
-              placeholder={(Object.hasOwn(state.assets.assets, entry.featuredImage) ? state.assets.assets[entry.featuredImage].altSuggestion?.trim() : '') || undefined}
-              onCommit={(v) => update({ featuredImageAlt: v.trim() || null }, 'Change featured image alt text')}
-            />
-          </Field>
-        </div>
-      )}
       {/* Wherever the post shows it, a decorative picture is described as nothing, never with the library's words (#2786). */}
       {entry.featuredImage && (
         <SwitchRow
@@ -1370,9 +1355,26 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             void update({ featuredImageDecorative: on }, on ? 'Mark featured image decorative' : 'Describe featured image');
           }}
           label="Decorative featured image"
-          hint={entry.featuredImageDecorative ? 'Turn this off to describe it as it is in Assets.' : undefined}
+          hint={entry.featuredImageDecorative ? (entry.featuredImageAlt?.trim() ? `Turn this off to describe it in this ${nounLower}’s own words again.` : 'Turn this off to describe it as it is in Assets.') : undefined}
         />
       )}
+    </div>
+  );
+  // The entry's own words for its featured image, which Replace everywhere and Locate file list for checking against a
+  // new picture (#3115). Left empty, the picture's suggested alt text in Assets shows, as the placeholder says. Words
+  // are a copy editor's to write, so it sits outside the picture's lock.
+  const featuredAltField = entry.featuredImage && !entry.featuredImageDecorative && (
+    <div data-entry-field="featuredImageAlt" className="post-field-wide">
+      <Field label="Featured image alt text" hint="What the picture shows, for people who cannot see it. Leave empty to use its suggested alt text in Assets.">
+        <DraftInput
+          autosave
+          wrap
+          value={entry.featuredImageAlt ?? ''}
+          limit={TEXT_LIMITS.imageAlt}
+          placeholder={libraryAlt(Object.hasOwn(state.assets.assets, entry.featuredImage) ? state.assets.assets[entry.featuredImage] : undefined) || undefined}
+          onCommit={(v) => update({ featuredImageAlt: v.trim() || null }, 'Change featured image alt text')}
+        />
+      </Field>
     </div>
   );
   const details = (
@@ -1426,6 +1428,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
       <LockedFields value={pictureLocked}>
       {!structured && featuredImageField}
+      </LockedFields>
+      </fieldset>
+      {!structured && featuredAltField}
+      <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
+      <LockedFields value={pictureLocked}>
       {!structured && <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} canAddTerms={!guest} />}
       </LockedFields>
       </fieldset>
@@ -1697,6 +1704,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                   <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
                     <LockedFields value={pictureLocked}>{featuredImageField}</LockedFields>
                   </fieldset>
+                  {featuredAltField}
                 </div>
               </section>
             </div>

@@ -1,5 +1,6 @@
 import type { AltReview, EntryPlace, ProjectState, ValuePlace } from '@shared/types';
 import { allTrees } from './tree';
+import { libraryAlt } from '@shared/asset-alt';
 
 /** The value a path leads to: through objects by key, and through lists by item ID, or by position (see ValuePlace). */
 export function valueAt(root: unknown, path: ReadonlyArray<string | number>): unknown {
@@ -41,7 +42,7 @@ function pictureAt(state: ProjectState, place: ValuePlace | EntryPlace): unknown
  * its own, so one listed for having none drops out once the image suggests some (#3115).
  */
 export function altStillToCheck(state: ProjectState, withId: string, review: readonly AltReview[]): AltReview[] {
-  const suggests = Object.hasOwn(state.assets.assets, withId) && !!state.assets.assets[withId].altSuggestion?.trim();
+  const suggests = !!libraryAlt(Object.hasOwn(state.assets.assets, withId) ? state.assets.assets[withId] : undefined);
   return review.filter((r) => {
     const v = pictureAt(state, r) as { assetId?: unknown; alt?: unknown; decorative?: unknown } | undefined;
     if (!v || typeof v !== 'object' || v.assetId !== withId || v.decorative || (typeof v.alt === 'string' ? v.alt : '') !== r.alt) return false;

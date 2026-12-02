@@ -84,6 +84,7 @@ import { videoAssetId } from '@shared/video';
 import { audioFormat, isAudioMime } from '@shared/audio-files';
 import { audioAssetId } from '@shared/audio';
 import { listCellDefaults, listFieldCells } from '@shared/list-field';
+import { GALLERY_ITEM_ID } from '@shared/gallery-field';
 import { getTheme, listThemes, themeLockEntry } from '@catalogue/index';
 import { resolveFontStack } from '@catalogue/fonts';
 import { codeTakesBlocks, designHasMedia, effectiveTokens, generateStandaloneComponent, isDraftPage, variantProp, CUSTOM_DIR } from '@generator/index';
@@ -768,10 +769,11 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         for (const { entry: e, place } of entryFeaturedImages(state, op.assetId)) {
           e.featuredImage = op.withAssetId;
           if (op.keepAlt || e.featuredImageDecorative === true) continue;
+          // Kept on one line, as the entry stores it: compared that way.
           const left = typeof e.featuredImageAlt === 'string' ? e.featuredImageAlt : '';
           if (!left.trim()) {
             if (!now) altReview.push({ ...place, reason: 'missing', alt: left });
-          } else if (left.trim() !== now) altReview.push({ ...place, reason: 'custom', alt: left });
+          } else if (oneLine(left) !== oneLine(now)) altReview.push({ ...place, reason: 'custom', alt: left });
         }
         for (const e of collectionEntries(state)) if (entrySharingImage(e) === op.assetId) e.seo!.socialImage = op.withAssetId;
         // A picture field's value left with no words of its own shows the new image's suggestion, as the featured image
@@ -788,7 +790,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
           } else if (alt !== was && alt !== now) altReview.push({ ...place, reason: 'custom', alt: left });
         }
         // A picture in an article keeps its description on one line, as it stores it: compared and written that way.
-        const line = (t: string) => t.replace(/\s+/g, ' ').trim();
+        const line = oneLine;
         for (const { value: v, place } of entryBodyImages(state, op.assetId)) {
           v.assetId = op.withAssetId;
           if (op.keepAlt || v.decorative) continue;
@@ -1053,6 +1055,9 @@ function collectionUses(state: ProjectState): Map<string, number> {
   return out;
 }
 
+/** Text as one line, its runs of spaces and line breaks single spaces, as an entry stores a picture's description. */
+const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
+
 /** Every entry of every collection. */
 const collectionEntries = (state: ProjectState) => Object.values(state.collections ?? {}).flatMap((c) => Object.values(c.entries));
 
@@ -1091,10 +1096,12 @@ function collectionImageValues(state: ProjectState, assetId: string): Array<{ va
         // The photo's own picture value, so its ID, place, caption and description stay as they are.
         for (const [entryId, e] of Object.entries(c.entries))
           if (Object.hasOwn(e.values ?? {}, name) && Array.isArray(e.values[name]))
-            for (const row of e.values[name] as unknown[]) {
+            (e.values[name] as unknown[]).forEach((row, i, rows) => {
+              // Found again by its ID, which finds the first photo holding it: only that one, with a valid ID, has a place.
               const id = (row as { id?: unknown } | null)?.id;
-              pick((row as { image?: unknown } | null)?.image, typeof id === 'string' && id ? at(entryId, [id, 'image']) : undefined);
-            }
+              const first = typeof id === 'string' && GALLERY_ITEM_ID.test(id) && rows.findIndex((r) => (r as { id?: unknown } | null)?.id === id) === i;
+              pick((row as { image?: unknown } | null)?.image, first ? at(entryId, [id, 'image']) : undefined);
+            });
         continue;
       }
       if (f?.type === 'list') {
