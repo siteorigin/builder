@@ -157,6 +157,7 @@ describe('publishing to the author’s own web server', () => {
     const next = await host.changeHostKey();
     const changed = await publish(c);
     expect(changed).toMatchObject({ ok: false, code: 'untrusted-server', identity: { kind: 'host-key', fingerprint: next, changed: true } });
+    expect((changed as { message: string }).message).not.toContain(next);
     expect(filesIn(served())).toEqual([]);
     // Only the fingerprint shown is accepted.
     expect(await c.hostingTrustServer(set.binding.id, 'SHA256:' + 'A'.repeat(43))).toMatchObject({ ok: false, code: 'not-bound' });
