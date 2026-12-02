@@ -246,7 +246,7 @@ import { fitNotePlace, NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type GuestNotes, type Live
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, endpointDigests, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
-import { changeEndpointVariable, LocalEnvReferenceError, localEnvOverride, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, type EnvChange } from './project/endpoint-env';
+import { changeEndpointVariable, LocalEnvReferenceError, localEnvOverride, publicEnvAlias, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, type EndpointEnvironment, type EndpointVariableChange } from '@shared/endpoint-env';
@@ -6668,16 +6668,18 @@ export class Controller {
   }
 
   /**
-   * Why source secret `secret` cannot share endpoint variable `env`'s value in `s`'s folder, or null: a local
+   * Why source secret `secret`'s value cannot go into endpoint variable `env` in `s`'s folder, or null: a local
    * environment file the preview reads in place of .env sets it too, so the source and the endpoints would sign in with
-   * two different values.
+   * two different values; or a public variable is made from it, which would send the source's credential to browsers.
    */
   private async envOverrideProblem(s: ProjectSession, env: string, secret: string): Promise<string | null> {
     try {
       const over = await localEnvOverride(s.dir, env);
-      return over ? `${over} sets ${env} too, and the preview reads that value in place of the one in .env, so "${secret}" cannot share it. Remove ${env} from ${over} first.` : null;
+      if (over) return `${over} sets ${env} too, and the preview reads that value in place of the one in .env, so "${secret}" cannot share it. Remove ${env} from ${over} first.`;
+      const alias = await publicEnvAlias(s.dir, env);
+      return alias ? `${alias} is made from ${env}, and a public variable’s value is sent to browsers, so "${secret}" is not given to ${env}.` : null;
     } catch (e) {
-      return `The files that could set ${env} in place of .env could not be read, so "${secret}" cannot share it: ${(e as Error).message}`;
+      return `The files that could set ${env} could not be read, so "${secret}" cannot share it: ${(e as Error).message}`;
     }
   }
 
@@ -6725,16 +6727,19 @@ export class Controller {
     // not sign in with it, and its own value would be gone.
     const over = typeof rest.name === 'string' && !envNameProblem(rest.name) ? await this.envOverrideProblem(at.s, rest.name, from) : null;
     if (over) return { ok: false, message: over };
+    // Added as a new variable, it never replaces the value of one already there, which the panel may not have shown yet.
+    if (rest.declare === true) {
+      const there = await readEndpointEnvironment(at.s.dir).catch(() => null);
+      if (there?.variables.some((v) => v.name === rest.name && v.local)) return { ok: false, message: `${rest.name} already has a value here: give it ${from}’s value with its Change value instead.` };
+    }
     const r = await changeEndpointVariable(at.s.dir, { ...rest, value }, this.writeFence(at.s));
     if (!r.ok) return r;
     if (r.changed) this.restartForEnvironment(at.s);
     const partly = (why: string) => ({ ok: false as const, message: `${rest.name} has the value of "${from}" now, but "${from}" was not linked to it, so it keeps its own copy: ${why}` });
     try {
       if (this.session !== at.s || this.closing) return partly('the project was closed.');
-      // Linked only while it still holds the value copied: one saved for it meanwhile is not forgotten.
-      const now = (await secrets.entries(projectId)).find((e) => e.name === from);
-      if (now?.env !== undefined || !now || (await secrets.resolve(projectId, [from]))[from] !== value) return partly(`"${from}" was changed meanwhile. Give ${rest.name} its value again.`);
-      await secrets.set(projectId, from, { env: rest.name });
+      // Linked only while it still holds the value copied, checked as the link is written: one saved meanwhile is kept.
+      await secrets.set(projectId, from, { env: rest.name }, value);
     } catch (e) {
       return partly((e as Error).message);
     }

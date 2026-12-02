@@ -174,17 +174,17 @@ function SecretRow({ id, name, saved, link, variables, known, opening, onSaved }
       {link ? (
         <div className="sd-secret-link">
           <span className="faint">{changeable ? `Kept once, in the project’s .env, where the endpoints read ${link.env} too.` : `${link.env}’s value is changed in the Endpoints panel, with Developer mode on.`}</span>
-          <button type="button" id={`${id}-copy`} className="btn btn-sm" disabled={busy} onClick={() => void run(() => api.project.linkSourceSecret(name, null, opening), 'The secret could not be kept apart.')}>
+          <button type="button" id={`${id}:copy`} className="btn btn-sm" disabled={busy} onClick={() => void run(() => api.project.linkSourceSecret(name, null, opening), 'The secret could not be kept apart.')}>
             Keep a separate copy
           </button>
         </div>
       ) : (
         offered.length > 0 && (
           <div className="sd-secret-link">
-            <label className="faint" htmlFor={`${id}-env`}>
+            <label className="faint" htmlFor={`${id}:env`}>
               Or share the value of the endpoint variable
             </label>
-            <select id={`${id}-env`} className="select" value={chosen} disabled={busy || !known} onChange={(e) => setEnv(e.target.value)}>
+            <select id={`${id}:env`} className="select" value={chosen} disabled={busy || !known} onChange={(e) => setEnv(e.target.value)}>
               {offered.map((v) => (
                 <option key={v} value={v}>
                   {v}
@@ -658,7 +658,8 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     let live = true;
     // A read begun before a change says nothing of it: only those waiting on a change made before this read go on.
     const read = changes.current;
-    void Promise.all([api.project.sourceSecretNames(opening), api.project.sourceSecretLinks(opening).catch(() => null)])
+    // Not known until both are read: a new value for a linked secret is the variable's, so a row waits for its link.
+    void Promise.all([api.project.sourceSecretNames(opening), api.project.sourceSecretLinks(opening)])
       .then(([names, linked]) => {
         if (!live) return;
         setSaved(names);
@@ -733,7 +734,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   ) : missingSecrets.length ? (
     <>
       {/* A secret sharing a variable it cannot sign in with: its value is the variable's, or it keeps a copy of its own. */}
-      <button type="button" className="link-btn" onClick={() => goTo(`${uid}-secret-${missingSecrets[0]}${links.links[missingSecrets[0]] && links.variables === null ? '-copy' : ''}`)}>
+      <button type="button" className="link-btn" onClick={() => goTo(`${uid}-secret-${missingSecrets[0]}${links.links[missingSecrets[0]] && links.variables === null ? ':copy' : ''}`)}>
         {links.links[missingSecrets[0]] ? `Give the secret ${missingSecrets[0]} a value it can sign in with` : `Keep the secret ${missingSecrets[0]} on this computer`}
       </button>{' '}
       to test the settings.

@@ -39,9 +39,10 @@ export interface SecretEntry {
 export interface SecretStore {
   /**
    * Keep `value` as project `projectId`'s secret `name` in this folder, link it to the endpoint variable `{ env }`
-   * (whose value it then takes from the folder's .env), or forget it (null).
+   * (whose value it then takes from the folder's .env), or forget it (null). With `expected`, only while the secret is
+   * still kept as that (its own value, or a link), checked as the change is written, so one saved meanwhile is kept.
    */
-  set(projectId: string, name: string, value: string | { env: string } | null): Promise<void>;
+  set(projectId: string, name: string, value: string | { env: string } | null, expected?: string | { env: string }): Promise<void>;
   /** The secrets project `projectId` has in this folder, by name, each linked one with its variable: never their values. */
   entries(projectId: string): Promise<SecretEntry[]>;
   /** The names of the secrets project `projectId` can sign in with in this folder, never their values: a link whose variable has no usable value is not one. */
@@ -82,6 +83,8 @@ export async function linkedValue(dir: string, name: string, env: string): Promi
   const from = `The secret "${name}" takes its value from the endpoint variable ${env}`;
   let value: string | null;
   try {
+    // The folder itself as it was opened, never another put in its place through a link: its .env is another project's.
+    if ((await fs.lstat(dir)).isSymbolicLink()) throw new Error(`${dir} is a link to another folder now.`);
     value = await readLocalEnvValue(dir, env);
   } catch (e) {
     if (e instanceof LocalEnvReferenceError) return { value: null, problem: `${from}, whose value in .env is made from another variable. Give it a value of its own in the Endpoints panel.` };
@@ -151,7 +154,7 @@ export function createSecretStore(file: () => string): SecretFileStore {
         );
       };
       return {
-        set(projectId, name, value) {
+        set(projectId, name, value, expected) {
           // Checked before anything is read or written, so a refused secret leaves the saved one as it was.
           if (!projectId) return Promise.reject(new SecretStoreError('A secret belongs to a project.'));
           if (!isAbsolute(dir)) return Promise.reject(new SecretStoreError('A secret belongs to a project’s folder.'));
@@ -170,6 +173,11 @@ export function createSecretStore(file: () => string): SecretFileStore {
             const all = await read();
             const folders = { ...project(all, projectId) };
             const mine = { ...of(all, projectId, dir) };
+            if (expected !== undefined) {
+              const now = Object.hasOwn(mine, name) ? mine[name] : undefined;
+              const same = typeof expected === 'string' ? now === expected : typeof now === 'object' && now.env === expected.env;
+              if (!same) throw new SecretStoreError(`The secret "${name}" was changed meanwhile, so it was left as it is.`);
+            }
             if (v === null) delete mine[name];
             else mine[name] = v;
             if (Object.keys(mine).length) folders[dir] = mine;
@@ -215,7 +223,7 @@ export function createSecretStore(file: () => string): SecretFileStore {
               else {
                 const linked = await linkedValue(folder, name, k.env);
                 if (linked.value !== null) out.push(linked.value);
-                else if ('unreadable' in linked) throw new SecretStoreError(linked.problem);
+                else if ('unreadable' in linked) throw new SecretStoreError(folder === dir ? linked.problem : `${linked.problem} That is in the copy of this project in ${folder}.`);
               }
             }
           return [...new Set(out)];

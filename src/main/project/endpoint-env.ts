@@ -113,6 +113,25 @@ export async function localEnvOverride(dir: string, name: string): Promise<strin
   return null;
 }
 
+/**
+ * A public variable (`PUBLIC_…`, `VITE_…`) in .env or a file read after it whose value is made from `name`
+ * (`VITE_TOKEN=${NAME}`), which sends `name`'s value to browsers; or null. Throws for a file it cannot read, which
+ * cannot be said not to hold one.
+ */
+export async function publicEnvAlias(dir: string, name: string): Promise<string | null> {
+  const uses = new RegExp(`(^|[^\\\\])\\$(\\{${name}\\}|${name}(?![A-Za-z0-9_]))`);
+  for (const f of [LOCAL_ENV_FILE, ...LOCAL_ENV_OVERRIDES]) {
+    const at = lookPlain(dir, f);
+    if (at.kind === 'missing') continue;
+    if (at.kind === 'other' || (await fs.stat(at.abs)).size > MAX_DOTENV_BYTES) throw new Error(`${f} is not a plain file in the project, or is too large to read here.`);
+    for (const line of (await fs.readFile(at.abs, 'utf8')).split(/\r?\n/)) {
+      const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/.exec(line);
+      if (m && /^(PUBLIC_|VITE_)/i.test(m[1]) && uses.test(m[2])) return m[1];
+    }
+  }
+  return null;
+}
+
 /** A .env value made from another variable (`${OTHER}`), which is not sent to a host as it is. */
 export class LocalEnvReferenceError extends Error {
   constructor() {

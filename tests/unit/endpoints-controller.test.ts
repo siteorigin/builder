@@ -329,6 +329,12 @@ describe('the Endpoints panel', () => {
     writeFileSync(join(dir, '.env.local'), 'OTHER_TOKEN=tok-for-the-preview\n');
     expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({ ok: false, message: expect.stringContaining('.env.local sets OTHER_TOKEN too') });
     rmSync(join(dir, '.env.local'));
+    // Nor to a variable a public one is made from, whose value goes to browsers.
+    writeFileSync(join(dir, '.env'), 'CMS_TOKEN=tok-cms-fifth-5\nVITE_SHOWN=${OTHER_TOKEN}\n');
+    expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({ ok: false, message: 'VITE_SHOWN is made from OTHER_TOKEN, and a public variable’s value is sent to browsers, so "api-key" is not given to OTHER_TOKEN.' });
+    writeFileSync(join(dir, '.env'), 'CMS_TOKEN=tok-cms-fifth-5\n');
+    // Nor, as a variable added, to one that already has a value: that is its own Change value.
+    expect(await c.changeEndpointVariable({ name: 'CMS_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({ ok: false, message: 'CMS_TOKEN already has a value here: give it api-key’s value with its Change value instead.' });
     expect(await secrets.entries(projectId)).toEqual([
       { name: 'api-key', problem: null },
       { name: 'cms-token', env: 'CMS_TOKEN', problem: null }
@@ -373,6 +379,7 @@ describe('the Endpoints panel', () => {
     expect(await viewer.c.linkSourceSecret('api-key', 'CMS_TOKEN', viewer.opening)).toMatchObject({ ok: false });
     expect(await viewer.c.linkSourceSecret('cms-token', null, viewer.opening)).toMatchObject({ ok: false });
     expect(await viewer.c.setSourceSecret('cms-token', 'tok-cms-rotated', viewer.opening)).toMatchObject({ ok: false });
+    expect(await viewer.c.setSourceSecret('api-key', 'tok-api-rotated', viewer.opening)).toMatchObject({ ok: false });
     expect(await viewer.c.changeEndpointVariable({ name: 'API_KEY', declare: true, fromSourceSecret: 'api-key' }, viewer.opening)).toMatchObject({ ok: false });
     expect(readFileSync(join(env.userData, 'source-secrets.json'), 'utf8')).toBe(kept);
     expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('CMS_TOKEN=tok-cms-first-1\n');
