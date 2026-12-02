@@ -45,11 +45,18 @@ describe('page operations', () => {
   });
 
   it('makes a duplicate a draft on request, and otherwise keeps the original publication', () => {
-    const about = s.site.pageOrder.find((id) => id !== s.site.homePageId)!;
-    const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about, draft: true }, { type: 'page.duplicate', pageId: about }]);
-    expect(r.state.pages[r.results[0].pageId as string].draft).toBe(true);
-    expect(r.state.pages[r.results[1].pageId as string].draft).toBeFalsy();
-    expect(r.state.pages[about].draft).toBeFalsy();
+    const made = applyOperations(s, [
+      { type: 'page.create', pageId: 'pg_published', title: 'Opening hours', route: '/opening-hours/' },
+      { type: 'page.create', pageId: 'pg_drafted', title: 'Winter plans', route: '/winter-plans/', draft: true }
+    ]).state;
+    const r = applyOperations(made, [
+      { type: 'page.duplicate', pageId: 'pg_published', draft: true },
+      { type: 'page.duplicate', pageId: 'pg_published' },
+      { type: 'page.duplicate', pageId: 'pg_drafted' }
+    ]);
+    const copy = (i: number) => r.state.pages[r.results[i].pageId as string];
+    expect([copy(0).draft, !!copy(1).draft, copy(2).draft]).toEqual([true, false, true]);
+    expect([!!r.state.pages.pg_published.draft, r.state.pages.pg_drafted.draft]).toEqual([false, true]);
   });
 });
 

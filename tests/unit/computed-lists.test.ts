@@ -143,14 +143,20 @@ describe('computed lists inside designs', () => {
   });
 
   it('declares the rows in a design whose only computed list belongs to a code component', () => {
-    const { s } = market();
+    const { s: base, list } = market();
+    // An older third post, and no other list on Home: the page hands down the code's two rows alone.
+    const s = addPosts(base, [{ entryId: 'en_autumn', title: 'Autumn market', publishedAt: '2098-09-01' }]);
+    const home = s.pages[s.site.homePageId];
+    home.rootIds = home.rootIds.filter((id) => (home.nodes[id] as InstanceNode).definitionId !== list);
     const files = wrap(s, code('project.code-news', { type: 'list', label: 'News', itemLabel: 'Post', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [], feed: 'entries', max: 2 }), s.site.homePageId);
     const wrapper = fileOf(files, 'so-project-wrapper');
     expect(wrapper).toContain('so_pages = undefined,');
     // Shaped as the list's own items: its ID and its declared fields, nothing else a row carries.
     expect(wrapper).toContain(`items={(so_pages?.entries?.[${JSON.stringify(plainKey(2))}] ?? []).slice(0, 2).map((row) => ({ id: row.id, "title": row["title"] }))}`);
     const route = files.get(pageFile(s.pages[s.site.homePageId]))!;
-    expect(route).toMatch(/so_pages=\{\{"entries":\{[^}]*"id":"en_spring"/);
+    const handed = /so_pages=\{(\{"entries":.*?\}\]\}\})\}/.exec(route)?.[1];
+    expect(Object.keys(JSON.parse(handed!).entries)).toEqual([plainKey(2)]);
+    expect(JSON.parse(handed!).entries[plainKey(2)].map((r: { id: string }) => r.id)).toEqual(['en_spring', 'en_winter']);
   });
 
   it('hands nothing to a design whose computed list shows no rows, and reads none there', () => {
@@ -165,6 +171,32 @@ describe('computed lists inside designs', () => {
     expect(wrapper).not.toContain('so_pages');
     expect(wrapper).toContain('items={[]}');
     expect(files.get(pageFile(s.pages[s.site.homePageId]))).not.toContain('so_pages');
+  });
+
+  it('hands the rows on through a design inside a design, and to code converted from it', () => {
+    const { s, home, nodeId } = market();
+    // The list of posts made a component of its own, twice over: an outer design placing one placing the list.
+    /** The placement on Home of the design named `name`. */
+    const placedAs = (st: ProjectState, name: string) => st.pages[home].rootIds.find((id) => st.components[(st.pages[home].nodes[id] as InstanceNode).definitionId]?.name === name)!;
+    const once = applyOperations(s, [{ type: 'component.createFromNode', owner: page(home), nodeId, name: 'News block' }]);
+    const twice = applyOperations(once.state, [{ type: 'component.createFromNode', owner: page(home), nodeId: placedAs(once.state, 'News block'), name: 'Outer news block' }]);
+    const outer = placedAs(twice.state, 'Outer news block');
+    expect(outer).toBeTruthy();
+    const files = generateProject(twice.state);
+    expect(files.get(pageFile(twice.state.pages[home]))).toMatch(/so_pages=\{\{"entries":\{[^}]*\[\{"id":"en_spring"/);
+    // Each design between the page and the list declares the rows; the outer one passes them on.
+    const designs = [...files.values()].filter((f) => f.includes('so_pages = undefined,'));
+    expect(designs).toHaveLength(2);
+    expect(designs.filter((f) => f.includes('so_pages={so_pages}'))).toHaveLength(1);
+    expect(designs.filter((f) => f.includes('so_pages?.entries?.['))).toHaveLength(1);
+    expect(designs.join('\n')).not.toContain('Spring makers announced');
+    expect(pageText(twice.state, twice.state.pages[home])).toContain('Winter opening hours');
+    // Converted to code, the outer design still passes on the rows its page hands it.
+    const code = applyOperations(twice.state, [{ type: 'component.convertToCode', owner: page(home), nodeId: outer }]).state;
+    const converted = Object.values(code.components).find((d) => d.kind === 'code' && d.owner === 'project')!;
+    expect(converted.source).toContain('so_pages = undefined,');
+    expect(converted.source).toContain('so_pages={so_pages}');
+    expect(generateProject(code).get(pageFile(code.pages[home]))).toMatch(/so_pages=\{\{"entries":\{[^}]*\[\{"id":"en_spring"/);
   });
 
   it('keeps each row’s own key when a computed list declares a field named id', () => {
@@ -240,9 +272,10 @@ describe('computed lists inside designs', () => {
     const home = s.pages[s.site.homePageId];
     home.nodes.n_fed = { id: 'n_fed', kind: 'instance', definitionId: fed.id, props: {} };
     home.rootIds.push('n_fed');
-    const shown = renderedContent(s, home).filter((c) => c.value === 'Winter opening hours');
-    expect(shown.length).toBeGreaterThan(0);
-    for (const c of shown) expect(c.source).toBeUndefined();
+    const shown = renderedContent(s, home).filter((c) => c.nodeId === 'n_fed' && c.kind === 'text');
+    expect(shown.map((c) => c.value)).toEqual(expect.arrayContaining(['Spring makers announced', 'Winter opening hours']));
+    // Code shows them, so the checks know the words but offer no field of the placement to edit them in.
+    for (const c of shown) expect(c.source, String(c.value)).toBeUndefined();
     // The checks see the rows as the generator writes them: a field the computed list does not declare shows nothing.
     const bylines: ComponentDefinition = {
       ...structuredClone(fed),
@@ -254,6 +287,14 @@ describe('computed lists inside designs', () => {
     home.nodes.n_bylines = { id: 'n_bylines', kind: 'instance', definitionId: bylines.id, props: {} };
     home.rootIds.push('n_bylines');
     expect(renderedContent(s, home).filter((c) => c.nodeId === 'n_bylines' && c.value === 'Market team')).toEqual([]);
+    // A declared field of the same rows shows.
+    const titled = structuredClone(bylines);
+    titled.id = titled.componentId = 'project.titles';
+    (titled.tree!.nodes.t as { text: unknown }).text = { $item: 'title' };
+    s.components[titled.id] = titled;
+    home.nodes.n_titles = { id: 'n_titles', kind: 'instance', definitionId: titled.id, props: {} };
+    home.rootIds.push('n_titles');
+    expect(renderedContent(s, home).filter((c) => c.nodeId === 'n_titles').map((c) => c.value)).toEqual(expect.arrayContaining(['Spring makers announced', 'Winter opening hours']));
   });
 });
 

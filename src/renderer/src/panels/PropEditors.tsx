@@ -2966,7 +2966,8 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   /** For a text property of a code placement: the placement, so what is typed shows on the page before it is saved. */
   typedAt?: ElementRef;
 }) {
-  if (schema.type === 'list' && schema.feed) return <ComputedList name={name} schema={schema} state={state} place={place} setProps={setProps} />;
+  // Any feed set at all, even a hand-edited one this version does not have, is never offered as items to write.
+  if (schema.type === 'list' && schema.feed !== undefined) return <ComputedList name={name} schema={schema} state={state} place={place} setProps={setProps} />;
   // Fields inside belong to this property of the node around them (see FieldHome).
   if (schema.type === 'list')
     return (

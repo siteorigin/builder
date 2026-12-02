@@ -1747,8 +1747,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                 />
               );
               // A list of its own items can show a collection's entries instead (see CollectionListControls); one that
-              // fills itself (a post feed, a news list) has no items of its own to switch from.
-              if (schema.type === 'list' && !schema.feed && !isBinding(node.props[key])) return <ListSourceSwitch key={key} state={state} owner={owner} node={node} prop={key} schema={schema} manual={field} />;
+              // fills itself (a post feed, or a feed set by hand) has no items of its own to switch from.
+              if (schema.type === 'list' && schema.feed === undefined && !isBinding(node.props[key])) return <ListSourceSwitch key={key} state={state} owner={owner} node={node} prop={key} schema={schema} manual={field} />;
               // A project component's placement follows the component's default until it sets its own (#2831). Reset is
               // offered only where it would be taken: not read-only, and not where Content mode refuses it.
               const resetOp = { type: 'instance.resetProp' as const, owner, nodeId: node.id, prop: key };
