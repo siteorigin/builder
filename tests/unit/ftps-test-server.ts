@@ -3,7 +3,9 @@
  * Node's own sockets, serving one folder on disk as `/`, with a certificate made for the run (self-signed, so the
  * client must be told to accept it). It records each command it was sent, and can be told to offer only plain FTP
  * (refusing AUTH TLS), to drop the connection once a number of files have been renamed into place, to refuse a rename
- * over an existing file, or to serve a new certificate.
+ * over an existing file, or to serve a new certificate. Like a single-threaded server, it takes one command at a time,
+ * in the order they came, across all its connections; a drop is the network going, which ends every connection open
+ * then (#3290).
  */
 import { spawnSync } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
@@ -38,6 +40,20 @@ export interface FtpsHost {
   dropAfterBytes: number | null;
   /** Bytes received for each file, by its path as sent. */
   received: Map<string, number>;
+  /** Control connections that signed in. */
+  signIns: number;
+  /** Turn away a control connection beyond this many open at once, as shared hosting limits each address. */
+  maxConnections: number | null;
+  /** Control connections turned away for being beyond maxConnections. */
+  turnedAway: number;
+  /**
+   * A drop ends only the connection it happens on, the others going on as they were. dropAfterBytes then lands while
+   * another file is part way through: the first file to get that far waits there until a second gets as far and drops,
+   * and goes on a moment after the drop has landed, once the client has seen it.
+   */
+  dropOneConnection: boolean;
+  /** The most files being received at once, over every connection. */
+  peakTransfers: number;
   /** Serve a new certificate from the next connection on; returns its fingerprint. */
   changeCertificate(): string;
   close(): Promise<void>;
@@ -88,6 +104,11 @@ export async function startFtpsHost(opts: { username?: string; password?: string
     failRenameTo: null,
     dropAfterBytes: null,
     received: new Map(),
+    signIns: 0,
+    peakTransfers: 0,
+    maxConnections: null,
+    turnedAway: 0,
+    dropOneConnection: false,
     changeCertificate() {
       pair = certificate(dir);
       context = createSecureContext(pair);
@@ -107,9 +128,27 @@ export async function startFtpsHost(opts: { username?: string; password?: string
     s.on('error', () => {});
   };
   const onDisk = (cwd: string, path: string) => join(root, ...posix.normalize(posix.resolve(cwd, path)).split('/').filter(Boolean));
+  // One command at a time, in order, across every connection, as a single-threaded server takes them.
+  let queue = Promise.resolve();
+  /** How each open connection is cut off, for a drop that ends them all. */
+  const cuts = new Set<() => void>();
+  const outage = () => {
+    for (const cut of [...cuts]) cut();
+  };
+  let transfers = 0;
+  /** Files waiting part way through for another to drop beside them (dropOneConnection). */
+  const held = new Set<Socket>();
+  let connections = 0;
 
   const control = createServer((raw) => {
     track(raw);
+    if (host.maxConnections !== null && connections >= host.maxConnections) {
+      host.turnedAway++;
+      raw.end('421 Too many connections from your address\r\n');
+      return;
+    }
+    connections++;
+    raw.on('close', () => connections--);
     let socket: Socket = raw;
     let authed = false;
     let user = '';
@@ -118,7 +157,17 @@ export async function startFtpsHost(opts: { username?: string; password?: string
     let renameFrom: string | null = null;
     let dropped = false;
     const cwd = '/';
-    let passive: { server: Server; data: Promise<Socket> } | null = null;
+    const cut = () => {
+      cuts.delete(cut);
+      dropped = true;
+      passive?.server.close();
+      // Ended rather than destroyed, so a reply already written still goes out.
+      socket.end();
+      raw.end();
+    };
+    cuts.add(cut);
+    raw.on('close', () => cuts.delete(cut));
+    let passive: { server: Server; data: Promise<Socket | null> } | null = null;
     const reply = (line: string) => socket.write(`${line}\r\n`);
 
     /** Open a passive data port; the data connection is wrapped in TLS when PROT P was asked for. */
@@ -126,11 +175,14 @@ export async function startFtpsHost(opts: { username?: string; password?: string
       passive?.server.close();
       const server = createServer();
       servers.add(server);
-      const data = new Promise<Socket>((resolve) => {
+      const data = new Promise<Socket | null>((resolve) => {
+        // A port closed, or a connection gone before its handshake finished, brings no data connection.
+        server.once('close', () => resolve(null));
         server.once('connection', (d) => {
           track(d);
           server.close();
           servers.delete(server);
+          d.once('close', () => resolve(null));
           if (!prot) return resolve(d);
           const secure = new TLSSocket(d, { isServer: true, secureContext: context });
           secure.on('error', () => {});
@@ -148,7 +200,10 @@ export async function startFtpsHost(opts: { username?: string; password?: string
       }
       const p = passive;
       passive = null;
-      return p.data;
+      const data = await p.data;
+      if (dropped) return null;
+      if (!data) reply('425 No data connection');
+      return data;
     };
 
     const handle = async (line: string) => {
@@ -175,6 +230,7 @@ export async function startFtpsHost(opts: { username?: string; password?: string
       if (cmd === 'PASS') {
         if (user === host.username && arg === host.password) {
           authed = true;
+          host.signIns++;
           return reply('230 Signed in');
         }
         return reply('530 Login incorrect');
@@ -229,6 +285,8 @@ export async function startFtpsHost(opts: { username?: string; password?: string
         const chunks: Buffer[] = [];
         const limit = arg.endsWith('.so-part') ? host.dropAfterBytes : null;
         let got = 0;
+        host.peakTransfers = Math.max(host.peakTransfers, ++transfers);
+        data.once('close', () => transfers--);
         const store = () => {
           const bytes = Buffer.concat(chunks);
           host.received.set(arg, (host.received.get(arg) ?? 0) + bytes.length);
@@ -236,15 +294,29 @@ export async function startFtpsHost(opts: { username?: string; password?: string
         };
         data.on('data', (c: Buffer) => {
           if (dropped) return;
-          if (limit !== null && got + c.length >= limit) {
+          // One drop only: a file whose transfer began before it doesn't drop again.
+          if (limit !== null && host.dropAfterBytes !== null && got + c.length >= limit) {
+            if (host.dropOneConnection && !held.size) {
+              got += c.length;
+              chunks.push(c);
+              held.add(data);
+              data.pause();
+              return;
+            }
             chunks.push(c.subarray(0, limit - got));
             host.dropAfterBytes = null;
             dropped = true;
+            const waited = [...held];
+            held.clear();
             // What came before the drop is kept, as a server keeps a partly uploaded file.
             void store().then(() => {
               data.destroy();
               socket.destroy();
               raw.destroy();
+              if (!host.dropOneConnection) outage();
+              setTimeout(() => {
+                for (const d of waited) d.resume();
+              }, 200);
             });
             return;
           }
@@ -291,9 +363,9 @@ export async function startFtpsHost(opts: { username?: string; password?: string
         reply('250 Renamed');
         if (host.dropAfterRenames !== null && --host.dropAfterRenames <= 0) {
           host.dropAfterRenames = null;
-          // The rename landed and its reply went out; nothing after it is answered.
-          dropped = true;
-          socket.end();
+          // The rename landed and its reply went out; nothing after it is answered, on any connection.
+          if (host.dropOneConnection) cut();
+          else outage();
         }
         return;
       }
@@ -304,8 +376,6 @@ export async function startFtpsHost(opts: { username?: string; password?: string
       reply('502 Not implemented');
     };
 
-    // One command at a time, in order, as a real server's control connection takes them.
-    let queue = Promise.resolve();
     const listen = (s: Socket) => {
       let buffered = '';
       s.on('data', (chunk: Buffer) => {

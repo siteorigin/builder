@@ -3,6 +3,8 @@
  * run, serving one folder on disk as `/`. It takes one username and password, records the requests it was sent, and
  * can be told to drop the connection once a number of files have been renamed into place (a connection lost
  * mid-upload), to refuse a rename over an existing file (as plain SFTP version 3 servers do), or to change its host key.
+ * Like OpenSSH's sftp-server, it answers each connection's requests one at a time, in the order they came, however
+ * many the client sends without waiting (#3290): `waiting` records the most that were waiting at once.
  */
 import { createHash } from 'node:crypto';
 import { promises as fs, mkdtempSync, rmSync, type Stats } from 'node:fs';
@@ -30,8 +32,23 @@ export interface SftpHost {
   dropAfterRenames: number | null;
   /** Drop the connection once this many more bytes of uploaded (`.so-part`) files have been written, keeping them. */
   dropAfterBytes: number | null;
+  /**
+   * End the SFTP channel (an EOF, without closing it) once this many more bytes of uploaded files have been written:
+   * nothing more is answered on it, and the connection itself stays up.
+   */
+  endChannelAfterBytes: number | null;
   /** Bytes written to each file, by its path. */
   written: Map<string, number>;
+  /** The most requests of each kind (`OPEN`, `WRITE`, `RENAME`, ...) waiting for their answer at once, and of all kinds (`all`). */
+  waiting: Map<string, number>;
+  /** The most files open at once. */
+  peakHandles: number;
+  /** Refuse the write at this offset into the temporary file of the file named `name` (its last path part), once. */
+  failWriteAt: { name: string; offset: number } | null;
+  /** Refuse closing the temporary file of the file named this (its last path part), once. */
+  failCloseOf: string | null;
+  /** Drop the connection when a file is next cut to a size (FSETSTAT), answering nothing more. */
+  dropOnTruncate: boolean;
   /** Whether a rename replaces an existing file (as OpenSSH's does) or is refused (plain SFTP version 3). */
   renameOverwrites: boolean;
   /** Refuse the next rename to this path (`/folder/file`), once. */
@@ -50,7 +67,7 @@ const fingerprintOf = (privateKey: string): string => {
 
 const newHostKey = () => utils.generateKeyPairSync('ecdsa', { bits: 256 }).private;
 
-type Handle = { kind: 'file'; fd: fs.FileHandle; path: string; chain: Promise<void> } | { kind: 'dir'; path: string; sent: boolean };
+type Handle = { kind: 'file'; fd: fs.FileHandle; path: string } | { kind: 'dir'; path: string; sent: boolean };
 
 export async function startSftpHost(opts: { username?: string; password?: string } = {}): Promise<SftpHost> {
   const dir = mkdtempSync(join(tmpdir(), 'so-sftp-host-'));
@@ -84,26 +101,44 @@ export async function startSftpHost(opts: { username?: string; password?: string
             const handles = new Map<string, Handle>();
             let next = 0;
             let dropped = false;
-            // A dropped connection never closes its files: they are closed here.
+            // Requests are answered one at a time, in the order they came.
+            let queue = Promise.resolve();
+            const unanswered = new Map<string, number>();
+            // A dropped connection never closes its files: they are closed here, once the request under way is done.
             client.once('close', () => {
-              for (const h of handles.values()) if (h.kind === 'file') void h.chain.then(() => h.fd.close()).catch(() => {});
-              handles.clear();
+              void queue.then(() => {
+                for (const h of handles.values()) if (h.kind === 'file') void h.fd.close().catch(() => {});
+                handles.clear();
+              });
             });
             const newHandle = (h: Handle) => {
               const id = Buffer.alloc(4);
               id.writeUInt32BE(next++);
               handles.set(id.toString('hex'), h);
+              host.peakHandles = Math.max(host.peakHandles, [...handles.values()].filter((x) => x.kind === 'file').length);
               return id;
             };
+            /** Whether `path` is a temporary file of the file named `name`. */
+            const tempOf = (path: string, name: string) => path.includes(`/.${name}.`) && path.endsWith('.so-part');
             const fail = (reqid: number, e: unknown) => {
               const code = (e as NodeJS.ErrnoException)?.code;
               sftp.status(reqid, code === 'ENOENT' ? STATUS_CODE.NO_SUCH_FILE : code === 'EACCES' || code === 'EPERM' ? STATUS_CODE.PERMISSION_DENIED : STATUS_CODE.FAILURE);
             };
-            /** Answer one request; once the connection is dropped, nothing more is done or answered. */
-            const run = (reqid: number, work: () => Promise<void>) => {
+            /** Answer one request once those before it are answered; once the connection is dropped, nothing more is done or answered. */
+            const run = (reqid: number, work: () => Promise<void>, kind = 'other') => {
               if (dropped) return;
-              void work().catch((e) => {
-                if (!dropped) fail(reqid, e);
+              for (const k of [kind, 'all']) {
+                unanswered.set(k, (unanswered.get(k) ?? 0) + 1);
+                host.waiting.set(k, Math.max(host.waiting.get(k) ?? 0, unanswered.get(k)!));
+              }
+              queue = queue.then(async () => {
+                try {
+                  if (!dropped) await work();
+                } catch (e) {
+                  if (!dropped) fail(reqid, e);
+                } finally {
+                  for (const k of [kind, 'all']) unanswered.set(k, unanswered.get(k)! - 1);
+                }
               });
             };
             const fileOf = (handle: Buffer) => {
@@ -130,7 +165,7 @@ export async function startSftpHost(opts: { username?: string; password?: string
                 host.requests.push(`MKDIR ${virtual(path)}`);
                 await fs.mkdir(onDisk(path));
                 sftp.status(reqid, STATUS_CODE.OK);
-              })
+              }, 'MKDIR')
             );
             sftp.on('REMOVE', (reqid, path) =>
               run(reqid, async () => {
@@ -139,7 +174,7 @@ export async function startSftpHost(opts: { username?: string; password?: string
                 if (st.isDirectory()) throw Object.assign(new Error('is a folder'), { code: 'EPERM' });
                 await fs.unlink(onDisk(path));
                 sftp.status(reqid, STATUS_CODE.OK);
-              })
+              }, 'REMOVE')
             );
             sftp.on('RENAME', (reqid, from, to) =>
               run(reqid, async () => {
@@ -157,7 +192,7 @@ export async function startSftpHost(opts: { username?: string; password?: string
                   dropped = true;
                   drop(client);
                 }
-              })
+              }, 'RENAME')
             );
             sftp.on('OPEN', (reqid, path, flags) =>
               run(reqid, async () => {
@@ -165,36 +200,41 @@ export async function startSftpHost(opts: { username?: string; password?: string
                 if (!mode) throw new Error('bad flags');
                 host.requests.push(`OPEN ${mode} ${virtual(path)}`);
                 const fd = await fs.open(onDisk(path), mode);
-                sftp.handle(reqid, newHandle({ kind: 'file', fd, path: virtual(path), chain: Promise.resolve() }));
-              })
+                sftp.handle(reqid, newHandle({ kind: 'file', fd, path: virtual(path) }));
+              }, 'OPEN')
             );
-            sftp.on('WRITE', (reqid, handle, offset, data) => {
-              if (dropped) return;
-              let h: Extract<Handle, { kind: 'file' }>;
-              try {
-                h = fileOf(handle);
-              } catch (e) {
-                return fail(reqid, e);
-              }
-              let chunk = data;
-              let dropNow = false;
-              if (host.dropAfterBytes !== null && h.path.endsWith('.so-part')) {
-                if (data.length >= host.dropAfterBytes) {
-                  chunk = data.subarray(0, host.dropAfterBytes);
-                  host.dropAfterBytes = null;
-                  dropped = dropNow = true;
-                } else host.dropAfterBytes -= data.length;
-              }
-              host.written.set(h.path, (host.written.get(h.path) ?? 0) + chunk.length);
-              // Each handle's writes land in the order they came, so a drop leaves exactly what came before it.
-              h.chain = h.chain
-                .then(() => h.fd.write(chunk, 0, chunk.length, offset))
-                .then(
-                  // Nothing is owed a reply here, so the connection is cut outright.
-                  () => (dropNow ? (client as unknown as { _sock?: { destroy(): void } })._sock?.destroy() : void sftp.status(reqid, STATUS_CODE.OK)),
-                  (e) => fail(reqid, e)
-                );
-            });
+            sftp.on('WRITE', (reqid, handle, offset, data) =>
+              run(reqid, async () => {
+                const h = fileOf(handle);
+                if (host.failWriteAt && tempOf(h.path, host.failWriteAt.name) && offset === host.failWriteAt.offset) {
+                  host.failWriteAt = null;
+                  throw Object.assign(new Error('refused'), { code: 'EPERM' });
+                }
+                let chunk = data;
+                let dropNow = false;
+                if (host.endChannelAfterBytes !== null && h.path.endsWith('.so-part') && (host.endChannelAfterBytes -= data.length) <= 0) {
+                  host.endChannelAfterBytes = null;
+                  dropped = true;
+                  const channel = sftp as unknown as { outgoing: { id: number; state: string }; _protocol: { channelEOF(id: number): void } };
+                  channel.outgoing.state = 'eof';
+                  channel._protocol.channelEOF(channel.outgoing.id);
+                  return;
+                }
+                if (host.dropAfterBytes !== null && h.path.endsWith('.so-part')) {
+                  if (data.length >= host.dropAfterBytes) {
+                    chunk = data.subarray(0, host.dropAfterBytes);
+                    host.dropAfterBytes = null;
+                    dropped = dropNow = true;
+                  } else host.dropAfterBytes -= data.length;
+                }
+                host.written.set(h.path, (host.written.get(h.path) ?? 0) + chunk.length);
+                // Writes land in the order they came, so a drop leaves exactly what came before it.
+                await h.fd.write(chunk, 0, chunk.length, offset);
+                // Nothing is owed a reply here, so the connection is cut outright.
+                if (dropNow) (client as unknown as { _sock?: { destroy(): void } })._sock?.destroy();
+                else sftp.status(reqid, STATUS_CODE.OK);
+              }, 'WRITE')
+            );
             sftp.on('READ', (reqid, handle, offset, len) =>
               run(reqid, async () => {
                 const buf = Buffer.alloc(len);
@@ -204,7 +244,26 @@ export async function startSftpHost(opts: { username?: string; password?: string
               })
             );
             sftp.on('FSTAT', (reqid, handle) => run(reqid, async () => void sftp.attrs(reqid, attrsOf(await fileOf(handle).fd.stat()))));
-            sftp.on('FSETSTAT', (reqid) => run(reqid, async () => void sftp.status(reqid, STATUS_CODE.OK)));
+            sftp.on('FSETSTAT', (reqid, handle, attrs) =>
+              run(
+                reqid,
+                async () => {
+                  // A size cuts the file to it (ftruncate); the rest is taken as said.
+                  if (typeof attrs.size === 'number' && host.dropOnTruncate) {
+                    host.dropOnTruncate = false;
+                    dropped = true;
+                    return void drop(client);
+                  }
+                  if (typeof attrs.size === 'number') {
+                    const h = fileOf(handle);
+                    host.requests.push(`TRUNCATE ${attrs.size} ${h.path}`);
+                    await h.fd.truncate(attrs.size);
+                  }
+                  sftp.status(reqid, STATUS_CODE.OK);
+                },
+                'FSETSTAT'
+              )
+            );
             sftp.on('SETSTAT', (reqid) => run(reqid, async () => void sftp.status(reqid, STATUS_CODE.OK)));
             sftp.on('CLOSE', (reqid, handle) =>
               run(reqid, async () => {
@@ -212,12 +271,13 @@ export async function startSftpHost(opts: { username?: string; password?: string
                 const h = handles.get(key);
                 if (!h) throw new Error('bad handle');
                 handles.delete(key);
-                if (h.kind === 'file') {
-                  await h.chain;
-                  await h.fd.close();
+                if (h.kind === 'file') await h.fd.close();
+                if (h.kind === 'file' && host.failCloseOf && tempOf(h.path, host.failCloseOf)) {
+                  host.failCloseOf = null;
+                  throw Object.assign(new Error('refused'), { code: 'EPERM' });
                 }
                 sftp.status(reqid, STATUS_CODE.OK);
-              })
+              }, 'CLOSE')
             );
             sftp.on('OPENDIR', (reqid, path) =>
               run(reqid, async () => {
@@ -264,7 +324,13 @@ export async function startSftpHost(opts: { username?: string; password?: string
     signIns: [],
     dropAfterRenames: null,
     dropAfterBytes: null,
+    endChannelAfterBytes: null,
     written: new Map(),
+    waiting: new Map(),
+    peakHandles: 0,
+    failWriteAt: null,
+    failCloseOf: null,
+    dropOnTruncate: false,
     renameOverwrites: true,
     failRenameTo: null,
     async changeHostKey() {

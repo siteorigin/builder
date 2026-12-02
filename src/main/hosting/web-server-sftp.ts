@@ -7,14 +7,30 @@
 import { createHash } from 'node:crypto';
 import type { Client, SFTPWrapper } from 'ssh2';
 import { ssh2 } from '../lazy-packages';
-import { ConnectionLost, credentialSecrets, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector, type WebServerIdentity } from './web-server';
+import { ConnectionLost, credentialSecrets, inParallel, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector, type WebServerIdentity } from './web-server';
 
 /** SFTP's status for a path that isn't there. */
 const NO_SUCH_FILE = 2;
 /** SFTP's status for a request the server doesn't take. */
 const OP_UNSUPPORTED = 8;
 const CONNECT_TIMEOUT_MS = 20_000;
-const WRITE_CHUNK = 32 * 1024;
+/**
+ * A piece of a file sent as one write: within the largest write ssh2 sends whole to any server (34000 bytes less its
+ * 2 KiB allowance, when the server is not OpenSSH and doesn't say), since it splits a bigger one and sends the rest only
+ * once the first part is answered.
+ */
+const WRITE_CHUNK = 31 * 1024;
+/**
+ * Writes of one file under way at once (#3290), so a far server's round trip is paid once for a few pieces rather than
+ * for each: with every file's under way, the channel holds at most 128 writes, about 4 MiB.
+ */
+const WRITES_PER_FILE = 8;
+/** Requests under way at once over the channel (#3290): files sent, renamed or read together, each holding at most one handle. */
+const SFTP_PARALLEL = 16;
+
+/** How many requests to keep under way, below the open handles the server takes (`limits@openssh.com`; unknown or unlimited: undefined or Infinity). */
+export const sftpParallel = (maxOpenHandles: number | undefined): number =>
+  maxOpenHandles === undefined || !Number.isFinite(maxOpenHandles) ? SFTP_PARALLEL : Math.max(1, Math.min(SFTP_PARALLEL, Math.floor(maxOpenHandles / 2)));
 
 /** A key's fingerprint as OpenSSH prints it: `SHA256:` and the unpadded base64 digest of its wire form. */
 export const sshFingerprint = (key: Buffer): string => `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
@@ -118,6 +134,8 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
   };
   conn.on('close', lost);
   sftp.on('close', lost);
+  // The server ended the channel: nothing more sent on it is answered.
+  sftp.on('end', lost);
   /** Run one SFTP request: a connection that is gone becomes ConnectionLost, and so does any request once it is. */
   const call = <T>(run: (cb: (e: (Error & { code?: number }) | null | undefined, v?: T) => void) => void) =>
     new Promise<T>((resolve, reject) => {
@@ -137,8 +155,49 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
       }
     });
   const missing = (e: unknown) => (e as { code?: unknown })?.code === NO_SUCH_FILE;
+  /**
+   * Write `bytes` into the file at `path` from `offset`, through a handle of its own opened with `flags`: its pieces all
+   * under way together, then the handle closed, also after a failure (once every write has settled). After a failure
+   * the file is cut back to where the first piece that failed began, so it holds only what was written whole, as
+   * writing the pieces in turn would leave it: never its full size with a gap in it. A connection lost meanwhile is
+   * what is thrown, so the upload reconnects.
+   */
+  const writeThrough = async (path: string, flags: 'w' | 'r+', bytes: Buffer, offset: number) => {
+    // Opened as writeFile opens one (mode 0666, less the server's umask); a file that is there keeps its own.
+    const handle = await call<Buffer>((cb) => (flags === 'w' ? sftp.open(path, flags, 0o666, cb as never) : sftp.open(path, flags, cb as never)));
+    // Smaller still on a server that said its largest write is smaller (`limits@openssh.com`), down to 1 KiB: ssh2 splits
+    // a piece over a smaller limit itself, and the list of pieces stays short.
+    const said = (sftp as unknown as { _maxWriteLen?: unknown })._maxWriteLen;
+    const piece = Number.isSafeInteger(said) && (said as number) > 0 ? Math.max(1024, Math.min(WRITE_CHUNK, said as number)) : WRITE_CHUNK;
+    const pieces: number[] = [];
+    for (let at = 0; at < bytes.length; at += piece) pieces.push(at);
+    // Where the first piece that failed begins: every piece before it was written whole.
+    let cut = Infinity;
+    try {
+      await inParallel(pieces, WRITES_PER_FILE, async (at) => {
+        try {
+          await call<void>((cb) => sftp.write(handle, bytes, at, Math.min(piece, bytes.length - at), offset + at, cb as never));
+        } catch (e) {
+          cut = Math.min(cut, at);
+          throw e;
+        }
+      });
+    } catch (e) {
+      let lost: unknown = e instanceof ConnectionLost ? e : null;
+      const tidy = (run: Promise<void>) =>
+        run.catch((x: unknown) => {
+          if (x instanceof ConnectionLost) lost ??= x;
+        });
+      if (Number.isFinite(cut)) await tidy(call<void>((cb) => sftp.fsetstat(handle, { size: offset + cut }, cb as never)));
+      await tidy(call<void>((cb) => sftp.close(handle, cb as never)));
+      throw lost ?? e;
+    }
+    // A server may report a write it couldn't finish only when the file is closed.
+    await call<void>((cb) => sftp.close(handle, cb as never));
+  };
 
   const folder: RemoteFolder = {
+    parallel: sftpParallel((sftp as unknown as { maxOpenHandles?: number }).maxOpenHandles),
     async list(dir) {
       try {
         const entries = await call<{ filename: string; attrs: { isDirectory(): boolean; isFile(): boolean; size: number } }[]>((cb) => sftp.readdir(dir, cb as never));
@@ -162,7 +221,7 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
       }
     },
     async write(path, bytes) {
-      await call<void>((cb) => sftp.writeFile(path, bytes, cb as never));
+      await writeThrough(path, 'w', bytes, 0);
     },
     async mkdir(path) {
       await call<void>((cb) => sftp.mkdir(path, cb as never));
@@ -179,18 +238,7 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
     },
     async append(path, bytes, offset) {
       // Written at the offset through a handle of its own: a write stream would also reset the file's mode.
-      const handle = await call<Buffer>((cb) => sftp.open(path, 'r+', cb as never));
-      try {
-        for (let at = 0; at < bytes.length; at += WRITE_CHUNK) {
-          const chunk = bytes.subarray(at, at + WRITE_CHUNK);
-          await call<void>((cb) => sftp.write(handle, chunk, 0, chunk.length, offset + at, cb as never));
-        }
-      } catch (e) {
-        await call<void>((cb) => sftp.close(handle, cb as never)).catch(() => {});
-        throw e;
-      }
-      // A server may report a write it couldn't finish only when the file is closed.
-      await call<void>((cb) => sftp.close(handle, cb as never));
+      await writeThrough(path, 'r+', bytes, offset);
     },
     async remove(path) {
       await call<void>((cb) => sftp.unlink(path, cb as never));
