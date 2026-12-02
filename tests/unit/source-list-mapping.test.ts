@@ -211,6 +211,9 @@ describe('reading a list of words or numbers into a list field (#3046)', () => {
     expect(fails('dairy')).toBe('record 1’s notes at allergens is not a list of rows');
     expect(fails(['dairy', { name: 'sesame' }])).toBe('record 1’s notes row 2’s text at . is not text');
     expect(fails(['dairy', ['sesame']])).toBe('record 1’s notes row 2’s text at . is not text');
+    expect(fails(['dairy', null])).toBe('record 1’s notes row 2’s text at . is not text');
+    // A word and a number that read alike are one key.
+    expect(fails([1, '1'], { ...WORDS, values: { notes: { path: 'allergens', rowId: '.', fields: { text: '.' } } } })).toBe('record 1’s notes has two rows with the same key at .');
     // A mapping that reads inside an item still needs it to be an object.
     const mixed: SourceMapping = { ...WORDS, values: { members: { path: 'allergens', fields: { name: '.', years: 'years' } } } };
     expect(fails(['dairy'], mixed)).toBe('record 1’s members row 1 at allergens is not an object of cells');
@@ -321,6 +324,22 @@ describe('syncing a WordPress repeater into a list field', () => {
       { adapters: ADAPTERS, fetchImage: async (url) => expect.unreachable(`fetched ${url} again`) }
     );
     expect(again.ok && again.images).toEqual([]);
+  });
+
+  it('reads a list of words as rows through the worker a sample and a sync run in, and says a record it cannot read (#3046)', async () => {
+    const origin = await wordpress([
+      { id: 10, title: { rendered: 'Halloumi' }, acf: { allergens: ['dairy', 'sesame'] } },
+      { id: 20, title: { rendered: 'Bread' }, acf: { allergens: [] } }
+    ]);
+    const words = { values: { notes: { path: 'acf.allergens', fields: { text: '.' } } } };
+    const reply = await runSync({ id: 1, adapter: 'wordpress', config: { url: origin }, mapping: words, fields: kinds(), secrets: {}, known: {} }, { adapters: ADAPTERS, fetchImage: async (url) => expect.unreachable(`fetched ${url}`) });
+    expect(reply.ok).toBe(true);
+    if (!reply.ok) return;
+    expect(reply.records.map((r) => (r.values!.notes as Array<{ text: string }>).map((n) => n.text))).toEqual([['dairy', 'sesame'], []]);
+    const bad = await wordpress([{ id: 30, title: { rendered: 'Soup' }, acf: { allergens: ['celery', { name: 'mustard' }] } }]);
+    const refused = await runSync({ id: 2, adapter: 'wordpress', config: { url: bad }, mapping: words, fields: kinds(), secrets: {}, known: {} }, { adapters: ADAPTERS, fetchImage: async (url) => expect.unreachable(`fetched ${url}`) });
+    expect(refused.ok).toBe(false);
+    expect(JSON.stringify(refused)).toContain('record 1’s notes row 2’s text at . is not text');
   });
 });
 
