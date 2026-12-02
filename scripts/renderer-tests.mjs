@@ -12,7 +12,7 @@
  * Usage: node scripts/renderer-tests.mjs <base ref> — prints test paths, one a line, relative to the repository root.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, posix, relative, resolve } from 'node:path';
 
 const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
@@ -32,8 +32,20 @@ function walk(dir, out = []) {
   return out;
 }
 
-const isFile = (p) => existsSync(join(root, p)) && statSync(join(root, p)).isFile();
-const isDir = (p) => existsSync(join(root, p)) && statSync(join(root, p)).isDirectory();
+// What a path is, statted once: the scan tries every quoted string in every test as a path, with each extension, and
+// the tree does not change while the process runs.
+const kinds = new Map();
+function kindOf(p) {
+  let kind = kinds.get(p);
+  if (kind === undefined) {
+    const stat = statSync(join(root, p), { throwIfNoEntry: false });
+    kind = stat?.isFile() ? 'file' : stat?.isDirectory() ? 'dir' : '';
+    kinds.set(p, kind);
+  }
+  return kind;
+}
+const isFile = (p) => kindOf(p) === 'file';
+const isDir = (p) => kindOf(p) === 'dir';
 
 /** A module specifier as a file under the root, or undefined for a package or one that is not there. */
 function resolveSpecifier(from, spec) {
@@ -131,6 +143,23 @@ function namedRendererFiles(sources) {
   return { files, dynamic };
 }
 
+let scanned;
+/**
+ * Every test that builds or reads the renderer, with the files its named renderer files reach and whether it also
+ * builds a renderer path at run time. Worked out once a process: it reads every test and follows their imports.
+ */
+function rendererTestScan() {
+  if (scanned) return scanned;
+  scanned = [];
+  for (const test of walk('tests/unit').filter((f) => f.endsWith('.test.ts')).sort()) {
+    const sources = testSources(test);
+    if (!sources.some((s) => s.includes('src/renderer') || s.includes('renderer/src') || s.includes("renderer('") || s.includes('@renderer/'))) continue;
+    const { files, dynamic } = namedRendererFiles(sources);
+    scanned.push({ test, reaches: closure(files), runTime: dynamic || files.size === 0 });
+  }
+  return scanned;
+}
+
 /** The tests the changed files (paths relative to the root) reach through the renderer files the tests name. */
 export function rendererTests(changedFiles) {
   const changed = changedFiles.filter((f) => f.startsWith('src/'));
@@ -138,25 +167,10 @@ export function rendererTests(changedFiles) {
   const changedRenderer = changed.some((f) => f.startsWith(RENDERER));
   // A renderer file deleted or renamed away is in no graph of the tree as it is now: every renderer test may read it.
   const removed = changed.some((f) => f.startsWith(RENDERER) && !isFile(f));
-  const changedSet = new Set(changed);
-  const selected = [];
-  for (const test of walk('tests/unit').filter((f) => f.endsWith('.test.ts')).sort()) {
-    const sources = testSources(test);
-    if (!sources.some((s) => s.includes('src/renderer') || s.includes('renderer/src') || s.includes("renderer('") || s.includes('@renderer/'))) continue;
-    const { files, dynamic } = namedRendererFiles(sources);
-    // The named files are followed below whatever else the test builds; what it builds at run time is not.
-    if (removed || ((dynamic || files.size === 0) && changedRenderer)) {
-      selected.push(test);
-      continue;
-    }
-    for (const f of closure(files)) {
-      if (changedSet.has(f)) {
-        selected.push(test);
-        break;
-      }
-    }
-  }
-  return selected;
+  // The named files are followed whatever else the test builds; what it builds at run time is not.
+  return rendererTestScan()
+    .filter(({ reaches, runTime }) => removed || (runTime && changedRenderer) || changed.some((f) => reaches.has(f)))
+    .map(({ test }) => test);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {

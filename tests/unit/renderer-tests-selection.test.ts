@@ -3,11 +3,17 @@
  * browser test to the panels it bundles, so `vitest --changed` alone ran none of them for a change to the renderer,
  * and they broke unseen on develop.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 // @ts-expect-error A plain script, without types.
 import { rendererTests } from '../../scripts/renderer-tests.mjs';
 
 describe('the tests a renderer change reaches', () => {
+  // The first call reads every test and follows the renderer's imports, once for the process (a few seconds when idle,
+  // far longer on a loaded runner); the cases below then only select from it.
+  beforeAll(() => {
+    rendererTests(['src/renderer/src/panels/PagesPanel.tsx']);
+  }, 120_000);
+
   it('lists the browser tests that bundle a changed panel, through the code that imports it', () => {
     const selected: string[] = rendererTests(['src/renderer/src/panels/PagesPanel.tsx']);
     expect(selected).toContain('tests/unit/pages-folding-browser.test.ts');
