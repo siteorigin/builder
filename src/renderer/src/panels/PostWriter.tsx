@@ -55,7 +55,8 @@ import { PostSearchFields } from './PostSearchFields';
 import { MAX_CAPTION, PostPicturesDialog, placeablePictures, unsaidPictures, type BatchPicture } from './PostPicturesDialog';
 import { EntryValueFields } from './EntryValueFields';
 import { AddCollection } from './AddCollection';
-import { entryNoun, entryNounLower, inSentence, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
+import { entryNoun, entryNounLower, inSentence, isArticleCollection, isReadOnlyCollection } from '../lib/content';
+import { EntryList } from './EntryList';
 
 const MAX_EXCERPT = 320;
 /** How long before an action a field's refusal still stops it: the blur its button press caused. */
@@ -238,7 +239,7 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
   const readOnly = snap?.readOnly ?? null;
   const guest = useStore(shellRole) !== null;
   const post = useStore((s) => s.post);
-  // With nothing open: what to do next, for the collection the list shows (lib/content nothingOpenNote).
+  // With nothing open: the collection the sidebar shows, whose entries are listed here (EntryList).
   const listed = useStore((s) => (s.snapshot ? listedCollection(s.snapshot.state, s.contentCollection, s.post) : undefined));
   /** The sidebar shows Content's collections rather than one collection's entries. */
   const atIndex = useStore((s) => s.contentIndex);
@@ -348,10 +349,9 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
                 </div>
               )}
             </div>
-            <div className="post-none">
-              {isArticleCollection(listed) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
-              <p>{nothingOpenNote(listed, canAdd)}</p>
-            </div>
+            {/* Built only while it shows (the writer stays mounted under other workspaces); keyed, so another
+                collection starts unfiltered. */}
+            {!hidden && <EntryList key={listed.settings.id} collection={listed} canAdd={canAdd} />}
             {schema && <CollectionSchemaDialog collectionId={schema} onClose={() => setSchema(null)} />}
           </>
         ) : state ? (

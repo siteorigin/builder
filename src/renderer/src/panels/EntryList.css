@@ -1,0 +1,62 @@
+@layer components {
+  /* A collection's entries in the writer's place while none is open (EntryList.tsx): the sidebar's list with room to
+     breathe. A heading with the collection's name and counts, New <entry> at its end; the find and status filter under
+     it; then one card of rows, each a picture (or the collection's glyph), the title over a quieter line (an article's
+     excerpt, a record's facts, or what a find matched), and the status and date at the end. Type follows PostsPanel.css:
+     12px or larger, names 14px, the badge's 11px chip. */
+  .entry-list-scroll { display: flex; flex-direction: column; padding: 28px 32px 56px; }
+  .entry-list { width: 100%; max-width: 60rem; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .entry-list-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 16px; }
+  .entry-list-heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .entry-list-heading > h2 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; color: var(--text); overflow-wrap: anywhere; }
+  .entry-list-count { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  /* A long noun of the collection's own wraps rather than pushing past a narrow pane. */
+  .entry-list-new { flex: 0 1 auto; max-width: 100%; height: auto; min-height: 32px; white-space: normal; text-align: left; }
+
+  .entry-list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+  .search.entry-list-find { flex: 1 1 240px; max-width: 26rem; margin: 0; }
+  .entry-list-find .input { height: 32px; }
+  .entry-list-find > svg { top: 9px; }
+  .entry-list-find .search-clear { top: 4px; }
+  .entry-list-filter { display: inline-flex; align-items: baseline; gap: 6px; }
+  .entry-list-filter-count { color: var(--text-3); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+  /* The rows: one card, a hairline between entries. */
+  .entry-list-rows { display: flex; flex-direction: column; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); }
+  .entry-list-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 14px; min-height: 68px; padding: 10px 16px 10px 12px; cursor: pointer; outline-offset: -2px; transition: background 120ms; }
+  .entry-list-row + .entry-list-row { border-top: 1px solid var(--border); }
+  .entry-list-row:first-child { border-radius: var(--r-md) var(--r-md) 0 0; }
+  .entry-list-row:last-child { border-radius: 0 0 var(--r-md) var(--r-md); }
+  .entry-list-row:only-child { border-radius: var(--r-md); }
+  .entry-list-row:hover { background: var(--hover); }
+  .entry-list-row:focus-visible { outline: 2px solid var(--focus); }
+  .entry-list-thumb { width: 48px; height: 48px; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-sm); background: var(--active); color: var(--text-3); }
+  .entry-list-thumb > svg { width: 20px; height: 20px; }
+  .entry-list-thumb.pictured { background: var(--hover); box-shadow: inset 0 0 0 1px var(--border); }
+  .entry-list-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .entry-list-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .entry-list-title { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .entry-list-sub { font-size: 12px; line-height: 16px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .entry-list-sub.route { color: var(--text-3); }
+  .entry-list-meta { display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
+  .entry-list-date { min-width: 7.5em; font-size: 12px; line-height: 16px; color: var(--text-3); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .entry-list-row :is(.entry-list-title, .entry-list-sub) mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
+
+  /* Nothing yet, or nothing found. */
+  .entry-list-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 24px 52px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); text-align: center; }
+  .entry-list-empty-ico { width: 48px; height: 48px; display: grid; place-items: center; margin-bottom: 6px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); }
+  .entry-list-empty-ico svg { width: 22px; height: 22px; }
+  .entry-list-empty > h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 22px; color: var(--text); }
+  .entry-list-empty > p { margin: 0 0 8px; max-width: 46ch; font-size: 13px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
+  .entry-list-nomatch { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 24px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--border); color: var(--text-2); text-align: center; }
+  .entry-list-nomatch > svg { width: 20px; height: 20px; color: var(--text-3); }
+  .entry-list-nomatch > p { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+
+  /* A narrow writer (a small window, a wide sidebar or dock): the status and date stack at the row's end. */
+  @container writer (max-width: 620px) {
+    .entry-list-scroll { padding: 20px 16px 40px; }
+    .entry-list-row { gap: 12px; padding: 10px 12px 10px 10px; }
+    .entry-list-meta { flex-direction: column; align-items: flex-end; gap: 4px; }
+    .entry-list-date { min-width: 0; }
+  }
+}
