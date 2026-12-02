@@ -544,7 +544,8 @@ export function nodeSetRepeatSource(state: ProjectState, tree: NodeTree, op: { o
 /**
  * A collection's first archive layout (#3095): a section whose collection loop shows each entry the page lists as a
  * card, seeded from the ready-made layout the collection has chosen, so designing the index starts from what it already
- * shows: its columns, its picture cropped to the shape chosen (none for Text only), and the parts it shows. A record's
+ * shows: its columns, its picture cropped to the shape chosen (none for Text only), and the parts it shows (Full post
+ * as its summary). Featured first, Masonry and Alternating start as their nearest even grid or row. A record's
  * card shows its facts (the ones its cards are set to show) where an article's shows its date and author. The author
  * designs from there.
  */
@@ -566,7 +567,8 @@ export function starterArchiveLayout(state: ProjectState, collection: Collection
   const atEnd = side && layout !== 'alternating' && (layout === 'image-right') !== (collectionDirection(state, collection.settings) === 'rtl');
 
   const text: string[] = [];
-  if (show.categories && own(collection.settings.taxonomies, 'categories')) text.push(add({ kind: 'text', tag: 'p', name: 'Categories', text: { $item: 'categories' }, when: { $item: 'categories' }, styles: { base: { textStyle: { token: 'text.small' }, color: { token: 'color.muted' } } } }));
+  // Each linked to its archive while it has one, as the ready-made card's are.
+  if (show.categories && own(collection.settings.taxonomies, 'categories')) text.push(add({ kind: 'text', tag: 'div', name: 'Categories', rich: true, text: { $item: 'categories.links' }, when: { $item: 'categories' }, styles: { base: { textStyle: { token: 'text.small' }, color: { token: 'color.muted' } } } }));
   text.push(add({ kind: 'link', name: 'Title', link: { $item: 'entryLink' }, label: { $item: 'title' }, appearance: 'link' }));
   if (show.date && has('publishedAt')) text.push(add({ kind: 'text', tag: 'p', name: 'Date', text: { $item: 'publishedAt' }, datetime: { $item: 'publishedAt' }, when: { $item: 'publishedAt' }, styles: muted }));
   if (show.author && has('author')) text.push(add({ kind: 'text', tag: 'p', name: 'Author', text: { $item: 'author' }, when: { $item: 'author' }, styles: muted }));
@@ -581,12 +583,10 @@ export function starterArchiveLayout(state: ProjectState, collection: Collection
     });
     if (facts.length) text.push(add({ kind: 'element', tag: 'dl', name: 'Facts', children: facts, collapseEmpty: true, styles: { base: { layout: 'stack', gap: { token: 'space.xs' } } } }));
   }
-  if (layout === 'full' && has('body')) {
-    text.push(add({ kind: 'text', tag: 'div', name: 'Text', rich: true, text: { $item: 'body' }, when: { $item: 'body' } }));
-    // An entry with no text yet still says what it is about.
-    if (has('excerpt')) text.push(add({ kind: 'text', tag: 'p', name: 'Excerpt', text: { $item: 'excerpt' }, when: { $item: 'excerpt' }, unless: { $item: 'body' } }));
-  } else if (show.excerpt && has('excerpt')) text.push(add({ kind: 'text', tag: 'p', name: 'Excerpt', text: { $item: 'excerpt' }, when: { $item: 'excerpt' } }));
-  if (show.readMore) text.push(add({ kind: 'text', tag: 'span', name: 'Read more', text: visitorTextFor(state.site, collectionLanguage(state, collection.settings)).archiveReadMore, styles: { base: { fontWeight: '600' } } }));
+  // Full post starts from its summary: a whole post's text shown in a loop would keep its links to the post's own
+  // sections on the index, where they lead nowhere. Its excerpt says what each post is about.
+  if ((show.excerpt || layout === 'full') && has('excerpt')) text.push(add({ kind: 'text', tag: 'p', name: 'Excerpt', text: { $item: 'excerpt' }, when: { $item: 'excerpt' } }));
+  if (show.readMore) text.push(add({ kind: 'link', name: 'Read more', link: { $item: 'entryLink' }, label: visitorTextFor(state.site, collectionLanguage(state, collection.settings)).archiveReadMore, appearance: 'link' }));
 
   const image = pictured
     ? add({
