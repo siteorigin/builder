@@ -388,8 +388,9 @@ export function inProjectSource(root: string, p: string): boolean {
 
 /** Whether a path's parts are SvelteKit's generated environment modules with values in them (`…/generated/dev/env/config.js`). */
 function inGeneratedEnv(parts: string[]): boolean {
-  // Only what holds values: env/config.js and env/private/, never anything else a project keeps in such a folder.
-  return parts.some((part, i) => part.toLowerCase() === 'generated' && /^(dev|build)$/i.test(parts[i + 1] ?? '') && parts[i + 2]?.toLowerCase() === 'env' && ((parts[i + 3]?.toLowerCase() === 'config.js' && parts.length === i + 4) || (parts[i + 3]?.toLowerCase() === 'private' && parts.length > i + 4)));
+  // Only what holds values: env/config.js, env/service-worker.js (the public ones, #3041) and env/private/, never anything
+  // else a project keeps in such a folder.
+  return parts.some((part, i) => part.toLowerCase() === 'generated' && /^(dev|build)$/i.test(parts[i + 1] ?? '') && parts[i + 2]?.toLowerCase() === 'env' && ((/^(config|service-worker)\.js$/i.test(parts[i + 3] ?? '') && parts.length === i + 4) || (parts[i + 3]?.toLowerCase() === 'private' && parts.length > i + 4)));
 }
 
 /** Whether a path in `root` is part of its source by its name alone (inProjectSource, without looking at what it is). */
@@ -2348,7 +2349,7 @@ const README_INTRO = 'This website was created with [SiteOrigin Builder](https:/
 /** The import steps of each host that builds a website from its Git repository, which the starter's vite.config.js tells apart. */
 const hostedBuilds = (node: boolean) => `### When a host builds from the repository
 
-Vercel, Netlify and Cloudflare can build this website from its Git repository. Import the repository there, choosing the branch the website is on: the build detects the host, so there are no environment variables to set for it.${node ? ' Set the variables the endpoints read (declared in \`src/env.js\`) in the host’s settings.' : ''}
+Vercel, Netlify and Cloudflare can build this website from its Git repository. Import the repository there, choosing the branch the website is on: the build detects the host, so there are no environment variables to set for it.${node ? ' Set the variables the site’s code reads (declared in \`src/env.js\`) in the host’s settings.' : ''}
 
 - **Vercel**: Add New > Project, then Import. Keep what Vercel detects for SvelteKit and leave Output Directory unset. If asked for a build command, it is \`npm run build\`.
 - **Netlify**: Add new project > Import an existing project. Build command \`npm run build\`, publish directory \`build\`.

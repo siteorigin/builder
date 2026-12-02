@@ -115,6 +115,7 @@ const api: BuilderApi = {
     createEndpoint: invoke('project:createEndpoint'),
     deleteEndpoint: invoke('project:deleteEndpoint'),
     staticExportEndpoints: invoke('project:staticExportEndpoints'),
+    publicEnv: invoke('project:publicEnv'),
     sendEndpointRequest: invoke('project:sendEndpointRequest'),
     stopEndpointRequest: invoke('project:stopEndpointRequest'),
     endpointEnvironment: invoke('project:endpointEnvironment'),

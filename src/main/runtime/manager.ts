@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { WebsiteTools } from '@shared/api';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
+import { envNameProblem, isPublicEnvName } from '@shared/endpoint-env';
 import { safeJoin, sha } from '../project/fsutil';
 import { trace } from '../trace';
 import { statesFailure, type BuildErrorInfo } from '../../runtime/build-diagnostics';
@@ -1141,15 +1142,27 @@ export function serveBuiltServer(dir: string, opts: { cwd?: string; signal?: Abo
 }
 
 /**
+ * The public variables a static website is built with (#3041), as its build's environment holds them: only names that
+ * start with PUBLIC_ and that a variable may take, with text values, so nothing else (a private value, or a name the
+ * build or Node.js reads itself) ever reaches it this way.
+ */
+export function publicBuildEnv(values: Readonly<Record<string, unknown>> | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(values ?? {})) if (isPublicEnvName(name) && !envNameProblem(name) && typeof value === 'string') out[name] = value;
+  return out;
+}
+
+/**
  * Run a production build of the project in a one-shot worker. It always settles: on the build's result, the
  * worker exiting, an error the worker reports without exiting, a time limit, or `signal` calling it off (#1891). The
  * worker never outlives it. A website built as a server is built for Node.js unless `host` names a host whose own
- * adapter builds it instead, for this build alone (shared/deploy-target.ts); a static website ignores it.
+ * adapter builds it instead, for this build alone (shared/deploy-target.ts); a static website ignores it. `publicEnv`:
+ * the public variables a static website has built in (publicBuildEnv), which its build reads from its environment.
  */
-export function buildProject(dir: string, signal?: AbortSignal, options: { host?: ServerHost } = {}): Promise<BuildOutcome> {
+export function buildProject(dir: string, signal?: AbortSignal, options: { host?: ServerHost; publicEnv?: Readonly<Record<string, string>> } = {}): Promise<BuildOutcome> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve({ ok: false, cancelled: true, error: 'The build was called off.', logs: [], exited: true });
-    const env = projectEnv({ ...BUILD_ENV, ...(options.host ? { [SERVER_HOST_VARIABLE]: options.host } : {}) });
+    const env = projectEnv({ ...publicBuildEnv(options.publicEnv), ...BUILD_ENV, ...(options.host ? { [SERVER_HOST_VARIABLE]: options.host } : {}) });
     const proc = utilityProcess.fork(workerPath(), [], { cwd: dir, env, execArgv: [`--js-flags=${BUILD_V8_FLAGS.join(' ')}`], serviceName: 'SiteOrigin project build', stdio: 'pipe' });
     let done = false;
     let exited = false;
