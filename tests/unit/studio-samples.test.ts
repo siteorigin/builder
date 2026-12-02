@@ -65,6 +65,48 @@ describe('Component Studio sample content', () => {
     expect(text).toContain('longer sample line');
   });
 
+  it('keeps the strings a component reads as data (URLs, slugs, identifiers, symbols, dates) as they are in long copy', () => {
+    const def: ComponentDefinition = {
+      ...catalogueComponent(starter().site.themeId, 'content.media')!,
+      properties: {
+        heading: { type: 'string', label: 'Heading', default: 'Services' },
+        dressCode: { type: 'string', label: 'Dress code', default: 'Smart casual' },
+        source: { type: 'string', label: 'Source', default: '../feed.json' },
+        propertySlug: { type: 'string', label: 'Property', default: 'cliffside-lantern' },
+        feedUrl: { type: 'string', label: 'Feed', default: 'https://api.example.com/v1/feed?limit=3' },
+        reviewsUrl: { type: 'string', label: 'Reviews', default: '' },
+        endpoint: { type: 'string', label: 'Endpoint', default: '/api/listings' },
+        currencySymbol: { type: 'string', label: 'Currency', default: '$' },
+        contact: { type: 'string', label: 'Contact', default: 'hello@example.com' },
+        sectionAnchor: { type: 'string', label: 'Anchor', default: '#pricing' },
+        endsOn: { type: 'string', label: 'Ends', default: '2026-12-31', format: 'date' },
+        listing: {
+          type: 'object',
+          label: 'Listing',
+          fields: { title: { type: 'string', label: 'Title', default: '' }, apiKey: { type: 'string', label: 'Key', default: '' } },
+          default: { title: 'Cottage', apiKey: 'ABC123' }
+        },
+        stays: { type: 'list', label: 'Stays', itemLabel: 'Stay', fields: { name: { type: 'string', label: 'Name', default: '' }, slug: { type: 'string', label: 'Slug', default: '' } }, default: [{ id: 's1', name: 'Harbour view', slug: 'harbour-view' }] }
+      }
+    };
+    const long = studioSampleProps(def, 'long')!;
+    // Prose still grows, a one-word heading included.
+    expect(long.heading).toMatch(/^Services This is a longer sample line/);
+    expect(long.dressCode).toMatch(/^Smart casual /);
+    for (const name of ['source', 'propertySlug', 'feedUrl', 'reviewsUrl', 'endpoint', 'currencySymbol', 'contact', 'sectionAnchor', 'endsOn']) expect(long, name).not.toHaveProperty(name);
+    expect(long.listing).toMatchObject({ apiKey: 'ABC123' });
+    expect((long.listing as { title: string }).title).toMatch(/^Cottage /);
+    const stays = long.stays as Array<{ name: string; slug: string }>;
+    expect(stays.map((s) => s.slug)).toEqual(stays.map(() => 'harbour-view'));
+    expect(stays[0].name).toMatch(/^Harbour view /);
+  });
+
+  it('keeps the form name a form service reads in long copy', () => {
+    const def = catalogueComponent(starter().site.themeId, 'contact.form')!;
+    expect(def.properties.formName).toMatchObject({ type: 'string' });
+    expect(studioSampleProps(def, 'long')).not.toHaveProperty('formName');
+  });
+
   it('clears a link, so what shows only with one is seen without it', () => {
     const def: ComponentDefinition = {
       ...catalogueComponent(starter().site.themeId, 'content.media')!,
