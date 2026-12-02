@@ -332,6 +332,12 @@ export interface State {
    */
   postPreviewAt: string | null;
   /**
+   * While the site is previewed on the canvas: the address a visitor's link took the frame to when it is no page or
+   * entry of the editor's (a collection's index, a category's archive), for the toolbar and Pages to name in place of
+   * the page under it (lib/preview-place). Null on a page or layout, and once the editor asks for one. Never saved.
+   */
+  sitePreviewAt: string | null;
+  /**
    * What of the open post's text to bring into view once the writer shows it: a picture (Show in Assets, counted from
    * 1), or words of a paragraph or list item to select (a Find and Replace match, see lib/find-content entryTextAt).
    */
@@ -691,6 +697,7 @@ const live = create<State>((set) => ({
   contentCollection: null,
   postView: 'write',
   postPreviewAt: null,
+  sitePreviewAt: null,
   postReveal: null,
   postOpening: null,
   contentReturn: null,

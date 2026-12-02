@@ -44,7 +44,7 @@ import { boundaryOf, codeTextTarget, computedAt, createComponentTarget, definiti
 import { NEW_STUDIO, StudioLoads, studioSpec } from '../lib/studio';
 import { titleOnlyPage } from '../lib/page-start';
 import { CHIP_H, chipLeft } from '../lib/chip-place';
-import { askAiAbout, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, chromeCodeText, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, heldByLock, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
+import { askAiAbout, setShownPageReturn, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, chromeCodeText, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, heldByLock, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
 import { lockCommand, selectionLock, structuralLockWhy } from '../lib/locks';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
 import { wrapItems } from './WrapItems';
@@ -86,6 +86,7 @@ import { copyPasteItems, PasteHere } from './CopyPaste';
 import { copySelection, pasteFromMenu } from '../lib/clipboard';
 import { isShellPart, showsPart } from '@shared/page-shell';
 import { sampleEntries, shownView, templateOwner, viewAt, viewKey, type TemplateMode } from '../lib/template-view';
+import { arrivedPreviewAt } from '../lib/preview-place';
 import { addressPath, frameEntry, NO_HISTORY, observe, siteAddresses, startJourney, stepTarget, type FrameEntry, type VisitorHistory } from '../lib/preview-history';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { settlePageClick } from '../lib/page-clicks';
@@ -155,6 +156,7 @@ export function showEditedPage(): void {
   visitWanted = null;
   frameVisit?.(null);
 }
+setShownPageReturn(showEditedPage);
 
 export function Canvas() {
   // Each render of the canvas, for the performance harness (scripts/perf/README.md, the `canvas` scenario).
@@ -1008,6 +1010,8 @@ export function Canvas() {
   useEffect(() => {
     frameAt.current = null;
     nav.current = newFrameNav();
+    // Where the old frame's visitor went is not where the new one is (it opens the editor's page, or the address visited).
+    if (getState().sitePreviewAt !== null) setState({ sitePreviewAt: null });
     frameTextFocus.active = false;
     endInlineEdit();
   }, [url, session]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1136,7 +1140,8 @@ export function Canvas() {
           if (intended?.route && samePath(intended.route, path) && typeof p.title === 'string' && /^Error (404|500)$/.test(p.title)) {
             frameLoadFailed.current = true;
             frameAt.current = null;
-            setState({ frameReady: false });
+            // The frame is back on the editor's page, failed: it is no longer where a visitor's link went.
+            setState({ frameReady: false, ...(s.sitePreviewAt !== null ? { sitePreviewAt: null } : {}) });
             recoverRoute(intended.route, s.snapshot!.revision, session);
             break;
           }
@@ -1242,8 +1247,10 @@ export function Canvas() {
           } else if (request) {
             // A new document loaded while the editor's request was on its way (the request's own fallback, or a
             // visitor's link): the request still stands, and goes to the new document if it is not there already.
-            if (samePath(path, request.path)) nav.current.request = null;
-            else {
+            if (samePath(path, request.path)) {
+              nav.current.request = null;
+              noteSitePreviewAt(path);
+            } else {
               frameAt.current = null;
               post('navigate', { path: request.path, navId: request.id });
             }
@@ -1736,15 +1743,28 @@ export function Canvas() {
     if (s.postView === 'preview' && !nav.current.request && s.postPreviewAt !== path) setState({ postPreviewAt: path });
   }
 
+  /**
+   * The address the frame arrived at, as the toolbar and Pages name it while the site is previewed (#3102): one with no
+   * page or entry of the editor's (a collection's index, a category's archive) is named for itself, since the page
+   * under it is not what the frame shows; anywhere the editor has a view of is named by that view.
+   */
+  function noteSitePreviewAt(path: string) {
+    const s = getState();
+    const at = s.snapshot ? arrivedPreviewAt(s.snapshot.state, s, path) : null;
+    if (s.sitePreviewAt !== at) setState({ sitePreviewAt: at });
+  }
+
   function syncPage(path: string) {
     const st = getState().snapshot?.state;
     if (!st) return;
+    noteSitePreviewAt(path);
     const s = getState();
     // While a collection's layout is open, another of its entries keeps it open on that entry; a page closes it.
     const to = viewAt(st, s.templateMode, path);
     // While a post is visited (visitAddress), an entry's page is that visit, not its collection's layout opened for
-    // editing: the editor keeps the page it shows, and Back to writing returns the canvas there.
-    if (to && 'templateMode' in to && visitWanted !== null) return;
+    // editing: the editor keeps the page it shows, and Back to writing returns the canvas there. An entry a visitor's
+    // link went on to from an index visited (View index) is followed as any link is, so the editor names it (#3102).
+    if (to && 'templateMode' in to && visitWanted !== null && (samePath(visitWanted, path) || s.postView === 'preview')) return;
     // Another entry of the same collection keeps what is selected in its layout; another collection's starts afresh.
     if (to && 'templateMode' in to) setState({ templateMode: to.templateMode, definitionMode: null, ...(to.templateMode.collectionId === s.templateMode?.collectionId ? {} : { selection: null }) });
     // A link followed in the preview: Pages shows the page it led to (pageReveal).
@@ -2023,6 +2043,8 @@ export function Canvas() {
   useEffect(() => {
     const left = modeBefore.current === 'preview' && mode === 'edit';
     modeBefore.current = mode;
+    // Where a visitor's link went is named only while previewing; the next Preview starts on the editor's page.
+    if (mode !== 'preview' && getState().sitePreviewAt !== null) setState({ sitePreviewAt: null });
     if (mode === 'preview') sentBack.current = null;
     // Back in Edit, the canvas shows the page the editor names, wherever Preview went (the blog index, a post): an
     // address visited there is not reopened, and the frame goes back unless it is on that page already (#868). Called
@@ -2082,6 +2104,8 @@ export function Canvas() {
     if (document.activeElement === frameRef.current) canvasRef.current?.focus({ preventScroll: true });
     const navId = askFrame(nav.current, viewKey(getState()) ?? '', path);
     frameAt.current = null;
+    // Named once the frame is there (noteSitePreviewAt), not the address it is leaving.
+    if (getState().sitePreviewAt !== null) setState({ sitePreviewAt: null });
     post('navigate', { path, navId, fullReload });
     // A route added during a preview update can render before SvelteKit's browser loaders catch up. If its frame
     // never reports that it opened, load the now-published route again instead of leaving Preview on an error page.
@@ -2116,6 +2140,7 @@ export function Canvas() {
     if (showsStudio()) return;
     // The editor's page is what the frame shows from now on, not an address visited before.
     visitWanted = null;
+    if (getState().sitePreviewAt !== null) setState({ sitePreviewAt: null });
     const s = getState();
     const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
     if (!shown?.route) return;
