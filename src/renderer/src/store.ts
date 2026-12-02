@@ -2086,12 +2086,13 @@ async function writeTyped(
       // save) is not one the author saw from here: the edit waits for them to choose.
       const save = ownSaves.get(field);
       const own = save && (!save.control || !typed.control || save.control === typed.control) ? save.revision : undefined;
-      // Or saved from this control as the author paused, and saved after it since (the post's text, saved in turn while its
-      // excerpt was typed, #3138): written over only while the field holds exactly what that save left there, which is
-      // what the author typed and saw.
+      // Or saved from this control as the author paused, with every save since the base this window's own (the post's text,
+      // saved in turn while its excerpt was typed, #3138): written over only while the field holds exactly what that save
+      // left there, which is what the author typed and saw.
       const ownOnly =
         own !== undefined &&
-        ((own === base.revision + 1 && own === snap.revision) || (check.kind === 'changed' && own > base.revision && own <= snap.revision && sameFields(current, save!.left)));
+        ((own === base.revision + 1 && own === snap.revision) ||
+          (check.kind === 'changed' && own > base.revision && own <= snap.revision && ownSince(base.workspaceKey, base.revision, snap.revision) && sameFields(current, save!.left)));
       // Tab can start the next cell before this window hears that it saved the row's first cell.
       const rowName = check.kind === 'changed' ? tableRowNameEdit(operations, before, current) : null;
       const rowNameSave = rowName ? ownSaves.get(fieldOf(base.workspaceKey, [rowName])) : undefined;
