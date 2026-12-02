@@ -569,9 +569,11 @@ export function instanceSetChoiceSource(state: ProjectState, tree: NodeTree, op:
   const rawQuery = op.source.query ?? wasQuery!;
   const query = normalizeCollectionQuery(rawQuery);
   const extras = op.source.extras === undefined ? wasExtras : normalizeChoices(op.source.extras, `“${name}” → Extra choices`, wasExtras);
-  // A collection that lacks the field its choices were labelled with, chosen without naming another, labels them by title.
+  // Another collection that lacks the field its choices were labelled with, chosen without naming another, labels them
+  // by title; the same collection keeps its field, so one it no longer has is refused rather than quietly replaced.
   const target = query ? queryCollectionOf(state, op.owner, query) : undefined;
-  const kept = wasLabel && target && !choiceLabelProblem(target, wasLabel) ? wasLabel : op.source.query !== undefined && wasLabel && target ? DEFAULT_CHOICE_LABEL_FIELD : wasLabel;
+  const moved = !!query && query.collectionId !== wasQuery?.collectionId;
+  const kept = wasLabel && target && !choiceLabelProblem(target, wasLabel) ? wasLabel : moved && wasLabel && target ? DEFAULT_CHOICE_LABEL_FIELD : wasLabel;
   const connection: ChoiceConnection = { query: query ?? (rawQuery as unknown as CollectionQuery), labelField: op.source.labelField ?? kept ?? DEFAULT_CHOICE_LABEL_FIELD, ...(extras.length ? { extras } : {}) };
   const problem = choiceConnectionProblem(state, connection) ?? queryProblem(state, op.owner, connection.query);
   if (problem) fail(`“${name}” in ${displayName(state, node)} ${problem}`);

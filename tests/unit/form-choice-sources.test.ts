@@ -277,6 +277,13 @@ describe('edits that change one part of a connection', () => {
     s = connect(s, formId, questionId, { query: { collectionId: 'classes' } });
     expect((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources![questionId].labelField).toBe('title');
     expect(offered(generateProject(s), s).map(([l]) => l)).toEqual(['Life drawing']);
+    // The same collection keeps its label field: a filter edit never quietly relabels what the form sends.
+    const t = connect(base, formId, questionId, { query: { collectionId: 'workshops' }, labelField: 'field.availability' });
+    expect((connect(t, formId, questionId, { query: { collectionId: 'workshops', where: [] } }).pages[t.site.homePageId].nodes[formId] as InstanceNode).choiceSources![questionId].labelField).toBe('field.availability');
+    // Once the collection no longer has that field, an edit of the same collection's query is refused, never relabelled.
+    const lost = structuredClone(t);
+    delete lost.collections.workshops.settings.fields!.availability;
+    expect(refusal(lost, { type: 'instance.setChoiceSource', owner: home(lost), nodeId: formId, itemId: questionId, source: { query: { collectionId: 'workshops', sort: [{ field: 'title' }] } } } as EditOperation)).toMatch(/labels its choices with "field.availability"/);
   });
 
   it('repairs a query that cannot be read, keeping the label field and extra choices saved beside it', () => {
