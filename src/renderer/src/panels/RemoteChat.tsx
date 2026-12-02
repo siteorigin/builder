@@ -19,9 +19,9 @@ import { registerUnsent } from '../lib/pending';
 import { Spinner, useMenu } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { CopyText } from '../components/CopyText';
-import { ImageChoices } from '../components/ChatImages';
+import { ImageChoices, MissingImageChoices } from '../components/ChatImages';
 import { QuestionChoice } from '../components/QuestionChoice';
-import { boundaryOf, FOLLOW_PX, selectsPart, widenNoteFor, Locations, Md, openChange, outcome, PHASE, sizeToFit, StripParts } from './Chat';
+import { boundaryOf, FOLLOW_PX, markScrolled, measureQuestion, selectsPart, widenNoteFor, Locations, Md, openChange, outcome, PHASE, sizeToFit, StripParts } from './Chat';
 import './Chat.css';
 import './RemoteChat.css';
 
@@ -549,6 +549,7 @@ export function RemoteChat() {
           ? 'The host’s AI is busy with another request. You can send once it’s free.'
           : null;
   const composerText = asking ? answerText : text;
+  const remoteHint = asking ? [questionHint({ choices: asking.question.choices, widen: asking.question.widen }), text.trim() ? 'Your unsent request is kept for afterwards.' : ''].filter(Boolean).join(' ') : '';
   const canSend = !!text.trim() && !!page && !sending && !running && !blocked && !hostBusy && !hostAway && !spent;
   const sendTitle = running ? 'You can send once this request finishes' : hostBusy ? 'You can send once the host’s AI is free' : hostAway ? 'You can send once the host is back' : 'Send';
   const leftText = left === null ? 'No request limit' : spent ? 'No requests left' : left === 1 ? '1 request left' : `${left} requests left`;
@@ -570,8 +571,8 @@ export function RemoteChat() {
       {strip}
       {asking && (
         // The question waiting for an answer sits by the composer, which answers it; a choice answers it in one click.
-        <div className="question-card" role="group" aria-labelledby="remote-question-text">
-          <div className="question-text" id="remote-question-text">
+        <div className="question-card" role="group" aria-labelledby="remote-question-text" onScroll={markScrolled}>
+          <div className="question-text" id="remote-question-text" ref={measureQuestion}>
             {asking.question.text}
           </div>
           {/* What yes allows is said right under the question, before how to answer it and before it is given. */}
@@ -580,13 +581,6 @@ export function RemoteChat() {
               <Globe aria-hidden="true" /> {widenNoteFor(asking.question, true)}
             </p>
           )}
-          <p className="question-hint" id="remote-question-hint">
-            {/* A guest answers with one of the pictures offered, or in words: it has no image button of its own. */}
-            {asking.question.images?.length
-              ? `Open a picture to see it larger. The Choose button under a picture answers with it. You can also ${asking.question.choices.length ? 'pick an option, or ' : ''}type your own answer below.`
-              : questionHint({ choices: asking.question.choices, widen: asking.question.widen })}
-            {text.trim() ? ' Your unsent request is kept for afterwards.' : ''}
-          </p>
           {(!!asking.question.images?.length || asking.question.choices.length > 0) && (
             <div className="question-options">
               {/* The pictures it offers come from the host's library as this guest's preview serves it; Choose answers
@@ -608,13 +602,15 @@ export function RemoteChat() {
                     where it was, so the quickest click never widens it, and it carries the site-wide globe. */}
                 {(asking.question.widen ? asking.question.choices.map((c, i) => ({ c, i })).reverse() : asking.question.choices.map((c, i) => ({ c, i }))).map(({ c, i }) => {
                   const widens = !!asking.question.widen && i === 0;
+                  const keeps = !!asking.question.widen && i === asking.question.choices.length - 1;
                   return (
                     <QuestionChoice
                       key={`${i}:${c}`}
                       label={c}
                       description={asking.question.widen ? null : choiceDescription(asking.question, i)}
                       widens={widens}
-                      scopeId="remote-question-scope"
+                      keeps={keeps}
+                      scopeId={asking.question.widen && !keeps ? 'remote-question-scope' : undefined}
                       disabled={answerPending === answerKey}
                       onChoose={() => (answer(c), focusComposer())}
                     />
@@ -622,7 +618,15 @@ export function RemoteChat() {
                 })}
               </div>
               )}
+              {!!asking.question.images?.length && <MissingImageChoices images={asking.question.images} />}
             </div>
+          )}
+          {/* What else to know about answering, after the answers: a typed "yes" allows a wider change, the unsent
+              request is kept. A guest answers with a picture offered or in words; it has no image button of its own. */}
+          {remoteHint && (
+            <p className="question-hint" id="remote-question-hint">
+              {remoteHint}
+            </p>
           )}
         </div>
       )}
@@ -679,7 +683,7 @@ export function RemoteChat() {
             value={composerText}
             placeholder={asking ? 'Type your answer…' : running ? (spent ? 'That was your last request' : 'Draft your next request…') : ask ? 'What would you like to know?' : 'What would you like to change?'}
             aria-label={asking ? 'Your answer' : ask ? 'Your question for the host’s AI' : 'Your request to the host’s AI'}
-            aria-describedby={asking ? `remote-question-text${asking.question.widen ? ' remote-question-scope' : ''} remote-question-hint` : undefined}
+            aria-describedby={asking ? `remote-question-text${asking.question.widen ? ' remote-question-scope' : ''}${remoteHint ? ' remote-question-hint' : ''}` : undefined}
             maxLength={LIVE_AI_TEXT_MAX}
             rows={1}
             // An answer on its way stays as it was sent, to read, until the host takes it or it has to be sent again.

@@ -46,7 +46,7 @@ import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
 import { openMenus, Spinner, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
-import { ImageChips, ImageChoices, TextFileChips } from '../components/ChatImages';
+import { ImageChips, ImageChoices, MissingImageChoices, TextFileChips } from '../components/ChatImages';
 import { QuestionChoice } from '../components/QuestionChoice';
 import { CopyText } from '../components/CopyText';
 import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
@@ -415,17 +415,36 @@ function checkCounts(r: NonNullable<ChatMessage['result']>): string[] {
  */
 const widenNote = (conversation: { messages: ChatMessage[] } | null | undefined, question: Pick<ChatQuestion, 'choices'>, messageId: string) =>
   widenNoteFor(question, !!conversation?.messages.find((m) => m.id === messageId)?.guest);
-/** What allowing a guest's widening question does: that request alone reaches the whole site. */
-const GUEST_WIDEN_NOTE = 'Allowing it lets this request change the whole site.';
+/** What a guest's yes allows: that request alone reaches the whole site. Every widening yes starts "Yes", so the note
+ * names the answer before what it does. */
+const GUEST_WIDEN_NOTE = 'Yes lets this request change the whole site.';
+const HOST_WIDEN_NOTE = 'Yes lets this request change the whole site, and later requests here start from Whole site until you narrow it.';
 /** The page alone a widening question also offers, as its middle choice (orchestrator: yes, that page, no), if any. */
 const singlePageOffered = (question: Pick<ChatQuestion, 'choices'>): string | null => (question.choices.length === 3 ? question.choices[1] : null);
 /** The note under a widening question, for the host's own request or a guest's. */
 export function widenNoteFor(question: Pick<ChatQuestion, 'choices'>, guest: boolean): string {
   const single = singlePageOffered(question);
-  if (!single) return guest ? GUEST_WIDEN_NOTE : 'Allowing it lets this request change the whole site, and later requests in this conversation start from Whole site until you choose something narrower.';
-  const whole = guest ? 'Allowing the whole site lets this request change any part of it.' : 'Allowing the whole site lets this request change any part of it, and later requests in this conversation start from Whole site until you choose something narrower.';
-  return `${whole} ${single} allows that page alone, for this request only.`;
+  const whole = guest ? GUEST_WIDEN_NOTE : HOST_WIDEN_NOTE;
+  return single ? `${whole} ${single} allows that page alone, for this request only.` : whole;
 }
+
+/** Pins a question card's question at its top while the card scrolls, as long as it is short enough to leave the answers
+ * most of the card (a long one scrolls away with them), and keeps `--question-head` at its height, so a focused answer
+ * comes into view below it. A ref for the question's element. */
+export function measureQuestion(el: HTMLElement | null) {
+  const card = el?.parentElement;
+  if (!el || !card) return;
+  const ro = new ResizeObserver(() => {
+    card.style.setProperty('--question-head', `${el.offsetHeight}px`);
+    card.toggleAttribute('data-pinned', el.offsetHeight <= card.clientHeight * 0.4);
+  });
+  ro.observe(el);
+  ro.observe(card);
+  return () => ro.disconnect();
+}
+
+/** Marks a question card scrolled, so its pinned question shows the edge of what passes under it. */
+export const markScrolled = (e: { currentTarget: HTMLElement }) => e.currentTarget.toggleAttribute('data-scrolled', e.currentTarget.scrollTop > 0);
 
 /** A record without one key, the same record when it has none. */
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -1058,6 +1077,34 @@ export function Chat() {
   // waits, when the composer's answer box has no model to show; otherwise the composer names both, and the model menu
   // says what the running request went to.
   const runModelShown = !!inFlight && (!next || !sameRecipient(inFlight, next) || !!asking);
+  // The footnote under a waiting question's answers, when there is something the answers and the composer do not say.
+  const askingHint = asking
+    ? [questionHint(asking.question, reviewing), answerElsewhere && inFlight ? `Your answer goes to ${turnModelText(inFlight)}, which asked.` : '', draft.trim() || images.length || textFiles.length ? 'Your unsent message is kept for afterwards.' : ''].filter(Boolean).join(' ')
+    : '';
+  // A question waiting in the card below: the strip steps back to status lines over it (another thread's strip never does).
+  const stripAsking = waiting && !!asking;
+  const stripTarget = stripDetail ? (
+    <span className={`run-target${stripReach ? ` ${stripReach}` : ''}`}>
+      <StripParts
+        text={stripDetail}
+        lead={stripReach === 'site' ? <Globe aria-hidden="true" /> : stripReach === 'def' ? <Component aria-hidden="true" /> : stripReach === 'shared' ? sentShell === 'footer' ? <PanelBottom aria-hidden="true" /> : <PanelTop aria-hidden="true" /> : null}
+      />
+    </span>
+  ) : null;
+  // The model it went to, when shown, in the quiet line a turn's model takes under the turn, beside Stop. It wraps as
+  // one piece, so "OpenAI ·" is never left at the end of a line without its model.
+  const stripModel = inFlight ? (
+    runModelShown ? (
+      <Tooltip label={fullModelId(inFlight)}>
+        <span className="run-model">
+          <span className="sr-only">Sent to </span>
+          <StripParts text={turnModelText(inFlight)} lead={<Cpu aria-hidden="true" />} />
+        </span>
+      </Tooltip>
+    ) : (
+      <span className="sr-only">Sent to {turnModelText(inFlight)}</span>
+    )
+  ) : null;
   // What a message can attach from Assets: its images and downloadable documents (#1924). A font file is attached by dropping it, not picked here.
   const attachable = Object.values(st.assets.assets)
     .flatMap((a) => {
@@ -2021,6 +2068,57 @@ export function Chat() {
       : `Page text and structure go to ${configured && provider ? provider.label : 'the provider you choose'}.`;
   const privacyMore = `${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`;
 
+  const runStrip = runHere ? (
+    // Two rows: what the AI is doing now has the whole first row, and what it may change sits under it with Stop at
+    // its end, beside the composer. Once stopping, Stop's room is kept, empty, so nothing rewraps and the box holds
+    // its height. While its question waits in the card below, the strip steps back to plain status lines over the
+    // card: the pause and Stop on one row, what it may change and the model it went to on the next, so the card's
+    // question is the first thing read and only the card is a box.
+    <div className={`run-strip${waiting ? ' waiting' : ''}${stripAsking ? ' asking' : ''}${runStatus === 'stopping' ? ' stopping' : ''}${runModelShown ? ' with-model' : ''}`} data-run-id={activeRunId ?? undefined}>
+      {/* The one live indicator: it turns while the AI works and stops when it waits on you. Stopping starts it
+          afresh, so its few last turns are counted from the press. */}
+      <span className="run-icon" aria-hidden="true">
+        {waiting ? <CircleHelp /> : <Spinner key={runStatus === 'stopping' ? 'stopping' : 'working'} decorative />}
+      </span>
+      <span className="run-phase">{stripAsking ? 'Paused' : phase}</span>
+      {stripAsking ? (
+        <span className="run-meta">
+          {stripTarget}
+          {stripModel}
+        </span>
+      ) : (
+        <>
+          {stripTarget}
+          {stripModel}
+        </>
+      )}
+      {/* Stopping an edit puts the site back as it was before the request, so the button says so. Once it is
+          stopping there is nothing left to press. Quiet, as on the canvas: the run's words lead, and a question
+          waiting below holds the one filled answer. */}
+      {runStatus === 'stopping' ? (
+        <span className="run-actions held" aria-hidden="true">
+          <span className="btn btn-sm btn-ghost run-stop">
+            <Square fill="currentColor" /> {runMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
+          </span>
+        </span>
+      ) : (
+        <span className="run-actions">
+          <Tooltip state={runMode === 'ask' ? 'Stops this question' : capturing ? 'Stops capturing the client review edition; the changes are kept' : 'Stops this request and undoes its changes'}>
+            <button
+              className="btn btn-sm btn-ghost run-stop"
+              onClick={() => {
+                // This request only: one that ended meanwhile is not followed by another being stopped.
+                if (activeRunId) stopRun(activeRunId);
+                focusComposer();
+              }}
+            >
+              <Square fill="currentColor" aria-hidden="true" /> {runMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
+            </button>
+          </Tooltip>
+        </span>
+      )}
+    </div>
+  ) : null;
   return (
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
     <div className={`chat${asking ? ' asking' : ''}`}>
@@ -2250,64 +2348,8 @@ export function Chat() {
           </span>
         </div>
       )}
-      {runHere && (
-        // Two rows: what the AI is doing now has the whole first row, and what it may change sits under it with Stop at
-        // its end, beside the composer. Once stopping, Stop's room is kept, empty, so nothing rewraps and the box holds
-        // its height.
-        <div className={`run-strip${waiting ? ' waiting' : ''}${runStatus === 'stopping' ? ' stopping' : ''}${runModelShown ? ' with-model' : ''}`} data-run-id={activeRunId ?? undefined}>
-          {/* The one live indicator: it turns while the AI works and stops when it waits on you. Stopping starts it
-              afresh, so its few last turns are counted from the press. */}
-          <span className="run-icon" aria-hidden="true">
-            {waiting ? <CircleHelp /> : <Spinner key={runStatus === 'stopping' ? 'stopping' : 'working'} decorative />}
-          </span>
-          <span className="run-phase">{phase}</span>
-          {stripDetail && (
-            <span className={`run-target${stripReach ? ` ${stripReach}` : ''}`}>
-              <StripParts
-                text={stripDetail}
-                lead={stripReach === 'site' ? <Globe aria-hidden="true" /> : stripReach === 'def' ? <Component aria-hidden="true" /> : stripReach === 'shared' ? sentShell === 'footer' ? <PanelBottom aria-hidden="true" /> : <PanelTop aria-hidden="true" /> : null}
-              />
-            </span>
-          )}
-          {/* The model it went to, when shown, in the quiet line a turn's model takes under the turn, beside Stop. */}
-          {inFlight &&
-            (runModelShown ? (
-              <Tooltip label={fullModelId(inFlight)}>
-                <span className="run-model">
-                  <span className="sr-only">Sent to </span>
-                  <StripParts text={turnModelText(inFlight)} lead={<Cpu aria-hidden="true" />} />
-                </span>
-              </Tooltip>
-            ) : (
-              <span className="sr-only">Sent to {turnModelText(inFlight)}</span>
-            ))}
-          {/* Stopping an edit puts the site back as it was before the request, so the button says so. Once it is
-              stopping there is nothing left to press. Quiet, as on the canvas: the run's words lead, and a question
-              waiting below holds the one filled answer. */}
-          {runStatus === 'stopping' ? (
-            <span className="run-actions held" aria-hidden="true">
-              <span className="btn btn-sm btn-ghost run-stop">
-                <Square fill="currentColor" /> {runMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
-              </span>
-            </span>
-          ) : (
-            <span className="run-actions">
-              <Tooltip state={runMode === 'ask' ? 'Stops this question' : capturing ? 'Stops capturing the client review edition; the changes are kept' : 'Stops this request and undoes its changes'}>
-                <button
-                  className="btn btn-sm btn-ghost run-stop"
-                  onClick={() => {
-                    // This request only: one that ended meanwhile is not followed by another being stopped.
-                    if (activeRunId) stopRun(activeRunId);
-                    focusComposer();
-                  }}
-                >
-                  <Square fill="currentColor" aria-hidden="true" /> {runMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
-                </button>
-              </Tooltip>
-            </span>
-          )}
-        </div>
-      )}
+      {/* Above the notes while the AI works; right over its question while one waits, so nothing comes between them. */}
+      {!stripAsking && runStrip}
       {configured && provider?.warning && (
         <div className="scope-note danger" role="status">
           <TriangleAlert />
@@ -2413,11 +2455,12 @@ export function Chat() {
           )}
         </div>
       )}
+      {stripAsking && runStrip}
       {/* Shown whenever a question waits, even if the provider was changed meanwhile: the run still needs it. */}
       {asking && (
         // The question waiting for an answer sits by the composer, which answers it; a choice answers it in one click.
-        <div className="question-card" role="group" aria-labelledby="ai-question-text" data-run-id={asking.runId} data-message-id={asking.messageId} data-question-id={asking.question.id}>
-          <div className="question-text" id="ai-question-text">
+        <div className="question-card" role="group" aria-labelledby="ai-question-text" onScroll={markScrolled} data-run-id={asking.runId} data-message-id={asking.messageId} data-question-id={asking.question.id}>
+          <div className="question-text" id="ai-question-text" ref={measureQuestion}>
             {asking.question.text}
           </div>
           {/* What the app asks the author to allow, as it would be written or sent: an endpoint's code or test request (#1974). */}
@@ -2432,24 +2475,14 @@ export function Chat() {
               <Globe aria-hidden="true" /> {widenNote(conversation, asking.question, asking.messageId)}
             </p>
           )}
-          {/* How to answer sits with the question, ahead of the options, so it is never scrolled out of sight. */}
-          <p className="question-hint" id="ai-question-hint">
-            {/* A picture opens larger and a labelled Choose answers, which the hint says in the same words everywhere. */}
-            {questionHint(asking.question, reviewing)}
-            {answerElsewhere && inFlight ? ` Your answer goes to ${turnModelText(inFlight)}, which asked.` : ''}
-            {draft.trim() || images.length || textFiles.length ? ' Your unsent message is kept for afterwards.' : ''}
-          </p>
           {/* A collaborator's request never gets code, whatever the host's setting, so only the user's own offers it. */}
           {!msgs.find((m) => m.id === asking.messageId)?.guest && SAYS_DEVELOPER_MODE.test(asking.question.text) && <DeveloperModeOffer waiting />}
           {/* The app's question about where forms send is answered in its own dialog, which shows each address before
-              and after (#1130); the card opens it again. Only the options scroll, so a long list never scrolls the
-              question and its instructions out of sight. */}
+              and after (#1130); the card opens it again. A long list scrolls the card under its pinned question. */}
           {asking.question.formRouting ? (
             <div className="question-options">
               <div className="choices">
-                <button className="choice" onClick={() => requestRoutingReview()}>
-                  <span>Review changes</span>
-                </button>
+                <QuestionChoice label="Review changes" onChoose={() => requestRoutingReview()} />
               </div>
             </div>
           ) : (offeredImages(asking.question).length > 0 || asking.question.choices.length > 0) && (
@@ -2471,6 +2504,7 @@ export function Chat() {
                       globe of the note above it. The answers sent are the choices as asked. */}
                   {(asking.question.widen ? asking.question.choices.map((c, i) => ({ c, i })).reverse() : asking.question.choices.map((c, i) => ({ c, i }))).map(({ c, i }) => {
                     const widens = !!asking.question.widen && i === 0;
+                    const keeps = !!asking.question.widen && i === asking.question.choices.length - 1;
                     // A described choice answers with its label alone (#2537).
                     return (
                       <QuestionChoice
@@ -2478,7 +2512,8 @@ export function Chat() {
                         label={c}
                         description={asking.question.widen ? null : choiceDescription(asking.question, i)}
                         widens={widens}
-                        scopeId="ai-question-scope"
+                        keeps={keeps}
+                        scopeId={asking.question.widen && !keeps ? 'ai-question-scope' : undefined}
                         onChoose={() => {
                           void answer(asking, c, false);
                           focusComposer();
@@ -2488,7 +2523,15 @@ export function Chat() {
                   })}
                 </div>
               )}
+              <MissingImageChoices images={offeredImages(asking.question)} />
             </div>
+          )}
+          {/* What else to know about answering, after the answers as a footnote: a typed "yes" allows a wider change, who
+              the answer goes to, the unsent message kept. The answers and the composer already say how to answer. */}
+          {askingHint && (
+            <p className="question-hint" id="ai-question-hint">
+              {askingHint}
+            </p>
           )}
         </div>
       )}
@@ -2667,7 +2710,7 @@ export function Chat() {
                         : 'What would you like to change?'
             }
             aria-label={asking ? 'Your answer' : 'Message'}
-            aria-describedby={asking ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''} ai-question-hint` : [`${headroomId}-sends`, headroom ? headroomId : '', scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : ''].filter(Boolean).join(' ')}
+            aria-describedby={asking ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''}${askingHint ? ' ai-question-hint' : ''}` : [`${headroomId}-sends`, headroom ? headroomId : '', scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : ''].filter(Boolean).join(' ')}
             rows={1}
             // The `@` menu (#1999) lists what can be named; the cursor stays in the text while its rows are chosen.
             aria-autocomplete={asking ? undefined : 'list'}
