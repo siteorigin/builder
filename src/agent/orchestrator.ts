@@ -4046,6 +4046,7 @@ export class Orchestrator {
       ...(endpointHost ? { endpoints: endpointHost } : {}),
       attachedFile: (id) => attachedFiles.get(id) ?? null,
       ...(webPages ? { webPages: { read: (url: string) => webPages.read(url), room: () => webRoom.left(turns), took: (chars: number) => webRoom.took(chars) } } : {}),
+      ...(webPages ? { siteMaps: { map: (url: string) => webPages.map(url), grant: (urls: string[]) => webPages.grant(urls), room: () => webRoom.left(turns), took: (chars: number) => webRoom.took(chars) } } : {}),
       ...(groupPossible('download') ? { makeDownload: (file: { name: string; format: DownloadFormat; content: string; bytes: number }) => keepDownload(file) } : {}),
       ask: (question, choices, widenScope, images, descriptions) => askUser(question, choices, widenScope, images, 'running', undefined, undefined, descriptions),
       // The app's own question (#1964, #1974), worded by the tool from what the main process found, with what it would

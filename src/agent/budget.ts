@@ -201,6 +201,11 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const from = Number(body?.offset ?? args.offset ?? 0);
     return { ...base, target, range: [from, Number(body?.nextOffset ?? body?.total ?? from)] };
   }
+  if (item.name === 'map_website') {
+    // A site's map (#3282), kept by the run: only a later result of the same view of it, from the same offset, stands in.
+    const exclude = Array.isArray(args.exclude) ? [...args.exclude].map(String).sort() : [];
+    return { ...base, target: `map:${JSON.stringify([String(body?.origin ?? args.url ?? ''), exclude, Number(args.limit ?? 0), Number(body?.offset ?? args.offset ?? 0)])}` };
+  }
   if (item.name === 'audit_performance') {
     // The page it was narrowed to, the part it showed, and the measurement it read: a newer export is a new read.
     const route = body?.scope?.route ?? args.route ?? null;
@@ -290,6 +295,7 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     const name = typeof body?.name === 'string' ? ` "${body.name.slice(0, 60)}"` : '';
     return `read_attached_file${name} (fileId ${String(body?.fileId ?? args.fileId).slice(0, 40)}), characters ${at}–${end}${of}. Read this part again (offset ${at}) before relying on its text.`;
   }
+  if (read.name === 'map_website') return `map_website ${String(args.url).slice(0, 2048)} from offset ${Number(body?.offset ?? args.offset ?? 0)}. Map it again the same way before relying on it.`;
   if (read.name === 'fetch_web_page') {
     const part = args.part ? `, ${String(args.part)} from offset ${Number(body?.offset ?? args.offset ?? 0)}` : '';
     return `fetch_web_page ${String(body?.url ?? args.url).slice(0, 2048)}${part}. Fetch it again the same way before relying on it.`;
@@ -454,7 +460,7 @@ export function applyContextBudget(
       // long file through, and parts that fit together are never given up (#1925).
       for (const r of reads) {
         if (opts.evictAttached === false || collapsed.has(r) || r.index >= protectedFrom || window - estimate >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)) continue;
-        if (r.name === 'read_attached_file' || r.name === 'fetch_web_page') {
+        if (r.name === 'read_attached_file' || r.name === 'fetch_web_page' || r.name === 'map_website') {
           collapse(r);
           collapsed.add(r);
         }
@@ -482,7 +488,7 @@ export function collapseOldestAttached(items: CanonicalItem[], revision?: number
   const protectedFrom = assistants.length ? assistants[Math.max(0, assistants.length - PROTECTED_TURNS)] : 0;
   for (let i = 0; i < protectedFrom; i++) {
     const it = items[i];
-    if (it.kind !== 'tool_result' || (it.name !== 'read_attached_file' && it.name !== 'fetch_web_page')) continue;
+    if (it.kind !== 'tool_result' || (it.name !== 'read_attached_file' && it.name !== 'fetch_web_page' && it.name !== 'map_website')) continue;
     const args = argsByCall.get(it.callId) ?? {};
     const read = describeRead(it, i, args);
     if (!read) continue;
