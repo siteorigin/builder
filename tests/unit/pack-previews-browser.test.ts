@@ -15,6 +15,7 @@ import { generateProject, pageFile } from '@generator/index';
 import { packFileInfo } from '../../src/main/packs/files';
 import { frameOf, inkBoundsSource, previewHtml, previewProject, renderPreviews } from '../../scripts/packs/previews';
 import { restorePacks } from './fixtures/packs';
+import { ARTICLE_HEADER, ARTICLE_LIST, ARTICLES_THEME, registerArticlesTheme } from './fixtures/articles-designs';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const dirs: string[] = [];
@@ -50,20 +51,21 @@ async function coverage(webp: Buffer): Promise<{ width: number; height: number }
 }
 
 describe('the pages theme thumbnails are drawn from', () => {
-  it('give the Article header an article to show, kept out of the post lists beside it', () => {
-    const { pack } = foundation();
-    const { state, cases } = previewProject(pack);
-    const header = cases.find((c) => c.componentId === 'content.article' && !c.axis)!;
+  it('give an article header an article to show, kept out of the post lists beside it', () => {
+    // Foundation ships no section that reads the article feeds (#2319): a theme with an article list and header does.
+    registerArticlesTheme();
+    const { state, cases } = previewProject(findTheme(ARTICLES_THEME)!);
+    const header = cases.find((c) => c.componentId === ARTICLE_HEADER && !c.axis)!;
     expect(state.pages[header.pageId].article).toMatchObject({ byline: expect.any(String), excerpt: expect.any(String), hidden: true });
     const html = generateProject(state).get(pageFile(state.pages[header.pageId]))!;
     expect(html).toContain('By the studio team');
     // Blocks are marked so they are shown at a column's width; sections are not.
     expect(cases.find((c) => c.componentId === 'block.stat')?.block).toBe(true);
     expect(header.block).toBe(false);
-    // Post sections list a few published posts, and news lists a few listed articles.
+    // Post sections list a few published posts, and article lists a few listed articles.
     const list = cases.find((c) => c.componentId === 'blog.list' && !c.axis)!;
     expect(generateProject(state).get(pageFile(state.pages[list.pageId]))).toContain('How we plan a first visit');
-    const news = cases.find((c) => c.componentId === 'content.news' && !c.axis)!;
+    const news = cases.find((c) => c.componentId === ARTICLE_LIST && !c.axis)!;
     expect(generateProject(state).get(pageFile(state.pages[news.pageId]))).toContain('A season of new projects');
   });
 });
@@ -88,7 +90,7 @@ describe.skipIf(!browserInstalled)('theme thumbnails', () => {
 
   it('fill the frame with a block and with a short section', async () => {
     const { pack, files } = foundation();
-    const shown = new Set(['block.stat', 'block.feature', 'block.signup', 'content.article', 'blog.list']);
+    const shown = new Set(['block.stat', 'block.feature', 'block.signup', 'intro.page', 'blog.list']);
     const small = { ...pack, components: pack.components.filter((c) => shown.has(c.componentId!) || c.category === 'shell') };
     const cache = mkdtempSync(join(tmpdir(), 'so-pack-previews-test-'));
     dirs.push(cache);
@@ -99,7 +101,7 @@ describe.skipIf(!browserInstalled)('theme thumbnails', () => {
       const meta = await sharp(bytes.get(file)!).metadata();
       expect([meta.width, meta.height], id).toEqual([320, 200]);
       const c = await coverage(bytes.get(file)!);
-      // Before, a Stat card covered the window's width and a tenth of its height, and the Article header a third.
+      // Before, a Stat card covered the window's width and a tenth of its height, and a short section a third.
       expect(c.width, `${id} across: ${JSON.stringify(c)}`).toBeGreaterThan(0.5);
       expect(c.height, `${id} down: ${JSON.stringify(c)}`).toBeGreaterThan(0.4);
     }

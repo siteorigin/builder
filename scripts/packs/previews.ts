@@ -87,8 +87,8 @@ const SAMPLE_POSTS = [
 ];
 
 /**
- * What an article's page says about itself, for a section that reads its own page (the Article header): kept out of
- * news lists, so the post sections beside it list the sample posts alone.
+ * What an article's page says about itself, for a section that reads its own page (an article header): kept out of
+ * article lists, so the post sections beside it list the sample posts alone.
  */
 const SAMPLE_ARTICLE = { title: 'Notes from the studio', article: { date: '2025-06-12', byline: 'By the studio team', excerpt: 'A closer look at the materials and small details that shape our work.', hidden: true } };
 
@@ -106,7 +106,7 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
     for (const [i, post] of SAMPLE_POSTS.entries()) entryCreate(state, { type: 'entry.create', collectionId: POSTS_COLLECTION_ID, entryId: `en_preview${i}`, ...post, author: 'Studio team', draft: false });
   }
   const template = state.pages[state.site.homePageId];
-  // News lists draw their rows from the site's dated article pages: a few, published and listed, that no case shows.
+  // Article lists draw their rows from the site's dated article pages: a few, published and listed, that no case shows.
   if (pack.components.some((def) => Object.values(def.properties).some((prop) => prop.type === 'list' && prop.feed === 'articles'))) {
     for (const [i, post] of SAMPLE_POSTS.entries()) {
       const pageId = `pg_article${i}`;
@@ -115,7 +115,7 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
     }
   }
   const cases: Case[] = [];
-  // Every section and block the pack ships, the retired ones included (#2318): placed ones still show their thumbnail.
+  // Every section and block the pack ships.
   for (const entry of pack.components.filter((c) => c.category !== 'shell')) {
     const def = state.components[installComponent(state, entry.componentId)];
     const options = [undefined, ...Object.entries(def.variantAxes ?? {}).flatMap(([axis, a]) => Object.keys(a.options).filter((o) => o !== a.default).map((option) => ({ axis, option })))];
