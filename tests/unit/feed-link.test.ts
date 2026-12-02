@@ -41,8 +41,8 @@ describe('a link to the site’s RSS feed', () => {
     expect(linkToTarget(FEED, state.pages)).toBe('/rss.xml');
     expect(normalizeRichText('Follow [the feed](/rss.xml).', state, 'Text')).toEqual([{ type: 'p', spans: [{ text: 'Follow ' }, { text: 'the feed', link: FEED }, { text: '.' }] }]);
     const read = articleLinks(state);
-    expect(read.link('/rss.xml', false)).toEqual(FEED);
-    expect(read.link(`so-link:${JSON.stringify(FEED)}`, false)).toEqual(FEED);
+    expect(read.link('/rss.xml', false, [])).toEqual(FEED);
+    expect(read.link(`so-link:${JSON.stringify(FEED)}`, false, [])).toEqual(FEED);
     expect(describeLink(state, FEED)).toBe('RSS feed (/rss.xml)');
   });
 
