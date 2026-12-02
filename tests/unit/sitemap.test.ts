@@ -38,7 +38,7 @@ function singleLanguage() {
   const { state, services, home } = seoSite();
   const s = run(
     state,
-    { type: 'page.create', pageId: 'pg_opening', title: 'Opening day', route: '/opening-day/', starter: 'article', articleDate: '2027-01-10' },
+    { type: 'page.create', pageId: 'pg_opening', title: 'Opening day', route: '/opening-day/', articleDate: '2027-01-10' },
     { type: 'page.create', pageId: 'pg_hidden', title: 'Thank you', route: '/thank-you/' },
     { type: 'page.update', pageId: 'pg_hidden', noindex: true },
     { type: 'page.create', pageId: 'pg_copied', title: 'Press', route: '/press/' },
