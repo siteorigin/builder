@@ -627,7 +627,8 @@ export function Tabs<T extends string>({
   disabled = false
 }: {
   value: T;
-  options: Array<{ value: T; label: ReactNode; icon?: ReactNode; extra?: ReactNode; panel: () => ReactNode }>;
+  /** `hint`: a short state worth saying about a tab (files missing), its tooltip and description; the name stays the label. */
+  options: Array<{ value: T; label: ReactNode; icon?: ReactNode; extra?: ReactNode; hint?: string; panel: () => ReactNode }>;
   onChange: (v: T) => void;
   label: string;
   idBase: string;
@@ -659,13 +660,22 @@ export function Tabs<T extends string>({
   return (
     <>
       <div ref={ref} className={className} role="tablist" aria-label={label} onKeyDown={move}>
-        {options.map((o) => (
-          <button key={o.value} id={`${idBase}-tab-${o.value}`} role="tab" className={className === 'tabs' ? 'tab' : 'dock-tab'} aria-selected={value === o.value} aria-controls={`${idBase}-panel-${o.value}`} aria-disabled={(disabled && value !== o.value) || undefined} tabIndex={value === o.value ? 0 : -1} onClick={() => !disabled && onChange(o.value)}>
-            {o.icon}
-            {o.label}
-            {o.extra}
-          </button>
-        ))}
+        {options.map((o) => {
+          const tab = (
+            <button key={o.value} id={`${idBase}-tab-${o.value}`} role="tab" className={className === 'tabs' ? 'tab' : 'dock-tab'} aria-selected={value === o.value} aria-controls={`${idBase}-panel-${o.value}`} aria-disabled={(disabled && value !== o.value) || undefined} tabIndex={value === o.value ? 0 : -1} onClick={() => !disabled && onChange(o.value)}>
+              {o.icon}
+              {o.label}
+              {o.extra}
+            </button>
+          );
+          return o.hint ? (
+            <Tooltip key={o.value} state={o.hint}>
+              {tab}
+            </Tooltip>
+          ) : (
+            tab
+          );
+        })}
       </div>
       {panelsStyle ? <div style={panelsStyle}>{panels}</div> : panels}
     </>

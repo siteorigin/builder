@@ -134,10 +134,10 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         for (const kind of ['images', 'videos', 'fonts', 'documents', 'audio']) {
           const tab = page.locator(`#asset-section-tab-${kind}`);
           const box = (await tab.boundingBox())!;
-          // Tabs never overlap one another; whatever does not fit the bar is reached by scrolling it, never clipped or hidden.
+          // Tabs never overlap one another, and all five are inside the sidebar before any is chosen, down to its narrowest.
           expect(box.x, `${kind} overlaps the tab before it`).toBeGreaterThanOrEqual(last - 0.5);
           last = box.x + box.width;
-          if (width >= 232) expect(box.x + box.width, kind).toBeLessThanOrEqual(panel.x + panel.width);
+          expect(box.x + box.width, `${kind} is outside the sidebar`).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
           expect(await tab.evaluate((e) => (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (e as unknown as { clientWidth: number }).clientWidth), `${kind} is clipped`).toBe(true);
           await tab.click({ timeout: 2_000 });
           const after = (await tab.boundingBox())!;
@@ -145,9 +145,9 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
           expect(after.x, kind).toBeGreaterThanOrEqual(panel.x - 0.5);
           expect(await tab.getAttribute('aria-selected')).toBe('true');
         }
-        // The tabs keep a full name for assistive technology, whichever form is drawn.
-        expect(await page.getByRole('tab', { name: 'Documents', exact: true }).count()).toBe(1);
-        expect(await page.locator('#asset-section-tab-documents .asset-tab-short[aria-hidden]').isVisible()).toBe(true);
+        // The short form is the word on screen and starts the tab's name, which still says the whole word (WCAG 2.5.3).
+        expect(await page.getByRole('tab', { name: 'Docs (Documents)', exact: true }).count()).toBe(1);
+        expect(await page.locator('#asset-section-tab-documents .asset-tab-short').isVisible()).toBe(true);
         expect(await page.locator('#asset-section-tab-documents .asset-tab-long').isVisible()).toBe(false);
       } finally {
         await close();
@@ -161,7 +161,8 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       const { page, close } = await open(width, narrow);
       try {
         await page.locator('#asset-section-tab-fonts').click();
-        const add = page.getByRole('button', { name: 'Add fonts' });
+        // The head's Add, not the empty state's drop target, which is named for the same action.
+        const add = page.locator('.panel-head').getByRole('button', { name: 'Add fonts' });
         await add.waitFor();
         const panel = (await page.locator('.side-panel').boundingBox())!;
         const box = (await add.boundingBox())!;
