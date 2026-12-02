@@ -22,6 +22,7 @@ import { graphScriptText } from '@generator/seo-graph';
 import { publishedState } from '@generator/index';
 import { entryNounLower } from '@shared/collections';
 import { nameOf } from './sharing';
+import { siteNameIn } from '@shared/site-text';
 import { summarizeGraph, type GraphSection } from './structured-summary';
 
 /**
@@ -167,7 +168,8 @@ function previewOf(state: ProjectState, meta: DocumentPreview['meta'], what: str
     meta,
     serp: serpSnippet({ title: meta.title, description: meta.description, datePrefix: date ?? undefined }),
     address: serpAddress(meta.url, meta.route),
-    siteName: seoText(state.site.name),
+    // The site's name in the document's language, as its title ends with it (shared/site-text.ts).
+    siteName: seoText(siteNameIn(state.site, meta.language)),
     date,
     card: {
       host,

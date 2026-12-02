@@ -1,0 +1,65 @@
+/**
+ * The site's name and default search description in each of its other languages (#3127). A bilingual site names
+ * itself in each language, so a page in Arabic ends its title with the Arabic name and falls back to the Arabic
+ * description. The site's own language always uses `SiteDoc.name` and `SiteDoc.description`; another language uses
+ * the author's wording for that exact language, then for its primary language ("ar" for "ar-EG"), then the site's own.
+ */
+import type { SiteDoc, SiteTextFields } from './types';
+import { siteLanguage } from './languages';
+import { TEXT_LIMITS } from './text-limits';
+
+/** The pieces kept per language. */
+export const SITE_TEXT_KEYS = ['name', 'description'] as const;
+export type SiteTextKey = (typeof SITE_TEXT_KEYS)[number];
+
+/** The longest each piece may be, as the site's own name and description are. */
+export const SITE_TEXT_LIMITS: Record<SiteTextKey, number> = { name: TEXT_LIMITS.siteName, description: TEXT_LIMITS.siteDescription };
+
+/** The key a language's wording is kept under: its code in lower case. */
+export const siteTextLanguage = (code: string): string => code.toLowerCase();
+
+/** A piece as it is used: trimmed, or empty when it says nothing. */
+export function ownSiteText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** The author's wording for exactly `language` (keys written by hand in another case count too), pieces that say nothing left out. */
+export function ownSiteTextFor(site: Pick<SiteDoc, 'siteText'>, language: string): SiteTextFields {
+  const all = site.siteText;
+  if (!all || typeof all !== 'object' || Array.isArray(all)) return {};
+  const code = siteTextLanguage(language);
+  const keys = Object.keys(all)
+    .filter((k) => siteTextLanguage(k) === code)
+    .sort((a, b) => (a === code ? -1 : b === code ? 1 : a < b ? -1 : a > b ? 1 : 0));
+  const out: SiteTextFields = {};
+  for (const key of keys) {
+    const entry: unknown = all[key];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    for (const piece of SITE_TEXT_KEYS) {
+      const text = ownSiteText((entry as Record<string, unknown>)[piece]);
+      if (text && !out[piece]) out[piece] = text;
+    }
+  }
+  return out;
+}
+
+/** Whether `language` is the site's own, whose name and description are the site's. */
+export const isSiteLanguage = (site: Pick<SiteDoc, 'language'>, language: string) => siteTextLanguage(language) === siteTextLanguage(siteLanguage(site));
+
+/** The author's wording a page in `language` uses for one piece: that language's, then its primary language's; empty when neither has any. */
+function localized(site: Pick<SiteDoc, 'language' | 'siteText'>, language: string, piece: SiteTextKey): string {
+  if (typeof language !== 'string' || !language || isSiteLanguage(site, language)) return '';
+  const code = siteTextLanguage(language);
+  const primary = code.split('-')[0];
+  return ownSiteTextFor(site, code)[piece] || (primary !== code && !isSiteLanguage(site, primary) ? ownSiteTextFor(site, primary)[piece] : '') || '';
+}
+
+/** The site's name as a page in `language` shows it: the author's name for that language, else the site's own. */
+export function siteNameIn(site: Pick<SiteDoc, 'name' | 'language' | 'siteText'>, language: string): string {
+  return localized(site, language, 'name') || (typeof site.name === 'string' ? site.name : '');
+}
+
+/** The site's default search description for a page in `language`: the author's for that language, else the site's own. */
+export function siteDescriptionIn(site: Pick<SiteDoc, 'description' | 'language' | 'siteText'>, language: string): string {
+  return localized(site, language, 'description') || (typeof site.description === 'string' ? site.description : '');
+}

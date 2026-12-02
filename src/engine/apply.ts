@@ -31,7 +31,9 @@ import type {
   RichText,
   VariantAxis
 } from '@shared/types';
-import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, NotFoundLink, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
+import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, NotFoundLink, SiteIntegrations, SiteRedirect, SiteSearchSettings, SiteTextFields } from '@shared/types';
+import { SITE_TEXT_KEYS, SITE_TEXT_LIMITS, isSiteLanguage, ownSiteText, ownSiteTextFor, siteTextLanguage } from '@shared/site-text';
+import { tooLongMessage } from '@shared/text-limits';
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
 import { handoverPublication } from '@shared/handover-note';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
@@ -4420,6 +4422,7 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     else s.deployTarget = op.deployTarget;
   }
   if (op.visitorText) setVisitorText(s, op.visitorText.language, op.visitorText.text);
+  if (op.siteText) setSiteText(s, op.siteText);
   // The crawler policy (shared/crawler-policy.ts) is kept only while it differs from the default.
   if (op.crawlerPolicy !== undefined) {
     const next = patchCrawlerPolicy(s.crawlerPolicy, op.crawlerPolicy);
@@ -4531,6 +4534,35 @@ function setVisitorText(site: ProjectState['site'], language: string, text: Reco
   else delete all[code];
   if (Object.keys(all).length) site.visitorText = all;
   else delete site.visitorText;
+}
+
+/**
+ * Sets the site's name and default search description in one of its other languages (shared/site-text.ts). Only the
+ * pieces given change; "" puts back the site's own. A language left with neither is dropped, as is the whole map once it
+ * is empty. The site's own language has no entry: its name and description are the site's.
+ */
+function setSiteText(site: ProjectState['site'], patch: NonNullable<Op<'site.update'>['siteText']>): void {
+  const { language } = patch;
+  if (!isLanguageCode(language)) fail(LANGUAGE_CODE_ERROR);
+  if (isSiteLanguage(site, language)) fail(`${language} is the site's own language: set its name and description with name and description.`);
+  const code = siteTextLanguage(language);
+  const all: Record<string, SiteTextFields> = site.siteText && typeof site.siteText === 'object' && !Array.isArray(site.siteText) ? { ...site.siteText } : {};
+  // The language's wording as the site reads it, under its lower-case code: a key written by hand in another case is
+  // folded in, and pieces that say nothing are dropped.
+  const own = ownSiteTextFor({ siteText: all }, code);
+  for (const key of Object.keys(all)) if (siteTextLanguage(key) === code) delete all[key];
+  for (const piece of SITE_TEXT_KEYS) {
+    const given = patch[piece];
+    if (given === undefined) continue;
+    const text = ownSiteText(given);
+    if (text.length > SITE_TEXT_LIMITS[piece]) fail(tooLongMessage(text.length, SITE_TEXT_LIMITS[piece]));
+    if (text) own[piece] = text;
+    else delete own[piece];
+  }
+  if (Object.keys(own).length) all[code] = own;
+  else delete all[code];
+  if (Object.keys(all).length) site.siteText = all;
+  else delete site.siteText;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,4 +1,7 @@
 import type { PageDoc, ProjectState } from '@shared/types';
+import { pageLanguage } from '@shared/languages';
+import { defaultPageTitle } from '@shared/sharing';
+import { siteDescriptionIn } from '@shared/site-text';
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -24,7 +27,6 @@ import { LengthMeter, SeoFieldAiAction, type SeoFieldAi, type TypedSeoOn } from 
  * (guestSeoScope, #2187): the rest shows, locked.
  */
 export function PageSearchFields({ page, state, draft, upd, on, doc, ids = 'page-seo', ai }: { page: PageDoc; state: ProjectState; draft: boolean; upd: PageUpd; on: TypedSeoOn; doc: DocumentPreview | null; ids?: string; ai?: SeoFieldAi }) {
-  const isHome = page.id === state.site.homePageId;
   const outer = useLockedFields();
   const scope = useStore(guestSeoScope);
   const textLocked = outer || scope === 'none';
@@ -37,7 +39,9 @@ export function PageSearchFields({ page, state, draft, upd, on, doc, ids = 'page
   const base = publicUrl(state.site);
   const ownUrl = base ? base + routeUrl(page.route) : null;
   // What results and the browser tab show while it has no title of its own, said in the field too.
-  const defaultTitle = isHome ? state.site.name : `${page.title} · ${state.site.name}`;
+  const defaultTitle = defaultPageTitle(state, page);
+  // The site's description in the page's language, which it falls back to.
+  const siteDescription = siteDescriptionIn(state.site, pageLanguage(state.site, page));
   // Locked, the explanation says which image is in use, never what to do about it.
   const imageInfo = `${hostLocked ? sharing.imageNote.replace(/ Choose (one|another)[^.]*\.$/, '') : sharing.imageNote} ${SHARING_IMAGE_SHAPE}`;
   // Each text field's AI action (#3109), named by what the field shows now, typed or saved.
@@ -49,7 +53,7 @@ export function PageSearchFields({ page, state, draft, upd, on, doc, ids = 'page
         <DraftInput prose id={`${ids}-title`} limit={TEXT_LIMITS.seoTitle} keep={`page:${page.id}:seoTitle`} keepWhile={pageAlive(page.id)} value={page.seo.title ?? ''} placeholder={defaultTitle} quietCount onDirty={on.title} onCommit={(v) => upd({ seoTitle: v }, 'Change browser title')} />
       </Field>
       <Field label="Description" action={aiFor('description')} hint={<LengthMeter kind="description" doc={doc} />}>
-        <DraftInput prose id={`${ids}-description`} multiline quietCount limit={TEXT_LIMITS.pageDescription} keep={`page:${page.id}:description`} keepWhile={pageAlive(page.id)} value={page.seo.description ?? ''} placeholder={state.site.description || 'Describe this page'} onDirty={on.description} onCommit={(v) => upd({ description: v }, 'Change page description')} />
+        <DraftInput prose id={`${ids}-description`} multiline quietCount limit={TEXT_LIMITS.pageDescription} keep={`page:${page.id}:description`} keepWhile={pageAlive(page.id)} value={page.seo.description ?? ''} placeholder={siteDescription || 'Describe this page'} onDirty={on.description} onCommit={(v) => upd({ description: v }, 'Change page description')} />
       </Field>
       </LockedFields>
       <LockedFields value={locked}>
