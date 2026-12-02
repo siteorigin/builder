@@ -60,7 +60,7 @@ describe('a model listed by its file path', () => {
     const models = rows.filter((r) => r.kind === 'model');
     expect(models.map((r) => r.label)).toEqual(['Automatic', NAME, 'qwen2.5:7b']);
     expect(models[0]).toMatchObject({ description: `The server’s first model, now ${NAME}` });
-    expect(models[1]).toMatchObject({ id: GGUF, checked: true, patch: { ai: { provider: 'local', models: { openai: '', anthropic: '', local: GGUF } } } });
+    expect(models[1]).toMatchObject({ id: GGUF, checked: true, patch: { ai: { provider: 'local', models: { local: GGUF } } } });
     // Chosen for the server that listed it, by its full ID.
     const server = 'http://127.0.0.1:8080/v1';
     const listed = modelPickerRows([local], { provider: 'local', models: { openai: '', anthropic: '', local: '' }, local: { baseURL: server } }, { state: 'listed', ok: true, models: [GGUF], server });
@@ -73,7 +73,7 @@ describe('a model listed by its file path', () => {
     // A saved model the server no longer lists is told apart from the listed one too.
     const saved = modelPickerRows([local], { provider: 'local', models: { openai: '', anthropic: '', local: '/c/model.gguf' } }, { state: 'listed', ok: true, models: ['/a/model.gguf'] });
     expect(saved.filter((r) => r.kind === 'model').map((r) => r.label)).toEqual(['Automatic', 'model.gguf (a)', 'model.gguf (c)']);
-    expect(saved.find((r) => r.kind === 'model' && r.label === 'model.gguf (c)')).toMatchObject({ id: '/c/model.gguf', patch: { ai: { provider: 'local', models: { openai: '', anthropic: '', local: '/c/model.gguf' } } } });
+    expect(saved.find((r) => r.kind === 'model' && r.label === 'model.gguf (c)')).toMatchObject({ id: '/c/model.gguf', patch: { ai: { provider: 'local', models: { local: '/c/model.gguf' } } } });
   });
 
   it('is named by its file name in the composer, which sends its full ID', () => {
