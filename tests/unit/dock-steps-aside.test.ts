@@ -15,7 +15,6 @@ interface Shown {
   workspace: string | null;
   dockOpen: boolean;
   aiOpen: boolean;
-  dockYielded: boolean;
   dockSteppedAside: boolean;
   rightTab: string;
   mode: string;
@@ -27,7 +26,7 @@ let getState: () => Shown;
 let setState: (patch: Patch) => void;
 let leaveSeoView: () => void;
 let layoutChange: (patch: Patch) => void;
-let dockStepsAside: (before: Patch, p: Patch, o: { fresh: boolean; layout: boolean; room: boolean; compact: boolean }) => Patch;
+let dockStepsAside: (before: Patch, p: Patch, o: { fresh: boolean; layout: boolean; compact: boolean }) => Patch;
 const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1728, addEventListener: () => {}, removeEventListener: () => {} };
 
 beforeAll(async () => {
@@ -43,12 +42,12 @@ const dockKey = () => handleShortcut('\\', true, true);
 const sidebarKey = () => handleShortcut('\\', true, false);
 const dock = () => {
   const s = getState();
-  return { open: s.dockOpen, aside: s.dockSteppedAside, yielded: s.dockYielded, tab: s.rightTab };
+  return { open: s.dockOpen, aside: s.dockSteppedAside, tab: s.rightTab };
 };
 
 beforeEach(() => {
   win.innerWidth = 1728;
-  setState({ modal: null, leaving: false, mode: 'edit', post: null, postView: 'write', seoSubject: null, leftTab: 'pages', workspace: null, aiOpen: false, dockOpen: true, dockYielded: false, rightTab: 'inspect', definitionMode: null, templateMode: null });
+  setState({ modal: null, leaving: false, mode: 'edit', post: null, postView: 'write', seoSubject: null, leftTab: 'pages', workspace: null, aiOpen: false, dockOpen: true, rightTab: 'inspect', definitionMode: null, templateMode: null });
 });
 
 const WORKSPACES = [
@@ -63,14 +62,14 @@ for (const [name, enter] of WORKSPACES) {
     it('steps aside on entering, and comes back on leaving on the tab it showed', () => {
       setState({ rightTab: 'styles' });
       setState(enter);
-      expect(dock()).toEqual({ open: false, aside: true, yielded: false, tab: 'styles' });
+      expect(dock()).toEqual({ open: false, aside: true, tab: 'styles' });
       // Hiding and showing the workspace's list keeps it waiting.
       sidebarKey();
       sidebarKey();
       expect(dock()).toMatchObject({ open: false, aside: true });
       setState({ leftTab: 'layers' });
       expect(getState().workspace).toBeNull();
-      expect(dock()).toEqual({ open: true, aside: false, yielded: false, tab: 'styles' });
+      expect(dock()).toEqual({ open: true, aside: false, tab: 'styles' });
     });
 
     it('stays hidden on leaving when it was hidden on entering', () => {
@@ -78,14 +77,14 @@ for (const [name, enter] of WORKSPACES) {
       setState(enter);
       expect(dock()).toMatchObject({ open: false, aside: false });
       setState({ leftTab: 'pages' });
-      expect(dock()).toEqual({ open: false, aside: false, yielded: false, tab: 'styles' });
+      expect(dock()).toEqual({ open: false, aside: false, tab: 'styles' });
     });
 
     it('shows when the author asks for it inside the workspace, and stays as they leave it', () => {
       setState({ rightTab: 'styles' });
       setState(enter);
       dockKey();
-      expect(dock()).toEqual({ open: true, aside: false, yielded: false, tab: 'styles' });
+      expect(dock()).toEqual({ open: true, aside: false, tab: 'styles' });
       expect(getState().workspace).toBe(enter.leftTab);
       setState({ leftTab: 'pages' });
       expect(dock()).toMatchObject({ open: true, aside: false, tab: 'styles' });
@@ -117,7 +116,7 @@ describe('the right panel between workspaces', () => {
     setState({ leftTab: 'posts', post: spring, postView: 'write' });
     expect(dock()).toMatchObject({ open: false, aside: true });
     setState({ leftTab: 'assets' });
-    expect(dock()).toEqual({ open: true, aside: false, yielded: false, tab: 'styles' });
+    expect(dock()).toEqual({ open: true, aside: false, tab: 'styles' });
   });
 
   it('comes back for a post previewed in the site, which is on the canvas, and steps aside again for the writer', () => {
@@ -143,7 +142,7 @@ describe('the right panel between workspaces', () => {
   it('opens a project into the SEO view or the writer with the panel aside, whatever the last one showed', () => {
     for (const leftTab of ['seo', 'posts']) {
       setState({ leftTab: 'pages', dockOpen: false });
-      setState({ screen: 'editor', leftTab, dockOpen: true, dockYielded: false, postView: 'write', mode: 'edit' });
+      setState({ screen: 'editor', leftTab, dockOpen: true, postView: 'write', mode: 'edit' });
       expect(dock()).toMatchObject({ open: false, aside: true });
       leaveSeoView();
       setState({ leftTab: 'pages' });
@@ -152,61 +151,61 @@ describe('the right panel between workspaces', () => {
   });
 });
 
-describe('the right panel aside beside the AI column', () => {
-  it('stays hidden as the AI is hidden in a window without room for both, and is put away for the AI on leaving', () => {
-    win.innerWidth = 1100;
+describe('the right panel aside and the AI column (#3008)', () => {
+  it.each([1100, 1728])('keeps the AI column where it shows at %ipx, with no panel owed that never stepped aside', (width) => {
+    win.innerWidth = width;
     setState({ rightTab: 'styles' });
     setState({ aiOpen: true });
-    expect(dock()).toMatchObject({ open: false, yielded: true });
+    expect(dock()).toMatchObject({ open: false, aside: false });
     setState({ leftTab: 'seo', seoSubject: about });
-    expect(dock()).toMatchObject({ open: false, aside: true, yielded: false });
-    // The AI hidden and shown again inside the view brings no panel with it.
+    expect(getState()).toMatchObject({ aiOpen: true, dockOpen: false, dockSteppedAside: false });
+    leaveSeoView();
+    expect(getState()).toMatchObject({ aiOpen: true, dockOpen: false, dockSteppedAside: false });
+    // Hidden, the AI brings nothing back in its place.
     setState({ aiOpen: false });
+    expect(dock()).toEqual({ open: false, aside: false, tab: 'styles' });
+  });
+
+  it.each([1100, 1728])('gives the panel back on leaving at %ipx, unless the AI opened meanwhile holds the right side', (width) => {
+    win.innerWidth = width;
+    setState({ rightTab: 'styles' });
+    setState({ leftTab: 'seo', seoSubject: about });
     expect(dock()).toMatchObject({ open: false, aside: true });
     setState({ aiOpen: true });
     expect(dock()).toMatchObject({ open: false, aside: true });
-    // Left with the AI showing: the panel is the AI's to give back, on its tab.
     leaveSeoView();
-    expect(getState().aiOpen).toBe(true);
-    expect(dock()).toEqual({ open: false, aside: false, yielded: true, tab: 'styles' });
+    expect(getState()).toMatchObject({ aiOpen: true, dockOpen: false, dockSteppedAside: false });
     setState({ aiOpen: false });
-    expect(dock()).toEqual({ open: true, aside: false, yielded: false, tab: 'styles' });
+    expect(dock()).toEqual({ open: false, aside: false, tab: 'styles' });
+    // The AI shown and hidden again inside the view leaves the panel owed, and leaving gives it back.
+    setState({ dockOpen: true });
+    setState({ leftTab: 'seo', seoSubject: about });
+    setState({ aiOpen: true });
+    setState({ aiOpen: false });
+    leaveSeoView();
+    expect(getState()).toMatchObject({ aiOpen: false, dockOpen: true, dockSteppedAside: false, rightTab: 'styles' });
   });
 
-  it('keeps the AI column open in both workspaces, beside a panel the author shows', () => {
+  it('brings the panel forward in the AI column’s place inside every workspace', () => {
     for (const [, enter] of WORKSPACES) {
-      setState({ leftTab: 'pages', aiOpen: true, dockOpen: true });
+      setState({ leftTab: 'pages', aiOpen: true });
       setState(enter);
-      expect(getState()).toMatchObject({ aiOpen: true, dockOpen: false, dockSteppedAside: true });
+      expect(getState()).toMatchObject({ aiOpen: true, dockOpen: false });
       dockKey();
-      expect(getState()).toMatchObject({ aiOpen: true, dockOpen: true });
+      expect(getState()).toMatchObject({ aiOpen: false, dockOpen: true });
     }
   });
 
-  it('leaves the list asked for its room in a one-panel window', () => {
+  it('leaves the list asked for its room in a one-panel window, owing no panel the window brings back later', () => {
     win.innerWidth = 800;
     setState({ leftTab: null, dockOpen: true });
     setState({ leftTab: 'seo' });
-    expect(getState()).toMatchObject({ leftTab: 'seo', dockOpen: false });
+    expect(getState()).toMatchObject({ leftTab: 'seo', dockOpen: false, dockSteppedAside: true });
     setState({ leftTab: 'pages' });
-    // Still owed: the window given room for both brings it back (Editor), as does the author's own toggle now.
-    expect(getState()).toMatchObject({ leftTab: 'pages', workspace: null, dockOpen: false, dockSteppedAside: true });
-    // Entering a workspace again keeps it owed, and leaving with room for it gives it back.
-    setState({ leftTab: 'seo' });
-    expect(getState()).toMatchObject({ dockOpen: false, dockSteppedAside: true });
+    expect(getState()).toMatchObject({ leftTab: 'pages', workspace: null, dockOpen: false, dockSteppedAside: false });
     win.innerWidth = 1600;
     setState({ leftTab: 'layers' });
-    expect(getState()).toMatchObject({ leftTab: 'layers', dockOpen: true, dockSteppedAside: false });
-  });
-
-  it('lets the author’s own toggle settle a panel still owed from a one-panel window', () => {
-    win.innerWidth = 800;
-    setState({ leftTab: null, dockOpen: true });
-    setState({ leftTab: 'seo' });
-    setState({ leftTab: 'pages' });
-    expect(getState()).toMatchObject({ dockOpen: false, dockSteppedAside: true });
-    dockKey();
-    expect(getState()).toMatchObject({ dockOpen: true, dockSteppedAside: false });
+    expect(getState()).toMatchObject({ leftTab: 'layers', dockOpen: false, dockSteppedAside: false });
   });
 
   it('comes back for a post previewed from the writer in a one-panel window, taking the slot its list had', () => {
@@ -224,13 +223,13 @@ describe('the right panel aside beside the AI column', () => {
 });
 
 describe('dockStepsAside', () => {
-  const page = { workspace: null, postView: 'write', mode: 'edit', post: null, leftTab: 'pages', dockOpen: true, dockYielded: false, dockSteppedAside: false, aiOpen: false };
+  const page = { workspace: null, postView: 'write', mode: 'edit', post: null, leftTab: 'pages', dockOpen: true, dockSteppedAside: false, aiOpen: false };
   const seo = { ...page, workspace: 'seo', leftTab: 'seo', dockOpen: false, dockSteppedAside: true };
-  const o = { fresh: false, layout: false, room: true, compact: false };
+  const o = { fresh: false, layout: false, compact: false };
 
-  it('puts a showing panel, or one put away for the AI, aside on entering', () => {
-    expect(dockStepsAside(page, { workspace: 'seo' }, o)).toEqual({ workspace: 'seo', dockOpen: false, dockYielded: false, dockSteppedAside: true });
-    expect(dockStepsAside({ ...page, dockOpen: false, dockYielded: true, aiOpen: true }, { workspace: 'seo' }, o)).toEqual({ workspace: 'seo', dockOpen: false, dockYielded: false, dockSteppedAside: true });
+  it('puts a showing panel aside on entering, and none the AI column holds the place of', () => {
+    expect(dockStepsAside(page, { workspace: 'seo' }, o)).toEqual({ workspace: 'seo', dockOpen: false, dockSteppedAside: true });
+    expect(dockStepsAside({ ...page, dockOpen: false, aiOpen: true }, { workspace: 'seo' }, o)).toEqual({ workspace: 'seo', dockSteppedAside: false });
     expect(dockStepsAside({ ...page, dockOpen: false }, { workspace: 'seo' }, o)).toEqual({ workspace: 'seo', dockSteppedAside: false });
   });
 
@@ -239,24 +238,24 @@ describe('dockStepsAside', () => {
     expect(dockStepsAside(seo, { workspace: null, leftTab: 'layers', dockOpen: false }, o)).toEqual({ workspace: null, leftTab: 'layers', dockOpen: false, dockSteppedAside: false });
   });
 
-  it('gives it back on leaving, put away for the AI where both do not fit', () => {
+  it('gives it back on leaving, unless the AI column holds the right side', () => {
     expect(dockStepsAside(seo, { workspace: null }, o)).toEqual({ workspace: null, dockOpen: true, dockSteppedAside: false });
-    expect(dockStepsAside({ ...seo, aiOpen: true }, { workspace: null }, { ...o, room: false })).toEqual({ workspace: null, dockYielded: true, dockSteppedAside: false });
-    expect(dockStepsAside({ ...seo, aiOpen: true }, { workspace: null, aiOpen: false }, { ...o, room: false })).toEqual({ workspace: null, aiOpen: false, dockOpen: true, dockSteppedAside: false });
+    expect(dockStepsAside({ ...seo, aiOpen: true }, { workspace: null }, o)).toEqual({ workspace: null, dockSteppedAside: false });
+    expect(dockStepsAside({ ...seo, aiOpen: true }, { workspace: null, aiOpen: false }, o)).toEqual({ workspace: null, aiOpen: false, dockOpen: true, dockSteppedAside: false });
   });
 
-  it('keeps the panel owed when a one-panel window gives a list asked for on leaving its room', () => {
-    expect(dockStepsAside(seo, { workspace: null, leftTab: 'pages' }, { ...o, compact: true })).toEqual({ workspace: null, leftTab: 'pages' });
+  it('owes the panel no more when a one-panel window gives a list asked for on leaving its room', () => {
+    expect(dockStepsAside(seo, { workspace: null, leftTab: 'pages' }, { ...o, compact: true })).toEqual({ workspace: null, leftTab: 'pages', dockSteppedAside: false });
     expect(dockStepsAside(seo, { workspace: null, leftTab: null }, { ...o, compact: true })).toEqual({ workspace: null, leftTab: null, dockOpen: true, dockSteppedAside: false });
     const owed = { ...page, dockOpen: false, dockSteppedAside: true };
-    // Nothing else on the page gives it back: only the room for both (Editor), or the author.
+    // Nothing else on the page gives it back: only the author.
     expect(dockStepsAside(owed, { mode: 'preview' }, o)).toEqual({ mode: 'preview' });
     expect(dockStepsAside(owed, { dockOpen: false }, { ...o, layout: true })).toEqual({ dockOpen: false });
     expect(dockStepsAside(owed, { dockOpen: false }, o)).toEqual({ dockOpen: false, dockSteppedAside: false });
   });
 
   it('treats a project opening as a start, not a return', () => {
-    expect(dockStepsAside(seo, { screen: 'editor', workspace: 'seo', dockOpen: true, dockYielded: false }, { ...o, fresh: true })).toEqual({ screen: 'editor', workspace: 'seo', dockOpen: false, dockYielded: false, dockSteppedAside: true });
+    expect(dockStepsAside(seo, { screen: 'editor', workspace: 'seo', dockOpen: true }, { ...o, fresh: true })).toEqual({ screen: 'editor', workspace: 'seo', dockOpen: false, dockSteppedAside: true });
     expect(dockStepsAside(seo, { screen: 'editor', workspace: null, dockOpen: true }, { ...o, fresh: true })).toEqual({ screen: 'editor', workspace: null, dockOpen: true, dockSteppedAside: false });
   });
 });

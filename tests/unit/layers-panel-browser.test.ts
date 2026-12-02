@@ -232,7 +232,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
 
   for (const from of [
     { name: 'the panel closed', patch: `{ dockOpen: false, aiOpen: false, rightTab: 'inspect' }` },
-    { name: 'the AI column in its place', patch: `{ dockOpen: false, dockYielded: true, aiOpen: true, rightTab: 'inspect' }` },
+    { name: 'the AI column in its place', patch: `{ dockOpen: false, aiOpen: true, rightTab: 'inspect' }` },
     { name: 'Site styles showing', patch: `{ dockOpen: true, rightTab: 'styles' }` },
     { name: 'Site styles showing', patch: `{ dockOpen: true, rightTab: 'styles' }` },
     { name: 'the Inspector already open', patch: `{ dockOpen: true, rightTab: 'inspect' }` }

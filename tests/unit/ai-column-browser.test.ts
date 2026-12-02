@@ -1,9 +1,9 @@
 /**
  * The AI assistant's own column (#2895), in the real editor with its own styles, at the widths a laptop gives the
- * window: beside the Inspector at 1728px, each resized on its own; in its place at 1600px and under (#2964), with the
- * Inspector and focus given back when the AI is hidden, and nothing brought back by a window that widens again; and as
- * the right side's one panel in the compact layout. The right rail's AI button (#2965)
- * shows and hides it and carry a run's state, and a guest's role decides whether it is there at all.
+ * window: in the right panel's place at every width (#3008), one of them chosen on the right rail, with nothing brought
+ * back when either is hidden or the window is resized; and as the right side's one panel in the compact layout. The
+ * right rail's AI button (#2965) shows and hides it and carries a run's state, and a guest's role decides whether it is
+ * there at all.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -32,7 +32,7 @@ const ENTRY = [
   'const state = window.__project;',
   "const key = window.__remote ? 'remote:j1' : 'w1';",
   'flushSync(() => useStore.setState({',
-  "  screen: 'editor', mode: 'edit', leftTab: 'pages', pageId: state.site.homePageId, selection: null, rightTab: 'inspect', dockOpen: true, aiOpen: !!window.__aiOpen,",
+  "  screen: 'editor', mode: 'edit', leftTab: 'pages', pageId: state.site.homePageId, selection: null, rightTab: 'inspect', dockOpen: !window.__aiOpen, aiOpen: !!window.__aiOpen,",
   "  ...(window.__remote ? { remote: window.__remote, remoteAi: { joinId: 'j1', access: { allowed: true, turnsLeft: 3 }, turns: [], activeRunId: null } } : {}),",
   "  settings: { ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true }, developerMode: false }, providers: [], conversation: { id: 'c_1', title: 'New', createdAt: '2026-12-01T00:00:00.000Z', messages: [] },",
   "  snapshot: { state, revision: 1, workspaceKey: key, conflicts: [], recentExports: [], diagnostics: [], recoveryNotes: [], history: { canUndo: false, canRedo: false, entries: [] }, readOnly: window.__remote ? null : null }",
@@ -141,7 +141,6 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     })()`);
     expect(ok).toBe(true);
   };
-  const backInDock = () => page!.evaluate<boolean>(`!!document.activeElement?.matches('#dock-panel-inspect [data-test-focus]')`);
 
   it('offers the Inspector and Site styles as the right panel’s views, with a new project on the Inspector', async () => {
     await open(1440);
@@ -152,81 +151,79 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect([l.ai, l.toggle]).toEqual([0, 'false']);
   });
 
-  it('shows AI beside the Inspector at 1728px, at the window’s right edge, each resized on its own', async () => {
-    await open(1728);
-    await toggle().click();
+  for (const width of [1100, 1440, 1728, 1920])
+    it(`shows one right-side panel at a time at ${width}px, chosen on the rail, with one button pressed (#3008)`, async () => {
+      await open(width);
+      let l = await layout();
+      expect([l.sidebar > 0, l.dock, l.ai, l.pressed]).toEqual([true, 320, 0, ['Inspector']]);
+      await toggle().click();
+      l = await layout();
+      // The right rail (#2965) holds the window's right edge, the AI column beside it in the right panel's place.
+      expect([l.dock, l.ai > 0, l.aiRight, l.pressed]).toEqual([0, true, width - 48, ['AI']]);
+      await page!.locator('.rail-right [data-rail="inspect"]').click();
+      l = await layout();
+      expect([l.dock > 0, l.ai, l.dockRight, l.pressed]).toEqual([true, 0, width - 48, ['Inspector']]);
+      // The button of the panel on screen hides the right side, and nothing comes back in its place.
+      await page!.locator('.rail-right [data-rail="inspect"]').click();
+      l = await layout();
+      expect([l.dock, l.ai, l.pressed]).toEqual([0, 0, []]);
+      await toggle().click();
+      await toggle().click();
+      l = await layout();
+      expect([l.dock, l.ai, l.pressed]).toEqual([0, 0, []]);
+      // The sidebar hidden and shown again never moves the right side.
+      await page!.locator('.rail-right [data-rail="inspect"]').click();
+      await page!.evaluate(`window.__set({ leftTab: null })`);
+      await page!.evaluate(`window.__set({ leftTab: 'pages' })`);
+      l = await layout();
+      expect([l.dock > 0, l.ai, l.pressed]).toEqual([true, 0, ['Inspector']]);
+    });
+
+  for (const width of [1100, 1728])
+    it(`puts the Inspector away for the AI with Cmd+J at ${width}px, and hides the AI with nothing brought back (#3008)`, async () => {
+      await open(width);
+      await focusDock();
+      // Cmd+J from the Inspector: the AI takes its place, about what is selected.
+      await page!.keyboard.press('Meta+j');
+      let l = await layout();
+      expect([l.dock, l.ai > 0, l.aiRight, l.pressed]).toEqual([0, true, width - 48, ['AI']]);
+      expect(await state('[s.dockOpen, s.aiOpen, s.rightTab]')).toEqual([false, true, 'inspect']);
+      // From inside the column, the key hides it: the right side is empty, and focus goes to the rail's AI button.
+      await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('#editor-ai')`)).toBe(true);
+      await page!.keyboard.press('Meta+j');
+      l = await layout();
+      expect([l.dock, l.ai, l.pressed]).toEqual([0, 0, []]);
+      await expect.poll(focused).toBe('AI');
+    });
+
+  for (const width of [1100, 1728])
+    it(`hides the AI at ${width}px when the right panel is brought forward, and leaves the SEO view where it is`, async () => {
+      await open(width, { aiOpen: true });
+      expect(await layout()).toMatchObject({ dock: 0, pressed: ['AI'] });
+      await page!.evaluate(`window.__store.setState({ leftTab: 'seo' })`);
+      await page!.locator('.rail-right [data-rail="inspect"]').click();
+      const l = await layout();
+      expect([l.dock > 0, l.ai, l.pressed]).toEqual([true, 0, ['Inspector']]);
+      expect(await state('[s.workspace, s.aiOpen]')).toEqual(['seo', false]);
+    });
+
+  it('resizes the AI column on its own splitter, and the right panel on its own', async () => {
+    await open(1728, { aiOpen: true });
     let l = await layout();
-    // The right rail (#2965) holds the window's right edge, the AI column beside it.
-    expect(l).toMatchObject({ toggle: 'true', aiRight: 1728 - 48, dockRight: 1728 - 48 - l.ai, pressed: ['AI', 'Inspector'] });
-    // Both at their default widths (#2964), with a readable canvas beside them.
-    expect([l.sidebar, l.dock, l.ai]).toEqual([260, 320, 360]);
-    expect(l.canvas).toBeGreaterThanOrEqual(692);
-    // The AI's splitter widens the AI alone, and the right panel's widens the right panel alone.
-    const dockBefore = l.dock;
-    const aiBefore = l.ai;
+    expect([l.sidebar, l.dock, l.ai]).toEqual([260, 0, 360]);
+    // The right panel's splitter is not drawn while the AI holds its place.
+    expect(await page!.getByRole('separator', { name: 'Resize right panel' }).count()).toBe(0);
     await page!.getByRole('separator', { name: 'Resize AI' }).focus();
     await page!.keyboard.press('ArrowLeft');
     l = await layout();
-    expect(l.dock).toBe(dockBefore);
-    expect(l.ai).toBe(aiBefore + 16);
-    const aiNow = l.ai;
-    await page!.getByRole('separator', { name: 'Resize right panel' }).focus();
-    await page!.keyboard.press('ArrowRight');
-    l = await layout();
-    expect(l.dock).toBe(dockBefore - 16);
-    expect(l.ai).toBe(aiNow);
-    expect(await state('[s.aiWidth, s.rightWidth]')).toEqual([aiNow, dockBefore - 16]);
-  });
-
-  it('puts the Inspector away for the AI at 1100px, and gives it back with focus where it was when the AI is hidden', async () => {
-    await open(1100);
-    await focusDock();
-    // Cmd+J from the Inspector: the AI takes its place, about what is selected.
-    await page!.keyboard.press('Meta+j');
-    let l = await layout();
-    expect([l.dock, l.ai > 0, l.aiRight, l.toggle]).toEqual([0, true, 1100 - 48, 'true']);
-    expect(await state('[s.dockOpen, s.dockYielded, s.rightTab]')).toEqual([false, true, 'inspect']);
-    // From inside the column, the key hides it: the Inspector is back, with focus on the control it left.
-    await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('#editor-ai')`)).toBe(true);
-    await page!.keyboard.press('Meta+j');
-    l = await layout();
-    expect([l.dock > 0, l.ai, l.toggle]).toEqual([true, 0, 'false']);
-    await expect.poll(backInDock).toBe(true);
-    // The toggle does the same, and brings the AI back over the Inspector again.
-    await toggle().click();
-    expect((await layout()).dock).toBe(0);
-    await toggle().click();
-    l = await layout();
-    expect([l.dock > 0, l.ai]).toEqual([true, 0]);
-    await expect.poll(focused).toBe('AI');
-  });
-
-  it('hides the AI at 1100px when the right panel is brought forward, and leaves the SEO view where it is', async () => {
-    await open(1100, { aiOpen: true });
-    expect(await layout()).toMatchObject({ dock: 0 });
-    await page!.evaluate(`window.__store.getState(); window.__store.setState({ leftTab: 'seo' })`);
+    expect(l.ai).toBe(376);
     await page!.locator('.rail-right [data-rail="inspect"]').click();
-    const l = await layout();
-    expect([l.dock > 0, l.ai]).toEqual([true, 0]);
-    expect(await state('[s.workspace, s.aiOpen]')).toEqual(['seo', false]);
+    await page!.getByRole('separator', { name: 'Resize right panel' }).focus();
+    await page!.keyboard.press('ArrowLeft');
+    l = await layout();
+    expect([l.dock, l.ai]).toEqual([336, 0]);
+    expect(await state('[s.aiWidth, s.rightWidth]')).toEqual([376, 336]);
   });
-
-  for (const width of [1280, 1440, 1600])
-    it(`shows one right-side panel at a time at ${width}px, opening one closing the other (#2964)`, async () => {
-      await open(width);
-      let l = await layout();
-      expect([l.sidebar, l.dock, l.ai]).toEqual([260, 320, 0]);
-      await toggle().click();
-      l = await layout();
-      expect([l.dock, l.ai > 0, l.aiRight]).toEqual([0, true, width - 48]);
-      await page!.locator('.rail-right [data-rail="inspect"]').click();
-      l = await layout();
-      expect([l.dock > 0, l.ai]).toEqual([true, 0]);
-      // The sidebar hidden and shown again never closes the right panel.
-      await page!.evaluate(`window.__set({ leftTab: null })`);
-      await page!.evaluate(`window.__set({ leftTab: 'pages' })`);
-      expect((await layout()).dock).toBeGreaterThan(0);
-    });
 
   it('opens the canvas wider at 1440px with the sidebar and the Inspector than the old 340px default left it (#2964)', async () => {
     await open(1440);
@@ -237,127 +234,64 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(l.canvas).toBeGreaterThan(1440 - 96 - 260 - 340);
   });
 
-  it('closes the right panel, not the AI where focus is, as the window narrows with both open, and brings nothing back as it widens (#2964)', async () => {
-    await open(1728, { aiOpen: true });
-    expect((await layout()).dock).toBeGreaterThan(0);
-    await page!.locator('#editor-ai button').first().focus();
-    expect(await page!.evaluate(`!!document.activeElement?.closest('#editor-ai')`)).toBe(true);
-    await page!.setViewportSize({ width: 1600, height: 860 });
-    await expect.poll(async () => (await layout()).dock).toBe(0);
-    expect((await layout()).ai).toBeGreaterThan(0);
-    await page!.setViewportSize({ width: 1728, height: 860 });
-    // Give a widening's effects time to run: the right panel stays put away.
-    await page!.waitForTimeout(100);
-    expect(await layout()).toMatchObject({ dock: 0, toggle: 'true' });
-    // Hiding the AI gives it back, as the author's own move.
-    await toggle().click();
-    expect(await layout()).toMatchObject({ ai: 0, toggle: 'false' });
-    expect((await layout()).dock).toBeGreaterThan(0);
+  it('never shows or hides a right-side panel as the window narrows and widens (#3008)', async () => {
+    await open(1920, { aiOpen: true });
+    for (const width of [1728, 1440, 1100, 1920]) {
+      await page!.setViewportSize({ width, height: 860 });
+      // Give a resize's effects time to run.
+      await page!.waitForTimeout(100);
+      expect(await layout()).toMatchObject({ dock: 0, pressed: ['AI'] });
+      expect((await layout()).ai).toBeGreaterThan(0);
+    }
+    await page!.locator('.rail-right [data-rail="inspect"]').click();
+    for (const width of [1100, 1920]) {
+      await page!.setViewportSize({ width, height: 860 });
+      await page!.waitForTimeout(100);
+      expect(await layout()).toMatchObject({ ai: 0, pressed: ['Inspector'] });
+      expect((await layout()).dock).toBeGreaterThan(0);
+    }
   });
 
-  it('closes the AI, not the right panel where focus is, as the window narrows with both open, and brings nothing back as it widens (#2964)', async () => {
-    await open(1728, { aiOpen: true });
-    await focusDock();
-    await page!.setViewportSize({ width: 1440, height: 860 });
-    await expect.poll(async () => (await layout()).ai).toBe(0);
-    expect((await layout()).dock).toBeGreaterThan(0);
-    await page!.setViewportSize({ width: 1728, height: 860 });
-    await page!.waitForTimeout(100);
-    expect(await layout()).toMatchObject({ ai: 0, toggle: 'false' });
-    expect((await layout()).dock).toBeGreaterThan(0);
-  });
-
-  it('saves the author’s own choice to show or hide the AI, never a hide the window’s room made', async () => {
+  it('saves the author’s choice of the AI or the right panel, never a move the window’s room made', async () => {
     await open(1728, { aiOpen: true });
     const saved = () => page!.evaluate<boolean[]>(`window.__saved.filter((p) => 'aiOpen' in p).map((p) => p.aiOpen)`);
-    // Working in the Inspector as the window narrows: the AI gives way, and is still the author's choice.
-    await focusDock();
-    await page!.setViewportSize({ width: 1100, height: 860 });
-    await expect.poll(async () => (await layout()).ai).toBe(0);
-    expect((await layout()).dock).toBeGreaterThan(0);
-    expect(await saved()).toEqual([]);
-    // Shown and hidden by its toggle: both are saved.
+    // The right panel brought forward in the AI's place: the project opens on it next time.
+    await page!.locator('.rail-right [data-rail="inspect"]').click();
+    expect(await saved()).toEqual([false]);
     await toggle().click();
-    await toggle().click();
-    expect(await saved()).toEqual([true, false]);
-  });
-
-  it('keeps the AI hidden when the window widens again, if the author hid it in the compact layout', async () => {
-    await open(1728, { aiOpen: true });
-    await page!.locator('.rail [data-rail="pages"]').focus();
+    expect(await saved()).toEqual([false, true]);
+    // A one-panel zoom moves only the sidebar.
     await page!.setViewportSize({ width: 900, height: 860 });
-    await expect.poll(async () => (await layout()).dock + (await layout()).ai).toBe(0);
-    expect((await layout()).sidebar).toBeGreaterThan(0);
-    // Shown in the sidebar's place, then hidden, then Pages brought back.
-    await toggle().click();
-    await toggle().click();
-    await page!.locator('.rail [data-rail="pages"]').click();
+    await expect.poll(async () => (await layout()).sidebar).toBe(0);
     await page!.setViewportSize({ width: 1728, height: 860 });
-    await expect.poll(async () => (await layout()).dock).toBeGreaterThan(0);
-    expect(await layout()).toMatchObject({ ai: 0, toggle: 'false' });
+    await expect.poll(async () => (await layout()).sidebar).toBeGreaterThan(0);
+    expect(await saved()).toEqual([false, true]);
   });
 
-  it('brings the AI back with the room when only the sidebar took its place in the compact layout', async () => {
-    await open(1728, { aiOpen: true });
-    await page!.locator('.rail [data-rail="pages"]').focus();
-    await page!.setViewportSize({ width: 900, height: 860 });
-    await expect.poll(async () => (await layout()).ai).toBe(0);
-    // Shown in the sidebar's place, then Pages brought back over it: no choice of the author's about the AI.
-    await toggle().click();
-    await page!.locator('.rail [data-rail="pages"]').click();
-    expect(await layout()).toMatchObject({ ai: 0 });
-    await page!.setViewportSize({ width: 1728, height: 860 });
-    await expect.poll(async () => (await layout()).ai).toBeGreaterThan(0);
-    // The right panel was put away for the AI as the window narrowed past the room for both (#2964): it stays away.
-    expect((await layout()).dock).toBe(0);
-  });
+  for (const aiOpen of [true, false])
+    it(`keeps the ${aiOpen ? 'AI' : 'Inspector'} through a one-panel zoom, the sidebar giving way and coming back with the room (#3008)`, async () => {
+      await open(1728, { aiOpen });
+      await page!.locator('.rail [data-rail="pages"]').focus();
+      await page!.setViewportSize({ width: 900, height: 860 });
+      await expect.poll(async () => (await layout()).sidebar).toBe(0);
+      let l = await layout();
+      expect([l.dock > 0, l.ai > 0, l.pressed]).toEqual([!aiOpen, aiOpen, [aiOpen ? 'AI' : 'Inspector']]);
+      await page!.setViewportSize({ width: 1728, height: 860 });
+      await expect.poll(async () => (await layout()).sidebar).toBeGreaterThan(0);
+      l = await layout();
+      expect([l.dock > 0, l.ai > 0, l.pressed]).toEqual([!aiOpen, aiOpen, [aiOpen ? 'AI' : 'Inspector']]);
+      expect(await state('s.leftTab')).toBe('pages');
+    });
 
-  it('keeps a right panel put away for the AI put away when a one-panel zoom gives the room back wider (#2964)', async () => {
-    await open(1600, { aiOpen: true });
-    expect(await state('[s.dockOpen, s.dockYielded, s.aiOpen]')).toEqual([false, true, true]);
-    await page!.locator('.rail [data-rail="pages"]').focus();
-    await page!.setViewportSize({ width: 900, height: 860 });
-    await expect.poll(async () => (await layout()).ai).toBe(0);
-    await page!.setViewportSize({ width: 1728, height: 860 });
-    await expect.poll(async () => (await layout()).ai).toBeGreaterThan(0);
-    expect((await layout()).dock).toBe(0);
-    // Still the AI's to give back.
-    await toggle().click();
-    expect(await layout()).toMatchObject({ ai: 0 });
-    expect((await layout()).dock).toBeGreaterThan(0);
-  });
-
-  it('settles the pair before a one-panel zoom when the window narrows straight into it, so widening brings back only the AI (#2964)', async () => {
-    await open(1728, { aiOpen: true });
-    await page!.locator('.rail [data-rail="pages"]').focus();
-    await page!.setViewportSize({ width: 900, height: 860 });
-    await expect.poll(async () => (await layout()).ai).toBe(0);
-    await page!.setViewportSize({ width: 1728, height: 860 });
-    await expect.poll(async () => (await layout()).ai).toBeGreaterThan(0);
-    expect((await layout()).dock).toBe(0);
-    expect(await state('[s.dockOpen, s.dockYielded, s.aiOpen]')).toEqual([false, true, true]);
-  });
-
-  it('brings the AI back with the room when the author hid it and showed it again in the compact layout (#2964)', async () => {
-    await open(1600, { aiOpen: true });
-    await page!.locator('.rail [data-rail="pages"]').focus();
-    await page!.setViewportSize({ width: 900, height: 860 });
-    await expect.poll(async () => (await layout()).ai).toBe(0);
-    await toggle().click();
-    await toggle().click();
-    await toggle().click();
-    await page!.locator('.rail [data-rail="pages"]').click();
-    expect(await layout()).toMatchObject({ ai: 0 });
-    await page!.setViewportSize({ width: 1600, height: 860 });
-    await expect.poll(async () => (await layout()).ai).toBeGreaterThan(0);
-    expect((await layout()).dock).toBe(0);
-  });
-
-  it('is the right side’s one panel in the compact layout, taking the sidebar’s room', async () => {
+  it('is the right side’s one panel in the compact layout, sharing the window’s one slot with the sidebar', async () => {
     await open(900);
-    // One panel shows at a time: the sidebar, the right panel put away as the editor opened.
+    // One panel shows at a time: the right panel, the sidebar giving way as the editor opened.
     let l = await layout();
-    expect([l.sidebar > 0, l.dock, l.ai]).toEqual([true, 0, 0]);
+    expect([l.sidebar, l.dock > 0, l.ai]).toEqual([0, true, 0]);
+    // The sidebar asked for takes the right side's room.
+    await page!.locator('.rail [data-rail="pages"]').click();
+    l = await layout();
+    expect([l.sidebar > 0, l.dock, l.ai, l.pressed]).toEqual([true, 0, 0, []]);
     // Opening the AI gives it the sidebar's room.
     await toggle().click();
     l = await layout();
@@ -366,7 +300,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     // And the right panel brought forward takes the AI's place.
     await page!.locator('.rail-right [data-rail="inspect"]').click();
     l = await layout();
-    expect([l.sidebar, l.dock > 0, l.ai]).toEqual([0, true, 0]);
+    expect([l.sidebar, l.dock > 0, l.ai, l.pressed]).toEqual([0, true, 0, ['Inspector']]);
   });
 
   it('keeps the conversation’s draft and a waiting question through hiding and showing the column', async () => {
@@ -418,22 +352,22 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       expect(await page!.locator('#editor-ai').getByRole('button', { name: 'Working notes' }).count()).toBe(0);
     });
   it('steps the right panel aside for the SEO view and the writer, giving them its width, with focus kept off the toolbar (#2899)', async () => {
-    await open(1728, { aiOpen: true });
+    await open(1728);
     const holder = (sel: string) => page!.evaluate<number>(`Math.round(document.querySelector('${sel}').getBoundingClientRect().right)`);
     // A dock control has focus as the SEO view comes in front: the panel steps aside, and focus goes to the view.
     await focusDock();
     await page!.evaluate(`window.__set({ leftTab: 'seo' })`);
     let l = await layout();
-    expect([l.dock, l.ai > 0]).toEqual([0, true]);
-    expect(await holder('.seo-view-holder')).toBe(1728 - 48 - l.ai);
+    expect([l.dock, l.ai, l.pressed]).toEqual([0, 0, []]);
+    expect(await holder('.seo-view-holder')).toBe(1728 - 48);
     await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('.seo-view-holder')`)).toBe(true);
     expect(await page!.evaluate(`!!document.activeElement?.closest('.toolbar')`)).toBe(false);
     // Shift+Cmd+\ shows it there, on its view, and the Inspector says in a line that it has nothing to inspect.
     await page!.keyboard.press('Meta+Shift+Backslash');
     l = await layout();
     expect(l.dock).toBeGreaterThan(0);
-    expect(l.pressed).toEqual(['AI', 'Inspector']);
-    expect(await state('[s.dockOpen, s.rightTab, s.workspace, s.aiOpen]')).toEqual([true, 'inspect', 'seo', true]);
+    expect(l.pressed).toEqual(['Inspector']);
+    expect(await state('[s.dockOpen, s.rightTab, s.workspace, s.aiOpen]')).toEqual([true, 'inspect', 'seo', false]);
     await expect.poll(() => page!.locator('#editor-dock .insp-workspace-note').innerText()).toBe('Nothing to inspect in the SEO view.');
     // Hidden again by the author, it stays hidden through the writer and after it.
     await page!.keyboard.press('Meta+Shift+Backslash');
@@ -449,10 +383,10 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('.post-writer-holder')`)).toBe(true);
     l = await layout();
     expect(l.dock).toBe(0);
-    expect(await holder('.post-writer-holder')).toBe(1728 - 48 - l.ai);
+    expect(await holder('.post-writer-holder')).toBe(1728 - 48);
     await page!.evaluate(`window.__set({ leftTab: 'layers' })`);
     expect((await layout()).dock).toBeGreaterThan(0);
-    expect((await layout()).pressed).toEqual(['AI', 'Inspector']);
+    expect((await layout()).pressed).toEqual(['Inspector']);
   });
 
   it('puts focus in Site settings when the command menu, opened from the right panel, opens it there (#2899)', async () => {
@@ -465,32 +399,19 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await expect.poll(() => page!.evaluate(`!!document.activeElement?.closest('.site-settings-holder')`)).toBe(true);
   });
 
-  it('keeps the right panel owed when a one-panel window leaves a workspace for a list, and brings it back with the room (#2899)', async () => {
+  it('owes no right panel once a one-panel window leaves a workspace for a list, so widening brings none back (#3008)', async () => {
     await open(1440);
     await page!.evaluate(`window.__set({ leftTab: 'seo' })`);
     expect((await layout()).dock).toBe(0);
     await page!.setViewportSize({ width: 800, height: 860 });
     // Layers asked for on the way out has the window's one slot.
     await page!.evaluate(`window.__set({ leftTab: 'layers' })`);
-    expect(await state('[s.leftTab, s.workspace, s.dockOpen]')).toEqual(['layers', null, false]);
+    expect(await state('[s.leftTab, s.workspace, s.dockOpen, s.dockSteppedAside]')).toEqual(['layers', null, false, false]);
     expect((await layout()).dock).toBe(0);
-    // The room for both brings the panel back beside Layers, on its tab.
     await page!.setViewportSize({ width: 1440, height: 860 });
-    await expect.poll(async () => (await layout()).dock).toBeGreaterThan(0);
-    expect(await state('[s.leftTab, s.dockOpen, s.dockSteppedAside, s.rightTab]')).toEqual(['layers', true, false, 'inspect']);
-  });
-
-  it('brings the AI back with an owed right panel when the window widens again after a one-panel zoom (#2899)', async () => {
-    await open(1728, { aiOpen: true });
-    // The one-panel window keeps Pages, and remembers the dock and the AI beside it.
-    await page!.setViewportSize({ width: 800, height: 860 });
-    await expect.poll(() => state('[s.leftTab, s.dockOpen, s.aiOpen]')).toEqual(['pages', false, false]);
-    await page!.evaluate(`window.__set({ dockOpen: true })`);
-    await page!.evaluate(`window.__set({ leftTab: 'seo' })`);
-    await page!.evaluate(`window.__set({ leftTab: 'pages' })`);
-    expect(await state('[s.leftTab, s.dockOpen, s.dockSteppedAside]')).toEqual(['pages', false, true]);
-    await page!.setViewportSize({ width: 1728, height: 860 });
-    await expect.poll(() => state('[s.leftTab, s.dockOpen, s.aiOpen, s.dockSteppedAside]')).toEqual(['pages', true, true, false]);
+    await page!.waitForTimeout(100);
+    expect(await state('[s.leftTab, s.dockOpen, s.aiOpen]')).toEqual(['layers', false, false]);
+    expect((await layout()).pressed).toEqual([]);
   });
 
   it('leads from the AI column to the working notes it reads, in Site settings’ Project group (#2897)', async () => {
