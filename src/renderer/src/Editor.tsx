@@ -236,14 +236,19 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   return false;
 }
 
-/** Each panel's preferred width, or null while it is closed. */
+/** Each side's preferred width, or null while it is closed: the right side's one width while the dock or the AI shows (#3021). */
 function panelPrefs(): PanelPrefs {
   const s = getState();
-  return { left: s.leftTab ? s.leftWidth : null, right: s.dockOpen ? s.rightWidth : null, ai: s.aiOpen && aiChatOffered(s) ? s.aiWidth : null };
+  return { left: s.leftTab ? s.leftWidth : null, right: s.dockOpen || (s.aiOpen && aiChatOffered(s)) ? s.rightWidth : null };
 }
 
-/** The store's preferred width for each panel. */
-const WIDTH_KEY = { left: 'leftWidth', right: 'rightWidth', ai: 'aiWidth' } as const satisfies Record<PanelSide, keyof State>;
+/** The store's preferred width for each side. */
+const WIDTH_KEY = { left: 'leftWidth', right: 'rightWidth' } as const satisfies Record<PanelSide, keyof State>;
+
+/** A seam: the sidebar's, the right panel's (the Inspector and Site styles), or the AI column's. */
+type SeamSide = PanelSide | 'ai';
+/** The side whose width each seam sets: the AI and the right panel share the right side's one width (#3021). */
+const SEAM_PANEL = { left: 'left', right: 'right', ai: 'right' } as const satisfies Record<SeamSide, PanelSide>;
 
 /** Keep a panel width with the open project. The main process writes it in order, and before the project closes. */
 function saveWidth(side: PanelSide) {
@@ -254,14 +259,14 @@ function saveWidth(side: PanelSide) {
 const shortcutKeys = (k: string) => shortcutLabel(k, api.platform);
 
 /** Each splitter's name, the panel it sizes (its aria-controls), and its grip's name. */
-const SPLIT = {
+const SPLIT: Record<SeamSide, { label: string; panel: string; hide: string; grip: string }> = {
   left: { label: 'Resize sidebar', panel: 'editor-sidebar', hide: 'Hide sidebar', grip: 'Sidebar width' },
   right: { label: 'Resize right panel', panel: 'editor-dock', hide: 'Hide right panel', grip: 'Right panel width' },
   ai: { label: 'Resize AI', panel: 'editor-ai', hide: 'Hide AI', grip: 'AI width' }
-} as const;
+};
 
 /** What closes each panel. */
-const CLOSED = { left: { leftTab: null }, right: { dockOpen: false }, ai: { aiOpen: false } } as const satisfies Record<PanelSide, Partial<State>>;
+const CLOSED = { left: { leftTab: null }, right: { dockOpen: false }, ai: { aiOpen: false } } as const satisfies Record<SeamSide, Partial<State>>;
 
 /**
  * A panel's seam: a splitter (WAI-ARIA APG window splitter) and its visible grip, drawn on the edge between the
@@ -273,11 +278,13 @@ const CLOSED = { left: { leftTab: null }, right: { dockOpen: false }, ai: { aiOp
  * right-click on the seam, or Shift+F10) offers the same steps without dragging. A step the limit turns into no
  * change leaves the preferred width alone, so a panel squeezed by a small window gets its room back later.
  */
-function Seam({ side, width, max, at, restore }: { side: PanelSide; width: number; max: number; at: number; restore: () => void }) {
+function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number; max: number; at: number; restore: () => void }) {
+  // The side whose width this seam sets: the AI's seam and the right panel's both set the right side's (#3021).
+  const panel = SEAM_PANEL[side];
   // `drawn` is the width the drag last left the panel at: if anything else changes it mid-drag (the other
   // panel toggled, the window resized, another project opened), the drag ends rather than jump from a
   // stale starting point. `moved` is set once the pointer has travelled far enough to be a drag at all.
-  const drag = useRef<{ pointer: number; x: number; from: number; drawn: number; moved: boolean; changed: boolean } | null>(null);
+  const drag = useRef<{ pointer: number; x: number; from: number; drawn: number; moved: boolean; changed: boolean; opening: string | undefined } | null>(null);
   // A press on the grip that became a drag must not also open the menu on its click.
   const dragged = useRef(false);
   const splitter = useRef<HTMLDivElement>(null);
@@ -306,7 +313,7 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
       drag.current = null;
       document.body.classList.remove(`splitting-${side}`);
       setDragging(false);
-      if (d.changed) saveWidth(side);
+      if (d.changed) saveWidth(panel);
     };
     window.addEventListener('dragstart', block, true);
     window.addEventListener('pointerup', release);
@@ -315,26 +322,31 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
       window.removeEventListener('dragstart', block, true);
       window.removeEventListener('pointerup', release);
       window.removeEventListener('pointercancel', release);
+      // A seam that goes mid-drag (Cmd/Ctrl+J brought the AI forward in the right panel's place) keeps the width the drag
+      // gave the right side, which the seam taking its place shows (#3021), with the project it was dragged in.
+      const d = drag.current;
+      drag.current = null;
+      if (d?.changed && getState().snapshot?.workspaceKey === d.opening) saveWidth(panel);
     };
-  }, [side]);
+  }, [side, panel]);
   /** Make `requested` the panel's preferred width, within its room. Returns the width now drawn, or null when
    *  the limit turns the request into no change. */
   const resize = (requested: number) => {
     const prefs = panelPrefs();
-    const w = resizePanel(side, requested, window.innerWidth, prefs);
-    if (w === fitPanels(window.innerWidth, prefs)[side]) return null;
-    setState({ [WIDTH_KEY[side]]: w });
+    const w = resizePanel(panel, requested, window.innerWidth, prefs);
+    if (w === fitPanels(window.innerWidth, prefs)[panel]) return null;
+    setState({ [WIDTH_KEY[panel]]: w });
     return w;
   };
-  const drawn = () => fitPanels(window.innerWidth, panelPrefs())[side];
+  const drawn = () => fitPanels(window.innerWidth, panelPrefs())[panel];
   /** A one-off resize (a key, the menu), kept with the project when it changed anything. */
   const step = (requested: number) => {
-    if (resize(requested) !== null) saveWidth(side);
+    if (resize(requested) !== null) saveWidth(panel);
   };
   /** Back to the default width: the preference itself, so a window too small to show it still gets it back later. */
   const reset = () => {
-    setState({ [WIDTH_KEY[side]]: PANEL_DEFAULTS[side] });
-    saveWidth(side);
+    setState({ [WIDTH_KEY[panel]]: PANEL_DEFAULTS[panel] });
+    saveWidth(panel);
   };
   const hide = () => {
     setState(CLOSED[side]);
@@ -349,12 +361,12 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
   };
   const items = (): MenuItem[] => {
     const w = drawn();
-    const preferred = getState()[WIDTH_KEY[side]];
+    const preferred = getState()[WIDTH_KEY[panel]];
     return [
       { heading: `Width: ${w} px` },
-      { label: 'Narrower', onSelect: () => step(w - 40), disabled: w <= PANEL_LIMITS[side].min, description: w <= PANEL_LIMITS[side].min ? 'This is as narrow as it goes.' : undefined },
+      { label: 'Narrower', onSelect: () => step(w - 40), disabled: w <= PANEL_LIMITS[panel].min, description: w <= PANEL_LIMITS[panel].min ? 'This is as narrow as it goes.' : undefined },
       { label: 'Wider', onSelect: () => step(w + 40), disabled: w >= max, description: w >= max ? 'This is as wide as the window allows.' : undefined },
-      { label: 'Default width', hint: `${PANEL_DEFAULTS[side]} px`, onSelect: reset, disabled: preferred === PANEL_DEFAULTS[side], description: preferred === PANEL_DEFAULTS[side] ? 'It is at the default width now.' : undefined },
+      { label: 'Default width', hint: `${PANEL_DEFAULTS[panel]} px`, onSelect: reset, disabled: preferred === PANEL_DEFAULTS[panel], description: preferred === PANEL_DEFAULTS[panel] ? 'It is at the default width now.' : undefined },
       { separator: true },
       { label: SPLIT[side].hide, shortcut: side === 'ai' ? shortcutKeys(askAiHint()) : shortcutKeys(side === 'left' ? '⌘\\' : '⇧⌘\\'), onSelect: hide }
     ];
@@ -373,7 +385,7 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
     document.body.classList.remove(`splitting-${side}`);
     setDragging(false);
     if (el.hasPointerCapture(pointer)) el.releasePointerCapture(pointer);
-    if (d.changed) saveWidth(side);
+    if (d.changed) saveWidth(panel);
   };
   /** Dragging, shared by the splitter and its grip. A cancelled or lost press only cleans up. */
   const dragProps = {
@@ -385,7 +397,7 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
       document.body.classList.add(`splitting-${side}`);
       dragged.current = false;
       const from = drawn();
-      drag.current = { pointer: e.pointerId, x: e.clientX, from, drawn: from, moved: false, changed: false };
+      drag.current = { pointer: e.pointerId, x: e.clientX, from, drawn: from, moved: false, changed: false, opening: getState().snapshot?.workspaceKey };
     },
     onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
       const d = drag.current;
@@ -427,7 +439,7 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
           role="separator"
           aria-orientation="vertical"
           aria-valuenow={width}
-          aria-valuemin={collapsed ? 0 : PANEL_LIMITS[side].min}
+          aria-valuemin={collapsed ? 0 : PANEL_LIMITS[panel].min}
           aria-valuemax={max}
           aria-valuetext={collapsed ? 'Hidden. Press Enter to show it.' : `${width} pixels wide`}
           aria-label={SPLIT[side].label}
@@ -455,7 +467,7 @@ function Seam({ side, width, max, at, restore }: { side: PanelSide; width: numbe
               return openMenu(r.left + r.width / 2, r.top + 48, e.currentTarget);
             }
             const w = drawn();
-            const next = e.key === 'ArrowRight' ? w + 16 * outward : e.key === 'ArrowLeft' ? w - 16 * outward : e.key === 'Home' ? PANEL_LIMITS[side].min : e.key === 'End' ? max : null;
+            const next = e.key === 'ArrowRight' ? w + 16 * outward : e.key === 'ArrowLeft' ? w - 16 * outward : e.key === 'Home' ? PANEL_LIMITS[panel].min : e.key === 'End' ? max : null;
             if (next === null) return;
             e.preventDefault();
             step(next);
@@ -510,7 +522,6 @@ export function Editor() {
   const aiOpen = useStore((s) => s.aiOpen);
   const leftWidth = useStore((s) => s.leftWidth);
   const rightWidth = useStore((s) => s.rightWidth);
-  const aiWidth = useStore((s) => s.aiWidth);
   // The AI column (#2895): over this computer's own project, or for a collaborator's requests to the host's AI.
   const aiOffered = useStore(aiChatOffered);
   const storedModal = useStore((s) => s.modal);
@@ -585,9 +596,10 @@ export function Editor() {
     []
   );
   // The panels are drawn at their preferred widths while the canvas keeps its minimum; in a smaller window
-  // they give way, and get the room back when it grows.
+  // they give way, and get the room back when it grows. The right side has one width, whichever of the AI, the Inspector
+  // and Site styles shows, so switching between them never moves the canvas (#3021).
   const aiShown = aiOpen && aiOffered;
-  const prefs: PanelPrefs = { left: leftTab ? leftWidth : null, right: dockOpen ? rightWidth : null, ai: aiShown ? aiWidth : null };
+  const prefs: PanelPrefs = { left: leftTab ? leftWidth : null, right: dockOpen || aiShown ? rightWidth : null };
   const shown = fitPanels(windowWidth, prefs);
   // The Posts panel's writer takes the canvas's place, except while its post is previewed there, and so does the SEO
   // view while its panel shows (#700). The canvas stays loaded under either, out of reach.
@@ -1069,10 +1081,10 @@ export function Editor() {
         <div className="canvas-holder" inert={covered || undefined}>
           <Canvas />
         </div>
-        <div className="post-writer-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right + shown.ai }} hidden={!writing}>
+        <div className="post-writer-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }} hidden={!writing}>
           {timedPanel('postWriter', <PostWriter hidden={!writing} />)}
         </div>
-        <div className="seo-view-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right + shown.ai }} hidden={!seoing}>
+        <div className="seo-view-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }} hidden={!seoing}>
           {timedPanel(
             'seoView',
             // Built only where the sidebar offers SEO: a guest's request for it (refused, put back to Pages) builds nothing.
@@ -1081,7 +1093,7 @@ export function Editor() {
             </ShownOnce>
           )}
         </div>
-        <div className="site-settings-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right + shown.ai }} hidden={!siteSetting}>
+        <div className="site-settings-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }} hidden={!siteSetting}>
           {timedPanel(
             'siteSettings',
             // Built only where the sidebar offers it: a request a guest or Content mode refuses builds nothing, and one built
@@ -1094,7 +1106,7 @@ export function Editor() {
           )}
         </div>
         {/* While the AI column holds the right side the dock has no seam of its own: the rail brings it forward (#3008). */}
-        {!aiShown && <Seam side="right" width={shown.right} max={panelMax('right', windowWidth, prefs)} at={RAIL_WIDTH + shown.ai + shown.right} restore={() => setState({ dockOpen: true })} />}
+        {!aiShown && <Seam side="right" width={shown.right} max={panelMax('right', windowWidth, prefs)} at={RAIL_WIDTH + shown.right} restore={() => setState({ dockOpen: true })} />}
         <aside id="editor-dock" className="dock" style={{ width: shown.right, display: dockOpen ? undefined : 'none' }} aria-label="Right panel">
           {/* Every dock panel is built the first time it shows, and each stays mounted from then on, so the inspector
               keeps its state while hidden. The right rail switches them (#2965). */}
@@ -1107,12 +1119,12 @@ export function Editor() {
         {aiOffered && (
           <>
             {/* Only while the column shows: hidden, its toggle brings it back, and a second hidden seam would sit on the dock's. */}
-            {aiShown && <Seam side="ai" width={shown.ai} max={panelMax('ai', windowWidth, prefs)} at={RAIL_WIDTH + shown.ai} restore={() => setState({ aiOpen: true })} />}
+            {aiShown && <Seam side="ai" width={shown.right} max={panelMax('right', windowWidth, prefs)} at={RAIL_WIDTH + shown.right} restore={() => setState({ aiOpen: true })} />}
             {/* The AI column (#2895), at the window's right edge. Built at once, shown or not, and never unmounted while
                 hidden: it announces a run's progress, which can start while it is hidden, and its conversation, draft
                 and waiting question are all there when it shows again. In the remote shell the AI is the host's, asked
                 for this collaborator's own requests (#769). */}
-            <aside id="editor-ai" className="ai-column" style={{ width: shown.ai, display: aiShown ? undefined : 'none' }} aria-label="AI">
+            <aside id="editor-ai" className="ai-column" style={{ width: shown.right, display: aiShown ? undefined : 'none' }} aria-label="AI">
               <div className="ai-column-head">
                 <h2 className="ai-column-title" tabIndex={-1}>
                   <Sparkles aria-hidden="true" />

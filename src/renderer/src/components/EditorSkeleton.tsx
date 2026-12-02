@@ -147,14 +147,14 @@ export function EditorSkeleton({ name }: { name: string | null }) {
   const leftWidth = useStore((s) => s.leftWidth);
   const rightWidth = useStore((s) => s.rightWidth);
   const aiOpen = useStore((s) => s.aiOpen);
-  const aiWidth = useStore((s) => s.aiWidth);
   // As the editor will draw them (#3008): the AI column where the project was left with it, else the right panel, which
   // a project opens with whatever the last one did with it (App), unless it opens into the SEO view or the writer, which
   // the panel steps aside for (#2899). A compact window holds one panel in all, and the right side's keeps it (Editor).
   const showAi = aiOpen;
   const showDock = !showAi && !workspaceFor(leftTab);
   const showLeft = !!leftTab && !((showAi || showDock) && compactSidePanels(windowWidth));
-  const shown = fitPanels(windowWidth, { left: showLeft ? leftWidth : null, right: showDock ? rightWidth : null, ai: showAi ? aiWidth : null });
+  // The right side has one width, whichever of its sections shows (#3021).
+  const shown = fitPanels(windowWidth, { left: showLeft ? leftWidth : null, right: showAi || showDock ? rightWidth : null });
   const mac = api.platform === 'darwin';
   const chrome = useToolbarChrome();
   return (
@@ -206,7 +206,7 @@ export function EditorSkeleton({ name }: { name: string | null }) {
           </div>
         )}
         {showAi && (
-          <div className="sk-dock sk-ai" style={{ width: shown.ai }}>
+          <div className="sk-dock sk-ai" style={{ width: shown.right }}>
             <div className="sk-head">
               <span className="sk-bar sk-head-title" />
             </div>

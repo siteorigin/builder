@@ -71,7 +71,8 @@ const BRIDGE = `
     { dir: '/sites/harbour', name: 'Harbour Dental', openedAt: now },
     { dir: '/sites/gone', name: 'Gone Studio', openedAt: now, missing: true },
     { dir: '/sites/coast', name: 'Coast Florist', openedAt: now, layout: { leftTab: 'layers', leftWidth: 300, rightWidth: 400, viewport: 768, zoom: 0.5 } },
-    { dir: '/sites/pier', name: 'Pier Gallery', openedAt: now, layout: { leftTab: 'seo' } }
+    { dir: '/sites/pier', name: 'Pier Gallery', openedAt: now, layout: { leftTab: 'seo' } },
+    { dir: '/sites/north', name: 'North Studio', openedAt: now, layout: { leftTab: 'pages', leftWidth: 260, rightWidth: 400, aiOpen: true } }
   ];
   const never = () => new Promise(() => {});
   const ns = (impl) => new Proxy(impl, { get: (t, k) => (k in t ? t[k] : typeof k === 'symbol' || k === 'then' ? undefined : () => never()) });
@@ -265,6 +266,26 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await page.clock.runFor(FRAME_MS);
     expect(await so('opening')).toBeNull();
     expect(await visible('.editor-skeleton')).toBe(true);
+    expect(await outlineSizes()).toEqual(clicked);
+  });
+
+  it('draws a project left with the AI at the right side’s one width, as the editor will (#3021)', async () => {
+    await so('packsReady');
+    expect((await clickAndLook('North Studio')).outline).toBe(true);
+    // The AI's outline, at the width saved for the right side, whichever section showed.
+    const clicked = await outlineSizes();
+    expect(await visible('.editor-skeleton .sk-ai')).toBe(true);
+    expect(clicked).toMatchObject({ side: 260, dock: 400 });
+    expect(await so('layout')).toMatchObject({ rightWidth: 400 });
+    await expect.poll(opens).toHaveLength(1);
+    await answerOpen({ ok: true });
+    // The snapshot is what sets the editor's layout: from another width, with the right panel showing, it lands where the
+    // click drew, the AI at the saved width.
+    await so('set', { rightWidth: 560, aiOpen: false, dockOpen: true });
+    await so('openSnapshot', { leftTab: 'pages', leftWidth: 260, rightWidth: 400, aiOpen: true });
+    await page.clock.runFor(FRAME_MS);
+    expect(await so('layout')).toMatchObject({ rightWidth: 400 });
+    expect(await visible('.editor-skeleton .sk-ai')).toBe(true);
     expect(await outlineSizes()).toEqual(clicked);
   });
 
