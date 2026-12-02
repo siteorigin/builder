@@ -748,7 +748,7 @@ describe('publishing straight to a host', () => {
       const unpacked = await unzip('zip', options);
       const note = JSON.parse(readFileSync(join(unpacked, 'siteorigin/handover.json'), 'utf8'));
       expect(note.note).toBe('');
-      expect(note.published).toEqual({ provider: 'netlify', kind: 'site', siteName: 'bookshop', accountName: 'Harbour Team', url: expect.stringMatching(/^https:\/\//), deployId: 'dpl_1' });
+      expect(note.published).toEqual({ provider: 'netlify', kind: 'site', siteName: 'bookshop', accountName: 'Harbour Team', url: expect.stringMatching(/^https:\/\//), deployIds: ['dpl_1'] });
       const text = readFileSync(join(unpacked, 'siteorigin/handover.json'), 'utf8') + readFileSync(join(unpacked, 'README.md'), 'utf8');
       expect(readFileSync(join(unpacked, 'README.md'), 'utf8')).toMatch(/- Published at: Netlify, account Harbour Team, site bookshop \(https:\/\//);
       for (const secret of ['team_books', 'site-1', bindingId.binding.id, TOKEN]) expect(text).not.toContain(secret);
@@ -2915,13 +2915,20 @@ describe('publishing over what a site serves (#2656)', () => {
     expect(await next.c.hostingSetBinding(netlifySite('site-other', 'bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
     // The site it was published to, still serving that publish: this website's own, chosen at once.
     expect(await next.c.hostingSetBinding(netlifySite('site-1', 'bookshop'))).toMatchObject({ ok: true, binding: { siteId: 'site-1', receipt: null, replaces: 'dpl_1' } });
+    // Handed on again before it is published: the next owner finds it as this one did.
+    const again = join(temp('handover-again'), 'bookshop.zip');
+    expect(await next.c.exportSourceTo(again, 'zip')).toMatchObject({ ok: true });
+    const foundAgain = await readProjectZip(again);
+    if (foundAgain.kind !== 'project') throw new Error('not a project ZIP');
+    const unpackedAgain = await unpackProject(again, foundAgain, temp('handover-again-unzipped'), 'bookshop');
+    expect(JSON.parse(readFileSync(join(unpackedAgain, 'siteorigin/handover.json'), 'utf8')).published).toMatchObject({ siteName: 'bookshop', deployIds: ['dpl_1'] });
     expect(await publish(next.c, 'p2')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
   });
 
   it('asks about the named site once it serves something else than the publish the note records, or the note records none (#3070)', async () => {
     const named = { provider: 'netlify', kind: 'site', siteName: 'old-bookshop', accountName: 'Bookshop team', url: 'https://old-bookshop.netlify.app/' } as const;
     // Published to again since the note was written (or another site of its name, elsewhere).
-    let { c, host } = await handedOver({ ...named, deployId: 'dpl_before' });
+    let { c, host } = await handedOver({ ...named, deployIds: ['dpl_before'] });
     theirs(host);
     expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
     // No publish recorded: only its names, which another site may have.
@@ -2929,14 +2936,14 @@ describe('publishing over what a site serves (#2656)', () => {
     theirs(host);
     expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
     // The publish it records, but under another name than the note's.
-    ({ c, host } = await handedOver({ ...named, siteName: 'bookshop-old', deployId: 'dpl_theirs' }));
+    ({ c, host } = await handedOver({ ...named, siteName: 'bookshop-old', deployIds: ['dpl_theirs'] }));
     const live = theirs(host);
     expect(live).toBe('dpl_theirs');
     expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
   });
 
   it('asks afresh when the handover note changes before the target is saved (#3070)', async () => {
-    const { c, dir, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', deployId: 'dpl_theirs' });
+    const { c, dir, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', deployIds: ['dpl_old', 'dpl_theirs'] });
     theirs(host);
     const session = (c as unknown as { session: { state: ProjectState } }).session;
     const inner = c as unknown as { writeFence: (s: unknown) => unknown };

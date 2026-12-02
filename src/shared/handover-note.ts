@@ -37,8 +37,9 @@ export function handoverPublicationOf(v: unknown): HandoverPublication | null {
   if (!isHostingProvider(p.provider) || !isHostingTargetKind(p.kind) || !HOSTING_PROVIDER_KINDS[p.provider].includes(p.kind) || !isText(p.siteName)) return null;
   if (p.accountName !== undefined && !isText(p.accountName)) return null;
   if (p.url !== undefined && !publicAddress(p.url)) return null;
-  if (p.deployId !== undefined && !isText(p.deployId)) return null;
-  return { provider: p.provider, kind: p.kind, siteName: p.siteName, ...(p.accountName ? { accountName: p.accountName as string } : {}), ...(p.url ? { url: p.url as string } : {}), ...(p.deployId ? { deployId: p.deployId as string } : {}) };
+  if (p.deployIds !== undefined && (!Array.isArray(p.deployIds) || p.deployIds.length > 8 || !p.deployIds.every((id) => isText(id)))) return null;
+  const deployIds = [...new Set((p.deployIds ?? []) as string[])];
+  return { provider: p.provider, kind: p.kind, siteName: p.siteName, ...(p.accountName ? { accountName: p.accountName as string } : {}), ...(p.url ? { url: p.url as string } : {}), ...(deployIds.length ? { deployIds } : {}) };
 }
 
 /** Where the note says the site is published, or null. */

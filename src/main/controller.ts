@@ -8642,8 +8642,8 @@ export class Controller {
 
   /**
    * Where the project publishes its website, as a handover note names it (#2655): the host, the account's and the site's
-   * names, the live address, and the deployment the project last published there (#3070). Null without a target, or
-   * when the file holds a token, which is never handed on.
+   * names, the live address, and the deployments the project put live there (#3070). Null without a target, or when the
+   * file holds a token, which is never handed on.
    */
   private async handoverPublication(s: ProjectSession): Promise<HandoverPublication | null> {
     try {
@@ -8654,12 +8654,17 @@ export class Controller {
       const [first, second] = [await read(now), await read(now === 'full' ? 'static' : 'full')];
       const b = first ?? second;
       if (!b) return null;
-      // The address and deployment a publish of the same site left, whichever way it went out.
-      const receipt = first?.receipt ?? [first, second].find((x) => x && x.provider === b.provider && x.kind === b.kind && x.siteId === b.siteId && x.accountId === b.accountId && x.receipt)?.receipt;
-      const url = receipt?.url;
-      const deployId = receipt?.deployId;
-      if (holdsSecretValue([b.accountName ?? '', b.siteName, url ?? '', deployId ?? ''].join('\n'), await this.hostingCredentials.values())) return null;
-      return { provider: b.provider, kind: b.kind, siteName: b.siteName, ...(b.accountName && b.accountName !== b.accountId ? { accountName: b.accountName } : {}), ...(url ? { url } : {}), ...(deployId ? { deployId } : {}) };
+      // The address a publish of the same site left, whichever way it went out, and every deployment either way put live
+      // there (a publish, or its redeploy as a variable was set): whichever the site serves now is this project's.
+      const same = [first, second].filter((x): x is HostingBinding => !!x && x.provider === b.provider && x.kind === b.kind && x.siteId === b.siteId && x.accountId === b.accountId);
+      const url = (first?.receipt ?? null)?.url ?? same.find((x) => x.receipt)?.receipt?.url;
+      const ids = same.flatMap((x) => receiptDeployIds(x.receipt));
+      // Chosen as the site a handover names, and not published to since: what that note handed on is handed on again.
+      const handed = handoverPublicationOf(s.state.handover?.published);
+      if (!ids.length && b.replaces && handed?.provider === b.provider && handed.kind === b.kind && handed.siteName === b.siteName && handed.deployIds?.includes(b.replaces)) ids.push(...handed.deployIds);
+      const deployIds = [...new Set(ids)].slice(0, 8);
+      if (holdsSecretValue([b.accountName ?? '', b.siteName, url ?? '', ...deployIds].join('\n'), await this.hostingCredentials.values())) return null;
+      return { provider: b.provider, kind: b.kind, siteName: b.siteName, ...(b.accountName && b.accountName !== b.accountId ? { accountName: b.accountName } : {}), ...(url ? { url } : {}), ...(deployIds.length ? { deployIds } : {}) };
     } catch {
       return null;
     }
@@ -9366,13 +9371,12 @@ export class Controller {
 
   /**
    * Whether `t`, serving `deployId`, is where the open project's handover note says it was published (#2655), still
-   * serving the deployment the project last published there (#3070): the host's own ID for it, which no other site
-   * serves. The note's record as it is (to check it is unchanged when the target is saved), or null: another site, or
+   * serving a deployment the project put live there (#3070): the host's own ID for it, which no other site serves. The note's record as it is (to check it is unchanged when the target is saved), or null: another site, or
    * one published to since, is asked about as any is.
    */
   private static handedOverLive(s: ProjectSession, t: Pick<HostingBinding, 'provider' | 'kind' | 'siteName'>, deployId: string): string | null {
     const published = handoverPublicationOf(s.state.handover?.published);
-    if (!published?.deployId || published.provider !== t.provider || published.kind !== t.kind || published.siteName !== t.siteName || published.deployId !== deployId) return null;
+    if (!published?.deployIds || published.provider !== t.provider || published.kind !== t.kind || published.siteName !== t.siteName || !published.deployIds.includes(deployId)) return null;
     return JSON.stringify(published);
   }
 

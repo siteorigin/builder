@@ -1668,10 +1668,10 @@ export interface HandoverPublication {
   accountName?: string;
   url?: string;
   /**
-   * The host's ID of the deployment the project last published there (#3070): while the site still serves it, that site
-   * is this project's own, chosen by its next owner without being asked to replace it.
+   * The host's IDs of the deployments the project put live there, either way it published (#3070): while the site still
+   * serves one of them, that site is this project's own, chosen by its next owner without being asked to replace it.
    */
-  deployId?: string;
+  deployIds?: string[];
 }
 
 /** The site settings a project task can lead to, each opened in Site settings at its field (EditorDestination 'site'). */
