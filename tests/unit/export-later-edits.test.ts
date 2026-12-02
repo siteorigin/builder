@@ -63,6 +63,7 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { laterWebsiteEdits } = await import('../../src/main/later-edits');
 const { applyOperations } = await import('@engine/apply');
+const { updateSettings } = await import('../../src/main/settings');
 
 const dirs: string[] = [];
 const controllers: Array<InstanceType<typeof Controller>> = [];
@@ -352,5 +353,80 @@ describe('laterWebsiteEdits', () => {
     const drafted = { ...s, pages: { ...s.pages, [about.id]: { ...about, draft: true } } };
     expect(laterWebsiteEdits(drafted, { ...drafted, pages: { ...drafted.pages, [about.id]: { ...drafted.pages[about.id], title: 'Later' } } })).toBe(false);
     expect(laterWebsiteEdits(drafted, s)).toBe(true);
+  });
+});
+
+describe('API endpoints not exported yet (#3052)', () => {
+  const reservations = 'src/routes/api/reservations/+server.ts';
+  const handler = (says: string) => `export const prerender = true;\nexport function GET() {\n  return new Response('${says}');\n}\n`;
+
+  it('names an endpoint added, edited and deleted in the Endpoints panel, and clears once exported or put back', async () => {
+    const c = await openProject();
+    await updateSettings({ developerMode: true });
+    const opening = c.openingKey!;
+    const out = temp('out');
+    env.pick = async () => out;
+    expect((await c.exportStatic('folder')).ok).toBe(true);
+    expect(c.snapshot()!.unexported).toBeNull();
+
+    const made = await c.createEndpoint('/api/reservations', 'ts', opening);
+    expect(made.ok, JSON.stringify(made)).toBe(true);
+    expect(c.snapshot()!.unexported).toMatchObject({ pages: [], entries: [], shared: [{ kind: 'endpoint', route: '/api/reservations', added: true }] });
+
+    // Exported with it, nothing is missing; edited after, the endpoint is named as changed.
+    const exported = await c.exportStatic('folder');
+    expect(exported, exported.message).toMatchObject({ ok: true });
+    expect(exported.laterEdits).toBeUndefined();
+    expect(c.snapshot()!.unexported).toBeNull();
+    const read = await c.readEndpoint(reservations, opening);
+    if (!read.ok) throw new Error(read.message);
+    const saved = await c.saveEndpoint(reservations, handler('Booked'), read.hash, opening);
+    if (!saved.ok) throw new Error(saved.message);
+    expect(c.snapshot()!.unexported).toMatchObject({ shared: [{ kind: 'endpoint', route: '/api/reservations' }] });
+    expect(c.snapshot()!.unexported!.shared[0]).not.toHaveProperty('added');
+
+    // Still said once the project is opened again by another run of the app.
+    const dir = c.session!.dir;
+    await c.close();
+    const again = new Controller(() => null);
+    again.send = () => undefined;
+    again.startRuntime = async () => undefined;
+    controllers.push(again);
+    expect((await again.trustAndOpen(dir)).ok).toBe(true);
+    await vi.waitFor(() => expect(again.snapshot()?.unexported).toMatchObject({ shared: [{ kind: 'endpoint', route: '/api/reservations' }] }));
+
+    // Put back as it was exported, nothing is missing; deleted, it is named as removed.
+    const back = await again.readEndpoint(reservations, again.openingKey!);
+    if (!back.ok) throw new Error(back.message);
+    expect((await again.saveEndpoint(reservations, read.text, back.hash, again.openingKey!)).ok).toBe(true);
+    expect(again.snapshot()!.unexported).toBeNull();
+    expect((await again.deleteEndpoint(reservations, read.hash, again.openingKey!)).ok).toBe(true);
+    expect(again.snapshot()!.unexported).toMatchObject({ pages: [], shared: [{ kind: 'endpoint', route: '/api/reservations', removed: true }] });
+  });
+
+  it('sees an endpoint written outside the app', async () => {
+    const c = await openProject();
+    env.pick = async () => temp('out');
+    expect((await c.exportStatic('folder')).ok).toBe(true);
+    const dir = c.session!.dir;
+    mkdirSync(join(dir, dirname(reservations)), { recursive: true });
+    writeFileSync(join(dir, reservations), handler('Open'));
+    // The watch of src/routes tells of it; the editor coming to the front looks again too.
+    c.windowFocused();
+    await vi.waitFor(() => expect(c.snapshot()!.unexported).toMatchObject({ shared: [{ kind: 'endpoint', route: '/api/reservations', added: true }] }), { timeout: 5000 });
+  });
+
+  it('says an endpoint edited while the website was built is missing from it, and names it', async () => {
+    const c = await openProject();
+    const dir = c.session!.dir;
+    mkdirSync(join(dir, dirname(reservations)), { recursive: true });
+    writeFileSync(join(dir, reservations), handler('Open'));
+    env.pick = async () => temp('out');
+    expect((await c.exportStatic('folder')).ok).toBe(true);
+    expect(c.snapshot()!.unexported).toBeNull();
+    env.duringBuild = async () => writeFileSync(join(dir, reservations), handler('Closed'));
+    const r = await c.exportStatic('folder');
+    expect(r, r.message).toMatchObject({ ok: true, laterEdits: true });
+    expect(c.snapshot()!.unexported).toMatchObject({ pages: [], shared: [{ kind: 'endpoint', route: '/api/reservations' }] });
   });
 });

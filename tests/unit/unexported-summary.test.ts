@@ -43,3 +43,19 @@ describe('unexportedSentences', () => {
     expect(said).toEqual({ changed: 'Changed since then: the “Price card” component, the “Blog” settings, site styles and the media library.', removed: null });
   });
 });
+
+describe('unexportedSentences for API endpoints (#3052)', () => {
+  it('names endpoints added or edited as changed, and those deleted as removed, by route', () => {
+    const said = unexportedSentences(
+      changes({
+        shared: [
+          { kind: 'site' },
+          { kind: 'endpoint', route: '/api/reservations', added: true },
+          { kind: 'endpoint', route: '/api/hours' },
+          { kind: 'endpoint', route: '/api/old', removed: true }
+        ]
+      })
+    );
+    expect(said).toEqual({ changed: 'Changed since then: site settings, the /api/reservations endpoint and the /api/hours endpoint.', removed: 'Removed since then: the /api/old endpoint.' });
+  });
+});

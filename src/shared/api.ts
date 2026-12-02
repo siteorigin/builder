@@ -915,8 +915,11 @@ export interface RecentExport {
   browserCheck?: ExportBrowserCheck;
 }
 
-/** A part of the website shared by its pages: its header, footer, settings, styles, library, or a component or collection's own settings. */
-export type UnexportedSharedPart = { kind: 'header' | 'footer' | 'site' | 'styles' | 'media' } | { kind: 'component' | 'collection'; id: string; name: string };
+/**
+ * A part of the website shared by its pages: its header, footer, settings, styles, library, or a component or
+ * collection's own settings; or one of the project's own API endpoints, by route (#3052).
+ */
+export type UnexportedSharedPart = { kind: 'header' | 'footer' | 'site' | 'styles' | 'media' } | { kind: 'component' | 'collection'; id: string; name: string } | { kind: 'endpoint'; route: string; added?: true; removed?: true };
 
 /** The project's bound publishing target and how the project stands against its last publish there (#2649). */
 export interface PublishStatus {

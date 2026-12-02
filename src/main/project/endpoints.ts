@@ -50,13 +50,27 @@ export async function listEndpoints(dir: string): Promise<EndpointFile[]> {
  * check that must see every endpoint that could answer (a test request, History bringing one back) refuses then.
  */
 export async function endpointInventory(dir: string): Promise<{ endpoints: EndpointFile[]; complete: boolean }> {
-  const generated = await generatedFiles(dir);
+  const { files, complete } = await endpointFiles(dir);
   const found: EndpointFile[] = [];
+  for (const file of files) {
+    const text = await readEndpointText(dir, file).catch(() => null);
+    found.push({ file, route: endpointRoute(file), language: endpointLanguage(file), methods: text === null ? [] : endpointMethods(text) });
+  }
+  return { endpoints: found.sort((a, b) => (a.route < b.route ? -1 : a.route > b.route ? 1 : a.file < b.file ? -1 : 1)), complete };
+}
+
+/**
+ * The paths of the project's own endpoint files, in the order the walk met them (see endpointInventory), and whether
+ * that is all of them.
+ */
+async function endpointFiles(dir: string): Promise<{ files: string[]; complete: boolean }> {
+  const generated = await generatedFiles(dir);
+  const files: string[] = [];
   let complete = true;
   // Routes reached through a link (src, or src/routes, a link to somewhere else) are not the project's own.
-  if (!(await isPlainFolder(dir, 'src/routes'))) return { endpoints: found, complete };
+  if (!(await isPlainFolder(dir, 'src/routes'))) return { files, complete };
   const walk = async (rel: string, depth: number): Promise<void> => {
-    if (depth > MAX_DEPTH || found.length >= MAX_LISTED) {
+    if (depth > MAX_DEPTH || files.length >= MAX_LISTED) {
       complete = false;
       return;
     }
@@ -70,15 +84,40 @@ export async function endpointInventory(dir: string): Promise<{ endpoints: Endpo
     for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
       const path = `${rel}/${e.name}`;
       if (e.isDirectory() && !e.name.startsWith('.')) await walk(path, depth + 1);
-      else if (e.isFile() && isEndpointFile(path) && !generated.has(folded(path))) {
-        const text = await readEndpointText(dir, path).catch(() => null);
-        found.push({ file: path, route: endpointRoute(path), language: endpointLanguage(path), methods: text === null ? [] : endpointMethods(text) });
-      }
-      if (found.length >= MAX_LISTED) return;
+      else if (e.isFile() && isEndpointFile(path) && !generated.has(folded(path))) files.push(path);
+      if (files.length >= MAX_LISTED) return;
     }
   };
   await walk('src/routes', 0);
-  return { endpoints: found.sort((a, b) => (a.route < b.route ? -1 : a.route > b.route ? 1 : a.file < b.file ? -1 : 1)), complete: complete && found.length < MAX_LISTED };
+  return { files, complete: complete && files.length < MAX_LISTED };
+}
+
+/** One of the project's own endpoint files as the website it builds has it (#3052): its path, route and content's digest. */
+export interface EndpointDigest {
+  file: string;
+  route: string;
+  hash: string;
+}
+
+/**
+ * Every endpoint file of the project's in `dir` (the project, or the staged copy an export builds from) with a digest
+ * of its bytes (#3052), so the website's export can tell an endpoint added, edited or deleted since. Null when one could
+ * not be read, or a folder could not be looked in: what is there is then not known.
+ */
+export async function endpointDigests(dir: string): Promise<EndpointDigest[] | null> {
+  const { files, complete } = await endpointFiles(dir);
+  if (!complete && files.length < MAX_LISTED) return null;
+  const found: EndpointDigest[] = [];
+  for (const file of files) {
+    const { abs, kind } = lookPlain(dir, file);
+    if (kind === 'missing') continue;
+    if (kind === 'other') return null;
+    const bytes = await fs.readFile(abs).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? undefined : null));
+    if (bytes === undefined) continue;
+    if (bytes === null) return null;
+    found.push({ file, route: endpointRoute(file), hash: createHash('sha256').update(bytes).digest('base64').slice(0, 22) });
+  }
+  return found;
 }
 
 /** Why `file` cannot be read or written as an endpoint of the project's, or null. */

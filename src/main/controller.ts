@@ -31,7 +31,7 @@ import { heldSummary } from '../renderer/src/lib/held';
 import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
 import { holdingState, HOLDING_PAGE_CLASS, isHoldingWebsite } from '@generator/holding';
 import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, isDraftPage, nodeRedirectAnswer, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
-import { laterWebsiteEdits, unexportedChanges, websitePrint } from './later-edits';
+import { changedParts, endpointParts, laterWebsiteEdits, unexportedChanges, websitePrint, withEndpoints, type WebsitePrint } from './later-edits';
 import { PUBLISH_HISTORY_FILE, publishSlot, publishStatus, publishVersionName, readPublishRecords, writePublishRecords, type PublishBy, type PublishRecord, type PublishRecords, type PublishSlot, type PublishTargets } from './publish-status';
 import { EXPORT_HISTORY_FILE, keptExports, readExportHistory, writeExportHistory, type ExportHistory, type WebsiteBaseline } from './export-history';
 import { archivePages } from '@shared/archives';
@@ -242,7 +242,7 @@ import { makeNote, NoteMoves, notePlace, NotesStore, type NotesChange } from './
 import { fitNotePlace, NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type GuestNotes, type LiveNote, type LiveNoteResult, type LiveNotes, type NoteAuthorRole, type NoteDraft } from '@shared/live/notes';
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
-import { createEndpoint, deleteEndpoint, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
+import { createEndpoint, deleteEndpoint, endpointDigests, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
 import { changeEndpointVariable, LocalEnvReferenceError, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, type EndpointFile } from '@shared/endpoints';
@@ -1160,7 +1160,14 @@ export class Controller {
   /** The open project's website as it was last delivered from this computer (#2137), which what changed since is compared with. */
   private websiteBaseline: WebsiteBaseline | null = null;
   /** What changed since websiteBaseline, last worked out: for the project and baseline it was worked out for. */
-  private unexportedFor: { state: ProjectState; baseline: WebsiteBaseline; changes: UnexportedChanges | null } | null = null;
+  private unexportedFor: { state: ProjectState; baseline: WebsiteBaseline; endpoints: WebsitePrint | null; changes: UnexportedChanges | null } | null = null;
+  /**
+   * The open project's own API endpoint files as last read (#3052, endpointParts), which its website export has too:
+   * read again whenever its files may have changed, one read at a time. Null until the first read.
+   */
+  private endpointPrint: { session: ProjectSession; parts: WebsitePrint } | null = null;
+  private endpointReads: Promise<unknown> = Promise.resolve();
+  private endpointTimer: NodeJS.Timeout | null = null;
   /**
    * What the open project's bound targets are and were last published with (#2649), once read for this opening. Reads
    * run one at a time, so the last one asked for is the last to land.
@@ -2563,6 +2570,7 @@ export class Controller {
     this.websiteBaseline = history?.website ?? null;
     for (const e of this.recentExports) this.exportPaths.add(e.path);
     if (this.websiteBaseline) this.exportPaths.add(this.websiteBaseline.path);
+    void this.readEndpoints(session);
     // Where it publishes to, read beside the opening: the editor is sent it once known.
     void this.refreshPublishing(session);
     this.syncStatusOf = { session: new WeakRef(session), statuses: syncStatus };
@@ -6513,6 +6521,7 @@ export class Controller {
       (release as ((files: string[]) => void) | null)?.(r?.ok || broke ? files : []);
     }
     if (!r.ok || this.session !== s) return r;
+    await this.readEndpoints(s);
     if (this.stage) {
       this.syncStage(s);
       await this.stageSync.catch(() => undefined);
@@ -10989,6 +10998,9 @@ export class Controller {
     // A review delivers nothing to visitors, so it saves no version either.
     const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review ? {} : { website: true }), ...(opts.deploy?.mode === 'static' ? { host: redirectHostOf(opts.deploy.provider) } : {}), ...(opts.review || !opts.held ? {} : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held, ...(opts.deploy ? { publishing: true } : {}) }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
+    // The project's own endpoints the website is built with (#3052), read from the snapshot before the build touches it.
+    // Not known when one could not be read: then the endpoints are said to have changed until an export can read them.
+    const endpointsBuilt = opts.review || opts.deploy ? null : endpointParts((await endpointDigests(project).catch(() => null)) ?? []);
     await settleServerHook(project);
     await settlePageModules(project);
     let off = calledOff();
@@ -11485,18 +11497,19 @@ export class Controller {
     this.exportPaths.add(dest);
     // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
     // soon as it is delivered, before anything else waits, so a later export delivered first is never taken back.
-    this.keepWebsiteBaseline(s, { exportedAt, path: dest, format, revision, print: websitePrint(state) });
+    const exportedPrint = withEndpoints(websitePrint(state), endpointsBuilt ?? {});
+    this.keepWebsiteBaseline(s, { exportedAt, path: dest, format, revision, print: exportedPrint });
     if (!holding) await this.notePublished(s, live, warn, (n) => void notes.push(n));
     await this.listExported(s, snap.milestone, warn);
     if (format === 'zip' || node) {
       // A Node.js server is started where it is published: the export has no preview of its own to open.
-      const later = this.laterEdits(s, state);
+      const later = await this.laterExportEdits(s, exportedPrint);
       this.recordExport(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(browserCheck ? { browserCheck } : {}), ...later });
       return { ok: true, path: dest, message: `${updated ? 'Updated the website folder with' : 'Exported'} ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`, warnings: warnings(), notes, revision, hosting, ...(browserCheck ? { browserCheck } : {}), ...later };
     }
     // The export is done either way; a preview that cannot start only loses the preview button.
     // Netlify Forms only receive on the published site: the preview's row says its forms can't be sent from it (#1875).
-    const { previewUrl, later } = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(netlifyForms ? { netlifyForms } : {}), ...(browserCheck ? { browserCheck } : {}) }, basePath(state), state, delivered && !delivered.others.length ? new Set(delivered.files.keys()) : undefined);
+    const { previewUrl, later } = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(netlifyForms ? { netlifyForms } : {}), ...(browserCheck ? { browserCheck } : {}) }, basePath(state), exportedPrint, delivered && !delivered.others.length ? new Set(delivered.files.keys()) : undefined);
     return { ok: true, path: dest, message: `${updated ? 'Updated the website folder with' : 'Exported'} ${exported}.`, warnings: warnings(), notes, revision, previewUrl, hosting, ...(browserCheck ? { browserCheck } : {}), ...later };
   }
 
@@ -11508,6 +11521,60 @@ export class Controller {
    */
   private laterEdits(s: ProjectSession, snapshot: ProjectState): { laterEdits?: true } {
     return this.session === s && laterWebsiteEdits(snapshot, s.state) ? { laterEdits: true } : {};
+  }
+
+  /**
+   * laterEdits for a website export, whose print (`exported`) has the project's own endpoint files too (#3052): they are
+   * read again first, so an endpoint changed while the website was built is seen even before its watch tells of it.
+   */
+  private async laterExportEdits(s: ProjectSession, exported: WebsitePrint): Promise<{ laterEdits?: true }> {
+    await this.readEndpoints(s);
+    return this.session === s && changedParts(exported, this.exportPrint(s, exported)).length > 0 ? { laterEdits: true } : {};
+  }
+
+  /**
+   * The print of the website a local export of the open project would deliver now (#3052): its documents' and its own
+   * endpoint files'. Until the endpoints have been read, those of `kept` (the print it is compared with) stand for them.
+   * In Coming soon or Maintenance the website has none: only the holding page answers.
+   */
+  private exportPrint(s: ProjectSession, kept: WebsitePrint): WebsitePrint {
+    const read = this.endpointPrint?.session === s ? this.endpointPrint.parts : null;
+    return withEndpoints(websitePrint(s.state), holdingMode(s.state.site) ? {} : (read ?? endpointParts(kept)));
+  }
+
+  /**
+   * Read the open project's own endpoint files again (#3052), after any read under way, while it has a website export
+   * to compare them with, and tell the editor when what is not exported yet changed. One that cannot be read leaves
+   * what was last read.
+   */
+  private readEndpoints(s: ProjectSession): Promise<void> {
+    const read = this.endpointReads
+      .then(async () => {
+        if (this.session !== s || !this.websiteBaseline) return;
+        const found = await endpointDigests(s.dir).catch(() => null);
+        if (this.session !== s || !found) return;
+        const parts = endpointParts(found);
+        const was = this.endpointPrint?.session === s ? this.endpointPrint.parts : null;
+        if (was && JSON.stringify(was) === JSON.stringify(parts)) return;
+        const before = JSON.stringify(this.unexported(s));
+        this.endpointPrint = { session: s, parts };
+        if (JSON.stringify(this.unexported(s)) !== before) this.broadcast();
+      })
+      .catch(() => undefined);
+    this.endpointReads = read;
+    return read;
+  }
+
+  /** Files of the open project may have changed: read its endpoints again once they have settled. */
+  private endpointsSoon() {
+    const s = this.session;
+    if (!s || !this.websiteBaseline) return;
+    if (this.endpointTimer) clearTimeout(this.endpointTimer);
+    this.endpointTimer = setTimeout(() => {
+      this.endpointTimer = null;
+      void this.readEndpoints(s);
+    }, 300);
+    this.endpointTimer.unref?.();
   }
 
   /**
@@ -11808,11 +11875,11 @@ export class Controller {
    * finish, and list the export. A project that closed while the export was put in place gets neither; one that
    * closes while the preview binds stops it.
    */
-  private async previewAndRecord(s: ProjectSession, record: RecentExport, base: string, snapshot: ProjectState, delivered?: ReadonlySet<string>): Promise<{ previewUrl?: string; later: { laterEdits?: true } }> {
+  private async previewAndRecord(s: ProjectSession, record: RecentExport, base: string, exported: WebsitePrint, delivered?: ReadonlySet<string>): Promise<{ previewUrl?: string; later: { laterEdits?: true } }> {
     // Only the files the export delivered: a website folder can hold the author's own too (#2300).
     const previewUrl = this.session === s ? await this.previews.serve(record.path, base, delivered).catch(() => undefined) : undefined;
     // An edit made while the preview started is missing from the export too.
-    const later = this.laterEdits(s, snapshot);
+    const later = await this.laterExportEdits(s, exported);
     return { previewUrl: this.recordExport(s, { ...record, previewUrl, ...later }) ? previewUrl : undefined, later };
   }
 
@@ -11883,10 +11950,11 @@ export class Controller {
     const baseline = this.websiteBaseline;
     if (!baseline) return null;
     const known = this.unexportedFor;
-    if (known && known.state === s.state && known.baseline === baseline) return known.changes;
-    const found = unexportedChanges(baseline.print, websitePrint(s.state));
+    const endpoints = this.endpointPrint?.session === s ? this.endpointPrint.parts : null;
+    if (known && known.state === s.state && known.baseline === baseline && known.endpoints === endpoints) return known.changes;
+    const found = unexportedChanges(baseline.print, this.exportPrint(s, baseline.print));
     const changes = found && { exportedAt: baseline.exportedAt, path: baseline.path, format: baseline.format, ...found };
-    this.unexportedFor = { state: s.state, baseline, changes };
+    this.unexportedFor = { state: s.state, baseline, endpoints, changes };
     return changes;
   }
 
@@ -11944,8 +12012,9 @@ export class Controller {
     if (JSON.stringify(this.publishStatusOf(s)) !== before) this.broadcast();
   }
 
-  /** Files of the open project may have changed: look at its publishing state once they have settled. */
+  /** Files of the open project may have changed: look at its publishing state, and its endpoints, once they have settled. */
   private publishingSoon() {
+    this.endpointsSoon();
     const s = this.session;
     if (!s || !this.publishState || !(this.publishState.records.host || this.publishState.records.hostFull || this.publishState.records.git)) return;
     if (this.publishingTimer) clearTimeout(this.publishingTimer);
@@ -12035,6 +12104,9 @@ export class Controller {
     this.recentExports = [];
     this.websiteBaseline = null;
     this.unexportedFor = null;
+    this.endpointPrint = null;
+    if (this.endpointTimer) clearTimeout(this.endpointTimer);
+    this.endpointTimer = null;
     this.publishState = null;
     this.authoredHashes.clear();
     if (this.publishingTimer) clearTimeout(this.publishingTimer);

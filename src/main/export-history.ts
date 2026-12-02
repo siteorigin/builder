@@ -69,7 +69,7 @@ const EXPORT = z
   })
   .strict();
 const PART = z.object({ h: z.string().max(64), n: z.string().max(2000).optional(), c: z.string().max(200).optional(), f: z.literal(true).optional() }).strict();
-const WEBSITE = z.object({ exportedAt: ISO, path: PATH, format: FORMAT, revision: z.number().int().nonnegative(), print: z.record(z.string().max(400), PART) }).strict();
+const WEBSITE = z.object({ exportedAt: ISO, path: PATH, format: FORMAT, revision: z.number().int().nonnegative(), print: z.record(z.string().max(512), PART) }).strict();
 const FILE_SCHEMA = z.object({ exports: z.array(z.unknown()).max(KEPT_EXPORTS), website: z.unknown().optional() }).strict();
 
 /**

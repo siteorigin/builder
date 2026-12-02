@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto';
 import { publishedState } from '@generator/index';
 import type { UnexportedChanges } from '@shared/api';
 import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
+import type { EndpointDigest } from './project/endpoints';
 
 /**
  * What a website is built from, as visitors get it, in parts that can each be said to have changed: every published
  * page and entry, each collection's own settings, each component, the header, the footer, the site's settings, its
- * styles and each library file. Left out is what visitors never get (the private brief and to-do list, the manifest, a
+ * styles and each library file, and (for a website export, withEndpoints) each of the project's own API endpoint files.
+ * Left out is what visitors never get (the private brief and to-do list, the manifest, a
  * source's settings, which reach the website only as the entries they sync, the drafts) and what the app keeps for
  * itself: the record an export writes once it is delivered, and the copies made of an image after it was added, which
  * follow its file and content.
@@ -19,7 +21,7 @@ export type WebsitePrint = Record<string, PrintedPart>;
 export interface PrintedPart {
   /** The digest of the part's content. */
   h: string;
-  /** What the author calls it: a page's or entry's title, a component's or collection's name. */
+  /** What the author calls it: a page's or entry's title, a component's or collection's name, an endpoint's route. */
   n?: string;
   /** The collection an entry is in. */
   c?: string;
@@ -106,6 +108,25 @@ export function websitePrint(state: ProjectState): WebsitePrint {
   return print;
 }
 
+const ENDPOINT = 'endpoint:';
+
+/**
+ * The parts of a print that are the project's own API endpoint files (#3052), each keyed by its file and named by its
+ * route: made from `digests`, or kept from a print that has them.
+ */
+export function endpointParts(from: readonly EndpointDigest[] | WebsitePrint): WebsitePrint {
+  if (Array.isArray(from)) return Object.fromEntries(from.map((e) => [`${ENDPOINT}${e.file}`, { h: e.hash, n: e.route }]));
+  return Object.fromEntries(Object.entries(from).filter(([key]) => key.startsWith(ENDPOINT)));
+}
+
+/**
+ * The print of a website export (#3052): the website `state` would build, with the project's own endpoint files
+ * (endpointParts), which the files of the project hold rather than its documents.
+ */
+export function withEndpoints(print: WebsitePrint, endpoints: WebsitePrint): WebsitePrint {
+  return { ...print, ...endpoints };
+}
+
 /**
  * The parts whose content differs between the website printed `then` and the one printed `now`, by key. An image or a
  * document added to the library reaches the website only once something links to or shows it, which is an edit of its
@@ -134,6 +155,9 @@ export function unexportedChanges(then: WebsitePrint, now: WebsitePrint): Omit<U
   const entries: UnexportedChanges['entries'] = [];
   const shared: UnexportedChanges['shared'] = [];
   let media = false;
+  // Endpoints are said by route, so a route whose file changed language reads as one endpoint changed (#3052).
+  const routes = (print: WebsitePrint) => new Set(Object.entries(print).flatMap(([key, part]) => (key.startsWith(ENDPOINT) ? [part.n ?? key.slice(ENDPOINT.length)] : [])));
+  const endpoints = new Set<string>();
   for (const key of keys) {
     const part = (Object.hasOwn(now, key) ? now[key] : undefined) ?? then[key];
     const removed = !Object.hasOwn(now, key);
@@ -144,10 +168,16 @@ export function unexportedChanges(then: WebsitePrint, now: WebsitePrint): Omit<U
     else if (key.startsWith('entry:')) entries.push({ id, title: part.n ?? id, collectionId: part.c ?? '', ...change });
     else if (key.startsWith('component:')) shared.push({ kind: 'component', id, name: part.n ?? id });
     else if (key.startsWith('collection:')) shared.push({ kind: 'collection', id, name: part.n ?? id });
+    else if (key.startsWith(ENDPOINT)) endpoints.add(part.n ?? id);
     else if (key.startsWith('asset:') || key === 'library') media = true;
     else if (key === 'header' || key === 'footer' || key === 'site' || key === 'styles') shared.push({ kind: key });
   }
   if (media) shared.push({ kind: 'media' });
+  if (endpoints.size) {
+    const had = routes(then);
+    const has = routes(now);
+    for (const route of [...endpoints].sort()) shared.push({ kind: 'endpoint', route, ...(!has.has(route) ? { removed: true as const } : !had.has(route) ? { added: true as const } : {}) });
+  }
   return { pages, entries, shared };
 }
 
