@@ -1,0 +1,31 @@
+/**
+ * Whether a list of a host's sites, read after a publish found the host no longer has its target (#3073), says the
+ * target was deleted, or can't say.
+ */
+import { describe, expect, it } from 'vitest';
+import type { HostingBinding } from '@shared/hosting';
+import { goneFromList } from '../../src/renderer/src/lib/hosting-run';
+
+const worker: HostingBinding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full', receipt: null };
+const listed = (sites: { id: string; accountId: string; kind: 'worker' | 'pages' }[], accounts: { id: string; name: string; denied?: ('worker' | 'pages')[] }[] = [{ id: 'acc-a', name: 'Studio' }], connectionId = worker.connectionId) => ({ connectionId, accounts, sites: sites.map((s) => ({ ...s, name: s.id, url: null })) });
+
+describe('goneFromList (#3073)', () => {
+  it('says deleted when the account is read with the same connection and no longer has the target', () => {
+    expect(goneFromList(worker, listed([{ id: 'studio-site', accountId: 'acc-a', kind: 'pages' }]))).toBe(true);
+  });
+
+  it('says still there when the account still has it', () => {
+    expect(goneFromList(worker, listed([{ id: 'studio-api', accountId: 'acc-a', kind: 'worker' }]))).toBe(false);
+  });
+
+  it('never takes a target of another kind, or in another account, of the same name for it', () => {
+    expect(goneFromList(worker, listed([{ id: 'studio-api', accountId: 'acc-a', kind: 'pages' }]))).toBe(true);
+    expect(goneFromList(worker, listed([{ id: 'studio-api', accountId: 'acc-b', kind: 'worker' }], [{ id: 'acc-a', name: 'Studio' }, { id: 'acc-b', name: 'Agency' }]))).toBe(true);
+  });
+
+  it('can’t say for an account the token no longer reads, a kind it may not read there, or another connection’s list', () => {
+    expect(goneFromList(worker, listed([], [{ id: 'acc-b', name: 'Agency' }]))).toBeNull();
+    expect(goneFromList(worker, listed([{ id: 'studio-site', accountId: 'acc-a', kind: 'pages' }], [{ id: 'acc-a', name: 'Studio', denied: ['worker'] }]))).toBeNull();
+    expect(goneFromList(worker, listed([], undefined, 'hc_00000000000000000000beef'))).toBeNull();
+  });
+});

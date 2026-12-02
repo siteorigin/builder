@@ -353,8 +353,8 @@ const HOSTING_BRIDGE = `
   // window.__calls. A call held by window.__cf.hold[name] waits for window.__cf.release[name](answer?).
   // Netlify's stubs below answer every other host; a call for Cloudflare comes here.
   const cf = {
-    hostingConnect: async (provider, token) => {
-      window.__calls.push(['connect', provider, token]);
+    hostingConnect: async (provider, token, replace) => {
+      window.__calls.push(['connect', provider, token, ...(replace ? [replace] : [])]);
       const held = await window.__cf.wait('connect');
       if (held) return held;
       if (window.__cf.refuse) return { ok: false, code: 'auth-rejected', message: window.__cf.refuse };
@@ -3972,6 +3972,66 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
     });
 
+    const CF_BOUND = "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];";
+    const CF_REFUSED = { code: 'auth-rejected', message: 'Cloudflare refused the API token. It may be mistyped, rolled or expired: create a new token, then connect again.' };
+    /** A publish of the target as it stands, stopped before building with `answer`. */
+    const cfStopped = async (answer: object) => {
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      await page.evaluate(`window.__settlePublish(${JSON.stringify({ warnings: [], ...answer, ok: false })})`);
+    };
+
+    it('says a refused token once, in the account row, and replaces it for the same account (#3073)', async () => {
+      await open({ setup: CF_BOUND });
+      await cfStopped(CF_REFUSED);
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token');
+      expect(await host().locator('.host-panel-state.is-connected').count()).toBe(0);
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+      expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
+      expect(await host().innerText()).not.toContain('rolled');
+      expect(await host().getByRole('button', { name: 'Try again' }).count()).toBe(1);
+      await host().getByRole('button', { name: 'Replace token' }).click();
+      await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
+      await host().getByRole('button', { name: 'Test and connect' }).click();
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      expect((await calls()).filter((c) => c[0] === 'connect').at(-1)).toEqual(['connect', 'cloudflare', 'cf-token-0123456789abcdef', 'hc_0f0123456789abcdef012345']);
+      expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+      expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|rolled/);
+    });
+
+    it('leaves no word of a refused token once Try again finds it works again (#3073)', async () => {
+      await open({ setup: CF_BOUND });
+      await cfStopped(CF_REFUSED);
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token');
+      await page.evaluate(`window.__cf.listAnswer = ${JSON.stringify({ ok: false, ...CF_REFUSED })}`);
+      await host().getByRole('button', { name: 'Try again' }).click();
+      await expect.poll(() => host().getByTestId('cloudflare-problem').innerText()).toContain('rolled');
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      await page.evaluate('window.__cf.listAnswer = undefined');
+      await host().getByRole('button', { name: 'Try again' }).click();
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+      expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|rolled/);
+    });
+
+    it('drops a project Cloudflare deleted from the list and from Publish, opening the projects to choose another (#3073)', async () => {
+      await open({ setup: CF_BOUND + " window.__cf.sites = [...window.__cf.sites, { id: 'shop-site', name: 'shop-site', accountId: 'acc-a', kind: 'pages', url: 'https://shop-site.pages.dev' }];" });
+      await page.evaluate("window.__cf.sites = window.__cf.sites.filter((s) => !(s.accountId === 'acc-a' && s.id === 'studio-site'))");
+      await cfStopped({ code: 'not-found', message: 'Cloudflare no longer has studio-site, or the saved token can’t reach it, so nothing was built. Choose the site again, then publish.' });
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('studio-site was deleted on Cloudflare. Choose another site or create one.');
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+      await expect.poll(() => host().getByTestId('cloudflare-projects').locator('li strong').allTextContents()).toEqual(['shop-site']);
+      expect(await host().getByTestId('cloudflare-projects').locator('li.is-bound').count()).toBe(0);
+      expect(await host().getByTestId('cloudflare-projects-fold').getAttribute('open')).not.toBeNull();
+      await row('shop-site.pages.dev').getByRole('button', { name: SITE_ACTION }).click();
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to shop-site');
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      expect(await page.getByTestId('publish-target').innerText()).not.toContain('deleted');
+    });
+
     it('holds Publish while another project of the account is being chosen', async () => {
       await open({ setup: "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'old-site', siteName: 'old-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];" });
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
@@ -4622,6 +4682,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.getByTestId('publish-outcome').count()).toBe(0);
     expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
     expect(await netlify().innerText()).not.toContain('revoked');
+    // The focus a result would have taken goes to what fixes it.
+    expect(await page.evaluate('document.activeElement?.textContent')).toBe('Replace token');
   });
 
   it('leaves no word of a refused token once Try again finds it works again (#3073)', async () => {
@@ -4654,6 +4716,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(netlifySiteNames).toEqual(['other-site']);
     expect(await netlifyInUse()).toEqual([]);
     expect(await netlify().getByTestId('netlify-sites-fold').getAttribute('open')).not.toBeNull();
+    // The focus the stop took goes on to the sites to choose from: the new site's address leads them (#2866).
+    await expect.poll(() => newSite().evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
     await siteButton(netlifySites(), 'other-site').click();
     await page.evaluate('window.__settleBind()');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site');
