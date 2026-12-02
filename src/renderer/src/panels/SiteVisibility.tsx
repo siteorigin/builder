@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SiteDoc } from '@shared/types';
 import { siteNoindex } from '@shared/seo';
-import { HOLDING_DEFAULTS, HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, hashSitePassword, maintenanceSignalNote, ownHoldingText, PASSWORD_MAX, PASSWORD_MIN, passwordHostNote, passwordLeftToHost, shownPageMode, SITE_VISIBILITY_LABELS, SITE_VISIBILITY_MODES, sitePassword, siteVisibility, visibilityNoindex, type SiteVisibilityMode } from '@shared/site-visibility';
+import { HOLDING_DEFAULTS, HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, hashSitePassword, maintenanceSignalNote, ownHoldingText, PASSWORD_MAX, PASSWORD_MIN, passwordHostNote, shownPageMode, SITE_VISIBILITY_LABELS, SITE_VISIBILITY_MODES, sitePassword, siteVisibility, visibilityNoindex, type SiteVisibilityMode } from '@shared/site-visibility';
 import { ChoiceField, DraftInput, Field, SwitchRow } from '../components/ui';
 import { PasswordHostGuides } from '../components/PasswordHostGuides';
 
@@ -31,9 +31,6 @@ export const SITE_VISIBILITY_HINTS: Record<SiteVisibilityMode, string> = {
   maintenance: 'Once published, visitors see one holding page at every address while the site is being worked on. The project keeps every page.',
   password: 'Once published, visitors see a lock page at every address until they enter the password, then the whole website.'
 };
-
-/** What Password protected does for a static website whose host checks the password (#2620). */
-export const HOST_PASSWORD_HINT = 'Your host asks visitors for its password before it shows the website. The website’s own files check none.';
 
 /**
  * Where the author sets the site's password (#2618). It is hashed here (shared/site-visibility.ts hashSitePassword) and
@@ -127,9 +124,6 @@ export function SiteVisibilityFields({ site, onChange, opening, readOnly }: Prop
   const signal = maintenanceSignalNote(site);
   // Password protected (#2618): where the password is checked, by how the site is built.
   const passwordNote = passwordHostNote(site);
-  // A static website written for another host than Cloudflare (#2620): the host's steps, with no password or lock page
-  // of the site's own.
-  const atHost = passwordLeftToHost(site);
   return (
     <>
       <div id="site-visibility-mode">
@@ -139,22 +133,11 @@ export function SiteVisibilityFields({ site, onChange, opening, readOnly }: Prop
           value={mode}
           options={SITE_VISIBILITY_MODES.map((m) => ({ value: m, label: SITE_VISIBILITY_LABELS[m] }))}
           onChange={(v) => onChange({ visibility: v }, v === 'public' ? 'Make the site public' : `Turn on ${SITE_VISIBILITY_LABELS[v]}`)}
-          hint={atHost ? HOST_PASSWORD_HINT : SITE_VISIBILITY_HINTS[mode]}
+          hint={SITE_VISIBILITY_HINTS[mode]}
           info="Coming soon and Maintenance publish one holding page in place of the site; setting it back to Public brings every page back as it was."
         />
       </div>
-      {atHost && (
-        <div className="ss-group" role="group" aria-labelledby="site-host-password" data-testid="site-host-password">
-          <div className="ss-group-label" id="site-host-password">
-            Password protection at your host
-          </div>
-          <div className="field-hint" data-testid="site-password-note">
-            {passwordNote}
-          </div>
-          <PasswordHostGuides hosts={['vercel', 'netlify']} />
-        </div>
-      )}
-      {held && !atHost && (
+      {held && (
         <div className="ss-group" role="group" aria-labelledby="site-holding-page" data-testid="site-holding-page">
           <div className="ss-group-label" id="site-holding-page">
             {locked ? 'Lock page' : 'Holding page'}
@@ -176,8 +159,8 @@ export function SiteVisibilityFields({ site, onChange, opening, readOnly }: Prop
               {passwordNote}
             </div>
           )}
-          {/* A full site published to Vercel or Netlify is protected there (#2620). */}
-          {locked && site.deployTarget === 'node' && <PasswordHostGuides hosts={['vercel', 'netlify']} />}
+          {/* A site published to Vercel or Netlify is protected there (#2620). */}
+          {locked && <PasswordHostGuides hosts={['vercel', 'netlify']} />}
         </div>
       )}
       <SwitchRow

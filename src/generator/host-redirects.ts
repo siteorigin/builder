@@ -4,38 +4,39 @@
  * only temporary. Each old address also keeps its
  * page (see generateRedirect), which sends visitors on from any host, but with HTTP 200, as a page that is there.
  *
- * `_redirects` (in static/, so a build puts it at the root of the website) is read by Cloudflare Pages and Netlify,
- * one rule per line. The two read it differently, so it is written for the host the site names (SiteDoc.redirectHost),
- * or for the host a publish goes straight to, whatever the site names (onHost, #2642):
+ * Every static website carries the rules of every host it may be put on (#3101), so a change of host, or a Git build
+ * on a host of its own, never needs a setting changed:
  *
- * - Cloudflare Pages always follows a rule, ahead of any page at the address, but matches the address exactly, so each
- *   old address gets a rule with its trailing slash and one without. It refuses Netlify's forced status (`301!`).
- * - Netlify serves a page that is there ahead of a rule unless the rule is forced (`301!`), and matches an address with
- *   or without its trailing slash, so one forced rule covers both.
+ * - `_redirects` (in static/, so a build puts it at the root of the website), one rule per line, read by Cloudflare
+ *   Pages (and a Cloudflare Worker's static assets) and Netlify. Each old address gets a forced rule (`301!`) first,
+ *   then plain rules. Netlify serves a page that is there ahead of a rule unless the rule is forced, matches an
+ *   address with or without its trailing slash, and uses the first rule that matches, so the forced rule answers.
+ *   Cloudflare ignores a line that doesn't follow its format, the forced status among them, always follows a rule
+ *   ahead of any page at the address, and matches the address exactly, so its plain rules give each old address with
+ *   its trailing slash and without.
+ * - `vercel.json` beside the project's package.json (and at the root of an exported website), Vercel's.
+ * - `.htaccess` (in static/), Apache's and LiteSpeed's, the usual cPanel hosting (#2643): each a `RedirectMatch`
+ *   anchored to the old address so it never catches the addresses under it, and the site's not-found page as its
+ *   `ErrorDocument 404`. Apache matches an address decoded and writes where it leads escaped again, so both are written
+ *   decoded; a rule that cannot be written that way (an escaped slash, a quote) is left out, and the export and
+ *   Project health name it (unwrittenApacheRules).
+ *
+ * A publish straight to a host leaves out the other hosts' files it would serve as public files (otherHostsFiles): Cloudflare Pages,
+ * Netlify and Vercel never get `.htaccess`, and the author's own web server (Apache) gets neither `_redirects` nor
+ * `_headers`. Exports and Git projects keep them all.
  *
  * A file's old address ("/s/brochure.pdf") gets one rule, exactly as it is. It has no page of its own, so the rule is
- * what sends visitors on.
+ * what sends visitors on. Addresses are written as browsers send them (percent-encoded), under the site's sub-path
+ * when its public URL has one.
  *
- * Vercel reads neither: with the host set to Vercel, `vercel.json` beside the project's package.json (and at the root
- * of an exported website) gives it the same rules. Addresses are written as browsers send them (percent-encoded), under
- * the site's sub-path when its public URL has one.
- *
- * The hosts' caching rules go beside them (#1487): `_headers` (Cloudflare Pages and Netlify, written for every site)
- * and the `headers` of Vercel's `vercel.json` let browsers and the host's CDN keep the files SvelteKit builds into
+ * The hosts' caching rules go beside them (#1487): `_headers` (Cloudflare Pages and Netlify) and the `headers` of
+ * Vercel's `vercel.json` let browsers and the host's CDN keep the files SvelteKit builds into
  * `_app/immutable/` for a year without asking again. The build names each of those files by its contents, so a file
  * that changes gets a new address. Nothing else is: `static/assets/` keeps an author's own file at the name they gave
  * it, and a responsive copy shares its original's hash, so those addresses keep the host's own caching.
  *
- * Apache and LiteSpeed, the usual cPanel hosting, read neither: with the host set to Apache, `.htaccess` (in static/, so
- * a build puts it at the root of the website) gives them the same rules (#2643), each a `RedirectMatch` anchored to the
- * old address so it never catches the addresses under it, and the site's not-found page as its `ErrorDocument 404`.
- * It is written for no other host, since Cloudflare Pages, Netlify and Vercel would serve it as a public file, and no
- * `_redirects` or `_headers` beside it, which Apache would serve as public files and never read. Apache matches an address decoded and writes where it leads escaped again, so both are
- * written decoded; a rule that cannot be written that way (an escaped slash, a quote) is left out, and the export and
- * Project health name it (unwrittenApacheRules).
- *
  * A website built as a Node.js server (SiteDoc.deployTarget) is not served by these hosts' own static serving, so it
- * gets neither redirect file: the server answers each old address with the same HTTP 301 or 302 itself, from a route module
+ * gets none of these files: the server answers each old address with the same HTTP 301 or 302 itself, from a route module
  * beside the old address's page (generateRedirectModule), and a file's from the site's server hook
  * (generateSiteHandle).
  */
@@ -44,7 +45,7 @@ import { siteMount } from '@shared/crawler-policy';
 import { siteNoindex } from '@shared/seo';
 import { notFoundPath } from '@shared/not-found';
 import { encodedSuffix, isExternalRedirect, resolveRedirects } from '@shared/redirects';
-import type { ProjectState, RedirectHost, SiteDoc } from '@shared/types';
+import type { ProjectState } from '@shared/types';
 import type { HostingProviderId } from '@shared/hosting';
 import { runsOnNode } from '@shared/deploy-target';
 import { derived } from './cache';
@@ -88,26 +89,13 @@ export function routeHeaders(site: Parameters<typeof siteNoindex>[0]): ReadonlyA
   return siteNoindex(site) ? [...BASELINE_SECURITY_HEADERS, NOINDEX_HEADER] : BASELINE_SECURITY_HEADERS;
 }
 
-/** The host the site's redirect rules are written for: Cloudflare Pages unless it names another. */
-export function redirectHost(site: Pick<SiteDoc, 'redirectHost'>): RedirectHost {
-  return site.redirectHost === 'netlify' || site.redirectHost === 'vercel' || site.redirectHost === 'apache' ? site.redirectHost : 'cloudflare';
-}
-
-/** The host a site published straight to `provider` has its rules written for: a web server's are Apache's (#2659). */
-export function redirectHostOf(provider: HostingProviderId): RedirectHost {
-  return provider === 'web-server' ? 'apache' : provider;
-}
-
 /**
- * `state` with its rules written for `host` (#2642): a site published straight to a host gets that host's own rules,
- * whatever the Redirects setting names, which decides only for a website or project exported as files. The same state
- * when no host is given or it already names that one.
+ * The rule files at the root of a static website that a publish straight to `provider` leaves out, which that host
+ * would serve as public files (see the top of this file): `.htaccess` everywhere but the author's own web server
+ * (Apache), which gets neither `_redirects` nor `_headers`. vercel.json goes only to Vercel (deliverVercelConfig).
  */
-export function onHost(state: ProjectState, host: RedirectHost | null | undefined): ProjectState {
-  if (!host || redirectHost(state.site) === host) return state;
-  const { redirectHost: _setting, ...site } = state.site;
-  void _setting;
-  return { ...state, site: host === 'cloudflare' ? site : { ...site, redirectHost: host } };
+export function otherHostsFiles(provider: HostingProviderId): string[] {
+  return provider === 'web-server' ? ['_redirects', '_headers'] : ['.htaccess'];
 }
 
 /** An old address the website keeps, where it sends visitors in the end, and the status that sends them. */
@@ -134,10 +122,10 @@ const CLOUDFLARE_LINE_MAX = 1000;
 
 /**
  * The old addresses whose rule is too long for Cloudflare Pages, which would leave it out without a word: a long
- * address sent on with the queries and sections of a chain. Empty for another host, and for a Node.js server.
+ * address sent on with the queries and sections of a chain. Empty for a Node.js server.
  */
 export function overlongHostRules(state: ProjectState): string[] {
-  if (runsOnNode(state.site) || redirectHost(state.site) !== 'cloudflare') return [];
+  if (runsOnNode(state.site)) return [];
   const mount = siteMount(state.site);
   return redirectRules(state).flatMap((r) => (`${publicPath(mount, r.from)} ${destinationOf(mount, r)} ${r.status}`.length > CLOUDFLARE_LINE_MAX ? [r.from] : []));
 }
@@ -145,28 +133,50 @@ export function overlongHostRules(state: ProjectState): string[] {
 /** What Project health and the export say about one of them. */
 export const overlongRuleMessage = (from: string) => `The rule for the old address ${from} is too long for Cloudflare Pages, which leaves it out. Shorten where it sends visitors (its query or section, say) in Site settings, under Redirects.`;
 
+/** The most static rules Cloudflare Pages reads from `_redirects`. */
+export const CLOUDFLARE_RULES_MAX = 2000;
+
+/** The rules of the site's `_redirects` (see the top of this file): every old address's forced rule, then its plain ones. */
+function hostRedirectLines(state: ProjectState): string[] {
+  const rules = redirectRules(state);
+  const mount = siteMount(state.site);
+  const forced = rules.map((r) => `${publicPath(mount, r.from)} ${destinationOf(mount, r)} ${r.status}!`);
+  const plain = rules.flatMap((r) => spellings(r.from, publicPath(mount, r.from)).map((s) => `${s} ${destinationOf(mount, r)} ${r.status}`));
+  return [...forced, ...plain];
+}
+
 /**
- * The site's `_redirects`, for the host it names (see the top of this file): null while it keeps no old address.
- * Rules keep the order the old addresses were kept in.
+ * How many rules the site's `_redirects` holds while that is more than Cloudflare Pages reads, which would leave the
+ * rest out, null otherwise and for a Node.js server. Each forced rule is counted too, though Pages skips it.
+ */
+export function excessHostRules(state: ProjectState): number | null {
+  if (runsOnNode(state.site)) return null;
+  const count = hostRedirectLines(state).length;
+  return count > CLOUDFLARE_RULES_MAX ? count : null;
+}
+
+/**
+ * What Project health and the export say about them: the same however many there are, so an export's note stays open
+ * until the list is short enough (destinations.ts noteState).
+ */
+export const EXCESS_RULES_MESSAGE = `The website’s _redirects holds more than the ${CLOUDFLARE_RULES_MAX.toLocaleString('en-US')} rules Cloudflare Pages reads (an old page address takes three, a file’s two), so there it leaves out the old addresses past them. Remove old addresses that no longer matter in Site settings, under Redirects.`;
+
+/**
+ * The site's `_redirects`, for Cloudflare Pages and Netlify at once (see the top of this file): null while it keeps no
+ * old address, and for a Node.js server, which answers its old addresses itself (generateRedirectModule). Rules keep
+ * the order the old addresses were kept in.
  */
 export function generateHostRedirects(state: ProjectState): string | null {
-  // A Node.js server reads no host's rules: it answers its old addresses itself (generateRedirectModule). Apache reads
-  // its own, in .htaccess (generateHtaccess).
-  if (runsOnNode(state.site) || redirectHost(state.site) === 'apache') return null;
+  if (runsOnNode(state.site)) return null;
   const rules = redirectRules(state);
   if (!rules.length) return null;
-  const mount = siteMount(state.site);
-  const netlify = redirectHost(state.site) === 'netlify';
-  const lines = rules.flatMap((r) => {
-    const source = publicPath(mount, r.from);
-    const target = destinationOf(mount, r);
-    return netlify ? [`${source} ${target} ${r.status}!`] : spellings(r.from, source).map((s) => `${s} ${target} ${r.status}`);
-  });
   const header = [
     `# Old addresses of this website, each sent on to where it is now with ${redirectKinds(rules)}.`,
-    `# Written for ${netlify ? 'Netlify' : 'Cloudflare Pages'} by SiteOrigin Builder from siteorigin/site.json.`
+    '# Written for Cloudflare Pages and Netlify by SiteOrigin Builder from siteorigin/site.json. Netlify follows the',
+    '# first rule that matches, a forced one (301!) ahead of any page there; Cloudflare Pages skips those and reads',
+    '# the plain ones after them.'
   ];
-  return [...header, ...lines].join('\n') + '\n';
+  return [...header, ...hostRedirectLines(state)].join('\n') + '\n';
 }
 
 /** How the header of a host's rules names the redirects they give. */
@@ -235,10 +245,10 @@ function apacheRule(mount: string, r: Rule): string | null {
 
 /**
  * The old addresses whose rule `.htaccess` leaves out, since Apache would match them or send visitors on differently
- * (see apacheRule). Empty for another host, and for a Node.js server.
+ * (see apacheRule). Empty for a Node.js server.
  */
 export function unwrittenApacheRules(state: ProjectState): string[] {
-  if (runsOnNode(state.site) || redirectHost(state.site) !== 'apache') return [];
+  if (runsOnNode(state.site)) return [];
   const mount = siteMount(state.site);
   return redirectRules(state).flatMap((r) => (apacheRule(mount, r) === null ? [r.from] : []));
 }
@@ -246,17 +256,23 @@ export function unwrittenApacheRules(state: ProjectState): string[] {
 /** What Project health and the export say about one of them. */
 export const apacheRuleMessage = (from: string) => `The redirect from the old address ${from} can’t be written as an Apache rule (an escaped slash, question mark or quote in it, say), so .htaccess leaves it out. Change it in Site settings, under Redirects.`;
 
-/** What the export says of the rules the site's host leaves out: too long for Cloudflare Pages, or ones Apache can't have. */
-export const hostRuleMessages = (state: ProjectState): string[] => [...overlongHostRules(state).map(overlongRuleMessage), ...unwrittenApacheRules(state).map(apacheRuleMessage)];
+/**
+ * What the export says of the rules a host leaves out: too long for Cloudflare Pages or past the most it reads, or
+ * ones Apache can't have.
+ */
+export function hostRuleMessages(state: ProjectState): string[] {
+  const excess = excessHostRules(state);
+  return [...overlongHostRules(state).map(overlongRuleMessage), ...(excess === null ? [] : [EXCESS_RULES_MESSAGE]), ...unwrittenApacheRules(state).map(apacheRuleMessage)];
+}
 
 /**
- * The site's `.htaccess` while its host is Apache (see the top of this file), null otherwise: its home page ahead of
+ * The site's `.htaccess` (see the top of this file), null for a Node.js server: its home page ahead of
  * an `index.php` left in the folder (an old WordPress site's, which Builder never deletes, #2659), its not-found page
  * as the 404 error document, under its sub-path when it has one, and a rule for each old address it keeps, in their
  * order. `index.php` stays in the list, so another app's folder below it with only an index.php still opens.
  */
 export function generateHtaccess(state: ProjectState): string | null {
-  if (runsOnNode(state.site) || redirectHost(state.site) !== 'apache') return null;
+  if (runsOnNode(state.site)) return null;
   const mount = siteMount(state.site);
   const lines = [
     '# Written for Apache and LiteSpeed (the usual cPanel hosting) by SiteOrigin Builder from siteorigin/site.json.',
@@ -291,8 +307,7 @@ export function generateHtaccess(state: ProjectState): string | null {
 
 /**
  * The site's `_headers`, which Cloudflare Pages and Netlify read the same way: the built files named by their
- * contents (see the top of this file) cached for a year, under the site's sub-path when it has one. Written whatever
- * the host, as `_redirects` is, so moving the built website to either host keeps it.
+ * contents (see the top of this file) cached for a year, under the site's sub-path when it has one.
  */
 export function generateHostHeaders(state: ProjectState): string {
   return [
@@ -338,11 +353,11 @@ export function yieldsToOwnFile(path: string, content: string | Uint8Array): boo
 }
 
 /**
- * The site's `vercel.json` while its host is Vercel, null otherwise: the caching rule of `_headers` (see
- * generateHostHeaders), and the HTTP 301 and 302 rules while the site keeps an old address.
+ * The site's `vercel.json`, null for a Node.js server: the caching rule of `_headers` (see generateHostHeaders), and
+ * the HTTP 301 and 302 rules while the site keeps an old address.
  */
 export function generateVercelConfig(state: ProjectState): string | null {
-  if (redirectHost(state.site) !== 'vercel' || runsOnNode(state.site)) return null;
+  if (runsOnNode(state.site)) return null;
   const rules = redirectRules(state);
   const mount = siteMount(state.site);
   const headers = [{ source: `${mount}${IMMUTABLE_DIR}(.*)`, headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] },

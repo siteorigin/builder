@@ -29,7 +29,6 @@ import { keptPublishedAddresses } from '@shared/collections';
 import { getTheme } from '@catalogue/index';
 import { redirectKey } from '@generator/checks';
 import { defFile, publishedState, webMcpFormFile } from '@generator/index';
-import { redirectHost } from '@generator/host-redirects';
 import { runsOnNode } from '@shared/deploy-target';
 import { holdsSecret } from './sources/sync';
 import { withoutCodeMarkers } from './codecheck';
@@ -540,7 +539,7 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   await writePublicationDocs(dir, projected);
   await leaveOutSyncScript(dir);
   const readme = await readIfExists(join(dir, 'README.md'));
-  if (readme !== null && isGeneratedReadme(readme)) await fs.writeFile(join(dir, 'README.md'), projectReadme(projected.site.name, false, themeNotice(getTheme(projected.site.themeId), fontNoticesIn(dir)), false, redirectHost(projected.site), false, null, runsOnNode(projected.site)));
+  if (readme !== null && isGeneratedReadme(readme)) await fs.writeFile(join(dir, 'README.md'), projectReadme(projected.site.name, false, themeNotice(getTheme(projected.site.themeId), fontNoticesIn(dir)), false, false, null, runsOnNode(projected.site)));
   const listed = await publicationFiles(dir);
   if (!listed.ok) return stop(listed.message);
   return { ok: true, state: projected, files: listed.files };
