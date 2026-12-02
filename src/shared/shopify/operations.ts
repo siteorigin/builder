@@ -155,6 +155,8 @@ export interface CountryInfo {
   name: string;
   currency: { isoCode: string; name: string; symbol: string };
   availableLanguages: LanguageInfo[];
+  /** The language the merchant sells to the country in first. */
+  defaultLanguage?: LanguageInfo;
 }
 
 export interface Localization {
@@ -365,6 +367,9 @@ const COUNTRY = `fragment CountryFields on Country {
     symbol
   }
   availableLanguages {
+    ...LanguageFields
+  }
+  defaultLanguage {
     ...LanguageFields
   }
 }`;

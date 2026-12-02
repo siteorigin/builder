@@ -15,7 +15,12 @@
             "name": "English",
             "endonymName": "English"
           }
-        ]
+        ],
+        "defaultLanguage": {
+          "isoCode": "EN",
+          "name": "English",
+          "endonymName": "English"
+        }
       },
       "language": {
         "isoCode": "EN",
@@ -37,7 +42,12 @@
               "name": "English",
               "endonymName": "English"
             }
-          ]
+          ],
+          "defaultLanguage": {
+            "isoCode": "EN",
+            "name": "English",
+            "endonymName": "English"
+          }
         }
       ],
       "availableLanguages": [

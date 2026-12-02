@@ -42,7 +42,7 @@ export const shopifyConnectionOf = (state: ProjectState): ShopifyConnection | nu
 export const sellsOnline = (state: ProjectState): boolean => shopifyConnectionOf(state) !== null;
 
 /** The connection as the website's code holds it: what the check let through, and nothing else. */
-function publicConnection(c: ShopifyConnection): ShopifyConnection {
+export function publicConnection(c: ShopifyConnection): ShopifyConnection {
   return { connectionId: c.connectionId, provider: 'shopify', mode: c.mode, shopDomain: c.shopDomain, apiVersion: c.apiVersion, ...(c.publicToken ? { publicToken: c.publicToken } : {}), ...(c.market ? { market: { country: c.market.country, language: c.market.language } } : {}) };
 }
 
@@ -59,18 +59,25 @@ export function cartStorageKey(state: ProjectState, preview: boolean): string {
 /** The cookie a website with a server keeps the cart's ID in: named for the project and the store, as the key is. */
 export const cartCookieName = (state: ProjectState): string => `so-cart-${stableHash(cartStorageKey(state, false))}`;
 
+/**
+ * The cookie the buyer's market is kept in (#3223, ./shopify-market): named for the project, the path it is published
+ * under and the store, as the cart's is, and read by the website's pages and its server alike.
+ */
+export const marketCookieName = (state: ProjectState): string => `so-market-${stableHash(cartStorageKey(state, false))}`;
+
 /** Whether this website keeps the cart's ID on its server: a published website with a server. */
 export const keepsCartOnServer = (state: ProjectState, instrument: boolean): boolean => !instrument && sellsOnline(state) && runsOnNode(state.site);
 
 /**
  * What the layout gives the cart (provideShopifyCart), as JavaScript source: the store, where the ID is kept, how
- * checkout goes, and the cart page's address. `resolve` is $app/paths', in scope in the layout.
+ * checkout goes, the cart page's address, and (`market`, source of a function) the buyer's market a static website's
+ * cart asks in. `resolve` is $app/paths', in scope in the layout.
  */
-export function cartConfigJs(state: ProjectState, instrument: boolean, cartPage: boolean): string {
+export function cartConfigJs(state: ProjectState, instrument: boolean, cartPage: boolean, market = 'null'): string {
   const c = shopifyConnectionOf(state)!;
   const checkout = instrument ? 'preview' : c.mode === 'mock' ? 'demo' : 'live';
   const endpoint = keepsCartOnServer(state, instrument) ? `resolve(${JSON.stringify(CART_ENDPOINT)})` : 'null';
-  return `{ connection: ${JSON.stringify(publicConnection(c))}, storageKey: ${JSON.stringify(cartStorageKey(state, instrument))}, endpoint: ${endpoint}, checkout: ${JSON.stringify(checkout)}, cartPage: ${cartPage ? `resolve(${JSON.stringify(CART_ROUTE)})` : 'null'} }`;
+  return `{ connection: ${JSON.stringify(publicConnection(c))}, storageKey: ${JSON.stringify(cartStorageKey(state, instrument))}, endpoint: ${endpoint}, checkout: ${JSON.stringify(checkout)}, cartPage: ${cartPage ? `resolve(${JSON.stringify(CART_ROUTE)})` : 'null'}, market: ${market} }`;
 }
 
 /**
@@ -322,6 +329,8 @@ export function provideShopifyCart(config) {
 		applyDiscountCode: (code) => call((c) => c.applyDiscountCode(code)),
 		removeDiscountCode: (code) => call((c) => c.removeDiscountCode(code)),
 		setBuyerIdentity: (identity) => call((c) => c.setBuyerIdentity(identity)),
+		/** Moves the cart to another country's market (see ../shopify/cart.ts, changeCountry); \`moved\` runs once it is there. */
+		changeCountry: (countryCode, moved) => call((c) => c.changeCountry(countryCode, moved)),
 		refresh: () => call((c) => c.refresh()),
 		checkout: () => call((c) => c.checkout()),
 		show() {
@@ -333,9 +342,15 @@ export function provideShopifyCart(config) {
 	};
 	setContext(KEY, cart);
 	onMount(() => {
+		// A static website's cart asks Shopify itself, in the buyer's market when each command is sent, and makes a new cart
+		// in that market's country; a website with a server's endpoint reads the market from its cookie.
+		const ids = storedId(config.storageKey);
 		const run = config.endpoint
 			? endpointRunner(config.endpoint)
-			: cartService(createStorefrontClient(config.connection), storedId(config.storageKey), { connection: config.connection, siteHost: location.hostname });
+			: (command, signal) => {
+					const market = config.market?.() ?? undefined;
+					return cartService(createStorefrontClient(config.connection, { market }), ids, { connection: config.connection, siteHost: location.hostname, country: market?.country })(command, signal);
+				};
 		const shared = tabs(config.storageKey);
 		controller = cartController({ run: shared.wrap(run), checkout: config.checkout, navigate: (url) => location.assign(url), exclusive: shared.exclusive, changedElsewhere: shared.changedElsewhere });
 		const own = controller;
@@ -403,6 +418,17 @@ export function cartNoticeText(notice, text) {
 		case 'refused':
 		case 'warning':
 			return notice.messages.join(' ') || text.cartFailed;
+		case 'market':
+			return (
+				[
+					notice.currency ? fill(text.cartMarketCurrency, { currency: notice.currency }) : '',
+					...notice.unavailable.map((item) => fill(text.cartMarketUnavailable, { item })),
+					...notice.repriced.map((item) => fill(text.cartMarketRepriced, { item })),
+					...notice.messages
+				]
+					.filter(Boolean)
+					.join(' ') || text.cartUpdated
+			);
 		default:
 			return text.cartFailed;
 	}
@@ -706,13 +732,15 @@ export function cartEndpointJs(state: ProjectState): string {
 // The buyer's cart (#3221): runs one command of the cart (../../../../lib/siteorigin/shopify/cart.ts) for a page of
 // this website, keeping the cart's ID in an HttpOnly cookie the page's code never reads.
 import { json } from '@sveltejs/kit';
-import { cartService, createStorefrontClient, parseCartCommand, StorefrontError } from '../../../../lib/siteorigin/shopify/index';
+import { cartService, createStorefrontClient, parseCartCommand, parseMarketText, StorefrontError } from '../../../../lib/siteorigin/shopify/index';
 
 export const prerender = false;
 export const trailingSlash = 'never';
 
 const CONNECTION = ${JSON.stringify(connection)};
 const COOKIE = ${JSON.stringify(cartCookieName(state))};
+/** The cookie the buyer's market is kept in (runtime/shopify-market.svelte.js). */
+const MARKET_COOKIE = ${JSON.stringify(marketCookieName(state))};
 /** The largest command, in bytes. */
 const MAX_BODY = 16384;
 /**
@@ -791,7 +819,9 @@ export async function POST({ request, cookies, url }) {
 		set: (id) => cookies.set(COOKIE, id, { path, httpOnly: true, sameSite: 'lax', maxAge: MAX_AGE }),
 		clear: () => cookies.delete(COOKIE, { path, httpOnly: true, sameSite: 'lax' })
 	};
-	const run = cartService(createStorefrontClient(CONNECTION), ids, { connection: CONNECTION, siteHost: url.hostname });
+	// The buyer's market, as the page's own requests ask in it: a new cart is made in its country.
+	const market = parseMarketText(cookies.get(MARKET_COOKIE)) ?? CONNECTION.market;
+	const run = cartService(createStorefrontClient(CONNECTION, { market }), ids, { connection: CONNECTION, siteHost: url.hostname, country: market?.country });
 	if (signal.aborted) return refuse(502, 'timeout');
 	try {
 		return json(await run(command, signal), { headers: HEADERS });
