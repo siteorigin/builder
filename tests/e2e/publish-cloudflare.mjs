@@ -271,6 +271,8 @@ try {
   step('disconnecting forgets the token, keeps Cloudflare shown, and the project keeps its target for later');
   await openPublishDestinations(dialog);
   await panel.getByRole('button', { name: 'Disconnect' }).click();
+  // Asked first (#3080).
+  await win.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
   await eventually(async () => assert.equal(await panel.getByTestId('cloudflare-connection').innerText(), 'Not connected'));
   assert.equal(await dialog.getByTestId('publish-host').getAttribute('data-host'), 'cloudflare');
   assert.equal((await hosting('hostingStatus')).connections.find((c) => c.provider === 'cloudflare').connected, false, 'the token is forgotten');

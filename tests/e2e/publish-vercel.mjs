@@ -127,6 +127,8 @@ try {
   step('disconnecting forgets the token and keeps the project and its last publish');
   await openPublishDestinations(dialog);
   await card.getByRole('button', { name: 'Disconnect' }).click();
+  // Asked first (#3080).
+  await win.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
   await eventually(async () => assert.match(await card.innerText(), /Not connected/));
   await eventually(async () => assert.match(await target.innerText(), /Connect Vercel below to publish to this site\./));
   assert.equal(await target.getByRole('button', { name: /^Publish(?: again)?$/ }).getAttribute('aria-disabled'), 'true');

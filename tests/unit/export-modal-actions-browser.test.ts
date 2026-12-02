@@ -368,14 +368,24 @@ const HOSTING_BRIDGE = `
       window.__cf.token = token;
       return { ok: true, connection: { provider, available: true, connected: true, accounts: [{ id: 'hc_0f0123456789abcdef012345', name: 'Studio', method: 'token' }], capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false } } } }, connectionId: 'hc_0f0123456789abcdef012345', accounts: window.__cf.accounts };
     },
-    hostingDisconnect: async (provider) => {
+    hostingDisconnect: async (provider, connectionId) => {
       window.__calls.push(['disconnect', provider]);
+      // Several tokens saved (#3080): only the one named goes, and the others stay connected.
+      const left = (window.__hostAccounts?.[provider] ?? []).filter((a) => a.id !== connectionId);
+      if (connectionId && left.length) {
+        window.__cf.disconnected = [...(window.__cf.disconnected ?? []), connectionId];
+        window.__hostAccounts[provider] = left;
+        return { ok: true, connection: { provider, available: true, connected: true, accounts: left, capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false } } } }, connectionId, accounts: [] };
+      }
       window.__connected = window.__connected.filter((p) => p !== provider);
       if (window.__hostAccounts) delete window.__hostAccounts[provider];
       return { ok: true, connection: { provider, available: true, connected: false, accounts: [], capabilities: { targets: {} } }, accounts: [], ...(window.__signOutWarning ? { warning: window.__signOutWarning } : {}) };
     },
-    hostingListSites: async (provider) => {
+    hostingListSites: async (provider, connectionId) => {
       window.__calls.push(['list', provider]);
+      // Each token's own answer, where a test saves several (#3080): window.__cf.byToken[connectionId].
+      window.__cf.listedWith = [...(window.__cf.listedWith ?? []), connectionId];
+      if (window.__cf.byToken?.[connectionId]) return window.__cf.byToken[connectionId];
       const held = await window.__cf.wait('list');
       // A token a test maps to accounts of its own lists only those (window.__cf.tokens[token]).
       const only = window.__cf.tokens?.[window.__cf.token];
@@ -403,6 +413,8 @@ const HOSTING_BRIDGE = `
     // A target for each way of publishing (#2530): window.__binding, the one chosen last, and window.__other, the other way's.
     : key === 'hostingBinding' ? async (mode) => ({ ok: true, binding: [window.__binding, window.__other].find((b) => b && (!mode || b.mode === mode)) ?? null })
     : key === 'hostingConnect' ? async (provider, token) => (window.__calls.push(['connect', token]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, connection: { provider, available: true, connected: true, accounts: [], capabilities: { targets: {} } }, accounts: window.__teams, user: 'Sam Example' }))
+    // The recent projects that publish with a connection (#3080), as window.__users has them by its ID.
+    : key === 'hostingConnectionUsers' ? async (provider, connectionId) => (window.__calls.push(['users', provider, connectionId]), window.__users?.[connectionId] ?? [])
     : key === 'hostingDisconnect' ? async (provider) => (window.__calls.push(['disconnect', provider]), (window.__connected = []), { ok: true, connection: { provider: 'netlify', available: true, connected: false, accounts: [], capabilities: { targets: {} } }, accounts: [], ...(window.__signOutWarning ? { warning: window.__signOutWarning } : {}) })
     // Signing in through the browser (#2636): held until the test answers it with window.__settleSignIn(answer), or
     // 'reject'; Cancel answers it as called off, as the main process does.
@@ -3982,6 +3994,83 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await host().getByLabel('Account').selectOption({ label: 'Studio' });
       expect(await row('studio-site.pages.dev').getByRole('button', { name: SITE_ACTION, includeHidden: true }).count()).toBe(1);
       expect(await row('studio-site.pages.dev').textContent()).not.toContain('Publishing here');
+    });
+
+    describe('two saved tokens, one reaching both accounts and one only the second (#3080)', () => {
+      const A = 'hc_0a0123456789abcdef012345';
+      const B = 'hc_0b0123456789abcdef012345';
+      // Token A (older) reaches Studio and Agency; token B (newer) only Agency.
+      const TWO_TOKENS = `window.__connected = ['cloudflare']; window.__hostAccounts = { cloudflare: [{ id: '${A}', name: 'Studio', method: 'token' }, { id: '${B}', name: 'Agency', method: 'token' }] }; window.__cf.byToken = { '${A}': { ok: true, connectionId: '${A}', accounts: window.__cf.accounts, sites: window.__cf.sites }, '${B}': { ok: true, connectionId: '${B}', accounts: [window.__cf.accounts[1]], sites: window.__cf.sites.filter((s) => s.accountId === 'acc-b') } };`;
+      const picker = () => host().getByTestId('cloudflare-account-select');
+      const options = () => picker().locator('option').allInnerTexts();
+      const tokenUsed = () => host().getByTestId('cloudflare-token-used').innerText();
+
+      it('lists every account they reach once, in one picker, using the token this website publishes with', async () => {
+        await open({ setup: `${TWO_TOKENS} window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: '${A}', provider: 'cloudflare', accountId: 'acc-b', accountName: 'Agency', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null };` });
+        // The card names the Cloudflare account the site is in, without a possessive.
+        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare (Agency)');
+        await change();
+        await host().waitFor();
+        await expect.poll(options).toEqual(['Studio', 'Agency']);
+        // One picker: the tokens are not chosen in a second one.
+        expect(await host().locator('select').count()).toBe(1);
+        expect(await host().getByTestId('host-account-select').count()).toBe(0);
+        expect(await host().getByText('Cloudflare account', { exact: true }).count()).toBe(1);
+        // Agency, which both reach, is used with the token the website already publishes with, not the newest.
+        expect(await picker().inputValue()).toBe('acc-b');
+        await expect.poll(tokenUsed).toContain('Uses the token for Studio, which this website publishes with.');
+        expect(await tokenUsed()).toContain('Use the token for Agency instead');
+        // The head counts Cloudflare's accounts, not the tokens.
+        expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
+        expect(await page.evaluate('window.__cf.listedWith')).toEqual(expect.arrayContaining([A, B]));
+        await expect.poll(() => row('studio-site-b.pages.dev').textContent()).toContain('Publishing here');
+        // The other token that reaches it can be used instead: Agency stays chosen, read with that token.
+        await host().getByRole('button', { name: 'Use the token for Agency instead' }).click();
+        await expect.poll(tokenUsed).toContain('Uses the token for Agency.');
+        expect(await picker().inputValue()).toBe('acc-b');
+        await expect.poll(() => page.evaluate('window.__cf.listedWith.at(-1)')).toBe(B);
+      });
+
+      it('uses the newest token for an account both reach, and the one that reaches an account chosen', async () => {
+        await open({ setup: `${TWO_TOKENS} window.__binding = null;` });
+        await showCloudflare();
+        await expect.poll(options).toEqual(['Studio', 'Agency']);
+        expect(await picker().inputValue()).toBe('acc-b');
+        await expect.poll(tokenUsed).toContain('Uses the token for Agency.');
+        await expect.poll(() => host().getByTestId('cloudflare-projects').textContent()).toContain('studio-site-b.pages.dev');
+        // Studio is reached only by the older token: choosing it uses that one, and lists its sites.
+        await picker().selectOption('acc-a');
+        await expect.poll(() => host().getByTestId('cloudflare-projects').textContent()).toContain('studio-site.pages.dev');
+        await expect.poll(tokenUsed).toContain('Uses the token for Studio.');
+        expect(await picker().inputValue()).toBe('acc-a');
+        expect(await options()).toEqual(['Studio', 'Agency']);
+        await chooseSite(host(), host().getByTestId('cloudflare-projects'), 'studio-site');
+        await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', accountName: 'Studio', connectionId: A }]]);
+      });
+
+      it('asks before disconnecting, naming the recent projects that publish with it, and leaves the other token’s accounts', async () => {
+        await open({ setup: `${TWO_TOKENS} window.__binding = null; window.__users = { '${B}': ['Harbour Lane', 'Client site'] };` });
+        await showCloudflare();
+        await expect.poll(tokenUsed).toContain('Uses the token for Agency.');
+        await host().getByRole('button', { name: 'Disconnect' }).click();
+        const question = page.getByRole('dialog', { name: 'Disconnect Agency?' });
+        await question.waitFor();
+        expect(await question.innerText()).toContain('Projects that publish with this account will ask for another account the next time you publish them.');
+        expect(await question.innerText()).toContain('Recent projects publish with it: Harbour Lane, Client site.');
+        expect((await calls()).filter((c) => c[0] === 'users')).toEqual([['users', 'cloudflare', B]]);
+        // Cancel forgets nothing.
+        await question.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await question.waitFor({ state: 'detached' });
+        expect((await calls()).filter((c) => c[0] === 'disconnect')).toEqual([]);
+        expect(await picker().inputValue()).toBe('acc-b');
+        // Asked again and confirmed: only that token goes, and Agency is still listed with the other.
+        await host().getByRole('button', { name: 'Disconnect' }).click();
+        await answerDisconnect(page, 'Disconnect');
+        await expect.poll(() => page.evaluate('window.__cf.disconnected')).toEqual([B]);
+        await expect.poll(options).toEqual(['Studio', 'Agency']);
+        expect(await host().getByTestId('cloudflare-token-used').count()).toBe(0);
+        expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
+      });
     });
 
     it('publishes again once Cloudflare is connected again after a publish found its token refused (#2652)', async () => {

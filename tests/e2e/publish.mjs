@@ -198,6 +198,8 @@ try {
   await eventually(async () => assert.equal(await account.innerText(), 'Connected as Sam Example'));
   await openPublishDestinations(dialog);
   await netlify.getByRole('button', { name: 'Disconnect' }).click();
+  // Asked first (#3080).
+  await win.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
   await eventually(async () => assert.equal(await account.innerText(), 'Not connected'));
   await eventually(async () => assert.match(await target.innerText(), /Connect Netlify below to publish to this site\./));
   assert.equal(await go.getAttribute('aria-disabled'), 'true');
