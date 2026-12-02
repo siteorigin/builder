@@ -579,6 +579,32 @@ const chooseDestination = async (page: Page, name: string) => {
   if ((await destinationSelect(page).getAttribute('aria-expanded')) !== 'true') await destinationSelect(page).click();
   await destinationOption(page, name, false).click();
 };
+/**
+ * Every row of boxed controls showing in the Publish dialog shares one height (#2986): buttons, fields and selects that
+ * sit side by side (overlapping vertically, wrapped or not) match. The violations are returned so
+ * a failure names the controls.
+ */
+const uneven = (page: Page) =>
+  page.evaluate<string[]>(`(() => {
+    const root = document.querySelector('[role="dialog"][aria-modal="true"]');
+    if (!root) return ['no dialog'];
+    const rect = (el) => el.getBoundingClientRect();
+    const controls = [...root.querySelectorAll('button.btn, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select')].filter((el) => {
+      const r = rect(el);
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.classList.contains('btn-ghost');
+    });
+    const name = (el) => el.tagName.toLowerCase() + ' “' + (el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || '').trim().slice(0, 40) + '”';
+    const out = [];
+    for (const a of controls) {
+      for (const b of controls) {
+        if (a === b) continue;
+        const ra = rect(a);
+        const rb = rect(b);
+        if (ra.top < rb.bottom - 1 && rb.top < ra.bottom - 1 && Math.abs(ra.height - rb.height) > 0.5) out.push(name(a) + ' (' + ra.height + 'px) beside ' + name(b) + ' (' + rb.height + 'px)');
+      }
+    }
+    return [...new Set(out)];
+  })()`);
 /** Whether a destination can be chosen now: the select is free and the option itself isn't unavailable. */
 const destinationChoosable = async (page: Page, name: string) => !(await destinationSelect(page).isDisabled()) && (await destinationOption(page, name).getAttribute('aria-disabled')) !== 'true';
 
@@ -1995,21 +2021,23 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.evaluate('window.__calls.at(-2)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
     await expect.poll(() => section.locator('.git-publish-binding').innerText()).toContain('main');
     expect(await section.locator('input[type="password"]').count(), 'the token is not kept in the form').toBe(0);
-    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Published as Jane Citizen <jane@example.com>.');
+    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Pushed as Jane Citizen <jane@example.com>.');
     // Nothing is published while who publishes is being changed.
     await section.getByTestId('git-publish-author').getByRole('button', { name: 'Change' }).click();
-    expect(await section.getByRole('button', { name: 'Publish', exact: true }).getAttribute('aria-disabled')).toBe('true');
-    await section.getByRole('button', { name: 'Publish', exact: true }).click({ force: true });
-    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Save or cancel the change to who you publish as first');
+    expect(await section.getByRole('button', { name: 'Push to branch', exact: true }).getAttribute('aria-disabled')).toBe('true');
+    await section.getByRole('button', { name: 'Push to branch', exact: true }).click({ force: true });
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Save or cancel the change to who you push as first');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
     await section.getByRole('button', { name: 'Save author' }).click();
-    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Published as Jane Citizen <jane@example.com>.');
+    await expect.poll(() => section.getByTestId('git-publish-author').innerText()).toContain('Pushed as Jane Citizen <jane@example.com>.');
     expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
 
     // A branch with history of its own is said to be left as it is, before publishing.
     await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: 'abcdef0123456789abcdef0123456789abcdef01' }`);
     await section.getByRole('button', { name: 'Check branch' }).click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (abcdef0)');
+    // Publish and Check branch share one height, as does every other row in the panel (#2986).
+    expect(await uneven(page)).toEqual([]);
     expect(await section.getByTestId('git-publish-outcome').getAttribute('role')).toBe('alert');
     expect(await page.evaluate('window.__calls.at(-1)'), 'the connection shown is the one checked').toEqual(['check', 'rb_0123456789abcdef01234567']);
     // Another destination shown, then Git chosen again: what the check said stays.
@@ -2020,37 +2048,37 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
 
     // Stopped while its edits are still being saved (Escape, as the dialog's own way out): it is never asked for.
     const held = await page.evaluateHandle('window.__holdEdits()');
-    await section.getByRole('button', { name: 'Publish', exact: true }).click();
-    await expect.poll(() => section.getByRole('button', { name: 'Stop publishing' }).count()).toBe(1);
+    await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
+    await expect.poll(() => section.getByRole('button', { name: 'Stop pushing' }).count()).toBe(1);
     await page.keyboard.press('Escape');
     // Free again at once, though the edits are still being saved.
-    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Publishing was stopped, so nothing was sent.');
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Pushing was stopped, so nothing was sent.');
     expect(await page.evaluate('window.__online()'), 'a stopped publish ticks nothing').toBe(false);
     // The other tab, and the exports on it, can be chosen again (#2497).
     expect(await page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-disabled')).toBeNull();
     // Published again before those edits land: only this publish is asked for, never the one stopped.
-    await section.getByRole('button', { name: 'Publish', exact: true }).click();
+    await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
     await held.evaluate((f: () => void) => f());
-    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Published to “main”');
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Pushed to “main”');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish' || c[0] === 'cancel')).toHaveLength(1);
     await page.evaluate(`window.__calls = window.__calls.filter((c) => c[0] !== 'publish')`);
 
     // Publishing waits for the edits still being saved, then asks for the connection shown.
     const release = await page.evaluateHandle('window.__holdEdits()');
-    await section.getByRole('button', { name: 'Publish', exact: true }).click();
-    await expect.poll(() => section.locator('.git-publish-hint').innerText()).toContain('Preparing the publication');
+    await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
+    await expect.poll(() => section.locator('.git-publish-hint').innerText()).toContain('Preparing the push');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
     // Everything else in the dialog waits for it.
     expect(await page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-disabled')).toBe('true');
     await release.evaluate((f: () => void) => f());
-    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Published to “main” (c0ffee1).');
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Pushed to “main” (c0ffee1).');
     expect(await page.evaluate('window.__online()'), 'a Git publish ticks the Get started step').toBe(true);
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([['publish', { bindingId: 'rb_0123456789abcdef01234567', opening: 'w1' }]]);
     await expect.poll(() => page.evaluate('document.activeElement?.dataset.testid')).toBe('git-publish-outcome');
 
     // A refusal from the host is said with what to do.
-    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'The branch at the host holds history of its own, which this project did not publish, so nothing was sent and the branch was left as it is.', actual: null }`);
-    await section.getByRole('button', { name: 'Publish', exact: true }).click();
+    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'The branch at the host holds history of its own, which this project did not push, so nothing was sent and the branch was left as it is.', actual: null }`);
+    await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('such as gh-pages');
 
     await section.getByRole('button', { name: 'Disconnect' }).click();
@@ -2116,14 +2144,14 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const again = page.getByTestId('git-publish');
     await chooseGit();
     await expect.poll(() => again.locator('.git-publish-binding').innerText()).toContain('main');
-    expect(await again.getByRole('button', { name: 'Publish', exact: true }).getAttribute('aria-disabled')).toBe('true');
-    await again.getByRole('button', { name: 'Publish', exact: true }).click({ force: true });
-    await expect.poll(() => again.getByTestId('git-publish-outcome').innerText()).toContain('Say who you publish as first');
+    expect(await again.getByRole('button', { name: 'Push to branch', exact: true }).getAttribute('aria-disabled')).toBe('true');
+    await again.getByRole('button', { name: 'Push to branch', exact: true }).click({ force: true });
+    await expect.poll(() => again.getByTestId('git-publish-outcome').innerText()).toContain('Say who you push as first');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
     await again.getByRole('button', { name: 'Save author' }).click();
-    await expect.poll(() => again.getByTestId('git-publish-author').innerText()).toContain('Published as Jane Citizen <jane@example.com>.');
+    await expect.poll(() => again.getByTestId('git-publish-author').innerText()).toContain('Pushed as Jane Citizen <jane@example.com>.');
     expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['set-author', { name: 'Jane Citizen', email: 'jane@example.com' }]);
-    expect(await again.getByRole('button', { name: 'Publish', exact: true }).getAttribute('aria-disabled')).toBeNull();
+    expect(await again.getByRole('button', { name: 'Push to branch', exact: true }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('captures the pages chosen, not only the home page, and drops a page that is no longer published (#1134)', async () => {
@@ -5631,14 +5659,16 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       state.site.deployTarget = 'node';
       await open({
         state,
-        setup: `${DOMAINS} window.__binding = { ...window.__binding, mode: 'full' }; window.__envOn = true; window.__env = [{ name: 'API_SECRET', host: false, local: false }];`
+        setup: `${DOMAINS} window.__binding = { ...window.__binding, mode: 'full' }; window.__envOn = true; window.__env = [{ name: 'API_SECRET', host: false, local: true }];`
       });
       await openDomains();
       // Add domain matches its input height.
       expect(await boxHeight(section().getByRole('button', { name: 'Add domain' }))).toBe(await boxHeight(section().getByRole('textbox', { name: 'Your domain' })));
+      expect(await uneven(page)).toEqual([]);
 
       // PublishEnv secret value Save and Cancel buttons match their password input height and share one row.
       await page.getByTestId('publish-env').getByRole('button', { name: 'Set the value of API_SECRET' }).click();
+      expect(await uneven(page)).toEqual([]);
       const envInputH = await boxHeight(page.getByTestId('publish-env').locator('input[type="password"]'));
       const envSaveBox = (await page.getByTestId('publish-env').getByRole('button', { name: 'Save on Netlify' }).boundingBox())!;
       const envCancelBox = (await page.getByTestId('publish-env').getByRole('button', { name: 'Cancel' }).boundingBox())!;
@@ -5652,6 +5682,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await chooseDestination(page, 'Vercel');
       const vercelPanel = page.locator('.publish-host:not([hidden])');
       expect(await boxHeight(vercelPanel.getByRole('button', { name: 'Test and connect' }))).toBe(await boxHeight(vercelPanel.getByLabel('Access token')));
+      expect(await uneven(page)).toEqual([]);
 
       // Static Web server card Folder input and Browse… button match heights too.
       await page.context().close();
@@ -5659,6 +5690,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await chooseDestination(page, 'Web server');
       const webServerPanel = page.locator('.publish-host:not([hidden])');
       expect(await boxHeight(webServerPanel.getByRole('button', { name: 'Browse…' }))).toBe(await boxHeight(webServerPanel.getByLabel('Folder')));
+      expect(await uneven(page)).toEqual([]);
     });
   });
 });

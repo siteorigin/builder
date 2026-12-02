@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  AI_BESIDE_DOCK_MIN,
-  CANVAS_BESIDE_BOTH,
   CANVAS_MIN,
-  aiBesideDock,
   DEFAULT_VIEWPORT,
   FRAME_KEY_STEP,
   INSERT_NARROW_MAX,
@@ -371,38 +368,9 @@ describe("Insert panel layout", () => {
   });
 });
 
-describe("the AI column beside the right panel (#2895)", () => {
+describe("the AI column and the right panel (#2895)", () => {
   const three = (win: number, w: { left: number; right: number; ai: number }) =>
     win - RAILS_WIDTH - w.left - w.right - w.ai;
-
-  it("shows AI beside the right panel from 1728px, beside both rails, and one at a time under it (#2964, #2965)", () => {
-    expect(aiBesideDock(2560)).toBe(true);
-    expect(aiBesideDock(1728)).toBe(true);
-    expect(aiBesideDock(1727.9)).toBe(false);
-    expect(aiBesideDock(1680)).toBe(false);
-    expect(aiBesideDock(1600)).toBe(false);
-    expect(aiBesideDock(1440)).toBe(false);
-    expect(aiBesideDock(1280)).toBe(false);
-    expect(aiBesideDock(1100)).toBe(false);
-    expect(aiBesideDock(900)).toBe(false);
-    // Whatever the sidebar or a splitter does: the threshold is the default widths' and the window's alone.
-    expect(AI_BESIDE_DOCK_MIN).toBe(
-      RAILS_WIDTH +
-        PANEL_DEFAULTS.left +
-        PANEL_DEFAULTS.right +
-        PANEL_DEFAULTS.ai +
-        CANVAS_BESIDE_BOTH,
-    );
-    expect(AI_BESIDE_DOCK_MIN).toBe(1728);
-  });
-
-  it("keeps a readable canvas beside all three at their default widths from the threshold up", () => {
-    const defaults = { left: PANEL_DEFAULTS.left, right: PANEL_DEFAULTS.right, ai: PANEL_DEFAULTS.ai };
-    for (const win of [1728, 1920, 2560]) {
-      expect(fitPanels(win, defaults)).toEqual(defaults);
-      expect(three(win, fitPanels(win, defaults))).toBeGreaterThanOrEqual(CANVAS_BESIDE_BOTH);
-    }
-  });
 
   it("narrows the Inspector's default, so 1440px with the sidebar and one right panel gives the canvas more than before", () => {
     expect([PANEL_DEFAULTS.right, PANEL_DEFAULTS.ai]).toEqual([320, 360]);

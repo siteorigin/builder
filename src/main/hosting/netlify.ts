@@ -26,6 +26,7 @@ import { Resolver } from 'node:dns/promises';
 import { hostingDomainName, netlifySiteName, type HostingAccount, type HostingDomain, type HostingSite, type HostingVisitorAccess } from '@shared/hosting';
 import { HostingError, HostingUnreachable, UnconfirmedAddressError, withDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { firstServing, hostName, httpsProbe, type HttpsProbe } from './production-address';
+import { netlifySignInAddress } from './host-sign-in';
 import { DeployListError } from './publish';
 import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
 import { attachedDomain, certificateFor, certificateNames, challengeRecord, domainRefusal, domainSite, isNetlifyAddress, netlifyDomainName, registrableDomain, siteDomains, type NetlifyDomainSite } from './netlify-domains';
@@ -44,6 +45,10 @@ export type NetlifyFetch = (url: string, init: RequestInit) => Promise<Response>
 
 export interface NetlifyAdapterOptions {
   fetch?: NetlifyFetch;
+  /** A visitor's request for a site's own address, with nothing of the author's (#2990): Netlify's API is never asked so. */
+  visit?: NetlifyFetch;
+  /** How long a visitor's request may take, moves included. */
+  visitMs?: number;
   /** Waits `ms`, or rejects as soon as `signal` is aborted. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** How long one API request may take. */
@@ -271,15 +276,75 @@ function ownAddress(site: Record<string, unknown>): string | null {
   return typeof site.name === 'string' && NETLIFY_SITE_NAME_RE.test(site.name) ? `${site.name}.netlify.app` : null;
 }
 
+/** How long a visitor's request for a site's address may take, moves included (#2990). */
+const VISIT_MS = 8_000;
+/** The most moves a visitor's request is followed through: on to the site's primary domain, and within it. */
+const MAX_VISIT_MOVES = 3;
+
+/** The moves a browser follows to the address in their Location. */
+const MOVES = new Set([301, 302, 303, 307, 308]);
+
+/** A host name as compared: lowercase, without the trailing dot a fully qualified name may carry. */
+const bareHost = (name: string): string => name.toLowerCase().replace(/\.$/, '');
+
+/** `location`, as a reply to `asked`, when it is an HTTPS address at one of `hosts`; else null. */
+function onwardWithin(location: string, asked: string, hosts: ReadonlySet<string>): string | null {
+  try {
+    const url = new URL(location, asked);
+    return url.protocol === 'https:' && !url.port && hosts.has(bareHost(url.hostname)) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The names a Netlify site answers at: its own netlify.app address, and its custom domain and aliases (#2648). */
+function siteHosts(site: Record<string, unknown>): string[] {
+  const aliases = Array.isArray(site.domain_aliases) ? site.domain_aliases : [];
+  const names = [site.custom_domain, ...aliases].map((n) => hostName(typeof n === 'string' ? n.replace(/\.$/, '') : n));
+  return [ownAddress(site), ...names].filter((h): h is string => !!h);
+}
+
 /**
- * Who a site's live address is open to, as Netlify says it (#2815): its Project visibility asks for a team sign-in on
- * production (`sso_login` for `all` contexts) on a new team by default. One behind its own password is the author's
- * choice (#2620), and not said here; nor is a sign-in asked for in any other way Netlify names.
+ * Who a site's live address is open to (#2815), from what a visitor asking for `address` gets (#2990): a site's Project
+ * visibility can follow its team's default, which its own record (`sso_login`) does not say, so only asking as a visitor
+ * would, with nothing of the author's, tells. Netlify's sign-in (HTTP 401, or a move to its sign-in) before anything of
+ * the site's is `team`, and its page (HTTP 200) is `public`. A few moves are followed, among the site's own `hosts` alone
+ * (on to its primary domain, say), so its sign-in there is seen: a page elsewhere may be another service's sign-in. Any
+ * other answer (Basic-Auth the author set in `_headers`, a site with nothing published, a refusal, a move off the site)
+ * is `unknown`: never said to be public. No answer in time throws, as the host not answering, so a warning already
+ * shown stays; and so does `signal` calling it off.
  */
-export function netlifyVisitorAccess(site: unknown): HostingVisitorAccess {
-  if (!isRecord(site) || typeof site.sso_login !== 'boolean' || site.has_password === true) return 'unknown';
-  if (!site.sso_login) return 'public';
-  return site.sso_login_context === 'all' ? 'team' : 'unknown';
+export async function netlifyVisitorAccess(address: string, hosts: readonly string[], visit: NetlifyFetch, signal?: AbortSignal, timeoutMs = VISIT_MS): Promise<HostingVisitorAccess> {
+  const site = new URL(address).hostname;
+  const within = new Set([site, ...hosts].map(bareHost));
+  const limit = AbortSignal.timeout(timeoutMs);
+  const stop = signal ? AbortSignal.any([signal, limit]) : limit;
+  const silent = () => new HostingError('failed', `${site} did not answer, so who can see the site is not known. Try again in a few minutes.`);
+  let asked = address;
+  for (let move = 0; ; move++) {
+    signal?.throwIfAborted();
+    let res: Response;
+    try {
+      res = await visit(asked, { method: 'GET', redirect: 'manual', credentials: 'omit', headers: { 'cache-control': 'no-cache' }, signal: stop });
+    } catch {
+      signal?.throwIfAborted();
+      throw silent();
+    }
+    void res.body?.cancel().catch(() => undefined);
+    // An answer that came in as it was called off, or after its time ran out, is not given.
+    signal?.throwIfAborted();
+    if (limit.aborted) throw silent();
+    if (res.status === 401) return res.headers.has('www-authenticate') ? 'unknown' : 'team';
+    if (MOVES.has(res.status)) {
+      const to = res.headers.get('location');
+      if (netlifySignInAddress(to, asked)) return 'team';
+      const next = to && move < MAX_VISIT_MOVES ? onwardWithin(to, asked, within) : null;
+      if (!next) return 'unknown';
+      asked = next;
+      continue;
+    }
+    return res.status === 200 ? 'public' : 'unknown';
+  }
 }
 
 /** States in which Netlify has said which contents it needs. */
@@ -299,6 +364,8 @@ const reachesFunctions = (v: Record<string, unknown>): boolean =>
 
 export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): HostingProviderAdapter {
   const doFetch: NetlifyFetch = options.fetch ?? ((url, init) => fetch(url, init));
+  const visit: NetlifyFetch = options.visit ?? ((url, init) => fetch(url, init));
+  const visitMs = options.visitMs ?? VISIT_MS;
   const sleep = options.sleep ?? realSleep;
   const requestMs = options.requestMs ?? 30_000;
   const uploadMs = options.uploadMs ?? 120_000;
@@ -571,7 +638,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         let made: unknown;
         try {
           // Not tried again once sent: a lost answer may mean the site was made.
-          // Open to visitors (#2815): a team's default visibility can otherwise make it private to the team's members.
+          // Open to visitors (#2815) as far as the site's own setting goes. A team's default visibility still wins over it
+          // (#2990), and Netlify's API has no setting that does: who can see it is asked as a visitor (visitorAccess).
           made = await api(token, `/${encodeURIComponent(team.slug)}/sites`, signal, { method: 'POST', json: { ...(typed ? { name: typed } : {}), sso_login: false }, attempts: 1, once429: true });
         } catch (e) {
           if (e instanceof NetlifyHttpError && e.status === 422) {
@@ -623,9 +691,21 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
     async visitorAccess(token, target, signal) {
       if (target.kind !== 'site') throw new HostingError('not-found', MESSAGES.siteGone);
+      let site: unknown;
       try {
-        return netlifyVisitorAccess(await api(token, sitePath(target.siteId), signal));
+        site = await api(token, sitePath(target.siteId), signal);
       } catch (e) {
+        throw failure(e);
+      }
+      // Behind its own password, the author's choice (#2620): its password page answers visitors, and is not said here.
+      if (!isRecord(site) || site.has_password === true) return 'unknown';
+      // Asked at its own netlify.app address, which always reaches it: a custom domain may not point at Netlify yet.
+      const own = ownAddress(site);
+      if (!own) return 'unknown';
+      try {
+        return await netlifyVisitorAccess(`https://${own}/`, siteHosts(site), visit, signal, visitMs);
+      } catch (e) {
+        if (signal?.aborted) throw new HostingError('cancelled', 'Stopped before Netlify answered.');
         throw failure(e);
       }
     },
@@ -905,8 +985,22 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       const withFunctions = functions.length
         ? { functions: Object.fromEntries(functions.map((fn) => [fn.name, fn.sha256])), functions_config: Object.fromEntries(functions.map((fn) => [fn.name, fn.config])) }
         : {};
+      // Netlify finds a website's forms only while it processes a deployment, and only with form detection on, which is
+      // off for a new site (#2991): turned on first, once the target is known to be what it was, so a publish the author
+      // would be asked about changes nothing at Netlify. The target is asked about again below, after it.
+      if (request.netlifyForms) {
+        await request.beforeLive?.();
+        let on: boolean;
+        try {
+          on = await formDetection(token, request.siteId, base);
+        } catch (e) {
+          if (e instanceof Stopped) throw e.by === 'caller' ? new HostingError('cancelled', CALLED_OFF) : new HostingError('failed', MESSAGES.deployTooLong);
+          throw e;
+        }
+        if (!on) request.warn?.(FORM_DETECTION_OFF);
+      }
       // Netlify can put the deployment live as it is made, from contents it already has: the target is still what it
-      // was (#2656).
+      // was (#2656). Asked last, with nothing waited for between it and the request.
       await request.beforeLive?.();
       const track: Track = { sent: false, ambiguous: false };
       let deployment: Deploy | null;
@@ -938,6 +1032,34 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * Form detection turned on for the site, keeping its other processing settings, unless it is on already: whether
+   * Netlify is known to have it on now. Throws only a Stopped; anything else Netlify answers, or no answer, leaves it
+   * unconfirmed (false) for the author to turn on.
+   */
+  async function formDetection(token: string, siteId: string, base: Run): Promise<boolean> {
+    const settings = (site: unknown): Record<string, unknown> | null => (isRecord(site) ? (isRecord(site.processing_settings) ? site.processing_settings : {}) : null);
+    const read = () =>
+      call(token, sitePath(siteId), { ...base, attempts: 2 }).then(settings, (e: unknown) => {
+        if (e instanceof Stopped) throw e;
+        return null;
+      });
+    const before = await read();
+    if (!before) return false;
+    if (before.ignore_html_forms === false) return true;
+    try {
+      // Sent once (and once more when refused for too many requests): what came back after a lost answer is read below.
+      const answer = await call(token, sitePath(siteId), { ...base, method: 'PATCH', json: { processing_settings: { ...before, ignore_html_forms: false } }, attempts: 1, once429: true });
+      if (settings(answer)?.ignore_html_forms === false) return true;
+    } catch (e) {
+      if (e instanceof Stopped) throw e;
+      // Refused outright: Netlify has not changed it.
+      if (e instanceof NetlifyHttpError && e.status < 500 && e.status !== 408) return false;
+    }
+    // No answer, Netlify's server error, or an answer that does not say: asked what the site has now.
+    return (await read())?.ignore_html_forms === false;
   }
 
   /** A deployment Netlify has: its files uploaded, and it followed until it is live, or called off when it cannot be. */
@@ -1121,6 +1243,10 @@ type Run = CallOptions & { signal: AbortSignal };
 class Final extends HostingError {}
 
 const CALLED_OFF = 'Called off before Netlify published anything.';
+
+/** Said with a publish whose website has a form for Netlify Forms when its site's form detection could not be turned on (#2991). */
+export const FORM_DETECTION_OFF =
+  'This website sends a form through Netlify Forms, which receives its messages only with form detection on, and SiteOrigin Builder could not confirm it is on for this site. Turn on form detection under Forms in the site’s Netlify settings, then publish again, with Publish anyway when the live site is already up to date. Once the website is live, send a message from it to check that it arrives.';
 
 /** A variable sent to Netlify whose answer never came: it may or may not have it now. */
 function unknownEnv(name: string): HostingError {

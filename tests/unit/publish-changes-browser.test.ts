@@ -408,6 +408,23 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await page.getByTestId('publish-worth-checking').innerText()).toContain('2 things worth checking');
   });
 
+  it('counts that form as soon as the site is bound to another host, and stops once it is back on Netlify (#2989)', async () => {
+    await load(BOUND, withForm({ provider: 'netlify', formName: 'enquiries' }));
+    await page.getByTestId('publish-state').click();
+    await popover().waitFor();
+    expect(await page.evaluate('window.__worth()')).toEqual(['samples']);
+    // The binding moves to Cloudflare, as the main process broadcasts it: no publish, and the dialog never opened.
+    const bind = (target: object) => page.evaluate(`window.set({ snapshot: { ...window.__store.getState().snapshot, publishStatus: { ...window.__status, hostTarget: ${JSON.stringify(target)} } } })`);
+    await bind({ ...TARGET, host: 'Cloudflare', provider: 'cloudflare' });
+    await expect.poll(() => page.evaluate('window.__worth()')).toEqual(['forms', 'samples']);
+    await expect.poll(() => page.getByTestId('publish-worth-checking').innerText()).toContain('2 things worth checking');
+    await bind(TARGET);
+    await expect.poll(() => page.evaluate('window.__worth()')).toEqual(['samples']);
+    await expect.poll(() => page.getByTestId('publish-worth-checking').innerText()).not.toContain('2 things worth checking');
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    expect(await modal()).toBeNull();
+  });
+
   it('opens Publish settings while a publish runs, the publish going on, and keeps a result still to check for the dialog', async () => {
     await load();
     await button().click();

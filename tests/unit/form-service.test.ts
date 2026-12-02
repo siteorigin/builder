@@ -60,6 +60,7 @@ describe('contact form service settings', () => {
     expect(FORM_SERVICES.endpoint.setup).toMatch(/Create a form .* paste the HTTPS endpoint it gives you/);
     expect(FORM_SERVICES.web3forms.setup).toMatch(/web3forms\.com.*emails you an access key/);
     expect(FORM_SERVICES.netlify.setup).toMatch(/hosted on Netlify.*form detection.*deploy/);
+    expect(FORM_SERVICES.netlify.setup).toMatch(/publishing to Netlify from SiteOrigin Builder turns it on/);
   });
 
   it('shows only the selected service’s setting, with how to get it', () => {

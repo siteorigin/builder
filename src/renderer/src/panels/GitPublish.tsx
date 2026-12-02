@@ -38,16 +38,16 @@ function takenAt(iso: string): string {
 export function relationText(relation: GitRemoteRelation, branch: string, tip: string | null): Outcome {
   switch (relation) {
     case 'absent':
-      return { tone: 'info', message: `The branch “${branch}” isn’t in the repository yet. Publishing makes it.` };
+      return { tone: 'info', message: `The branch “${branch}” isn’t in the repository yet. Pushing makes it.` };
     case 'current':
-      return { tone: 'ok', message: `The branch “${branch}” holds this project’s latest publication${tip ? ` (${shortCommit(tip)})` : ''}.`, detail: 'Edits made since go out the next time you publish.' };
+      return { tone: 'ok', message: `The branch “${branch}” holds this project’s latest push${tip ? ` (${shortCommit(tip)})` : ''}.`, detail: 'Edits made since go out the next time you push.' };
     case 'behind':
-      return { tone: 'info', message: `The branch “${branch}” holds an earlier publication of this project. Publishing moves it forward.` };
+      return { tone: 'info', message: `The branch “${branch}” holds an earlier push of this project. Pushing moves it forward.` };
     case 'diverged':
       return {
         tone: 'danger',
-        message: `The branch “${branch}” holds history of its own${tip ? ` (${shortCommit(tip)})` : ''}, which this project didn’t publish, so publishing will leave it as it is.`,
-        detail: 'Publish to a branch that is empty or holds only this project’s publications, such as gh-pages: connect again with that branch.'
+        message: `The branch “${branch}” holds history of its own${tip ? ` (${shortCommit(tip)})` : ''}, which this project didn’t push, so pushing will leave it as it is.`,
+        detail: 'Push to a branch that is empty or holds only this project’s pushes, such as gh-pages: connect again with that branch.'
       };
   }
 }
@@ -158,10 +158,10 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         setAuthor(r.author);
         setEditingAuthor(false);
         setAuthorTried(false);
-        say({ tone: 'ok', message: `Publications are now by ${r.author.name} <${r.author.email}>.` });
+        say({ tone: 'ok', message: `Commits are now by ${r.author.name} <${r.author.email}>.` });
       } else say({ tone: 'danger', message: r.message });
     } catch {
-      say({ tone: 'danger', message: 'Who you publish as could not be saved.' });
+      say({ tone: 'danger', message: 'Who you push as could not be saved.' });
     } finally {
       onBusy(null);
     }
@@ -193,7 +193,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         const a = await api.project.gitSetPublicationAuthor({ name: authorName.trim(), email: authorEmail.trim() }).catch(() => null);
         if (!a?.ok) {
           setMoreOpen(true);
-          say({ tone: 'danger', message: a && !a.ok ? a.message : 'Who you publish as could not be saved.' });
+          say({ tone: 'danger', message: a && !a.ok ? a.message : 'Who you push as could not be saved.' });
           return;
         }
         setAuthor(a.author);
@@ -208,7 +208,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         setToken('');
         setTried(false);
         setConnectProblem('');
-        say({ tone: 'ok', message: `Connected. Publishing sends the website to the branch “${r.remote?.branch ?? branch}”.`, detail: 'Check what the branch holds before publishing to one with other history.' });
+        say({ tone: 'ok', message: `Connected. Pushing sends the website’s source to the branch “${r.remote?.branch ?? branch}”.`, detail: 'Check what the branch holds before pushing to one with other history.' });
       } else if (r.code === 'auth-rejected') {
         // A refused credential is said under the token, with focus there to correct it or paste it again.
         setConnectProblem(r.message);
@@ -241,7 +241,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
   const publish = async () => {
     if (anyBusy || blocked || !remote) return;
     if (!author || editingAuthor) {
-      say({ tone: 'danger', message: author ? 'Save or cancel the change to who you publish as first.' : 'Say who you publish as first: your name and the email address your Git host knows you by.' });
+      say({ tone: 'danger', message: author ? 'Save or cancel the change to who you push as first.' : 'Say who you push as first: your name and the email address your Git host knows you by.' });
       return;
     }
     const opening = workspaceKey;
@@ -249,7 +249,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     const dialog = getState().modal;
     onBusy('publish');
     say(null);
-    const STOPPED_EARLY: GitRemoteFailure = { ok: false, code: 'cancelled', message: 'Publishing was stopped, so nothing was sent.' };
+    const STOPPED_EARLY: GitRemoteFailure = { ok: false, code: 'cancelled', message: 'Pushing was stopped, so nothing was sent.' };
     // Stopped while the edits are still being saved: the section is free again at once, and the publish never asked for.
     const mine = { stopped: false, asked: false, end: () => undefined as void };
     attempt.current = mine;
@@ -275,7 +275,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         return;
       }
       if (!started.ok) {
-        say({ tone: 'danger', message: 'The website wasn’t published, because a change isn’t saved yet. Save or discard it, then publish again.', detail: started.problems.join(' ') });
+        say({ tone: 'danger', message: 'The website wasn’t pushed, because a change isn’t saved yet. Save or discard it, then push again.', detail: started.problems.join(' ') });
         return;
       }
       const r = started.value;
@@ -283,15 +283,15 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
       if (r.ok) {
         say({
           tone: 'ok',
-          message: r.uploaded ? `Published to “${shown.branch}” (${shortCommit(r.commit)}).` : `“${shown.branch}” already holds this publication (${shortCommit(r.commit)}), so nothing was sent.`,
-          detail: [r.reconciled ? 'The host’s reply was lost, but its branch shows the publication arrived.' : 'A host that builds from this branch publishes the website from it.', ...(r.warnings ?? [])].join(' ')
+          message: r.uploaded ? `Pushed to “${shown.branch}” (${shortCommit(r.commit)}).` : `“${shown.branch}” already holds this push (${shortCommit(r.commit)}), so nothing was sent.`,
+          detail: [r.reconciled ? 'The host’s reply was lost, but its branch shows the push arrived.' : 'A host that builds from this branch can put the website live from it.', ...(r.warnings ?? [])].join(' ')
         });
       } else if (r.code === 'cancelled') say({ tone: 'info', message: r.message });
       else say({ tone: 'danger', message: r.message, ...(r.code === 'diverged' ? { detail: relationText('diverged', shown.branch, r.actual ?? null).detail } : r.code === 'outcome-unknown' ? { detail: 'Check the repository to see whether it arrived.' } : {}) });
       // What the host took, kept with the connection: read again.
       void load(opening);
     } catch {
-      if (key.current === opening) say({ tone: 'danger', message: 'The website could not be published.' });
+      if (key.current === opening) say({ tone: 'danger', message: 'The website could not be pushed.' });
     } finally {
       if (attempt.current === mine) attempt.current = null;
       onBusy(null);
@@ -332,7 +332,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     }
   };
 
-  const busyText = busy === 'author' ? 'Saving…' : busy === 'connect' ? 'Connecting…' : busy === 'check' ? 'Asking the host what the branch holds…' : busy === 'publish' ? 'Preparing the publication and sending it…' : busy === 'disconnect' ? 'Disconnecting…' : '';
+  const busyText = busy === 'author' ? 'Saving…' : busy === 'connect' ? 'Connecting…' : busy === 'check' ? 'Asking the host what the branch holds…' : busy === 'publish' ? 'Preparing the push and sending it…' : busy === 'disconnect' ? 'Disconnecting…' : '';
   const shownProblem = tried ? formProblem : branchProblem;
   const shownAuthorProblem = authorTried ? authorProblem : null;
 
@@ -340,7 +340,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     <form className="git-publish-form git-publish-author" onSubmit={(e) => void saveAuthor(e)} noValidate data-testid="git-publish-author-form">
       <fieldset disabled={anyBusy}>
         <span className="field-hint" id={`${formId}-author-hint`}>
-          Publications name you as their author. Use the name and email of the Git account that can deploy the site: Vercel, for one, builds a private repository’s commits only from authors it knows.
+          Pushed commits name you as their author. Use the name and email of the Git account that can deploy the site: Vercel, for one, builds a private repository’s commits only from authors it knows.
         </span>
         <div className="git-publish-pair">
           <div className="field">
@@ -354,13 +354,13 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         </div>
         {shownAuthorProblem && <HostProblem id={`${formId}-author-problem`}>{shownAuthorProblem}</HostProblem>}
         <div className="git-publish-actions">
-          <button type="submit" className="btn btn-sm" aria-disabled={anyBusy || undefined}>
+          <button type="submit" className="btn" aria-disabled={anyBusy || undefined}>
             Save author
           </button>
           {author && (
             <button
               type="button"
-              className="btn btn-sm btn-ghost"
+              className="btn btn-ghost"
               onClick={() => {
                 setEditingAuthor(false);
                 setAuthorTried(false);
@@ -396,7 +396,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
   );
   const authorLine = author && !editingAuthor && (
     <p className="host-panel-text" data-testid="git-publish-author">
-      Published as <strong>{author.name}</strong> &lt;{author.email}&gt;.{' '}
+      Pushed as <strong>{author.name}</strong> &lt;{author.email}&gt;.{' '}
       <button type="button" className="link-btn" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && setEditingAuthor(true)}>
         Change
       </button>
@@ -420,7 +420,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     <section className="git-publish host-panel" aria-labelledby={`${bodyId}-title`} data-testid="git-publish">
       <HostHead mark={<GitBranch className="host-panel-mark" aria-hidden />} title="Git repository" titleId={`${bodyId}-title`} connected={!!remote} status={remote === undefined ? (open ? 'Checking…' : '') : remote ? `Connected to ${remote.branch}` : 'Not connected'} statusTestId="git-publish-state">
         {remote && (
-          <button type="button" className="btn btn-sm btn-ghost" aria-disabled={anyBusy || readOnly || undefined} onClick={() => void disconnect()}>
+          <button type="button" className="btn btn-ghost" aria-disabled={anyBusy || readOnly || undefined} onClick={() => void disconnect()}>
             Disconnect
           </button>
         )}
@@ -445,9 +445,9 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
             {author === undefined ? null : askingAuthor ? authorForm : authorLine}
             <div className="git-publish-actions">
               <button type="button" className="btn btn-primary" aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined} onClick={() => void publish()}>
-                Publish
+                Push to branch
               </button>
-              <button type="button" className="btn btn-sm" aria-disabled={anyBusy || undefined} onClick={() => void check()}>
+              <button type="button" className="btn" aria-disabled={anyBusy || undefined} onClick={() => void check()}>
                 Check branch
               </button>
             </div>
@@ -481,7 +481,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
                     <label htmlFor={`${formId}-branch`}>Branch</label>
                     <input id={`${formId}-branch`} className="input" autoComplete="off" spellCheck={false} placeholder="Chosen when connecting" value={branch} aria-invalid={!!branchProblem || undefined} aria-describedby={[...(shownProblem === branchProblem && shownProblem ? [`${formId}-problem`] : []), `${formId}-branch-hint`].join(' ')} onChange={(e) => setBranch(e.target.value)} />
                     <span className="field-hint" id={`${formId}-branch-hint`}>
-                      Left empty, an empty repository gets its host’s default branch (main when it names none), and one with history gets “{DEFAULT_PUBLISH_BRANCH}”, a branch of its own. A branch you name, such as gh-pages, must be empty or hold only this project’s publications.
+                      Left empty, an empty repository gets its host’s default branch (main when it names none), and one with history gets “{DEFAULT_PUBLISH_BRANCH}”, a branch of its own. A branch you name, such as gh-pages, must be empty or hold only this project’s pushes.
                     </span>
                   </div>
                   {author !== undefined && (editingAuthor || author === null ? authorFields : authorLine)}
@@ -505,8 +505,8 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         </span>
         {busy === 'publish' && (
           <div className="git-publish-actions">
-            <button type="button" className="btn btn-sm" aria-disabled={stopping || undefined} onClick={stop}>
-              {stopping ? 'Stopping…' : 'Stop publishing'}
+            <button type="button" className="btn" aria-disabled={stopping || undefined} onClick={stop}>
+              {stopping ? 'Stopping…' : 'Stop pushing'}
             </button>
           </div>
         )}

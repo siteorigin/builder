@@ -137,7 +137,6 @@ describe('View menu state derivation and dispatch (#2889)', () => {
       rightTab: 'inspect',
       dockOpen: true,
       aiOpen: false,
-      dockYielded: false,
       mode: 'edit',
       selection: { owner: { kind: 'page', id: state.site.homePageId }, instancePath: [], nodeId: realNodeId },
       chatMode: 'ask',
@@ -303,16 +302,19 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     expect(cancelledComposer!.focus).not.toHaveBeenCalled();
   });
 
-  it('hides the AI column when AI Assistant is chosen while it shows, leaving the right panel as it was (#2895)', () => {
+  it('hides the AI column when AI Assistant is chosen while it shows, bringing nothing back in its place (#2895, #3008)', () => {
     store.setState({ aiOpen: true, dockOpen: true, rightTab: 'styles' });
+    // The right side holds one panel: the AI is the one asked for.
+    expect(store.getState()).toMatchObject({ aiOpen: true, dockOpen: false });
     expect(viewMenu.editorViewMenuSnapshot(store.getState())?.ai).toBe(true);
     expect(viewMenu.runViewMenuAction('ai', target)).toBe(true);
-    expect(store.getState()).toMatchObject({ aiOpen: false, dockOpen: true, rightTab: 'styles' });
+    expect(store.getState()).toMatchObject({ aiOpen: false, dockOpen: false, rightTab: 'styles' });
     expect(viewMenu.editorViewMenuSnapshot(store.getState())?.ai).toBe(false);
-    // And gives back the right panel it had put away in a window without room for both.
-    store.setState({ aiOpen: true, dockOpen: false, dockYielded: true });
-    expect(viewMenu.runViewMenuAction('ai', target)).toBe(true);
-    expect(store.getState()).toMatchObject({ aiOpen: false, dockOpen: true, dockYielded: false, rightTab: 'styles' });
+    // The right panel's own command brings it back, and the AI chosen again takes its place.
+    expect(viewMenu.runViewMenuAction('right-panel', target)).toBe(true);
+    expect(store.getState()).toMatchObject({ aiOpen: false, dockOpen: true, rightTab: 'styles' });
+    store.setState({ aiOpen: true });
+    expect(store.getState()).toMatchObject({ aiOpen: true, dockOpen: false });
   });
 
   it('blocks AI Assistant for viewer and copy-editor guests with role-specific notices, and allows collaborators even with no turns left', () => {

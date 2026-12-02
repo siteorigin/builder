@@ -8,6 +8,7 @@ import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { formNoun, formUnsendable, netlifyFormName, readsFormServices } from '@shared/form-contract';
 import { pagesShowing } from '@shared/page-shell';
+import { HOSTING_PROVIDER_LABELS, isHostingProvider } from '@shared/hosting';
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import { walkRendered } from '@generator/checks';
 import { publishedState } from '@generator/index';
@@ -95,12 +96,25 @@ function testPage(live: ProjectState, owner: OwnerRef, label: string, entries: R
   return label;
 }
 
-/** The name a host goes by in a sentence. */
-const HOST_NAMES: Record<string, string> = { netlify: 'Netlify', cloudflare: 'Cloudflare', vercel: 'Vercel' };
+/** The name a host goes by in a sentence: Cloudflare, or the author's own web server. */
+export function hostInSentence(provider: string): string {
+  if (provider === 'web-server') return 'your web server';
+  return isHostingProvider(provider) ? HOSTING_PROVIDER_LABELS[provider] : provider;
+}
 
 /** Whether a form's service can't take its messages on `provider`: Netlify Forms anywhere but Netlify. */
 export function sendsNowhereOn(f: Pick<WebsiteForm, 'def' | 'props'>, provider: string | null | undefined): boolean {
   return !!provider && provider !== 'netlify' && serviceOf(f) === 'netlify';
+}
+
+/**
+ * Under a form's Form service menu: why its service can't work on the host the site publishes to (`provider`, the
+ * project's bound host), decided as hostFormNotes decides its publish note. Undefined with no host, on Netlify, or for
+ * any other service, or a form whose code doesn't read its service the theme's way. `props` are the placement's own values.
+ */
+export function formServiceHostWarning(f: Pick<WebsiteForm, 'def' | 'props'>, provider: string | null | undefined): string | undefined {
+  if (!provider || !readsFormServices(f.def) || !sendsNowhereOn(f, provider)) return undefined;
+  return `This site publishes to ${hostInSentence(provider)}. Netlify Forms can’t receive messages here, so visitors’ messages won’t reach you. Choose another form service.`;
 }
 
 /**
@@ -110,7 +124,7 @@ export function sendsNowhereOn(f: Pick<WebsiteForm, 'def' | 'props'>, provider: 
  */
 export function hostFormNotes(state: ProjectState, provider: string | null | undefined): ExportNote[] {
   if (!provider || provider === 'netlify') return [];
-  const host = HOST_NAMES[provider] ?? provider;
+  const host = hostInSentence(provider);
   const said = new Set<string>();
   return websiteForms(publishedState(state))
     .filter((f) => sendsNowhereOn(f, provider))

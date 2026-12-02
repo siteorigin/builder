@@ -66,6 +66,14 @@ export interface DeployRequest {
    * longer may be, as when the site was Password protected meanwhile (#2620).
    */
   beforeRetry?(): void;
+  /**
+   * A page the website ships sends a form through Netlify Forms (#2991). Netlify's adapter turns the site's form
+   * detection on before the deployment is made, as Netlify finds forms only while it processes a deployment; other
+   * adapters ignore it.
+   */
+  netlifyForms?: true;
+  /** Said with the publish's outcome, whatever it is: something the author has to do at the host. */
+  warn?(message: string): void;
 }
 
 /**

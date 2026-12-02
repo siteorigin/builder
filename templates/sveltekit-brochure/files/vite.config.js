@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { closeSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { closeSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import nodeAdapter from '@sveltejs/adapter-node';
 import staticAdapter from '@sveltejs/adapter-static';
@@ -138,6 +138,57 @@ function vercelStatic(base) {
 	};
 }
 
+// Netlify's functions, built anywhere but on Netlify (SITEORIGIN_ADAPTER=netlify): adapter-netlify's server code imports
+// SvelteKit and its packages by name and leaves finding them to Netlify's own build, which a function sent as it is
+// never has, so it would fail on every address it answers. Each function's module the adapter wrote keeps its routing
+// (its `export const config`, which Netlify reads) and loads a bundle of everything it imported instead, packages and
+// all, in .netlify/v1/bundle/; the server code bundled into it is removed.
+function netlifyBundled(netlify) {
+	const root = '.netlify/v1';
+	const functions = `${root}/functions`;
+	return {
+		...netlify,
+		async adapt(builder) {
+			await netlify.adapt(builder);
+			if (!existsSync(functions)) return;
+			const { build } = await import('rolldown');
+			const { parseAst } = await import('rolldown/parseAst');
+			const modules = readdirSync(functions).filter((f) => f.endsWith('.mjs'));
+			const routing = new Map(modules.map((f) => [f, functionConfig(`${functions}/${f}`, parseAst)]));
+			rmSync(`${root}/bundle`, { recursive: true, force: true });
+			const { output } = await build({
+				input: Object.fromEntries(modules.map((f) => [f.slice(0, -'.mjs'.length), `./${functions}/${f}`])),
+				platform: 'node',
+				logLevel: 'warn',
+				output: { dir: `${root}/bundle`, format: 'esm', entryFileNames: '[name].mjs', chunkFileNames: 'chunks/[name]-[hash].js' }
+			});
+			// Only the adapter's own server code, never the project's sources or its packages, which were bundled too: a
+			// module below .netlify/v1, however its path is spelled (through a link or not), and outside the bundle.
+			const roots = [...new Set([resolve(root), realpathSync(root)])];
+			const own = (id) =>
+				isAbsolute(id) &&
+				roots.some((at) => {
+					const rel = relative(at, id);
+					return !!rel && !rel.startsWith('..') && !isAbsolute(rel) && rel.split(/[/\\]/)[0] !== 'bundle';
+				});
+			for (const id of new Set(output.flatMap((o) => (o.type === 'chunk' ? o.moduleIds : [])))) if (own(id)) for (const file of [id, `${id}.map`]) rmSync(file, { force: true });
+			for (const f of modules) writeFileSync(`${functions}/${f}`, `export { default } from '../bundle/${f}';\n\nexport const config = ${JSON.stringify(routing.get(f), null, '\t')};\n`);
+			builder.log.minor('Bundled the server code into each Netlify function');
+		}
+	};
+}
+
+// The routing a Netlify function's module exports (`export const config`), which adapter-netlify writes as plain JSON.
+function functionConfig(file, parseAst) {
+	const source = readFileSync(file, 'utf8');
+	for (const node of parseAst(source).body) {
+		const declared = node.type === 'ExportNamedDeclaration' && node.declaration?.type === 'VariableDeclaration' ? node.declaration.declarations : [];
+		const config = declared.find((d) => d.id.type === 'Identifier' && d.id.name === 'config' && d.init);
+		if (config) return JSON.parse(source.slice(config.init.start, config.init.end));
+	}
+	throw new Error(`${file} has no routing (export const config) for Netlify.`);
+}
+
 // A static website in the folder `folder`.
 function staticFiles(folder, base = '', after = () => {}) {
 	const files = staticAdapter({ pages: folder, assets: folder, fallback: undefined, strict: true });
@@ -181,7 +232,11 @@ async function adapter(settings, build) {
 	}
 	const target = serverAdapter(host);
 	if (target === 'vercel') return (await import('@sveltejs/adapter-vercel')).default();
-	if (target === 'netlify') return (await import('@sveltejs/adapter-netlify')).default();
+	if (target === 'netlify') {
+		const netlify = (await import('@sveltejs/adapter-netlify')).default();
+		// Netlify's own build packages the functions with their packages; any other build bundles them itself.
+		return host === 'netlify' && process.env.SITEORIGIN_ADAPTER === undefined ? netlify : netlifyBundled(netlify);
+	}
 	if (target === 'cloudflare') return (await import('@sveltejs/adapter-cloudflare')).default();
 	return nodeAdapter({ out: 'build' });
 }

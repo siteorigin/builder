@@ -232,7 +232,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
 
   for (const from of [
     { name: 'the panel closed', patch: `{ dockOpen: false, aiOpen: false, rightTab: 'inspect' }` },
-    { name: 'the AI column in its place', patch: `{ dockOpen: false, dockYielded: true, aiOpen: true, rightTab: 'inspect' }` },
+    { name: 'the AI column in its place', patch: `{ dockOpen: false, aiOpen: true, rightTab: 'inspect' }` },
     { name: 'Site styles showing', patch: `{ dockOpen: true, rightTab: 'styles' }` },
     { name: 'Site styles showing', patch: `{ dockOpen: true, rightTab: 'styles' }` },
     { name: 'the Inspector already open', patch: `{ dockOpen: true, rightTab: 'inspect' }` }
@@ -248,7 +248,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       expect(labels.findIndex((l) => l.startsWith('Edit with AI'))).toBe(labels.findIndex((l) => l.trim() === 'Inspect') + 1);
       await inspectItem().click();
       await expect.poll(focusedLabel).toBe('First field');
-      expect(await storeRead('[s.dockOpen, s.rightTab, s.selection?.nodeId, s.layerSet]')).toEqual([true, 'inspect', node, null]);
+      expect(await storeRead('[s.dockOpen, s.aiOpen, s.rightTab, s.selection?.nodeId, s.layerSet]')).toEqual([true, false, 'inspect', node, null]);
       // The menu's own hand-back of focus to the row, which comes after it closes, does not take it back.
       await page.waitForTimeout(100);
       expect(await focusedLabel()).toBe('First field');

@@ -434,7 +434,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
         }
       >
         {connected && (
-          <button type="button" className="btn btn-sm btn-ghost" aria-disabled={off || undefined} onClick={() => void disconnect()}>
+          <button type="button" className="btn btn-ghost" aria-disabled={off || undefined} onClick={() => void disconnect()}>
             {working === 'disconnect' ? (method === 'oauth' ? 'Signing out…' : 'Disconnecting…') : disconnectLabel(method)}
           </button>
         )}
@@ -487,7 +487,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                 {(refused || listProblem?.code === 'auth-rejected') && !replacing && method !== 'oauth' && (
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className="btn"
                     aria-disabled={off || undefined}
                     onClick={() => {
                       if (off) return;
@@ -498,7 +498,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                     Replace token
                   </button>
                 )}
-                <button type="button" className="btn btn-sm" aria-disabled={off || loading || undefined} onClick={() => !off && !loading && (connectionId && refuseFor(connectionId, false), void load())}>
+                <button type="button" className="btn" aria-disabled={off || loading || undefined} onClick={() => !off && !loading && (connectionId && refuseFor(connectionId, false), void load())}>
                   Try again
                 </button>
               </div>

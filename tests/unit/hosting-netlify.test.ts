@@ -10,10 +10,10 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createNetlifyAdapter, NETLIFY_API, netlifyVisitorAccess, type NetlifyAdapterOptions } from '../../src/main/hosting/netlify';
+import { createNetlifyAdapter, FORM_DETECTION_OFF, NETLIFY_API, netlifyVisitorAccess, type NetlifyAdapterOptions } from '../../src/main/hosting/netlify';
 import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest, type ServerBuildArtifact, type ServerDeployRequest } from '../../src/main/hosting/provider';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
-import { BOOT, ENTRY, netlifyArtifact, SERVER } from './fixtures/netlify-build';
+import { ADAPTER_SERVER, BOOT, ENTRY, FUNCTION, netlifyArtifact, SERVER } from './fixtures/netlify-build';
 
 const TOKEN = 'nfp_SecretNetlifyToken0123456789abcdef';
 const sha1 = (b: Buffer | string) => createHash('sha1').update(b).digest('hex');
@@ -58,6 +58,8 @@ function fakeNetlify() {
       polls: number;
       published_at: string | null;
       async: boolean;
+      /** Whether the site had form detection on when the deployment was made (#2991). */
+      formDetection?: boolean;
     }
   >();
   /** The variables set on site_1 (team acc_books), as Netlify keeps them. */
@@ -151,7 +153,8 @@ function fakeNetlify() {
       if (!acc) return { status: 404, json: { message: 'Not Found' } };
       const name = (req.json as { name?: string }).name ?? `quiet-river-${sites.length + 1}`;
       if (sites.some((s) => s.name === name)) return { status: 422, json: { code: 422, message: 'Validation Failed', errors: { subdomain: ['must be unique'] } } };
-      const site = { id: `site_${sites.length + 1}`, name, account_id: acc.id, account_slug: acc.slug, ssl_url: `https://${name}.netlify.app`, url: `http://${name}.netlify.app` };
+      // Made with form detection off, as Netlify makes a new site (#2991).
+      const site = { id: `site_${sites.length + 1}`, name, account_id: acc.id, account_slug: acc.slug, ssl_url: `https://${name}.netlify.app`, url: `http://${name}.netlify.app`, processing_settings: { html: { pretty_urls: true }, skip: false, ignore_html_forms: true } };
       sites.push(site);
       return { status: 201, json: site };
     }
@@ -162,6 +165,13 @@ function fakeNetlify() {
       const published = [...deploys.values()].filter((d) => d.siteId === site.id && (d.published_at || (d.state === 'ready' && net.publishLate && ++siteAsks >= net.publishLate))).pop();
       const other = { id: 'dpl_before', locked: net.locked };
       return { status: 200, json: { ...site, published_deploy: published && !net.locked ? { id: published.id, locked: false } : other } };
+    }
+    // A site's settings changed: each given takes the place of what the site had, nested ones whole.
+    if (req.method === 'PATCH' && siteGet) {
+      const site = sites.find((s) => s.id === siteGet[1]);
+      if (!site) return { status: 404 };
+      Object.assign(site, req.json);
+      return { status: 200, json: site };
     }
     const create = /^\/sites\/([^/]+)\/deploys$/.exec(p);
     if (req.method === 'POST' && create) {
@@ -180,7 +190,8 @@ function fakeNetlify() {
         requiredFns: body.async ? [] : requiredFns,
         polls: 0,
         published_at: null,
-        async: body.async
+        async: body.async,
+        formDetection: (sites.find((s) => s.id === create[1])?.processing_settings as { ignore_html_forms?: boolean } | undefined)?.ignore_html_forms === false
       };
       deploys.set(id, d);
       if (body.async) Object.assign(d, { pending: required, pendingFns: requiredFns });
@@ -419,34 +430,167 @@ describe('Netlify: sites', () => {
   });
 });
 
-describe('Netlify: who can see a site (#2815)', () => {
-  it('reads a site private to its team from its Project visibility, and nothing else as private', () => {
-    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all', has_password: false })).toBe('team');
-    expect(netlifyVisitorAccess({ sso_login: false, sso_login_context: 'all' })).toBe('public');
-    // A sign-in asked in another way Netlify names (on previews alone, say) is no warning.
-    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'non_production', has_password: false })).toBe('unknown');
-    // Behind its own password, the author's choice (#2620): not said here, with or without the team's sign-in.
-    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all', has_password: true })).toBe('unknown');
-    expect(netlifyVisitorAccess({ sso_login: false, has_password: true })).toBe('unknown');
-    // Team only when the password is not said either: its sign-in alone keeps visitors out.
-    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all' })).toBe('team');
-    // Not said at all, or said in another way: not known.
-    expect(netlifyVisitorAccess({ id: 'site_1' })).toBe('unknown');
-    expect(netlifyVisitorAccess({ sso_login: true })).toBe('unknown');
-    expect(netlifyVisitorAccess({ sso_login: 'true', sso_login_context: 'all' })).toBe('unknown');
-    expect(netlifyVisitorAccess(null)).toBe('unknown');
+describe('Netlify: who can see a site (#2815, #2990)', () => {
+  const HOME = 'https://bookshop.netlify.app/';
+  /** A visitor's requests answered in turn by `answers`, each a status and its headers, or a request that fails. */
+  const visitor = (...answers: Array<[number, Record<string, string>?] | 'lost'>) => {
+    const asked: Array<{ url: string; init: RequestInit }> = [];
+    const visit = async (url: string, init: RequestInit) => {
+      asked.push({ url, init });
+      const answer = answers[asked.length - 1];
+      if (!answer || answer === 'lost') throw new TypeError('fetch failed');
+      return new Response(answer[0] === 200 ? '<!doctype html><title>Books</title>' : null, { status: answer[0], headers: answer[1] });
+    };
+    return { visit, asked };
+  };
+  const HOSTS = ['bookshop.netlify.app', 'books.example', 'www.books.example'];
+  const access = (...answers: Parameters<typeof visitor>) => netlifyVisitorAccess(HOME, HOSTS, visitor(...answers).visit);
+
+  it('says private to the team only where Netlify’s sign-in answers before anything of the site’s', async () => {
+    expect(await access([401])).toBe('team');
+    expect(await access([401, { location: 'https://app.netlify.com/edge-access?site=bookshop' }])).toBe('team');
+    expect(await access([302, { location: 'https://app.netlify.com/edge-access?site=bookshop' }])).toBe('team');
+    expect(await access([302, { location: 'https://app.netlify.com/login' }])).toBe('team');
+    expect(await access([307, { location: 'https://app.netlify.com/authorize?site=bookshop' }])).toBe('team');
+    // Another host's sign-in is no sign-in of Netlify's team, nor is one not over HTTPS.
+    expect(await access([302, { location: 'https://vercel.com/login' }])).toBe('unknown');
+    expect(await access([302, { location: 'http://app.netlify.com/edge-access' }])).toBe('unknown');
+    // Basic-Auth the author set in the site's own _headers: not the team's sign-in.
+    expect(await access([401, { 'www-authenticate': 'Basic realm="Books"' }])).toBe('unknown');
   });
 
-  it('asks the site who can see it, and changes nothing there', async () => {
+  it('says public only for a page a visitor gets, and never guesses', async () => {
+    expect(await access([200])).toBe('public');
+    // Nothing published yet, no page, limited or failing: not known.
+    expect(await access([404])).toBe('unknown');
+    expect(await access([204])).toBe('unknown');
+    expect(await access([429])).toBe('unknown');
+    expect(await access([503])).toBe('unknown');
+    // A move that leads nowhere it can follow, or that a browser does not follow.
+    expect(await access([301])).toBe('unknown');
+    expect(await access([304, { location: '/home/' }], [200])).toBe('unknown');
+    const plain = visitor([301, { location: 'http://books.example/' }], [200]);
+    expect(await netlifyVisitorAccess(HOME, HOSTS, plain.visit)).toBe('unknown');
+    expect(plain.asked).toHaveLength(1);
+    // Three moves are followed, and no more.
+    const moves = (n: number) => Array.from({ length: n }, (_, i): [number, Record<string, string>] => [302, { location: `/step-${i}/` }]);
+    const three = visitor(...moves(3), [200]);
+    expect(await netlifyVisitorAccess(HOME, HOSTS, three.visit)).toBe('public');
+    const four = visitor(...moves(4), [200]);
+    expect(await netlifyVisitorAccess(HOME, HOSTS, four.visit)).toBe('unknown');
+    expect(four.asked).toHaveLength(4);
+    // After a move, the same answers say the same.
+    expect(await access([301, { location: 'https://books.example/' }], [401, { 'www-authenticate': 'Basic' }])).toBe('unknown');
+    expect(await access([301, { location: 'https://books.example/' }], [302])).toBe('unknown');
+    // Off the site, a page may be another service's sign-in (an access gateway in front of a custom domain).
+    expect(await access([302, { location: 'https://books.cloudflareaccess.com/cdn-cgi/access/login' }], [200])).toBe('unknown');
+    expect(await access([301, { location: 'https://books.example:8443/' }], [200])).toBe('unknown');
+  });
+
+  it('follows the site on to its primary domain, and sees the sign-in there', async () => {
+    const v = visitor([301, { location: 'https://www.books.example/' }], [302, { location: 'https://app.netlify.com/edge-access' }]);
+    expect(await netlifyVisitorAccess(HOME, HOSTS, v.visit)).toBe('team');
+    expect(v.asked.map((a) => a.url)).toEqual([HOME, 'https://www.books.example/']);
+    expect(await access([301, { location: 'https://www.books.example/' }], [302, { location: '/en/' }], [200])).toBe('public');
+    expect(await access([301, { location: 'https://www.books.example/' }], [401])).toBe('team');
+    // A name written fully qualified, or in capitals, is still the site's own.
+    expect(await access([301, { location: 'https://WWW.Books.Example./' }], [401])).toBe('team');
+    // Moves are read against the address they came from.
+    const relative = visitor([301, { location: 'https://books.example/shop/' }], [302, { location: 'next/' }], [200]);
+    expect(await netlifyVisitorAccess(HOME, HOSTS, relative.visit)).toBe('public');
+    expect(relative.asked.map((a) => a.url)).toEqual([HOME, 'https://books.example/shop/', 'https://books.example/shop/next/']);
+    // As a visitor: no moves followed for it, nothing of the author's sent.
+    for (const { init } of v.asked) {
+      expect(init).toMatchObject({ method: 'GET', redirect: 'manual', credentials: 'omit' });
+      expect(new Headers(init.headers).has('authorization')).toBe(false);
+    }
+  });
+
+  it('says a site that does not answer is not known, and stops when called off', async () => {
+    const hang = (_url: string, init: RequestInit) => new Promise<Response>((_, reject) => (init.signal!.aborted ? reject(init.signal!.reason) : init.signal!.addEventListener('abort', () => reject(init.signal!.reason))));
+    // No answer is a failure, never an answer: a warning already shown stays.
+    await expect(netlifyVisitorAccess(HOME, HOSTS, hang, undefined, 5)).rejects.toMatchObject({ code: 'failed', message: expect.stringMatching(/bookshop\.netlify\.app did not answer/) });
+    await expect(netlifyVisitorAccess(HOME, HOSTS, hang, new AbortController().signal, 5)).rejects.toMatchObject({ code: 'failed' });
+    await expect(netlifyVisitorAccess(HOME, HOSTS, visitor('lost').visit)).rejects.toMatchObject({ code: 'failed' });
+    const thrown = () => {
+      throw new TypeError('bad request');
+    };
+    await expect(netlifyVisitorAccess(HOME, HOSTS, thrown)).rejects.toMatchObject({ code: 'failed' });
+    // A page that comes only after its time ran out is not taken as one.
+    await expect(netlifyVisitorAccess(HOME, HOSTS, () => new Promise((done) => setTimeout(() => done(new Response(null, { status: 200 })), 30)), undefined, 5)).rejects.toMatchObject({ code: 'failed' });
+    const stop = new AbortController();
+    const asking = netlifyVisitorAccess(HOME, HOSTS, hang, stop.signal, 60_000);
+    stop.abort();
+    await expect(asking).rejects.toBeDefined();
+    // An answer that comes in as it is called off is not given.
+    const late = new AbortController();
+    await expect(netlifyVisitorAccess(HOME, HOSTS, async () => (late.abort(), new Response(null, { status: 200 })), late.signal)).rejects.toBeDefined();
+  });
+
+  it('says a site that follows its team’s sign-in is private, whatever its own record says (#2990)', async () => {
     const net = fakeNetlify();
-    const { a } = adapter(net);
+    const visited: string[] = [];
+    const { a } = adapter(net, { visit: async (url) => (visited.push(url), new Response('', { status: 401, headers: { location: 'https://app.netlify.com/edge-access?site=bookshop' } })) });
     const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
-    net.intercept = (r) => (r.path === '/sites/site_1' && r.method === 'GET' ? { status: 200, json: { id: 'site_1', name: 'bookshop', sso_login: true, sso_login_context: 'all', has_password: false } } : undefined);
+    net.intercept = (r) => (r.path === '/sites/site_1' && r.method === 'GET' ? { status: 200, json: { id: 'site_1', name: 'bookshop', sso_login: false, has_password: false } } : undefined);
     expect(await a.visitorAccess!(TOKEN, target)).toBe('team');
+    expect(visited).toEqual(['https://bookshop.netlify.app/']);
+  });
+
+  it('asks the site as a visitor, and changes nothing there', async () => {
+    const net = fakeNetlify();
+    const v = visitor([200]);
+    const { a } = adapter(net, { visit: v.visit });
+    const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
+    // Said private to the team by its record while a visitor gets its page: the visitor's answer is what counts.
+    net.intercept = (r) => (r.path === '/sites/site_1' && r.method === 'GET' ? { status: 200, json: { id: 'site_1', name: 'bookshop', default_domain: 'bookshop.netlify.app', ssl_url: 'https://books.example', sso_login: true, sso_login_context: 'all', has_password: false } } : undefined);
+    expect(await a.visitorAccess!(TOKEN, target)).toBe('public');
+    // At its own netlify.app address, which reaches it before any custom domain points there.
+    expect(v.asked.map((x) => x.url)).toEqual([HOME]);
+    expect(JSON.stringify(v.asked)).not.toContain(TOKEN);
     expect(net.requests.filter((r) => r.method !== 'GET')).toEqual([]);
     net.intercept = (r) => (r.path === '/sites/site_9' ? { status: 404, json: { message: 'Not Found' } } : undefined);
     expect(await failing(a.visitorAccess!(TOKEN, { ...target, siteId: 'site_9' }))).toMatchObject({ code: 'not-found' });
     expect(await failing(a.visitorAccess!(TOKEN, { ...target, kind: 'pages' as never }))).toMatchObject({ code: 'not-found' });
+    expect(v.asked).toHaveLength(1);
+    // On to its primary domain and its aliases, its own, where the team's sign-in may be asked.
+    const moved = visitor([301, { location: 'https://books.example/' }], [301, { location: 'https://shop.example/' }], [302, { location: 'https://app.netlify.com/edge-access' }]);
+    const b = adapter(net, { visit: moved.visit }).a;
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', custom_domain: 'books.example.', domain_aliases: ['shop.example', 7] } } : undefined);
+    expect(await b.visitorAccess!(TOKEN, target)).toBe('team');
+    expect(moved.asked.map((x) => x.url)).toEqual([HOME, 'https://books.example/', 'https://shop.example/']);
+    // No answer is said as Netlify's failure, not as a site nobody can see.
+    const c = adapter(net, { visit: visitor('lost').visit }).a;
+    expect(await failing(c.visitorAccess!(TOKEN, target))).toMatchObject({ code: 'failed' });
+  });
+
+  it('says nothing of a site behind its own password, or with no address of its own', async () => {
+    const net = fakeNetlify();
+    const v = visitor([401], [401]);
+    const { a } = adapter(net, { visit: v.visit });
+    const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
+    // The author's choice (#2620): its password page answers visitors.
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', has_password: true } } : undefined);
+    expect(await a.visitorAccess!(TOKEN, target)).toBe('unknown');
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1' } } : undefined);
+    expect(await a.visitorAccess!(TOKEN, target)).toBe('unknown');
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: null } : undefined);
+    expect(await a.visitorAccess!(TOKEN, target)).toBe('unknown');
+    expect(v.asked).toEqual([]);
+  });
+
+  it('says a site called off while it is asked was stopped', async () => {
+    const net = fakeNetlify();
+    const stop = new AbortController();
+    const { a } = adapter(net, { visit: (_url, init) => (stop.abort(), new Promise((_, reject) => (init.signal!.aborted ? reject(init.signal!.reason) : init.signal!.addEventListener('abort', () => reject(init.signal!.reason))))) });
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop' } } : undefined);
+    expect(await failing(a.visitorAccess!(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' }, stop.signal))).toMatchObject({ code: 'cancelled' });
+    // Called off before it is asked: the site is never visited.
+    const before = visitor([200]);
+    const early = new AbortController();
+    early.abort();
+    await expect(netlifyVisitorAccess(HOME, [], before.visit, early.signal)).rejects.toBeDefined();
+    expect(before.asked).toEqual([]);
   });
 });
 
@@ -926,6 +1070,139 @@ const FULL_ASSETS = {
   _redirects: '/old /about/ 301\n'
 };
 
+describe('Netlify: form detection for Netlify Forms (#2991)', () => {
+  /** A fake Netlify whose site_1 has form detection `on` or off, with other processing settings beside it. */
+  function withDetection(on: boolean) {
+    const net = fakeNetlify();
+    net.sites[0]!.processing_settings = { html: { pretty_urls: true }, skip: false, ignore_html_forms: !on };
+    return net;
+  }
+  const said = () => {
+    const messages: string[] = [];
+    return { messages, warn: (m: string) => void messages.push(m) };
+  };
+  const contact = { 'index.html': '<form name="contact" method="POST" data-netlify="true"><input name="email"></form>' };
+
+  it('turns form detection on, keeping the site’s other settings, before the deployment is made', async () => {
+    const net = withDetection(false);
+    const { a } = adapter(net);
+    const { messages, warn } = said();
+    const order: string[] = [];
+    net.intercept = (r) => void order.push(`${r.method} ${r.path}`);
+    const beforeLive = async () => void order.push('beforeLive');
+    expect(await a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn, beforeLive }))).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
+    const patch = net.requests.find((r) => r.method === 'PATCH')!;
+    expect(patch.path).toBe('/sites/site_1');
+    expect(patch.json).toEqual({ processing_settings: { html: { pretty_urls: true }, skip: false, ignore_html_forms: false } });
+    expect(net.sites[0]!.processing_settings).toEqual({ html: { pretty_urls: true }, skip: false, ignore_html_forms: false });
+    // On when Netlify made the deployment, which is when it finds the form; the target asked about before anything is
+    // written, and last, after it.
+    expect(net.deploys.get('dpl_1')!.formDetection).toBe(true);
+    expect(order.slice(0, order.indexOf('POST /sites/site_1/deploys') + 1)).toEqual(['beforeLive', 'GET /sites/site_1', 'PATCH /sites/site_1', 'beforeLive', 'POST /sites/site_1/deploys']);
+    expect(messages).toEqual([]);
+  });
+
+  it('changes nothing when detection is on already, or no page has a form for Netlify Forms', async () => {
+    const on = withDetection(true);
+    const { messages, warn } = said();
+    const order: string[] = [];
+    on.intercept = (r) => void order.push(`${r.method} ${r.path}`);
+    await adapter(on).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn, beforeLive: async () => void order.push('beforeLive') }));
+    expect(on.requests.filter((r) => r.method === 'PATCH')).toEqual([]);
+    expect(on.deploys.get('dpl_1')!.formDetection).toBe(true);
+    expect(order.slice(0, order.indexOf('POST /sites/site_1/deploys') + 1)).toEqual(['beforeLive', 'GET /sites/site_1', 'beforeLive', 'POST /sites/site_1/deploys']);
+    expect(messages).toEqual([]);
+
+    const off = withDetection(false);
+    await adapter(off).a.deployFiles(TOKEN, request(filesOf({ 'index.html': '<p>Hello</p>' }).files, { warn }));
+    expect(off.requests.filter((r) => r.path === '/sites/site_1')).toEqual([]);
+    expect(messages).toEqual([]);
+  });
+
+  it('still publishes when Netlify refuses the change, and says what to do', async () => {
+    for (const reply of [{ status: 403, json: { message: 'Forbidden' } }, { status: 422, json: { message: 'Invalid processing settings' } }]) {
+      const net = withDetection(false);
+      net.intercept = (r) => (r.method === 'PATCH' ? reply : undefined);
+      const { messages, warn } = said();
+      expect(await adapter(net).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn }))).toMatchObject({ deployId: 'dpl_1' });
+      expect(net.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1);
+      // Refused outright: not asked again what the site has.
+      expect(net.requests.filter((r) => r.method === 'GET' && r.path === '/sites/site_1')).toHaveLength(1);
+      expect(net.deploys.get('dpl_1')!.formDetection).toBe(false);
+      expect(messages).toEqual([FORM_DETECTION_OFF]);
+      expect(FORM_DETECTION_OFF).toMatch(/Turn on form detection under Forms/);
+    }
+  });
+
+  it('asks again after a lost answer, and says nothing when Netlify took the change', async () => {
+    const net = withDetection(false);
+    net.intercept = (r) => (r.method === 'PATCH' ? 'lost' : undefined);
+    const { messages, warn } = said();
+    await adapter(net).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn }));
+    // Sent once, as a lost answer may mean Netlify has it: what the site has now is read instead, before the deployment.
+    expect(net.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1);
+    const asked = net.requests.map((r) => `${r.method} ${r.path}`);
+    expect(asked.slice(0, asked.indexOf('POST /sites/site_1/deploys'))).toEqual(['GET /sites/site_1', 'PATCH /sites/site_1', 'GET /sites/site_1']);
+    expect(net.deploys.get('dpl_1')!.formDetection).toBe(true);
+    expect(messages).toEqual([]);
+
+    // Its server's error, with the change not taken: said.
+    const failed = withDetection(false);
+    failed.intercept = (r) => (r.method === 'PATCH' ? { status: 502 } : undefined);
+    const later = said();
+    await adapter(failed).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn: later.warn }));
+    const read = failed.requests.map((r) => `${r.method} ${r.path}`);
+    expect(read.slice(0, read.indexOf('POST /sites/site_1/deploys'))).toEqual(['GET /sites/site_1', 'PATCH /sites/site_1', 'GET /sites/site_1']);
+    expect(later.messages).toEqual([FORM_DETECTION_OFF]);
+  });
+
+  it('makes no deployment when the target changed while detection was turned on, or the publish was called off or took too long', async () => {
+    const net = withDetection(false);
+    const beforeLive = async () => {
+      if (net.requests.some((r) => r.method === 'PATCH')) throw new HostingError('failed', 'The site now serves another deployment.');
+    };
+    const e = await failing(adapter(net).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, beforeLive })));
+    expect(e.message).toBe('The site now serves another deployment.');
+    expect(net.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1);
+    expect(net.requests.some((r) => r.method === 'POST')).toBe(false);
+
+    // Changed before the publish reached Netlify: nothing is written to the site.
+    const changed = withDetection(false);
+    const refused = await failing(adapter(changed).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, beforeLive: async () => Promise.reject(new HostingError('failed', 'The site now serves another deployment.')) })));
+    expect(refused.message).toBe('The site now serves another deployment.');
+    expect(changed.requests).toEqual([]);
+    expect(changed.sites[0]!.processing_settings).toMatchObject({ ignore_html_forms: true });
+
+    const off = withDetection(false);
+    const caller = new AbortController();
+    off.intercept = (r) => {
+      if (r.method !== 'PATCH') return undefined;
+      caller.abort();
+      return 'hang';
+    };
+    const { messages, warn } = said();
+    const stopped = await failing(adapter(off).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, signal: caller.signal, warn })));
+    expect(stopped.code).toBe('cancelled');
+    expect(off.requests.some((r) => r.method === 'POST')).toBe(false);
+
+    // The deployment's own deadline passes while Netlify is asked about the site.
+    const slow = withDetection(false);
+    slow.intercept = (r) => (r.method === 'GET' && r.path === '/sites/site_1' ? 'hang' : undefined);
+    const late = await failing(adapter(slow, { deployMs: 20 }).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn })));
+    expect([late.code, late.message]).toEqual(['failed', 'Netlify took too long with the deployment, so it was called off. Try publishing again in a few minutes.']);
+    expect(slow.requests.some((r) => r.method === 'PATCH' || r.method === 'POST')).toBe(false);
+    expect(messages).toEqual([]);
+  });
+
+  it('turns detection on before a full site’s deployment too', async () => {
+    const net = withDetection(false);
+    const { a } = adapter(net);
+    expect(await a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ assets: FULL_ASSETS }), { netlifyForms: true }))).toMatchObject({ deployId: 'dpl_1' });
+    expect(net.requests.filter((r) => r.method === 'PATCH').map((r) => r.json)).toEqual([{ processing_settings: { html: { pretty_urls: true }, skip: false, ignore_html_forms: false } }]);
+    expect(net.deploys.get('dpl_1')!.formDetection).toBe(true);
+  });
+});
+
 describe('Netlify: full sites', () => {
   it('says it takes a full site and the site’s variables', () => {
     expect(adapter(fakeNetlify()).a.capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true } } });
@@ -1048,11 +1325,15 @@ describe('Netlify: full sites', () => {
   });
 
   it('refuses a build it cannot publish before asking Netlify for anything', async () => {
-    for (const artifact of [netlifyArtifact({ config: { 'config.json': JSON.stringify({ redirects: [] }) } }), netlifyArtifact({ server: { ...SERVER, '.netlify/v1/functions/sveltekit-render.mjs': ENTRY.replace(/export const config[\s\S]*/, '') } })]) {
+    for (const artifact of [netlifyArtifact({ config: { 'config.json': JSON.stringify({ redirects: [] }) } }), netlifyArtifact({ server: { ...SERVER, [FUNCTION]: ENTRY.replace(/export const config[\s\S]*/, '') } })]) {
       const net = fakeNetlify();
       expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(artifact)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/cannot publish yet, so nothing was published/) });
       expect(net.requests).toEqual([]);
     }
+    // The adapter's own server code, which imports SvelteKit by name from no node_modules, would answer HTTP 502 (#2992).
+    const unbundled = fakeNetlify();
+    expect(await failing(adapter(unbundled).a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ server: ADAPTER_SERVER }))))).toMatchObject({ code: 'failed', message: expect.stringMatching(/imports the package @sveltejs\/kit\/node \(in serverless\.js\).*nothing was published/) });
+    expect(unbundled.requests).toEqual([]);
     const worker = fakeNetlify();
     expect(await failing(adapter(worker).a.deployServer!(TOKEN, serverRequest(netlifyArtifact(), { kind: 'worker' })))).toMatchObject({ code: 'unsupported-target' });
     expect(worker.requests).toEqual([]);
@@ -1071,8 +1352,8 @@ describe('Netlify: full sites', () => {
       const a = netlifyArtifact();
       return { ...a, server: { ...a.server, files: a.server.files.map((f, i) => (i === 1 ? { ...f, read } : f)) } };
     };
-    const changed = at(async () => Promise.reject(new DeployListError('.netlify/v1/serverless.js changed after the website was checked, so it was not uploaded.')));
-    expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(changed)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/serverless\.js changed after the website was checked/) });
+    const changed = at(async () => Promise.reject(new DeployListError('bundle/sveltekit-render.mjs changed after the website was checked, so it was not uploaded.')));
+    expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(changed)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/bundle\/sveltekit-render\.mjs changed after the website was checked/) });
     // Any other failure is said without quoting it.
     const odd = at(async () => Promise.reject(new Error(`EIO reading ${TOKEN}`)));
     expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(odd)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/could not be made ready for Netlify/) });
@@ -1094,7 +1375,7 @@ describe('Netlify: full sites', () => {
   it('names the Node.js version the function asks for in its upload', async () => {
     const net = fakeNetlify();
     const entry = ENTRY.replace('"preferStatic": true', '"preferStatic": true,\n\t"nodeVersion": "22"');
-    expect(await adapter(net).a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ server: { ...SERVER, '.netlify/v1/functions/sveltekit-render.mjs': entry } })))).toMatchObject({ deployId: 'dpl_1' });
+    expect(await adapter(net).a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ server: { ...SERVER, [FUNCTION]: entry } })))).toMatchObject({ deployId: 'dpl_1' });
     expect(net.fnUploads[0]!.query).toBe('?runtime=nodejs22.x&invocation_mode=stream');
   });
 });
@@ -1302,7 +1583,7 @@ describe('Netlify: a built website published end to end', () => {
           provider: 'netlify',
           root: out,
           assets: { dir: 'build', files: Object.keys(FULL_ASSETS).sort() },
-          server: { dir: 'function', entries: ['.netlify/v1/functions/sveltekit-render.mjs'], files: Object.keys(SERVER).sort() },
+          server: { dir: 'function', entries: [FUNCTION], files: Object.keys(SERVER).sort() },
           config: { dir: 'config', files: ['config.json'] }
         }
       },

@@ -150,6 +150,7 @@ import { EntryBoundNote, EntryFieldsSection } from './EntryFields';
 import { FormEndpointPicks } from './FormEndpointPicks';
 import { ListSourceSwitch, LoopSourceControls } from './CollectionListControls';
 import { loopMembers } from '@engine/collection-sources';
+import { formServiceHostWarning } from '@engine/website-forms';
 import { sampleEntries } from '../lib/template-view';
 import { MAX_PROPERTIES, isHeadingLevel, newStyleProperty, placementOrder, variantStylable, type StyleTarget } from '../lib/component-contract';
 
@@ -1416,6 +1417,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const dev = useStore((s) => !!s.settings?.developerMode);
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
+  // The host the site is bound to: a form whose service can't work there says so under its Form service menu (#2989).
+  const host = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
   // Its design can't be changed from here: read-only, in Content mode (#2403), or as a live session's guest.
   const designLocked = useStore((s) => !!s.snapshot?.readOnly || contentMode(s.snapshot) || isRemoteShell(s));
   const devUrl = useDevUrl();
@@ -1536,6 +1539,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   );
   // A contact form shows only the setting its service needs.
   const service = formServiceSetup(def, node.props, state.site);
+  // Netlify Forms chosen for a site that publishes elsewhere: said under the menu, as the publish checks say it.
+  const hostWarning = formServiceHostWarning({ def, props: node.props }, host);
   // Settings that change nothing as the others stand are left out, keeping their values for a switch back: a contact
   // form's unused services, a header's logo size without a logo, an embed's height with an aspect ratio, a video's
   // playback unless it is a file (#2176).
@@ -1716,7 +1721,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   name={key}
                   schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
                   label={label}
-                  hint={service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : (fieldHint(fieldNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
+                  hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : (fieldHint(fieldNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
                   value={node.props[key] ?? schema.default}
                   onChange={(v, edit) => claim(key, {}, () => mapPlace(key, v, edit, false) ?? set(key, v, edit))}
                   onField={(field, v, edit) => claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, here), `${node.id}:${key}:${field}`))}
@@ -3186,6 +3191,9 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
   const reveal = useFieldReveal({ owner, instancePath: [], nodeId: node.id });
   // A refused edit that would empty a required value is said at its field, not in a toast.
   const { claim, refused } = useFieldRefusals(`${owner.kind}:${owner.id}:${node.id}`);
+  // A form in the design set to Netlify Forms, on a site published elsewhere: said under its menu, as on a page (#2989).
+  const host = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
+  const hostWarning = formServiceHostWarning({ def: placedDef, props: node.props }, host);
   // The settings that change nothing as the others stand are left out here too, as on a page (#2176).
   const hidden = contentHiddenProps(state, placedDef, node.props);
   const fields = groupFields(
@@ -3222,6 +3230,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
                 name={key}
                 schema={asCodeTakes(state, placedDef, key, schema)}
                 label={label}
+                hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : undefined}
                 value={raw ?? schema.default}
                 onChange={(v, edit) => void claim(key, {}, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}`))}
                 onField={(field, v, edit) => void claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}:${field}`))}
