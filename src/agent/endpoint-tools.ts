@@ -109,7 +109,7 @@ export const DELETE_ENDPOINT_ARGS = z
   .object({ file, expectedHash: z.string().regex(/^[a-f0-9]{64}$/, 'the hash read_endpoint returned').describe('The hash read_endpoint returned. Changed since: read it again.') })
   .strict();
 export const DECLARE_ENDPOINT_VARIABLES_ARGS = z
-  .object({ names: z.array(z.string().min(1).max(128)).min(1).max(10).describe('Variable names, as CRM_API_KEY: private ones, never PUBLIC_ or VITE_.') })
+  .object({ names: z.array(z.string().min(1).max(128)).min(1).max(10).describe('Variable names, as CRM_API_KEY: private ones, or a public one starting with PUBLIC_ (as PUBLIC_MAP_KEY), whose value is sent to every visitor, never a secret; never VITE_.') })
   .strict();
 export const TEST_ENDPOINT_ARGS = z
   .object({
@@ -148,7 +148,7 @@ export const DELETE_ENDPOINT_DESCRIPTION =
   'Delete an API endpoint the author asked to remove (an obsolete or mistyped one), from the hash read_endpoint returned (changed since: read it again). The author is asked first, shown its route, its file and its code; when they keep it, nothing is deleted: do not ask again unless they say so. Folders under src/routes/api it leaves empty go with it. It is part of this request\'s change: Undo puts it back.';
 export const DELETE_ENDPOINT_BRIEF = 'Delete an endpoint the author asked to remove, from read_endpoint\'s hash. The author allows it first.';
 export const DECLARE_ENDPOINT_VARIABLES_DESCRIPTION =
-  'Declare the names of environment variables the endpoints read from $app/env/private (private: never sent to the browser). It never sets or reads a value: a value is the author\'s to type in Site settings > Deployment and API endpoints > API endpoints, on this computer, and the host\'s to set where the site runs. Tell the author which names still need a local value there. The preview starts again to read them.';
+  'Declare the names of environment variables the site\'s code reads. A private one (any name not starting with PUBLIC_) is read only by the endpoints, from $app/env/private, and never sent to the browser. A public one (PUBLIC_ first, as PUBLIC_MAP_KEY) is read by any of the site\'s code, components in the browser included, from $app/env/public: its value is sent to every visitor, so it is never a secret, only something like a public API address or a publishable key. It never sets or reads a value: a value is the author\'s to type in Site settings > Deployment and API endpoints > API endpoints, on this computer, and the host\'s to set where the site runs. Tell the author which names still need a local value there. The preview starts again to read them.';
 export const DECLARE_ENDPOINT_VARIABLES_BRIEF = 'Declare variable names the endpoints read (never values; the author types those in Site settings > Deployment and API endpoints > API endpoints).';
 export const TEST_ENDPOINT_DESCRIPTION =
   'Send one test request to an API endpoint in the site\'s preview on this computer, after the author allows that exact request: it runs with this computer\'s variable values and can reach the services the endpoint calls (a real email or record). The answer\'s text is never shown to you: you get its status, time, size and kind, a JSON answer\'s kind and how many keys or items it has, and whether it met expect (its status, JSON keys of each kind, text it contains). Allowed once is one request: send another only when a change needs checking.';

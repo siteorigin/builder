@@ -13,6 +13,7 @@ import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@engine/apply';
 import { missingSectionLinks } from '@generator/checks';
 import { canvasTarget, api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
+import { focusWritingShown } from './focus-writing';
 import { activeWorkspace, canvasCovered, panelAfter, workspaceFor } from './workspace';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
@@ -2257,6 +2258,9 @@ export async function openInContent(collectionId: string, entryId?: string, then
 async function openEntryFromChat(o: Extract<EditorOpening, { kind: 'entry' }>, still: () => boolean) {
   const saved = getState().post?.entryId === o.entryId || (await saveOpenPost());
   if (!still() || dialogInTheWay()) return;
+  // Already the article being written in focus writing mode (#3028): it is open, and the panels stay out of sight.
+  const shownNow = getState();
+  if (focusWritingShown(shownNow) && shownNow.post?.collectionId === o.collectionId && shownNow.post.entryId === o.entryId) return;
   if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open another. See the note beside it.', 'error');
   // Removed while the open one saved: nothing else is opened in its place.
   const now = getState().snapshot?.state;

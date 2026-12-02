@@ -281,36 +281,42 @@ const LOCK_ANSWER = 'HTTP 401 and the lock page';
  * `locked` as the check was given them (SmokeOptions), and `host` the host's name.
  */
 export function smokeMessage(smoke: HostingSmoke, unavailable = false, locked = false, hostProtected?: PasswordHost, host = 'the host'): string {
-  if (smoke.status === 'interrupted') return `The new version is live at the host, but the project was closed before it could be checked there. ${hostProtected ? 'It may be open to anyone: open it in a private window and check that it asks for the password.' : 'Check the site at the host.'}`;
+  // A page by the name a visitor knows it: the home page, not its address, "/".
+  const page = (path?: string) => (!path || path === '/' ? 'the home page' : path);
+  if (smoke.status === 'interrupted') return `The project was closed before the live site could be checked at ${host}. ${hostProtected ? 'It may be open to anyone: open it in a private window and check that it asks for the password.' : 'Open the live site to check it.'}`;
   const failed = smoke.checks.filter((c) => c.result === 'failed');
   if (hostProtected) {
     const { label } = PASSWORD_HOST_GUIDES[hostProtected];
     // An answer other than a refusal: visitors got something without a password. None at all: nothing is known.
     const open = failed.filter((c) => c.answer !== 'no answer');
     return open.length
-      ? `The new version is live, and it may be open to anyone. Asked without a password, ${open.map((c) => `${c.path ?? 'an address'} answered ${c.answer}`).join('; ')}. Turn on ${label}’s protection for the live address now, then publish again to check it.`
-      : `The new version is live, but it didn’t answer when checked, so whether ${label} asks for a password there isn’t known. Open it in a private window and check that it does.`;
+      ? `It may be open to anyone. Asked without a password, ${open.map((c) => `${page(c.path)} answered ${c.answer}`).join('; ')}. Turn on ${label}’s protection for the live address now, then publish again to check it.`
+      : `It didn’t answer when checked, so whether ${label} asks for a password there isn’t known. Open it in a private window and check that it does.`;
   }
   // Asked to sign in to the host (#2815): the site is private to the host's team, or behind its protection.
   if (!unavailable && !locked && failed.some((c) => c.answer === SIGN_IN))
     return host === 'Netlify'
-      ? 'The new version went to Netlify, but visitors can’t see it: Netlify asks them to sign in instead of showing the website. The site is most likely private to your Netlify team. Make it public at Netlify, in the site’s Who can see it settings (Project visibility), then publish again.'
-      : `The new version went to ${host}, but visitors can’t see it: ${host} asks them to sign in instead of showing the website. Turn off ${host}’s protection for the live address in the site’s settings there, then publish again.`;
+      ? 'Visitors can’t see it: Netlify asks them to sign in instead of showing the website. The site is most likely private to your Netlify team. Make it public at Netlify, in the site’s Who can see it settings (Project visibility), then publish again.'
+      : `Visitors can’t see it: ${host} asks them to sign in instead of showing the website. Turn off ${host}’s protection for the live address in the site’s settings there, then publish again.`;
+  // What came back, said plainly: nothing at all, or the host's answer.
+  const answered = (answer?: string) => (answer === 'no answer' ? 'didn’t answer' : `answered ${answer}`);
   const said = failed.map((c) => {
     switch (c.kind) {
       case 'page':
-        if (unavailable) return `${c.path ?? 'the home page'} answered ${c.answer} instead of ${MAINTENANCE_ANSWER}`;
-        if (locked) return `${c.path ?? 'the home page'} answered ${c.answer} instead of ${LOCK_ANSWER}`;
-        return c.answer === NOT_HOLDING ? `${c.path ?? 'the home page'} answered with another page instead of the holding page` : `${c.path ?? 'the home page'} answered ${c.answer} instead of the page`;
+        if (unavailable) return `${page(c.path)} ${answered(c.answer)} instead of ${MAINTENANCE_ANSWER}`;
+        if (locked) return `${page(c.path)} ${answered(c.answer)} instead of ${LOCK_ANSWER}`;
+        if (c.answer === NOT_HOLDING) return `${page(c.path)} showed another page instead of the holding page`;
+        return c.answer === 'no answer' ? `${page(c.path)} didn’t load` : `${page(c.path)} didn’t load (${c.answer})`;
       case 'not-found':
-        if (unavailable) return `an address the site does not have answered ${c.answer} instead of ${MAINTENANCE_ANSWER}`;
-        if (locked) return `an address the site does not have answered ${c.answer} instead of ${LOCK_ANSWER}`;
-        return `an address the site does not have answered ${c.answer} instead of its not-found page (HTTP 404)`;
+        if (unavailable) return `an address the site doesn’t have ${answered(c.answer)} instead of ${MAINTENANCE_ANSWER}`;
+        if (locked) return `an address the site doesn’t have ${answered(c.answer)} instead of ${LOCK_ANSWER}`;
+        return `an address the site doesn’t have ${answered(c.answer)} instead of its not-found page (HTTP 404)`;
       case 'redirect':
-        return `the old address ${c.path ?? ''}${c.path ? ' ' : ''}answered ${c.answer} instead of a permanent redirect to where it leads now`;
+        return `the old address ${c.path ?? ''}${c.path ? ' ' : ''}${answered(c.answer)} instead of a permanent redirect to where it leads now`;
       default:
-        return `the API endpoint${c.path ? ` at ${c.path}` : ''} answered ${c.answer}${locked ? ` instead of ${LOCK_ANSWER}` : ''}`;
+        return `the API endpoint${c.path ? ` at ${c.path}` : ''} ${answered(c.answer)}${locked ? ` instead of ${LOCK_ANSWER}` : ''}`;
     }
   });
-  return `The new version is live at the host, but it does not answer as it should: ${said.join('; ')}. Check the site at the host, then publish again.`;
+  const first = said.join('; ');
+  return `${first.charAt(0).toUpperCase()}${first.slice(1)} during the check. Open the live site. If it still isn’t right, check it at ${host}, then publish again.`;
 }

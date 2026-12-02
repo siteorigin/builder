@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
 import { formTestLine, listedPages } from '../lib/form-tests';
-import { CircleAlert, CircleCheck, Copy, ExternalLink, GitBranch, Info, TriangleAlert } from 'lucide-react';
+import { CircleAlert, CircleCheck, Copy, ExternalLink, GitBranch, Info, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { connectedAccount, targetAccountName, HOSTING_KIND_LABELS, HOSTING_SUMMARIES, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
 import { DEPLOY_TARGET_DETAILS, DEPLOY_TARGET_LABELS, pickedDeployTarget, type ServerCode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
@@ -172,7 +172,7 @@ export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done
       if (progress.total === undefined) return { title: 'Checking the built files…', hint: 'Every page must be there, with nothing of the editor left in.' };
       return { title: 'Checking each page in a browser…', hint: 'Each page is opened as a visitor’s browser opens it.', count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'page' : 'pages'} done` };
     case 'upload':
-      return { title: `Uploading to ${host}…`, hint: 'The new version goes live once the host has every file.', ...(progress.total !== undefined ? { count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'file' : 'files'} sent` } : {}) };
+      return { title: 'Uploading files…', hint: 'It goes live once the host has every file and confirms it.', ...(progress.total !== undefined ? { count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'file' : 'files'} sent` } : {}) };
     default:
       return { title: 'Preparing your website…', hint: 'Copying the project and its images to build from. This can take a few minutes for a large site.' };
   }
@@ -616,7 +616,7 @@ function OpenLive({ url, describedBy }: { url: string; describedBy: string }) {
  * What a publish that went to the host is titled (#2815): live, unless its check at the host didn't pass, when it is only
  * said to have gone there, with what the check found under it.
  */
-export const liveTitle = (live: { host: string; unverified?: string }) => (live.unverified ? `Published to ${live.host}, but its check there didn’t pass.` : `Your website is live on ${live.host}.`);
+export const liveTitle = (live: { host: string; unverified?: string }) => (live.unverified ? `Published to ${live.host}, but a check found a problem.` : `Your website is live on ${live.host}.`);
 
 /** Copying an address to the clipboard: how it went, and the copy. */
 function useCopyAddress(url: string): [copied: 'copied' | 'failed' | null, copy: () => Promise<void>] {
@@ -633,20 +633,21 @@ function useCopyAddress(url: string): [copied: 'copied' | 'failed' | null, copy:
 }
 
 /** The address a publish went live at, with the two things to do with it: open it, and copy it. */
-export function LiveReceipt({ receipt, title, line, openLabel = 'Open live site' }: { receipt: HostingReceipt; /** With none, the address alone, under the target that already names it. */ title?: string; line?: string; /** What its first button says: the toolbar's popover has View website (#2898). */ openLabel?: string }) {
+export function LiveReceipt({ receipt, title, line, primary = !!title, children }: { receipt: HostingReceipt; /** With none, the address alone, under the target that already names it. */ title?: string; line?: string; /** Open live site is the one accent: not when the check failed, or when later edits wait to be published. */ primary?: boolean; /** What the title needs said with it, before the address: what the check at the host found. */ children?: ReactNode }) {
   const urlId = useId();
   const [copied, copy] = useCopyAddress(receipt.url);
   return (
     <div className={`publish-receipt${title ? '' : ' is-quiet'}`} data-testid="publish-receipt">
       {title && <strong className="publish-receipt-title">{title}</strong>}
+      {children}
       <span className="publish-receipt-url" id={urlId} data-testid="publish-receipt-url">
         <bdi dir="ltr">{receipt.url}</bdi>
       </span>
       {line && <span className="publish-receipt-line">{line}</span>}
       <span className="publish-receipt-actions">
         {/* The one primary action of a fresh receipt; under the target, Publish is. */}
-        <button type="button" className={`btn${title ? ' btn-primary' : ''}`} aria-describedby={urlId} onClick={() => void api.app.openExternal(receipt.url)}>
-          <ExternalLink size={13} aria-hidden /> {openLabel}
+        <button type="button" className={`btn${primary ? ' btn-primary' : ''}`} aria-describedby={urlId} onClick={() => void api.app.openExternal(receipt.url)}>
+          <ExternalLink size={13} aria-hidden /> Open live site
         </button>
         <button type="button" className="btn" aria-describedby={urlId} onClick={() => void copy()}>
           <Copy size={13} aria-hidden /> Copy address
@@ -809,6 +810,11 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const boundAccount = binding ? connectedAccount(bound, binding.connectionId) : undefined;
   const label = binding ? hostWithAccount(binding.provider, targetAccountName(bound, binding)) : '';
   const live = outcome?.kind === 'live' ? outcome : null;
+  const hostTarget = useStore((s) => s.snapshot?.publishStatus?.hostTarget);
+  // Publish steps aside while it publishes (the card shows how far it is): focus it held goes to Cancel publish.
+  useLayoutEffect(() => {
+    if (hosting.busy && document.activeElement === document.body) document.querySelector<HTMLElement>('.modal .export-cancel')?.focus();
+  }, [hosting.busy]);
   const tone = !outcome
     ? ''
     : outcome.kind === 'live'
@@ -823,7 +829,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
             : outcome.status === 'other'
               ? 'site'
               : 'info'
-          : outcome.kind === 'replace' || outcome.kind === 'trust' || outcome.kind === 'existing-site'
+          : outcome.kind === 'replace' || outcome.kind === 'trust' || outcome.kind === 'existing-site' || outcome.code === 'outcome-unknown'
             ? 'site'
             : 'danger';
   const { pendingTarget } = hosting;
@@ -845,6 +851,12 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const modeSite = (m: HostingPublishMode) => (m === 'full' ? 'site with a server' : 'static site');
   // The kind of target this host keeps a site of this way in: Cloudflare's Worker for a full site, its Pages project for a static one.
   const kindFor = (p: HostingProviderId, m: HostingPublishMode) => HOSTING_KIND_LABELS[HOSTING_PROVIDER_KINDS[p].find((k) => HOSTING_KIND_MODES[k].includes(m)) ?? HOSTING_PROVIDER_KINDS[p][0]].toLowerCase();
+  // Where the site at this target stands, as the toolbar says it (#2649): only while it is the one Publish changes goes to.
+  const siteNow = hostTarget && binding && hostTarget.bindingId === binding.id ? (hostTarget.state === 'live' && hostTarget.checkFailed ? 'check-failed' : hostTarget.state) : null;
+  // While it publishes, the card says how far along it is, under its own head, in place of where it stands.
+  const stageSaid = hosting.busy ? hostingStageText(hosting.finalizing && hosting.progress?.stage !== 'smoke' ? { stage: 'finalize' } : hosting.progress, hosting.host || label, hosting.stopping) : null;
+  // Where the site stands, before when it was last published (said whole, beside it).
+  const receiptPrefix = live?.bindingId === binding?.id ? '' : siteNow === 'changes' ? 'You have edits that aren’t live yet. ' : siteNow === 'live' ? 'Up to date. ' : '';
   const targetState = !binding
     ? ''
     : !bound?.available
@@ -866,13 +878,13 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
             : mode === 'static' && staticBlocked
               ? 'Static site isn’t available for this website: it publishes with a server.'
               : binding.receipt
-                ? `Last published ${publishedOn(binding.receipt.publishedAt)}, revision ${binding.receipt.revision}.`
-                : hosting.busy
-                  ? 'Publishing now. It goes live once the upload finishes.'
-                  : binding.replaces
-                    ? // Live already, from elsewhere or the project's author before a handover (#3070): replaced by the first publish.
-                      'Ready. Publishing replaces what’s live there now.'
-                    : 'Ready. Nothing is live until you publish.';
+                ? receiptPrefix
+                : binding.replaces
+                  ? // Live already, from elsewhere or the project's author before a handover (#3070): replaced by the first publish.
+                    'Ready. Publishing replaces what’s live there now.'
+                  : 'Ready. Nothing is live until you publish.';
+  // The state line is the last publish's: its time follows, kept whole.
+  const stateIsReceipt = !!binding?.receipt && targetState === receiptPrefix;
   const unconfirmed = !!hostPassword && !hostPassword.confirmed;
   const publishOff = locked || unavailable || choice.saving || hosting.held || !hosting.publishable || !!env.saving || (mode === 'static' && staticBlocked) || !!choice.pending || unconfirmed;
   // The way the website goes out now, for a host's choice that lands after it changed (a project made, then chosen).
@@ -998,11 +1010,11 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
     <div className="publish-panel">
       {/* Always mounted, so what a publish came to is announced when it is said: the result below holds its details. */}
       <div className="sr-only" role="status" data-testid="publish-announce">
-        {outcome?.kind === 'live' && outcome.upToDate && !outcome.unverified ? `The live site on ${outcome.host} is already up to date.` : outcome?.kind === 'live' && !outcome.unverified ? `Your website is live on ${outcome.host}.` : outcome?.kind === 'cancelled' ? outcome.message : outcome?.kind === 'checked' && outcome.status !== 'other' ? outcome.message : ''}
+        {outcome?.kind === 'live' && outcome.upToDate && !outcome.unverified ? `The live site on ${outcome.host} is already up to date.` : outcome?.kind === 'live' && !outcome.unverified ? `Your website is live on ${outcome.host}.` : outcome?.kind === 'cancelled' || outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? outcome.message : outcome?.kind === 'checked' && outcome.status !== 'other' ? outcome.message : ''}
       </div>
       {/* And what needs the author: a failure, or a decision to make, said at once. */}
       <div className="sr-only" role="alert" data-testid="publish-alert">
-        {outcome?.kind === 'failed' || outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? outcome.message : outcome?.kind === 'live' && outcome.unverified ? outcome.unverified : outcome?.kind === 'checked' && outcome.status === 'other' ? outcome.message : ''}
+        {outcome?.kind === 'failed' ? outcome.message : outcome?.kind === 'live' && outcome.unverified ? `${liveTitle(outcome)} ${outcome.unverified}` : outcome?.kind === 'checked' && outcome.status === 'other' ? outcome.message : ''}
       </div>
       {outcome && !refusalInRow && (
         <div
@@ -1033,13 +1045,13 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           <div className="export-note-body">
             {outcome.kind === 'live' && outcome.upToDate ? (
               <>
-                <LiveReceipt receipt={outcome.receipt} title={outcome.unverified ? liveTitle(outcome) : `The live site on ${outcome.host} is already up to date.`} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)} · revision ${outcome.receipt.revision}`} />
-                {outcome.unverified && (
-                  <span className="export-note-line warn" data-testid="publish-unverified">
-                    <TriangleAlert aria-hidden />
-                    {outcome.unverified}
-                  </span>
-                )}
+                <LiveReceipt receipt={outcome.receipt} primary={!!outcome.unverified && !outcome.laterEdits} title={outcome.unverified ? liveTitle(outcome) : `The live site on ${outcome.host} is already up to date.`} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`}>
+                  {outcome.unverified && (
+                    <span className="publish-unverified" data-testid="publish-unverified">
+                      {outcome.unverified}
+                    </span>
+                  )}
+                </LiveReceipt>
                 <span className="export-note-line publish-up-to-date" data-testid="publish-up-to-date">
                   <span>
                     Nothing was sent: the website builds the same as what {outcome.host} serves. After a change made at {outcome.host}, such as turning on form detection or setting a variable, publish anyway to deploy it again.
@@ -1058,13 +1070,13 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               </>
             ) : outcome.kind === 'live' ? (
               <>
-                <LiveReceipt receipt={outcome.receipt} title={liveTitle(outcome)} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`} />
-                {outcome.unverified && (
-                  <span className="export-note-line warn" data-testid="publish-unverified">
-                    <TriangleAlert aria-hidden />
-                    {outcome.unverified}
-                  </span>
-                )}
+                <LiveReceipt receipt={outcome.receipt} primary={!outcome.laterEdits} title={liveTitle(outcome)} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`}>
+                  {outcome.unverified && (
+                    <span className="publish-unverified" data-testid="publish-unverified">
+                      {outcome.unverified}
+                    </span>
+                  )}
+                </LiveReceipt>
                 {!outcome.firstPublish && outcome.formTests.length > 0 && (
                   <span className="export-note-line" data-testid="publish-form-test">
                     <Info aria-hidden />
@@ -1146,7 +1158,11 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               </>
             ) : (
               <>
-                <strong id={`${targetId}-failed`}>{outcome.message}</strong>
+                <strong className="publish-receipt-title">{outcome.code === 'outcome-unknown' ? 'We couldn’t confirm your changes are live.' : 'Publishing failed.'}</strong>
+                <span id={`${targetId}-failed`}>
+                  {outcome.message}
+                  {outcome.code !== 'outcome-unknown' && binding?.receipt ? ' Your live site hasn’t changed.' : ''}
+                </span>
                 {outcome.code === 'outcome-unknown' && binding && !binding.server && (
                   <span className="publish-receipt-actions">
                     <button type="button" className="btn btn-primary" aria-describedby={`${targetId}-failed`} aria-disabled={locked || hosting.checking || undefined} onClick={() => !locked && !hosting.checking && void hosting.checkLive()}>
@@ -1193,7 +1209,11 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <strong id={`${targetId}-title`}>
                 Publishes to {binding.siteName} on {label}
               </strong>
-              <span id={`${targetId}-state`}>{targetState}</span>
+              <span id={`${targetId}-state`}>
+                {stageSaid && !binding.receipt ? '' : targetState}
+                {/* When, kept whole: it never breaks to an orphaned time. */}
+                {stateIsReceipt && <span className="publish-target-when">Last published {publishedOn(binding.receipt!.publishedAt)}.</span>}
+              </span>
             </span>
             {/* While another destination is being chosen, the card only names where it publishes now, with Cancel in
                 Publish's place: Publish waits. Otherwise Publish is the card's one button on this row (#2866). */}
@@ -1201,12 +1221,34 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <button type="button" className="btn publish-change" aria-expanded aria-controls={`${targetId}-dest`} disabled={locked} onClick={() => (pendingTarget && void hosting.confirmTarget(false), setChosen(null), setGitChosen(false), setChanging(false))}>
                 Cancel
               </button>
-            ) : (
-              <button ref={publishRef} type="button" className={`btn ${(live && !live.laterEdits) || changing || recovering || hosting.gone ? '' : 'btn-primary '}publish-go`} aria-disabled={publishOff || hosting.checking || !!pendingTarget || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked && choice.developer ? [`${targetId}-static`] : []), ...((mode === 'static' && staticBlocked) || choice.pending ? [`${targetId}-picked`] : []), ...(unconfirmed ? [`${targetId}-password`] : []), ...describedBy].join(' ')} onClick={() => !publishOff && !hosting.checking && !pendingTarget && onPublish()}>
-                {hosting.busy ? 'Publishing…' : live && !live.laterEdits ? 'Publish again' : 'Publish'}
+            ) : stageSaid ? null : (
+              <button ref={publishRef} type="button" className={`btn ${(live && !live.laterEdits) || (!live && (siteNow === 'live' || siteNow === 'check-failed')) || changing || recovering || hosting.gone ? '' : 'btn-primary '}publish-go`} aria-disabled={publishOff || hosting.checking || !!pendingTarget || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked && choice.developer ? [`${targetId}-static`] : []), ...((mode === 'static' && staticBlocked) || choice.pending ? [`${targetId}-picked`] : []), ...(unconfirmed ? [`${targetId}-password`] : []), ...describedBy].join(' ')} onClick={() => !publishOff && !hosting.checking && !pendingTarget && onPublish()}>
+                {(live && !live.laterEdits) || (!live && (siteNow === 'live' || siteNow === 'check-failed')) ? 'Publish again' : (siteNow === 'changes' && binding.receipt) || live?.laterEdits ? 'Publish changes' : 'Publish'}
               </button>
             )}
           </div>
+          {/* The check after the last publish found a problem, and edits wait too: both stand, so both are said. */}
+          {!live && !stageSaid && (siteNow === 'changes' || siteNow === 'check-failed') && hostTarget?.checkFailed && (
+            <div className="scope-note site publish-target-check" id={`${targetId}-check`} data-testid="publish-target-check-failed">
+              <TriangleAlert aria-hidden />
+              <span className="export-note-body">
+                <strong>The check after the last publish found a problem.</strong>
+                <span>{hostTarget.checkFailed}</span>
+              </span>
+            </div>
+          )}
+          {/* How far the publish is, with where it goes: the dialog's banner only announces it (#2898). */}
+          {stageSaid && (
+            <div className={`publish-target-progress${hosting.progress?.total ? ' is-counted' : ''}`} data-testid="publish-target-progress" data-publish-stage={hosting.progress?.stage ?? 'prepare'}>
+              {!hosting.progress?.total && <LoaderCircle className="spin" aria-hidden />}
+              <span>
+                <strong>{stageSaid.title}</strong>
+                <span className="faint">{stageSaid.hint}</span>
+                {stageSaid.count && <span className="publish-target-count">{stageSaid.count}</span>}
+                {hosting.progress?.total ? <progress className="publish-target-bar" max={hosting.progress.total} value={hosting.progress.done ?? 0} aria-hidden /> : null}
+              </span>
+            </div>
+          )}
           {!(changing && boundReady) && hostPassword && (
             <div className="publish-host-password" data-testid="publish-host-password">
               <p id={`${targetId}-password`}>
@@ -1223,7 +1265,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           )}
           <PublishVisitorAccess key={binding.id} binding={binding} disabled={locked || hosting.busy} published={live?.bindingId === binding.id ? `${live.receipt.deployId} ${live.receipt.publishedAt} ${live.unverified ?? ''}` : undefined} />
           {/* The last publish the project recorded, unless this dialog's own result is already showing it. */}
-          {!(changing && boundReady) && binding.receipt && !(live?.bindingId === binding.id && live.receipt.deployId === binding.receipt.deployId) && <LiveReceipt receipt={binding.receipt} />}
+          {!(changing && boundReady) && binding.receipt && !(live?.bindingId === binding.id && live.receipt.deployId === binding.receipt.deployId) && <LiveReceipt receipt={binding.receipt} primary={siteNow === 'check-failed'} />}
           {/* Behind the host's own password (#2620), and not seen to ask for one: still said once the result is gone. */}
           {binding.receipt?.hostProtected && binding.receipt.smoke?.status !== 'passed' && !live && (
             <p className="publish-host-unverified" data-testid="publish-host-unverified">
@@ -1460,7 +1502,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           </div>
         </section>
       )}
-      <p className="publish-lock-in" data-testid="publish-lock-in">Your published website keeps working if you stop using or uninstall SiteOrigin Builder.</p>
+      <p className="publish-lock-in" data-testid="publish-lock-in" hidden={hosting.busy}>Your published website keeps working if you stop using or uninstall SiteOrigin Builder.</p>
     </div>
   );
 }

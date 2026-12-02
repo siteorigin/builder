@@ -1,6 +1,7 @@
 import { axesOf, selectedVariants } from '@shared/variants';
 import { collectionEntryType } from '@shared/entry-structured-data';
 import { storedBrowse } from '@shared/collection-browse';
+import { archiveSortOf } from '@shared/archive-sort';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { agentDiscovery, oneLine } from '@shared/llms';
 import { toolOverrides, webMcpOn } from '@shared/webmcp';
@@ -645,6 +646,8 @@ export function collectionsSummary(state: ProjectState) {
         taxonomies,
         // The ready-made layout its index takes, when chosen (define_collection's archivePreset replaces it whole).
         ...(hasArchivePages(s) && s?.archivePreset ? { archivePreset: s.archivePreset } : {}),
+        // The field its index lists entries by, when chosen (define_collection's archiveSort; null goes back to its own order).
+        ...(hasArchivePages(s) && s && archiveSortOf(s) ? { archiveSort: s.archiveSort } : {}),
         // What visitors can do on its index and in the listings that browse it (define_collection's browse replaces it
         // whole), and whether the index's own design keeps it from the index: one with no loop over the page's entries.
         ...(s && storedBrowse(s) ? { browse: storedBrowse(s), ...(s.archiveTemplate && !archiveLoopIds(s.archiveTemplate).length ? { browseOff: "the index's own design has no loop over the page's entries" } : {}) } : {})
@@ -754,6 +757,9 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.overrides) base.styleOverrides = n.overrides;
       if (n.itemOverrides) base.itemStyleOverrides = n.itemOverrides;
       if (n.appear) base.appear = n.appear;
+      // A contact form's questions whose choices are a collection's entries (instance.setChoiceSource), by question ID:
+      // their own options wait unused while connected.
+      if (n.choiceSources && typeof n.choiceSources === 'object' && Object.keys(n.choiceSources).length) base.choiceSources = n.choiceSources;
       // A contact form's own WebMCP tool name and description (node.setContent webmcpToolName / webmcpToolDescription).
       const tool = toolOverrides(n);
       if (tool.toolName || tool.toolDescription) base.webmcp = Object.fromEntries(Object.entries(tool).filter(([, v]) => v));

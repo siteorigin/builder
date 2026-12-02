@@ -29,6 +29,18 @@ export function pathSteps(path: string): Step[] | null {
 /** Whether `path` is one a mapping can follow. */
 export const isPath = (path: unknown): path is string => typeof path === 'string' && pathSteps(path) !== null;
 
+/**
+ * Where a list field's cell (or row key) is read when it is the item itself (#3046): a list of words or numbers
+ * (`["dairy", "sesame"]`) has nothing to read inside its items. No path is `.`, so it never names a detail.
+ */
+export const ITEM_PATH = '.';
+
+/** Whether `path` is one a list field's cell or row key can be read at within an item: a path, or the item itself. */
+export const isItemPath = (path: unknown): path is string => path === ITEM_PATH || isPath(path);
+
+/** The value at `path` within a list's item: the item itself at ITEM_PATH. */
+export const readItemPath = (item: unknown, path: string): unknown => (path === ITEM_PATH ? item : readPath(item, path));
+
 /** The value at `path` in `value`, or undefined when any step is not there. */
 export function readPath(value: unknown, path: string): unknown {
   const steps = pathSteps(path);

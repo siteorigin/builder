@@ -34,6 +34,35 @@ describe('endpointDiagnostics', () => {
         expect(found[0].message).toMatch(/Environment variables/);
       });
 
+      it('names a declared variable imported from the module that doesn’t have it, public or private (#3041)', () => {
+        const text = "import { PUBLIC_MAP_KEY, CRM_KEY } from '$app/env/private';\nimport { CRM_KEY as k, PUBLIC_FEED_URL, PUBLIC_TYPO } from '$app/env/public';\nexport const GET = () => new Response(PUBLIC_MAP_KEY + CRM_KEY + k + PUBLIC_FEED_URL);\n";
+        const found = endpointDiagnostics(language, text, ['PUBLIC_MAP_KEY', 'CRM_KEY', 'PUBLIC_FEED_URL']);
+        expect(found.map((d) => [d.line, d.column, d.message.split(':')[0]])).toEqual([
+          [1, 9, 'PUBLIC_MAP_KEY is a public variable, which $app/env/private doesn’t have'],
+          [2, 9, 'CRM_KEY is a private variable, which $app/env/public doesn’t have'],
+          [2, 40, 'PUBLIC_TYPO is not a declared environment variable, so the endpoint can’t read it']
+        ]);
+        expect(found[0].message).toContain('import it from $app/env/public');
+        expect(found[1].message).toContain('import it from $app/env/private');
+        // Each stops the build, as SvelteKit refuses the import.
+        expect(found.map((d) => d.severity)).toEqual(['error', 'error', 'error']);
+      });
+
+      it('names a default import of either module, which has none, and leaves a namespace import alone (#3041)', () => {
+        const text = "import env from '$app/env/public';\nimport * as all from '$app/env/private';\nimport secrets, { CRM_KEY } from '$app/env/private';\nimport { default as named } from '$app/env/public';\nexport const GET = () => new Response(env.PUBLIC_MAP_KEY + all.CRM_KEY + secrets + CRM_KEY + named);\n";
+        const found = endpointDiagnostics(language, text, ['PUBLIC_MAP_KEY', 'CRM_KEY']);
+        const said = (d: { line: number; column: number; severity: string; message: string }) => [d.line, d.column, d.severity, d.message.split(':')[0]];
+        expect(found.map(said)).toEqual([
+          [1, 7, 'error', '$app/env/public has no default export'],
+          [3, 7, 'error', '$app/env/private has no default export'],
+          [4, 9, 'error', '$app/env/public has no default export']
+        ]);
+        expect(found[0].message).toContain("import { PUBLIC_MAP_KEY } from '$app/env/public'");
+        // Whoever declares the variables, SvelteKit makes neither module a default export; a name is theirs to check.
+        expect(endpointDiagnostics(language, text, null).map(said)).toEqual(found.map(said));
+        expect(endpointDiagnostics(language, "import { ANYTHING } from '$app/env/private';\n", null)).toEqual([]);
+      });
+
       it('clears once every imported name is declared', () => {
         const text = "import { SEARCH_KEY } from '$app/env/private';\nexport const GET = () => new Response(SEARCH_KEY);\n";
         expect(endpointDiagnostics(language, text, [])).toHaveLength(1);
