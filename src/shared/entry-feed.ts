@@ -82,7 +82,8 @@ export function entryQuery(properties: Record<string, PropSchema>, props: Record
   };
   const n = pick('count');
   const count = typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
-  const entry = text('entry');
+  // Only a feed that offers a pin reads one: another's `entry` (a stray value) leaves its automatic choice alone.
+  const entry = own(properties, 'entry')?.type === 'string' ? text('entry') : '';
   return { collection: text('collection'), category: text('category'), tag: text('tag'), ...(entry ? { entry } : {}), ...(count !== undefined ? { count } : {}) };
 }
 

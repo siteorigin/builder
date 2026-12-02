@@ -19,7 +19,9 @@ import { GenerationCache } from '@generator/cache';
 import { archivePages, deliveredArchives } from '@shared/archives';
 import { deliveredEntries, orderedEntries } from '@shared/collections';
 import { withPublished } from '@shared/published';
-import { entryQuery, entryRows, publishedEntries, termsNamed } from '@shared/entry-feed';
+import { codeEntryQueries, entryQuery, entryQueryKey, entryRows, pinState, publishedEntries, termsNamed } from '@shared/entry-feed';
+import { propsJsonSchema } from '@agent/propschema';
+import { readFileSync } from 'node:fs';
 import { withheldRoutes } from '../../src/main/export';
 import { upsertToolSchema } from '@agent/macros';
 import { retrieveExamples } from '@agent/examples';
@@ -175,10 +177,10 @@ describe('a blog feed on a page', () => {
     s.pages[home].rootIds.push('n_wrapper');
     const files = generateProject(publishedState(s));
     const source = files.get(pageFile(s.pages[home]))!;
-    expect(source).toMatch(/so_pages=\{\{"entries":\{"\[\\"\\",\\"craft\\",\\"\\",3,24\]":\[\{"id":"en_glaze"/);
+    expect(source).toMatch(/so_pages=\{\{"entries":\{"\[\\"\\",\\"craft\\",\\"\\",\\"\\",3,24\]":\[\{"id":"en_glaze"/);
     expect(source).toContain('"href":"/blog/wheel-basics/"');
     const design = [...files.values()].find((f) => f.includes('so_pages?.entries?.['))!;
-    expect(design).toContain('so_pages?.entries?.["[\\"\\",\\"craft\\",\\"\\",3,24]"] ?? []');
+    expect(design).toContain('so_pages?.entries?.["[\\"\\",\\"craft\\",\\"\\",\\"\\",3,24]"] ?? []');
     expect(design).not.toContain('Glaze night');
   });
 });
@@ -850,7 +852,7 @@ describe('after the last review', () => {
   it('hands rows on through code that places code made from a design', () => {
     const { s: placed } = onHome(blog(), 'blog.grid');
     const s = structuredClone(placed);
-    const key = JSON.stringify(JSON.stringify(['', 'craft', '', 3, 24]));
+    const key = JSON.stringify(JSON.stringify(['', 'craft', '', '', 3, 24]));
     const code = (id: string, path: string, source: string) =>
       ({ schemaVersion: 1, id, componentId: id, contractVersion: 1, kind: 'code', owner: 'project', name: id, description: '', category: 'custom', tags: [], properties: {}, parts: { root: { nodeId: 'root', label: 'Root' } }, source, sourcePath: path }) as unknown as ComponentDefinition;
     s.components['project.inner'] = code('project.inner', 'src/lib/siteorigin/custom/Inner-x.svelte', `<script>\n\tlet { so_pages } = $props();\n\tconst rows = so_pages?.entries?.[${key}] ?? [];\n</script>\n<p>{rows.length}</p>\n`);
@@ -1063,5 +1065,155 @@ describe('manual entry order (#2835)', () => {
     const m = mixed.collections.objects.entries as Record<string, unknown>;
     mixed.collections.objects.entries = { en_pin01: m.en_pin01, en_new01: m.en_new01, en_prim: m.en_prim, en_none2: m.en_none2 } as typeof mixed.collections.objects.entries;
     expect(publishedEntries(mixed, mixed.collections.objects).map((x) => x.id)).toEqual(['en_new01', 'en_pin01', 'en_none2']);
+  });
+});
+
+describe('a Featured post pinned to one entry (#3142)', () => {
+  const featured = (s: ProjectState, props: Record<string, unknown>) => onHome(s, 'blog.featured', props);
+  const pinned = (s: ProjectState, entry: string) => featured(s, { category: 'craft', entry });
+  const homeSource = (s: ProjectState) => generateProject(publishedState(s)).get(pageFile(s.pages[s.site.homePageId]))!;
+
+  it('declares the pin in both of the theme’s releases, empty for the automatic choice', () => {
+    for (const file of ['resources/packs/foundation/pack.json', 'resources/packs-dev/foundation-alt/pack.json']) {
+      const pack = JSON.parse(readFileSync(file, 'utf8')) as { components: ComponentDefinition[] };
+      const def = pack.components.find((c) => c.componentId === 'blog.featured')!;
+      expect(def.properties.entry, file).toMatchObject({ type: 'string', default: '', group: 'Entries shown' });
+      expect((def.properties.items as ListProp).max, file).toBe(1);
+    }
+  });
+
+  it('leads with the pinned entry whatever its date, category and tag, and with the newest again once unpinned', () => {
+    const { s, home, nodeId } = pinned(blog(), 'en_open');
+    // Open studio is older than Glaze night and is not in Craft: pinned, it leads anyway.
+    expect(titles(items(s, home, nodeId))).toEqual(['Open studio']);
+    expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
+    const source = homeSource(s);
+    expect(source).toContain('"title":"Open studio"');
+    expect(source).toContain('"href":"/blog/open-studio/"');
+    expect(source).not.toContain('Glaze night');
+    // Cleared, the category chooses again.
+    const cleared = run(s, { type: 'instance.setProp', owner: page(home), nodeId, prop: 'entry', value: '' } as EditOperation);
+    expect(titles(items(cleared, home, nodeId))).toEqual(['Glaze night']);
+  });
+
+  it('follows the pinned entry’s title, excerpt, picture and address', () => {
+    let { s, home, nodeId } = pinned(blog(), 'en_open');
+    s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_open', title: 'Open studio weekend', excerpt: 'Two days of open doors.', featuredImage: PHOTO.id, slug: 'open-weekend' } as EditOperation);
+    expect(items(s, home, nodeId)).toMatchObject([{ id: 'en_open', title: 'Open studio weekend', excerpt: 'Two days of open doors.' }]);
+    const source = homeSource(s);
+    expect(source).toContain('"title":"Open studio weekend"');
+    expect(source).toContain('"excerpt":"Two days of open doors."');
+    expect(source).toContain('kiln-1a2b3c4d-480w.jpg 480w');
+    expect(source).toContain('"href":"/blog/open-weekend/"');
+    expect(source).not.toContain('"href":"/blog/open-studio/"');
+  });
+
+  it('shows nothing in its place while the pinned entry cannot show, keeps the pin, and leads with it again once it can', () => {
+    const base = pinned(blog(), 'en_open');
+    const { home, nodeId } = base;
+    const place = { query: { collection: '', category: 'craft', tag: '', entry: 'en_open' } };
+    expect(pinState(base.s, place.query)).toBe('shown');
+    // A draft: no other entry takes the lead in its place.
+    const draft = run(base.s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_open', draft: true } as EditOperation);
+    expect(titles(items(draft, home, nodeId))).toEqual([]);
+    expect(pinState(draft, place.query)).toBe('draft');
+    expect((draft.pages[home].nodes[nodeId] as InstanceNode).props.entry).toBe('en_open');
+    // Project health says why the section is empty, and what brings it back.
+    const finding = validateState(draft).find((d) => d.code === 'SECTION_EMPTY' && d.nodeId === nodeId);
+    expect(finding?.message).toContain('Its pinned entry, “Open studio”, is a draft: publish it, pin another or set it back to Automatic');
+    // Published again, it leads again.
+    const back = run(draft, { type: 'entry.update', collectionId: 'posts', entryId: 'en_open', draft: false } as EditOperation);
+    expect(titles(items(back, home, nodeId))).toEqual(['Open studio']);
+    // Removed, the pin names nothing.
+    const removed = run(base.s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_open' } as EditOperation);
+    expect(titles(items(removed, home, nodeId))).toEqual([]);
+    expect(pinState(removed, place.query)).toBe('missing');
+    expect(validateState(removed).find((d) => d.code === 'SECTION_EMPTY' && d.nodeId === nodeId)?.message).toContain('Its pinned entry no longer exists');
+    // An entry of another collection is never shown by this one's feed.
+    const other = run(base.s, { type: 'collection.create', collectionId: 'notes' } as EditOperation, { type: 'entry.create', collectionId: 'notes', entryId: 'en_note', title: 'A note', publishedAt: '2026-04-02', draft: false, body: ['Note.'] } as EditOperation);
+    const elsewhere = run(other, { type: 'instance.setProp', owner: page(home), nodeId, prop: 'entry', value: 'en_note' } as EditOperation);
+    expect(titles(items(elsewhere, home, nodeId))).toEqual([]);
+    expect(pinState(elsewhere, { ...place.query, entry: 'en_note' })).toBe('elsewhere');
+    // Choosing that collection shows it.
+    const there = run(elsewhere, { type: 'instance.setProp', owner: page(home), nodeId, prop: 'collection', value: 'notes' } as EditOperation);
+    expect(titles(items(there, home, nodeId))).toEqual(['A note']);
+  });
+
+  it('is left out on the pinned entry’s own page in the collection’s layout, and leads on every other', () => {
+    // Wheel basics is neither the newest nor the newest but one: only the pin puts it in the lead.
+    const s = run(blog(), { type: 'node.insert', owner: POSTS, parentId: null, componentId: 'blog.featured', props: { heading: 'Our pick', entry: 'en_wheel' } } as EditOperation);
+    const files = generateProject(publishedState(s));
+    const kiln = files.get(route('/blog/new-kiln/'))!;
+    expect(kiln).toContain('"title":"Wheel basics"');
+    expect(kiln).not.toContain('"title":"Glaze night"');
+    const wheel = files.get(route('/blog/wheel-basics/'))!;
+    expect(wheel).toContain('Our pick');
+    expect(wheel).not.toContain('"title":"New kiln"');
+    expect(wheel).not.toContain('"title":"Wheel basics"');
+    expect(pinState(s, { collection: '', entry: 'en_wheel' }, { entry: { collectionId: 'posts', entryId: 'en_wheel' } })).toBe('here');
+    expect(entryRows(s, { collection: '', category: '', tag: '', entry: 'en_wheel' }, { entry: { collectionId: 'posts', entryId: 'en_wheel' } })).toEqual([]);
+    // In the editor, the layout's rows: the pin, on any entry's page but its own.
+    const n = Object.values(s.collections.posts.settings.template.nodes).find((x) => x.kind === 'instance' && s.components[x.definitionId]?.componentId === 'blog.featured') as InstanceNode;
+    const def = s.components[n.definitionId];
+    expect(placedFeedRows(s, def.properties.items as ListProp, POSTS, def.properties, n.props).map((r) => r.id)).toEqual(['en_wheel']);
+  });
+
+  it('respects a count of none, and a list of several shows the pinned entry alone', () => {
+    const s = blog();
+    expect(entryRows(s, { collection: '', category: '', tag: '', entry: 'en_open', count: 0 })).toEqual([]);
+    expect(titles(entryRows(s, { collection: '', category: '', tag: '', entry: 'en_open' }) as never)).toEqual(['Open studio']);
+    const grid = onHome(s, 'blog.grid', { count: 3 });
+    const def = Object.values(grid.s.components).find((d) => d.componentId === 'blog.grid')!;
+    // A feed whose definition declares no pin reads none.
+    expect(entryQuery(def.properties, { entry: 'en_open' })).toEqual({ collection: '', category: '', tag: '', count: 3 });
+  });
+
+  it('hands two pins of one design their own rows, under keys that name the pin', () => {
+    const { s: placed } = featured(blog(), {});
+    const s = structuredClone(placed);
+    const def = Object.values(s.components).find((d) => d.componentId === 'blog.featured')!;
+    const wrapper: ComponentDefinition = {
+      schemaVersion: 1,
+      id: 'project.leads',
+      componentId: 'project.leads',
+      contractVersion: 1,
+      kind: 'managed',
+      owner: 'project',
+      name: 'Two leads',
+      description: '',
+      category: 'custom',
+      tags: [],
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Root' } },
+      tree: {
+        rootIds: ['root'],
+        nodes: {
+          root: { id: 'root', kind: 'element', tag: 'div', children: ['a', 'b'] },
+          a: { id: 'a', kind: 'instance', definitionId: def.id, props: { entry: 'en_wheel' } },
+          b: { id: 'b', kind: 'instance', definitionId: def.id, props: { entry: 'en_first' } }
+        }
+      }
+    };
+    s.components[wrapper.id] = wrapper;
+    const home = s.site.homePageId;
+    s.pages[home].nodes.n_leads = { id: 'n_leads', kind: 'instance', definitionId: wrapper.id, props: {} };
+    s.pages[home].rootIds.push('n_leads');
+    const keyA = entryQueryKey({ collection: '', category: '', tag: '', entry: 'en_wheel' }, 1);
+    const keyB = entryQueryKey({ collection: '', category: '', tag: '', entry: 'en_first' }, 1);
+    expect(keyA).not.toBe(keyB);
+    const files = generateProject(publishedState(s));
+    const source = files.get(pageFile(s.pages[home]))!;
+    expect(source).toContain(`${JSON.stringify(keyA)}:[{"id":"en_wheel"`);
+    expect(source).toContain(`${JSON.stringify(keyB)}:[{"id":"en_first"`);
+    // Code that reads them by those keys gets each pin back; a key in the old shape, without a pin, is none of this version's.
+    const code = `so_pages?.entries?.[${JSON.stringify(keyA)}] so_pages?.entries?.[${JSON.stringify(JSON.stringify(['', '', '', null, 1]))}]`;
+    expect(codeEntryQueries(code).map((q) => q.query)).toEqual([{ collection: '', category: '', tag: '', entry: 'en_wheel' }]);
+  });
+
+  it('tells the AI to pin by entry ID', () => {
+    const def = Object.values(featured(blog(), {}).s.components).find((d) => d.componentId === 'blog.featured')!;
+    const schema = propsJsonSchema(def) as { properties: Record<string, { description?: string }> };
+    expect(schema.properties.entry.description).toContain('entryId (en_…, from list_collection_entries)');
+    expect(schema.properties).not.toHaveProperty('items');
   });
 });
