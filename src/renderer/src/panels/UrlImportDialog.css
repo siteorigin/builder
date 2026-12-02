@@ -1,0 +1,9 @@
+@layer components {
+  /* ---------- Import from URL (Assets, #3283) ----------
+   * One address a line, each whole on its line (the field scrolls sideways). Why each failed sits under the field: its
+   * address, where there is more than one, over the reason. */
+  .url-import-text { min-height: 104px; resize: vertical; font-size: 13px; }
+  .url-import-problems { display: flex; flex-direction: column; gap: 6px; }
+  .url-import-problems p { margin: 0; }
+  .url-import-problems b { display: block; font-weight: 500; color: var(--text-2); overflow-wrap: anywhere; }
+}

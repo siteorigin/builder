@@ -76,6 +76,7 @@ const api: BuilderApi = {
     importAssets: invoke('project:importAssets'),
     stagePastedImages: invoke('project:stagePastedImages'),
     releasePastedImages: invoke('project:releasePastedImages'),
+    downloadImages: invoke('project:downloadImages'),
     exportComponent: invoke('project:exportComponent'),
     importComponent: invoke('project:importComponent'),
     savedComponents: invoke('project:savedComponents'),

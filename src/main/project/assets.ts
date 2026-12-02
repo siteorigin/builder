@@ -403,7 +403,7 @@ function pngMayBeClear(buf: Buffer): boolean {
  * What a HEIC/HEIF file really holds, going by its bytes: a HEVC photo to convert, or a picture the library stores
  * as it is (an AVIF, or a JPEG given a .heic name). An AVIF brand wins over the generic HEIF ones.
  */
-function photoType(buf: Buffer): { stored: string; ext: string } | 'heic' | null {
+export function photoType(buf: Buffer): { stored: string; ext: string } | 'heic' | null {
   const brands = heifBrands(buf);
   if (brands.some((b) => b === 'avif' || b === 'avis')) return { stored: 'image/avif', ext: '.avif' };
   if (brands.length) return 'heic';

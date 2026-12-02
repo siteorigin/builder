@@ -23,6 +23,7 @@ const FILES = [
   'panels/RemovalReview.tsx',
   'panels/RecordImportDialog.tsx',
   'panels/TableImportDialog.tsx',
+  'panels/UrlImportDialog.tsx',
   'panels/LocalModelSettings.tsx',
   'components/ConfirmDialog.tsx'
 ];

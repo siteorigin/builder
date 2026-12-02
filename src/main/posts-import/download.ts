@@ -98,7 +98,7 @@ function failure(url: string, e: unknown, timedOut: boolean): { problem: string;
 }
 
 /** A file name for a picture downloaded from `url`, as its address names it, with the extension its type has. */
-function fileName(url: string, ext: string): string {
+export function fileName(url: string, ext: string): string {
   let last = '';
   try {
     last = new URL(url).pathname.split('/').pop() ?? '';

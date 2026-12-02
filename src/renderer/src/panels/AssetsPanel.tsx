@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, AudioLines, BookType, Check, ChevronRight, Component, Crop, FileDown, FileSearch, FileText, FileType, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, MapPin, Newspaper, PanelTop, Plus, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
+import { ArrowLeft, AudioLines, BookType, Check, ChevronRight, Component, Crop, FileDown, FileSearch, FileText, FileType, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, Link, MapPin, Newspaper, PanelTop, Plus, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
 import { collectionAssetValues, isDocumentLink } from '@engine/apply';
 import { orderedEntries } from '@shared/collections';
@@ -13,6 +13,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { isValidFontAsset } from '@shared/fonts';
 import { FontList } from './FontFiles';
 import { FontLibraryDialog } from './FontLibraryDialog';
+import { UrlImportDialog, type UrlImportDraft } from './UrlImportDialog';
 import { inSeries, sortAssets } from '@shared/asset-order';
 import { AssetOrderControls, shortName, useAssetSeries } from '../components/AssetOrder';
 import { Picture, Thumb } from '../components/AssetPicture';
@@ -783,6 +784,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [filter, setFilter] = useState<'all' | 'unused' | 'missing'>('all');
   const [importing, setImporting] = useState(false);
   const [fontLibrary, setFontLibrary] = useState(false);
+  // Import from URL, with the addresses it opens on (#3283).
+  const [urlImport, setUrlImport] = useState<UrlImportDraft | null>(null);
+  const openUrlImport = () => setUrlImport({ text: '', problems: [] });
   // Files are being written: only once the author has confirmed what comes in, never while they review it.
   const [adding, setAdding] = useState(false);
   const [section, setSection] = useState<Section>('images');
@@ -1158,6 +1162,25 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       setSelected(image);
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-detail .asset-back')?.focus());
     } else if (added.length && wasEmpty && still && section === 'images') requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-add')?.focus());
+  };
+
+  /**
+   * Pictures downloaded by their address go through the ordinary import, as one step. The dialog makes way for its
+   * review, and comes back with the addresses that failed, while the project they were for is still the one open.
+   */
+  const importDownloaded = async (paths: string[], left: UrlImportDraft | null, release: () => void) => {
+    const opening = getState().snapshot?.workspaceKey;
+    setUrlImport(null);
+    try {
+      await addImages(paths);
+    } finally {
+      release();
+    }
+    if (!left) return;
+    // After the import has placed the focus (a frame later), so it stays in the dialog.
+    requestAnimationFrame(() => {
+      if (opening && getState().snapshot?.workspaceKey === opening && !getState().modal) setUrlImport(left);
+    });
   };
 
   /**
@@ -2248,6 +2271,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <span>Drop files here, or click to choose</span>
           <small>JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC</small>
         </button>
+        <p>
+          Or{' '}
+          <button className="link-btn" onClick={openUrlImport} disabled={importing}>
+            import from a URL
+          </button>
+          , such as an image on your current website.
+        </p>
         <p>Images you add are copied into this project, so the site keeps working wherever it goes.</p>
       </div>
     );
@@ -2300,6 +2330,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             </button>
           </Tooltip>
         )}
+        {browsing && section === 'images' && (
+          <Tooltip side="right" label="Import from URL" state="Copy images from the web into this project by their address">
+            <button className="icon-btn asset-lib" onClick={openUrlImport} disabled={importing} aria-label="Import from URL">
+              <Link />
+            </button>
+          </Tooltip>
+        )}
         {browsing && (
           <Tooltip side="right" state={add.title}>
             <button className="btn btn-sm asset-add" onClick={add.run} disabled={importing}>
@@ -2308,6 +2345,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </Tooltip>
         )}
         {fontLibrary && <FontLibraryDialog onClose={() => setFontLibrary(false)} />}
+        {urlImport && <UrlImportDialog draft={urlImport} onClose={() => setUrlImport(null)} onDownloaded={(...got) => void importDownloaded(...got)} />}
       </div>
       <div className="asset-host" ref={hostRef} {...dropProps} onKeyDown={sel ? onEscape(replacing ? closeReplace : back) : undefined}>
         {adding && (

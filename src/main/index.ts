@@ -65,6 +65,7 @@ import { desktopForLaunch, headlessSwitches, launchMode } from './headless-deskt
 import { setEditorHandOff } from './external-editor';
 import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
+import { downloadUrlImages } from './url-images';
 import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
 import { saveGeneratedFile } from './chat-downloads';
 import { atomicWrite } from './project/fsutil';
@@ -1019,6 +1020,8 @@ function registerIpc() {
   // Images pasted into the AI composer with no file of their own (#1410): written where the importer reads them.
   handle('project:stagePastedImages', (files: unknown) => pastedImages.stage(files));
   handle('project:releasePastedImages', (batch: unknown) => pastedImages.release(batch));
+  // Pictures imported by their web address in Assets (#3283): downloaded where the importer reads them, until released.
+  handle('project:downloadImages', (batch: unknown, urls: unknown) => pastedImages.fill(batch, (dir, signal) => downloadUrlImages(urls, dir, signal)));
   // The file is always one the author chose in the app's own chooser.
   handle('project:exportComponent', (id: unknown) => (typeof id === 'string' ? controller.exportComponent(id) : { ok: false, message: 'That component is no longer in this project.' }));
   handle('project:importComponent', () => controller.importComponent());
