@@ -211,7 +211,7 @@ import { CONNECTION } from './config.js';
 import { loadCollection, loadProduct, loadSearch, loadShop } from './pages';
 
 // The handles the build makes pages of, in the build alone: a browser's code never holds them.
-const LISTED = import.meta.env.SSR && typeof __SO_CATALOGUE__ !== 'undefined' ? __SO_CATALOGUE__ : null;
+const LISTED = import.meta.env.SSR && typeof __SO_CATALOG__ !== 'undefined' ? __SO_CATALOG__ : null;
 
 /**
  * Whether the page a visitor arrived at holds what the build was answered, which SvelteKit reads again in place of asking.
@@ -318,8 +318,8 @@ export const handles = (event, limit) => answer(event, () => kept.read(scope('ha
 `;
 
 /** What a static website's build makes pages of: in a server module, so the list is never sent to a browser. */
-const CATALOGUE_JS = `${NOTE}// The handles vite.config.js found in the store when the website is built; none while it is developed.
-export const CATALOGUE = typeof __SO_CATALOGUE__ === 'undefined' ? { products: [], collections: [] } : __SO_CATALOGUE__;
+const CATALOG_JS = `${NOTE}// The handles vite.config.js found in the store when the website is built; none while it is developed.
+export const CATALOG = typeof __SO_CATALOG__ === 'undefined' ? { products: [], collections: [] } : __SO_CATALOG__;
 `;
 
 const SITEMAP_LIMIT = 10000;
@@ -339,13 +339,13 @@ export async function GET(event) {
 }
 `
     : `import { SITE } from 'LIB/config.js';
-import { CATALOGUE } from 'LIB/catalogue.server.js';
+import { CATALOG } from 'LIB/catalog.server.js';
 import { storefrontSitemap } from 'LIB/pages';
 
 export const prerender = true;
 
 // The products and collections this build made pages of.
-export const GET = () => new Response(storefrontSitemap(SITE.url, CATALOGUE, SITE), { headers: { 'content-type': 'application/xml' } });
+export const GET = () => new Response(storefrontSitemap(SITE.url, CATALOG, SITE), { headers: { 'content-type': 'application/xml' } });
 `
 }`;
 
@@ -390,7 +390,7 @@ function routeModules(kind: RouteKind, node: boolean): Array<[file: string, sour
   if (node) return [['+page.server.js', `${NOTE}import { page } from 'LIB/storefront.server.js';\n\nexport const prerender = false;\n\nexport const load = (event) => page(${js(kind)}, event);\n`]];
   const out: Array<[string, string]> = [['+page.js', `${NOTE}import { page } from 'LIB/ask.js';\n\nexport const load = (event) => page(${js(kind)}, event);\n`]];
   // The handles are the build's alone: in a module of their own, they are never sent to a browser.
-  if (kind === 'product' || kind === 'collection') out.push(['+page.server.js', `${NOTE}import { CATALOGUE } from 'LIB/catalogue.server.js';\n\n// The pages this build makes.\nexport const prerender = true;\n\nexport const entries = () => CATALOGUE.${kind}s.map((handle) => ({ handle }));\n`]);
+  if (kind === 'product' || kind === 'collection') out.push(['+page.server.js', `${NOTE}import { CATALOG } from 'LIB/catalog.server.js';\n\n// The pages this build makes.\nexport const prerender = true;\n\nexport const entries = () => CATALOG.${kind}s.map((handle) => ({ handle }));\n`]);
   return out;
 }
 
@@ -423,7 +423,7 @@ export function addStorefront(state: ProjectState, files: Map<string, string>, f
   if (node) files.set(`${STOREFRONT_DIR}/storefront.server.js`, SERVER_JS);
   else {
     files.set(`${STOREFRONT_DIR}/ask.js`, ASK_JS);
-    files.set(`${STOREFRONT_DIR}/catalogue.server.js`, CATALOGUE_JS);
+    files.set(`${STOREFRONT_DIR}/catalog.server.js`, CATALOG_JS);
   }
   for (const { kind, dir } of ROUTES) {
     if (kind in STOREFRONT_PAGES && files.has(parts.pageFile(STOREFRONT_PAGES[kind as keyof typeof STOREFRONT_PAGES]))) continue;

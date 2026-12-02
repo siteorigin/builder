@@ -1043,7 +1043,7 @@ export const OPERATION_SCHEMAS = {
       .describe('How the website is built and deployed: "static" prerenders every page into plain files for any static host, and fails on an API endpoint that needs a server; "node" builds a Node.js server that answers the project\'s own API endpoints (src/routes/**/+server.js or .ts) while its pages stay prerendered. null (the default) lets Publish to web pick it from the site\'s own server code, building a static site until then.'),
     storefront: z
       .object({
-        cacheSeconds: z.number().int().min(0).max(MAX_CACHE_SECONDS).nullable().optional().describe('Site with server only: how long the server keeps a catalogue answer before asking Shopify again. 0 asks every time. null is the default, 30.'),
+        cacheSeconds: z.number().int().min(0).max(MAX_CACHE_SECONDS).nullable().optional().describe('Site with server only: how long the server keeps a catalog answer before asking Shopify again. 0 asks every time. null is the default, 30.'),
         prerender: z.boolean().optional().describe('Static site only: build the pages of the products and collections the store has when the site is built. Default true.')
       })
       .strict()

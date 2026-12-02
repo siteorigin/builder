@@ -39,7 +39,7 @@ function buildDay(now = new Date()) {
 // already serving them need not be sent them again. Any change gives a new name, which tells pages open in a browser
 // to load afresh after it is published.
 const UNVERSIONED = new Set(['node_modules', 'build', 'siteorigin', 'siteorigin.project.json']);
-function buildVersion(day, catalogue) {
+function buildVersion(day, catalog) {
 	const root = fileURLToPath(new URL('./', import.meta.url));
 	const hash = createHash('sha256');
 	const chunk = Buffer.alloc(1 << 16);
@@ -81,28 +81,28 @@ function buildVersion(day, catalogue) {
 	// its .env files set: SiteOrigin Builder gives a static website's this way, from .env on its own computer.
 	for (const name of Object.keys(process.env).filter((n) => n.startsWith('PUBLIC_')).sort()) hash.update(`env\0${name}\0${process.env[name]}\0`);
 	// The store's products and collections are part of what is built, and no file of the project names them.
-	if (catalogue.digest) hash.update(`catalogue\0${catalogue.digest}\0`);
+	if (catalog.digest) hash.update(`catalog\0${catalog.digest}\0`);
 	hash.update(`${day}\0${process.env.SITEORIGIN_ADAPTER ?? ''}\0${buildingHost() ?? ''}`);
 	return hash.digest('hex').slice(0, 20);
 }
 
 // The products and collections a static website's build makes pages of: what the Shopify store it is connected to has
-// published when it is built, at most CATALOGUE_LIMIT of each, asked with the store's public token. It is built into the
-// server code as `__SO_CATALOGUE__`. SvelteKit reads this file again in the workers that make the pages: they are given
+// published when it is built, at most CATALOG_LIMIT of each, asked with the store's public token. It is built into the
+// server code as `__SO_CATALOG__`. SvelteKit reads this file again in the workers that make the pages: they are given
 // the digest alone, so every part of one build has one version, whatever changes in the store meanwhile. A store that does not answer stops nothing: those pages are then made in
 // the visitor's browser, as every product added later is until the site is built again.
-const CATALOGUE_LIMIT = 500;
-async function storeCatalogue(settings) {
+const CATALOG_LIMIT = 500;
+async function storeCatalog(settings) {
 	const none = { products: [], collections: [], digest: '' };
 	const { endpoint, token, market } = settings.deployTarget === 'node' ? {} : (settings.storefront ?? {});
 	if (typeof endpoint !== 'string') return none;
-	if (!isMainThread && process.env.SITEORIGIN_CATALOGUE !== undefined) return { ...none, digest: process.env.SITEORIGIN_CATALOGUE };
+	if (!isMainThread && process.env.SITEORIGIN_CATALOG !== undefined) return { ...none, digest: process.env.SITEORIGIN_CATALOG };
 	const hash = createHash('sha256');
 	const list = async (field) => {
 		const handles = new Set();
 		// Counted only once the whole list is in: a list given up says nothing of this build.
 		const rows = [];
-		for (let after = null; handles.size < CATALOGUE_LIMIT; ) {
+		for (let after = null; handles.size < CATALOG_LIMIT; ) {
 			// Which products a store shows depends on the country, so it is asked as the pages ask it.
 			const response = await answered(endpoint, {
 				method: 'POST',
@@ -113,14 +113,14 @@ async function storeCatalogue(settings) {
 			const page = response.data?.[field];
 			if (!page) throw new Error('it did not answer with a list');
 			for (const { handle, updatedAt } of page.nodes) {
-				if (handles.size >= CATALOGUE_LIMIT || typeof handle !== 'string' || !/^[\p{L}\p{N}\p{M}_-]+$/u.test(handle)) continue;
+				if (handles.size >= CATALOG_LIMIT || typeof handle !== 'string' || !/^[\p{L}\p{N}\p{M}_-]+$/u.test(handle)) continue;
 				handles.add(handle);
 				rows.push(`${field}\0${handle}\0${updatedAt}\0`);
 			}
 			if (!page.pageInfo.hasNextPage || page.pageInfo.endCursor === after) break;
 			after = page.pageInfo.endCursor;
 		}
-		if (handles.size >= CATALOGUE_LIMIT) console.warn(`The build makes pages of the first ${CATALOGUE_LIMIT} ${field} of the store. The others are made in the visitor’s browser.`);
+		if (handles.size >= CATALOG_LIMIT) console.warn(`The build makes pages of the first ${CATALOG_LIMIT} ${field} of the store. The others are made in the visitor’s browser.`);
 		for (const row of rows) hash.update(row);
 		return [...handles];
 	};
@@ -134,7 +134,7 @@ async function storeCatalogue(settings) {
 			console.warn(`The Shopify store did not give its ${field} (${e.message}), so no ${field} pages are built ahead: each is made in the visitor’s browser.`);
 		}
 	const digest = found.products.length || found.collections.length ? hash.digest('hex') : '';
-	process.env.SITEORIGIN_CATALOGUE = digest;
+	process.env.SITEORIGIN_CATALOG = digest;
 	return { ...found, digest };
 }
 
@@ -171,9 +171,9 @@ function notAhead(base) {
 }
 
 // The routes a build may find no page of: the store had no product or no collection, or did not answer.
-const CATALOGUE_ROUTES = ['/products/[handle]', '/collections/[handle]'];
+const CATALOG_ROUTES = ['/products/[handle]', '/collections/[handle]'];
 function unseenRoutes({ routes, message }) {
-	if (!routes.every((id) => CATALOGUE_ROUTES.includes(id))) throw new Error(message);
+	if (!routes.every((id) => CATALOG_ROUTES.includes(id))) throw new Error(message);
 }
 
 // How a static website shows a product or collection it has no page of, as one added since it was built. No host knows
@@ -371,12 +371,12 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 	// from the preview's, which may be running at the same time.
 	const testing = mode === 'test';
 	const day = buildDay();
-	const catalogue = command === 'build' ? await storeCatalogue(settings) : { products: [], collections: [], digest: '' };
+	const catalog = command === 'build' ? await storeCatalog(settings) : { products: [], collections: [], digest: '' };
 	return {
 		// A CSS rule the build's minifier cannot read is left out with a warning, as a browser leaves it out, rather than
 		// stopping the build: the site's own CSS (Site settings > Custom code) is written by hand.
 		css: { lightningcss: { errorRecovery: true } },
-		define: { __SO_BUILD_DAY__: JSON.stringify(day), ...(settings.storefront ? { __SO_CATALOGUE__: JSON.stringify({ products: catalogue.products, collections: catalogue.collections }) } : {}) },
+		define: { __SO_BUILD_DAY__: JSON.stringify(day), ...(settings.storefront ? { __SO_CATALOG__: JSON.stringify({ products: catalog.products, collections: catalog.collections }) } : {}) },
 		plugins: [
 			sveltekit({
 				compilerOptions: {
@@ -384,7 +384,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 				},
 				adapter: await adapter(settings, command === 'build'),
 				paths: { base: publishedBase(settings) },
-				...(command === 'build' ? { version: { name: buildVersion(day, catalogue) } } : {}),
+				...(command === 'build' ? { version: { name: buildVersion(day, catalog) } } : {}),
 				...(command === 'build' && settings.storefront && settings.deployTarget !== 'node' ? { prerender: { handleUnseenRoutes: unseenRoutes, handleHttpError: notAhead(publishedBase(settings)), concurrency: 8 } } : {}),
 				...(testing ? { outDir: '.svelte-kit/vitest' } : {})
 			})
