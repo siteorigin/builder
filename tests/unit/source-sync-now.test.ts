@@ -55,6 +55,19 @@ beforeEach(() => {
 });
 
 describe('syncing a source now', () => {
+  it('takes down the failure toast of an earlier sync once the source syncs again (#3149)', async () => {
+    const first = sync.syncSourceNow('team', 'team-api', 'Team API');
+    settles[0]({ ok: false, message: 'HTTP 503' });
+    await first;
+    expect(said()).toEqual(['HTTP 503']);
+    const again = sync.syncSourceNow('team', 'team-api', 'Team API');
+    expect(said()).toEqual([]);
+    settles[1](ok);
+    await again;
+    expect(said()).toHaveLength(1);
+    expect(said()).not.toContain('HTTP 503');
+  });
+
   it('holds the sync until it ends, runs one at a time in a project, and says what it changed', async () => {
     const run = sync.syncSourceNow('team', 'team-api', 'Team API');
     expect(store.getState().sourceSyncing).toEqual({ opening: 'a', collectionId: 'team', sourceId: 'team-api' });

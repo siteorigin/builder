@@ -6,8 +6,11 @@
  */
 import type { SourceDoc } from '@shared/types';
 import { sourceFingerprint } from '@shared/sources';
-import { api, getState, setState, toast, type Toast } from '../store';
+import { api, dismissToast, getState, setState, toast, toastWithId, type Toast } from '../store';
 import { syncSummary } from './sources';
+
+/** The failure toast each source's last sync left, so a later sync of that source takes it down (#3149). */
+const failures = new Map<string, number>();
 
 /** Sync source `sourceId` into collection `collectionId` now, and say what changed. One sync at a time. */
 export async function syncSourceNow(collectionId: string, sourceId: string, name: string): Promise<void> {
@@ -15,6 +18,9 @@ export async function syncSourceNow(collectionId: string, sourceId: string, name
   // One at a time in a project: a sync of a project closed since, still ending, holds no other project back.
   if (!opening || getState().sourceSyncing?.opening === opening) return;
   const run = { opening, collectionId, sourceId };
+  const earlier = failures.get(sourceId);
+  if (earlier !== undefined) dismissToast(earlier);
+  failures.delete(sourceId);
   setState({ sourceSyncing: run });
   let r: Awaited<ReturnType<typeof api.project.syncSource>>;
   try {
@@ -25,7 +31,8 @@ export async function syncSourceNow(collectionId: string, sourceId: string, name
   }
   // Said only in the project it was asked in, never into another opened since.
   if (getState().snapshot?.workspaceKey !== opening) return;
-  toast(r.ok ? syncSummary(name, r) : r.message, r.ok ? 'info' : 'error');
+  if (r.ok) toast(syncSummary(name, r), 'info');
+  else failures.set(sourceId, toastWithId(r.message, 'error'));
 }
 
 /**
