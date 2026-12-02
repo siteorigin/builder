@@ -45,7 +45,7 @@ function web(answers: Record<string, Answer>, hosts: Record<string, string | nul
       const a = answers[input];
       if (!a) throw new TypeError('fetch failed');
       const headers: Record<string, string> = { ...(a.type ? { 'content-type': a.type } : {}), ...(a.to ? { location: a.to } : {}), ...(a.length ? { 'content-length': String(a.length) } : {}) };
-      return new Response(a.to ? null : ((a.body ?? text('')) as BodyInit), { status: a.status ?? (a.to ? 302 : 200), headers });
+      return new Response(a.to ? null : (a.body ?? text('')) as Uint8Array<ArrayBuffer>, { status: a.status ?? (a.to ? 302 : 200), headers });
     }) as unknown as typeof fetch
   );
   return { asked, fetchImage };
@@ -90,6 +90,7 @@ describe('the addresses an image may be imported from', () => {
   it('connects only where its name leads as it connects, and reads what is served there', async () => {
     const server = createServer((req, res) => {
       if (req.url === '/to') return void res.writeHead(302, { location: '/logo' }).end();
+      if (req.url === '/up') return void res.socket!.end('HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n');
       if (req.url === '/none') return void res.writeHead(204).end();
       res.writeHead(200, { 'content-type': 'image/svg+xml', 'content-encoding': 'gzip' }).end(gzipSync(SVG));
     });
@@ -105,7 +106,10 @@ describe('the addresses an image may be imported from', () => {
       expect(reached).toBe(0);
       // Allowed there, a relative redirect is followed and a compressed SVG unpacked.
       const open = createFetchImage(async () => [{ address: '93.184.216.34' }], createCheckedFetch(here, () => false));
-      const [got, none] = await get([`http://example.com:${port}/to`, `http://example.com:${port}/none`], open);
+      const before = Date.now();
+      const [got, none, up, mail] = await get([`http://example.com:${port}/to`, `http://example.com:${port}/none`, `http://example.com:${port}/up`, 'http://example.com:25/a.png'], open);
+      expect(Date.now() - before).toBeLessThan(10_000);
+      for (const r of [up, mail]) expect('problem' in r && r.problem).toMatch(/could not be reached/);
       expect('path' in got ? readFileSync(got.path, 'utf8') : got.problem).toBe(SVG);
       expect('problem' in none && none.problem).toMatch(/could not be reached/);
     } finally {
@@ -145,6 +149,13 @@ describe('the images downloaded', () => {
     expect(await problemOf(url, { [url]: { type: 'text/xml', body: text(`<?xml version="1.0"?>\n<!-- logo -->\n${SVG}`) } })).toBe('kept a.svg');
     expect(await problemOf(url, { [url]: { type: 'text/html', body: text(`<!doctype html><html>${SVG}</html>`) } })).toMatch(/not a JPEG, PNG/);
     expect(await problemOf(url, { [url]: { to: 'https://cdn.example/a' }, 'https://cdn.example/a': { status: 404 } })).toMatch(/cdn\.example answered 404/);
+    // Files made to be slow to read are refused at once: doctypes never closed, and a HEIF box that claims millions of brands.
+    const started = Date.now();
+    expect(await problemOf(url, { [url]: { type: 'image/svg+xml', body: text('<!DOCTYPE'.repeat(300_000)) } })).toBe('This SVG is too complex to import.');
+    const heif = new Uint8Array(32 * 1024 * 1024);
+    heif.set([2, 0, 0, 0, ...text('ftypheic')]);
+    expect(await problemOf(url, { [url]: { type: 'image/heic', body: heif } })).toMatch(/incomplete|damaged/);
+    expect(Date.now() - started).toBeLessThan(5_000);
     // A name Windows keeps for a device is not used as it is.
     expect(await problemOf('https://example.com/aux.png', { 'https://example.com/aux.png': { type: 'image/png', body: png } })).toBe('kept image-aux.png');
   });

@@ -1190,7 +1190,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       if (!here()) return;
       // Another dialog opened meanwhile keeps its place: what failed is said instead.
       if (!document.querySelector('[role="dialog"]')) setUrlImport({ opening, draft: went ? { text: failed.map((p) => p.url).join('\n'), problems: failed } : draft });
-      else if (failed.length) toast(`Not imported: ${failed.map((p) => `${p.url} (${p.problem.replace(/\.$/, '')})`).join(', ')}.`, 'error');
+      else if (!went) toast('The images were not imported because another dialog is open. Import them again once it is closed.', 'error');
+      else toast(`Not imported: ${failed.map((p) => `${p.url} (${p.problem.replace(/\.$/, '')})`).join(', ')}.`, 'error');
     });
   };
 

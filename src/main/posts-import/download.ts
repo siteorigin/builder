@@ -114,7 +114,7 @@ export function fileName(url: string, ext: string): string {
   // A file name holds at most 255 bytes, and a letter of some scripts takes three or four.
   while (Buffer.byteLength(stem) > 200) stem = [...stem].slice(0, -1).join('');
   // Names Windows keeps for its devices, whatever extension follows.
-  if (/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(stem.trim())) stem = `image-${stem.trim()}`;
+  if (/^(?:con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³])(?:\.|$)/i.test(stem.trim())) stem = `image-${stem.trim()}`;
   return `${stem.trim() || 'image'}${ext}`;
 }
 

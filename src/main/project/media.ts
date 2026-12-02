@@ -222,7 +222,8 @@ function avifProblem(buf: Buffer): ImageProblem | null {
 /** The brands a HEIF-family file (AVIF, HEIC) declares in its file-type box: its major brand, then the compatible ones. */
 export function heifBrands(buf: Buffer): string[] {
   if (buf.length < 16 || buf.toString('latin1', 4, 8) !== 'ftyp') return [];
-  const end = Math.min(buf.readUInt32BE(0), buf.length);
+  // No real file declares more than a few dozen: a box claiming the whole file is not read as millions of them.
+  const end = Math.min(buf.readUInt32BE(0), buf.length, 4096);
   const brands = [buf.toString('latin1', 8, 12)];
   for (let p = 16; p + 4 <= end; p += 4) brands.push(buf.toString('latin1', p, p + 4));
   return brands;

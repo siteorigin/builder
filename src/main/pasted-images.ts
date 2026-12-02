@@ -164,6 +164,9 @@ export class PastedImages {
     if (!entry.release.signal.aborted || entry.reading > 0 || this.batches.get(batch) !== entry) return;
     this.batches.delete(batch);
     const dir = entry.dir;
-    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => void this.leftovers.add(dir));
+    if (!dir) return;
+    // Until it is gone, quitting still removes it.
+    this.leftovers.add(dir);
+    await rm(dir, { recursive: true, force: true }).then(() => void this.leftovers.delete(dir), () => undefined);
   }
 }

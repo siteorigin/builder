@@ -7,6 +7,7 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { MAX_URL_IMAGES, type UrlImage } from '@shared/api';
 import { AdapterError } from './sources/registry';
 import { imageAddressProblem } from './sources/protocol';
@@ -30,8 +31,13 @@ const MAX_FILE_BYTES = 25 * MB;
 
 const NOT_A_PICTURE = 'This is not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image.';
 const LOCAL = 'This address leads to this computer or the local network, which images are never imported from.';
+/**
+ * How long an SVG may take to check. One made to be slow to read would hold the whole app, here and again when the
+ * importer reads it, so it is stopped (the limit reaches into a regular expression still running) and refused.
+ */
+const SVG_CHECK_MS = 1000;
 /** An SVG's root, after any declaration, comment or doctype: how one is known where its server gives another type. */
-const SVG_ROOT = /^\uFEFF?\s*(?:<[?!][^>]*>\s*)*<svg[\s>]/i;
+const SVG_ROOT = /^\uFEFF?\s*(?:<[?!][^>]*>\s*)*<svg[\s/>]/i;
 const platformFetchImage = createFetchImage(systemLookup, createCheckedFetch());
 
 /** Why an address is not one a picture is imported from, or null: a public http(s) address, at every hop. */
@@ -49,15 +55,17 @@ export function urlImageProblem(url: string): string | null {
 }
 
 /** What `bytes` are, by what they hold rather than what their server calls them, as the extension the importer knows; or why they are no picture. */
-function pictureIn(bytes: Buffer, mime: string): { ext: string } | { problem: string } {
+function pictureIn(bytes: Buffer, mime: string, url: string): { ext: string } | { problem: string } {
   if (!bytes.length) return { problem: 'The file at this address is empty.' };
   const type = photoType(bytes);
   if (!type) {
-    if (mime !== 'image/svg+xml' && !SVG_ROOT.test(bytes.toString('utf8', 0, 4096))) return { problem: NOT_A_PICTURE };
+    const named = mime !== 'text/html' && /\.svg$/i.test(new URL(url).pathname);
+    if (mime !== 'image/svg+xml' && !named && !SVG_ROOT.test(bytes.toString('utf8', 0, 4096))) return { problem: NOT_A_PICTURE };
     if (bytes.length > MAX_FILE_BYTES) return { problem: tooLarge(MAX_FILE_BYTES) };
     try {
-      sanitizeSvg(bytes);
+      runInNewContext('check()', { check: () => void sanitizeSvg(bytes) }, { timeout: SVG_CHECK_MS });
     } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') return { problem: 'This SVG is too complex to import.' };
       return { problem: `This SVG can’t be imported: ${(e as Error).message.replace(/\.$/, '')}.` };
     }
     return { ext: '.svg' };
@@ -122,7 +130,7 @@ async function one(url: string, dir: string, signal: AbortSignal, opts: UrlImage
     };
     const got = await Promise.race([(opts.fetchImage ?? platformFetchImage)(url, MAX_PHOTO_BYTES, ended, check), over]);
     const bytes = got.bytes ? Buffer.from(got.bytes.buffer, got.bytes.byteOffset, got.bytes.byteLength) : Buffer.alloc(0);
-    const picture = pictureIn(bytes, got.mime.split(';')[0].trim().toLowerCase());
+    const picture = pictureIn(bytes, got.mime.split(';')[0].trim().toLowerCase(), hop);
     if ('problem' in picture) return { url, problem: picture.problem };
     await mkdir(dir, { mode: 0o700 });
     const path = join(dir, fileName(url, picture.ext));

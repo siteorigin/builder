@@ -11,13 +11,21 @@ import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { isLocalAddress } from './sources/protocol';
 import { systemLookup, type Lookup } from './sources/fetch-image';
 
-const DECODERS: Readonly<Record<string, () => NodeJS.ReadWriteStream>> = { gzip: createGunzip, deflate: createInflate, br: createBrotliDecompress };
+const DECODERS: Readonly<Record<string, () => NodeJS.ReadWriteStream>> = { gzip: createGunzip, 'x-gzip': createGunzip, deflate: createInflate, br: createBrotliDecompress };
+
+/**
+ * Whether a picture may be asked for at `port`: the web's own, and any other past the system's, except the ones browsers
+ * refuse because another service listens there, which a request could be made to speak to.
+ */
+const OTHER_SERVICES = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+const webPort = (port: string) => !port || port === '80' || port === '443' || (Number(port) >= 1024 && !OTHER_SERVICES.has(Number(port)));
 
 export const createCheckedFetch =
   (resolve: Lookup = systemLookup, isLocal: (ip: string) => boolean = isLocalAddress): typeof fetch =>
   (input, init) =>
     new Promise<Response>((done, fail) => {
       const url = new URL(String(input));
+      if (!webPort(url.port)) return fail(new Error('not a port the web uses'));
       const lookup: LookupFunction = (host, opts, cb) => {
         resolve(host).then(
           (found) => {
@@ -36,6 +44,11 @@ export const createCheckedFetch =
         headers: { accept: 'image/*,*/*;q=0.5', 'accept-encoding': 'identity', 'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)' }
       });
       req.on('error', fail);
+      // A server that answers by changing the protocol sends no picture, and no response either.
+      req.on('upgrade', (_res, socket) => {
+        socket.destroy();
+        fail(new Error('the connection was upgraded'));
+      });
       req.on('response', (res) => {
         const status = res.statusCode ?? 0;
         // A reply with no body a Response can hold is no picture.
