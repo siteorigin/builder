@@ -3116,7 +3116,9 @@ describe('page scope (#513)', () => {
     expect(singlePageChoice(state, onHero, 'Reorganise this page so visitors see our two services before the gallery')).toEqual(current);
     expect(singlePageChoice(state, onHero, 'Move the bit about pricing above the contact details')).toEqual(current);
     // A run limited to Home is not offered another page for them either.
-    expect(singlePageChoice(state, onHome, 'Write a paragraph about our services')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Write a paragraph describing our services')).toBeNull();
+    // The run's own page is still named in lowercase, so a request for it and another page is not offered that one.
+    expect(singlePageChoice(state, onHome, 'Update home and the contact page')).toBeNull();
     // Written as the title, or as the page, they still name it.
     expect(singlePageChoice(state, onHero, 'Move this above the Services list')).toBeNull();
     expect(singlePageChoice(state, onHero, 'Copy this onto the services page')).toBeNull();
@@ -3124,6 +3126,10 @@ describe('page scope (#513)', () => {
     expect(singlePageChoice(state, onHome, 'Proofread the services page')?.pageId).toBe(services);
     expect(singlePageChoice(state, onHome, 'Proofread Services')?.pageId).toBe(services);
     expect(singlePageChoice(state, onHome, 'Fix the contact email on the Contact page')?.pageId).toBe(state.site.pageOrder.find((id) => state.pages[id].route === '/contact/'));
+    // A title in a script without capitals is named as written.
+    const caseless = structuredClone(state);
+    caseless.pages[services] = { ...caseless.pages[services], title: 'お問い合わせ' };
+    expect(singlePageChoice(caseless, onHome, 'Proofread お問い合わせ')?.pageId).toBe(services);
   });
 
   it.each([
