@@ -1259,6 +1259,8 @@ export function PostsPanel() {
   const orphaned = !!collection && !source && collection.settings.sourceId !== undefined;
   /** Syncing this collection from its source: not once it was detached meanwhile. */
   const syncingHere = !!collection && syncing === collection.settings.id && !!source && !orphaned;
+  /** Connected to a source whose first sync hasn't brought entries in: the entries come from the source, so no manual Add or Import is offered (#3187). */
+  const connectedUnsynced = !!source && !orphaned && !synced;
   /** The head's New button resumes a titled form typed for another collection, and says so. */
   const resumes = adding && !!title.trim() && !!formTarget && formTarget !== collection;
 
@@ -1756,17 +1758,17 @@ export function PostsPanel() {
         {!all && !adding && (
           <div className="posts-empty">
             <p>{isBlog ? `Write articles, news and updates. Each ${noun} gets a page of its own on the site.` : `No ${pluralNoun(noun)} yet.`}</p>
-            {canDraft && (
+            {canDraft && !connectedUnsynced && (
               <button className="btn btn-sm btn-primary" onClick={openForm}>
                 <Plus aria-hidden="true" /> {isBlog ? `Write the first ${noun}` : `Add the first ${noun}`}
               </button>
             )}
-            {canImport && !readOnly && (
+            {canImport && !readOnly && !connectedUnsynced && (
               <button className="btn btn-sm" {...menu.triggerProps('import-empty')} aria-label={`${importTitle}…`} disabled={reading} onClick={(e) => openImport(e.currentTarget)}>
                 <FileDown aria-hidden="true" /> Import…
               </button>
             )}
-            {!dated && !readOnly && (
+            {!dated && !readOnly && !connectedUnsynced && (
               <Tooltip state="A spreadsheet (.csv) or JSON file, a row for each entry">
                 <button className="btn btn-sm" aria-label={`Import from a file into ${collection.settings.name}…`} data-testid="records-import-empty" disabled={reading} onClick={() => void importRecords(collection.settings.id)}>
                   <FileDown aria-hidden="true" /> {reading ? 'Reading…' : 'Import from a file…'}
