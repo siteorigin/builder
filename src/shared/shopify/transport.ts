@@ -20,7 +20,7 @@ import { publicTokenProblem, shopifyConnectionProblem, storefrontEndpoint, type 
 export type StorefrontAuth = { kind: 'tokenless' } | { kind: 'public'; token: string } | { kind: 'private'; token: string; buyerIp?: string };
 
 export type StorefrontErrorKind =
-  /** The caller cancelled it. */
+  /** The caller canceled it. */
   | 'aborted'
   /** No answer in time. */
   | 'timeout'
@@ -199,7 +199,7 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
       retryAfter
     });
     /**
-     * `work`, or a rejection as soon as the attempt is cancelled or times out, so the attempt ends on time even when a
+     * `work`, or a rejection as soon as the attempt is canceled or times out, so the attempt ends on time even when a
      * fetch or a body ignores its signal.
      */
     const bounded = <R>(work: Promise<R>, late?: (value: R) => void) =>
@@ -234,7 +234,7 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
       try {
         res = await bounded(send(endpoint, { method: 'POST', headers, body, signal: controller.signal, redirect: 'manual' }), discard);
       } catch {
-        if (request.signal?.aborted) return fail('aborted', 'the request was cancelled.');
+        if (request.signal?.aborted) return fail('aborted', 'the request was canceled.');
         if (timedOut) return fail('timeout', `no answer within ${timeoutMs} ms.`);
         return fail('network', 'the store could not be reached.');
       }
@@ -260,7 +260,7 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
       try {
         text = await bounded(res.text());
       } catch {
-        if (request.signal?.aborted) return fail('aborted', 'the request was cancelled.');
+        if (request.signal?.aborted) return fail('aborted', 'the request was canceled.');
         if (timedOut) return fail('timeout', `no answer within ${timeoutMs} ms.`);
         return fail('network', 'the answer was cut off.', { status: res.status });
       }
@@ -294,7 +294,7 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
     const body = JSON.stringify({ query: request.document, variables: request.variables });
     const tries = request.mutation ? 1 : retries + 1;
     for (let n = 1; ; n++) {
-      if (request.signal?.aborted) throw new StorefrontError('aborted', operation, `Shopify ${operation}: the request was cancelled.`);
+      if (request.signal?.aborted) throw new StorefrontError('aborted', operation, `Shopify ${operation}: the request was canceled.`);
       const out = await attempt<T>(request, operation, body);
       if ('data' in out) return out.data;
       if (!out.error.retryable || n >= tries) throw out.error;
@@ -302,7 +302,7 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
       try {
         await wait(backoff, request.signal);
       } catch {
-        throw new StorefrontError('aborted', operation, `Shopify ${operation}: the request was cancelled.`);
+        throw new StorefrontError('aborted', operation, `Shopify ${operation}: the request was canceled.`);
       }
     }
   };
