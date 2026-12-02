@@ -29,6 +29,7 @@ import { chosenReach, itemReachKey, reachByItem, showReach } from '../../src/ren
 import { spacingOf, spaceSizes } from '../../src/renderer/src/lib/payload';
 import { projectDesign } from './fixtures/packs';
 import { placeOnHome, splitHero } from './fixtures/inspector-workflows-designs';
+import { addArticleList } from './fixtures/articles-designs';
 
 // The foundation theme's spacing scale, as the page measures it at a desktop width.
 const SCALE: SpaceStop[] = [
@@ -243,8 +244,8 @@ describe('spacingTarget: the styles a drag writes', () => {
 
   it('shows an article card\u2019s change on every article of a news list, which it styles all at once', () => {
     let s = fresh();
-    s = apply(s, [{ type: 'node.insert', owner: owner(s), componentId: 'content.news' }]);
-    const t = spacingTarget(s, part(s, 'content.news', 'card', 'pg_article'))!;
+    s = apply(s, [{ type: 'node.insert', owner: owner(s), definitionId: addArticleList(s) }]);
+    const t = spacingTarget(s, part(s, 'test.article-list', 'card', 'pg_article'))!;
     expect(t).toMatchObject({ partId: 'card', everyItem: true });
     expect(t.itemId).toBeUndefined();
   });
