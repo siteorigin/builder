@@ -1559,7 +1559,10 @@ describe('each host’s own redirect and header files (#2642)', () => {
     writeFileSync(join(project, 'static/.htaccess'), 'php_value upload_max_filesize 64M\n');
     expect(await hostRulesStop(project, live, 'web-server')).toBe('The website has its own static/.htaccess, which would take the place of the redirect rules SiteOrigin Builder writes for Apache and LiteSpeed, so nothing was published. Delete or rename it (moving the lines you need into the host’s own settings), then publish again.');
     // Nor when Apache's rules could hold none of the site's old addresses (unwrittenApacheRules).
-    expect(await hostRulesStop(project, applyOperations(createStarterState('business', 'Bookshop', false), [{ type: 'redirect.add', from: '/old/', to: 'https://example.com/a%2Fb' }]).state, 'web-server')).toBeNull();
+    const unwritable = applyOperations(createStarterState('business', 'Bookshop', false), [{ type: 'redirect.add', from: '/old/', to: 'https://example.com/a%2Fb' }]).state;
+    expect(await hostRulesStop(project, unwritable, 'web-server')).toBeNull();
+    // Whatever the site's sub-path is called: only a rule counts, never a path that names one.
+    expect(await hostRulesStop(project, applyOperations(unwritable, [{ type: 'site.update', baseUrl: 'https://example.com/RedirectMatch' }]).state, 'web-server')).toBeNull();
     listed({ files: { 'static/.htaccess': 'hash' } });
     expect(await hostRulesStop(project, live, 'web-server')).toBeNull();
   });

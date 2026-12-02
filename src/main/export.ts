@@ -2108,7 +2108,7 @@ export async function deliverVercelConfig(project: string, out: string, live: Pr
 export async function hostRulesStop(project: string, live: ProjectState, provider: HostingProviderId): Promise<string | null> {
   if (provider === 'vercel' || generateHostRedirects(live) === null) return null;
   // Apache's file holds a rule only for an old address it can write (unwrittenApacheRules).
-  if (provider === 'web-server' && !generateHtaccess(live)?.includes('RedirectMatch')) return null;
+  if (provider === 'web-server' && !/^[ \t]*RedirectMatch[ \t]/m.test(generateHtaccess(live) ?? '')) return null;
   const file = provider === 'web-server' ? HTACCESS_FILE : HOST_REDIRECTS_FILE;
   const host = provider === 'web-server' ? 'Apache and LiteSpeed' : provider === 'netlify' ? 'Netlify' : 'Cloudflare Pages';
   let manifest: { files?: Record<string, string>; pending?: Record<string, string> } = {};
