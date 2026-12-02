@@ -22,7 +22,7 @@ import {
   it,
 } from "vitest";
 import type { ProjectState } from "@shared/types";
-import { todayArticleDate } from "@shared/articles";
+import { todayDate } from "@shared/dates";
 import { createStarterState } from "@catalogue/starters";
 import { run } from "./fixtures/seo-site";
 
@@ -119,7 +119,7 @@ const site = (change?: (state: ProjectState) => void): ProjectState => {
       collectionId: "posts",
       entryId: "en_spring",
       title: "Spring classes",
-      publishedAt: todayArticleDate(),
+      publishedAt: todayDate(),
       draft: false,
     },
   );
