@@ -13,6 +13,7 @@ import { validateState } from '@engine/validate';
 import { defFile, generateManagedComponent } from '@generator/index';
 import { executeTool, toolDefinitions } from '@agent/tools';
 import { OP_REACH } from '@agent/scope';
+import { structuralLooks, structuralResets } from '../../src/renderer/src/lib/structural-styles';
 import { ProjectSession } from '../../src/main/project/session';
 import { foundationDesign } from './fixtures/packs';
 
@@ -170,6 +171,55 @@ describe('component.upsert: building a managed component in one operation (#358)
     // Object-prototype names are never node IDs.
     expect(validateOperation({ ...op, nodes: [...op.nodes, { kind: 'divider', id: 'constructor' }] }).ok).toBe(false);
     expect(() => applyOperations(createStarterState('blank', 'Expo', false), [{ ...op, nodes: [{ kind: 'element', id: 'toString', children: [] }] } as EditOperation])).toThrow(/cannot be a node ID/);
+  });
+
+  it('takes no styles on a list or a slot, which render no element of their own (#3091)', () => {
+    const op = pricing();
+    for (const id of ['plans', 'notes']) {
+      const styled = { ...op, nodes: op.nodes.map((n) => (n.id === id ? { ...n, styles: { base: { layout: 'grid', columns: 3 } } } : n)) } as EditOperation;
+      const checked = validateOperation(styled);
+      expect(checked.ok, id).toBe(false);
+      expect(!checked.ok && checked.message, id).toMatch(/nodes\.\d+.*styles/);
+      // A batch that skips the operation checks is refused by the engine, which stores what node.setStyle would.
+      expect(() => applyOperations(createStarterState('blank', 'Expo', false), [styled]), id).toThrow(/render no element of their own/);
+    }
+  });
+
+  it('reports styles a hand edit leaves on a list or a slot (#3091)', () => {
+    const st = applyOperations(createStarterState('blank', 'Expo', false), [pricing()]).state;
+    const def = Object.values(st.components).find((d) => d.name === 'Pricing table')!;
+    expect(errors(st)).toEqual([]);
+    def.tree!.nodes.plans.styles = { base: { layout: 'grid', columns: 3 } };
+    def.tree!.nodes.notes.styles = { base: { gap: { token: 'space.md' } } };
+    expect(errors(st).map((d) => [d.code, d.nodeId]).sort()).toEqual([['REPEAT_STYLES', 'plans'], ['SLOT_STYLES', 'notes']]);
+  });
+
+  it('reports a look that styles a list, and lets its rule be cleared (#3091)', () => {
+    const st = applyOperations(createStarterState('blank', 'Expo', false), [pricing()]).state;
+    const id = Object.values(st.components).find((d) => d.name === 'Pricing table')!.id;
+    const owner = { kind: 'component' as const, id };
+    expect(() => applyOperations(st, [{ type: 'node.setStyle', owner, nodeId: 'plans', variant: 'grid', axis: 'layout', scope: 'desktop', property: 'columns', value: 2 }])).toThrow(/render no element of their own/);
+    // As a package import could store it.
+    st.components[id].variantAxes!.layout.options.grid.styles = { plans: { desktop: { columns: 2 } } };
+    expect(errors(st).map((d) => [d.code, d.nodeId])).toEqual([['REPEAT_STYLES', 'plans']]);
+    const cleared = applyOperations(st, [{ type: 'node.setStyle', owner, nodeId: 'plans', variant: 'grid', axis: 'layout', scope: 'desktop', property: 'columns', value: null }]).state;
+    expect(cleared.components[id].variantAxes!.layout.options.grid.styles).toBeUndefined();
+    expect(errors(cleared)).toEqual([]);
+    // Or the whole rule at once, as the Inspector's Clear does.
+    st.components[id].variantAxes!.layout.options.grid.styles = { plans: { desktop: { columns: 2 } }, list: { desktop: { columns: 4 } } };
+    const reset = applyOperations(st, [{ type: 'node.resetStyles', owner, nodeId: 'plans', variant: 'grid', axis: 'layout' }]).state;
+    expect(reset.components[id].variantAxes!.layout.options.grid.styles).toEqual({ list: { desktop: { columns: 4 } } });
+    expect(errors(reset)).toEqual([]);
+    // The Inspector's Clear: the list's own styles and every look's rule on it, in one change, skipping a look the
+    // engine cannot name (its ID could not be generated) rather than failing the whole change on it.
+    st.components[id].variantAxes!.layout.options.stack.styles = { plans: { base: { gap: { token: 'space.sm' } } } };
+    st.components[id].variantAxes!.layout.options['old grid'] = { label: 'Old grid', styles: { plans: { base: { gap: '1px' } } } };
+    st.components[id].tree!.nodes.plans.styles = { base: { layout: 'grid' } };
+    expect(structuralLooks(st.components[id], 'plans')).toEqual([{ axis: 'layout', option: 'stack' }, { axis: 'layout', option: 'grid' }]);
+    const clear = applyOperations(st, structuralResets(st.components[id], owner, 'plans')).state;
+    expect(clear.components[id].tree!.nodes.plans).not.toHaveProperty('styles');
+    expect(clear.components[id].variantAxes!.layout.options.stack.styles).toBeUndefined();
+    expect(clear.components[id].variantAxes!.layout.options.grid.styles).toEqual({ list: { desktop: { columns: 4 } } });
   });
 
   it('refuses a design that breaks its root, its bindings, its slots or its parts, and changes nothing', async () => {

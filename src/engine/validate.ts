@@ -1705,6 +1705,16 @@ function nodeStructure(styles: StyleContext, lookups: Map<string, (nodeId: strin
     // A page or the shared header and footer has no UI state to open a dialog with (a design's are checked with its state).
     if (!def && (n as { overlay?: unknown }).overlay !== undefined)
       out.push({ severity: 'error', code: 'OVERLAY_INVALID', message: `${label}: ${nodeLabel(n)} shows over the page as a dialog or drawer, which only a container in a component’s design can.`, owner, nodeId: n.id, site: `${n.id}|overlay` });
+    // A list or a slot renders what it holds and no element of its own, so styles on one would show nowhere (#3091).
+    if ((n.kind === 'repeat' || n.kind === 'slot') && n.styles != null)
+      out.push({
+        severity: 'error',
+        code: n.kind === 'repeat' ? 'REPEAT_STYLES' : 'SLOT_STYLES',
+        message: `${label}: ${n.kind === 'repeat' ? 'a list' : 'a slot'} renders no element of its own, so the styles on it show nowhere. Style the container around it to lay out its items, or an element inside it to style each one.`,
+        owner,
+        nodeId: n.id,
+        site: `${n.id}|styles`
+      });
     if (n.kind === 'slot' && !def) out.push({ severity: 'error', code: 'SLOT_INVALID', message: `${label}: slots can only be placed inside a component definition.`, owner, nodeId: n.id });
     // Properties and list items belong to a component: a page or the shared header and footer has none to show. A
     // collection loop shows entries anywhere, and what its elements read of them is checked with it (below).
@@ -1779,6 +1789,16 @@ function designStructure(styles: StyleContext, { owner, tree, label }: CheckedTr
   for (const { axis, id, option: v } of variantOptions(def))
     for (const [nid, st] of Object.entries(v.styles ?? {})) {
       const styled = Object.hasOwn(tree.nodes, nid) ? tree.nodes[nid] : undefined;
+      // A list or a slot renders no element of its own for the look's rule to style (#3091).
+      if (st != null && styled && (styled.kind === 'repeat' || styled.kind === 'slot'))
+        out.push({
+          severity: 'error',
+          code: styled.kind === 'repeat' ? 'REPEAT_STYLES' : 'SLOT_STYLES',
+          message: `${label}: its ${id} look styles ${styled.kind === 'repeat' ? 'a list' : 'a slot'}, which renders no element of its own, so those styles show nowhere. Style the container around it, or an element inside it.`,
+          owner,
+          nodeId: nid,
+          site: `${nid}|variant:${axis}:${id}`
+        });
       checkStyles(st, label, owner, nid, `variant:${axis}:${id}`, group(nid) !== null, styled ? `${nodeLabel(styled)} in its ${id} look` : 'a node', def.kind === 'managed' ? { def, node: styled } : undefined);
     }
   if (!variantIdsValid(def)) out.push({ severity: 'warning', code: 'VARIANT_ID_INVALID', message: `${label}: a variant name uses characters that cannot be generated, so that variant is ignored.`, owner });
