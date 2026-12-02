@@ -222,7 +222,7 @@
   .version-pinned { color: var(--accent-text); font-weight: 500; }
   .version-pinned svg { width: 11px; height: 11px; vertical-align: -1px; }
   .version-tools { display: flex; flex: none; gap: 2px; }
-  .version-tools .icon-btn { color: var(--text-2); }
+  .version-tools .icon-btn:not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
   .version-tools .icon-btn:hover:not(:disabled, [aria-disabled='true']) { color: var(--text); }
   .version-tools .icon-btn[aria-disabled='true'] { color: var(--disabled-ink); cursor: not-allowed; }
   .version-tools .icon-btn.version-rename-save { color: var(--accent-text); }

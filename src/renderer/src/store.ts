@@ -392,6 +392,8 @@ export interface State {
    */
   previewScheme: PreviewScheme;
   zoom: number | 'fit';
+  /** The scale Fit to window draws the page at, in whole percent (from the canvas's width), so Zoom can name it. */
+  fitScale: number | null;
   mode: 'edit' | 'preview';
   /** The sidebar's list, or null while the sidebar is hidden. */
   leftTab: LeftTab | null;
@@ -724,6 +726,7 @@ const live = create<State>((set) => ({
   viewport: 1280,
   previewScheme: 'system',
   zoom: 'fit',
+  fitScale: null,
   mode: 'edit',
   leftTab: 'pages',
   workspace: null,

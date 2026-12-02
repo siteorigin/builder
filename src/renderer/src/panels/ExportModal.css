@@ -289,7 +289,8 @@
   /* Client review pages (#1134): folded under the exports' setup, opened to capture pages and save an edition as one file. */
   .client-review { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
   .client-review-title { margin: 0; font-size: 13px; font-weight: 600; }
-  .client-review-toggle { gap: 4px; margin-left: -6px; padding-left: 4px; font-weight: 600; color: var(--text); }
+  .client-review-toggle { gap: 4px; margin-left: -6px; padding-left: 4px; font-weight: 600; }
+  .client-review-toggle:not(:disabled, [aria-disabled='true']) { color: var(--text); }
   .client-review-toggle[aria-expanded='true'] > svg { transform: rotate(90deg); }
   .client-review-body { display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
   .client-review-body[hidden] { display: none; }

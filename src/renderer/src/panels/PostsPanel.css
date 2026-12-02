@@ -181,9 +181,11 @@
   .posts-head-main h3 { flex: 1; min-width: 0; font-size: 15px; line-height: 20px; letter-spacing: -0.005em; }
   /* Beside New, the title gives way last: whole up to half the line, so New's label is what shortens. */
   .posts-head-main:has(> .posts-head-add) h3 { flex: 0 0 auto; max-width: 50%; }
-  .posts-panel .panel-head .btn.posts-head-add { flex: 0 1 auto; min-width: 0; margin-left: auto; gap: 5px; padding: 0 7px 0 5px; font-size: 12px; color: var(--text-2); }
+  .posts-panel .panel-head .btn.posts-head-add { flex: 0 1 auto; min-width: 0; margin-left: auto; gap: 5px; padding: 0 7px 0 5px; font-size: 12px; }
+  .posts-panel .panel-head .btn.posts-head-add:not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
   .posts-head-add > .posts-head-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .posts-head-menu, .posts-head-options { flex: none; color: var(--text-2); }
+  .posts-head-menu, .posts-head-options { flex: none; }
+  :is(.posts-head-menu, .posts-head-options):not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
   /* Content's top level: the project's collections, a row each with its counts, opening its entries. The one the entries
      were last shown for is current: its glyph takes the accent and its name the weight, without the open-entry fill. */
   .content-collections { list-style: none; margin: 0; }

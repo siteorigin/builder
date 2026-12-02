@@ -39,7 +39,8 @@
   .find-fact-chosen { color: var(--text); font-weight: 500; }
   /* While the results pane speaks for an empty search, the status line stays for screen readers only. */
   .find-status.quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .find-status .btn { flex: none; color: var(--text-2); }
+  .find-status .btn { flex: none; }
+  .find-status .btn:not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
   .find-status .btn:hover:not(:disabled) { color: var(--text); }
   .find-status .btn svg { width: 14px; height: 14px; }
   .find-jump { display: flex; flex-wrap: wrap; gap: 6px; flex: none; max-height: 64px; margin: -3px -3px -5px; padding: 3px; overflow-y: auto; scroll-padding-block: 3px; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
@@ -86,13 +87,16 @@
   .find-match { display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px 7px 12px; }
   .find-match + .find-match { border-top: 1px solid var(--border); }
   .find-match:hover { background: var(--hover); }
+  /* A tinted row's unavailable Open keeps 3:1 on the tint (tokens.css). */
+  .find-match:is(:hover, .recent, .refused) { --disabled-ink: var(--disabled-ink-tinted); }
   .find-match.blocked { background: color-mix(in srgb, var(--panel-2) 60%, var(--raised)); }
   .find-match.refused { background: color-mix(in srgb, var(--red) 6%, var(--raised)); }
   .find-match.recent { background: var(--accent-soft); }
   .find-match:is(:hover, .recent, .refused) :is(.find-where, .find-nth) { color: var(--text-2); }
   .find-match:is(:hover, .recent, .refused) .find-kind:not(.find-recent) { background: var(--raised); }
   @media (forced-colors: none) { .find-match:is(:hover, .recent, .refused) .find-check input:not(:checked, :indeterminate, :disabled) { border-color: var(--text-2); } }
-  .find-match > .btn { flex: none; color: var(--text-2); }
+  .find-match > .btn { flex: none; }
+  .find-match > .btn:not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
   .find-match > .btn:hover:not(:disabled, [aria-disabled='true']) { color: var(--text); }
   .find-check { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; margin-left: -4px; }
   .find-lock { color: var(--text-2); }

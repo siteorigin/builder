@@ -267,10 +267,11 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await canvasControls(), 'the SEO view over the preview').toEqual(none);
   });
 
-  it('drops More from a narrow window while the canvas is covered, App settings being in the App menu (#2887, #2888)', async () => {
+  it("drops the combined Zoom menu from a narrow window while the canvas is covered, App settings being in the App menu (#2887, #2888)", async () => {
     await dualPalette();
     await page.setViewportSize({ width: 1000, height: 800 });
-    const more = page.getByRole('button', { name: 'More', exact: true });
+    // A narrow window puts Preview colors into Zoom's menu.
+    const more = page.getByRole('button', { name: /^Zoom: .*; preview colors: / });
     const rows = () => page.locator('[role="menu"]').innerText();
     await more.click();
     expect(await rows()).toMatch(/Zoom[\s\S]*Fit to window[\s\S]*Preview colors[\s\S]*Dark colors/);
@@ -285,7 +286,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
       expect(await more.count(), cover).toBe(0);
       await set({ leftTab: 'layers' });
     }
-    // An entry previewed in the site shows the canvas, and More has its zoom and colors again.
+    // An entry previewed in the site shows the canvas, and Zoom's menu has its zoom and colors again.
     await set({ leftTab: 'posts', post, postView: 'preview', mode: 'preview', postPreviewAt: null });
     await more.click();
     expect(await rows()).toMatch(/Fit to window[\s\S]*Dark colors/);
