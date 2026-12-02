@@ -259,8 +259,8 @@ export function asksToImportImages(text: string): boolean {
 export function addressesIn(text: string): string[] {
   return [...text.matchAll(/https?:\/\/[^\s<>"'`“”]+/gi)].flatMap((m) => {
     let a = m[0];
-    // None is this long, and the tool takes none that is.
-    if (a.length > 2048) return [];
+    // The tool takes none longer than 2048 characters: what closes the sentence may be more.
+    if (a.length > 2100) return [];
     const before = text[m.index - 1];
     const after = text[m.index + a.length];
     // Between marks of its own it is whole; otherwise without what closes the sentence, or brackets it did not open.

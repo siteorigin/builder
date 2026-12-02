@@ -938,7 +938,7 @@ function refuseOverPixelLimit(p: PreparedFile, refuse: Refusal): void {
  */
 async function refuseOthersFiles(projectDir: string, hash: string, files: PendingFile[], library: AssetRecord[], refuse: Refusal): Promise<void> {
   const taken = () => refuse('it would take the place of another image.');
-  const claimed = new Set(library.filter((a) => a.hash !== hash).flatMap((a) => [a.file, ...(a.variants ?? []).map((v) => v.file)]));
+  const claimed = new Set(library.filter((a) => a.hash !== hash).flatMap((a) => [a.file, ...(Array.isArray(a.variants) ? a.variants : []).map((v) => v?.file)]).filter((f) => typeof f === 'string'));
   if (files.some((f) => claimed.has(f.rel))) throw taken();
   for (const [n, f] of files.entries()) {
     const at = safeJoin(projectDir, f.rel);
