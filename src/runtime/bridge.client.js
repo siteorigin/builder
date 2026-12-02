@@ -5380,7 +5380,19 @@ async function inspect(deadline, readableBy = deadline + 1500, opts = {}) {
   const h1 = document.querySelectorAll('h1').length;
   if (h1 !== 1 && !preview) issues.push({ kind: 'heading-structure', message: `The page has ${h1} h1 headings (expected 1).` });
   // An <a> without href is a placeholder (a menu link with nowhere to go yet), not a link to name.
-  for (const a of document.querySelectorAll('a[href]')) if ((!within || within(a)) && !a.textContent.trim() && !a.getAttribute('aria-label')) issues.push({ kind: 'empty-link', ...at(a), message: 'A link has no accessible name.' });
+  // A link is named by its text, aria-label, aria-labelledby, title, or a descendant image alt or labelled svg;
+  // content under aria-hidden gives no name.
+  const hasName = (el, viaRef) => {
+    if (!viaRef && el.getAttribute('aria-hidden') === 'true') return false;
+    if ((el.getAttribute('aria-label') || '').trim()) return true;
+    for (const id of (el.getAttribute('aria-labelledby') || '').split(/\s+/)) { const t = id && document.getElementById(id); if (t && t !== el && hasName(t, true)) return true; }
+    if (el.tagName === 'IMG') return !!(el.getAttribute('alt') || '').trim();
+    if (el.tagName === 'svg' && [...el.children].some((c) => c.tagName === 'title' && c.textContent.trim())) return true;
+    for (const n of el.childNodes) if (n.nodeType === 3 ? n.nodeValue.trim() : n.nodeType === 1 && n.tagName !== 'title' && hasName(n, false)) return true;
+    return false;
+  };
+  const linkNamed = (a) => hasName(a, false) || !!(a.getAttribute('title') || '').trim();
+  for (const a of document.querySelectorAll('a[href]')) if ((!within || within(a)) && !linkNamed(a)) issues.push({ kind: 'empty-link', ...at(a), message: 'A link has no accessible name.' });
   // The readability checks measure pages of the site: a component shown on its own has sample content in a
   // made-up page, with nothing there an edit could address, unless the AI asks for it to check the design itself.
   const readable = preview && !opts.readability ? null : readability(vw, readableBy, within);
