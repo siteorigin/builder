@@ -998,10 +998,37 @@ export type HostingEnvResult = { ok: true; variables: HostingEnvVariable[] } | H
  * author `entered`, or to the one the project's `.env` holds (`local`), which never leaves the main process. Only a
  * name src/env-names.json declares.
  */
-export type HostingSetEnvRequest = { bindingId: string; name: string } & ({ source: 'entered'; value: string } | { source: 'local' });
+export type HostingSetEnvRequest = { bindingId: string; name: string } & ({ source: 'entered'; value: string } | { source: 'local'; allow?: string });
+
+/**
+ * The kind of development value a `.env` value looks like (#3203): a payment provider's `test-key`, a `sandbox`
+ * account's, or a `local` address on this computer. A value sent from `.env` that looks like one is sent only once the
+ * author confirms it: HostingSetEnvRequest's `allow`, the `confirm` its HostingEnvValueFailure gave.
+ */
+export type HostingEnvValueWarning = 'test-key' | 'sandbox' | 'local';
+
+/** What the dialog says of a value of each kind, after the variable's name: never any part of the value. */
+export const ENV_VALUE_WARNING_TEXT: Record<HostingEnvValueWarning, string> = {
+  'test-key': 'looks like a test key',
+  sandbox: 'looks like a sandbox value',
+  local: 'points to an address only this computer can reach'
+};
+
+/**
+ * A value in `.env` that looks like one for development (#3203): nothing was sent. The author sends it anyway, with
+ * `confirm` as the request's `allow`, or enters another value. Only the kind is said, never the value or any part of
+ * it. `confirm` is opaque, and stands for this value alone: one changed in `.env` since is asked about again.
+ */
+export interface HostingEnvValueFailure {
+  ok: false;
+  code: 'dev-value';
+  message: string;
+  warning: HostingEnvValueWarning;
+  confirm: string;
+}
 
 /** What setting a variable did; never its value. `outcome-unknown`: the host may or may not have the new value. */
-export type HostingSetEnvResult = { ok: true; variable: HostingEnvVariable } | HostingFailure;
+export type HostingSetEnvResult = { ok: true; variable: HostingEnvVariable } | HostingFailure | HostingEnvValueFailure;
 
 /** Remove one variable from the project's target (its binding's ID, as the author confirmed it) (#3202): a declared name. */
 export interface HostingRemoveEnvRequest {

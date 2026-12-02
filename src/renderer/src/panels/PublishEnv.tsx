@@ -10,9 +10,9 @@
  * from .env on this computer as it is published. Its review is of those alone, here (`review: 'local'`): whether .env
  * gives each a value, and a publish with one missing asks first in the same way. They are set in API endpoints.
  */
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert, CircleCheck, Info } from 'lucide-react';
-import { connectedAccount, HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingEnvVariable, type HostingProviderId, type HostingPublishMode, type HostingRemoveEnvResult, type HostingSetEnvRequest } from '@shared/hosting';
+import { connectedAccount, ENV_VALUE_WARNING_TEXT, HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingEnvValueWarning, type HostingEnvVariable, type HostingProviderId, type HostingPublishMode, type HostingRemoveEnvResult, type HostingSetEnvRequest } from '@shared/hosting';
 import { isPublicEnvName } from '@shared/endpoint-env';
 import { api, confirmDialog, useStore, withdrawConfirm } from '../store';
 import { siteSectionShown } from '../lib/site-settings';
@@ -58,6 +58,19 @@ export function keptText(names: readonly string[], host: string, removed: readon
 export const removedWhen = (provider: HostingProviderId | undefined, host: string): string =>
   provider === 'cloudflare' ? 'Cloudflare deploys the Worker again without it straight away.' : `The live site stops getting it from ${host} the next time it is published.`;
 
+/** What the risk of each kind of development value is, as the question before sending one says it (#3203). */
+const ENV_VALUE_RISK: Record<HostingEnvValueWarning, string> = {
+  'test-key': 'Payments and other calls the live site makes with a test key aren’t real, so it may seem to work while nothing is charged or sent.',
+  sandbox: 'The live site would make its calls to the provider’s sandbox, not to your live account.',
+  local: 'An address on this computer can’t be reached from the host, so an endpoint that uses it will fail on the live site.'
+};
+
+/**
+ * What setting a variable came to: `sent`, the host has it; `failed`, it said why (in `failures`); `enter-value`, the
+ * author chose to enter a value instead of sending the one in .env; `stopped`, nothing was asked or sent.
+ */
+export type EnvSetOutcome = 'sent' | 'failed' | 'enter-value' | 'stopped';
+
 /**
  * Where the target's variables are reviewed: on its host, for a full site at a connected host that can read and set
  * them; on this computer, for a static website's public variables, which it has built in from .env here (#3041).
@@ -86,7 +99,11 @@ export interface HostingEnvState {
   /** What setting each variable last came to, when it failed: the host's remedy where its adapter gave one. */
   failures: Record<string, string>;
   refresh(): void;
-  set(request: { name: string } & ({ source: 'entered'; value: string } | { source: 'local' })): Promise<boolean>;
+  /**
+   * Set one variable on the host. A value sent from .env that looks like one for development (#3203) is sent only once
+   * the author says to send it anyway; they may choose to enter a different value instead.
+   */
+  set(request: { name: string } & ({ source: 'entered'; value: string } | { source: 'local' })): Promise<EnvSetOutcome>;
   /** Ask the author to confirm removing `name` from the host, then remove it: true once the host no longer has it. */
   remove(name: string): Promise<boolean>;
   /**
@@ -156,13 +173,17 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   const scoped = useRef(scope);
   scoped.current = scope;
   // False once the dialog goes: a read or a question still on its way then asks nothing.
+  // Marked as the dialog's layout goes, before an answer still on its way can be read as one for a dialog still there.
   const mounted = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => void (mounted.current = false);
   }, []);
   const stopping = useRef(hosting.stopping);
   stopping.current = hosting.stopping;
+  // A target being chosen in place of this one: nothing is sent to the one going.
+  const held = useRef(hosting.held);
+  held.current = hosting.held;
   // Each read's number: one asked before a later read, or before a variable was set since, is dropped.
   const reads = useRef(0);
   const savingNow = useRef<string | null>(null);
@@ -172,6 +193,8 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   const asking = useRef<string | null>(null);
   // The same, for a removal being confirmed.
   const askingRemove = useRef<string | null>(null);
+  // The question about a development value in .env (#3203), taken back the same way, or as a publish starts.
+  const valueAsking = useRef<string | null>(null);
 
   const apply = useCallback((at: string, n: number, r: EnvRead | null) => {
     if (n !== reads.current || live.current !== at) return false;
@@ -212,11 +235,11 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   }, [key, refresh]);
 
   const set = useCallback(
-    async (request: { name: string } & ({ source: 'entered'; value: string } | { source: 'local' })): Promise<boolean> => {
+    async (request: { name: string } & ({ source: 'entered'; value: string } | { source: 'local' })): Promise<EnvSetOutcome> => {
       const at = live.current;
       const within = scoped.current;
       // Only a host's variables are set from here: a static website's are set in API endpoints.
-      if (!at || reviewNow.current !== 'host' || savingNow.current || busy.current) return false;
+      if (!at || reviewNow.current !== 'host' || savingNow.current || busy.current) return 'stopped';
       const bindingId = at.slice(at.indexOf('\n') + 1);
       const { name } = request;
       savingNow.current = name;
@@ -224,23 +247,52 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       setFailures(({ [name]: _gone, ...rest }) => rest);
       // A read still on its way was asked before this: it would bring the variable as it was.
       reads.current++;
+      // Still the dialog, target and moment it was asked in: nothing is asked or sent once any of them goes.
+      const here = () => mounted.current && live.current === at && !busy.current && !stopping.current && !held.current;
       try {
-        const asked: HostingSetEnvRequest = request.source === 'entered' ? { bindingId, name, source: 'entered', value: request.value } : { bindingId, name, source: 'local' };
-        const r = await api.project.hostingSetEnv(asked).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be set on the host.` }));
-        // Set on the target, whatever the dialog shows now: it is said for as long as that target is the project's.
-        if (r.ok && mounted.current)
-          setChanged((c) => {
-            const names = c.key === within ? c.names : [];
-            return { key: within, names: names.includes(name) ? names : [...names, name], removed: c.key === within ? c.removed.filter((n) => n !== name) : [] };
-          });
-        // One the host may or may not have set is no longer said to stay removed.
-        if (!r.ok && r.code === 'outcome-unknown' && mounted.current) setChanged((c) => (c.key === within ? { ...c, removed: c.removed.filter((n) => n !== name) } : c));
-        if (live.current !== at) return false;
-        if (r.ok) setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: true } : v)) ?? now);
-        else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be set on the host.` }));
-        // What the host has now, whatever came of it: one that may or may not have taken the value says so itself.
-        refresh();
-        return r.ok;
+        let asked: HostingSetEnvRequest = request.source === 'entered' ? { bindingId, name, source: 'entered', value: request.value } : { bindingId, name, source: 'local' };
+        for (;;) {
+          const r = await api.project.hostingSetEnv(asked).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be set on the host.` }));
+          // A value in .env that looks like one for development: nothing was sent, and the author says whether to send it.
+          if (!r.ok && r.code === 'dev-value' && asked.source === 'local') {
+            if (!here()) return 'stopped';
+            const said = Object.hasOwn(ENV_VALUE_WARNING_TEXT, r.warning) ? ENV_VALUE_WARNING_TEXT[r.warning] : null;
+            const ask = `publish-env-value-${++warnings}`;
+            valueAsking.current = ask;
+            const answer = await confirmDialog({
+              title: said ? `${name} ${said}` : r.message,
+              body: `The value of ${name} in .env on this computer may be meant for development, not the live site. Send it to ${host} anyway, or enter a different value for ${host} to use.`,
+              subject: name,
+              details: said ? [{ kind: 'risk', text: ENV_VALUE_RISK[r.warning] }] : [],
+              confirmLabel: 'Send anyway',
+              cancelLabel: 'Enter a different value',
+              tone: 'caution',
+              icon: 'warning',
+              key: ask
+            });
+            if (valueAsking.current === ask) valueAsking.current = null;
+            if (!here()) return 'stopped';
+            if (answer !== true) return answer === false ? 'enter-value' : 'stopped';
+            asked = { bindingId, name, source: 'local', allow: r.confirm };
+            // A read asked while the question was open would bring the variable as it was.
+            reads.current++;
+            continue;
+          }
+          // Set on the target, whatever the dialog shows now: it is said for as long as that target is the project's.
+          if (r.ok && mounted.current)
+            setChanged((c) => {
+              const names = c.key === within ? c.names : [];
+              return { key: within, names: names.includes(name) ? names : [...names, name], removed: c.key === within ? c.removed.filter((n) => n !== name) : [] };
+            });
+          // One the host may or may not have set is no longer said to stay removed.
+          if (!r.ok && r.code === 'outcome-unknown' && mounted.current) setChanged((c) => (c.key === within ? { ...c, removed: c.removed.filter((n) => n !== name) } : c));
+          if (live.current !== at) return 'stopped';
+          if (r.ok) setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: true } : v)) ?? now);
+          else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be set on the host.` }));
+          // What the host has now, whatever came of it: one that may or may not have taken the value says so itself.
+          refresh();
+          return r.ok ? 'sent' : 'failed';
+        }
       } finally {
         if (savingNow.current === name) {
           savingNow.current = null;
@@ -248,7 +300,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         }
       }
     },
-    [refresh]
+    [refresh, host]
   );
 
   const remove = useCallback(
@@ -376,6 +428,14 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
     },
     [key]
   );
+  // So is one about a value in .env, and as a publish starts or is called off, or another target is being chosen.
+  useEffect(
+    () => () => {
+      if (valueAsking.current) withdrawConfirm(valueAsking.current);
+      valueAsking.current = null;
+    },
+    [key, hosting.busy, hosting.stopping, hosting.held]
+  );
 
   const ours = !!scope && changed.key === scope;
   return { active, review, host, variables: active ? variables : null, problem: active ? problem : '', saving, removing: !!saving && removing, changed: ours ? changed.names : [], removed: ours ? changed.removed : [], failures: active ? failures : {}, refresh, set, remove, confirmMissing };
@@ -446,7 +506,12 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
     const typed = value;
     // Off the screen before it is sent: a value is never shown once entered.
     setValue('');
-    if (await env.set({ name: variable.name, source: 'entered', value: typed })) close();
+    if ((await env.set({ name: variable.name, source: 'entered', value: typed })) === 'sent') close();
+  };
+  // A value in .env sent only when asked; one the author would rather not send opens the field for another (#3203).
+  const sendLocal = async () => {
+    if (off) return;
+    if ((await env.set({ name: variable.name, source: 'local' })) === 'enter-value') setEditing(true);
   };
   return (
     <li ref={item} className="publish-env-row" data-testid="publish-env-row" data-name={variable.name} data-place={place} data-missing={envMissing('host', variable) || undefined}>
@@ -460,7 +525,7 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
         </span>
         <span className="publish-env-actions">
           {variable.local && !editing && (
-            <button type="button" className="btn" aria-label={`${variable.host ? 'Replace' : 'Send'} ${variable.name} from this computer’s .env`} aria-disabled={off || undefined} onClick={() => !off && void env.set({ name: variable.name, source: 'local' })}>
+            <button type="button" className="btn" aria-label={`${variable.host ? 'Replace' : 'Send'} ${variable.name} from this computer’s .env`} aria-disabled={off || undefined} onClick={() => void sendLocal()}>
               {saving ? 'Sending…' : variable.host ? 'Replace with this computer’s' : 'Send from this computer'}
             </button>
           )}

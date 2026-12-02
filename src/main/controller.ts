@@ -10,7 +10,7 @@ import { constants as fsConstants, existsSync, mkdtempSync, promises as fs, read
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
@@ -154,6 +154,7 @@ import {
   type HostingSitesResult,
   type HostingStage,
   type HostingStatusResult,
+  ENV_VALUE_WARNING_TEXT,
   WEB_SERVER_DEFAULT_PORTS,
   WEB_SERVER_BROWSE_MAX,
   WEB_SERVER_FINGERPRINT_RE,
@@ -247,6 +248,7 @@ import { fitNotePlace, NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type GuestNotes, type Live
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, endpointDigests, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
+import { envValueWarning } from './project/env-value-warning';
 import { changeEndpointVariable, LocalEnvReferenceError, localEnvOverride, publicEnvAlias, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, readPublicEnvValues, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
@@ -8827,6 +8829,15 @@ export class Controller {
    * project is not held up by one still under way.
    */
   private hostingEnvWrites = new Set<{ owner: DeployOwner }>();
+  /**
+   * What a .env value that looks like one for development is confirmed by (#3203): an HMAC under this key, known to
+   * this process alone, of the project, target, name and value. The editor gets it with the question and sends it back
+   * with Send anyway, so only the value asked about is sent: one changed in .env since is asked about again. It says
+   * nothing of the value to anything without the key, which is replaced once a confirmation is used, so none is used twice.
+   */
+  private envConfirmKey = randomBytes(32);
+  /** Each opening of a project's own part in those confirmations: one given before it was closed is none once reopened. */
+  private envConfirmOpenings = new WeakMap<object, string>();
   /** The domains being added, checked or removed at a host (#2645), held the same way. */
   private hostingDomainWrites = new Set<{ owner: DeployOwner }>();
   private settingEnv(s: ProjectSession | null): boolean {
@@ -10805,6 +10816,7 @@ export class Controller {
     if (typeof r.name !== 'string' || envNameProblem(r.name)) return { ok: false, code: 'invalid', message: 'That is not a variable’s name.' };
     const name = r.name;
     if (r.source !== 'entered' && r.source !== 'local') return { ok: false, code: 'invalid', message: 'Say where the value comes from.' };
+    if (r.source === 'local' && r.allow !== undefined && !(typeof r.allow === 'string' && /^[A-Za-z0-9_-]{43}$/.test(r.allow))) return { ok: false, code: 'invalid', message: 'That is not a confirmation to send the value.' };
     if (r.source === 'entered') {
       if (typeof r.value !== 'string') return { ok: false, code: 'invalid', message: 'A value must be text.' };
       if (r.value === '') return { ok: false, code: 'invalid', message: `Enter a value for ${name}.` };
@@ -10827,6 +10839,19 @@ export class Controller {
         if (value === null) return { ok: false, code: 'invalid', message: `${name} has no value in this project’s .env.` };
         if (value === '') return { ok: false, code: 'invalid', message: `${name} is empty in this project’s .env. Enter a value for it instead.` };
         if (envValueProblem(value)) return { ok: false, code: 'invalid', message: `${name}’s value in this project’s .env cannot be sent. Enter a value for it instead.` };
+        // One for development rather than the live site goes only once the author confirms that kind (#3203): what the
+        // editor is told is the kind alone, never the value or any part of it.
+        const warning = envValueWarning(value);
+        if (warning) {
+          let opening = this.envConfirmOpenings.get(at.s);
+          if (!opening) this.envConfirmOpenings.set(at.s, (opening = randomUUID()));
+          const confirm = createHmac('sha256', this.envConfirmKey).update(JSON.stringify([opening, at.s.dir, at.binding.id, name, value])).digest('base64url');
+          if (r.allow !== confirm) return { ok: false, code: 'dev-value', warning, confirm, message: `${name} in this project’s .env ${ENV_VALUE_WARNING_TEXT[warning]}.` };
+          this.envConfirmKey = randomBytes(32);
+        } else if (r.allow !== undefined) {
+          // Sent anyway, but .env holds another value now: the author sends that one themselves, knowing it changed.
+          return { ok: false, code: 'invalid', message: `${name} changed in this project’s .env since you were asked about it. Send it again to send the value it holds now.` };
+        }
       } else value = r.value as string;
       const local = await readEndpointEnvironment(at.s.dir).then((e) => e.variables.some((v) => v.name === name && v.local), () => r.source === 'local');
       const sent: string = value;
