@@ -23,11 +23,17 @@ const html = (p: Partial<Props>) => renderToStaticMarkup(createElement(SourceSyn
 const text = (markup: string) => markup.replace(/<[^>]+>/g, '');
 
 describe('a synced collection’s note', () => {
-  it('says when its entries were last synced, and offers no retry while that sync stands', () => {
+  it('says when its entries were last synced and what that sync changed, with Sync now still on the note (#3064)', () => {
     const m = html({ status: { lastSuccessAt: OK } });
     expect(m).toContain(`<time dateTime="${OK}">`);
-    expect(text(m)).toMatch(/^Synced from Stock API: its entries are changed there\. Last synced on .+\.$/);
-    expect(m).not.toContain('<button');
+    expect(text(m)).toMatch(/^Synced from Stock API: its entries are changed there\. Last synced on .+\.Sync now$/);
+    expect(m).toMatch(/<button[^>]*>Sync now<\/button>/);
+    expect(m).not.toMatch(/<button[^>]*disabled/);
+    const counts = { created: 2, updated: 1, unchanged: 5, unpublished: 1, removed: 0, kept: 0, images: 0 };
+    expect(text(html({ status: { lastSuccessAt: OK, lastCounts: counts } }))).toMatch(/Last synced on .+: 2 added, 1 changed, 1 made a draft; 5 unchanged\.Sync now$/);
+    expect(text(html({ status: { lastSuccessAt: OK, lastCounts: { ...counts, created: 0, updated: 0, unpublished: 0, unchanged: 1 } } }))).toMatch(/Last synced on .+: 1 entry unchanged\.Sync now$/);
+    // A failure since keeps what the last success changed beside it.
+    expect(text(html({ status: { lastSuccessAt: OK, lastCounts: counts, lastFailure: { at: FAILED, code: 'network' } } }))).toMatch(/The last sync that succeeded was on .+: 2 added, 1 changed, 1 made a draft; 5 unchanged\.Try again$/);
   });
 
   it('keeps a failed sync, why it failed and when the last one succeeded, with a way to try again', () => {
