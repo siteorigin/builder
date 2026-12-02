@@ -380,11 +380,13 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
     }
     // A new item's sample figure (a plan's "$0", a stat's "100") is also a real value an author writes: it is the
     // sample's only while another sample field of the item still holds the words a new item starts with (#3153).
-    // An item with no other sample words to go by keeps the figure named.
-    const held = list[index] as Record<string, unknown>;
+    // Only the fields the row shows count, and an item with no sample words to go by keeps the figure named.
     const lettered = (v: unknown) => /\p{L}/u.test(wordsOf(v));
-    const sampleWords = Object.entries(schema.fields).filter(([, fs]) => fs.sampleDefault && lettered(fs.default));
-    const stillNew = !sampleWords.length || sampleWords.some(([k, fs]) => same(Object.hasOwn(held, k) ? held[k] : fs.default, fs.default));
+    const sampleWords = (field: string) => {
+      const fs = own(schema.fields, field);
+      return !!fs?.sampleDefault && lettered(fs.default);
+    };
+    const stillNew = !Object.keys(schema.fields).some(sampleWords) || row.fields.some((f) => sampleWords(f.field) && same(f.value, own(schema.fields, f.field)!.default));
     for (const f of row.fields) {
       const fs = own(schema.fields, f.field);
       const name = `${item} → ${fs?.label ?? f.field}`;
