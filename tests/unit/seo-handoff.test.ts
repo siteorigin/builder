@@ -212,6 +212,15 @@ describe('the request for a search title or description (#3109)', () => {
     expect(previewHandoff(titled, subject, 'title', cleared)?.text).toMatch(/^Read the “About” page and write a search title of its own/);
   });
 
+  it('quotes a typed description that differs from the saved one only past the length it is quoted to', () => {
+    const subject = { kind: 'page' as const, pageId: about };
+    const long = applyOperations(blank, [{ type: 'page.update', pageId: about, description: `${'a'.repeat(305)}x` }]).state;
+    const h = previewHandoff(long, subject, 'description', withTypedSeo(long, subject, { description: `${'a'.repeat(305)}y` }))!;
+    expect(h.text.split('\n')[1]).toMatch(/^Meta description typed but not saved: a{299}…$/);
+    // The same text, typed again, is not a change.
+    expect(previewHandoff(long, subject, 'description', withTypedSeo(long, subject, { description: `${'a'.repeat(305)}x` }))!.text).not.toContain('typed but not saved');
+  });
+
   it('asks for an edit of one of a post’s search fields, write or improve by what it shows, quoting only what is typed there and not saved', () => {
     const s = post();
     expect(previewHandoff(s, spring, 'title')).toEqual(onPost('Read the post “Spring classes” and write a search title of its own for search results, link previews and AI answers, in its Search & sharing settings. Change only its search title.'));
@@ -459,7 +468,7 @@ describe('Write or Improve with AI on a picked document', () => {
     getState: () => ViewState;
     setState: (p: Partial<ViewState>) => void;
   };
-  let handoff: { postPreviewHandoff: (s: Entry, field: 'title' | 'description', typed: { title?: string; description?: string }, from: 'writer' | 'view') => Promise<SeoHandoff | null>; openSeoChat: (h: SeoHandoff) => Promise<boolean> };
+  let handoff: { postPreviewHandoff: (s: Entry, field: 'title' | 'description', typed: { title?: string; description?: string }, from: 'writer' | 'view', intent?: 'write' | 'improve') => Promise<SeoHandoff | null>; openSeoChat: (h: SeoHandoff) => Promise<boolean> };
   let writer: { setOpenWriter: (flush: () => Promise<boolean>, all?: () => Promise<boolean>, post?: { collectionId: string; entryId: string }) => () => void };
   const blog = applyOperations(base, [
     { type: 'collection.create', collectionId: 'posts' },
@@ -614,6 +623,24 @@ describe('Write or Improve with AI on a picked document', () => {
     expect((await handoff.postPreviewHandoff(spring, 'description', {}, 'view'))?.text).toMatch(/^Read the post “Spring classes” and improve its meta description /);
     // The title beside it shows its default: its own request is to write one.
     expect((await handoff.postPreviewHandoff(spring, 'title', {}, 'view'))?.text).toMatch(/^Read the post “Spring classes” and write a search title of its own .*Change only its search title\.$/);
+  });
+
+  it('asks for what the action said when pressed, though the writer’s save lands a description meanwhile', async () => {
+    const off = writer.setOpenWriter(
+      async () => true,
+      async () => {
+        await new Promise((r) => setTimeout(r, 0));
+        view.setState({ snapshot: snap(applyOperations(blog, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', description: 'Typed in the writer a moment ago.' }]).state, 2) });
+        return true;
+      },
+      { collectionId: 'posts', entryId: 'en_spring' }
+    );
+    view.setState({ post: { collectionId: 'posts', entryId: 'en_spring' } });
+    // The view showed the default when Write with AI was pressed: write one, as it said.
+    expect((await handoff.postPreviewHandoff(spring, 'description', {}, 'view', 'write'))?.text).toMatch(/^Read the post “Spring classes” and write a meta description of its own /);
+    // Pressed once the view shows the saved text, it improves it.
+    expect((await handoff.postPreviewHandoff(spring, 'description', {}, 'view', 'improve'))?.text).toMatch(/^Read the post “Spring classes” and improve its meta description /);
+    off();
   });
 
   it('opens the page picked in the view, out of the view, with the request about it in the chat', async () => {

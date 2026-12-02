@@ -1557,9 +1557,10 @@ function showsEntry(s: State, h: { collectionId: string; entryId: string }): boo
  * holds first, so the question quotes it as typed, whether it is in front or out of sight under the SEO view; a writer
  * holding another post is never saved. `typed` is the text typed into the previews' own fields, laid over the project
  * as it is once that save lands. Null, so nothing opens, when the author moved on at any point while it saved (another
- * post or document, the previews put away, a dialog, another project) or the post has gone.
+ * post or document, the previews put away, a dialog, another project) or the post has gone. `intent`: Write or Improve,
+ * as the action said when pressed.
  */
-export async function postPreviewHandoff(subject: Extract<SeoSubject, { kind: 'entry' }>, field: SeoTextField, typed: TypedSeo, from: 'writer' | 'view'): Promise<SeoHandoff | null> {
+export async function postPreviewHandoff(subject: Extract<SeoSubject, { kind: 'entry' }>, field: SeoTextField, typed: TypedSeo, from: 'writer' | 'view', intent?: 'write' | 'improve'): Promise<SeoHandoff | null> {
   const post = { collectionId: subject.collectionId, entryId: subject.entryId };
   const here = (s: State) =>
     from === 'view' ? activeWorkspace(s) === 'seo' && sameSubject(s.seoSubject, subject) : postWorkspace(s) === 'write' && s.post?.collectionId === post.collectionId && s.post.entryId === post.entryId;
@@ -1581,7 +1582,7 @@ export async function postPreviewHandoff(subject: Extract<SeoSubject, { kind: 'e
   const now = getState();
   if (left || !now.snapshot || now.snapshot.workspaceKey !== opening || now.modal || !here(now)) return null;
   const st = now.snapshot.state;
-  return previewHandoff(st, subject, field, withTypedSeo(st, subject, typed), isRemoteShell(now));
+  return previewHandoff(st, subject, field, withTypedSeo(st, subject, typed), isRemoteShell(now), intent);
 }
 
 /** Close Component Studio, on the page it was entered from: what is asked for next is of the website, not the component. */

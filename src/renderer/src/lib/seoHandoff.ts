@@ -310,11 +310,12 @@ export const seoFieldActionLabel = (shown: string | undefined) => (seoFieldActio
  * is read from `typed` when given: the project with the text typed into the fields laid over it (lib/seo-preview's
  * `withTypedSeo`), so a description changed a moment ago, or one refused for being too long, is the one asked about,
  * and quoted when it is not saved. `ask`: a question about a post instead of an edit, for a live session's guest, whose
- * host takes no edit of one.
+ * host takes no edit of one. `intent`: what the action said when it was pressed, so a save landing meanwhile (a post the
+ * writer held) never turns a Write into an Improve; by default, what the field shows now.
  */
-export function previewHandoff(state: ProjectState, subject: SeoSubject, field: SeoTextField, typed: ProjectState = state, ask = false): SeoHandoff | null {
+export function previewHandoff(state: ProjectState, subject: SeoSubject, field: SeoTextField, typed: ProjectState = state, ask = false, intent?: 'write' | 'improve'): SeoHandoff | null {
   try {
-    return forPreview(state, subject, field, typed, ask);
+    return forPreview(state, subject, field, typed, ask, intent);
   } catch {
     return null;
   }
@@ -325,17 +326,19 @@ const textOf = (seo: unknown, field: SeoTextField): string => {
   return typeof v === 'string' ? v : '';
 };
 
-function forPreview(state: ProjectState, subject: SeoSubject, field: SeoTextField, typed: ProjectState, ask: boolean): SeoHandoff | null {
+function forPreview(state: ProjectState, subject: SeoSubject, field: SeoTextField, typed: ProjectState, ask: boolean, intent: 'write' | 'improve' | undefined): SeoHandoff | null {
   const words = FIELD_WORDS[field];
   const saved = subject.kind === 'page' ? own(state.pages, subject.pageId)?.seo : own(own(state.collections, subject.collectionId)?.entries, subject.entryId)?.seo;
   const shownSeo = subject.kind === 'page' ? own(typed.pages, subject.pageId)?.seo : own(own(typed.collections, subject.collectionId)?.entries, subject.entryId)?.seo;
   // What the field shows: typed and not saved, or saved. It decides between writing one and improving the author's.
-  const shown = clip(textOf(shownSeo ?? saved, field), POST_LINE);
-  const improve = seoFieldAction(shown) === 'improve';
+  const raw = textOf(shownSeo ?? saved, field);
+  const shown = clip(raw, POST_LINE);
+  const improve = (intent ?? seoFieldAction(shown)) === 'improve';
   const purpose = 'for search results, link previews and AI answers';
   const only = `Change only its ${words}.`;
   // What is typed and not saved (a value refused for being too long) is what the author means to have improved.
-  const unsaved = shown && shown !== clip(textOf(saved, field), POST_LINE) ? [`${field === 'title' ? 'Search title' : 'Meta description'} typed but not saved: ${shown}`] : [];
+  // Compared whole: a change past the quoted length is still a change.
+  const unsaved = shown && raw.trim() !== textOf(saved, field).trim() ? [`${field === 'title' ? 'Search title' : 'Meta description'} typed but not saved: ${shown}`] : [];
   const request = (name: string) => (improve ? `Read ${name} and improve its ${words} ${purpose}, in its Search & sharing settings. ${only}` : `Read ${name} and write a ${words} of its own ${purpose}, in its Search & sharing settings. ${only}`);
   if (subject.kind === 'page') {
     const page = own(state.pages, subject.pageId);

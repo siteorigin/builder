@@ -14,7 +14,7 @@ import { Disclosure, Segmented, Switch, Tabs } from '../components/ui';
 import { seoSubjectKey, type SeoViewSubject } from '../lib/seo-view';
 import { lengthMeter, previewDocument, resultNoun, structuredPreview, withTypedSeo, type DocumentPreview, type LengthMeter as Meter, type StructuredPreview, type TypedSeo } from '../lib/seo-preview';
 import { openSiteSharing, SharingPreview } from './SharingPreview';
-import { previewHandoff, seoFieldActionLabel, type SeoTextField } from '../lib/seoHandoff';
+import { previewHandoff, seoFieldAction, seoFieldActionLabel, type SeoTextField } from '../lib/seoHandoff';
 import { destinationLabel } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
 import type { GraphSection } from '../lib/structured-summary';
@@ -454,6 +454,7 @@ export interface SeoFieldAi {
  * typed or saved), and the request says the same.
  */
 export function SeoFieldAiAction({ state, subject, field, shown, ai }: { state: ProjectState; subject: SeoSubject; field: SeoTextField; shown: string | undefined; ai: SeoFieldAi }) {
+  const intent = seoFieldAction(shown);
   const label = seoFieldActionLabel(shown);
   return (
     <AiHandoffButton
@@ -464,7 +465,8 @@ export function SeoFieldAiAction({ state, subject, field, shown, ai }: { state: 
         // A page's request names the page alone. A post's other fields (its excerpt, its text) are saved first when
         // the writer holds it, so the AI reads them as typed; its search title and description are what its fields
         // show, typed or saved.
-        subject.kind === 'page' ? previewHandoff(state, subject, field, withTypedSeo(state, subject, ai.typed)) : postPreviewHandoff(subject, field, ai.typed, ai.from === 'view' ? 'view' : 'writer')
+        // Either asks for what its label said when pressed.
+        subject.kind === 'page' ? previewHandoff(state, subject, field, withTypedSeo(state, subject, ai.typed), false, intent) : postPreviewHandoff(subject, field, ai.typed, ai.from === 'view' ? 'view' : 'writer', intent)
       }
     />
   );

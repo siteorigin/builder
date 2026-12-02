@@ -329,19 +329,34 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await names(page)).toEqual(['Improve with AI: Search title', 'Improve with AI: Description']);
     // Each is beside its field's label, never inside it: the field keeps its own name.
     expect(await page.getByRole('textbox', { name: 'Search title', exact: true }).count()).toBe(1);
+    const asked = async (p: Page) => {
+      await p.waitForFunction(() => !!(globalThis as unknown as { editor(): Editor }).editor().drafts.c_1);
+      const text = (await editor(p)).drafts.c_1;
+      // The next request starts from an empty message box again.
+      await p.evaluate((patch) => (globalThis as unknown as Win).set(patch), chat);
+      return text;
+    };
+    // A page's request opens the page itself, out of the view: each is asked from the view opened again.
+    await page.getByRole('button', { name: 'Improve with AI: Description' }).click();
+    expect(await asked(page)).toBe('Read the “Services” page and improve its meta description for search results, link previews and AI answers, in its Search & sharing settings. Change only its meta description.');
+    await left(page);
+    await page.evaluate(([patch, subject]) => (globalThis as unknown as Win).set({ ...(patch as object), leftTab: 'seo', seoSubject: subject }), [chat, services] as const);
+    await page.locator('.seo-settings .seo-field-ai').first().waitFor();
     // Cleared and not yet left, the field shows its default again: write one.
     const title = page.locator('#seo-view-title');
+    await title.waitFor();
     await title.fill('');
     await page.getByRole('button', { name: 'Write with AI: Search title' }).waitFor();
     expect(await names(page)).toEqual(['Write with AI: Search title', 'Improve with AI: Description']);
     await page.getByRole('button', { name: 'Write with AI: Search title' }).click();
-    await page.waitForFunction(() => !!(globalThis as unknown as { editor(): Editor }).editor().drafts.c_1);
-    expect((await editor(page)).drafts.c_1).toBe('Read the “Services” page and write a search title of its own for search results, link previews and AI answers, in its Search & sharing settings. Change only its search title.');
+    expect(await asked(page)).toBe('Read the “Services” page and write a search title of its own for search results, link previews and AI answers, in its Search & sharing settings. Change only its search title.');
 
     // A post with neither: write each, and typing in one makes it improve, quoting what is not saved yet.
     const post = await open(spring);
     await post.evaluate((patch) => (globalThis as unknown as Win).set(patch), chat);
     expect(await names(post)).toEqual(['Write with AI: Search title', 'Write with AI: Description']);
+    await post.getByRole('button', { name: 'Write with AI: Search title' }).click();
+    expect(await asked(post)).toBe('Read the post “Spring pottery classes” and write a search title of its own for search results, link previews and AI answers, in its Search & sharing settings. Change only its search title.');
     await post.locator('#seo-view-description').fill('Six weeks of wheel classes from March: throwing, trimming and glazing, for beginners.');
     await post.getByRole('button', { name: 'Improve with AI: Description' }).waitFor();
     expect(await names(post)).toEqual(['Write with AI: Search title', 'Improve with AI: Description']);
@@ -350,9 +365,9 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await post.getByRole('button', { name: 'Write with AI: Description' }).waitFor();
     await post.locator('#seo-view-description').fill('Six weeks of wheel classes from March.');
     await post.getByRole('button', { name: 'Improve with AI: Description' }).click();
-    await post.waitForFunction(() => !!(globalThis as unknown as { editor(): Editor }).editor().drafts.c_1);
-    expect((await editor(post)).drafts.c_1).toMatch(/^Read the post “Spring pottery classes” and improve its meta description for search results, link previews and AI answers, in its Search & sharing settings\. Change only its meta description\.(\n|$)/);
-    expect((await editor(post)).drafts.c_1).not.toMatch(/search title/);
+    const improved = await asked(post);
+    expect(improved).toMatch(/^Read the post “Spring pottery classes” and improve its meta description for search results, link previews and AI answers, in its Search & sharing settings\. Change only its meta description\.(\n|$)/);
+    expect(improved).not.toMatch(/search title/i);
   });
 
   it('changes a page address, refuses one in use, and opens the page once what was typed is saved', async () => {

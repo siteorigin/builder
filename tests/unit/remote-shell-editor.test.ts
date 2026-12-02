@@ -1053,7 +1053,7 @@ describe('the host’s AI (#769)', () => {
     it('offers neither Write with AI to a guest with no AI view, nor AI to a collaborator not allowed it, and the SEO view to the editing roles (#2187, #3109)', async () => {
       const { SeoInlineActions, SeoFieldAiAction } = await import(/* @vite-ignore */ PATHS.seoPreview);
       const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
-      const within = (el: unknown) => renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, el));
+      const within = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, el));
       const render = () => within(createElement(SeoInlineActions, { subject: { kind: 'page', pageId: home } }));
       const field = (shown?: string) => within(createElement(SeoFieldAiAction, { state, subject: { kind: 'page', pageId: home }, field: 'description', shown, ai: { typed: {}, from: 'inline' } }));
       for (const role of ['viewer', 'copy-editor'] as const) {
