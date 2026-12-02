@@ -415,6 +415,57 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  it('issue 3097: chooses whether an imported page replaces an untouched starter page, keeping each choice through a read again', async () => {
+    const A = 'pg_wp000000000000000000000001';
+    const C = 'pg_wp000000000000000000000002';
+    const review = (id: string, about: boolean, contact: boolean, intoHome = false): PostImportPreview =>
+      preview([], {
+        id,
+        pages: [
+          { title: 'About us', from: 'About us', route: about ? '/about/' : '/about-2/', draft: false, notes: [], ...(about ? {} : { lostAddress: '/about/' }) },
+          { title: 'Contact', from: 'Contact', route: contact ? '/contact/' : '/contact-2/', draft: false, notes: [], ...(contact ? {} : { lostAddress: '/contact/' }) }
+        ],
+        frontPage: { title: 'Welcome', into: intoHome, sections: 3 },
+        starterPages: [
+          { key: A, title: 'About us', route: '/about/', starter: 'About', into: about },
+          { key: C, title: 'Contact', route: '/contact/', starter: 'Contact', into: contact }
+        ]
+      });
+    await open(review('r1', false, false), 'post-import-starter-pages');
+    const about = page.getByRole('radiogroup', { name: 'Where “About us” goes' });
+    expect(await about.getByRole('radio', { name: 'A page of its own' }).isChecked()).toBe(true);
+    expect(await page.getByText('“About us” gets an address of its own, and the starter’s “About” page stays at /about/.').count()).toBe(1);
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r2', true, false) })}`);
+    await about.getByRole('radio', { name: 'Replace the starter’s “About” (/about/)' }).click();
+    await page.getByText('“About us” takes the place of the starter’s “About” page at /about/: its sections go, and every link to it leads here.').waitFor();
+    await page.waitForFunction('document.activeElement?.closest("label")?.textContent?.includes("Replace the starter’s “About”")', undefined, { timeout: 5000 });
+    // Another one chosen keeps the first, and so does the front page's choice.
+    const contact = page.getByRole('radiogroup', { name: 'Where “Contact” goes' });
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r3', true, true) })}`);
+    await contact.getByRole('radio', { name: 'Replace the starter’s “Contact” (/contact/)' }).click();
+    await page.getByText('“Contact” takes the place of the starter’s “Contact” page at /contact/: its sections go, and every link to it leads here.').waitFor();
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r4', true, true, true) })}`);
+    await page.getByTestId('post-import-front-page').getByRole('radio', { name: 'Add to Home (/)' }).click();
+    await page.getByText('Its text goes below Home’s 3 sections, which all stay. Home takes its title and any search settings.').waitFor();
+    // Back to a page of its own for About, which keeps Contact's; a read that fails leaves it as it was, with focus on it.
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r5', false, true, true) })}`);
+    await about.getByRole('radio', { name: 'A page of its own' }).click();
+    await page.getByText('“About us” gets an address of its own, and the starter’s “About” page stays at /about/.').waitFor();
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: false, message: 'The export is gone.' })}`);
+    await contact.getByRole('radio', { name: 'A page of its own' }).click();
+    await page.waitForFunction(`document.activeElement?.closest("[data-starter-key]")?.dataset.starterKey === "${C}" && document.activeElement?.closest("label")?.textContent?.includes("Replace")`, undefined, { timeout: 5000 });
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['refresh', 'r1', 'w1', [], undefined, false, [A]],
+      ['refresh', 'r2', 'w1', [], undefined, false, [A, C]],
+      ['refresh', 'r3', 'w1', [], undefined, true, [A, C]],
+      ['refresh', 'r4', 'w1', [], undefined, true, [C]],
+      ['refresh', 'r5', 'w1', [], undefined, true],
+      ['commit', 'r5', 'w1', false, 'skip']
+    ]);
+  });
+
   it('issue 2132: closes while the export is read again, canceling the review and the one read for it', async () => {
     const types = [
       { type: 'post', count: 1, chosen: true },
