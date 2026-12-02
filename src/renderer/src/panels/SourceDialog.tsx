@@ -474,7 +474,7 @@ function ListMapping({ uid, name, field, mapping, onChange }: { uid: string; nam
   );
   return (
     <div className="sd-map-list" role="group" aria-label={`Where ${field.label}’s rows are read from`}>
-      <Field label={field.label} controlId={`${uid}-map-values-${name}`} {...(error ? { error } : { hint: 'The list in each record its rows are made from, such as acf.team_members. The source writes every row.' })}>
+      <Field label={field.label} controlId={`${uid}-map-values-${name}`} {...(error ? { error } : { hint: 'The list in each record its rows are made from, such as acf.team_members. The source writes every row. For a list of words or numbers, read a cell at . (the item itself).' })}>
         <input id={`${uid}-map-values-${name}`} className="input" placeholder="Not read" value={path} onChange={(e) => onChange({ ...mapping, [`values.${name}`]: e.target.value })} />
       </Field>
       {input(`rowId.${name}`, `Each ${field.itemLabel || 'row'}’s key`, 'Not read', 'Keeps a row’s ID when the source edits or moves it.')}

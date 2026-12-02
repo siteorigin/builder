@@ -143,9 +143,9 @@ export const WRITE_SOURCE_ARGS = z
               .object({
                 field: z.string().min(1).max(60).describe('A custom field of the collection.'),
                 path: path.describe('Where its value is read. For a list field: where the list of items its rows are made from is, such as "acf.team_members".'),
-                rowId: path.optional().describe('A list field only: where in each item its own key is ("id"), so a row keeps its ID when the source edits or moves it. Leave out when items have none.'),
+                rowId: path.optional().describe('A list field only: where in each item its own key is ("id"), or "." for the item itself, so a row keeps its ID when the source edits or moves it. Leave out when items have none.'),
                 cells: z
-                  .array(z.object({ cell: z.string().min(1).max(60).describe('A cell of the list field.'), path: path.describe('Where it is read within one item.') }).strict())
+                  .array(z.object({ cell: z.string().min(1).max(60).describe('A cell of the list field.'), path: path.describe('Where it is read within one item, or "." for the item itself (a list of words or numbers, such as ["dairy", "sesame"]).') }).strict())
                   .min(1)
                   .max(MAX_LIST_FIELD_CELLS)
                   .optional()

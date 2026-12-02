@@ -168,6 +168,72 @@ describe('reading a list field’s rows from a record', () => {
   });
 });
 
+describe('reading a list of words or numbers into a list field (#3046)', () => {
+  const WORDS: SourceMapping = { externalId: 'id', title: 'title.rendered', values: { notes: { path: 'allergens', fields: { text: '.' } } } };
+  const dish = (allergens: unknown) => ({ id: 1, title: { rendered: 'Halloumi' }, allergens });
+  const rows = (allergens: unknown, mapping: SourceMapping = WORDS) => map(dish(allergens), mapping).values!.notes as Array<{ id: string; text: string }>;
+  const fails = (allergens: unknown, mapping: SourceMapping = WORDS) => {
+    try {
+      map(dish(allergens), mapping);
+    } catch (e) {
+      expect(e).toBeInstanceOf(MappingError);
+      return (e as Error).message;
+    }
+    return expect.unreachable('the record was refused');
+  };
+
+  it('reads each word, or number, as a row whose cell at . is the item itself', () => {
+    expect(rows(['dairy', 'sesame'])).toEqual([
+      { id: expect.stringMatching(/^i_[0-9a-f]{16}$/), text: 'dairy' },
+      { id: expect.stringMatching(/^i_[0-9a-f]{16}$/), text: 'sesame' }
+    ]);
+    expect(rows([12, 3.5]).map((r) => r.text)).toEqual(['12', '3.5']);
+    const years: SourceMapping = { ...WORDS, values: { members: { path: 'allergens', fields: { years: '.' } } } };
+    expect((map(dish([12, '30']), years).values!.members as Array<{ years: number }>).map((r) => r.years)).toEqual([12, 30]);
+    for (const none of [undefined, null, false, '', []]) expect(rows(none)).toEqual([]);
+  });
+
+  it('gives the same words the same IDs on every sync, in any order, two alike told apart', () => {
+    const [d, s] = rows(['dairy', 'sesame']).map((r) => r.id);
+    expect(rows(['sesame', 'dairy']).map((r) => r.id)).toEqual([s, d]);
+    expect(rows(['dairy', 'sesame', 'gluten']).slice(0, 2).map((r) => r.id)).toEqual([d, s]);
+    const twins = rows(['dairy', 'dairy']).map((r) => r.id);
+    expect(twins[0]).toBe(d);
+    expect(new Set(twins).size).toBe(2);
+    // Keyed by the item itself: the same word is the same row wherever it is, and said twice is refused.
+    const keyed: SourceMapping = { ...WORDS, values: { notes: { path: 'allergens', rowId: '.', fields: { text: '.' } } } };
+    const [kd, ks] = rows(['dairy', 'sesame'], keyed).map((r) => r.id);
+    expect(rows(['sesame', 'dairy'], keyed).map((r) => r.id)).toEqual([ks, kd]);
+    expect(fails(['dairy', 'dairy'], keyed)).toBe('record 1’s notes has two rows with the same key at .');
+  });
+
+  it('still says what cannot be read, by record, row and cell', () => {
+    expect(fails('dairy')).toBe('record 1’s notes at allergens is not a list of rows');
+    expect(fails(['dairy', { name: 'sesame' }])).toBe('record 1’s notes row 2’s text at . is not text');
+    expect(fails(['dairy', ['sesame']])).toBe('record 1’s notes row 2’s text at . is not text');
+    // A mapping that reads inside an item still needs it to be an object.
+    const mixed: SourceMapping = { ...WORDS, values: { members: { path: 'allergens', fields: { name: '.', years: 'years' } } } };
+    expect(fails(['dairy'], mixed)).toBe('record 1’s members row 1 at allergens is not an object of cells');
+  });
+
+  it('is kept, checked and written by the dialog and the assistant like any other path', () => {
+    expect(mappingProblem(WORDS)).toBeNull();
+    expect(mappingProblem({ values: { notes: { path: 'allergens', rowId: '.', fields: { text: '.' } } } })).toBeNull();
+    expect(cleanMapping({ values: { notes: { path: 'allergens', rowId: ' . ', fields: { text: ' . ' } } } })).toEqual({ values: { notes: { path: 'allergens', rowId: '.', fields: { text: '.' } } } });
+    // The item itself is a cell's or a key's path, never where a list or a field is.
+    expect(mappingProblem({ values: { notes: { path: '.', fields: { text: '.' } } } })).toMatch(/rows are read from is not a path/);
+    expect(mappingProblem({ values: { lead: '.' } })).toMatch(/lead field is read from is not a path/);
+    expect(mappingProblem({ values: { notes: { path: 'allergens', fields: { text: '..' } } } })).toMatch(/notes field’s text is read from is not a path/);
+    const state = project(WORDS);
+    const form = sourceForm(state, state.collections.team.settings, sourceOfCollection(state, 'team'));
+    expect(form.mapping).toMatchObject({ 'values.notes': 'allergens', 'cells.notes.text': '.' });
+    const draft = sourceDraft(form, 'team');
+    expect(typeof draft !== 'string' && draft.mapping).toEqual(WORDS);
+    const args = WRITE_SOURCE_ARGS.parse({ sourceId: 'people', mapping: { values: [{ field: 'notes', path: 'allergens', cells: [{ cell: 'text', path: '.' }] }] } });
+    expect(args.mapping!.values![0].cells).toEqual([{ cell: 'text', path: '.' }]);
+  });
+});
+
 describe('a list mapping as a source keeps it', () => {
   it('is checked and trimmed, and a list read from nowhere is not read', () => {
     expect(mappingProblem(MAPPING)).toBeNull();
@@ -287,6 +353,20 @@ describe('reconciling a list field’s rows', () => {
     expect(planIsEmpty(again)).toBe(true);
     expect(again.unchanged).toBe(1);
     expect(again.images.size).toBe(0);
+  });
+
+  it('keeps a list of words’ row IDs through syncs, and an unchanged list changes nothing (#3046)', () => {
+    const words: SourceMapping = { ...MAPPING, values: { notes: { path: 'acf.allergens', fields: { text: '.' } } } };
+    const dish = (allergens: string[]) => map(post([], { acf: { allergens } }), words);
+    let s = sync(project(words), [dish(['dairy', 'sesame'])]).next;
+    const id = entryOf(s).id;
+    const before = s.collections.team.entries[id].values.notes as Array<{ id: string; text: string }>;
+    expect(before.map((r) => r.text)).toEqual(['dairy', 'sesame']);
+    expect(planIsEmpty(planSourceSync(s, s.sources!.people, [dish(['dairy', 'sesame'])], LATER))).toBe(true);
+    s = sync(s, [dish(['sesame', 'gluten', 'dairy'])], LATER).next;
+    const after = s.collections.team.entries[id].values.notes as Array<{ id: string; text: string }>;
+    expect(after.map((r) => r.text)).toEqual(['sesame', 'gluten', 'dairy']);
+    expect([after[0].id, after[2].id]).toEqual([before[1].id, before[0].id]);
   });
 
   it('moves and edits rows in place when the source does, their IDs kept, and leaves a list it does not read alone', () => {
