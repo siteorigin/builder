@@ -202,7 +202,8 @@ function memoryStorefront() {
         data = { data: { cart: v.cartId === CART_ID ? cart() : null } };
         break;
       case 'GetCheckout':
-        data = { data: { cart: made ? { checkoutUrl: CHECKOUT } : null, shop: { primaryDomain: { host: 'harbour-lane.example' } } } };
+        // The store's primary domain is a checkout subdomain, as Shopify advises for a store with a website of its own.
+        data = { data: { cart: made ? { checkoutUrl: CHECKOUT } : null, shop: { primaryDomain: { host: 'checkout.harbour-lane.example' } } } };
         break;
       default:
         data = { errors: [{ message: `not here: ${op}` }] };

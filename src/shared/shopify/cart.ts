@@ -239,11 +239,11 @@ export function checkoutDestination(url: string, connection: Pick<ShopifyConnect
   }
   if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
   const host = hostName(u.hostname);
-  if (!host) return null;
-  if (host === hostName(connection.shopDomain)) return u.href;
   const primary = hostName(primaryDomain);
-  if (!primary || host !== primary || primary === hostName(siteHost)) return null;
-  return u.href;
+  // The store's own host redirects to its primary domain, so neither leads anywhere when that domain is this website.
+  if (!host || (primary && primary === hostName(siteHost))) return null;
+  if (host === hostName(connection.shopDomain)) return u.href;
+  return primary && host === primary ? u.href : null;
 }
 
 /**
@@ -418,6 +418,11 @@ export interface CartControllerOptions {
   exclusive?: <T>(work: () => Promise<T>) => Promise<T>;
   /** Whether another tab changed the cart since this one last read it: a change then waits for a fresh reading. */
   changedElsewhere?: () => boolean;
+  /**
+   * How long the page stays held for checkout once the browser was told to leave, in ms: a navigation the page cancels
+   * (a "leave this page?" prompt the buyer declines) gives no sign of it, so the cart is given back after this.
+   */
+  checkoutHold?: number;
 }
 
 /** A failure that leaves it unknown whether Shopify made the change: the request may have arrived. */
@@ -449,6 +454,8 @@ export function cartController(opts: CartControllerOptions) {
   const listeners = new Set<(s: CartState) => void>();
   let tail: Promise<unknown> = Promise.resolve();
   let disposed = false;
+  /** How many pieces of work were ever queued: a reading joins one still waiting only when nothing came after it. */
+  let queued = 0;
 
   function set(patch: Partial<CartState>) {
     if (disposed) return;
@@ -492,9 +499,11 @@ export function cartController(opts: CartControllerOptions) {
    * any), and the queue goes on whatever it comes to. A change waits for a fresh reading when another tab changed the
    * cart; a reading (`reads`) needs none.
    */
-  function queue<T>(work: () => Promise<T>, reads = false): Promise<T> {
+  function queue(work: () => Promise<CartOutcome>, reads = false): Promise<CartOutcome> {
+    queued++;
     const step = async () => {
-      if (!reads && opts.changedElsewhere?.()) await reread();
+      // Worked out from a cart another tab changed, a change could undo that tab's: without a fresh reading it waits.
+      if (!reads && opts.changedElsewhere?.() && !(await reread())) return failed('failed');
       return work();
     };
     const done = tail.then(() => (opts.exclusive ? opts.exclusive(step) : step()));
@@ -586,14 +595,17 @@ export function cartController(opts: CartControllerOptions) {
     });
   }
 
-  /** The reading waiting for its turn, which another asked for meanwhile joins. */
-  let waiting: Promise<CartOutcome> | null = null;
+  /** The reading waiting for its turn, and how much was queued with it, which another asked for meanwhile joins. */
+  let waiting: { reading: Promise<CartOutcome>; at: number } | null = null;
 
-  /** Reads the cart again, after every change asked for before it. Readings asked for together are one. */
+  /**
+   * Reads the cart again, after every change asked for before it. Readings asked for together are one, unless a change
+   * was asked for between them: the later reading then comes after it.
+   */
   function refresh(): Promise<CartOutcome> {
-    if (waiting) return waiting;
+    if (waiting && waiting.at === queued) return waiting.reading;
     const reading = queue(async (): Promise<CartOutcome> => {
-      waiting = null;
+      if (waiting?.reading === reading) waiting = null;
       try {
         take(await opts.run({ type: 'read' }), kept());
         return { ok: true, warnings: [] };
@@ -602,7 +614,11 @@ export function cartController(opts: CartControllerOptions) {
         return { ok: false, reason: 'failed', messages: [] };
       }
     }, true);
-    waiting = reading;
+    waiting = { reading, at: queued };
+    // A reading that never ran (its turn failed) is not one to join.
+    reading.finally(() => {
+      if (waiting?.reading === reading) waiting = null;
+    }).catch(() => {});
     return reading;
   }
 
@@ -632,9 +648,9 @@ export function cartController(opts: CartControllerOptions) {
       if (!isShopifyGid(merchandiseId, 'ProductVariant') || !isQuantity(quantity, 1)) return Promise.resolve(INVALID);
       if (state.checkingOut) return Promise.resolve(CHECKING_OUT);
       return queue(async () => {
-        // What the cart held before, when the cart shown is Shopify's: with a reading that failed there is nothing to
-        // compare with, so an answer that never came is never taken for the add made.
-        const before = state.ready && !state.stale ? held(state.cart, merchandiseId) : null;
+        // What the cart held before, when the cart shown is Shopify's, whole: with a reading that failed, or one missing a
+        // page of lines, there is nothing to compare with, so an answer that never came is never taken for the add made.
+        const before = state.ready && !state.stale && (!state.cart || state.cart.complete) ? held(state.cart, merchandiseId) : null;
         // Never sent twice: a reading that shows it missing may come before the change itself lands.
         return send({ type: 'add', lines: [{ merchandiseId, quantity }] }, { kind: 'added' }, (cart) => before !== null && held(cart, merchandiseId) >= before + quantity, false);
       });
@@ -702,7 +718,7 @@ export function cartController(opts: CartControllerOptions) {
         return Promise.resolve({ ok: false, reason: opts.checkout, messages: [] });
       }
       set({ checkingOut: true });
-      return queue(async () => {
+      const handoff = queue(async () => {
         let r: CartResponse;
         try {
           r = await opts.run({ type: 'checkout' });
@@ -719,14 +735,22 @@ export function cartController(opts: CartControllerOptions) {
           set({ checkingOut: false });
           return failed('failed', r.cart && !r.cart.complete ? 'incomplete' : 'checkout-failed');
         }
-        // The page stays held (checkingOut) while the browser leaves it.
+        // The page stays held (checkingOut) while the browser leaves it, and is given back if it is still here after
+        // the hold: a page the browser left never sees that (Back from checkout resumes it).
         try {
           opts.navigate(r.checkoutUrl);
         } catch {
           set({ checkingOut: false });
           return failed('failed', 'checkout-failed');
         }
+        setTimeout(() => {
+          if (state.checkingOut) set({ checkingOut: false });
+        }, opts.checkoutHold ?? 10_000);
         return { ok: true, warnings: [] };
+      });
+      return handoff.catch(() => {
+        set({ checkingOut: false });
+        return failed('failed', 'checkout-failed');
       });
     },
 

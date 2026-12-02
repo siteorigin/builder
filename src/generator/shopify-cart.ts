@@ -219,15 +219,33 @@ function tabs(key) {
 	const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
 	return {
 		mark: MARK,
-		exclusive: locks ? (work) => locks.request(key, work) : undefined,
+		// A lock the browser refuses (a sandboxed frame) leaves the work to run on its own, as without locks.
+		exclusive: locks
+			? (work) => {
+					let entered = false;
+					return locks
+						.request(key, () => {
+							entered = true;
+							return work();
+						})
+						.catch((e) => {
+							if (entered) throw e;
+							return work();
+						});
+				}
+			: undefined,
 		changedElsewhere: () => mark() !== seen,
 		/** Wraps the cart's runner: a change leaves a new mark, and a reading means this tab has seen the latest. */
 		wrap: (run) => async (command) => {
 			const changes = command.type !== 'read' && command.type !== 'checkout';
 			const before = mark();
 			try {
-				return await run(command);
+				const answer = await run(command);
+				// A reading that came back has seen the cart as the mark before it says; one that failed has seen nothing.
+				if (!changes) seen = before;
+				return answer;
 			} finally {
+				// A change, answered or not, may have been made: the other tabs are told.
 				if (changes) {
 					seen = Math.random().toString(36).slice(2);
 					try {
@@ -235,7 +253,7 @@ function tabs(key) {
 					} catch {
 						// No storage: the tab keeps to itself.
 					}
-				} else seen = before;
+				}
 			}
 		}
 	};
@@ -692,7 +710,10 @@ const CONNECTION = ${JSON.stringify(connection)};
 const COOKIE = ${JSON.stringify(cartCookieName(state))};
 /** The largest command, in bytes. */
 const MAX_BODY = 16384;
-/** How long one command may take: less than the page waits (20 seconds), so its next reading starts after this ends. */
+/**
+ * How long one command may take, from its arrival: less than the page waits (20 seconds), so the page's next reading
+ * starts after this ends. A page that stops waiting ends it too.
+ */
 const DEADLINE = 15000;
 /** How long the cookie lasts after the cart's last change: as long as Shopify keeps a cart. */
 const MAX_AGE = 60 * 60 * 24 * 30;
@@ -727,6 +748,9 @@ async function body(request) {
 }
 
 export async function POST({ request, cookies, url }) {
+	// From the moment the request arrives, and no longer than the page that sent it waits.
+	const deadline = AbortSignal.timeout(DEADLINE);
+	const signal = request.signal && AbortSignal.any ? AbortSignal.any([deadline, request.signal]) : deadline;
 	// A page of this website alone: a request from another site never changes the buyer's cart.
 	if (request.headers.get('origin') !== url.origin) return refuse(403, 'origin');
 	if (!/^application\\/json(;|$)/.test(request.headers.get('content-type') ?? '')) return refuse(415, 'type');
@@ -752,7 +776,7 @@ export async function POST({ request, cookies, url }) {
 	};
 	const run = cartService(createStorefrontClient(CONNECTION), ids, { connection: CONNECTION, siteHost: url.hostname });
 	try {
-		return json(await run(command, AbortSignal.timeout(DEADLINE)), { headers: HEADERS });
+		return json(await run(command, signal), { headers: HEADERS });
 	} catch (e) {
 		// What kind of failure it was, and nothing of the cart: the page decides whether the change may have been made.
 		// One cut short at the deadline may have been made, as one whose answer never came.

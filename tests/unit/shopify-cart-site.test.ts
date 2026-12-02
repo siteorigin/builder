@@ -295,6 +295,18 @@ describe('the endpoint of a website with a server', () => {
     }
   });
 
+  it('stops a command when the page that sent it stops waiting', async () => {
+    const { module, cookie } = await endpoint();
+    const sent = shopify(['CreateCart', cartCreate]);
+    const sentRequest = post({ type: 'add', lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] });
+    // The page's request, ended: SvelteKit aborts its signal when the browser goes.
+    const request = new Proxy(sentRequest, { get: (target, key) => (key === 'signal' ? AbortSignal.abort() : Reflect.get(target, key, target)) });
+    const res = await module.POST({ request, cookies: jar({ [cookie]: 'gid://shopify/Cart/c1-fixture0001?key=fixturekey0001' }), url: URL_ });
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'timeout' });
+    expect(sent).toEqual([]);
+  });
+
   it('says what kind of failure reaching Shopify was, and nothing of the cart', async () => {
     const { module, cookie } = await endpoint();
     shopify(new TypeError('fetch failed'));

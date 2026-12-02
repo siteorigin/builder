@@ -539,6 +539,20 @@ describe('checkout', () => {
     expect(shop.calls).toEqual(['createCart', 'getCheckout', 'getCart']);
   });
 
+  it('gives the cart back when the page is still here after the hold, as when the buyer stays on a "leave this page?" prompt', async () => {
+    const shop = memoryShop();
+    const run = cartService(shop.client, memoryIds(), { connection: LIVE });
+    const navigate = vi.fn();
+    const cart = cartController({ run, checkout: 'live', navigate, checkoutHold: 5 });
+    await cart.add(A);
+    expect((await cart.checkout()).ok).toBe(true);
+    expect(navigate).toHaveBeenCalledOnce();
+    expect(cart.state.checkingOut).toBe(true);
+    await expect.poll(() => cart.state.checkingOut).toBe(false);
+    expect(cart.canCheckout()).toBe(true);
+    expect((await cart.add(B)).ok).toBe(true);
+  });
+
   it('gives the cart back when the browser cannot leave for checkout', async () => {
     const { cart, navigate } = setup();
     await cart.add(A);
@@ -590,6 +604,9 @@ describe('checkoutDestination', () => {
   it('takes no checkout on the website’s own host, and never a demo store’s anywhere', () => {
     expect(checkoutDestination('https://www.riverside.example/cart/c/1?key=a', LIVE, 'www.riverside.example', 'WWW.riverside.example.')).toBeNull();
     expect(checkoutDestination('https://checkout.riverside.example/cart/c/1', LIVE, 'checkout.riverside.example', 'www.riverside.example')).toBe('https://checkout.riverside.example/cart/c/1');
+    // Nor on the store's own host then: Shopify redirects it to the primary domain, which is this website.
+    expect(checkoutDestination('https://riverside-studio.myshopify.com/cart/c/1?key=a', LIVE, 'www.riverside.example', 'www.riverside.example')).toBeNull();
+    expect(checkoutDestination('https://riverside-studio.myshopify.com/cart/c/1?key=a', LIVE, 'checkout.riverside.example', 'www.riverside.example')).toBe('https://riverside-studio.myshopify.com/cart/c/1?key=a');
     expect(checkoutDestination('https://candles.hydrogen.mock.shop/checkout', MOCK, 'candles.hydrogen.mock.shop')).toBeNull();
   });
 
@@ -804,6 +821,49 @@ describe('reconciling with what a reading cannot show', () => {
     expect(shop.carts.get(ids.value!)!.lines).toHaveLength(80);
   });
 
+  it('never takes an add for made from a cart that was only partly read', async () => {
+    const { shop, ids, run } = setup();
+    const first = cartController({ run, checkout: 'live' });
+    await first.add(B);
+    shop.addMany(ids.value!, 55);
+    // Five of A, on the second page of lines.
+    await first.add(A, 5);
+    const page = cartController({ run, checkout: 'live' });
+    shop.failPageAfter('cursor-50');
+    await page.restore();
+    expect(page.state.cart!.complete).toBe(false);
+    shop.failPageAfter(null);
+    shop.fault('addLines', { kind: 'network', commit: false });
+    // The reading after it finds the five that were always there: not the one asked for.
+    expect(await page.add(A)).toEqual({ ok: false, reason: 'unconfirmed', messages: [] });
+    expect(shop.carts.get(ids.value!)!.lines.find((l) => l.merchandiseId === A)!.quantity).toBe(5);
+  });
+
+  it('reads again for a reading asked for after a change, rather than joining one from before it', async () => {
+    const { shop, cart } = setup();
+    await cart.add(A);
+    shop.hold();
+    const before = cart.refresh();
+    const added = cart.add(B);
+    const after = cart.refresh();
+    expect(after).not.toBe(before);
+    shop.release();
+    await Promise.all([before, added, after]);
+    expect(shop.calls.slice(-3)).toEqual(['getCart', 'addLines', 'getCart']);
+  });
+
+  it('does not join a reading whose turn failed', async () => {
+    let refuse = true;
+    const run: CartRunner = async () => ({ cart: null, expired: false, userErrors: [], warnings: [] });
+    const cart = cartController({ run, checkout: 'live', exclusive: (work) => (refuse ? Promise.reject(new Error('no lock')) : work()) });
+    const failedTurn = cart.refresh();
+    await expect(failedTurn).rejects.toThrow('no lock');
+    refuse = false;
+    const next = cart.refresh();
+    expect(next).not.toBe(failedTurn);
+    expect((await next).ok).toBe(true);
+  });
+
   it('keeps one reading for readings asked for together, and the notice of a cart gone through the next', async () => {
     const { shop, cart } = setup({ ids: 'gid://shopify/Cart/gone?key=old' });
     const back = cart.resume();
@@ -860,6 +920,19 @@ describe('two tabs of one website', () => {
     expect(shop.carts.size).toBe(1);
     expect(shop.calls).toEqual(['createCart', 'getCart', 'addLines']);
     expect(quantities(two.state)).toEqual({ [A]: 1, [B]: 1 });
+  });
+
+  it('sends no change worked out from a cart another tab changed when it cannot be read first', async () => {
+    const { shop, one, two } = twoTabs();
+    await one.add(A);
+    await two.restore();
+    const line = two.state.cart!.lines[0].id;
+    await one.changeQuantity(line, 1);
+    shop.fault('getCart', { kind: 'network', commit: false });
+    expect(await two.changeQuantity(line, 1)).toEqual({ ok: false, reason: 'failed', messages: [] });
+    expect(two.state).toMatchObject({ stale: true, notice: { kind: 'failed' } });
+    expect(shop.calls.filter((c) => c === 'updateLines')).toHaveLength(1);
+    expect(quantities(one.state)).toEqual({ [A]: 2 });
   });
 
   it('works out a + from the quantity another tab left', async () => {
