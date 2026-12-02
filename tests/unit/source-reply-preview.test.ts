@@ -17,6 +17,8 @@ describe('a reply with no list of records where the settings say', () => {
     for (const p of paths) expect(Array.isArray(readPath(body, p))).toBe(true);
     expect(listPaths([{ id: 1 }])).toEqual(['']);
     expect(listPaths('text')).toEqual([]);
+    // A list found before a wide run of names is still named.
+    expect(listPaths({ items: [{ id: 1 }], ...Object.fromEntries(Array.from({ length: 30_000 }, (_, i) => [`m${i}`, i])) })).toEqual(['items']);
     expect(listPaths(Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`l${i}`, [{ id: i }]])))).toHaveLength(MAX_REPLY_PATHS);
   });
 

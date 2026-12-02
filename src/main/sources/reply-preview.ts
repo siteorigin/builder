@@ -21,8 +21,9 @@ export const MAX_REPLY_PATHS = 6;
  */
 const MAX_TEXT = 500;
 const MAX_KEY = 100;
-/** The most places the search for lists looks, however wide the reply. */
+/** The most places the search for lists looks, and names it reads, however wide the reply. */
 const MAX_VISITS = 5_000;
+const MAX_NAMES = 20_000;
 
 const TOO_DEEP = '(Nested too deeply to show here.)';
 
@@ -102,6 +103,7 @@ export function listPaths(body: unknown): string[] {
   const out: string[] = [];
   const todo: [unknown, string][] = [[body, '']];
   let visits = 0;
+  let names = 0;
   // Breadth first, so the lists nearest the top are named, and a wide reply is looked through only so far.
   for (let i = 0; i < todo.length && out.length < MAX_REPLY_PATHS && visits++ < MAX_VISITS; i++) {
     const [v, at] = todo[i];
@@ -111,8 +113,8 @@ export function listPaths(body: unknown): string[] {
     }
     if (!isRecord(v)) continue;
     for (const k in v as object) {
-      // Each name looked at counts, so a reply of a million names is looked through only so far.
-      if (++visits > MAX_VISITS || todo.length >= MAX_VISITS) break;
+      // Each name read counts, so a reply of a million names is read only so far; what was found before is still looked at.
+      if (++names > MAX_NAMES || todo.length >= MAX_VISITS) break;
       if (!Object.hasOwn(v as object, k)) continue;
       const x = (v as Record<string, unknown>)[k];
       if (!x || typeof x !== 'object') continue;

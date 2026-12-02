@@ -122,8 +122,11 @@ function redactedReply(reply: SourceReply, values: readonly string[]): { reply?:
     return v;
   };
   const value = scrub(reply.value);
-  const paths = reply.paths.filter((p) => !holdsSecret(p, values));
-  if (holdsSecret(textOf(value), values)) return {};
+  // A path read without its dots and brackets, and the reply's text with nothing between its names and values: a secret
+  // sent back in halves (one a name, the next its value) is still one.
+  const paths = reply.paths.filter((p) => !holdsSecret(p, values) && !holdsSecret(p.replace(/[.[\]]/g, ''), values));
+  const text = textOf(value);
+  if (holdsSecret(text, values) || holdsSecret(text.replace(/\n/g, ''), values)) return {};
   return { reply: { value, paths, clipped: reply.clipped || dropped } };
 }
 

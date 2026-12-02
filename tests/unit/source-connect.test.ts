@@ -498,11 +498,22 @@ describe('connecting a collection to an external source', () => {
 
   it('never shows a reply that still holds a secret once its text is taken out (#3048)', async () => {
     // A secret written in another case is one the slug of an entry would hold: nothing of the reply is shown.
-    const api = await server(() => ({ json: { clinic: { note: SECRET.toUpperCase() } } }));
+    // So is one sent back in halves, a name and its value, or a list's path that spells it.
+    const halves = [SECRET.slice(0, 8), SECRET.slice(8)];
+    for (const json of [{ clinic: { note: SECRET.toUpperCase() } }, { clinic: { [halves[0]]: halves[1] } }]) {
+      const api = await server(() => ({ json }));
+      const { test } = await setup();
+      const failed = await test({ sourceId: 'depts', name: 'Departments', adapter: 'rest', collectionId: 'team', config: { url: api.origin } });
+      expect(failed).toMatchObject({ ok: false, code: 'invalid' });
+      expect(failed).not.toHaveProperty('reply');
+    }
+    // A safe reply beside it is shown, with its list.
+    const safe = await server(() => ({ json: { clinic: { note: 'open' }, staff: [{ id: 1 }] } }));
     const { test } = await setup();
-    const failed = await test({ sourceId: 'depts', name: 'Departments', adapter: 'rest', collectionId: 'team', config: { url: api.origin } });
-    expect(failed).toMatchObject({ ok: false, code: 'invalid' });
-    expect(failed).not.toHaveProperty('reply');
+    expect(await test({ sourceId: 'depts', name: 'Departments', adapter: 'rest', collectionId: 'team', config: { url: safe.origin } })).toMatchObject({ ok: false, reply: { paths: ['staff'] } });
+    const spelled = await server(() => ({ json: { [halves[0]]: { [halves[1]]: [{ id: 1 }] }, staff: [{ id: 2 }] } }));
+    const split = await test({ sourceId: 'depts', name: 'Departments', adapter: 'rest', collectionId: 'team', config: { url: spelled.origin } });
+    expect(JSON.stringify(split)).not.toContain(halves[1]);
   });
 
   it('detaches into a local collection: no source on the collection or its entries, which are edited as any other', async () => {
