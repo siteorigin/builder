@@ -136,6 +136,8 @@ describe('publishing to the author’s own web server', () => {
     // Test and connect: the host key is new, so it is shown to accept before the password is sent, and nothing is saved.
     const asked = await c.hostingSetWebServer(at.request({ publicUrl: 'https://Books.example/' }));
     expect(asked).toMatchObject({ ok: false, code: 'untrusted-server', identity: { kind: 'host-key', fingerprint: host.fingerprint, changed: false } });
+    // The fingerprint rides in `identity` for its own line, never inside the sentence.
+    expect((asked as { message: string }).message).not.toContain(host.fingerprint);
     expect(host.signIns).toEqual([]);
     expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: null });
     expect(await c.webServerCredentials.values()).toEqual([]);
