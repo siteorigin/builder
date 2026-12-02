@@ -61,7 +61,13 @@ describe('localAddressIn', () => {
     ['//localhost:3000/data', 'localhost'],
     ['See (http://localhost:8080).', 'localhost'],
     ['See http://[::1].', '[::1]'],
-    ['http://LOCALHOST./x', 'localhost.']
+    ['http://LOCALHOST./x', 'localhost.'],
+    ['//localhost:3000/my folder', 'localhost'],
+    ['http://localhost:3000/my folder/data.json', 'localhost'],
+    ['localhost.:3000/api', 'localhost.'],
+    ['dev_box.localhost:3000/api', 'dev_box.localhost'],
+    ['http://localhost:8080).', 'localhost'],
+    ['See https://example.org/docs then http://localhost:3000/', 'localhost']
   ])('finds the local host in %s', (text, host) => expect(localAddressIn(text)).toBe(host));
 
   it.each([
@@ -69,6 +75,7 @@ describe('localAddressIn', () => {
     // One address read whole: its user name and query are not where it goes.
     'https://localhost:63554@api.example.org/docs?example=http://127.0.0.1:8000',
     'https://localhost.example.org/',
+    'http://notlocalhost:3000/',
     'The demo runs on localhost during development',
     'Version 127.0.0.1',
     'Open 9:30 to 17:00',
@@ -114,6 +121,10 @@ describe('code component properties with a local address', () => {
     const link = (target: string) => found(run(s, { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: 'n_hours', prop: 'menu', value: { type: 'url', target } }));
     expect(link('http://0.0.0.0:3000/menu')).toHaveLength(1);
     expect(link('https://example.test/?next=http://localhost:80')).toEqual([]);
+    // Edited by hand into a link the website writes no address for: none goes out.
+    const ftp = structuredClone(s);
+    (ftp.pages[home].nodes.n_hours as InstanceNode).props.menu = { type: 'url', target: 'ftp://localhost/menu' };
+    expect(found(ftp)).toEqual([]);
   });
 
   it('include a placement inside a project component’s design the website places, leading to its field there', () => {

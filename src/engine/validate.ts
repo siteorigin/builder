@@ -1188,7 +1188,7 @@ function shownNodes(tree: NodeTree | undefined): GraphNode[] {
     if (!n || typeof n !== 'object' || seen.has(id)) continue;
     seen.add(id);
     out.push(n);
-    for (const cl of childLists(n)) for (const c of cl.ids) queue.push(c);
+    for (const cl of childLists(n)) if (Array.isArray(cl.ids)) for (const c of cl.ids) queue.push(c);
   }
   return out;
 }
@@ -1196,7 +1196,8 @@ function shownNodes(tree: NodeTree | undefined): GraphNode[] {
 /** A web address link's local host, read from the one address the link goes to; null for any other link. */
 function localLinkHost(value: unknown): string | null {
   const link = value && typeof value === 'object' ? (value as { type?: unknown; target?: unknown }) : null;
-  if (link?.type !== 'url' || typeof link.target !== 'string') return null;
+  // The website writes a web address link only with http:// or https://.
+  if (link?.type !== 'url' || typeof link.target !== 'string' || !/^https?:\/\//i.test(link.target.trim())) return null;
   try {
     const host = new URL(link.target.trim()).hostname;
     return isLocalHostname(host) ? host : null;
