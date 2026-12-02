@@ -531,8 +531,9 @@ export function Editor() {
     const s = getState();
     if (guestViewRefused(s, admittedRemote(s)?.role)) setState(viewChoice(s, 'pages'));
     if (!remoteRightTabs(admittedRemote(s)?.role).has(s.rightTab)) setState({ rightTab: 'inspect' });
-    // The AI column is a collaborator's alone (#769): a viewer or a copy editor never has it, however it was asked for.
-    if (s.aiOpen && !remoteAiOffered(admittedRemote(s)?.role)) layoutChange({ aiOpen: false });
+    // The AI column is a collaborator's alone (#769): a viewer or a copy editor never has it, however it was asked for,
+    // and the right panel shows in the place it would have taken (#3008).
+    if (s.aiOpen && !remoteAiOffered(admittedRemote(s)?.role)) layoutChange({ aiOpen: false, dockOpen: true });
     if (s.modal && !REMOTE_MODALS.has(s.modal.kind)) setState({ modal: null });
     // Component definitions and collection layouts are the host's: editing one everywhere, or Component Studio, is not
     // a guest's to open, however it was asked for. In Preview, a collection's layout stands for an entry the visitor
