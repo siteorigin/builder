@@ -1,4 +1,5 @@
 import type { ProviderId } from '@shared/api';
+import { localModelName } from '@shared/local';
 import { localModelProfile } from '@shared/local-models';
 
 export { DEFAULT_LOCAL_PROFILE, LOCAL_MODEL_PROFILES, localModelProfile, type LocalModelProfile } from '@shared/local-models';
@@ -26,7 +27,7 @@ export const PROVIDER_MODELS: Record<ProviderId, Array<{ id: string; label: stri
 export function modelInfo(provider: ProviderId, id: string) {
   if (provider === 'local') {
     const p = localModelProfile(id);
-    return { id, label: id, contextWindow: p.contextWindow, maxOutput: p.maxOutput };
+    return { id, label: localModelName(id), contextWindow: p.contextWindow, maxOutput: p.maxOutput };
   }
   return PROVIDER_MODELS[provider].find((m) => m.id === id) ?? { id, label: id, contextWindow: 128000, maxOutput: 32000 };
 }

@@ -1,6 +1,7 @@
 import type { ChatMessage, ProviderId, ProviderStatus } from '@shared/api';
 import { leavesComputer, readTurnModel, turnModelText, turnModelTexts, type TurnModel } from '@shared/turn-model';
 import { sentMessages } from '@shared/earlier-summary';
+import { localModelName } from '@shared/local';
 
 /**
  * Where the next message goes, as Settings choose it now. It is never the model of a turn already running: that one
@@ -24,9 +25,9 @@ export function nextRecipient(provider: Pick<ProviderStatus, 'id' | 'models'> | 
   const chosen = models?.[provider.id];
   const id = typeof chosen === 'string' && chosen.trim() ? chosen : null;
   const server = provider.id === 'local' && localServer ? { localServer } : {};
-  if (!id && provider.id === 'local' && serverModel?.trim()) return { provider: 'local', id: serverModel, label: serverModel, ...server };
+  if (!id && provider.id === 'local' && serverModel?.trim()) return { provider: 'local', id: serverModel, label: localModelName(serverModel), ...server };
   if (!id) return { provider: provider.id, id: null, label: provider.id === 'local' ? "server's model" : 'default model', ...server };
-  return { provider: provider.id, id, label: provider.models.find((m) => m.id === id)?.label ?? id, ...server };
+  return { provider: provider.id, id, label: provider.models.find((m) => m.id === id)?.label ?? (provider.id === 'local' ? localModelName(id) : id), ...server };
 }
 
 /** "OpenAI · GPT-6.2 Sol", or "Local model · server's model" when the server picks. */

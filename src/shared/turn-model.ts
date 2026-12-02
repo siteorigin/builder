@@ -1,5 +1,5 @@
 import type { ProviderId } from './api';
-import { checkLocalBaseURL, localServerKey } from './local';
+import { checkLocalBaseURL, localModelName, localModelNames, localServerKey } from './local';
 
 /**
  * The provider and model that handled one AI turn, frozen when the turn started. Settings may name another model by
@@ -9,7 +9,7 @@ export interface TurnModel {
   provider: ProviderId;
   /** The model ID the request was sent with. */
   id: string;
-  /** The model's name as Settings showed it then (the ID for a local or custom model). */
+  /** The model's name as Settings showed it then: the ID for a custom model, `localModelName` for a local one. */
   label: string;
   /** Settings named no local model, so the server's own model took the request. */
   auto?: true;
@@ -87,7 +87,7 @@ export function readTurnModel(raw: unknown): TurnModel | null {
   const m = raw as Partial<Record<keyof TurnModel, unknown>>;
   if (typeof m.provider !== 'string' || !Object.hasOwn(PROVIDER_LABELS, m.provider)) return null;
   if (typeof m.id !== 'string' || !m.id.trim()) return null;
-  const label = typeof m.label === 'string' && m.label.trim() ? m.label : m.id;
+  const label = typeof m.label === 'string' && m.label.trim() ? m.label : m.provider === 'local' ? localModelName(m.id) : m.id;
   const localServer = m.provider === 'local' ? readLocalServer(m.localServer) : null;
   return { provider: m.provider as ProviderId, id: m.id, label, ...(m.auto === true && m.provider === 'local' ? { auto: true as const } : {}), ...(localServer ? { localServer } : {}), ...(m.unanswered === true ? { unanswered: true as const } : {}) };
 }
@@ -97,12 +97,23 @@ export function turnModelText(t: Pick<TurnModel, 'provider' | 'label'> & { local
   return `${providerLabel(t.provider, t.localServer)} · ${t.label}`;
 }
 
+/** A local model's full ID where its name is shortened to a file name (`localModelName`), for a tooltip; else undefined. */
+export function fullModelId(t: { provider: ProviderId; id?: string | null; label: string }): string | undefined {
+  return t.provider === 'local' && t.id && t.id !== t.label ? t.id : undefined;
+}
+
 /**
  * `turnModelText` for several recipients said together. Two local servers on this computer (different ports) read the
  * same, so when the plain text of recipients on different servers collides, each local one names its address:
- * "Local model (127.0.0.1:8080) · studio-a".
+ * "Local model (127.0.0.1:8080) · studio-a". Two local models whose file names read the same say the folders that tell
+ * them apart (`localModelNames`), whichever servers they are on.
  */
-export function turnModelTexts(list: ReadonlyArray<Pick<TurnModel, 'provider' | 'label'> & { localServer?: string | null }>): string[] {
+export function turnModelTexts(input: ReadonlyArray<Pick<TurnModel, 'provider' | 'label'> & { id?: string | null; localServer?: string | null }>): string[] {
+  const list = input.map((t, i) => {
+    if (t.provider !== 'local' || !t.id) return t;
+    const ids = input.filter((o, j) => j !== i && o.provider === 'local' && o.id && o.id !== t.id && o.label === t.label).map((o) => o.id as string);
+    return ids.length ? { ...t, label: localModelNames([t.id, ...ids]).get(t.id) ?? t.id } : t;
+  });
   const plain = list.map(turnModelText);
   const clashes = (i: number): typeof list => list.filter((o, j) => j !== i && plain[j] === plain[i] && (o.localServer ?? null) !== (list[i].localServer ?? null));
   return list.map((t, i) => {
