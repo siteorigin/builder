@@ -761,6 +761,9 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.overrides) base.styleOverrides = n.overrides;
       if (n.itemOverrides) base.itemStyleOverrides = n.itemOverrides;
       if (n.appear) base.appear = n.appear;
+      // A contact form's questions whose choices are a collection's entries (instance.setChoiceSource), by question ID:
+      // their own options wait unused while connected.
+      if (n.choiceSources && typeof n.choiceSources === 'object' && Object.keys(n.choiceSources).length) base.choiceSources = n.choiceSources;
       // A contact form's own WebMCP tool name and description (node.setContent webmcpToolName / webmcpToolDescription).
       const tool = toolOverrides(n);
       if (tool.toolName || tool.toolDescription) base.webmcp = Object.fromEntries(Object.entries(tool).filter(([, v]) => v));

@@ -784,6 +784,23 @@ export interface InstanceNode extends NodeBase {
    * shared/collection-rows.ts), and the manual items kept in `props` wait unused until the list is disconnected.
    */
   listSources?: Record<string, ListConnection>;
+  /**
+   * For a contact form: the questions whose answers are a collection's entries, by the question's row ID in the
+   * form's own `fields` (see shared/form-choice-sources.ts). Each such question offers the choices its connection
+   * finds each time the site is generated; the choices kept in its `options` wait unused until it is disconnected.
+   */
+  choiceSources?: Record<string, ChoiceConnection>;
+}
+
+/**
+ * Where a form question's answers come from (#3183): one choice for each entry `query` finds, labelled with the entry's
+ * `labelField` (`title`, `field.<name>`...) and sent as that label, followed by `extras`, the question's own choices
+ * ("Help me choose"), which keep the values they are sent as.
+ */
+export interface ChoiceConnection {
+  query: CollectionQuery;
+  labelField: string;
+  extras?: ChoiceOption[];
 }
 
 /**

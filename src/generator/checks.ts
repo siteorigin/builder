@@ -17,6 +17,7 @@ import { entryFieldLabel } from '@shared/entry-fields';
 import { listCellLabel, listCellText, listFieldRows } from '@shared/list-field';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { ENTRY_QUERY_PROPS, entryQuery, feedRows, listsEntries, pinState } from '@shared/entry-feed';
+import { withChoiceSources } from '@shared/form-choice-sources';
 import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder, websiteShellMarks } from '@engine/tree';
 import { englishLanguageName, shellLanguages, shellMarkFor } from '@shared/shell-languages';
 import { isCalendarDate } from '@shared/dates';
@@ -283,7 +284,8 @@ export function effectiveProps(
       }));
       continue;
     }
-    const value = own ? evaluate(n.props[name], scope) : schema.default;
+    // A form's questions connected to a collection offer its entries, as the generator writes them.
+    const value = withChoiceSources(state, def, n, name, own ? evaluate(n.props[name], scope) : schema.default);
     // A page list's own (or default) items show the linked pages' values, which the generator fills in where the list
     // is placed. A list bound from the design around this one arrives as that design was given it.
     const teaser = schema.type === 'list' && Array.isArray(value) ? schema.pageTeaser : undefined;

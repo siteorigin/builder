@@ -621,6 +621,8 @@ function readsElsewhere(v: unknown): boolean {
 export interface PlacementContent {
   props: Record<string, unknown>;
   listSources?: InstanceNode['listSources'];
+  /** The form questions it connects to a collection. */
+  choiceSources?: InstanceNode['choiceSources'];
   /** The page it is on, whose trail a breadcrumb in it shows. */
   pageId?: string;
 }
@@ -645,7 +647,8 @@ export function placementContent(state: ProjectState, definitionId: string, ref:
   const props = node.props && typeof node.props === 'object' ? node.props : {};
   for (const [name, value] of Object.entries(props)) if (Object.hasOwn(def.properties, name) && value !== undefined && !readsElsewhere(value)) out[name] = value;
   const sources = node.listSources && typeof node.listSources === 'object' && !Array.isArray(node.listSources) ? node.listSources : undefined;
-  return { props: out, ...(sources && Object.keys(sources).length ? { listSources: sources } : {}), ...(ref.owner.kind === 'page' ? { pageId: ref.owner.id } : {}) };
+  const choices = node.choiceSources && typeof node.choiceSources === 'object' && !Array.isArray(node.choiceSources) ? node.choiceSources : undefined;
+  return { props: out, ...(sources && Object.keys(sources).length ? { listSources: sources } : {}), ...(choices && Object.keys(choices).length ? { choiceSources: choices } : {}), ...(ref.owner.kind === 'page' ? { pageId: ref.owner.id } : {}) };
 }
 
 /** How many times each definition is placed, counted the way `instancesOf` counts, in one pass over the project. */

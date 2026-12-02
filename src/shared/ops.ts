@@ -794,6 +794,26 @@ export const OPERATION_SCHEMAS = {
         .describe('null disconnects it: the placement shows its own items again, as it kept them.')
     })
     .describe("Show a collection's entries in a placed section's list (a Team grid's people from a Team collection), each entry one item, instead of the items it holds itself."),
+  'instance.setChoiceSource': z
+    .object({
+      type: z.literal('instance.setChoiceSource'),
+      owner,
+      nodeId: z.string().describe('Contact form instance node ID.'),
+      itemId: z.string().describe('The ID of the question (an item of its "fields" list) whose choices to set: a dropdown ("select"), single choice ("choice") or multiple choice ("checkboxes").'),
+      source: z
+        .object({
+          query: z.record(z.string(), z.unknown()).describe(`Which entries become choices, in its order. ${COLLECTION_QUERY_TEXT} It must name its collection, and cannot compare a date with "today".`),
+          labelField: z.string().optional().describe('The entry field each choice shows and is sent as: "title" (the default), "slug" or "field.<name>" of a text, choice, number or date field.'),
+          extras: z
+            .array(z.union([z.string(), z.object({ id: z.string().optional(), label: z.string(), value: z.string().optional() }).strict()]))
+            .optional()
+            .describe('The question\'s own choices, offered after the entries, such as ["Help me choose"]. Send the saved ones with their ids, so earlier answers keep their values. Left out: the ones it has stay.')
+        })
+        .strict()
+        .nullable()
+        .describe("null disconnects it: the question offers its own choices again, as it kept them.")
+    })
+    .describe("Make one contact form question offer a collection's entries as its choices (a Workshop dropdown listing the Workshops collection's open entries), worked out each time the site is generated, so adding, renaming or filtering out an entry changes the form with it."),
   'instance.listInsert': z.object({
     type: z.literal('instance.listInsert'),
     owner,

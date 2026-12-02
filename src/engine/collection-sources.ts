@@ -6,7 +6,7 @@
  * by the edits that make them, and by the check that refuses any batch leaving one of them broken (a collection
  * removed, a field retyped, a list property renamed), whichever operation did it.
  */
-import type { Collection, ComponentDefinition, GraphNode, InstanceNode, ListFieldSchema, NodeTree, OwnerRef, ProjectState, PropSchema, RepeatNode } from '@shared/types';
+import type { ChoiceConnection, Collection, ComponentDefinition, GraphNode, InstanceNode, ListFieldSchema, ListItem, NodeTree, OwnerRef, ProjectState, PropSchema, RepeatNode } from '@shared/types';
 import { conditionRef, isBinding, isBindingRef, isCollectionLoop, isComparison, isEntryBinding, isEntryListLoop, isRowLoop } from '@shared/types';
 import { CURRENT_COLLECTION, ENTRY_ORDER_FIELD, normalizeCollectionQuery, type CollectionQuery } from '@shared/collection-query';
 import { fieldFitProblem, listEmptyMessage, normalizeConnection, rowFieldSchema } from '@shared/collection-rows';
@@ -23,6 +23,9 @@ import { collectionDirection, collectionLanguage } from '@shared/languages';
 import { visitorTextFor } from '@shared/visitor-text';
 import { allTrees, childLists, displayName, fail, getNode } from './tree';
 import { newId } from '@shared/ids';
+import { CHOICE_SOURCE_TYPES, DEFAULT_CHOICE_LABEL_FIELD, FORM_FIELDS_PROP, choiceConnectionProblem, normalizeChoiceConnection, takesChoiceSources } from '@shared/form-choice-sources';
+import { normalizeChoices } from './values';
+import { placedItemIndex } from './install';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
@@ -126,6 +129,7 @@ export function queryTermSlots(state: ProjectState, collectionId: string, taxono
       if (!n || typeof n !== 'object') continue;
       const where = () => `“${displayName(state, n)}” in ${label}`;
       if (n.kind === 'instance' && n.listSources && typeof n.listSources === 'object') for (const raw of Object.values(n.listSources)) visit(owner, where, (raw as { query?: unknown } | undefined)?.query);
+      if (n.kind === 'instance' && n.choiceSources && typeof n.choiceSources === 'object') for (const raw of Object.values(n.choiceSources)) visit(owner, where, (raw as { query?: unknown } | undefined)?.query);
       if (n.kind === 'repeat' && isCollectionLoop(n)) visit(owner, where, (n.list as { $query?: unknown }).$query);
     }
   }
@@ -442,6 +446,9 @@ export function collectionSourceProblems(state: ProjectState, trees: Array<{ own
           const problem = connectionProblem(state, owner, n, prop, raw);
           if (problem) out.push({ owner, label, node: n, nodeId: n.id, key: `${owner.kind}:${owner.id}:${n.id}:list:${prop}`, message: problem });
         }
+      if (!themed && n.kind === 'instance' && n.choiceSources && typeof n.choiceSources === 'object')
+        for (const { itemId, question, problem } of choiceSourceProblems(state, owner, n))
+          out.push({ owner, label, node: n, nodeId: n.id, key: `${owner.kind}:${owner.id}:${n.id}:choices:${itemId}`, message: `has a question, “${question}”, that ${problem}` });
       if (!themed && isRowLoop(n) && n.kind === 'repeat') {
         const problem = loopProblem(state, owner, tree, n, (parents ??= parentNodes(tree)));
         if (problem) out.push({ owner, label, node: n, nodeId: n.id, key: `${owner.kind}:${owner.id}:${n.id}:loop`, message: problem });
@@ -494,6 +501,81 @@ export function instanceSetListSource(state: ProjectState, tree: NodeTree, op: {
     fail(`${displayName(state, node)} ${routes}`);
   }
   return {};
+}
+
+/** The questions of a placed form, by row: its own list, or the definition's while it holds none. */
+function formQuestions(def: ComponentDefinition, node: InstanceNode): ListItem[] {
+  const value = Object.hasOwn(node.props ?? {}, FORM_FIELDS_PROP) ? node.props[FORM_FIELDS_PROP] : def.properties[FORM_FIELDS_PROP]?.default;
+  return Array.isArray(value) ? (value as ListItem[]).filter((it) => !!it && typeof it === 'object' && typeof it.id === 'string') : [];
+}
+
+/** A question's name for a message: its label, else its position. */
+const questionName = (items: readonly ListItem[], at: number) => {
+  const label = items[at]?.label;
+  return typeof label === 'string' && label.trim() ? label.trim().slice(0, 60) : `question ${at + 1}`;
+};
+
+/**
+ * What is wrong with each form question of a placement that takes its choices from a collection: a collection, label
+ * field or filter it reads that the project no longer has (see shared/form-choice-sources.ts). A question that no
+ * longer offers choices (a text field now) keeps its connection for a switch back, unchecked until then; one the form
+ * no longer has is no question at all.
+ */
+export function choiceSourceProblems(state: ProjectState, owner: OwnerRef, node: InstanceNode): Array<{ itemId: string; question: string; problem: string }> {
+  const def = own(state.components, node.definitionId);
+  if (!def || !takesChoiceSources(def) || !node.choiceSources || typeof node.choiceSources !== 'object') return [];
+  // A list bound from outside is only known where it is placed.
+  if (isBinding(node.props?.[FORM_FIELDS_PROP])) return [];
+  const items = formQuestions(def, node);
+  const out: Array<{ itemId: string; question: string; problem: string }> = [];
+  for (const [itemId, raw] of Object.entries(node.choiceSources)) {
+    const at = items.findIndex((it) => it.id === itemId);
+    if (at < 0 || !CHOICE_SOURCE_TYPES.includes(items[at].type as string)) continue;
+    const problem = choiceConnectionProblem(state, raw) ?? queryProblem(state, owner, (raw as { query?: unknown }).query);
+    if (problem) out.push({ itemId, question: questionName(items, at), problem });
+  }
+  return out;
+}
+
+/**
+ * instance.setChoiceSource: give one question of a placed contact form the entries of a collection as its choices, or
+ * (`null`) its own choices again, which it kept all along. `extras` are its own choices offered after the entries,
+ * checked as a question's choices are, keeping the values earlier answers to them were sent as.
+ */
+export function instanceSetChoiceSource(state: ProjectState, tree: NodeTree, op: { owner: OwnerRef; nodeId: string; itemId: string; source: { query: Record<string, unknown>; labelField?: string; extras?: unknown[] } | null }): Record<string, never> {
+  const node = getNode(tree, op.nodeId);
+  const def = node.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
+  if (node.kind !== 'instance' || !def || !takesChoiceSources(def)) fail(`${displayName(state, node)} is not a contact form, so it has no questions to take choices from a collection.`);
+  if (isBinding(node.props?.[FORM_FIELDS_PROP])) fail(`${displayName(state, node)} shows questions given to it from outside, which are changed where they come from.`);
+  if (!Array.isArray(node.props?.[FORM_FIELDS_PROP])) fail(`${displayName(state, node)} has no questions of its own yet. Change one of its fields first.`);
+  const items = node.props[FORM_FIELDS_PROP] as ListItem[];
+  const at = placedItemIndex(items, op.owner, node.id, op.itemId);
+  if (at < 0) fail(`${displayName(state, node)} has no question "${op.itemId.slice(0, 60)}".`);
+  const itemId = items[at].id;
+  const name = questionName(items, at);
+  if (op.source === null) {
+    if (node.choiceSources && Object.hasOwn(node.choiceSources, itemId)) delete node.choiceSources[itemId];
+    pruneChoiceSources(node, items);
+    return {};
+  }
+  if (!CHOICE_SOURCE_TYPES.includes(items[at].type as string)) fail(`“${name}” in ${displayName(state, node)} is not a dropdown or a single or multiple choice question, so it has no choices to take from a collection. Change its type first.`);
+  const query = normalizeCollectionQuery(op.source.query);
+  const was = node.choiceSources && Object.hasOwn(node.choiceSources, itemId) ? normalizeChoiceConnection(node.choiceSources[itemId]) : null;
+  const extras = op.source.extras === undefined ? (was?.extras ?? []) : normalizeChoices(op.source.extras, `“${name}” → Extra choices`, was?.extras);
+  const connection: ChoiceConnection = { query: query ?? (op.source.query as unknown as CollectionQuery), labelField: op.source.labelField ?? DEFAULT_CHOICE_LABEL_FIELD, ...(extras.length ? { extras } : {}) };
+  const problem = choiceConnectionProblem(state, connection) ?? queryProblem(state, op.owner, connection.query);
+  if (problem) fail(`“${name}” in ${displayName(state, node)} ${problem}`);
+  node.choiceSources = { ...(node.choiceSources ?? {}), [itemId]: normalizeChoiceConnection(connection)! };
+  pruneChoiceSources(node, items);
+  return {};
+}
+
+/** Drop the connections of questions a placed form no longer has. */
+export function pruneChoiceSources(node: InstanceNode, items: readonly unknown[]): void {
+  if (!node.choiceSources) return;
+  const ids = new Set(items.flatMap((it) => (it && typeof it === 'object' && typeof (it as ListItem).id === 'string' ? [(it as ListItem).id] : [])));
+  for (const id of Object.keys(node.choiceSources)) if (!ids.has(id)) delete node.choiceSources[id];
+  if (!Object.keys(node.choiceSources).length) delete node.choiceSources;
 }
 
 /**

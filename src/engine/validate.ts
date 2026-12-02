@@ -59,6 +59,7 @@ import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } 
 import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
 import { verificationProblems } from '@shared/site-verification';
 import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
+import { FORM_FIELDS_PROP, withChoiceSources } from '@shared/form-choice-sources';
 
 export interface Diagnostic {
   severity: 'error' | 'warning' | 'info';
@@ -695,7 +696,8 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     if (unconnected) out.push(unconnected);
     // A list bound from outside is only known where it is placed.
     if (namesFormFields(def) && !isBinding(props.fields)) {
-      const fields = formFieldsAsSent(def, props.fields);
+      // A question connected to a collection offers what its query finds now.
+      const fields = formFieldsAsSent(def, withChoiceSources(state, def, n, FORM_FIELDS_PROP, props.fields));
       // Which field a finding is about, by its row (the one to change), so each finding leads to its own row.
       const row = (i: number | undefined) => (i !== undefined && typeof fields[i]?.id === 'string' ? { site: `${n.id}|fields|${fields[i].id}` } : {});
       for (const clash of formKeyClashes(fields)) {
@@ -707,7 +709,9 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       for (const i of offersFormChoices(def) ? formUnchoosable(fields) : []) {
         const what = formFieldTitles(fields, [i], fields.map((_, j) => j));
         const outcome = formRefusesUnchoosable(def) ? 'so visitors cannot send the form' : 'so visitors cannot answer it';
-        out.push({ severity: 'warning', code: 'FORM_NO_CHOICES', message: `${label}: the ${formNoun(def)}'s ${what} field has no choices to pick from, ${outcome}. Add its choices, or change its type.`, owner, nodeId: n.id, ...row(i) });
+        const connected = typeof fields[i]?.id === 'string' && Object.hasOwn(n.choiceSources ?? {}, fields[i].id as string);
+        const fix = connected ? "Change which entries it lists, add an extra choice, or add entries to its collection." : 'Add its choices, or change its type.';
+        out.push({ severity: 'warning', code: 'FORM_NO_CHOICES', message: `${label}: the ${formNoun(def)}'s ${what} field has no choices to pick from, ${outcome}. ${fix}`, owner, nodeId: n.id, ...row(i) });
       }
     }
   }
