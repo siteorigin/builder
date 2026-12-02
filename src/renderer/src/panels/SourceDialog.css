@@ -24,7 +24,9 @@
   /* Secrets: the name, whether this computer keeps it, then its value and the button that keeps it. */
   .sd-secrets { display: flex; flex-direction: column; gap: 10px; }
   .sd-secret { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel-2); }
-  .sd-secret-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; font-weight: 500; color: var(--text-2); }
+  .sd-secret-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; font-size: 12px; font-weight: 500; color: var(--text-2); }
+  /* A variable's name in the badge can be long: it wraps rather than running out of the dialog. */
+  .sd-secret-name .badge { min-width: 0; max-width: 100%; height: auto; min-height: 20px; padding-block: 2px; white-space: normal; overflow-wrap: anywhere; }
   .sd-secret-name svg { width: 14px; height: 14px; flex: none; color: var(--text-3); }
   .sd-secret-key { font-family: var(--mono); font-variant-ligatures: none; color: var(--text); }
   .sd-secret-entry { display: flex; gap: 8px; }

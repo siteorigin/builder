@@ -69,25 +69,29 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const isLink = (v: unknown): v is { env: string } => isRecord(v) && Object.keys(v).length === 1 && typeof v.env === 'string' && !envNameProblem(v.env);
 
 /** Whether `value` may be signed in with, and so taken out of what a source says: no shorter or longer than a saved secret. */
-const sound = (value: unknown): value is string => typeof value === 'string' && value.length >= MIN_SECRET_LENGTH && value.length <= MAX_SECRET_LENGTH;
+const sound = (value: unknown): boolean => typeof value === 'string' && value.length >= MIN_SECRET_LENGTH && value.length <= MAX_SECRET_LENGTH;
 
 /**
  * The value linked secret `name` signs in with: endpoint variable `env`'s in .env in folder `dir`, as the site's
  * endpoints read it, or why it cannot be signed in with now, with the value .env holds if there is one. Held to what a
  * secret's own value may be, so no value is sent that the redaction would miss, and to the value the preview reads, so
- * the source and the endpoints never sign in with two different ones.
+ * the source and the endpoints never sign in with two different ones. `unreadable` when .env could not be read at all,
+ * so nothing says what it holds.
  */
-export async function linkedValue(dir: string, name: string, env: string): Promise<{ value: string; problem: null } | { value: string | null; problem: string }> {
+export async function linkedValue(dir: string, name: string, env: string): Promise<{ value: string; problem: null } | { value: string | null; problem: string; unreadable?: true }> {
   const from = `The secret "${name}" takes its value from the endpoint variable ${env}`;
   let value: string | null;
   try {
     value = await readLocalEnvValue(dir, env);
   } catch (e) {
     if (e instanceof LocalEnvReferenceError) return { value: null, problem: `${from}, whose value in .env is made from another variable. Give it a value of its own in the Endpoints panel.` };
-    return { value: null, problem: `${from}, which could not be read: ${(e as Error).message}` };
+    // A folder that is gone (a copy deleted since) holds no value, as a missing .env does.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return { value: null, problem: `${from}, which could not be read: ${(e as Error).message}`, unreadable: true };
+    value = null;
   }
   if (value === null) return { value: null, problem: `${from}, which has no value on this computer. Set it in the Endpoints panel.` };
   if (!sound(value)) return { value: null, problem: `${from}, whose value is ${value.length < MIN_SECRET_LENGTH ? 'shorter' : 'longer'} than a secret can be.` };
+  // The preview reads the variable from these too, and a value there takes the place of the one in .env.
   let over: string | null;
   try {
     over = await localEnvOverride(dir, env);
@@ -203,12 +207,15 @@ export function createSecretStore(file: () => string): SecretFileStore {
           await settled();
           const out: string[] = [];
           // Linked values too, from each folder's .env, as a source there signs in with them: taken out of what it says.
+          // A variable with no value there holds none; a .env that cannot be read stops the read, as a damaged file
+          // does, since nothing then says which value a source there signed in with or a page may hold.
           for (const [folder, kept] of Object.entries(project(await read(), projectId)))
             for (const [name, k] of Object.entries(kept)) {
               if (typeof k === 'string') out.push(k);
               else {
-                const { value } = await linkedValue(folder, name, k.env);
-                if (value !== null) out.push(value);
+                const linked = await linkedValue(folder, name, k.env);
+                if (linked.value !== null) out.push(linked.value);
+                else if ('unreadable' in linked) throw new SecretStoreError(linked.problem);
               }
             }
           return [...new Set(out)];

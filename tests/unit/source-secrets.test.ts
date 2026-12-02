@@ -5,7 +5,7 @@
  * and taken out of anything a source says before it is shown.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSecretStore } from '../../src/main/sources/secrets';
@@ -109,21 +109,22 @@ describe('a source secret linked to an endpoint variable (#3045)', () => {
 
   it('signs in with the variable’s value in .env as it is when asked, so changing it there changes it for the source', async () => {
     const { file, here, secrets } = store();
-    folder(here, 'CMS_TOKEN=tok-shared-1111\n');
-    await secrets.set('proj', 'cms-token', { env: 'CMS_TOKEN' });
+    // Named otherwise than the secret, and beside a variable named as the secret is: the link says which one.
+    folder(here, 'SHARED_KEY=tok-shared-1111\nCMS_TOKEN=tok-not-this-one\n');
+    await secrets.set('proj', 'cms-token', { env: 'SHARED_KEY' });
     await secrets.set('proj', 'other', 'tok-own-2222');
     // The link names the variable and holds no value: the value is kept once, in .env.
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ proj: { [here]: { 'cms-token': { env: 'CMS_TOKEN' }, other: 'tok-own-2222' } } });
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ proj: { [here]: { 'cms-token': { env: 'SHARED_KEY' }, other: 'tok-own-2222' } } });
     expect(await secrets.entries('proj')).toEqual([
-      { name: 'cms-token', env: 'CMS_TOKEN', problem: null },
+      { name: 'cms-token', env: 'SHARED_KEY', problem: null },
       { name: 'other', problem: null }
     ]);
     expect(await secrets.names('proj')).toEqual(['cms-token', 'other']);
     expect(await secrets.resolve('proj', ['cms-token', 'other'])).toEqual({ 'cms-token': 'tok-shared-1111', other: 'tok-own-2222' });
-    // Rotated for the endpoints, it is rotated for the source: nothing else is changed.
-    writeFileSync(join(here, '.env'), "CMS_TOKEN='tok-shared-3333 \\$x'\n");
-    expect(await secrets.resolve('proj', ['cms-token'])).toEqual({ 'cms-token': 'tok-shared-3333 $x' });
+    // Rotated for the endpoints, it is rotated for the source: what is taken out of what a source says, first of all.
+    writeFileSync(join(here, '.env'), "SHARED_KEY='tok-shared-3333 \\$x'\n");
     expect((await secrets.values('proj')).sort()).toEqual(['tok-own-2222', 'tok-shared-3333 $x']);
+    expect(await secrets.resolve('proj', ['cms-token'])).toEqual({ 'cms-token': 'tok-shared-3333 $x' });
   });
 
   it('names why a linked secret cannot sign in, never counts it as saved, and still takes out what .env holds', async () => {
@@ -131,22 +132,33 @@ describe('a source secret linked to an endpoint variable (#3045)', () => {
     folder(here, '');
     await secrets.set('proj', 'cms-token', { env: 'CMS_TOKEN' });
     const problem = async () => (await secrets.entries('proj'))[0].problem;
+    /** Unusable for the reason `why`: never listed as saved, and never signed in with. */
+    const unusable = async (why: RegExp) => {
+      expect(await problem()).toMatch(why);
+      expect(await secrets.names('proj')).toEqual([]);
+      await expect(secrets.resolve('proj', ['cms-token'])).rejects.toThrow(why);
+    };
     expect(await problem()).toBe('The secret "cms-token" takes its value from the endpoint variable CMS_TOKEN, which has no value on this computer. Set it in the Endpoints panel.');
-    expect(await secrets.names('proj')).toEqual([]);
-    await expect(secrets.resolve('proj', ['cms-token'])).rejects.toThrow('which has no value on this computer');
+    await unusable(/which has no value on this computer/);
     expect(await secrets.values('proj')).toEqual([]);
     // Made from another variable, or too short to be taken out of what a source says: not signed in with.
     writeFileSync(join(here, '.env'), 'CMS_TOKEN=${OTHER}\n');
-    expect(await problem()).toMatch(/made from another variable/);
+    await unusable(/made from another variable/);
     writeFileSync(join(here, '.env'), 'CMS_TOKEN=abc\n');
-    expect(await problem()).toMatch(/shorter than a secret can be/);
+    await unusable(/shorter than a secret can be/);
     expect(await secrets.values('proj')).toEqual([]);
     // Set for the preview in a file read in place of .env: the source and the endpoints would sign in with two values.
     writeFileSync(join(here, '.env'), 'CMS_TOKEN=tok-in-dotenv\n');
-    writeFileSync(join(here, '.env.local'), 'CMS_TOKEN=tok-in-local\n');
-    expect(await problem()).toMatch(/which \.env\.local sets too: the preview reads that value in place of the one in \.env/);
-    await expect(secrets.resolve('proj', ['cms-token'])).rejects.toThrow(/\.env\.local sets too/);
-    expect(await secrets.values('proj')).toEqual(['tok-in-dotenv']);
+    for (const over of ['.env.local', '.env.development', '.env.development.local']) {
+      writeFileSync(join(here, over), 'CMS_TOKEN=tok-in-override\n');
+      await unusable(new RegExp(`which ${over.replace(/\./g, '\\.')} sets too: the preview reads that value in place of the one in \\.env`));
+      // What .env holds is still taken out of what a source says.
+      expect(await secrets.values('proj')).toEqual(['tok-in-dotenv']);
+      rmSync(join(here, over));
+    }
+    // A value as the preview reads it: an assignment the panel would take for part of another value's lines counts too.
+    writeFileSync(join(here, '.env.local'), 'NOTE="\nCMS_TOKEN=tok-in-local\n');
+    expect(await problem()).toMatch(/\.env\.local sets too/);
     writeFileSync(join(here, '.env.local'), 'SOMETHING_ELSE=1\n');
     expect(await problem()).toBeNull();
     // A copy of the project in another folder signs in with its own .env, and what either holds is taken out.
@@ -161,12 +173,29 @@ describe('a source secret linked to an endpoint variable (#3045)', () => {
     expect(await secrets.resolve('proj', ['cms-token'])).toEqual({ 'cms-token': 'tok-own-again' });
   });
 
+  it('takes out nothing it cannot read: a .env that cannot be read stops the read, a folder that is gone does not', async () => {
+    const { here, all, secrets } = store();
+    folder(here, 'CMS_TOKEN=tok-in-dotenv\n');
+    await secrets.set('proj', 'cms-token', { env: 'CMS_TOKEN' });
+    // A copy in a folder since deleted holds no value.
+    await all.in(join(here, '..', 'gone')).set('proj', 'cms-token', { env: 'CMS_TOKEN' });
+    expect(await secrets.values('proj')).toEqual(['tok-in-dotenv']);
+    if (process.platform === 'win32') return;
+    // Reached through a link, .env is not read: nothing then says which value a source here signed in with.
+    rmSync(join(here, '.env'));
+    symlinkSync(join(here, '..', 'elsewhere.env'), join(here, '.env'));
+    writeFileSync(join(here, '..', 'elsewhere.env'), 'CMS_TOKEN=tok-elsewhere\n');
+    await expect(secrets.values('proj')).rejects.toThrow(/could not be read/);
+    expect((await secrets.entries('proj'))[0].problem).toMatch(/could not be read/);
+    await expect(secrets.resolve('proj', ['cms-token'])).rejects.toThrow(/could not be read/);
+  });
+
   it('refuses a link to a name no endpoint variable can have, and reads a malformed link as damage', async () => {
     const { file, here, secrets } = store();
     await expect(secrets.set('proj', 'cms-token', { env: 'cms-token' })).rejects.toThrow(/letters, numbers and underscores/);
     await expect(secrets.set('proj', 'cms-token', { env: 'PUBLIC_TOKEN' })).rejects.toThrow(/sent to the browser/);
     expect(() => statSync(file)).toThrow();
-    for (const damaged of [{ p: { [here]: { t: { env: 'cms-token' } } } }, { p: { [here]: { t: { env: 'TOKEN', value: 'x' } } } }, { p: { [here]: { t: {} } } }].map((d) => JSON.stringify(d))) {
+    for (const damaged of [{ p: { [here]: { t: { env: 'cms-token' } } } }, { p: { [here]: { t: { env: 'PUBLIC_TOKEN' } } } }, { p: { [here]: { t: { env: 'TOKEN', value: 'x' } } } }, { p: { [here]: { t: {} } } }].map((d) => JSON.stringify(d))) {
       writeFileSync(file, damaged);
       await expect(secrets.entries('p')).rejects.toThrow(/damaged/);
       await expect(secrets.set('p', 't', { env: 'TOKEN' })).rejects.toThrow(/damaged/);

@@ -106,7 +106,9 @@ export async function localEnvOverride(dir: string, name: string): Promise<strin
     const at = lookPlain(dir, f);
     if (at.kind === 'missing') continue;
     if (at.kind === 'other' || (await fs.stat(at.abs)).size > MAX_DOTENV_BYTES) return f;
-    if (dotenvNames(await fs.readFile(at.abs, 'utf8')).includes(name)) return f;
+    const text = await fs.readFile(at.abs, 'utf8');
+    // As the panel reads a dotenv file, or as the preview does: either one finding it set is enough.
+    if (dotenvNames(text).includes(name) || Object.prototype.hasOwnProperty.call(parseEnv(text), name)) return f;
   }
   return null;
 }

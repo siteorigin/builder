@@ -53,7 +53,7 @@ const BRIDGE = `
   });
   const answers = {
     sourceSecretNames: async () => window.__names,
-    sourceSecretLinks: async () => window.__links,
+    sourceSecretLinks: async () => (window.__holdLinks && (window.__holdLinks = false, await new Promise((done) => { window.__releaseLinks = done; })), window.__links),
     setSourceSecret: async (...args) => (window.__calls.push(['setSourceSecret', ...args]), { ok: true }),
     linkSourceSecret: async (name, env, opening) => {
       window.__calls.push(['linkSourceSecret', name, env, opening]);
@@ -64,7 +64,7 @@ const BRIDGE = `
     },
     listEndpoints: async () => ({ ok: true, endpoints: [] }),
     endpointEnvironment: async () => ({ ok: true, environment: window.__env }),
-    changeEndpointVariable: async (change) => (window.__calls.push(['changeEndpointVariable', change]), { ok: true, environment: window.__env })
+    changeEndpointVariable: async (change, opening) => (window.__calls.push(['changeEndpointVariable', change, opening]), { ok: true, environment: window.__env })
   };
   const project = new Proxy({}, { get: (_, key) => answers[key] ?? any() });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'on' ? () => () => {} : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any()) });
@@ -112,13 +112,13 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
   });
 
   /** Show `mount` with the bridge's starting answers. */
-  async function open(mount: 'source' | 'endpoints', start: { names?: string[]; links?: unknown; env?: unknown }) {
+  async function open(mount: 'source' | 'endpoints', start: { names?: string[]; links?: unknown; env?: unknown; holdLinks?: boolean }) {
     const context = await browser.newContext({ viewport: { width: 900, height: 1400 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    const before = `window.__mount=${json(mount)};window.__project=${json(state)};window.__names=${json(start.names ?? [])};window.__links=${json(start.links ?? { links: [], variables: null })};window.__env=${json(start.env ?? null)};`;
+    const before = `window.__mount=${json(mount)};window.__project=${json(state)};window.__names=${json(start.names ?? [])};window.__links=${json(start.links ?? { links: [], variables: null })};window.__env=${json(start.env ?? null)};window.__holdLinks=${json(!!start.holdLinks)};`;
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -132,9 +132,14 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
   const confirm = (title: string) => page.getByRole('dialog', { name: title });
 
   it('shares an endpoint variable’s value with a secret, and changes or keeps it apart from there, never showing a value', async () => {
-    await open('source', { links: { links: [], variables: ['OTHER_KEY', 'CMS_TOKEN'] } });
+    // Another secret is saved, this one is not: nothing of this one's is forgotten, so nothing is asked.
+    await open('source', { names: ['other'], links: { links: [], variables: ['OTHER_KEY', 'CMS_TOKEN'] }, holdLinks: true });
     await secret().waitFor();
     expect(await secret().locator('.badge').textContent()).toBe('Not saved yet');
+    // Until what it shares is known, nothing can be typed or sent: a new value for a shared secret is the variable's.
+    expect(await page.getByLabel('Value of the secret cms-token').isDisabled()).toBe(true);
+    await page.evaluate(() => (globalThis as unknown as { __releaseLinks: () => void }).__releaseLinks());
+    await expect.poll(() => page.getByLabel('Value of the secret cms-token').isEnabled()).toBe(true);
     // The variable named as the secret is when the sources sync outside the app is offered first.
     const picker = page.getByLabel('Or share the value of the endpoint variable');
     expect(await picker.inputValue()).toBe('CMS_TOKEN');
@@ -158,19 +163,22 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
   });
 
   it('asks before a value saved for a secret is forgotten for a variable’s', async () => {
-    await open('source', { names: ['cms-token'], links: { links: [], variables: ['CMS_TOKEN'] } });
+    await open('source', { names: ['cms-token'], links: { links: [], variables: ['CMS_TOKEN', 'OTHER_KEY'] } });
     await secret().waitFor();
-    const asked = confirm('Use CMS_TOKEN for cms-token?');
+    // The one picked, not the one offered first.
+    await page.getByLabel('Or share the value of the endpoint variable').selectOption('OTHER_KEY');
+    const asked = confirm('Use OTHER_KEY for cms-token?');
     await secret().getByRole('button', { name: 'Use its value' }).click();
     await asked.waitFor();
     expect(await asked.textContent()).toContain('the value saved for it here is forgotten');
+    expect(await asked.textContent()).toContain('Changing OTHER_KEY in the Endpoints panel changes what this source signs in with too.');
     await asked.getByRole('button', { name: 'Cancel' }).click();
     await expect.poll(() => asked.count()).toBe(0);
     expect(await calls()).toEqual([]);
     await secret().getByRole('button', { name: 'Use its value' }).click();
-    await asked.getByRole('button', { name: 'Use CMS_TOKEN' }).click();
-    await expect.poll(() => secret().locator('.badge').textContent()).toBe('Shares CMS_TOKEN’s value');
-    expect(await calls()).toEqual([['linkSourceSecret', 'cms-token', 'CMS_TOKEN', 'w1']]);
+    await asked.getByRole('button', { name: 'Use OTHER_KEY' }).click();
+    await expect.poll(() => secret().locator('.badge').textContent()).toBe('Shares OTHER_KEY’s value');
+    expect(await calls()).toEqual([['linkSourceSecret', 'cms-token', 'OTHER_KEY', 'w1']]);
   });
 
   it('says why a shared variable cannot be signed in with, and leaves its value to the Endpoints panel without Developer mode', async () => {
@@ -181,8 +189,11 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     expect(await secret().getByRole('note').textContent()).toBe(problem);
     expect(await page.getByLabel('Value of the secret cms-token').isDisabled()).toBe(true);
     expect(await secret().textContent()).toContain('CMS_TOKEN’s value is changed in the Endpoints panel, with Developer mode on.');
-    // Kept apart, it no longer depends on the variable: allowed without Developer mode.
-    expect(await secret().getByRole('button', { name: 'Keep a separate copy' }).isEnabled()).toBe(true);
+    // The footer's way to fix it leads to what can be done here: keeping it apart, allowed without Developer mode.
+    await page.getByRole('button', { name: 'Give the secret cms-token a value it can sign in with' }).click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { document: { activeElement: { textContent: string } | null } }).document.activeElement?.textContent)).toBe('Keep a separate copy');
+    await secret().getByRole('button', { name: 'Keep a separate copy' }).click();
+    await expect.poll(calls).toEqual([['linkSourceSecret', 'cms-token', null, 'w1']]);
   });
 
   it('gives a variable a source secret’s value, and says which secrets each variable signs in', async () => {
@@ -209,7 +220,14 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     expect(await page.getByLabel('Value on this computer (optional)').count()).toBe(0);
     expect(await page.getByLabel('Variable name').getAttribute('placeholder')).toBe('CMS_TOKEN');
     await page.getByRole('button', { name: 'Add variable' }).click();
-    await expect.poll(calls).toEqual([['changeEndpointVariable', { name: 'CMS_TOKEN', declare: true, fromSourceSecret: 'cms-token' }]]);
+    await expect.poll(calls).toEqual([['changeEndpointVariable', { name: 'CMS_TOKEN', declare: true, fromSourceSecret: 'cms-token' }, 'w1']]);
+    // Never by adding a variable that is already here: its value would be replaced unasked.
+    await page.getByLabel('Where its value comes from').selectOption('cms-token');
+    await page.getByLabel('Variable name').fill('SEARCH_KEY');
+    await page.getByRole('button', { name: 'Add variable' }).click();
+    expect(await page.locator('.ep-env .ep-error').textContent()).toBe('SEARCH_KEY is already a variable here: give it cms-token’s value with its Change value instead.');
+    expect(await calls()).toHaveLength(1);
+    await page.getByLabel('Variable name').fill('');
     // An existing variable's value from a saved secret.
     await row.getByRole('button', { name: 'Change value' }).click();
     expect(await row.textContent()).toContain('api-key signs in with this value too');
@@ -217,7 +235,7 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     expect(await row.getByLabel('Value of SEARCH_KEY').count()).toBe(0);
     await row.getByRole('button', { name: 'Save value' }).click();
     await expect.poll(async () => (await calls()).length).toBe(2);
-    expect((await calls())[1]).toEqual(['changeEndpointVariable', { name: 'SEARCH_KEY', fromSourceSecret: 'cms-token' }]);
+    expect((await calls())[1]).toEqual(['changeEndpointVariable', { name: 'SEARCH_KEY', fromSourceSecret: 'cms-token' }, 'w1']);
     // Clearing a value a source signs in with is asked first, naming it.
     const clearing = confirm('Clear SEARCH_KEY’s value?');
     await row.getByRole('button', { name: 'Clear value' }).click();
@@ -226,11 +244,15 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     await clearing.getByRole('button', { name: 'Cancel' }).click();
     await expect.poll(() => clearing.count()).toBe(0);
     expect(await calls()).toHaveLength(2);
+    await row.getByRole('button', { name: 'Clear value' }).click();
+    await clearing.getByRole('button', { name: 'Clear value' }).click();
+    await expect.poll(async () => (await calls()).length).toBe(3);
+    expect((await calls())[2]).toEqual(['changeEndpointVariable', { name: 'SEARCH_KEY', value: null }, 'w1']);
     const removing = confirm('Remove SEARCH_KEY?');
     await row.getByRole('button', { name: 'Remove SEARCH_KEY' }).click();
     expect(await removing.textContent()).toContain('The source secret api-key signs in with its value');
     await removing.getByRole('button', { name: 'Remove' }).click();
-    await expect.poll(async () => (await calls()).length).toBe(3);
-    expect((await calls())[2]).toEqual(['changeEndpointVariable', { name: 'SEARCH_KEY', declare: false, value: null }]);
+    await expect.poll(async () => (await calls()).length).toBe(4);
+    expect((await calls())[3]).toEqual(['changeEndpointVariable', { name: 'SEARCH_KEY', declare: false, value: null }, 'w1']);
   });
 });
