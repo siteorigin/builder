@@ -40,7 +40,7 @@ import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
 import { hasFeedEntries, isRssPath, xmlText } from '@generator/rss';
 import type { HostingProviderId } from '@shared/hosting';
-import { generateHostRedirects, generateVercelConfig, HOST_REDIRECTS_FILE, HTACCESS_FILE, IMMUTABLE_CACHE_CONTROL, tunesCachingOnly, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { generateHostRedirects, generateHtaccess, generateVercelConfig, HOST_REDIRECTS_FILE, HTACCESS_FILE, IMMUTABLE_CACHE_CONTROL, tunesCachingOnly, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, MANIFEST_FILE, sourceDocPath, storedSourceDoc } from './project/documents';
@@ -2107,6 +2107,8 @@ export async function deliverVercelConfig(project: string, out: string, live: Pr
  */
 export async function hostRulesStop(project: string, live: ProjectState, provider: HostingProviderId): Promise<string | null> {
   if (provider === 'vercel' || generateHostRedirects(live) === null) return null;
+  // Apache's file holds a rule only for an old address it can write (unwrittenApacheRules).
+  if (provider === 'web-server' && !generateHtaccess(live)?.includes('RedirectMatch')) return null;
   const file = provider === 'web-server' ? HTACCESS_FILE : HOST_REDIRECTS_FILE;
   const host = provider === 'web-server' ? 'Apache and LiteSpeed' : provider === 'netlify' ? 'Netlify' : 'Cloudflare Pages';
   let manifest: { files?: Record<string, string>; pending?: Record<string, string> } = {};

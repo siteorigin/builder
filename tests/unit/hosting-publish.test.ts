@@ -1442,7 +1442,7 @@ describe('each host’s own redirect and header files (#2642)', () => {
   const delivered = (host: ReturnType<typeof fakeHost>, path: string) => host.deploys.at(-1)!.files.find((f) => f.path === path)?.bytes.toString('utf8');
   const rules = (text: string | undefined) => (text ?? '').split('\n').filter((l) => l && !l.startsWith('#'));
   /** The one _redirects Cloudflare Pages and Netlify both read (#3101), without the draft's rule. */
-  const COMBINED = ['/old/ /contact/ 301!', '/old/ /contact/ 301', '/old /contact/ 301', '/brochure.pdf /about/ 301'];
+  const COMBINED = ['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!', '/old/ /contact/ 301', '/old /contact/ 301', '/brochure.pdf /about/ 301'];
 
   for (const provider of ['netlify', 'cloudflare'] as const)
     it(`publishes to ${provider} the one _redirects both hosts read, and no other host’s files (#3101)`, async () => {
@@ -1558,6 +1558,8 @@ describe('each host’s own redirect and header files (#2642)', () => {
     // The author's own web server reads .htaccess, which an author's own takes the place of in turn (#3101).
     writeFileSync(join(project, 'static/.htaccess'), 'php_value upload_max_filesize 64M\n');
     expect(await hostRulesStop(project, live, 'web-server')).toBe('The website has its own static/.htaccess, which would take the place of the redirect rules SiteOrigin Builder writes for Apache and LiteSpeed, so nothing was published. Delete or rename it (moving the lines you need into the host’s own settings), then publish again.');
+    // Nor when Apache's rules could hold none of the site's old addresses (unwrittenApacheRules).
+    expect(await hostRulesStop(project, applyOperations(createStarterState('business', 'Bookshop', false), [{ type: 'redirect.add', from: '/old/', to: 'https://example.com/a%2Fb' }]).state, 'web-server')).toBeNull();
     listed({ files: { 'static/.htaccess': 'hash' } });
     expect(await hostRulesStop(project, live, 'web-server')).toBeNull();
   });

@@ -1,6 +1,6 @@
 import { projectTasks } from '@shared/tasks';
 import { runsOnNode, settledDeployTarget, type ServerCode } from '@shared/deploy-target';
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { ChevronRight, CircleAlert, CircleCheck, Copy, FolderCode, Globe, HardDriveDownload, Info, ListChecks, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
 import { describeDraftLink, expiredHeaderNotices, publicationIds, type DraftLink } from '@generator/checks';
@@ -898,7 +898,7 @@ export function ExportModal() {
   // A Password protected static website exported with the check Cloudflare Pages runs (#3101), asked for each time:
   // never carried over to another project, or past the site leaving Password protected or becoming a Node.js server.
   const [forPages, setForPages] = useState(false);
-  useEffect(() => setForPages(false), [workspaceKey, pagesGateOffer]);
+  useLayoutEffect(() => setForPages(false), [workspaceKey, pagesGateOffer]);
   const assetUsage = useStore((s) => s.snapshot?.assetUsage);
   // What the complete editable project carries beyond the website, said on its card before it goes.
   const extrasText = useMemo(() => (state ? editableExtrasText(state, assetUsage) : null), [state, assetUsage]);

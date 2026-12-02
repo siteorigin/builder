@@ -8,8 +8,9 @@
  * on a host of its own, never needs a setting changed:
  *
  * - `_redirects` (in static/, so a build puts it at the root of the website), one rule per line, read by Cloudflare
- *   Pages (and a Cloudflare Worker's static assets) and Netlify. Each old page address gets a forced rule (`301!`)
- *   first, then plain rules; a file's address, which has no page there, gets one plain rule. Netlify serves a page that is there ahead of a rule unless the rule is forced, matches an
+ *   Pages (and a Cloudflare Worker's static assets) and Netlify. Each old address gets a forced rule (`301!`) first,
+ *   then plain rules: a page's with and without its trailing slash, a file's as it is. Forced, a file's rule also
+ *   answers ahead of a file put at its address after the website was exported. Netlify serves a page that is there ahead of a rule unless the rule is forced, matches an
  *   address with or without its trailing slash, and uses the first rule that matches, so the forced rule answers.
  *   Cloudflare ignores a line that doesn't follow its format, the forced status among them, always follows a rule
  *   ahead of any page at the address, and matches the address exactly, so its plain rules give each old address with
@@ -136,15 +137,11 @@ export const overlongRuleMessage = (from: string) => `The rule for the old addre
 /** The most static rules Cloudflare Pages reads from `_redirects`. */
 export const CLOUDFLARE_RULES_MAX = 2000;
 
-/**
- * The rules of the site's `_redirects` (see the top of this file): every old page address's forced rule, then the plain
- * ones. A file's old address has no page there for Netlify to serve ahead of a plain rule (generateRedirect), so it is
- * written once.
- */
+/** The rules of the site's `_redirects` (see the top of this file): every old address's forced rule, then its plain ones. */
 function hostRedirectLines(state: ProjectState): string[] {
   const rules = redirectRules(state);
   const mount = siteMount(state.site);
-  const forced = rules.flatMap((r) => (isFileAddress(r.from) ? [] : [`${publicPath(mount, r.from)} ${destinationOf(mount, r)} ${r.status}!`]));
+  const forced = rules.map((r) => `${publicPath(mount, r.from)} ${destinationOf(mount, r)} ${r.status}!`);
   const plain = rules.flatMap((r) => spellings(r.from, publicPath(mount, r.from)).map((s) => `${s} ${destinationOf(mount, r)} ${r.status}`));
   return [...forced, ...plain];
 }
@@ -164,7 +161,7 @@ export function excessHostRules(state: ProjectState): number | null {
  * What Project health and the export say about them: the same however many there are, so an export's note stays open
  * until the list is short enough (destinations.ts noteState).
  */
-export const EXCESS_RULES_MESSAGE = `The website’s _redirects holds more than the ${CLOUDFLARE_RULES_MAX.toLocaleString('en-US')} rules Cloudflare Pages reads (an old page address takes three, a file’s one), so there it leaves out the old addresses past them. Remove old addresses that no longer matter in Site settings, under Redirects.`;
+export const EXCESS_RULES_MESSAGE = `The website’s _redirects holds more than the ${CLOUDFLARE_RULES_MAX.toLocaleString('en-US')} rules Cloudflare Pages reads (an old page address takes three, a file’s two), so there it leaves out the old addresses past them. Remove old addresses that no longer matter in Site settings, under Redirects.`;
 
 /**
  * The site's `_redirects`, for Cloudflare Pages and Netlify at once (see the top of this file): null while it keeps no
