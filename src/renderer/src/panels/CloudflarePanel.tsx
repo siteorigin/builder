@@ -717,7 +717,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           )
         }
       >
-        {connected && (
+        {connected && !who.adding && (
           <button type="button" className="btn btn-ghost" aria-disabled={!canDisconnect || undefined} onClick={() => void disconnect()}>
             {disconnectLabel(method)}
           </button>

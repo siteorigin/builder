@@ -8,14 +8,15 @@
 import './PublishChanges.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleDashed, Info, LoaderCircle, TriangleAlert, Upload, X } from 'lucide-react';
-import { getState, setState, useStore, type State } from '../store';
+import { ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleDot, Copy, ExternalLink, Info, LoaderCircle, TriangleAlert, Upload, X } from 'lucide-react';
+import { api, getState, setState, useStore, type State } from '../store';
 import { quietFocus, Tooltip } from '../components/Tooltip';
 import { cancelHostingRun, forgetHostingOutcome, keepOutcome, type HostingRunView } from '../lib/hosting-run';
 import { openPublishDialog, publishChanges, publishesInOneClick } from '../lib/publish-changes';
 import { publishStopsNow, worthChecking } from '../lib/publish-readiness';
-import { PUBLISH_STATE_LABELS, publishButtonLabel, publishedAgo, publishedWhen, publishStateDetail, worthCheckingText } from '../lib/publish-state';
-import { hostingStageText, LiveReceipt, liveTitle } from './PublishPanel';
+import { publishButtonLabel, publishedAgo, publishedDay, publishedWhen, publishStateDetail, publishStateWords, worthCheckingText } from '../lib/publish-state';
+import { hostingStageText } from './PublishPanel';
+
 import { listedPages } from '../lib/form-tests';
 
 /** The publish under way for the shown project, or the last one's outcome, whoever started it. */
@@ -42,22 +43,43 @@ const addressOf = (url: string): string => {
 };
 
 
+/** The state's icon: its shape says it as well as its colour. */
+function StateMark({ state, checkFailed }: { state: 'live' | 'changes' | 'never'; checkFailed?: boolean }) {
+  if (state !== 'never' && checkFailed) return <TriangleAlert aria-hidden className="is-warn" />;
+  if (state === 'live') return <CircleCheck aria-hidden className="is-live" />;
+  if (state === 'changes') return <CircleDot aria-hidden />;
+  return <CircleDashed aria-hidden />;
+}
+
 /**
- * The state beside the main button, and the main button: Publish, Publish changes, Publishing… or Published. With a
- * host, the state and Published open the popover on the site as it stands; Publish changes publishes.
+ * The state beside the main button, and the main button. The state says where the live site stands, and when and where
+ * it was last published (#2649); the button says only what to do next: Publish, Publish changes or Publishing… (#2898),
+ * and is gone while the site is up to date, when the state alone is the control. With a host, the state opens the
+ * popover on the site as it stands, and the button publishes.
  */
-export function PublishControls({ keys, unpublished, unpublishedNote, compact }: { keys: (shortcut: string) => string; unpublished: boolean; unpublishedNote: string; /** Too little room for the state's words: its icon alone. */ compact: boolean }) {
-  const status = useStore((s) => s.snapshot?.publishStatus ?? null);
+export function PublishControls({ keys, unpublished, unpublishedNote, compact }: { keys: (shortcut: string) => string; unpublished: boolean; unpublishedNote: string; /** Too little room for the state's two lines: its word alone. */ compact: boolean }) {
+  const known = useStore((s) => s.snapshot?.publishStatus ?? null);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const oneClick = useStore(publishesInOneClick);
+  // With a host published to in one click, the state is that host's, as the button beside it and the popover are: a Git
+  // repository published to since is the dialog's to speak of.
+  const status = useMemo<typeof known>(() => {
+    const host = known?.hostTarget;
+    if (!known || !host || !oneClick) return known;
+    return { ...known, state: host.state, by: 'host', host: host.host, site: host.site, address: host.url ?? host.site, branch: undefined, publishedAt: host.publishedAt, checkFailed: host.checkFailed };
+  }, [known, oneClick]);
   const site = status?.hostTarget?.site ?? '';
   const running = useStore((s) => !!shownRun(s)?.busy);
   const view = useStore(popoverView);
   const open = !!view;
   const trigger = useRef<HTMLButtonElement>(null);
   const stateButton = useRef<HTMLButtonElement>(null);
+  // Where the popover hangs: under the main button, or under the state while it is the only control.
+  const anchor = useMemo<React.RefObject<HTMLButtonElement | null>>(() => ({ get current() { return trigger.current ?? stateButton.current; } }), []);
   // The button that opened the popover, which focus goes back to when it is put away.
   const opener = useRef<HTMLButtonElement | null>(null);
+  // Whether that press came from the keyboard (a click with no pointer behind it).
+  const byKey = useRef(false);
   const id = useId();
   // The site as it stands is asked for in this project only, and while nothing covers it: another project opened since,
   // a dialog opened over it (⌘E) or the toolbar gone (a live session joined) put it away for good.
@@ -69,16 +91,8 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
   const label = publishButtonLabel(status, running);
   const changes = oneClick || running;
   // What the button does, in words; its shortcut is the tooltip's keycaps (Publish changes has a key of its own).
-  const what =
-    label === 'Publishing…'
-      ? 'Show the publish under way'
-      : label === 'Published'
-        ? `Your website on ${site} is up to date. Show where it is published (${keys('⌘E')} opens the Publish dialog)`
-        : changes
-          ? `Publish your changes to ${site}. ${keys('⌘E')} opens the Publish dialog`
-          : 'Publish your website';
-  // The key of what the button does: Published only shows the site's state, and ⌘E (named in its words) opens another dialog.
-  const shortcut = label === 'Publishing…' || label === 'Published' ? undefined : changes ? 'publishChanges' : 'publish';
+  const what = running ? 'Show the publish under way' : changes ? `${status?.hostTarget?.state === 'never' ? 'Publish your website' : 'Publish your changes'} to ${site}. ${keys('⌘E')} opens the Publish dialog` : 'Publish your website';
+  const shortcut = running ? undefined : changes ? 'publishChanges' : 'publish';
   /** Put away from its button: what a publish came to is seen, as when it is closed, so the next opening starts clean. */
   const putAway = () => {
     setState({ publishOpen: false });
@@ -90,18 +104,20 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
     opener.current = from;
     setState({ publishOpen: running ? 'focus' : 'inspect' });
   };
+  // Publish and Publish changes always publish, whatever the popover shows: a result left open is replaced by the run.
   const press = () => {
     if (!changes) return openPublishDialog();
-    if (label !== 'Publish changes') return toggle(trigger.current);
-    // A publish, or what one came to, is put away; the site as it stands gives way to the publish.
-    if (view === 'run') return putAway();
+    if (running) return toggle(trigger.current);
     opener.current = trigger.current;
     publishChanges();
   };
+  const checkFailed = !!status && status.state !== 'never' && !!status.checkFailed;
+  // While it publishes, the button is the progress and the state waits.
+  const stateShown = !!status && !running;
   return (
     <>
-      {/* The bound target's state (#2649): in words where there is room, else its icon, with the words on hover. */}
-      {status && (
+      {/* The bound target's state (#2649): its word and when and where where there is room, else its word alone. */}
+      {stateShown && (
         // Named by its full words (the aria-label), so the bubble repeats them for the eye alone.
         <Tooltip label={publishStateDetail(status)}>
           <button
@@ -109,46 +125,116 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
             className="publish-state"
             data-testid="publish-state"
             data-state={status.state}
+            data-check-failed={checkFailed || undefined}
             data-compact={compact || undefined}
+            data-menu={oneClick || undefined}
             aria-label={publishStateDetail(status)}
             aria-haspopup={oneClick ? 'dialog' : undefined}
-            aria-expanded={oneClick ? open : undefined}
+            aria-expanded={oneClick ? view === 'site' || (open && !label) : undefined}
             aria-controls={open ? id : undefined}
             // A Git repository is published from the dialog.
-            onClick={() => (oneClick ? toggle(stateButton.current) : setState({ modal: { kind: 'export' } }))}
+            onClick={(e) => ((byKey.current = e.detail === 0), oneClick ? toggle(stateButton.current) : setState({ modal: { kind: 'export' } }))}
           >
-            {status.state === 'live' ? <CircleCheck aria-hidden /> : status.state === 'changes' ? <CircleArrowUp aria-hidden /> : <CircleDashed aria-hidden />}
-            {!compact && (
-              <span className="publish-state-words">
-                <strong>{PUBLISH_STATE_LABELS[status.state]}</strong>
-                <small>{status.publishedAt ? `${publishedWhen(status.publishedAt)} · ${status.host}` : status.host}</small>
-              </span>
-            )}
+            <StateMark state={status.state} checkFailed={checkFailed} />
+            <span className="publish-state-words">
+              <strong>{publishStateWords({ state: status.state, checkFailed }, compact)}</strong>
+              {/* Edits over a failed check: the second line says why the chip is amber. */}
+              {!compact && <small>{status.state === 'changes' && checkFailed ? `Check failed · ${status.host}` : status.publishedAt ? `${publishedWhen(status.publishedAt)} · ${status.host}` : status.host}</small>}
+            </span>
+            {oneClick && <ChevronDown aria-hidden className="publish-state-more" />}
           </button>
         </Tooltip>
       )}
-      <Tooltip shortcut={shortcut} state={unpublished ? `${unpublishedNote}. ${what}` : what}>
-        <button
-          ref={trigger}
-          className={`btn btn-sm export-btn ${label === 'Published' ? 'is-published' : 'btn-primary'}`}
-          data-testid="publish-button"
-          data-one-click={changes || undefined}
-          aria-haspopup={changes ? 'dialog' : undefined}
-          aria-expanded={changes ? open : undefined}
-          aria-controls={open ? id : undefined}
-          data-unexported={unpublished || undefined}
-          onClick={press}
-        >
-          {running ? <LoaderCircle className="spin" /> : label === 'Published' ? <CircleCheck /> : <Upload />} {label}
-          {unpublished && !running && label !== 'Published' && <span className="export-unexported-dot" aria-hidden />}
-        </button>
-      </Tooltip>
-      {view && <PublishPopover id={id} trigger={trigger} triggers={[trigger, stateButton]} opener={opener} />}
+      {label && (
+        <Tooltip shortcut={shortcut} state={unpublished && !status ? `${unpublishedNote}. ${what}` : what}>
+          <button
+            ref={trigger}
+            className="btn btn-sm btn-primary export-btn"
+            data-testid="publish-button"
+            data-one-click={changes || undefined}
+            aria-haspopup={changes ? 'dialog' : undefined}
+            aria-expanded={changes ? view === 'run' : undefined}
+            aria-controls={open ? id : undefined}
+            data-unexported={unpublished || undefined}
+            onClick={(e) => ((byKey.current = e.detail === 0), press())}
+          >
+            {running ? <LoaderCircle className="spin" /> : <Upload />} {label}
+            {/* The export's own mark (#2137): with a target, the state beside the button says it in words. */}
+            {unpublished && !status && !running && <span className="export-unexported-dot" aria-hidden />}
+          </button>
+        </Tooltip>
+      )}
+      {/* Always mounted, so a toolbar publish is heard from its first stage to its result, whether or not the popover
+          is open or has focus: once per stage, once with the verdict; what needs the author, as an alert. */}
+      <PublishAnnouncer quiet={covered} />
+      {view && <PublishPopover id={id} trigger={anchor} triggers={[trigger, stateButton]} opener={opener} openedByKey={byKey} />}
     </>
   );
 }
 
-function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The main button, which it is placed under. */ trigger: React.RefObject<HTMLButtonElement | null>; /** The buttons that open and close it: a press on one is theirs. */ triggers: ReadonlyArray<React.RefObject<HTMLButtonElement | null>>; opener: React.RefObject<HTMLButtonElement | null> }) {
+/**
+ * What a toolbar publish says to a screen reader, from always-mounted regions: each stage as it starts, then the verdict
+ * once, and what needs the author (a failure, a failed check, a question) as an alert. File counts are never in it.
+ */
+function PublishAnnouncer({ quiet }: { /** The Publish dialog is open and says the run itself. */ quiet: boolean }) {
+  const run = useStore(shownRun);
+  const said = run?.busy ? hostingStageText(run.finalizing && run.progress?.stage !== 'smoke' ? { stage: 'finalize' } : run.progress, run.host, run.stopping).title : '';
+  const outcome = run && !run.busy ? run.outcome : null;
+  const status = quiet ? '' : outcome?.kind === 'live' && !outcome.unverified ? (outcome.upToDate ? `The live site on ${outcome.host} is already up to date.` : `Your changes are live on ${outcome.host}.`) : outcome?.kind === 'cancelled' || outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? outcome.message : said;
+  const alert = quiet ? '' : outcome?.kind === 'live' && outcome.unverified ? `Published to ${outcome.host}, but a check found a problem. ${outcome.unverified}` : outcome?.kind === 'failed' ? outcome.message : '';
+  return (
+    <>
+      <span className="sr-only" role="status" data-testid="publish-toolbar-status">
+        {status}
+      </span>
+      <span className="sr-only" role="alert" data-testid="publish-toolbar-alert">
+        {alert}
+      </span>
+    </>
+  );
+}
+
+/** A live address in the popover, once, with what to do with it: open it, copy it. */
+function SiteAddress({ url, primary, copy: copyShown = true, children }: { url: string; primary: boolean; /** Copy address, beside Open live site: left out where another action needs its place. */ copy?: boolean; /** More actions, after Copy address. */ children?: React.ReactNode }) {
+  const addressId = useId();
+  const [copied, setCopied] = useState<'copied' | 'failed' | null>(null);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(null), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied('copied');
+    } catch {
+      setCopied('failed');
+    }
+  };
+  return (
+    <div className="publish-popover-site">
+      <span className="publish-popover-address" id={addressId} data-testid="publish-receipt-url">
+        <bdi dir="ltr">{url}</bdi>
+      </span>
+      <div className="publish-popover-actions">
+        <button type="button" className={`btn btn-sm${primary ? ' btn-primary' : ''}`} aria-describedby={addressId} onClick={() => void api.app.openExternal(url)}>
+          <ExternalLink aria-hidden /> Open live site
+        </button>
+        {copyShown && (
+          <button type="button" className="btn btn-sm" aria-describedby={addressId} onClick={() => void copy()}>
+            <Copy aria-hidden /> {copied === 'copied' ? 'Copied' : 'Copy address'}
+          </button>
+        )}
+        {children}
+      </div>
+      <span className="sr-only" role="status">
+        {copied === 'copied' ? 'Copied to the clipboard.' : copied === 'failed' ? 'Could not copy. Select the address and copy it.' : ''}
+      </span>
+    </div>
+  );
+}
+
+function PublishPopover({ id, trigger, triggers, opener, openedByKey }: { id: string; /** Opened from the keyboard: focus goes to a control, where it is seen. */ openedByKey: React.RefObject<boolean>; /** The main button, which it is placed under. */ trigger: React.RefObject<HTMLButtonElement | null>; /** The buttons that open and close it: a press on one is theirs. */ triggers: ReadonlyArray<React.RefObject<HTMLButtonElement | null>>; opener: React.RefObject<HTMLButtonElement | null> }) {
   const box = useRef<HTMLDivElement>(null);
   const run = useStore(shownRun);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
@@ -157,21 +243,29 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
   const onTrigger = (t: Node) => triggers.some((r) => r.current?.contains(t));
   const close = (back: boolean) => {
     setState({ publishOpen: false });
-    // What it came to is seen: the next click publishes again, from a clean popover.
-    forgetHostingOutcome();
+    // What it came to is seen: the next click publishes again, from a clean popover. A failure or a question the host
+    // asked outlives a click elsewhere, which may not have been to read it: the state opens on it again until it is
+    // closed, or the next publish replaces it.
+    // Read as it is now: the press elsewhere is heard by a listener set up when the popover first opened.
+    const now = shownRun(getState());
+    const settled = !now || now.busy || !now.outcome || now.outcome.kind === 'live' || now.outcome.kind === 'cancelled';
+    if (back || settled) forgetHostingOutcome();
     // Back where the person was: their button's tooltip has nothing new to say.
-    if (back)
-      requestAnimationFrame(() => {
-        const to = opener.current?.isConnected ? opener.current : trigger.current;
-        if (to) quietFocus(to);
-      });
+    // Back where the person was, or, put away by a press on nothing that takes focus, back on its button.
+    requestAnimationFrame(() => {
+      if (!back && document.activeElement !== document.body) return;
+      const to = opener.current?.isConnected ? opener.current : trigger.current;
+      if (to) quietFocus(to);
+    });
   };
   // Opened, focus goes into it so Escape and Cancel publish are a key away, unless it came back on its own with a
   // result. A press anywhere else puts it away.
   const mode = useStore((s) => s.publishOpen);
   // Opened, or turned from the site as it stands into a publish started from the toolbar's button: focus comes in.
   useEffect(() => {
-    if (mode === 'focus' || mode === 'inspect') box.current?.focus({ preventScroll: true });
+    if (mode !== 'focus' && mode !== 'inspect') return;
+    const first = openedByKey.current ? box.current?.querySelector<HTMLElement>('.publish-popover-body button:not(:disabled):not(.publish-popover-quiet):not(.publish-popover-details), .publish-popover-row') : null;
+    (first ?? box.current)?.focus({ preventScroll: true });
   }, [mode]);
   useEffect(() => {
     const away = (e: PointerEvent) => {
@@ -230,26 +324,49 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
   };
   const live = outcome?.kind === 'live' ? outcome : null;
   const failed = outcome?.kind === 'failed' ? outcome : null;
+  // A problem shown: what is worth checking on the website (starter details, say) waits, so Review is never read as the
+  // way to fix it.
+  const asks = outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site';
   // The site as it stands, nothing under way or come to: the host's own, whatever a Git repository published to since.
   const site = !run && target ? target : null;
   const when = (iso: string | undefined) => (iso ? publishedAgo(iso) : null);
   const liveAt = live ? when(live.receipt.publishedAt) : null;
-  const siteAt = when(site?.publishedAt);
-  // The site's address, as the toolbar says it; once live, where the receipt says it went.
+  const siteAt = site?.publishedAt ? publishedDay(site.publishedAt) : null;
+  // The site's address, as the toolbar says it.
   const where = target?.site ?? run?.site ?? run?.host ?? '';
-  const title = run?.busy
-    ? `Publishing to ${where}`
+  const host = target?.host ?? run?.host ?? '';
+  const siteCheckFailed = !!site && site.state !== 'never' && !!site.checkFailed;
+  const problem = !!failed || !!live?.unverified || asks || siteCheckFailed;
+  // The site to look at is what to do next: live as published, with nothing newer waiting to go.
+  const lookFirst = siteCheckFailed && site?.state === 'live';
+  // Once it was ever published, a publish that didn't go out left what visitors see as it was.
+  const untouched = status?.hostTarget?.publishedAt ? ' Your live site hasn’t changed.' : '';
+  // The verdict, with the mark that says it as well as its colour: the head of every view.
+  const [title, mark]: [string, React.ReactNode] = run?.busy
+    ? [`Publishing to ${where}`, null]
     : live
-      ? addressOf(live.receipt.url) || where
+      ? live.unverified
+        ? ['Published, but a check found a problem', <TriangleAlert key="m" aria-hidden className="is-warn" />]
+        : live.upToDate
+          ? ['Already up to date', <CircleCheck key="m" aria-hidden className="is-live" />]
+          : ['Your changes are live', <CircleCheck key="m" aria-hidden className="is-live" />]
       : outcome?.kind === 'cancelled'
-        ? 'Publish canceled'
+        ? ['Publish canceled', <Info key="m" aria-hidden />]
         : outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site'
-          ? 'Not published yet'
+          ? ['Not published yet', <TriangleAlert key="m" aria-hidden className="is-warn" />]
           : failed
             ? failed.code === 'outcome-unknown'
-              ? 'We couldn’t confirm your changes are live'
-              : 'Publishing failed'
-            : (site?.site ?? where);
+              ? ['We couldn’t confirm your changes are live', <TriangleAlert key="m" aria-hidden className="is-warn" />]
+              : ['Publishing failed', <CircleAlert key="m" aria-hidden className="is-danger" />]
+            : site
+              ? siteCheckFailed && site.state === 'live'
+                ? ['Published, but a check found a problem', <TriangleAlert key="m" aria-hidden className="is-warn" />]
+                : site.state === 'live'
+                  ? ['Your website is up to date', <CircleCheck key="m" aria-hidden className="is-live" />]
+                  : site.state === 'changes'
+                    ? ['You have edits that aren’t live yet', <CircleDot key="m" aria-hidden className="is-changes" />]
+                    : ['Your website isn’t live yet', <CircleDashed key="m" aria-hidden className="is-never" />]
+              : [where, null];
   return createPortal(
     <div
       ref={box}
@@ -266,7 +383,8 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
         const to = e.relatedTarget as Node | null;
         // Focus that went nowhere (Cancel publish gone once the publish ended) is put back on the popover itself.
         if (!to) return void requestAnimationFrame(() => box.current && document.activeElement === document.body && box.current.focus({ preventScroll: true }));
-        if (!e.currentTarget.contains(to) && !onTrigger(to)) setState({ publishOpen: false });
+        // Tabbed away: put away as a click elsewhere puts it, its result seen.
+        if (!e.currentTarget.contains(to) && !onTrigger(to)) close(false);
       }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -276,7 +394,10 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
       }}
     >
       <div className="share-head">
-        <h2 id={`${id}-title`}>{title}</h2>
+        <h2 id={`${id}-title`} className="publish-popover-title">
+          {mark}
+          <span>{title}</span>
+        </h2>
         <Tooltip label="Close">
           <button type="button" className="icon-btn" aria-label="Close" onClick={() => close(true)}>
             <X />
@@ -286,15 +407,19 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
       <div className="share-body publish-popover-body">
         {said && run && (
           <>
-            <div className="publish-popover-stage" role="status" data-testid="publish-popover-stage">
-              <LoaderCircle className="spin" aria-hidden />
+            <div className="publish-popover-stage" data-testid="publish-popover-stage" data-bar={run.progress?.total ? '' : undefined}>
+              {!run.progress?.total && <LoaderCircle className="spin" aria-hidden />}
               <span>
-                <strong>{said.title}</strong>
-                <span className="share-quiet">{said.hint}</span>
+                {/* Announced by the toolbar's announcer as each stage starts; the count, file by file, is read when reached. */}
+                <span className="publish-popover-said">
+                  <strong>{said.title}</strong>
+                  <span className="share-quiet">{said.hint}</span>
+                </span>
                 {said.count && <span className="publish-popover-count">{said.count}</span>}
+                {run.progress?.total ? <progress className="publish-popover-bar" max={run.progress.total} value={run.progress.done ?? 0} aria-hidden /> : null}
               </span>
             </div>
-            <div className="publish-popover-actions">
+            <div className="publish-popover-actions is-end">
               <button type="button" className="btn btn-sm" disabled={run.finalizing || run.stopping} onClick={cancelHostingRun}>
                 {run.stopping ? 'Canceling…' : 'Cancel publish'}
               </button>
@@ -302,130 +427,128 @@ function PublishPopover({ id, trigger, triggers, opener }: { id: string; /** The
           </>
         )}
         {live && (
-          <div role="status" className="publish-popover-outcome">
-            <LiveReceipt
-              receipt={live.receipt}
-              title={live.unverified ? liveTitle(live) : live.upToDate ? 'Already up to date' : 'Your changes are live.'}
-              line={liveAt ? `Published ${liveAt} · ${live.host}` : live.host}
-              openLabel="View website"
-            />
-            {/* Nothing sent (#2651): Publish anyway is in the dialog, behind View details. */}
-            {live.upToDate && (
-              <span className="export-note-line" data-testid="publish-up-to-date">
-                Nothing was sent: the website builds the same as what {live.host} serves.
-              </span>
-            )}
+          <div className="publish-popover-outcome">
+            <span className="publish-popover-when-row">
+              <span className="share-quiet publish-popover-when">{liveAt ? `Published ${liveAt} · ${host || live.host}` : host || live.host}</span>
+              {(live.unverified || live.upToDate || live.notes.length > 0 || live.firstPublish || live.formTests.length > 0 || live.backup) && (
+                <button type="button" className="link-btn publish-popover-details" onClick={details} aria-label={live.notes.length > 0 ? `View details: ${live.notes.length} ${live.notes.length === 1 ? 'note' : 'notes'}` : undefined}>
+                  {live.notes.length > 0 ? `View details (${live.notes.length})` : 'View details'}
+                </button>
+              )}
+            </span>
             {live.unverified && (
-              <span className="export-note-line warn" data-testid="publish-unverified">
-                <TriangleAlert aria-hidden />
+              <p className="scope-note site publish-popover-note" data-testid="publish-unverified">
                 {live.unverified}
-              </span>
+              </p>
             )}
             {live.laterEdits && (
-              <span className="export-note-line warn" data-testid="publish-later-edits">
-                <TriangleAlert aria-hidden />
-                Changes saved while it was being built aren’t live yet. Publish again to put them online.
+              <p className="scope-note site publish-popover-note" data-testid="publish-later-edits">
+                {!live.unverified && <TriangleAlert aria-hidden />}
+                <span>Changes saved while it was being built aren’t live yet. Publish again to put them online.</span>
+              </p>
+            )}
+            {/* Nothing sent (#2651): Publish anyway is in the dialog, behind View details. */}
+            {live.upToDate && (
+              <span className="publish-popover-line share-quiet" data-testid="publish-up-to-date">
+                Nothing was sent: the website builds the same as what {live.host} serves.
               </span>
             )}
             {/* The forms new or changed in it (#2657): a test sent from them, as the dialog's receipt asks. */}
             {live.formTests.length > 0 && (
-              <span className="export-note-line" data-testid="publish-form-tests">
+              <span className="publish-popover-line" data-testid="publish-form-tests">
                 Send a {live.form === 'signup' ? 'test signup' : 'test inquiry'} from {listedPages(live.formTests)} on the live site, and check that it reaches you.
               </span>
             )}
             {/* What a publish to a web server replaced was backed up first (#2659): shown, with Show backup, in the dialog. */}
             {live.backup && (
-              <span className="export-note-line" data-testid="publish-popover-backup">
+              <span className="publish-popover-line" data-testid="publish-popover-backup">
                 {live.backup.files === 1 ? 'The file it replaced was' : `The ${live.backup.files} files it replaced were`} backed up first.
               </span>
             )}
-            {(live.unverified || live.upToDate || live.notes.length > 0 || live.firstPublish || live.formTests.length > 0 || live.backup) && (
-              <button type="button" className="link-btn publish-popover-details" onClick={details}>
-                {live.notes.length > 0 ? `View details (${live.notes.length} ${live.notes.length === 1 ? 'note' : 'notes'})` : 'View details'}
-              </button>
+            {/* The one accent: the live site to look at, unless later edits wait (Publish changes, above, is then the one). */}
+            {live.unverified && !live.laterEdits ? (
+              // Look, then publish again: the note's two steps, as the site view offers them when reopened.
+              <SiteAddress url={live.receipt.url} primary copy={false}>
+                <button type="button" className="btn btn-sm" onClick={publishChanges}>
+                  Publish again
+                </button>
+              </SiteAddress>
+            ) : (
+              <SiteAddress url={live.receipt.url} primary={!live.laterEdits && !live.upToDate} />
             )}
           </div>
         )}
         {outcome?.kind === 'cancelled' && (
-          <p role="status" className="publish-popover-outcome publish-popover-line">
-            <Info aria-hidden />
-            <span>{outcome.message}</span>
+          <p className="publish-popover-outcome publish-popover-line">
+            {outcome.message}
           </p>
         )}
         {failed && (
-          <div role="alert" className="publish-popover-outcome">
-            <p className="publish-popover-line danger">
-              {failed.code === 'outcome-unknown' ? <TriangleAlert aria-hidden /> : <CircleAlert aria-hidden />}
-              <strong>{failed.message}</strong>
+          <div className="publish-popover-outcome">
+            <p className={`scope-note ${failed.code === 'outcome-unknown' ? 'site' : 'danger'} publish-popover-note`}>
+              {failed.message}
+              {failed.code === 'outcome-unknown' ? '' : untouched}
             </p>
             <div className="publish-popover-actions">
-              <button type="button" className="btn btn-sm btn-primary" onClick={details}>
+              <button type="button" className="btn btn-sm" onClick={details}>
                 View details
               </button>
             </div>
           </div>
         )}
         {/* The site serves what this project did not put there (#2656): never replaced from here, only once the author
-            confirms it in the dialog, where Replace live site, Keep live site and Open live site are. */}
-        {outcome?.kind === 'replace' && (
-          <div role="alert" className="publish-popover-outcome">
-            <p className="publish-popover-line warn">
-              <TriangleAlert aria-hidden />
-              <strong>{outcome.message}</strong>
-            </p>
+            confirms it in the dialog, where Replace live site, Keep live site and Open live site are. A web server's
+            question (#2659): its identity to accept, or the website already in its folder, answered only in the dialog. */}
+        {asks && (
+          <div className="publish-popover-outcome">
+            <p className="scope-note site publish-popover-note">{outcome.message}</p>
             <div className="publish-popover-actions">
-              <button type="button" className="btn btn-sm btn-primary" onClick={details}>
-                Review live site
+              <button type="button" className="btn btn-sm" onClick={details}>
+                {outcome.kind === 'replace' ? 'Review live site' : outcome.kind === 'trust' ? 'Check the server' : 'Choose what to do'}
               </button>
             </div>
           </div>
         )}
-        {/* A web server's question (#2659): its identity to accept, or the website already in its folder. Answered only in
-            the dialog, where the fingerprint, the subfolder and the backup are shown. */}
-        {(outcome?.kind === 'trust' || outcome?.kind === 'existing-site') && (
-          <div role="alert" className="publish-popover-outcome">
-            <p className="publish-popover-line warn">
-              <TriangleAlert aria-hidden />
-              <strong>{outcome.message}</strong>
-            </p>
-            <div className="publish-popover-actions">
-              <button type="button" className="btn btn-sm btn-primary" onClick={details}>
-                {outcome.kind === 'trust' ? 'Check the server' : 'Choose what to do'}
-              </button>
-            </div>
-          </div>
-        )}
-        {run && !said && !outcome && (
-          <p className="share-quiet publish-popover-line">
-            <CircleCheck aria-hidden /> Nothing to show.
-          </p>
-        )}
-        {/* The site as it stands (#2898): from the state beside the button, or Published, without publishing. */}
+        {run && !said && !outcome && <p className="share-quiet publish-popover-line">Nothing to show.</p>}
+        {/* The site as it stands (#2898): from the state, without publishing. */}
         {site && (
           <div className="publish-popover-outcome" data-testid="publish-popover-site">
-            <p className="publish-popover-line">
-              {site.state === 'live' ? <CircleCheck aria-hidden className="is-live" /> : site.state === 'changes' ? <CircleArrowUp aria-hidden /> : <CircleDashed aria-hidden />}
-              <span>
-                <strong>{site.state === 'live' ? 'Your changes are live.' : site.state === 'changes' ? 'Changes not published yet.' : 'Not published yet.'}</strong>
-                <span className="share-quiet publish-popover-when">{siteAt ? `Published ${siteAt} · ${site.host}` : site.host}</span>
-              </span>
-            </p>
-            <div className="publish-popover-actions">
-              <button type="button" className={`btn btn-sm${site.state === 'live' ? '' : ' btn-primary'}`} onClick={publishChanges}>
-                <Upload aria-hidden /> Publish changes
-              </button>
-            </div>
+            <span className="publish-popover-when-row">
+              <span className="share-quiet publish-popover-when">{siteAt ? `Last published ${siteAt} · ${site.host}` : `Publishes to ${site.site} on ${site.host}`}</span>
+              {/* Up to date, there is nothing to send: publishing again is still a click away, quietly. */}
+              {site.state === 'live' && !lookFirst && (
+                <button type="button" className="link-btn publish-popover-quiet" onClick={publishChanges}>
+                  Publish again
+                </button>
+              )}
+            </span>
+            {/* What the check after the last publish found, until the next publish checks again. */}
+            {siteCheckFailed && (
+              <p className="scope-note site publish-popover-note" data-testid="publish-popover-check-failed">
+                {!lookFirst && <TriangleAlert aria-hidden />}
+                <span>{site.checkFailed}</span>
+              </p>
+            )}
+            {/* Publish and Publish changes are the toolbar's button, beside the state: the popover doesn't repeat them. Up
+                to date with a failed check there is none, so Publish again is a button here, after the look. */}
+            {site.url && site.publishedAt && (lookFirst ? (
+              <SiteAddress url={site.url} primary copy={false}>
+                <button type="button" className="btn btn-sm" onClick={publishChanges}>
+                  Publish again
+                </button>
+              </SiteAddress>
+            ) : (
+              <SiteAddress url={site.url} primary={false} />
+            ))}
           </div>
         )}
       </div>
       {/* What the dialog lists as worth checking (#2898), counted by kind; Review opens it at the first. */}
-      {review.length > 0 && (
-        <div className="publish-popover-row" data-testid="publish-worth-checking">
+      {review.length > 0 && !problem && (
+        <button type="button" className="publish-popover-row publish-popover-review" data-testid="publish-worth-checking" onClick={() => dialog(review[0].at)}>
           <span>{worthCheckingText(review.length)}</span>
-          <button type="button" className="link-btn" onClick={() => dialog(review[0].at)}>
-            Review
-          </button>
-        </div>
+          <span className="publish-popover-review-go">Review</span>
+        </button>
       )}
       {/* The host, its account, the domain and the site type: the whole dialog, in every state. */}
       <button type="button" className="publish-popover-row publish-popover-settings" data-testid="publish-settings" onClick={() => dialog()}>

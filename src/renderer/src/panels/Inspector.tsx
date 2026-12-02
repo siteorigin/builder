@@ -83,7 +83,7 @@ import { lockCommand, selectionLock, type SelectionLock } from '../lib/locks';
 import type { TableEdit } from '@engine/table';
 import { stateActionRuns } from '@engine/schema';
 import { inferredRole, placementRole, type InsertRole } from '@engine/insert-role';
-import { previewedState } from '../lib/studio';
+import { previewedState, studioChoices } from '../lib/studio';
 import { listEditLabel } from '../lib/list-editor';
 import { contentLabel, editLabel, fieldLabel, forLabel, refTo, styleLabel, styleWords, subjectWords } from '../lib/edit-label';
 import { applyOps, applyWith, claimRefusals, commitOps, getState, renamePage, setState, toast, undoAction, useStore, type InspectorFocus, type PendingEdit } from '../store';
@@ -2979,7 +2979,7 @@ function DefinitionOverview({ state, def, nested }: { state: ProjectState; def: 
       <div className="insp-empty">
         <MousePointerClick aria-hidden="true" />
         {def.kind === 'code' ? (
-          <p>{def.name} is a code component: its layout and styles are in its code. Choose a variant and sample content above to see how it looks.</p>
+          <CodeOverview state={state} def={def} />
         ) : (
           <p>
             {nested ? `That belongs to a component inside ${def.name}, so it can’t be changed here. ` : ''}
@@ -3009,6 +3009,33 @@ function DefinitionOverview({ state, def, nested }: { state: ProjectState; def: 
           <VariantsSection def={def} level={LEVEL} onStyle={(target) => styleLook(def, target)} />
           <UiStateSection def={def} level={LEVEL} />
         </>
+      )}
+    </>
+  );
+}
+
+/**
+ * What Component Studio offers a code component, in words that name only the choices the preview bar really has
+ * (variants, property values, sample content), and in Developer mode the way into its code.
+ */
+function CodeOverview({ state, def }: { state: ProjectState; def: ComponentDefinition }) {
+  const dev = useStore((s) => !!s.settings?.developerMode);
+  const view = useStore((s) => (s.definitionMode?.definitionId === def.id ? s.definitionMode.studio : undefined));
+  const studio = !!view;
+  const choices = view ? studioChoices(state, def, view) : [];
+  const words = choices.length < 2 ? choices.join('') : `${choices.slice(0, -1).join(', ')} and ${choices[choices.length - 1]}`;
+  return (
+    <>
+      <p>
+        {def.name} is a code component: its layout and styles are in its code.{' '}
+        {!studio ? '' : choices.length ? `Try ${words} above to see how it looks; nothing chosen there is saved.` : 'It has no variants, properties or sample content to try in the preview.'}
+      </p>
+      {dev && (
+        <div className="insp-part-list">
+          <button className="btn btn-sm" data-edit-code onClick={() => setState({ modal: { kind: 'source', definitionId: def.id } })}>
+            <FileCode2 /> {def.owner === 'project' ? 'Edit code' : 'View source'}
+          </button>
+        </div>
       )}
     </>
   );

@@ -8,7 +8,7 @@
 import './EndpointsPanel.css';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ENDPOINT_METHODS, exampleAddress, parseHeaderLines, shownBody, type EndpointMethod, type EndpointResponse } from '@shared/endpoints';
-import { envNameProblem, envValueProblem, type EndpointEnvironment, type EndpointVariableChange } from '@shared/endpoint-env';
+import { envNameProblem, envValueProblem, isPublicEnvName, PUBLIC_ENV_PREFIX, type EndpointEnvironment, type EndpointVariableChange, type EnvVariable } from '@shared/endpoint-env';
 import { secretEnvName } from '@shared/sources';
 import { credentialsChanged, onCredentialsChanged } from '../lib/credentials';
 import { api, confirmDialog, setState } from '../store';
@@ -347,6 +347,100 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
       setAddFrom('');
     }
   };
+  // Private and public apart (#3041): a public value goes to every visitor, so the two are never mistaken for each other.
+  // Declarations of the developer's own decide that for themselves, whatever the names, so theirs are one list.
+  const groups: Array<{ kind: 'private' | 'public' | 'own'; label: string; note: string; variables: EnvVariable[] }> =
+    env?.declarations === 'own'
+      ? [{ kind: 'own', label: 'Variables', note: 'your project’s declarations say which are public', variables: env.variables }]
+      : [
+          { kind: 'private', label: 'Private', note: 'endpoints only, never sent to the browser', variables: env?.variables.filter((v) => !isPublicEnvName(v.name)) ?? [] },
+          { kind: 'public', label: 'Public', note: 'sent to every visitor’s browser, never a secret', variables: env?.variables.filter((v) => isPublicEnvName(v.name)) ?? [] }
+        ];
+  const row = (v: EnvVariable) => {
+    const used = usedBy(v.name);
+    const from = own.includes(editFrom) ? editFrom : '';
+    return (
+      <li key={v.name} className="ep-var">
+        <code className="ep-var-name">{v.name}</code>
+        <span className="faint ep-var-state">{!v.declared ? 'In .env, not declared' : v.local ? 'Set on this computer' : 'Not set on this computer'}</span>
+        {used.length > 0 && <span className="faint ep-var-state ep-var-shared">{`Shared with source secret${used.length > 1 ? 's' : ''} ${names(used)}`}</span>}
+        {!readOnly && (
+          <span className="ep-var-actions">
+            {!v.declared && (
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void change({ name: v.name, declare: true })}>
+                Declare
+              </button>
+            )}
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => (setEditing(editing === v.name ? null : v.name), setEditValue(''), setEditFrom(''))} aria-expanded={editing === v.name}>
+              {v.local ? 'Change value' : 'Set value'}
+            </button>
+            {v.local && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={busy}
+                onClick={() =>
+                  void (used.length ? confirmDialog({ title: `Clear ${v.name}’s value?`, body: `Its value on this computer goes.${stopsSigningIn(v.name)}`, subject: v.name, confirmLabel: 'Clear value', tone: 'caution' }) : Promise.resolve(true)).then(
+                    (ok) => ok === true && change({ name: v.name, value: null })
+                  )
+                }
+              >
+                Clear value
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy}
+              aria-label={`Remove ${v.name}`}
+              onClick={() =>
+                void confirmDialog({ title: `Remove ${v.name}?`, body: `Its declaration goes, and so does its value on this computer. Code that reads it gets nothing.${stopsSigningIn(v.name)}`, subject: v.name, confirmLabel: 'Remove', tone: 'caution' }).then(
+                  (ok) => ok === true && change({ name: v.name, declare: false, value: null })
+                )
+              }
+            >
+              Remove
+            </button>
+          </span>
+        )}
+        {editing === v.name && !readOnly && (
+          <form
+            className="ep-var-edit"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (from) return void change({ name: v.name, fromSourceSecret: from }).then((ok) => ok && setEditing(null));
+              const problem = envValueProblem(editValue);
+              if (problem) return setError(problem);
+              void change({ name: v.name, value: editValue }).then((ok) => ok && setEditing(null));
+            }}
+          >
+            {own.length > 0 && (
+              <select className="select" aria-label={`Where ${v.name}’s value comes from`} value={from} onChange={(e) => setEditFrom(e.target.value)}>
+                <option value="">A value typed here</option>
+                {own.map((s) => (
+                  <option key={s} value={s}>
+                    {`Source secret ${s}`}
+                  </option>
+                ))}
+              </select>
+            )}
+            {!from && <input className="input" type="password" autoComplete="off" aria-label={`Value of ${v.name}`} value={editValue} onChange={(e) => setEditValue(e.target.value)} />}
+            <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
+              Save value
+            </button>
+            {from ? (
+              <p className="faint ep-var-hint">{`${v.name} is given ${from}’s value, kept once, here: ${from} then signs in with ${v.name}’s value, and changing it changes both.`}</p>
+            ) : (
+              used.length > 0 && <p className="faint ep-var-hint">{`${names(used)} sign${used.length > 1 ? '' : 's'} in with this value too: changing it here changes it for ${used.length > 1 ? 'their sources' : 'its source'}.`}</p>
+            )}
+          </form>
+        )}
+      </li>
+    );
+  };
+  // Said of a name being typed, beside the value it would be given; a project of its own declarations is told above.
+  const publicNoteId = useId();
+  const addingPublic = env?.declarations === 'managed' && isPublicEnvName(name.trim()) && !envNameProblem(name.trim());
   return (
     <div className="ep-env" role="group" aria-labelledby={labelId}>
       {/* Focusable for Chat's way here (#3062), so the author lands at the variables, not out of the tab order. */}
@@ -354,8 +448,9 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
         Environment variables
       </div>
       <p className="ep-intro">
-        Read in an endpoint with <code>import {'{ NAME }'} from '$app/env/private'</code>. Values typed here stay in <code>.env</code> on this computer, for the preview: they are never exported or
-        saved in versions. A site with a server reads them where it runs: set them on its host in{' '}
+        A private variable is read only by endpoints, with <code>import {'{ NAME }'} from '$app/env/private'</code>, and never reaches the browser. A public one, named <code>{PUBLIC_ENV_PREFIX}…</code>, is read by any of the site’s code, components included, with{' '}
+        <code>import {'{ PUBLIC_NAME }'} from '$app/env/public'</code>: its value is sent to every visitor, so never make a secret public. Values typed here stay in <code>.env</code> on this computer, for the preview: they are never saved in versions. A static
+        website has its public ones built in when it is exported or published from here. A site with a server reads them where it runs: set them on its host in{' '}
         {publishLink ? (
           <button type="button" className="link-btn" data-testid="ep-env-publish" onClick={() => setState({ modal: { kind: 'export', tab: 'publish' } })}>
             Publish to web
@@ -367,94 +462,21 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
       </p>
       {env?.declarations === 'own' && (
         <p className="ep-note" role="note">
-          Your project declares its variables itself (<code>src/env.js</code> or <code>src/env.ts</code>), so SiteOrigin Builder leaves the declarations as they are: declare new variables there too. They decide which variables are public: a public one’s value is sent to browsers, in the preview too.
+          Your project declares its variables itself (<code>src/env.js</code> or <code>src/env.ts</code>), so SiteOrigin Builder leaves the declarations as they are: declare new variables there too. They decide which variables are public: a public one’s value is sent to browsers, in the preview too. A static website exported or published from here has the values of those named <code>{PUBLIC_ENV_PREFIX}…</code> built in from <code>.env</code>.
         </p>
       )}
-      {env && env.variables.length > 0 && (
-        <ul className="ep-vars" aria-label="Environment variables">
-          {env.variables.map((v) => {
-            const used = usedBy(v.name);
-            const from = own.includes(editFrom) ? editFrom : '';
-            return (
-              <li key={v.name} className="ep-var">
-                <code className="ep-var-name">{v.name}</code>
-                <span className="faint ep-var-state">{!v.declared ? 'In .env, not declared' : v.local ? 'Set on this computer' : 'Not set on this computer'}</span>
-                {used.length > 0 && <span className="faint ep-var-state ep-var-shared">{`Shared with source secret${used.length > 1 ? 's' : ''} ${names(used)}`}</span>}
-                {!readOnly && (
-                  <span className="ep-var-actions">
-                    {!v.declared && (
-                      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void change({ name: v.name, declare: true })}>
-                        Declare
-                      </button>
-                    )}
-                    <button type="button" className="btn btn-sm" disabled={busy} onClick={() => (setEditing(editing === v.name ? null : v.name), setEditValue(''), setEditFrom(''))} aria-expanded={editing === v.name}>
-                      {v.local ? 'Change value' : 'Set value'}
-                    </button>
-                    {v.local && (
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        disabled={busy}
-                        onClick={() =>
-                          void (used.length ? confirmDialog({ title: `Clear ${v.name}’s value?`, body: `Its value on this computer goes.${stopsSigningIn(v.name)}`, subject: v.name, confirmLabel: 'Clear value', tone: 'caution' }) : Promise.resolve(true)).then(
-                            (ok) => ok === true && change({ name: v.name, value: null })
-                          )
-                        }
-                      >
-                        Clear value
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      disabled={busy}
-                      aria-label={`Remove ${v.name}`}
-                      onClick={() =>
-                        void confirmDialog({ title: `Remove ${v.name}?`, body: `Its declaration goes, and so does its value on this computer. Endpoints that read it get nothing.${stopsSigningIn(v.name)}`, subject: v.name, confirmLabel: 'Remove', tone: 'caution' }).then(
-                          (ok) => ok === true && change({ name: v.name, declare: false, value: null })
-                        )
-                      }
-                    >
-                      Remove
-                    </button>
-                  </span>
-                )}
-                {editing === v.name && !readOnly && (
-                  <form
-                    className="ep-var-edit"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (from) return void change({ name: v.name, fromSourceSecret: from }).then((ok) => ok && setEditing(null));
-                      const problem = envValueProblem(editValue);
-                      if (problem) return setError(problem);
-                      void change({ name: v.name, value: editValue }).then((ok) => ok && setEditing(null));
-                    }}
-                  >
-                    {own.length > 0 && (
-                      <select className="select" aria-label={`Where ${v.name}’s value comes from`} value={from} onChange={(e) => setEditFrom(e.target.value)}>
-                        <option value="">A value typed here</option>
-                        {own.map((s) => (
-                          <option key={s} value={s}>
-                            {`Source secret ${s}`}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                    {!from && <input className="input" type="password" autoComplete="off" aria-label={`Value of ${v.name}`} value={editValue} onChange={(e) => setEditValue(e.target.value)} />}
-                    <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
-                      Save value
-                    </button>
-                    {from ? (
-                      <p className="faint ep-var-hint">{`${v.name} is given ${from}’s value, kept once, here: ${from} then signs in with ${v.name}’s value, and changing it changes both.`}</p>
-                    ) : (
-                      used.length > 0 && <p className="faint ep-var-hint">{`${names(used)} sign${used.length > 1 ? '' : 's'} in with this value too: changing it here changes it for ${used.length > 1 ? 'their sources' : 'its source'}.`}</p>
-                    )}
-                  </form>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+      {groups.map(
+        (g) =>
+          g.variables.length > 0 && (
+            <div key={g.kind} className="ep-var-group" data-testid={`ep-vars-${g.kind}`}>
+              <div className="ep-var-group-label">
+                {g.label} <span className="faint">· {g.note}</span>
+              </div>
+              <ul className="ep-vars" aria-label={`${g.label} environment variables`}>
+                {g.variables.map(row)}
+              </ul>
+            </div>
+          )
       )}
       {gone.map((l) => (
         <p key={l.name} className="ep-note" role="note">
@@ -487,10 +509,15 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
               ))}
             </select>
           )}
-          {!addFromOwn && <input className="input" type="password" autoComplete="off" aria-label="Value on this computer (optional)" placeholder="Value (optional)" value={value} onChange={(e) => setValue(e.target.value)} />}
+          {!addFromOwn && <input className="input" type="password" autoComplete="off" aria-label="Value on this computer (optional)" aria-describedby={addingPublic ? publicNoteId : undefined} placeholder="Value (optional)" value={value} onChange={(e) => setValue(e.target.value)} />}
           <button type="submit" className="btn btn-sm" disabled={busy || (!name.trim() && !addFromOwn)}>
             Add variable
           </button>
+          {addingPublic && (
+            <p id={publicNoteId} className="ep-note ep-var-public-note" role="note" data-testid="ep-var-public-note">
+              {name.trim()} is public: its value is sent to every visitor’s browser and built into a static website. Never put a secret in it.
+            </p>
+          )}
         </form>
       )}
       {error && (

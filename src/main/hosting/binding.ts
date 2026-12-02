@@ -72,6 +72,7 @@ export function smokeOk(v: unknown): v is HostingSmoke {
     isRecord(v) &&
     (v.status === 'passed' || v.status === 'failed' || v.status === 'interrupted') &&
     Array.isArray(v.checks) &&
+    (v.expect === undefined || v.expect === 'unavailable' || v.expect === 'locked') &&
     v.checks.length <= HOSTING_SMOKE_KINDS.length &&
     v.checks.every((c) => isRecord(c) && HOSTING_SMOKE_KINDS.includes(c.kind as never) && (c.result === 'passed' || c.result === 'failed' || c.result === 'skipped') && smokePathOk(c.path) && smokeAnswerOk(c.answer))
   );

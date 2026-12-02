@@ -7,7 +7,8 @@ import { createPortal } from 'react-dom';
 import { AppWindow, Building2, Image as ImageIcon, Settings2, Type, ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop } from 'lucide-react';
 import { useDialogFocus, sendCommand } from '../components/ui';
 import { closeProject } from '../lib/leave';
-import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, toggleSidebar as toggleStoreSidebar, useStore } from '../store';
+import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, toggleRightPanel, toggleSidebar as toggleStoreSidebar, useStore } from '../store';
+import { focusWritingShown } from '../lib/focus-writing';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
 import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner, openFromMenu, openAddPage } from '../lib/actions';
@@ -151,7 +152,8 @@ function Marked({ text, query }: { text: string; query: string }) {
  * until the menu has handed focus back, so a place it could return to keeps it.
  */
 function toggleSidebar() {
-  const was = useStore.getState().leftTab;
+  // Out of sight in focus writing mode (#3028), so the toggle shows it: nothing is hidden.
+  const was = focusWritingShown(useStore.getState()) ? null : useStore.getState().leftTab;
   toggleStoreSidebar();
   if (!was) return;
   requestAnimationFrame(() =>
@@ -227,8 +229,11 @@ export function CommandMenu() {
   const snap = useStore((s) => s.snapshot);
   const pageId = useStore((s) => s.pageId);
   const mode = useStore((s) => s.mode);
-  const dockOpen = useStore((s) => s.dockOpen);
-  const leftTab = useStore((s) => s.leftTab);
+  // In focus writing mode (#3028) every panel is out of sight: each toggle offers to show it.
+  const focusing = useStore(focusWritingShown);
+  const dockOpen = useStore((s) => s.dockOpen) && !focusing;
+  const storeLeftTab = useStore((s) => s.leftTab);
+  const leftTab = focusing ? null : storeLeftTab;
   const dev = useStore((s) => !!s.settings?.developerMode);
   const remote = useStore((s) => s.remote.phase !== 'idle');
   const oneClick = useStore(publishesInOneClick);
@@ -345,7 +350,7 @@ export function CommandMenu() {
       ...LEFT_TABS.map((t) => ({ id: `panel:${t.id}`, label: `Show the ${t.label} panel`, keywords: `left sidebar panel view ${PANEL_WORDS[t.id] ?? ''}`, group: 'View', icon: t.icon, run: () => keepingPages(() => setState(viewChoice(useStore.getState(), t.id))) })),
       // Found by what it will do now, so "hide the sidebar" never offers to show it.
       { id: 'sidebar', kbd: '⌘\\', label: leftTab ? 'Hide the sidebar' : 'Show the sidebar', keywords: leftTab ? 'hide close left sidebar panels' : 'show open left sidebar panels', group: 'View', icon: <PanelLeft />, run: toggleSidebar },
-      { id: 'dock', kbd: '⇧⌘\\', label: dockOpen ? 'Hide the right panel' : 'Show the right panel', keywords: 'show hide right panel inspector', group: 'View', icon: <PanelRight />, run: () => setState({ dockOpen: !useStore.getState().dockOpen }) },
+      { id: 'dock', kbd: '⇧⌘\\', label: dockOpen ? 'Hide the right panel' : 'Show the right panel', keywords: 'show hide right panel inspector', group: 'View', icon: <PanelRight />, run: toggleRightPanel },
       // Closing the host's project is leaving its live session, as the toolbar's App menu says it.
       role
         ? { id: 'close', kbd: '⇧⌘W', label: 'Leave live session…', keywords: 'close project exit', action: 'Leave the live session', group: 'App', icon: <LogOut />, run: () => void confirmLeaveLive() }
