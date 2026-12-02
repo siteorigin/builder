@@ -28,6 +28,11 @@
      then the actions wrap below only when the writer is very narrow. */
   .post-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px 8px; min-height: 44px; padding: 7px 12px 7px 16px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; }
   .post-bar > .badge { flex: none; }
+  /* The post's status against the website, in the toolbar's marks for the site's (#2649): live in green, going out
+     with its spinner, and a draft the live site still shows in amber, since visitors can still read it. */
+  .post-bar .post-live .is-live { color: var(--green); }
+  .post-bar .post-live:is([data-live='still-live'], [data-live='draft-unknown']) { background: var(--amber-soft); color: var(--amber); }
+  .post-bar .post-live .spin { animation: spin 1s linear infinite; }
   /* Where the writer is in Content: Content › the collection › the open entry. The ways up are quiet links at the bar's
      text size; the place itself is the strongest of the three and gives way first when the bar is narrow. A rule
      sets the path apart from the entry's status after it. */
@@ -54,7 +59,7 @@
   .post-bar-actions .icon-btn { width: 28px; height: 28px; }
   .post-bar-actions .post-bar-more { margin-left: -2px; }
   /* Publish names the entry's noun, which a person types: a long one wraps inside the bar. */
-  .post-bar-actions .btn-primary { height: auto; min-height: 26px; max-width: 100%; padding-block: 2px; white-space: normal; overflow-wrap: anywhere; }
+  .post-bar-actions [data-testid='post-publish'] { height: auto; min-height: 26px; max-width: 100%; padding-block: 2px; white-space: normal; overflow-wrap: anywhere; }
   .post-save-state { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); }
   .post-save-state svg { width: 13px; height: 13px; flex: none; }
   .post-save-state.busy { color: var(--text-2); font-weight: 500; }

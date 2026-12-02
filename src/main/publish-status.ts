@@ -148,14 +148,34 @@ export function publishStatus(targets: PublishTargets, records: PublishRecords, 
   // A stable sort: the host comes first while neither has been published to.
   const by = (['host', 'git'] as const).filter((b) => targets[b]).sort((a, b) => timeOf(b) - timeOf(a))[0];
   if (!by) return null;
-  const differs = (then: PublishRecord) => changedParts(then.print, print()).length > 0 || (then.authored !== null && authored !== null && then.authored !== authored);
+  // The website as it would be built now, worked out once however many targets ask.
+  let printedNow: WebsitePrint | undefined;
+  const printNow = () => (printedNow ??= print());
+  const differs = (then: PublishRecord) => changedParts(then.print, printNow()).length > 0 || (then.authored !== null && authored !== null && then.authored !== authored);
   const stateOf = ({ record, newer, at }: ReturnType<typeof known>): PublishStatus['state'] => (!at ? 'never' : newer || !record || record.unconfirmed || differs(record) ? 'changes' : 'live');
   const { record, newer, at } = known(by);
   const state = stateOf({ record, newer, at });
   // Publish changes goes to the host, whichever target was published to last (#2650): its own state and last publish,
   // whatever a Git repository published to since says (#2898).
   const bound = targets.host;
-  const ofHost = (k: ReturnType<typeof known>) => ({ state: by === 'host' ? state : stateOf(k), ...(k.at ? { publishedAt: k.at } : {}), ...(bound?.checkFailed && k.at ? { checkFailed: bound.checkFailed } : {}) });
+  // Which entries the host's site has as they are now, by what the project would build (#3261 follow-up): an entry new
+  // to the site, changed since, or gone from it (a draft again, or deleted) is waiting for the next publish there. Known
+  // only from a record of what was delivered; unknown (absent) with none, or with a later delivery it doesn't describe.
+  const entriesOf = (k: ReturnType<typeof known>): Record<string, 'new' | 'changed' | 'removed'> | undefined => {
+    if (!k.record || k.newer || k.record.unconfirmed) return undefined;
+    const then = k.record.print;
+    const now = printNow();
+    const out: Record<string, 'new' | 'changed' | 'removed'> = {};
+    for (const key of changedParts(then, now)) {
+      if (!key.startsWith('entry:')) continue;
+      out[key.slice(6)] = !Object.hasOwn(then, key) ? 'new' : !Object.hasOwn(now, key) ? 'removed' : 'changed';
+    }
+    return out;
+  };
+  const ofHost = (k: ReturnType<typeof known>) => {
+    const entries = entriesOf(k);
+    return { state: by === 'host' ? state : stateOf(k), ...(k.at ? { publishedAt: k.at } : {}), ...(bound?.checkFailed && k.at ? { checkFailed: bound.checkFailed } : {}), ...(entries ? { entries } : {}) };
+  };
   const hostTarget = bound ? { hostTarget: { bindingId: bound.bindingId, host: bound.label, site: bound.url ? siteHost(bound.url) : bound.siteName, provider: bound.provider, ...(bound.url ? { url: bound.url } : {}), ...ofHost(by === 'host' ? { record, newer, at } : known('host')) } } : {};
   const when = at ? { publishedAt: at } : {};
   if (by === 'git') {

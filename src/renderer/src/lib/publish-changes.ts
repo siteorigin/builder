@@ -15,6 +15,7 @@ import { heldGone, hostingRunBusy, publishModeOf, startHostingRun, targetChanges
 import { firstBlocker, publishStopsNow, type PublishFocus } from './publish-readiness';
 import type { PublishStatus } from '@shared/api';
 import { isRemoteShell } from './remote-session';
+import { publishButtonLabel } from './publish-state';
 
 /** Whether the toolbar's main action publishes in one click now: the project publishes to a host, whatever it published to last. */
 export const publishesInOneClick = (s: Pick<State, 'snapshot'>): boolean => !!s.snapshot?.publishStatus?.hostTarget;
@@ -192,18 +193,21 @@ export const liveUpdateTarget = (s: Pick<State, 'snapshot' | 'remote'>): NonNull
 export function updateLiveSite(bindingId: string, opening: string): void {
   const s = getState();
   if (s.snapshot?.workspaceKey !== opening || liveUpdateTarget(s)?.bindingId !== bindingId) return;
+  // A publish that started before the change doesn't carry it: said, rather than showing that one as if it did.
+  if (s.hostingRun?.busy && s.hostingRun.opening === opening && s.hostingRun.id === liveOffer?.run) return void toast('A publish already under way doesn’t include this change. Publish again once it finishes.', 'info');
   publishChanges();
 }
 
 /** The notice offering Update live site now, if any: one at a time, and only while what it offers still applies. */
-let liveOffer: { toast: number; bindingId: string; opening: string; state: string } | null = null;
+let liveOffer: { toast: number; bindingId: string; opening: string; state: string; run?: string } | null = null;
 
 /**
- * Say that a change to the website was made (an entry published, or moved to drafts), offering to update the live
- * site when the project publishes to a host in one click (#3068). The offer stays until it is used or dismissed, so it
- * is never gone before it can be clicked, and is taken down once it no longer applies: another project open, the
- * project bound elsewhere, read-only, or joined as a guest, or the site published since. Said only in `opening`, the
- * project the change was made in. Nothing is published until it is clicked.
+ * Say that a change to the website was made (an entry added to the next publish, or moved to drafts), offering to
+ * publish the site when the project publishes to a host in one click (#3068), named as the toolbar's main button names
+ * that same action (Publish, or Publish changes). The offer stays until it is used or dismissed, so it is never gone
+ * before it can be clicked, and is taken down once it no longer applies: another project open, the project bound
+ * elsewhere, read-only, or joined as a guest, a publish of it under way (the toolbar shows it), or the site published
+ * since. Said only in `opening`, the project the change was made in. Nothing is published until it is clicked.
  */
 export function sayWebsiteChange(text: string, opening: string): void {
   if (liveOffer) {
@@ -216,8 +220,41 @@ export function sayWebsiteChange(text: string, opening: string): void {
   const target = liveUpdateTarget(s);
   if (!target) return toast(text, 'success');
   const { bindingId } = target;
-  const id = toastWithId(text, 'info', { label: 'Update live site', opening, live: true, run: () => updateLiveSite(bindingId, opening) }, true);
-  liveOffer = { toast: id, bindingId, opening, state: target.state };
+  const label = publishButtonLabel({ hostTarget: target }, false) ?? 'Publish changes';
+  const id = toastWithId(text, 'info', { label, opening, live: true, run: () => updateLiveSite(bindingId, opening) }, true);
+  // A publish already under way when it was said started before the change: it doesn't carry it, so the offer stays.
+  const run = s.hostingRun?.busy && s.hostingRun.opening === opening ? s.hostingRun.id : undefined;
+  liveOffer = { toast: id, bindingId, opening, state: target.state, run };
+}
+
+/**
+ * Every entry of the project as it was when the publish of it under way started, by `{collection}/{entry}`: what that
+ * publish carries. An entry edited since (added, changed, moved to drafts) waits for the next one.
+ */
+let runPin: { run: string; snap: unknown; entries: Map<string, string> } | null = null;
+
+// Taken as the run starts and again as it saves the edits in hand, until the host is first heard from (its progress):
+// what it builds from is the project as saved then.
+useStore.subscribe((s) => {
+  const r = s.hostingRun;
+  if (!r?.busy) return void (runPin = null);
+  if ((runPin?.run === r.id && (r.progress || runPin.snap === s.snapshot)) || s.snapshot?.workspaceKey !== r.opening) return;
+  const entries = new Map<string, string>();
+  for (const [cid, c] of Object.entries(s.snapshot.state.collections ?? {})) for (const [id, e] of Object.entries(c.entries)) entries.set(`${cid}/${id}`, JSON.stringify(e));
+  runPin = { run: r.id, snap: s.snapshot, entries };
+});
+
+/**
+ * Whether the publish under way carries `entry` as it is now: a publish of the project shown, to the host its status
+ * speaks of, started with the entry as it is (so a post opened or edited mid-run is judged by the run, not the writer).
+ */
+export function carriedByRun(s: State, collectionId: string, entryId: string, entry: unknown): boolean {
+  const r = s.hostingRun;
+  if (!r?.busy || runPin?.run !== r.id || r.opening !== s.snapshot?.workspaceKey) return false;
+  const target = s.snapshot.publishStatus?.hostTarget;
+  // To the binding the status speaks of, once the run has read its target (a second site at the same host is another).
+  if (!target || r.bindingId !== target.bindingId) return false;
+  return runPin.entries.get(`${collectionId}/${entryId}`) === JSON.stringify(entry);
 }
 
 useStore.subscribe((s) => {
@@ -225,10 +262,19 @@ useStore.subscribe((s) => {
   if (!offer) return;
   if (!s.toasts.some((t) => t.id === offer.toast)) return void (liveOffer = null);
   const target = s.snapshot?.workspaceKey === offer.opening ? liveUpdateTarget(s) : null;
+  // A publish of the project started since: the toolbar shows it, and this change goes with it.
+  const publishing = !!s.hostingRun?.busy && s.hostingRun.opening === offer.opening && s.hostingRun.id !== offer.run;
   // Published since (from here, the toolbar or the dialog): up to date once it says so, having said otherwise. Up to
   // date when it was offered is the status from before the change, not yet sent.
   const published = target?.state === 'live' && offer.state !== 'live';
-  if (target?.bindingId === offer.bindingId && !published) return void (offer.state = target.state);
+  if (target?.bindingId === offer.bindingId && !published && !publishing) {
+    offer.state = target.state;
+    // Named as the toolbar names the same action now: a first publish since makes Publish into Publish changes.
+    const label = publishButtonLabel({ hostTarget: target }, false) ?? 'Publish changes';
+    const shown = s.toasts.find((t) => t.id === offer.toast);
+    if (shown?.action && shown.action.label !== label) setState({ toasts: s.toasts.map((t) => (t.id === offer.toast && t.action ? { ...t, action: { ...t.action, label } } : t)) });
+    return;
+  }
   liveOffer = null;
   dismissToast(offer.toast);
 });

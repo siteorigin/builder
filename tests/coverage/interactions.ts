@@ -448,7 +448,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Have Publish and Move to drafts in the writer update the live site at once, on a project bound to a host (#3069)',
     start: 'A project open, bound to a host it publishes to in one click',
-    routes: ['command:publish-posts-live', 'panel:Site settings › Project › Update live site when publishing posts'],
+    routes: ['command:publish-posts-live', 'panel:Site settings › Project › Publish the site with each post'],
     outcome: 'Off by default; on, the writer’s Publish and Move to drafts say they update the bound site, save the post’s change, then publish the site as Publish changes does; a live-session guest never has the setting',
     scenario: 'Blank starter · posts',
     proof: [

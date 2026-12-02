@@ -23,5 +23,5 @@ export function PublishPostsLiveSetting({ id }: { id?: string }) {
       setBusy(false);
     }
   };
-  return <SwitchRow checked={on} onChange={(next) => void change(next)} label="Update live site when publishing posts" hint={PUBLISH_POSTS_LIVE_HINT} id={id} disabled={busy || held} />;
+  return <SwitchRow checked={on} onChange={(next) => void change(next)} label="Publish the site with each post" hint={PUBLISH_POSTS_LIVE_HINT} id={id} disabled={busy || held} />;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Ban, Bookmark, CircleMinus, Code, Globe, Info, KeyRound, LockOpen, LogOut, Mail, Phone, RotateCcw, ShieldCheck, SquarePen, TextCursorInput, Trash2, TriangleAlert, Undo2, Send } from 'lucide-react';
+import { Ban, Bookmark, CircleMinus, Code, Globe, Info, KeyRound, LockOpen, LogOut, Mail, Phone, RotateCcw, ShieldCheck, SquarePen, TextCursorInput, Trash2, TriangleAlert, Undo2, FileCheck, Upload } from 'lucide-react';
 import type { FormRoutingPrompt } from '@shared/api';
 import { getConfirm, onConfirmChange, type ConfirmDetail, type ConfirmIcon, type ConfirmRequest } from '../store';
 import { Modal, openDialogs, openMenus } from './ui';
@@ -17,7 +17,9 @@ const ICONS: Record<ConfirmIcon, ReactNode> = {
   email: <Mail />,
   phone: <Phone />,
   warning: <TriangleAlert />,
-  publish: <Send />,
+  // A post added to the next site publish (its bar's Add to next publish), and a publish of the site itself.
+  publish: <FileCheck />,
+  'publish-site': <Upload />,
   code: <Code />
 };
 
