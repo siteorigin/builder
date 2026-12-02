@@ -133,7 +133,7 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     await browser?.close();
   }, 60_000);
 
-  const mount = async (opts: { guest?: boolean; plain?: boolean; scope?: 'page'; idle?: boolean; selected?: boolean } = {}) => {
+  const mount = async (opts: { guest?: boolean; plain?: boolean; scope?: 'page'; idle?: boolean; selected?: boolean; single?: boolean } = {}) => {
     context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
