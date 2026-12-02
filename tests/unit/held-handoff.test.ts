@@ -1,5 +1,5 @@
 import { SCHEMA_VERSION } from '@shared/types';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +15,7 @@ import { saveStatusAnnouncement as saveAnnouncement } from '../../src/renderer/s
 import { heldPrompt } from '../../src/renderer/src/lib/held';
 import { draftCount, readUnsent, settle } from '../../src/renderer/src/lib/pending';
 import { denyAccess } from './deny-access';
+import { renameLabels } from '../../src/renderer/src/lib/page-navigation';
 
 /**
  * The "Stop AI and apply my edit" handoff end to end: the renderer store, talking through a stand-in for
@@ -93,13 +94,15 @@ interface StoreState {
   runMode: 'ask' | 'edit' | null;
   runSaveable: boolean;
   pendingSave: number;
-  toasts: Array<{ text: string; kind: string; action?: { label: string } }>;
-  renameOffer: { opening: string; pageId: string; from: string; to: string; revision: number } | null;
+  toasts: Array<{ text: string; kind: string; action?: { label: string }; here?: true }>;
+  renameOffer: { opening: string; pageId: string; from: string; to: string; revision: number; also?: string } | null;
+  workspace: string | null;
 }
 interface StoreModule {
   applyOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number): Promise<unknown>;
   commitOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number, opts?: { replanStale?: boolean }): Promise<{ ok: boolean } | null>;
   renamePage(pageId: string, from: string, title: string): Promise<unknown>;
+  updateRenameLabels(offer: NonNullable<StoreState['renameOffer']>, picked: ReturnType<typeof renameLabels>, revision: number): Promise<boolean>;
   applyHeld(id: number, opts?: { replace?: boolean; stopRunId?: string }): Promise<void>;
   saveHeldNow(id: number): Promise<void>;
   discardHeld(id: number): void;
@@ -189,7 +192,7 @@ afterEach(async () => {
   stopCalls.length = 0;
   applyCalls = 0;
   beforeApply = null;
-  store.setState({ snapshot: null, heldEdits: [], aiOutcome: null, runStatus: null, runSaveable: false, pendingSave: 0, renameOffer: null });
+  store.setState({ snapshot: null, heldEdits: [], aiOutcome: null, runStatus: null, runSaveable: false, pendingSave: 0, renameOffer: null, toasts: [], workspace: null });
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
@@ -819,7 +822,160 @@ describe('the labels a page rename leaves behind (#28)', () => {
     await rename(about, 'About', '');
     expect(store.getState().renameOffer).toBeNull();
   });
+
+  /** The header's menu link to the page, and a save of another page made where this window has not heard of it yet. */
+  const headerLink = (session: ProjectSession, pageId: string) => {
+    const header = session.state.site.shell.header;
+    const menu = header.nodes[header.rootIds[0]] as unknown as { props: { links: Array<{ id: string; label: string; link: { target?: string } }> } };
+    return menu.props.links.find((l) => l.link?.target === pageId)!;
+  };
+  const elsewhere = (session: ProjectSession, operations: EditOperation[]) => session.apply({ operations }, { label: 'Elsewhere', source: 'user' });
+
+  it('updates the labels the author picked after a save they had not seen yet, quietly (#3107)', async () => {
+    const { about, session } = await setup([]);
+    const contact = Object.values(session.state.pages).find((p) => p.title === 'Contact')!.id;
+    const menuId = session.state.site.shell.header.rootIds[0];
+    await rename(about, 'About', 'Our story');
+    store.setState({ snapshot: snapshot() });
+    const offer = store.getState().renameOffer!;
+    // The card as the author answers it: the labels read from the project this window has, and only the header link picked.
+    const shown = store.getState().snapshot!;
+    const all = renameLabels(shown.state, about, 'About');
+    const picked = all.filter((l) => l.key === `header:${menuId}:${headerLink(session, about).id}`);
+    expect(picked).toHaveLength(1);
+    // An unrelated save lands first (a field left for the button, a redirect added): the project has moved on.
+    await elsewhere(session, [{ type: 'page.update', pageId: contact, title: 'Visit us' }]);
+    expect(session.revision).toBeGreaterThan(shown.revision);
+    expect(await store.updateRenameLabels(offer, picked, shown.revision)).toBe(true);
+    expect(headerLink(session, about).label).toBe('Our story');
+    // What the author left unticked keeps saying the old name.
+    expect(renameLabels(session.state, about, 'About').map((l) => l.key)).toEqual(all.filter((l) => l !== picked[0]).map((l) => l.key));
+    expect(session.historyInfo().undoLabel).toBe('Update label to match page title');
+    expect(store.getState().renameOffer).toBeNull();
+    expect(store.getState().toasts.filter((t) => t.kind === 'error')).toEqual([]);
+  });
+
+  it('never updates a picked label rewritten meanwhile, nor any once the page is renamed again (#3107)', async () => {
+    const { about, session } = await setup([]);
+    const menuId = session.state.site.shell.header.rootIds[0];
+    const link = headerLink(session, about);
+    // The header link says a title changed elsewhere while the author typed: both old names are offered.
+    await elsewhere(session, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menuId, prop: 'links', itemId: link.id, field: 'label', value: 'Team' }]);
+    await rename(about, 'About', 'Our story');
+    store.setState({ snapshot: snapshot(), renameOffer: { ...store.getState().renameOffer!, also: 'Team' } });
+    const offer = store.getState().renameOffer!;
+    const shown = store.getState().snapshot!;
+    const picked = renameLabels(shown.state, about, ['About', 'Team']).filter((l) => l.key.startsWith('header:'));
+    expect(picked.map((l) => l.text)).toEqual(['Team']);
+    // Rewritten meanwhile to the other old name: still on offer, but not the label the author said yes to.
+    await elsewhere(session, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menuId, prop: 'links', itemId: link.id, field: 'label', value: 'About' }]);
+    const revision = session.revision;
+    expect(await store.updateRenameLabels(offer, picked, shown.revision)).toBe(false);
+    expect(headerLink(session, about).label).toBe('About');
+    expect(session.revision).toBe(revision);
+
+    // Renamed again before the answer reached the project: the name the author said yes to is not written anywhere.
+    await rename(about, 'Our story', 'Our studio');
+    store.setState({ snapshot: snapshot() });
+    const again = store.getState().renameOffer!;
+    const before = store.getState().snapshot!;
+    const offered = renameLabels(before.state, about, again.from);
+    expect(offered.length).toBeGreaterThan(0);
+    await elsewhere(session, [{ type: 'page.update', pageId: about, title: 'Team' }]);
+    const after = session.revision;
+    expect(await store.updateRenameLabels(again, offered, before.revision)).toBe(false);
+    expect(session.revision).toBe(after);
+    expect(store.getState().toasts.filter((t) => t.kind === 'error')).toEqual([]);
+  });
+
+  it('puts the offer away once the author leaves the page editor, for any workspace (#3107)', async () => {
+    const { about, session } = await setup([]);
+    for (const workspace of ['site', 'seo', 'posts']) {
+      store.setState({ renameOffer: null });
+      await rename(about, session.state.pages[about].title, `Our story ${workspace}`);
+      expect(store.getState().renameOffer).toMatchObject({ to: `Our story ${workspace}` });
+      store.setState({ workspace });
+      expect(store.getState().renameOffer).toBeNull();
+      // Coming back does not bring it back.
+      store.setState({ workspace: null, snapshot: snapshot() });
+      expect(store.getState().renameOffer).toBeNull();
+    }
+  });
+
+  it('offers the labels of a page renamed beside a post’s preview, which is on the canvas (#3107)', async () => {
+    const { about } = await setup([]);
+    const preview = { workspace: null, post: { collectionId: 'posts', entryId: 'p1' }, postView: 'preview', mode: 'preview' } as unknown as Partial<StoreState>;
+    store.setState(preview);
+    await rename(about, 'About', 'Our story');
+    expect(store.getState().renameOffer).toMatchObject({ to: 'Our story' });
+    // Back to the page from the preview: still the page editor.
+    store.setState({ postView: 'write', mode: 'edit', post: null } as unknown as Partial<StoreState>);
+    expect(store.getState().renameOffer).toMatchObject({ to: 'Our story' });
+  });
+
+  it('offers nothing for a rename saved once the author has left the page editor (#3107)', async () => {
+    const { about, session } = await setup([]);
+    // The rename is on its way when the author opens Site settings (or leaves the title field for it).
+    beforeApply = () => store.setState({ workspace: 'site' });
+    await rename(about, 'About', 'Our story');
+    expect(session.state.pages[about].title).toBe('Our story');
+    expect(store.getState().renameOffer).toBeNull();
+  });
+
+  it('offers nothing for a rename held while the AI worked and saved once the author has left the page editor (#3107)', async () => {
+    const g = gate();
+    const { about, send, session } = await setup([g.turn]);
+    await send('Think about it');
+    store.setState({ snapshot: snapshot() });
+    await rename(about, 'About', 'Our story');
+    const held = store.getState().heldEdits.at(-1)!;
+    expect(held).toMatchObject({ phase: 'waiting', label: 'Rename page About to Our story' });
+    store.setState({ workspace: 'site' });
+    const applying = stopAndApply(held.id);
+    g.release();
+    await applying;
+    expect(session.state.pages[about].title).toBe('Our story');
+    expect(store.getState().renameOffer).toBeNull();
+  });
+
+  it('keeps a refusal of a choice the project moved on from to the workspace it was made in (#3107)', async () => {
+    const { about, session } = await setup([]);
+    const stale = session.revision;
+    await elsewhere(session, [{ type: 'page.update', pageId: about, title: 'Team' }]);
+    store.setState({ toasts: [{ id: -1, text: 'Something else went wrong.', kind: 'error' }] as unknown as StoreState['toasts'] });
+    expect(await store.commitOps([{ type: 'page.update', pageId: about, title: 'Our story' }], 'Rename', undefined, stale)).toBeNull();
+    const refusal = () => store.getState().toasts.filter((t) => t.text === STALE);
+    expect(refusal()).toMatchObject([{ kind: 'error', here: true }]);
+    // Said where the choice was made, it stays there: a new project snapshot keeps it.
+    store.setState({ snapshot: snapshot() });
+    expect(refusal()).toHaveLength(1);
+    store.setState({ workspace: 'site' });
+    expect(refusal()).toEqual([]);
+    // Any other error is left for the author to dismiss.
+    expect(store.getState().toasts.map((t) => t.text)).toEqual(['Something else went wrong.']);
+  });
+
+  it('shows a refusal that arrives once the author has left only as long as a passing notice (#3107)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { about, session } = await setup([]);
+      const stale = session.revision;
+      await elsewhere(session, [{ type: 'page.update', pageId: about, title: 'Team' }]);
+      // The author leaves for Site settings while the choice is on its way.
+      beforeApply = () => store.setState({ workspace: 'site' });
+      expect(await store.commitOps([{ type: 'page.update', pageId: about, title: 'Our story' }], 'Rename', undefined, stale)).toBeNull();
+      const refusal = () => store.getState().toasts.filter((t) => t.text === STALE);
+      expect(refusal()).toHaveLength(1);
+      expect(refusal()[0].here).toBeUndefined();
+      vi.advanceTimersByTime(4000);
+      expect(refusal()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
+
+const STALE = 'The project changed while you were choosing. Choose again.';
 
 describe('Orchestrator.stopRun', () => {
   it('resolves only after the request is rolled back, and never reports it running again', async () => {
