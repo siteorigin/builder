@@ -210,6 +210,7 @@ export const CONNECT_SOURCE_ARGS = z
           .describe('rest: how its records come in pages. graphql: none or cursor only.'),
         graphql: z.string().min(1).max(20000).optional().describe('graphql: the query, a read only.'),
         variables: z.string().min(1).max(20000).optional().describe('graphql: its variables, as a JSON object written as text.'),
+        operationName: z.string().min(1).max(100).optional().describe('graphql: which named operation of a document with several to run, such as AllPosts. Left out: the only one.'),
         spaceId: short.optional().describe('contentful.'),
         environment: short.optional().describe('contentful. Default master.'),
         contentType: short.optional().describe('contentful: the content type\'s ID.'),

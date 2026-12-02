@@ -97,6 +97,10 @@ describe('the Connect dialog’s settings', () => {
     expect(sourceDraft({ ...form, adapter: 'contentful', spaceId: 'sp1', contentType: 'person', token: 'cda' }, 'team')).toMatchObject({ config: { spaceId: 'sp1', contentType: 'person', credentials: { token: { $secret: 'cda' } } } });
     expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ people { id } }', variables: '{ "first": 5 }' }, 'team')).toMatchObject({ config: { graphql: '{ people { id } }', variables: { first: 5 } } });
     expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ a }', variables: '[1]' }, 'team')).toBe('The variables are a JSON object: { "first": 50 }.');
+    const named = sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: 'query A { a } query B { b }', operationName: ' B ' }, 'team');
+    expect(named).toMatchObject({ config: { operationName: 'B' } });
+    expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ a }', operationName: '  ' }, 'team')).not.toHaveProperty('config.operationName');
+    expect(sourceForm(state, state.collections.team.settings, { adapter: 'graphql', config: { url: 'https://api.example/gql', graphql: '{ a }', operationName: 'B' } } as never).operationName).toBe('B');
     expect(sourceDraft({ ...form, paging: 'cursor', pageParam: 'after' }, 'team')).toMatch(/where each reply gives the next one/);
     // A GraphQL source pages by cursor only, its variable named with or without its $ (#2168); a REST way of paging
     // left in the form from another kind is no setting of a GraphQL source.

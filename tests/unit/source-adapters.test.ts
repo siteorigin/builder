@@ -224,6 +224,21 @@ describe('a GraphQL source', () => {
     expect(failed).toMatchObject({ ok: false, code: 'failed', detail: 'the GraphQL server answered with an error: Cannot query field broken' });
   });
 
+  it('names the operation it runs in a document with several, and sends no operationName without one', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const api = await server((req, res) => {
+      const body = JSON.parse(req.body) as Record<string, unknown>;
+      bodies.push(body);
+      send(res, { data: { people: [{ id: 'a', title: String(body.operationName ?? 'none') }] } });
+    });
+    const graphql = 'query Drafts { drafts { id } }\nquery People { people { id title } }';
+    const named = await run({ adapter: 'graphql', config: { url: api.origin, graphql, operationName: 'People', itemsPath: 'data.people' } });
+    expect(named.ok && named.records).toEqual([{ externalId: 'a', title: 'People' }]);
+    expect(bodies[0]).toEqual({ query: graphql, variables: {}, operationName: 'People' });
+    await run({ adapter: 'graphql', config: { url: api.origin, graphql: '{ people { id title } }' } });
+    expect(bodies[1]).not.toHaveProperty('operationName');
+  });
+
   it('reports errors[0].message from an HTTP 400 JSON reply, and keeps a bare 400 or a non-JSON one as the status', async () => {
     const api = await server((req, res) => {
       const { query } = JSON.parse(req.body) as { query: string };
@@ -1030,6 +1045,14 @@ describe('a source’s settings', () => {
     expect(sourceDocProblem(doc('rest', { url: 'https://a.example', method: 'POST', body: '{"auth":{"password":"${secret:pw}"}}' }))).toBeNull();
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { accessToken: 'abc123def' } }))).toMatch(/must name a secret/);
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'mutation { a }' }))).toMatch(/only ask a query/);
+    // An operation name is a GraphQL name the document defines as a query, never one a comment or string mentions.
+    const two = 'query Drafts { drafts { id } } query People { people { id } }';
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'People' }))).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query People($first: Int) { people { id } }', operationName: 'People' }))).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'Peop' }))).toMatch(/no operation named Peop/);
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '# query Ghost\n{ a(note: "query Ghost") }', operationName: 'Ghost' }))).toMatch(/no operation named Ghost/);
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'two words' }))).toMatch(/not a GraphQL name/);
+    expect(sourceDocProblem(doc('rest', { url: 'https://a.example', operationName: 'People' }))).toMatch(/does not take \(operationName\)/);
     // Credentials by the words a name is made of, in lists and as numbers too; an ordinary word that holds one is none.
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { keyword: 'garden', monkey: 'x' } }))).toBeNull();
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { password: ['hunter22'] } }))).toMatch(/must name a secret/);

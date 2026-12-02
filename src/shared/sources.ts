@@ -106,7 +106,7 @@ export interface AdapterSpec {
 
 export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.freeze({
   rest: { label: 'REST / JSON API', keys: ['url', 'method', 'headers', 'query', 'body', 'itemsPath', 'pagination'], required: ['url'], credentials: {}, defaults: { externalId: 'id', title: 'title', slug: 'slug' } },
-  graphql: { label: 'GraphQL API', keys: ['url', 'headers', 'graphql', 'variables', 'itemsPath', 'pagination'], required: ['url', 'graphql'], credentials: {}, defaults: { externalId: 'id', title: 'title', slug: 'slug' } },
+  graphql: { label: 'GraphQL API', keys: ['url', 'headers', 'graphql', 'variables', 'operationName', 'itemsPath', 'pagination'], required: ['url', 'graphql'], credentials: {}, defaults: { externalId: 'id', title: 'title', slug: 'slug' } },
   contentful: {
     label: 'Contentful',
     keys: ['spaceId', 'environment', 'contentType'],
@@ -239,6 +239,9 @@ function sentMapProblem(v: unknown, what: string, header: boolean): string | nul
   return null;
 }
 
+/** A GraphQL name: an operation's, a variable's without its $. */
+const GRAPHQL_NAME = /^[_A-Za-z][_0-9A-Za-z]*$/;
+
 /** Why a GraphQL document is not one a source may send, or null: it only reads, with no mutation or subscription. */
 export function graphqlReadProblem(doc: unknown): string | null {
   if (typeof doc !== 'string' || !doc.trim() || doc.length > 20_000) return 'its GraphQL query is missing or too long.';
@@ -343,7 +346,7 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
     const p = config.pagination as SourcePagination;
     if (p.type !== 'none' && p.type !== 'cursor') return 'its pages are not none or cursor: a GraphQL query is paged by the cursor each reply gives.';
     if (p.type === 'cursor') {
-      if (!/^[_A-Za-z][_0-9A-Za-z]*$/.test(p.param)) return 'its cursor variable is not a GraphQL name, such as after.';
+      if (!GRAPHQL_NAME.test(p.param)) return 'its cursor variable is not a GraphQL name, such as after.';
       // A query that never declares the variable would be sent its cursor in vain, and read its first page again. Its
       // comments and strings declare nothing, and its spaces and commas are nothing (`$ after , : String`).
       const code = typeof config.graphql === 'string' ? graphqlCode(config.graphql) : null;
@@ -353,6 +356,13 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
   if (config.graphql !== undefined) {
     const g = graphqlReadProblem(config.graphql);
     if (g) return g;
+  }
+  if (config.operationName !== undefined) {
+    const name = config.operationName;
+    if (typeof name !== 'string' || !GRAPHQL_NAME.test(name)) return 'its GraphQL operation name is not a GraphQL name, such as AllPosts.';
+    // The server runs the operation by that name, so the document must have one: else every read fails at the server.
+    const code = typeof config.graphql === 'string' ? graphqlCode(config.graphql) : null;
+    if (code !== null && !new RegExp(`(?:^|[^_0-9A-Za-z$])query[\\s,]+${name}(?![_0-9A-Za-z])`).test(code)) return `its GraphQL query has no operation named ${name}.`;
   }
   if (config.variables !== undefined) {
     if (!isPlain(config.variables) || JSON.stringify(config.variables).length > 20_000) return 'its GraphQL variables are damaged or too long.';

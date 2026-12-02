@@ -65,6 +65,8 @@ export interface SourceForm {
   nextPath: string;
   graphql: string;
   variables: string;
+  /** Which operation of the GraphQL document is run: empty, the only one. */
+  operationName: string;
   spaceId: string;
   environment: string;
   contentType: string;
@@ -144,6 +146,7 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
     nextPath: p?.type === 'nextLink' ? (p.path ?? '') : '',
     graphql: c.graphql ?? '',
     variables: c.variables ? JSON.stringify(c.variables, null, 2) : '',
+    operationName: c.operationName ?? '',
     spaceId: c.spaceId ?? '',
     environment: c.environment ?? '',
     contentType: c.contentType ?? '',
@@ -230,6 +233,7 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
           return 'The variables are not JSON: { "first": 50 }.';
         }
       }
+      set('operationName', f.operationName);
       set('itemsPath', f.itemsPath);
       if (f.paging === 'cursor') {
         const param = f.pageParam.trim().replace(/^\$/, '');

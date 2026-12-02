@@ -1895,6 +1895,8 @@ export interface SourceConfig {
   graphql?: string;
   /** GraphQL: its variables. */
   variables?: Record<string, unknown>;
+  /** GraphQL: which operation of a document with several is run, by its name. Absent: the server runs the only one. */
+  operationName?: string;
   /** Contentful. */
   spaceId?: string;
   /** Contentful. Absent: master. */
