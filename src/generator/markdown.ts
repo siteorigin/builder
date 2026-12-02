@@ -100,8 +100,14 @@ function paragraphs(value: string): string[][] {
 export const inlineMarkdown = (value: string) => escapeInline(value.replace(/\s+/g, ' ').trim());
 const inline = inlineMarkdown;
 
-/** A link's destination, in angle brackets when it holds a space or a bracket. */
-const destination = (href: string) => (/[()\s<>]/.test(href) ? `<${href.replace(/[<>]/g, encodeURIComponent)}>` : href);
+/**
+ * A link's destination, in angle brackets when it holds a space or a bracket. An `&` that would read as a character
+ * reference (`&copy;`, `&#116;`) is kept literal, so the link goes where its address says.
+ */
+const destination = (href: string) => {
+  const literal = href.replace(/&(?=#?[A-Za-z0-9]+;)/g, '\\&');
+  return /[()\s<>]/.test(literal) ? `<${literal.replace(/[<>]/g, encodeURIComponent)}>` : literal;
+};
 
 /** Words as a link to `href`, or the words alone without one. */
 const linked = (words: string, href: string | null) => (href && words ? `[${words}](${destination(href)})` : words);
@@ -147,7 +153,8 @@ function spansMarkdown(ctx: MarkdownContext, spans: RichSpan[]): string[] {
       const body = words ? `${mark}${s.code ? inlineCode(words) : escapeInline(words)}${mark}` : '';
       return lead + (s.link ? linked(body, markdownHref(ctx, s.link)) : body) + trail;
     })
-    .join('')
+    // A ! just before a link would make it a picture: kept literal.
+    .reduce((out, part) => (out.endsWith('!') && part.startsWith('[') ? `${out.slice(0, -1)}\\!${part}` : out + part), '')
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);

@@ -821,22 +821,28 @@ export function PostsPanel() {
 
   /**
    * Copy an article as Markdown with its front matter, once what the writer holds of it is saved, so the copy is what
-   * is on screen. Said either way; a copy that leaves its pictures out says so.
+   * is on screen. Said either way, and only in the project it was asked in; a copy says its pictures' files are not in it.
    */
   const copyMarkdown = async (collectionId: string, entryId: string) => {
     const opening = snap.workspaceKey;
-    if (!(await savePostIfOpen({ collectionId, entryId }))) return void toast('This entry has a change that is not saved yet, so it was not copied. See the note beside it.', 'error');
-    const s = getState().snapshot;
-    if (s?.workspaceKey !== opening) return;
-    const md = entryMarkdown(s.state, collectionId, entryId);
-    if (!md) return void toast('That entry is no longer in the project.', 'error');
+    const here = () => getState().snapshot?.workspaceKey === opening;
+    const saved = await savePostIfOpen({ collectionId, entryId });
+    if (!here()) return;
+    if (!saved) return void toast('This entry has a change that could not be saved, so it was not copied. Save it, then copy it again.', 'error');
+    let md: ReturnType<typeof entryMarkdown>;
     try {
-      if (!navigator.clipboard) throw new Error('No clipboard');
-      await navigator.clipboard.writeText(md.text);
+      md = entryMarkdown(getState().snapshot!.state, collectionId, entryId);
     } catch {
-      return void toast('The Markdown could not be copied. Try again.', 'error');
+      return void toast('This entry could not be written as Markdown.', 'error');
     }
-    toast(md.mediaOmitted ? 'Copied as Markdown. Its images are not included: only their captions or descriptions.' : 'Copied as Markdown.', 'success');
+    if (!md) return void toast('That entry is no longer in the project.', 'error');
+    const copied = await (navigator.clipboard?.writeText(md.text) ?? Promise.reject(new Error('No clipboard'))).then(
+      () => true,
+      () => false
+    );
+    if (!here()) return;
+    if (!copied) return void toast('The Markdown could not be copied. Try again.', 'error');
+    toast(md.mediaOmitted ? 'Copied as Markdown. Image files are not included.' : 'Copied as Markdown.', 'success');
   };
 
   /** Sync a collection's source now, and say what changed; the panel says it is syncing until it is done. */

@@ -6,7 +6,7 @@ import { load } from 'js-yaml';
 import type { EntryDoc, ProjectState, RichText } from '@shared/types';
 import { seoSite } from './fixtures/seo-site';
 import { entryRoute } from '@shared/collections';
-import { entryMarkdown, yamlString } from '@generator/entry-markdown';
+import { entryMarkdown, isLoopback, yamlString } from '@generator/entry-markdown';
 import { readFrontmatter } from '../../src/main/posts-import/markdown';
 
 /** The SEO fixture, whose Posts holds `entry` (ID en_copy) beside its own, filed under groupings of its own. */
@@ -15,7 +15,7 @@ function withEntry(entry: Partial<EntryDoc>): ProjectState {
   const posts = state.collections.posts;
   posts.settings.taxonomies = {
     categories: { label: 'Categories', terms: { news: { label: 'News: "Latest"' }, guides: { label: 'Guides' } } },
-    tags: { label: 'Tags', terms: { clay: { label: 'clay' }, yes: { label: 'yes' } } }
+    tags: { label: 'Tags', terms: { clay: { label: 'clay' }, agree: { label: 'yes' } } }
   };
   posts.entries.en_copy = {
     schemaVersion: 1,
@@ -58,7 +58,7 @@ describe('entryMarkdown', () => {
   });
 
   it('keeps a term whose label reads as YAML’s true a word', () => {
-    const { yaml, builder } = front(copy({ terms: { tags: ['yes', 'clay'] } }).text);
+    const { yaml, builder } = front(copy({ terms: { tags: ['agree', 'clay'] } }).text);
     expect(yaml.tags).toEqual(['yes', 'clay']);
     expect(builder.tags).toEqual(['yes', 'clay']);
   });
@@ -150,7 +150,47 @@ describe('entryMarkdown', () => {
     expect(text).toContain('*Bowls from the spring class*\n\n*Image: A kiln at night*\n\nAfter.');
     expect(text).not.toMatch(/asset_|Hidden words|!\[|localhost|127\.0\.0\.1|static\//);
     expect(mediaOmitted).toBe(true);
-    expect(copy({ featuredImage: 'asset_four' }).mediaOmitted).toBe(true);
+  });
+
+  it('writes a second article’s own address, dates and groupings', () => {
+    const { yaml } = front(copy({ slug: 'second-one', publishedAt: '2025-12-31', updatedAt: '2026-01-02', terms: { categories: ['guides'] } }).text);
+    expect(yaml).toMatchObject({ slug: 'second-one', date: '2025-12-31', updated: '2026-01-02', categories: ['Guides'] });
+  });
+
+  it('leaves out a date that is no calendar day, and counts an entry with no draft flag a draft', () => {
+    const { yaml } = front(copy({ publishedAt: undefined as unknown as string, updatedAt: '2026-02-30' }).text);
+    expect(yaml).toEqual({ title: 'Copy me', slug: 'copy-me', draft: false });
+    expect(front(copy({ publishedAt: '', draft: undefined as unknown as boolean }).text).yaml).toEqual({ title: 'Copy me', slug: 'copy-me', draft: true });
+  });
+
+  it('keeps a carriage return, backspace, form feed and the backslashes the text holds through the folder import', () => {
+    const title = 'a\rb\bc\fd \\r \\u0041 \\\\n end';
+    const { yaml, builder } = front(copy({ title }).text);
+    expect(yaml.title).toBe(title);
+    expect(builder.title).toBe(title);
+  });
+
+  it('takes every spelling of a loopback host for one, and nothing else', () => {
+    for (const u of ['http://localhost/', 'HTTP://LOCALHOST:5173/x', 'http://a@localhost/x', 'http://localhost./x', 'http://127.0.0.1:5173/', 'http://127.1/x', 'http://0x7f.1/', 'http://2130706433/', 'http://%6cocalhost/x', 'http://[::1]:3000/', 'http://[0:0:0:0:0:0:0:1]/', 'http://[::ffff:127.0.0.1]/', 'http://0.0.0.0:8080/', 'http://p-abc.relay.localhost:8787/', 'http://p-abc.relay.localhost.:8787/'])
+      expect([u, isLoopback(u)]).toEqual([u, true]);
+    for (const u of ['https://example.org/', 'https://localhost.example.org/', 'https://128.0.0.1/', 'mailto:a@localhost', 'not a url'])
+      expect([u, isLoopback(u)]).toEqual([u, false]);
+  });
+
+  it('keeps a link a link: an & of its address literal, and a ! before it no picture', () => {
+    const body: RichText = [
+      { type: 'p', spans: [{ text: 'Wow!' }, { text: 'see', link: { type: 'url', target: 'https://example.org/?a=1&copy;=2&b=3' } }] },
+      { type: 'table', rows: [[[{ text: 'cell', link: { type: 'url', target: 'http://localhos&#116;/x' } }]]] }
+    ];
+    const { text } = copy({ body });
+    expect(text).toContain('Wow\\![see](https://example.org/?a=1\\&copy;=2&b=3)');
+    expect(text).toContain('[cell](http://localhos\\&#116;/x)');
+  });
+
+  it('says a featured image is left out, and writes no more than it holds of a damaged text', () => {
+    expect(copy({ featuredImage: 'asset_four', featuredImageAlt: 'The studio' })).toMatchObject({ mediaOmitted: true });
+    expect(copy({ featuredImage: 'asset_four' }).text).not.toMatch(/asset_four/);
+    expect(copy({ body: [null, { type: 'p', spans: [{ text: 'Kept.' }] }] as unknown as RichText }).text).toContain('\nKept.\n');
   });
 
   it('is null for an entry that is not there', () => {
