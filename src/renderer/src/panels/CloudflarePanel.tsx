@@ -23,7 +23,7 @@ import { connectedAs, HostAccounts, useHostAccount } from '../components/HostAcc
 import { connectionMethodText, disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import { Disclosure } from '../components/Disclosure';
 import { HeadMark, HostHead, HostLink, HostProblem, HostTokenForm, HostVerified } from './HostPanelParts';
-import { HostSiteList } from './HostPanelParts';
+import { HostSiteList, leadsWithHandedOver } from './HostPanelParts';
 import type { HostPanelProps } from './PublishPanel';
 
 /** Where the author's Cloudflare API tokens are listed and edited. */
@@ -123,8 +123,6 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   // The new target's name: the site's own until one is typed.
   const [name, setName] = useState<string | null>(null);
   const siteName = useStore((st) => st.snapshot?.state.site.name ?? '');
-  // Offered as the address it will be: the site's name made into one (letters, digits and hyphens).
-  const typed = name ?? k.nameOf(siteName);
   // The target just made, and its kind, said until another action (and only while that kind is shown): it is chosen like any other.
   const [madeAs, setMade] = useState<{ name: string; kind: Kind['kind'] } | null>(null);
   const made = madeAs?.kind === k.kind ? madeAs.name : '';
@@ -279,14 +277,21 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const published = handoverPublication(handover);
   const publishedHere = published?.provider === 'cloudflare' && published.kind === k.kind ? published : null;
   const wasPublished = publishedHere && sites && accounts ? publishedSiteIn(publishedHere, 'cloudflare', sites, new Map(accounts.map((a) => [a.id, a.name]))) : null;
+  // Offered as the address it will be: the site's name made into one (letters, digits and hyphens), unless the site the
+  // handover names is listed: the name is that site's (#3070).
+  const typed = name ?? (wasPublished ? '' : k.nameOf(siteName));
   // The account shown: the one chosen here, else the target's, else the one that holds the published site, else the first.
   const reachable = (a: string) => !!accounts?.some((x) => x.id === a);
   const account = reachable(accountId) ? accountId : binding && reachable(binding.accountId) ? binding.accountId : wasPublished ? wasPublished.accountId : (accounts?.[0]?.id ?? '');
   const shownSites = (sites ?? []).filter((s) => s.accountId === account && s.kind === k.kind).sort((a, b) => Number(b === wasPublished) - Number(a === wasPublished));
   // The target only with the connection it was listed with: one chosen with a connection since removed is chosen again.
   const bound = (s: HostingSite) => !!binding && binding.kind === k.kind && binding.mode === mode && binding.accountId === s.accountId && binding.siteId === s.id && sameConnection(binding.connectionId, rowsWith.current.get(rowKey(s)));
+  const siteRows = shownSites.map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s === wasPublished ? { note: <span data-testid="cloudflare-was-published">Published here before</span> } : {}) }));
+  const boundId = shownSites.find(bound)?.id ?? '';
   // The token may not use this kind in the account shown: what to add to it is said in place of its list.
   const denied = !!accounts?.find((a) => a.id === account)?.denied?.includes(k.kind);
+  // The site the handover names, shown and not yet chosen: its Use this site leads, not Create site (#3070).
+  const handedOver = !denied && sites !== null && leadsWithHandedOver(siteRows, boundId);
   // Nor in an account a target of either way is bound in: a publish of that way waits, rather than build for a refusal
   // Cloudflare already gave, whichever way and host are shown by then.
   // Only a target that publishes with the account shown (#2653): another account's token says nothing of it.
@@ -608,7 +613,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
                   ) : (
                     <input id={`${id}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={100} value={typed} readOnly={!!busy} aria-describedby={`${id}-name-hint`} onChange={(e) => setName(e.target.value)} />
                   )}
-                  <button type="submit" className={`btn${!binding && !readOnly && !asking ? ' btn-primary' : ''}`} aria-disabled={anyBusy || readOnly || !slug || undefined}>
+                  <button type="submit" className={`btn${!binding && !readOnly && !asking && !handedOver ? ' btn-primary' : ''}`} aria-disabled={anyBusy || readOnly || !slug || undefined}>
                     Create site
                   </button>
                 </div>
@@ -661,8 +666,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
             <HostSiteList
               headId={`${id}-projects`}
               host={`Cloudflare${accountName && accounts && accounts.length > 1 ? ` in ${accountName}` : ''}`}
-              rows={shownSites.map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s === wasPublished ? { note: <span data-testid="cloudflare-was-published">Published here before</span> } : {}) }))}
-              boundId={shownSites.find(bound)?.id ?? ''}
+              rows={siteRows}
+              boundId={boundId}
               onUse={(sid) => {
                 const s = shownSites.find((x) => x.id === sid);
                 if (s) void chooseSite(s);

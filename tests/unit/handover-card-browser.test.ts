@@ -8,7 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { ProjectState } from '@shared/types';
+import { SCHEMA_VERSION, type ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 
@@ -139,6 +139,8 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     await page.getByRole('button', { name: /Connect an AI provider/ }).click();
     expect(await modal()).toEqual({ kind: 'settings', tab: 'ai' });
     await page.evaluate("window.store.setState({ modal: { kind: 'handover', opening: 'w1' } })");
+    // No site published: Export the site, and no Publish (#3070).
+    expect(await page.getByRole('button', { name: /^Publish/ }).count()).toBe(0);
     await page.getByRole('button', { name: /Export the site/ }).click();
     expect(await modal()).toEqual({ kind: 'export' });
     await page.evaluate("window.store.setState({ modal: { kind: 'handover', opening: 'w1' } })");
@@ -150,6 +152,29 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     await expect.poll(() => dialog().count()).toBe(1);
     await page.keyboard.press('Escape');
     await expect.poll(() => dialog().count()).toBe(0);
+  });
+
+  it('says where the site is published in the app’s own words, and leads to Publish to web, not Export (#3070)', async () => {
+    const published = { provider: 'netlify' as const, kind: 'site' as const, siteName: 'harbour-pottery', accountName: 'Harbour Team', url: 'https://harbour-pottery.netlify.app/' };
+    const state = { ...fresh(), handover: { schemaVersion: SCHEMA_VERSION, note: NOTE, published } };
+    await open(state);
+    await expect.poll(() => dialog().count()).toBe(1);
+    const where = await page.getByTestId('handover-published').innerText();
+    expect(where).toContain('Netlify, account Harbour Team, site harbour-pottery');
+    expect(where).toContain('To publish there rather than make a second site, choose Publish, connect Netlify and choose that site.');
+    // No menu path the app doesn't have.
+    expect(await dialog().textContent()).not.toContain('›');
+    expect(await page.getByRole('button', { name: /Export the site/ }).count()).toBe(0);
+    const publish = page.getByRole('button', { name: /^Publish/ });
+    expect(await publish.innerText()).toMatch(/^Publish\s*To https:\/\/harbour-pottery\.netlify\.app\/$/);
+    await publish.click();
+    expect(await modal()).toEqual({ kind: 'export', tab: 'publish' });
+    // Without an address, it names the site.
+    await page.evaluate(`window.store.setState((s) => ({ modal: { kind: 'handover', opening: 'w1' }, snapshot: { ...s.snapshot, state: { ...s.snapshot.state, handover: { ...s.snapshot.state.handover, published: { provider: 'netlify', kind: 'site', siteName: 'harbour-pottery' } } } } }))`);
+    expect(await page.getByRole('button', { name: /^Publish/ }).innerText()).toMatch(/^Publish\s*To harbour-pottery$/);
+    // Opened read-only, it waits, as Export does.
+    await page.evaluate("window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))");
+    expect(await page.getByRole('button', { name: /^Publish/ }).isDisabled()).toBe(true);
   });
 
   it('leads from the card back to the note, in Site settings’ Project group (#2897)', async () => {

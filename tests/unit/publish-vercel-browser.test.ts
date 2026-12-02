@@ -247,6 +247,15 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await useButton('harbour-lane').count()).toBe(1);
     expect(await calls('bind')).toEqual([]);
     expect(await card().getByTestId('vercel-published-missing').count()).toBe(0);
+    // Its Use this site leads the card, not Create site, whose name is left for the author to give (#3070).
+    expect(await useButton('harbour-lane').innerText()).toBe('Use this site');
+    expect(await card().locator('.btn-primary').allInnerTexts()).toEqual(['Use this site']);
+    expect(await card().getByLabel('Your website’s address').inputValue()).toBe('');
+    expect(await useButton('harbour-docs').innerText()).toBe('Replace this site…');
+    // Chosen at once: main finds it is the site the note names, so nothing is asked.
+    await useButton('harbour-lane').click();
+    await expect.poll(() => calls('bind')).toHaveLength(1);
+    expect((await calls('bind'))[0]).toEqual([expect.objectContaining({ provider: 'vercel', accountId: 'team_harbour', siteId: 'prj_harbour', siteName: 'harbour-lane' })]);
   });
 
   it('says a project the handover names may need an invitation when the token does not list it (#2655)', async () => {
@@ -257,6 +266,9 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await missing.innerText()).toContain('invited to the account that holds it');
     await expect.poll(projectNames).toEqual(['ada-notes']);
     expect(await projects().getByTestId('vercel-was-published').count()).toBe(0);
+    // Not listed: making a site leads, under the website's own name, as for any website (#3070).
+    expect(await card().locator('.btn-primary').allInnerTexts()).toEqual(['Create site']);
+    expect(await card().getByLabel('Your website’s address').inputValue()).toBe('harbour-lane-studio');
   });
 
   it('marks nothing and says nothing without a handover (#2655)', async () => {

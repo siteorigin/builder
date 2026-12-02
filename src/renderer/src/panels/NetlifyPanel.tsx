@@ -14,7 +14,7 @@ import { connectedAs, HostAccounts, useHostAccount } from '../components/HostAcc
 import { connectionMethodText, disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import { Spinner } from '../components/ui';
 import type { HostPanelProps } from './PublishPanel';
-import { HeadMark, HostHead, HostLink, HostProblem, HostSiteList, HostTokenForm, HostVerified } from './HostPanelParts';
+import { HeadMark, HostHead, HostLink, HostProblem, HostSiteList, HostTokenForm, HostVerified, leadsWithHandedOver } from './HostPanelParts';
 
 interface Problem {
   code: HostingErrorCode;
@@ -80,10 +80,17 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const [tokenProblem, setTokenProblem] = useState('');
   const [, setChosen] = useState('');
   const [team, setTeam] = useState('');
-  // The new site's name as typed, made an address as it is typed (#2815); until something is typed, the website's own.
+  // Where the handover note says the project was published (#2655): its team is shown, and it leads the sites, or it is
+  // said to be missing.
+  const handover = useStore((s) => s.snapshot?.state.handover);
+  const published = handoverPublication(handover);
+  const publishedHere = published?.provider === 'netlify' && published.kind === 'site' ? published : null;
+  const wasPublished = publishedHere && sites ? publishedSiteIn(publishedHere, 'netlify', sites, new Map(teams.map((t) => [t.id, t.name]))) : null;
+  // The new site's name as typed, made an address as it is typed (#2815); until something is typed, the website's own,
+  // unless the site the handover names is listed: that name is taken, by the site to use instead (#3070).
   const siteName = useStore((s) => s.snapshot?.state.site.name ?? '');
   const [name, setName] = useState<string | null>(null);
-  const typed = name ?? netlifySiteNameTyped(siteName);
+  const typed = name ?? (wasPublished ? '' : netlifySiteNameTyped(siteName));
   const address = netlifySiteName(typed);
   // Left as it is while an input method composes it (a Japanese or Chinese one, say): made an address once committed.
   const composing = useRef(false);
@@ -340,12 +347,6 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     }
   };
 
-  // Where the handover note says the project was published (#2655): its team is shown, and it leads the sites, or it is
-  // said to be missing.
-  const handover = useStore((s) => s.snapshot?.state.handover);
-  const published = handoverPublication(handover);
-  const publishedHere = published?.provider === 'netlify' && published.kind === 'site' ? published : null;
-  const wasPublished = publishedHere && sites ? publishedSiteIn(publishedHere, 'netlify', sites, new Map(teams.map((t) => [t.id, t.name]))) : null;
   const teamId = teams.some((t) => t.id === team) ? team : teams.some((t) => t.id === binding?.accountId) ? binding!.accountId : wasPublished && teams.some((t) => t.id === wasPublished.accountId) ? wasPublished.accountId : (teams[0]?.id ?? '');
   // The site chosen for the way the website goes out, and with the connection it was listed with: one chosen the other
   // way, or with a connection since removed, is chosen again for this one.
@@ -416,6 +417,8 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     .filter((s) => teams.length <= 1 || s.accountId === teamId)
     .sort(lead)
     .map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s.id === wasPublished?.id ? { note: <span data-testid="netlify-was-published">Published here before</span> } : {}) }));
+  // The site the handover names, shown and not yet chosen: its Use this site leads, not Create site (#3070).
+  const handedOver = leadsWithHandedOver(rows, bound);
   return (
     <div className="host-panel" ref={root} data-testid="publish-netlify">
       <HostHead
@@ -534,7 +537,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                       .netlify.app
                     </span>
                   </span>
-                  <button type="submit" className={`btn${sites && !bound && !asking ? ' btn-primary' : ''}`} aria-disabled={off || loading || readOnly || undefined}>
+                  <button type="submit" className={`btn${sites && !bound && !asking && !handedOver ? ' btn-primary' : ''}`} aria-disabled={off || loading || readOnly || undefined}>
                     {working === 'create' ? 'Creating…' : 'Create site'}
                   </button>
                 </div>
