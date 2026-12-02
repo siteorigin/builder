@@ -165,14 +165,14 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     // Focus is in the popover, so Escape and Cancel publish are a key away.
     expect(await page.evaluate(`document.activeElement?.dataset.testid`)).toBe('publish-popover');
     await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(await lastId())}, stage: 'upload', done: 3, total: 9 })`);
-    await expect.poll(() => page.getByTestId('publish-popover-stage').innerText()).toContain('Uploading to Studio’s Netlify…');
+    await expect.poll(() => page.getByTestId('publish-popover-stage').innerText()).toContain('Uploading to Netlify (Studio)…');
     expect(await page.getByTestId('publish-popover-stage').innerText()).toContain('3 of 9 files sent');
     expect(await modal()).toBeNull();
     await page.evaluate(`window.__settle({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, warnings: [], notes: [], firstPublish: false, form: null })`);
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('live');
     expect(await popover().getByRole('heading').innerText()).toBe('test-studio.netlify.app');
     expect(await popover().innerText()).toContain('Your changes are live.');
-    expect(await popover().innerText()).toMatch(/Published (a moment ago|today at .+|on \w+ \d+ at .+) · Studio’s Netlify/);
+    expect(await popover().innerText()).toMatch(/Published (a moment ago|today at .+|on \w+ \d+ at .+) · Netlify \(Studio\)/);
     expect((await button().innerText()).trim()).toBe('Publish changes');
     await popover().getByRole('button', { name: 'View website' }).click();
     expect(await page.evaluate('window.__calls')).toEqual([['open', RECEIPT.url]]);
@@ -191,7 +191,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     const message = 'The new version went to Netlify, but visitors can’t see it: Netlify asks them to sign in instead of showing the website.';
     await page.evaluate(`window.__settle({ ok: false, code: 'smoke-failed', message: ${JSON.stringify(message)}, receipt: ${JSON.stringify({ ...RECEIPT, smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/', answer: 'a sign-in to the host' }] } })}, receiptSaved: true, warnings: [], notes: [], firstPublish: false, form: null })`);
     await expect.poll(() => page.getByTestId('publish-unverified').count()).toBe(1);
-    expect(await popover().innerText()).toContain('Published to Studio’s Netlify, but its check there didn’t pass.');
+    expect(await popover().innerText()).toContain('Published to Netlify (Studio), but its check there didn’t pass.');
     expect(await popover().innerText()).not.toContain('Your changes are live');
     expect(await page.getByTestId('publish-unverified').innerText()).toContain('Netlify asks them to sign in');
   });
@@ -289,7 +289,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await expect.poll(() => popover().getAttribute('data-outcome')).toBe('up-to-date');
     expect(await popover().getByRole('heading').innerText()).toBe('test-studio.netlify.app');
     expect(await popover().getByTestId('publish-receipt').innerText()).toContain('Already up to date');
-    expect(await popover().getByTestId('publish-up-to-date').innerText()).toBe('Nothing was sent: the website builds the same as what Studio’s Netlify serves.');
+    expect(await popover().getByTestId('publish-up-to-date').innerText()).toBe('Nothing was sent: the website builds the same as what Netlify (Studio) serves.');
     await popover().getByRole('button', { name: 'View details' }).click();
     expect(await modal()).toEqual({ kind: 'export', focus: 'outcome' });
     expect(await page.evaluate('window.__publishes.length')).toBe(1);

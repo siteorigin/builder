@@ -385,8 +385,12 @@ export function accountLabels(accounts: readonly HostingConnectedAccount[]): Map
 export const namedAccount = (connection: Pick<HostingConnection, 'accounts'> | null | undefined, connectionId: string | undefined): string | undefined =>
   connectedAccount(connection, connectionId) ? accountLabels(connection!.accounts).get(connectionId!) : undefined;
 
-/** A host as a target names it, with the account it publishes with when that is known: “Client Co’s Cloudflare”. */
-export const hostWithAccount = (provider: HostingProviderId, accountName?: string): string => (accountName ? `${accountName}’s ${HOSTING_PROVIDER_LABELS[provider]}` : HOSTING_PROVIDER_LABELS[provider]);
+/**
+ * A host as a target names it, with the account it publishes with when that is known: “Cloudflare (Client Co)”. The
+ * account goes in brackets rather than before the host, since hosts name accounts “<email>’s Account” and a possessive
+ * on top of that reads “…’s Account’s Cloudflare” (#3080).
+ */
+export const hostWithAccount = (provider: HostingProviderId, accountName?: string): string => (accountName ? `${HOSTING_PROVIDER_LABELS[provider]} (${accountName})` : HOSTING_PROVIDER_LABELS[provider]);
 
 /**
  * Said where another account is connected to a host the browser is already signed in to (#2653, #2636): a browser

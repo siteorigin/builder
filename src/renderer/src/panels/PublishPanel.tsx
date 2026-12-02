@@ -499,7 +499,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       const at = live.current;
       // Only this project's publish holds it: one still being checked for a project closed since is let go as this starts.
       if (busy || holds.current || !at || !binding || !publishable) return;
-      // Named with the account it publishes with (#2653): “Publishing to client-site on Client Co’s Cloudflare”.
+      // Named with the account it publishes with (#2653): “Publishing to client-site on Cloudflare (Client Co)”.
       const accountName = namedAccount(bound, binding.connectionId);
       await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async (stopped) => (await ready(stopped)) ?? false, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}), ...(hostProtected ? { hostProtected: true } : {}), alive: () => mounted.current && live.current === at });
     },
@@ -786,7 +786,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const wanted: HostingProviderId = chosen ?? binding?.provider ?? other?.provider ?? handedOver ?? connections?.find((c) => c.connected && c.provider !== 'web-server')?.provider ?? HOSTING_PROVIDERS[0];
   const shown: HostingProviderId = hostOff(wanted) ? (HOSTING_PROVIDERS.find((p) => !hostOff(p)) ?? wanted) : wanted;
   const bound = binding ? connection(binding.provider) : null;
-  // The account the target publishes with, while it is connected (#2653): “client-site on Client Co’s Cloudflare”.
+  // The account the target publishes with, while it is connected (#2653): “client-site on Cloudflare (Client Co)”.
   const boundAccount = binding ? connectedAccount(bound, binding.connectionId) : undefined;
   const label = binding ? hostWithAccount(binding.provider, namedAccount(bound, binding.connectionId)) : '';
   const live = outcome?.kind === 'live' ? outcome : null;

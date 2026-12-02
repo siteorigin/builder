@@ -2263,7 +2263,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await tab('Publish to web').getAttribute('aria-selected')).toBe('true');
     expect(await tab('Export files').getAttribute('aria-selected')).toBe('false');
     expect(await page.locator('body').innerText()).not.toContain('SiteOrigin Hosting');
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Studio’s Netlify');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify (Studio)');
     // The starter's sample contact details are a readiness check, in Before you publish (folded to one line until
     // opened, #2736): on Publish to web under the target card, after the task (#2866); on Export files above the tabs.
     expect(await page.locator('[data-testid="publish-target"] ~ .publish-after-target').getByTestId('publish-checks').isVisible()).toBe(true);
@@ -2316,12 +2316,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(asked.published).toEqual(expect.arrayContaining([expect.any(String)]));
     expect(await banner()).toContain('Preparing your website…');
     await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(asked.id)}, stage: 'upload', done: 2, total: 5 })`);
-    await expect.poll(banner).toContain('Uploading to Studio’s Netlify…');
+    await expect.poll(banner).toContain('Uploading to Netlify (Studio)…');
     expect(await banner()).toContain('2 of 5 files sent');
     // Only this publish's stages: another one's says nothing here.
     await page.evaluate(`window.__emit('hosting:progress', { id: 'someone-else', stage: 'build' })`);
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))');
-    expect(await banner()).toContain('Uploading to Studio’s Netlify…');
+    expect(await banner()).toContain('Uploading to Netlify (Studio)…');
     expect(await page.locator('.export-progress').getAttribute('data-publish-stage')).toBe('upload');
     // Neither a click nor a key changes the tab while it runs.
     await tab('Export files').click({ force: true });
@@ -2355,7 +2355,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
-    expect(await outcome.innerText()).toContain('Your website is live on Studio’s Netlify.');
+    expect(await outcome.innerText()).toContain('Your website is live on Netlify (Studio).');
     expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
     // The result is the receipt shown: the target's own copy of it is not drawn twice.
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('revision 7');
@@ -2970,7 +2970,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate(`window.__settlePublish({ ok: true, upToDate: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('up-to-date');
-    expect(await outcome.innerText()).toContain('The live site on Studio’s Netlify is already up to date.');
+    expect(await outcome.innerText()).toContain('The live site on Netlify (Studio) is already up to date.');
     expect(await outcome.getByTestId('publish-up-to-date').innerText()).toContain('Nothing was sent');
     expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
     // The receipt it names is the target's own, drawn once.
@@ -2985,7 +2985,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const sent = { ...RECEIPT, deployId: 'dep-3', revision: 8 };
     await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(sent)}, receiptSaved: true, firstPublish: false, form: null, warnings: [], notes: [] })`);
     await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
-    expect(await page.getByTestId('publish-outcome').innerText()).toContain('Your website is live on Studio’s Netlify.');
+    expect(await page.getByTestId('publish-outcome').innerText()).toContain('Your website is live on Netlify (Studio).');
   });
 
   it('publishes anyway only to the target said to be up to date, not one chosen elsewhere since (#2651)', async () => {
@@ -3036,7 +3036,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   it('says nothing of a Netlify form when the site publishes to Netlify', async () => {
     await open({ state: netlifyForm() });
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Studio’s Netlify');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify (Studio)');
     expect((await formNotes()).filter((t) => t.includes('Netlify Forms'))).toEqual([]);
   });
 
@@ -3173,7 +3173,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(2);
     await page.evaluate(`window.__settlePublish({ ok: false, code: 'outcome-unknown', message: 'Publishing stopped during the upload, so the host may or may not have the new version.', warnings: [] })`);
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('outcome-unknown');
-    await page.evaluate(`window.__checkLive = { ok: true, status: 'recorded', message: 'The publish went live on Studio’s Netlify after all. It is recorded as the last publish, so there is no need to publish again.', live: { deployId: 'dpl_2', deployedAt: null, url: ${JSON.stringify(RECEIPT.url)} }, binding: { ...window.__binding, receipt: ${JSON.stringify(RECEIPT)} } }`);
+    await page.evaluate(`window.__checkLive = { ok: true, status: 'recorded', message: 'The publish went live on Netlify (Studio) after all. It is recorded as the last publish, so there is no need to publish again.', live: { deployId: 'dpl_2', deployedAt: null, url: ${JSON.stringify(RECEIPT.url)} }, binding: { ...window.__binding, receipt: ${JSON.stringify(RECEIPT)} } }`);
     await outcome.getByRole('button', { name: 'Check what’s live' }).click();
     await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('checked-recorded');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'checkLive')).toEqual([['checkLive', 'hb_0123456789abcdef01234567'], ['checkLive', 'hb_0123456789abcdef01234567'], ['checkLive', 'hb_0123456789abcdef01234567']]);
@@ -3192,7 +3192,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => alerted()).toContain('/about/ answered HTTP 500');
     expect(await announced()).toBe('');
     // Visitors didn't get the website as they should (#2815): it went to the host, and is not said to be live.
-    expect(await outcome.innerText()).toContain('Published to Studio’s Netlify, but its check there didn’t pass.');
+    expect(await outcome.innerText()).toContain('Published to Netlify (Studio), but its check there didn’t pass.');
     expect(await outcome.innerText()).not.toContain('Your website is live');
     expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
     expect(await outcome.getByTestId('publish-unverified').innerText()).toContain('/about/ answered HTTP 500');
@@ -3458,13 +3458,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await chooseNetlifySite('other-site');
     await expect.poll(() => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'bind')")).toEqual([['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'full', accountName: 'Test team' }]]);
     await page.evaluate('window.__settleBind()');
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Studio’s Netlify');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Netlify (Studio)');
     // Back to Static site from the dialog: the reverse edit, checked for endpoints first, and the static site's own target.
     await radio('Static site').click();
     await expect.poll(() => page.evaluate('window.__applied.length')).toBe(2);
     expect(await page.evaluate('window.__applied[1]')).toEqual({ operations: [{ type: 'site.update', deployTarget: 'static' }], opening: 'w1', label: 'Publish as a static site' });
     await expect.poll(() => radio('Static site').getAttribute('aria-checked')).toBe('true');
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Studio’s Netlify');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify (Studio)');
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
     // Changed elsewhere (an undo, or Site settings): the choice follows the project.
     await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: 'node' } })");
@@ -3617,7 +3617,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => page.evaluate('window.__applied')).toEqual([{ operations: [{ type: 'site.update', deployTarget: null }], opening: 'w1', label: 'Publish as a static site' }]);
       await expect.poll(() => page.getByTestId('publish-mode-shown').innerText()).toContain('Static site');
       // The change is said, with where Publish goes now: the static site's own target, never the server's.
-      await expect.poll(() => page.getByTestId('publish-mode-flipped').innerText()).toBe('Until now it was set to publish with a server. Publish now goes to test-studio on Studio’s Netlify.');
+      await expect.poll(() => page.getByTestId('publish-mode-flipped').innerText()).toBe('Until now it was set to publish with a server. Publish now goes to test-studio on Netlify (Studio).');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
       await publishButton().click();
       await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
@@ -3631,7 +3631,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => page.evaluate('window.__applied')).toEqual([{ operations: [{ type: 'site.update', deployTarget: 'node' }], opening: 'w1', label: 'Publish with a server' }]);
       await expect.poll(() => page.getByTestId('publish-mode-shown').innerText()).toContain('Site with server');
       expect(await page.getByTestId('publish-mode').getByRole('radio').count()).toBe(0);
-      await expect.poll(() => page.getByTestId('publish-mode-flipped').innerText()).toBe('Until now it was set to publish as a static site. Publish now goes to test-api on Studio’s Netlify.');
+      await expect.poll(() => page.getByTestId('publish-mode-flipped').innerText()).toBe('Until now it was set to publish as a static site. Publish now goes to test-api on Netlify (Studio).');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
       await publishButton().click();
       await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
@@ -3659,7 +3659,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.evaluate("window.__hook = 'src/hooks.server.ts'");
       await release.evaluate((r: () => void) => r());
       // The tab follows it, says so, and nothing went to the static site's target.
-      await expect.poll(() => page.getByTestId('publish-mode-flipped').innerText()).toBe('Until now it was set to publish as a static site. Publish now goes to test-api on Studio’s Netlify.');
+      await expect.poll(() => page.getByTestId('publish-mode-flipped').innerText()).toBe('Until now it was set to publish as a static site. Publish now goes to test-api on Netlify (Studio).');
       expect(await page.evaluate('window.__publishes.length')).toBe(0);
       // Followed with no other look at the site: Publish goes to the server's target.
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
@@ -3968,7 +3968,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await publishButton().count()).toBe(0);
       await page.evaluate('window.__cf.release.bind()');
       await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', accountName: 'Agency', connectionId: 'hc_0f0123456789abcdef012345' }]]);
-      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare (Studio)');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
       // The destinations fold once it is chosen; opened again, the project in use is marked and offers no Use.
       await change();
@@ -4084,7 +4084,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
       await publishButton().click({ force: true });
       await page.evaluate('window.__cf.release.bind()');
-      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare (Studio)');
       expect(await page.evaluate('window.__publishes.length')).toBe(0);
     });
 
@@ -4127,7 +4127,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect((await calls()).filter((c) => c[0] === 'create').at(-1)).toEqual(['create', 'cloudflare', 'acc-a', 'bookshop-cafe-co', 'pages']);
       expect(await name.inputValue()).toBe('');
       await page.evaluate('window.__cf.release.bind()');
-      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to bookshop-cafe-co on Studio’s Cloudflare');
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to bookshop-cafe-co on Cloudflare (Studio)');
       expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'bookshop-cafe-co', siteName: 'bookshop-cafe-co', mode: 'static', accountName: 'Studio' }]]);
       // Listed at once, with no list read again, and the one in use.
       expect((await calls()).filter((c) => c[0] === 'list')).toHaveLength(1);
@@ -4210,7 +4210,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         expect((await calls()).filter((c) => c[0] === 'create').at(-1)).toEqual(['create', 'cloudflare', 'acc-a', 'studio-site', 'worker']);
         await expect.poll(() => radio('Static site').isDisabled()).toBe(true);
         await page.evaluate('window.__cf.release.bind()');
-        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
+        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare (Studio)');
         expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-site', siteName: 'studio-site', mode: 'full', accountName: 'Studio' }]]);
         expect(await page.getByTestId('publish-target').innerText()).toContain('Ready. Nothing is live until you publish.');
         expect(await page.getByTestId('publish-other-target').count()).toBe(0);
@@ -4224,7 +4224,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         // Static site: the Pages project is still its target, listed and chosen, and the Worker is kept for the full site.
         await radio('Static site').click();
         await expect.poll(() => radio('Static site').getAttribute('aria-checked')).toBe('true');
-        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
+        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare (Studio)');
         await change();
         await expect.poll(() => host().locator('.host-panel-title strong').innerText()).toBe('Cloudflare Pages');
         await expect.poll(() => row('studio-site.pages.dev').textContent()).toContain('Publishing here');
@@ -4238,7 +4238,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         // Full site again: the Worker, as chosen.
         await radio('Site with server').click();
         await expect.poll(() => radio('Site with server').getAttribute('aria-checked')).toBe('true');
-        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
+        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare (Studio)');
         await change();
         await openListed();
         await expect.poll(() => workerRow('studio-site').innerText()).toContain('Publishing here');
@@ -4283,7 +4283,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await showCloudflare();
         await host().getByLabel('Account').selectOption({ label: 'Agency' });
         await chooseSite(host(), host().getByTestId('cloudflare-projects'), 'agency-api');
-        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to agency-api on Studio’s Cloudflare');
+        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to agency-api on Cloudflare (Studio)');
         await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
       });
 
@@ -4298,7 +4298,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await chooseDestination(page, 'Netlify');
         await radio('Site with server').click();
         await expect.poll(() => radio('Site with server').getAttribute('aria-checked')).toBe('true');
-        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-api on Studio’s Cloudflare');
+        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-api on Cloudflare (Studio)');
         expect(await page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Cloudflare accepts the account again.');
         expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
       });
@@ -4318,7 +4318,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         expect(await page.getByTestId('publish-outcome').count()).toBe(0);
         await openSites(host());
         await row('studio-site.pages.dev').getByRole('button', { name: SITE_ACTION, includeHidden: true }).click();
-        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Studio’s Cloudflare');
+        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare (Studio)');
         await radio('Site with server').click();
         await expect.poll(() => radio('Site with server').getAttribute('aria-checked')).toBe('true');
         await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('smoke-failed');
@@ -4443,7 +4443,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await chooseNetlifySite('other-site');
     expect((await calls('bind'))[0][1]).toEqual({ provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static', accountName: 'Test team' });
     await page.evaluate('window.__settleBind()');
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Studio’s Netlify');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Netlify (Studio)');
     // The destinations fold once it is chosen: opened again, Netlify's controls disconnect it.
     await changeTarget();
     await expect.poll(netlifyInUse).toEqual(['other-site']);
@@ -4469,7 +4469,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // Asked once, above the hosts: the host's own controls do not say it again as a problem.
     expect(await netlify().innerText()).not.toContain('already has a live site');
     expect(await netlify().innerText()).not.toContain('will replace');
-    expect(await page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Studio’s Netlify');
+    expect(await page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify (Studio)');
     // Kept as it is: nothing more is asked.
     await ask.getByRole('button', { name: 'Keep current site' }).click();
     await expect.poll(() => ask.count()).toBe(0);
@@ -4490,7 +4490,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => calls('bind')).toHaveLength(3);
     expect((await calls('bind'))[2]).toEqual(['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'other-site', mode: 'static', accountName: 'Test team' }, { replaceLive: 'dpl_theirs' }]);
     await page.evaluate('window.__settleBind()');
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Studio’s Netlify');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site on Netlify (Studio)');
     expect(await page.getByTestId('publish-replace-target').count()).toBe(0);
   });
 
@@ -4631,7 +4631,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(netlifySiteNames).toContain('new-shop');
     await expect.poll(() => calls('bind')).toEqual([['bind', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-3', siteName: 'new-shop', mode: 'static', accountName: 'Test team' }]]);
     await page.evaluate('window.__settleBind()');
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to new-shop on Studio’s Netlify');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to new-shop on Netlify (Studio)');
     expect(await calls('create')).toHaveLength(2);
   });
 
@@ -4648,14 +4648,14 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('it may have been revoked');
     // The project's site publishes with Studio's token, which nothing refused.
     expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
-    expect(await page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Studio’s Netlify');
+    expect(await page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify (Studio)');
     // While another destination is being chosen, the card has Cancel in Publish's place (#2866): back from it, Publish
     // is still free, and the target folds again, as a target that can be published to does.
     await page.getByTestId('publish-target').getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect.poll(() => page.getByTestId('publish-hosts').isHidden()).toBe(true);
     expect(await publishButton().getAttribute('aria-disabled')).toBeNull();
     expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
-    expect(await page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Studio’s Netlify');
+    expect(await page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify (Studio)');
   });
 
   it('keeps the refusal of the account the site publishes with while another Netlify account is retried (#2653)', async () => {
@@ -4695,7 +4695,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // on the target card, and beside Netlify in Where to publish, which opens behind the target's Change.
     await changeTarget();
     const places = [
-      { mark: '[data-testid="publish-target"] .publish-target-head svg[data-host-mark="netlify"]', text: '[data-testid="publish-target"] .publish-target-text > strong', name: 'Publishes to test-studio on Studio’s Netlify', size: 15 },
+      { mark: '[data-testid="publish-target"] .publish-target-head svg[data-host-mark="netlify"]', text: '[data-testid="publish-target"] .publish-target-text > strong', name: 'Publishes to test-studio on Netlify (Studio)', size: 15 },
       { mark: '[data-testid="publish-destination"] .option-select-button svg[data-host-mark="netlify"]', text: '[data-testid="publish-destination"] .option-select-button .option-select-name', name: 'Netlify', size: 12 }
     ];
     for (const at of places) {
@@ -4732,7 +4732,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => calls('bind')).toHaveLength(1);
     expect(await destinationChoosable(page, 'Vercel')).toBe(false);
     await page.evaluate('window.__settleBind()');
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to new-shop on Studio’s Netlify');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to new-shop on Netlify (Studio)');
     // Free again once it is chosen: the destinations, opened again behind Change, take another host.
     await changeTarget();
     await expect.poll(() => destinationChoosable(page, 'Vercel')).toBe(true);
@@ -5237,7 +5237,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const asked = await lastPublish();
       expect(asked.bindingId).toBe('hb_0123456789abcdef01234567');
       await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(asked.id)}, stage: 'upload', done: 1, total: 3 })`);
-      await expect.poll(banner).toContain('Uploading to Studio’s Netlify…');
+      await expect.poll(banner).toContain('Uploading to Netlify (Studio)…');
       expect(await tab('Export files').getAttribute('aria-disabled')).toBe('true');
       // The dialog's own Publish starts no second one.
       expect(await publishButton().getAttribute('aria-disabled')).toBe('true');

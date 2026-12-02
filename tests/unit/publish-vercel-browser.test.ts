@@ -304,7 +304,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     // Listing them chooses nothing.
     expect(await calls('bind')).toEqual([]);
     await useProject('harbour-lane');
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on ada’s Vercel');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on Vercel (ada)');
     // With the connection the projects were listed with.
     expect(await calls('bind')).toEqual([[{ provider: 'vercel', accountId: 'team_harbour', kind: 'site', siteId: 'prj_harbour', siteName: 'harbour-lane', mode: 'static', accountName: 'Harbour Team', connectionId: 'hc_0e0123456789abcdef012345' }]]);
     // The destinations fold once it is chosen; opened again, the project in use is marked and offers no Use.
@@ -325,7 +325,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await accountPicker().inputValue()).toBe('hc_0e0123456789abcdef012345');
     await expect.poll(account).toBe('Connected as ada · 2 accounts');
     // The card names the account and the site it publishes to.
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on ada’s Vercel');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane on Vercel (ada)');
     await expect.poll(inUse).toBe('harbour-lane');
 
     // The client's account: its own projects, listed with its connection; nothing of Ada's is shown or chosen.
@@ -336,7 +336,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await projects().locator('li.is-bound').count()).toBe(0);
     await useProject('client-site');
     expect((await calls('bind')).at(-1)).toEqual([{ provider: 'vercel', accountId: 'team_client', kind: 'site', siteId: 'prj_client', siteName: 'client-site', mode: 'static', accountName: 'Client team', connectionId: CLIENT_ID }]);
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to client-site on Client Co’s Vercel');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to client-site on Vercel (Client Co)');
     expect(await publish().getAttribute('aria-disabled')).toBeNull();
   });
 
@@ -455,7 +455,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     const name = card().getByLabel('Your website’s address', { exact: true });
     expect(await name.inputValue()).toBe('harbour-lane-studio');
     await name.press('Enter');
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane-studio on ada’s Vercel');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to harbour-lane-studio on Vercel (ada)');
     expect(await calls('create')).toEqual([['vercel', 'user-1', 'harbour-lane-studio', 'site']]);
     // Listed, and the one in use.
     await change();

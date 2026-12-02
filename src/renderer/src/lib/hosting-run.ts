@@ -224,7 +224,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     }
     if ('stop' in target) return { kind: 'stopped', ...(stopped = target) };
     const { accountName, ...binding } = target;
-    // “Client Co’s Cloudflare”: the account it publishes with, said as it publishes (#2653).
+    // “Cloudflare (Client Co)”: the account it publishes with, said as it publishes (#2653).
     const label = hostWithAccount(binding.provider, accountName);
     patch(j, { provider: binding.provider, host: label, site: binding.siteName });
     // What is still being typed is saved first, so what goes live is what is on screen. Called off meanwhile, the main

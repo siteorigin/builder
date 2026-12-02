@@ -146,7 +146,7 @@ try {
   await panel.getByRole('button', { name: 'Create site' }).click();
 
   const target = dialog.getByTestId('publish-target');
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Harbour Lane’s Cloudflare/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare \(Harbour Lane\)/));
   assert.deepEqual((await fake()).made, ['fedcba9876543210fedcba9876543210/harbour-lane'], 'made in the account picked, not the one with the same name');
   const bound = (await hosting('hostingBinding', 'static')).binding;
   assert.deepEqual([bound.provider, bound.accountId, bound.kind, bound.siteId, bound.mode], ['cloudflare', 'fedcba9876543210fedcba9876543210', 'pages', 'harbour-lane', 'static']);
@@ -160,14 +160,14 @@ try {
   // The heading and the count together: the main process says 0 sent before the host says the first.
   await eventually(async () => {
     const said = await banner.innerText();
-    assert.match(said, /Uploading to Harbour Lane’s Cloudflare…/);
+    assert.match(said, /Uploading to Cloudflare \(Harbour Lane\)…/);
     assert.match(said, new RegExp(`(^|\\D)1 of ${files} files sent`));
   });
   assert.equal(await panel.isVisible(), false, 'destination settings are out of the way while it publishes');
   await app.evaluate(() => globalThis.__fakeCloudflare.release());
   const outcome = dialog.getByTestId('publish-outcome');
   await eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), 60000);
-  assert.match(await outcome.innerText(), /Your website is live on Harbour Lane’s Cloudflare\./);
+  assert.match(await outcome.innerText(), /Your website is live on Cloudflare \(Harbour Lane\)\./);
   // The new site had no Public URL: set to the target's address before it was built (#2641).
   assert.equal((await win.evaluate(() => window.builder.project.snapshot())).state.site.baseUrl, LIVE.replace(/\/$/, ''));
   assert.equal(await outcome.getByTestId('publish-receipt-url').innerText(), LIVE);
@@ -208,7 +208,7 @@ try {
   await eventually(async () => assert.match(await projects.innerText(), /agency-api/));
   assert.doesNotMatch(await projects.innerText(), /agency-site/, 'Pages projects are not offered for a full site');
   await chooseExistingSite(projects, 'agency-api');
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to agency-api on Harbour Lane’s Cloudflare/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to agency-api on Cloudflare \(Harbour Lane\)/));
   assert.match(await target.innerText(), /Ready\. Nothing is live until you publish\./);
   await openPublishDestinations(dialog);
   await panel.getByRole('textbox', { name: 'Your website’s address', exact: true }).fill('Harbour Lane');
@@ -216,7 +216,7 @@ try {
   await panel.getByRole('button', { name: 'Create site' }).click();
   assert.deepEqual((await fake()).made, [`${AGENCY}/harbour-lane`, `${AGENCY}/harbour-lane`], 'a Worker made beside the Pages project of the same name');
 
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Harbour Lane’s Cloudflare/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare \(Harbour Lane\)/));
   const workerBound = (await hosting('hostingBinding', 'full')).binding;
   assert.deepEqual([workerBound.provider, workerBound.accountId, workerBound.kind, workerBound.siteId, workerBound.mode], ['cloudflare', AGENCY, 'worker', 'harbour-lane', 'full']);
   const pagesBound = (await hosting('hostingBinding', 'static')).binding;
@@ -250,7 +250,7 @@ try {
   step('switching to Static site and back keeps the Pages project and the Worker, each with its own last publish');
   await radio('Static site').click();
   await eventually(async () => assert.equal(await siteSettings(), 'static'));
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Harbour Lane’s Cloudflare/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare \(Harbour Lane\)/));
   await eventually(async () => assert.equal(await target.getByTestId('publish-receipt-url').innerText(), LIVE, 'the Pages project’s own live address'));
   assert.equal(await outcome.count(), 0, 'the full site’s result is not said for the static site');
   await openPublishDestinations(dialog);
@@ -260,13 +260,13 @@ try {
   await radio('Site with server').click();
   await eventually(async () => assert.equal(await siteSettings(), 'node'));
   await eventually(async () => assert.match(await panel.innerText(), /Cloudflare Workers/));
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Harbour Lane’s Cloudflare/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare \(Harbour Lane\)/));
   await eventually(async () => assert.ok((await dialog.innerText()).includes(WORKER_LIVE), 'the Worker’s own live address'));
   assert.equal((await hosting('hostingBinding', 'full')).binding.id, workerBound.id, 'the Worker is still the full site’s target');
   assert.equal((await hosting('hostingBinding', 'full')).binding.receipt?.url, WORKER_LIVE);
   await radio('Static site').click();
   await eventually(async () => assert.equal(await siteSettings(), 'static'));
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Harbour Lane’s Cloudflare/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Cloudflare \(Harbour Lane\)/));
 
   step('disconnecting forgets the token, keeps Cloudflare shown, and the project keeps its target for later');
   await openPublishDestinations(dialog);
