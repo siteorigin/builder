@@ -824,6 +824,16 @@ export function placeOf(state: ProjectState, op: EditOperation): string {
   return 'Site settings';
 }
 
+/** A held edit's heading: its label and where it is. A label that already ends with the place ("Edit Hero on Home")
+ *  stands alone, so the place is never said twice. */
+export function heldHeading(label: string, place: string): string {
+  const t = label.trimEnd();
+  // "Change browser title (Home)" and "Edit Heading in the Posts layout" name it as well.
+  const bare = t.replace(/\)$/, '');
+  const names = (tail: string) => bare.endsWith(` ${tail}`) || bare.endsWith(`(${tail}`);
+  return t === place || [`on ${place}`, `in ${place}`, `in the ${place}`].some(names) || bare.endsWith(`(${place}`) ? t : `${t} · ${place}`;
+}
+
 /** The element the field `op` writes belongs to, and where it is, in the author's words: "Split hero on Home",
  *  "Logo in Header". A field of no element (a page or site setting) is just where it is. */
 export function whereOf(state: ProjectState, op: EditOperation): string {
