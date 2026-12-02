@@ -179,7 +179,7 @@ describe('installing the endpoints', () => {
     const real = fsPromises.open.bind(fsPromises);
     const spy = vi.spyOn(fsPromises, 'open').mockImplementation(async (...args: Parameters<typeof fsPromises.open>) => {
       const handle = await real(...args);
-      if (String(args[0]).endsWith(FILES[1])) {
+      if (String(args[0]).split('\\').join('/').endsWith(FILES[1])) {
         const write = handle.writeFile.bind(handle);
         handle.writeFile = (async (data: string) => {
           await write(data.slice(0, 20));

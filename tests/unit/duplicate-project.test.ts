@@ -8,6 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+/** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
+const ODD = process.platform === 'win32' ? '#' : '?';
+
 /** A stand-in for Electron's utility process that starts at once and exits when asked to stop. */
 class FakeWorker extends EventEmitter {
   stdout = new EventEmitter();
@@ -287,14 +290,14 @@ describe('a duplicated project (#176)', () => {
     const c = controller();
     expect((await c.trustAndOpen(original)).ok).toBe(true);
     // Into a folder with a “#” or “?” in its path, or reached through a link to one: nothing is made.
-    const asked = join(sites, 'Archive ?8');
+    const asked = join(sites, `Archive ${ODD}8`);
     mkdirSync(asked);
     symlinkSync(hashed, join(sites, 'linked'));
     mkdirSync(join(asked, 'clean'));
     for (const [parentDir, folder, char] of [
       [hashed, 'Client #47', '#'],
-      [asked, 'Archive ?8', '?'],
-      [join(asked, 'clean'), 'Archive ?8', '?'],
+      [asked, `Archive ${ODD}8`, ODD],
+      [join(asked, 'clean'), `Archive ${ODD}8`, ODD],
       [join(sites, 'linked'), 'Client #47', '#']
     ] as const) {
       expect(await c.duplicate({ mode: 'copy', name: 'Copy', parentDir, opening: c.openingKey! })).toEqual({

@@ -174,12 +174,15 @@ export function OptionSelect<T extends string>({ value, options, onChange, label
           </span>
           <span id={`${optionId(i)}-about`} className="option-select-about">
             {o.detail && <span className="option-select-detail">{o.detail}</span>}
-            {/* An unavailable option's detail is its reason: its state would say it again. */}
-            {o.status && !o.disabled && <span className="option-select-status"> {o.status}</span>}
+            {/* The chosen mark sits in front of the row's state, at the same edge on every row, so the chosen host
+                reads as one mark. An unavailable option's detail is its reason: its state would say it again. */}
+            {(i === chosen || (o.status && !o.disabled)) && (
+              <span className="option-select-state">
+                {i === chosen && <Check className="option-select-check" aria-hidden />}
+                {o.status && !o.disabled && <span className="option-select-status">{o.status}</span>}
+              </span>
+            )}
           </span>
-        </span>
-        <span className="option-select-check" aria-hidden>
-          {i === chosen && <Check />}
         </span>
       </div>
     );

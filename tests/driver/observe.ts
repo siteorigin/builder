@@ -811,7 +811,7 @@ async function screenshots(env: ObserveEnv, obs: Observation, id: number, seen: 
   // The preview as it shows in the editor (zoomed, with the canvas's outlines over it), clipped to what is in view.
   const box = await page
     .locator(PREVIEW_IFRAME)
-    .boundingBox({ timeout: 1000 })
+    .boundingBox({ timeout: 5000 })
     .catch(() => null);
   let clip: Shot['clip'] | null = null;
   if (box) {

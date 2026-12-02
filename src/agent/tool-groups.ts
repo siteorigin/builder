@@ -7,7 +7,7 @@ import type { ToolDefinition } from './types';
  * through request_tools, which the model calls once it reads that the author asked for one. The menu lists only the
  * groups the run could be given and has not been, so a run that needs none of them carries one small tool.
  */
-export const TOOL_GROUPS = ['open_page', 'editor_views', 'import_posts', 'versions', 'restore_version', 'save_version', 'review_editions', 'capture_review_edition', 'download', 'save_to_library', 'use_library'] as const;
+export const TOOL_GROUPS = ['open_page', 'editor_views', 'import_posts', 'versions', 'restore_version', 'save_version', 'review_editions', 'capture_review_edition', 'download', 'save_to_library', 'use_library', 'import_images'] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 
 /** The tools each group brings. import_posts brings open_in_editor's import and source views, told apart by its schema. */
@@ -22,7 +22,8 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   capture_review_edition: ['capture_review_edition'],
   download: ['create_download'],
   save_to_library: ['save_component_to_library'],
-  use_library: ['insert_saved_component']
+  use_library: ['insert_saved_component'],
+  import_images: ['import_remote_image']
 };
 
 /** What each group is for, as the model reads the menu: a few words, as the menu is sent on every step that has one. */
@@ -37,7 +38,8 @@ const GROUP_TEXT: Record<ToolGroup, string> = {
   capture_review_edition: 'capture a client review edition',
   download: 'make a file to download (CSV, JSON, text…)',
   save_to_library: 'save a component to the personal library',
-  use_library: 'insert a component from the personal library'
+  use_library: 'insert a component from the personal library',
+  import_images: 'bring images from the web into the library by their address'
 };
 
 /**

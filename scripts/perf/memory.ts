@@ -103,7 +103,7 @@ const run = (file: string, args: string[], timeoutMs: number) =>
   new Promise<string>((resolve, reject) => execFile(file, args, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(stdout))));
 
 // Creation times in UTC ticks, as tests/driver/processes.ts reads them.
-const WIN_MEMORY = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.WorkingSetSize) $($_.CreationDate.ToUniversalTime().Ticks) $($_.Name)" }';
+const WIN_MEMORY = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.WorkingSetSize) $(if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().Ticks } else { 0 }) $($_.Name)" }';
 
 /** This machine's process table with each process's memory (memorySource). Throws when it cannot be read. */
 export async function memoryTable(timeoutMs = 10_000): Promise<MemoryRow[]> {
@@ -186,7 +186,8 @@ const START_SLACK_MS = 2000;
 
 /** When a row's process started, epoch ms: `ps` gives local time to the second, Windows UTC ticks; null if unknown. */
 export function startedMs(r: ProcessEntry): number | null {
-  if (!r.started) return null;
+  // 0: Windows gave no creation time for the process.
+  if (!r.started || r.started === '0') return null;
   if (/^\d+$/.test(r.started)) return Number((BigInt(r.started) - EPOCH_TICKS) / 10000n);
   const t = Date.parse(r.started);
   return Number.isFinite(t) ? t : null;

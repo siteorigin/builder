@@ -43,7 +43,8 @@ export function parseProcessTable(text: string): ProcessEntry[] {
 }
 
 /** A Windows start time (ticks), or null for a POSIX one (words), which are never compared. */
-const ticks = (p: ProcessEntry | undefined) => (p?.started && /^\d+$/.test(p.started) ? BigInt(p.started) : null);
+// 0: Windows gave no creation time for the process, so it is not known.
+const ticks = (p: ProcessEntry | undefined) => (p?.started && /^[1-9]\d*$/.test(p.started) ? BigInt(p.started) : null);
 
 /**
  * Every process below `root` in the table (not `root` itself), parents before their children. On Windows a process
@@ -124,12 +125,16 @@ function run(file: string, args: string[], timeoutMs: number): Promise<string> {
 }
 
 // Creation times in UTC ticks: local ones go back an hour when the clocks do, and would put a child before its parent.
-const WIN_LIST = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) - $($_.CreationDate.ToUniversalTime().Ticks)" }';
+// A process Windows gives no creation time (System Idle) is listed with 0: calling a method on its empty time was an
+// error, which made the whole listing exit 1 and the table read as unreadable.
+const WIN_LIST = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) - $(if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().Ticks } else { 0 })" }';
+/** How long a listing may take: PowerShell and CIM can take well over ten seconds to start on a busy Windows machine. */
+const TABLE_MS = process.platform === 'win32' ? 45000 : 10000;
 const tableCommand = (): [string, string[]] =>
   process.platform === 'win32' ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_LIST]] : ['ps', ['-A', '-o', 'pid=,ppid=,pgid=,lstart=']];
 
 /** This machine's process table. Throws when it cannot be read: an empty table would look like everything had ended. */
-export async function processTable(timeoutMs = 10000): Promise<ProcessEntry[]> {
+export async function processTable(timeoutMs = TABLE_MS): Promise<ProcessEntry[]> {
   const [file, args] = tableCommand();
   const table = parseProcessTable(await run(file, args, timeoutMs));
   if (!table.length) throw new Error('The process table came back empty.');
@@ -138,7 +143,7 @@ export async function processTable(timeoutMs = 10000): Promise<ProcessEntry[]> {
 
 function processTableSync(): ProcessEntry[] {
   const [file, args] = tableCommand();
-  const r = spawnSync(file, args, { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  const r = spawnSync(file, args, { encoding: 'utf8', timeout: TABLE_MS, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   return r.status === 0 ? parseProcessTable(r.stdout) : [];
 }
 

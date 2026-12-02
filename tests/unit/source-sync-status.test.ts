@@ -3,11 +3,12 @@
  * replaces the last one and clears a failure, a failure is kept beside the last success, sources the project no longer
  * has go, and a file this app did not write is read as none.
  */
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { keptSyncResult, readSourceSyncStatus, withSyncResult, writeSourceSyncStatus } from '../../src/main/sources/sync-status';
+import { denyAccess } from './deny-access';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -82,11 +83,11 @@ describe('a source’s sync status', () => {
     const path = local();
     writeFileSync(path, JSON.stringify({ sources: { stock: { lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'from-a-later-app' } } } }));
     expect(await readSourceSyncStatus(path)).toEqual({ statuses: { stock: { lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'failed' } } } });
-    chmodSync(path, 0o000);
+    const allow = denyAccess(path, 'read');
     try {
       expect(await readSourceSyncStatus(path)).toEqual({ statuses: {}, unread: true });
     } finally {
-      chmodSync(path, 0o600);
+      allow();
     }
   });
 });

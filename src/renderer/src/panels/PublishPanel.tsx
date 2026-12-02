@@ -675,7 +675,7 @@ function ReceiptNotes({ notes, disabled, onLeave }: { notes: ExportNote[]; disab
 }
 
 /** What to do after a website's first publish, under its receipt, whose buttons open the site and copy its address. */
-function FirstPublishSteps({ url, host, form, formTests, disabled, onLeave, shareable }: { /** The address the website went live at, which the last step shares. */ url: string; host: string; form: 'contact' | 'signup' | null; /** The pages of the forms that can send there (#2657). */ formTests: readonly string[]; disabled: boolean; onLeave: () => void; /** Its check at the host passed, so its address is worth sharing. */ shareable: boolean }) {
+function FirstPublishSteps({ url, host, form, formTests, disabled, onLeave, shareable, ownDomain }: { /** The address the website went live at, which the last step shares. */ url: string; host: string; form: 'contact' | 'signup' | null; /** The pages of the forms that can send there (#2657). */ formTests: readonly string[]; disabled: boolean; onLeave: () => void; /** Its check at the host passed, so its address is worth sharing. */ shareable: boolean; /** The host starts the site on an address of its own, with a domain screen to add the author's (#3287): not a web server, whose address the author already gave. */ ownDomain: boolean }) {
   const titleId = useId();
   const domainId = useId();
   const shareId = useId();
@@ -693,7 +693,8 @@ function FirstPublishSteps({ url, host, form, formTests, disabled, onLeave, shar
             <strong>{form === 'contact' ? 'Send a test inquiry' : 'Send a test signup'}</strong> from {listedPages(formTests)} on the live site, and check that it reaches you.
           </li>
         )}
-        <li>
+        {ownDomain && (
+          <li>
           <span id={domainId}>
             <strong>Use your own domain</strong>: add it under Use your own domain below, or in {host}’s dashboard. Once it is live, SiteOrigin Builder offers to make it your website’s address.
           </span>
@@ -714,7 +715,8 @@ function FirstPublishSteps({ url, host, form, formTests, disabled, onLeave, shar
               </button>
             </>
           )}
-        </li>
+          </li>
+        )}
         {shareable && (
           <li>
           <span id={shareId}>
@@ -1186,7 +1188,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               ))}
             {(outcome.kind === 'live' || outcome.kind === 'failed' || outcome.kind === 'trust' || outcome.kind === 'existing-site') && outcome.backup && <BackupLine backup={outcome.backup} />}
             {/* A first publish's steps show open, under the receipt: they show once, and the notes fold. */}
-            {live?.firstPublish && <FirstPublishSteps url={live.receipt.url} host={live.host} form={live.form} formTests={live.formTests} disabled={locked} onLeave={hosting.keep} shareable={!live.unverified} />}
+            {live?.firstPublish && <FirstPublishSteps url={live.receipt.url} host={live.host} form={live.form} formTests={live.formTests} disabled={locked} onLeave={hosting.keep} shareable={!live.unverified} ownDomain={binding?.provider !== 'web-server'} />}
             {live && live.notes.length > 0 && (
               <Disclosure className="publish-more" summary={live.notes.length === 1 ? '1 note about this publish' : `${live.notes.length} notes about this publish`} testId="publish-more">
                 <ReceiptNotes notes={live.notes} disabled={locked} onLeave={hosting.keep} />

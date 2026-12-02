@@ -209,6 +209,9 @@ export function loopbackOrigin(origin: string): string | null {
 /** `own` when it is a source's origin on this computer (loopbackOrigin), or undefined: what any other value allows is nothing. */
 export const ownLoopbackOrigin = (own: string | null | undefined): string | undefined => (own && loopbackOrigin(own) === own ? own : undefined);
 
+/** A host written as an IPv4 address, as URL writes every spelling of one. */
+const IPV4_HOST = /^\d+\.\d+\.\d+\.\d+$/;
+
 /**
  * Why a picture's address is not one a sync fetches, or null: only the web, never this computer or the local network
  * (a source cannot have the app read the author's router or another service on their machine), by the address as
@@ -229,24 +232,38 @@ export function imageAddressProblem(url: string, own?: string | null): string | 
   if (allowed !== undefined && u.origin === allowed) return null;
   // Without the root's dot: "localhost." is localhost.
   const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-  const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host)?.slice(1).map(Number);
   const isLocal =
     host === 'localhost' ||
     host.endsWith('.localhost') ||
     host.endsWith('.local') ||
     host.endsWith('.internal') ||
     !host.includes('.') && !host.includes(':') ||
-    (v4 && (v4[0] === 0 || v4[0] === 10 || v4[0] === 127 || (v4[0] === 169 && v4[1] === 254) || (v4[0] === 172 && v4[1] >= 16 && v4[1] <= 31) || (v4[0] === 192 && v4[1] === 168) || (v4[0] === 100 && v4[1] >= 64 && v4[1] <= 127))) ||
-    (host.includes(':') && isLocalAddress(host));
+    ((IPV4_HOST.test(host) || host.includes(':')) && isLocalAddress(host));
   return isLocal ? local : null;
+}
+
+/**
+ * The IPv4 address an IPv6 one carries for a network that translates between the two (NAT64's 64:ff9b::/96, 6to4's
+ * 2002::/16), which is where a connection to it ends up; null for any other.
+ */
+function carriedV4(a: string): string | null {
+  const dotted = /^64:ff9b::(\d+\.\d+\.\d+\.\d+)$/.exec(a);
+  if (dotted) return dotted[1];
+  const groups = /^64:ff9b::(?:([0-9a-f]{1,4}):)?([0-9a-f]{1,4})$/.exec(a) ?? /^2002:([0-9a-f]{1,4}):([0-9a-f]{1,4}):/.exec(a);
+  if (!groups) return null;
+  const n = [parseInt(groups[1] ?? '0', 16), parseInt(groups[2], 16)];
+  return n.flatMap((g) => [g >> 8, g & 255]).join('.');
 }
 
 /** Whether an IP address (as a name resolves to it) is this computer's or the local network's. */
 export function isLocalAddress(ip: string): boolean {
   const a = ip.toLowerCase();
   const v4 = /^(?:::ffff:)?(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(a)?.slice(1).map(Number);
-  if (v4) return v4[0] === 0 || v4[0] === 10 || v4[0] === 127 || (v4[0] === 169 && v4[1] === 254) || (v4[0] === 172 && v4[1] >= 16 && v4[1] <= 31) || (v4[0] === 192 && v4[1] === 168) || (v4[0] === 100 && v4[1] >= 64 && v4[1] <= 127);
-  return a === '::' || a === '::1' || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || a.startsWith('::ffff:');
+  // From 224 up are the groups a network's own devices listen on, and broadcast.
+  if (v4) return v4[0] === 0 || v4[0] === 10 || v4[0] === 127 || v4[0] >= 224 || (v4[0] === 169 && v4[1] === 254) || (v4[0] === 172 && v4[1] >= 16 && v4[1] <= 31) || (v4[0] === 192 && v4[1] === 168) || (v4[0] === 100 && v4[1] >= 64 && v4[1] <= 127);
+  const carried = carriedV4(a);
+  if (carried) return isLocalAddress(carried);
+  return a === '::' || a === '::1' || /^f[cd]/.test(a) || /^fe[89a-f]/.test(a) || /^ff/.test(a) || a.startsWith('::ffff:') || a.startsWith('64:ff9b:1:');
 }
 
 /** Whether an IP address (as a name resolves to it) is this computer's own loopback: 127.0.0.0/8 or ::1. */

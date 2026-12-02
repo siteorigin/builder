@@ -246,6 +246,41 @@ export function asksToUseLibrary(text: string): boolean {
   );
 }
 
+/**
+ * Whether a request is about images on the web (#3272): one named by its address, or a site named by its address to take
+ * images from or to rebuild. Only then is the tool that imports them offered from the first step.
+ */
+export function asksToImportImages(text: string): boolean {
+  if (/https?:\/\/\S+\.(?:png|jpe?g|webp|gif|avif|svg)\b/i.test(text)) return true;
+  return /https?:\/\/\S|\bwww\.\S/i.test(text) && /\b(?:images?|pictures?|photos?|logos?|icons?|graphics?|screenshots?|thumbnails?|rebuild(?:ing)?|recreat(?:e|ing)|migrat(?:e|ing)|replicat(?:e|ing)|clon(?:e|ing)|copy(?:ing)?|redesign(?:ing)?)\b/i.test(text);
+}
+
+/** The addresses a request gives whole, as they would be asked for: without a fragment or the punctuation after them. */
+export function addressesIn(text: string): string[] {
+  return [...text.matchAll(/https?:\/\/[^\s<>"'`“”]+/gi)].flatMap((m) => {
+    let a = m[0];
+    // The tool takes none longer than 2048 characters: what closes the sentence may be more.
+    if (a.length > 2100) return [];
+    const before = text[m.index - 1];
+    const after = text[m.index + a.length];
+    // Between marks of its own it is whole; otherwise without what closes the sentence, or brackets it did not open.
+    const marked = (before === '<' && after === '>') || (before === '“' && after === '”') || (before !== undefined && '"\'`'.includes(before) && after === before);
+    let open = marked ? 0 : a.split('(').length - a.split(')').length;
+    while (!marked && (/[.,;:!?*\]}]$/.test(a) || (a.endsWith(')') && open < 0))) {
+      if (a.endsWith(')')) open++;
+      a = a.slice(0, -1);
+    }
+    return URL.canParse(a) ? [withoutFragment(a)] : [];
+  });
+}
+
+/** An address as a server is asked for it: in URL's own spelling, without its fragment. */
+export function withoutFragment(address: string): string {
+  const u = new URL(address);
+  u.hash = '';
+  return u.href;
+}
+
 /** "On this page", "here": a section the author asks for is on the page they are on, and only there (#1406). */
 export function asksForThisPage(text: string): boolean {
   return /\b(?:this|the\s+current|my\s+current)\s+page\b|\bon\s+here\b/iu.test(text) || /\bhere[.?!]?$/iu.test(text.trimEnd());

@@ -21,7 +21,7 @@ import { projectDesign } from './fixtures/packs';
 import { definitionHash } from '@shared/definition-hash';
 import { applyOperations, sourceHash } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
-import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
+import { Orchestrator, type AgentImages, type AgentLibrary } from '@agent/orchestrator';
 import { buildComponentPackage, preparePackageImport } from '../../src/main/project/component-package';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { executeTool, MUTATING_TOOLS, serializeResult, TOOL_ARGS, type ToolHost, type ToolName } from '@agent/tools';
@@ -201,6 +201,7 @@ const CASES = {
   inspect_element: { where: 'site', ok: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0) }), fail: (s) => ({ owner: onHome(s), nodeId: 'n_missing' }), code: 'INVALID_ARGUMENT' },
   search_components: { where: 'site', ok: () => ({ query: 'pricing' }), fail: () => ({ query: 'pricing', limit: 99 }), code: 'INVALID_ARGUMENT' },
   read_component: { where: 'site', ok: () => ({ componentId: 'features.grid' }), fail: () => ({ componentId: 'nothing.here' }), code: 'INVALID_ARGUMENT' },
+  import_remote_image: { where: 'site', request: 'Put https://kiln.example/logo.png in the library', ok: () => ({ url: 'https://kiln.example/logo.png', alt: 'The kiln logo' }), fail: () => ({ url: 'file:///etc/logo.png' }), code: 'VALIDATION_FAILED' },
   search_assets: { where: 'site', ok: () => ({ query: 'kiln' }), fail: () => ({ limit: 0 }), code: 'INVALID_ARGUMENT' },
   // Words across the whole site (#1948): the site's name is found wherever it shows, and replaced in one batch.
   search_site_content: { where: 'site', request: 'Find Envelope everywhere', ok: () => ({ query: 'Envelope' }), fail: () => ({ query: '' }), code: 'INVALID_ARGUMENT' },
@@ -533,6 +534,17 @@ const libraryOf = (session: ProjectSession, design: string): AgentLibrary => ({
   }
 });
 
+/** The main process's side of importing an image from the web (#3272): one that lands as the controller lands one. */
+const imagesOf = (session: ProjectSession): AgentImages => ({
+  problem: (url) => (url.startsWith('https://') ? null : 'its address is not an http:// or https:// one'),
+  add: async (runId, image) => {
+    const asset: AssetRecord = { ...PHOTO, id: 'a_logo', name: 'Logo', file: 'static/assets/logo-5e6f7a8b.png', mime: 'image/png', hash: 'logo', ...(image.alt ? { altSuggestion: image.alt } : {}) };
+    const ops: EditOperation[] = [{ type: 'asset.add', asset }];
+    const r = await session.apply({ operations: ops }, { label: 'Import image', source: 'ai', ...(session.activeRun?.id === runId ? { runId, history: false } : {}) });
+    return r.ok ? { ok: true, asset, existing: false, ops } : { ok: false, message: r.error!.message };
+  }
+});
+
 /** A host like the orchestrator's for a direct call: the session applies, with the call's grant. */
 function hostFor(session: ProjectSession, where: Where, design: string): ToolHost {
   const sel = selectionAt(session.state, where);
@@ -583,6 +595,11 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     requestTools: (groups) => (groups.every((g) => g === 'download') ? { ok: true, opened: groups, tools: ['create_download'] } : { ok: false, message: `${groups.join(', ')} is not offered to this request.` }),
     savedComponents: () => libraryOf(session, design).list(session.state),
     saveToLibrary: (definitionId) => libraryOf(session, design).save(definitionId, () => true),
+    importImage: async (image) => {
+      const problem = imagesOf(session).problem(image.url);
+      const got = problem ? { ok: false as const, message: problem } : await imagesOf(session).add('', image, new AbortController().signal);
+      return got.ok ? { ...got, revision: session.revision } : { ok: false, revision: session.revision, error: { code: 'VALIDATION_FAILED', message: got.message, recoverable: true } };
+    },
     insertSaved: (saved, place, revision) => libraryOf(session, design).insert('', saved.id, saved.digest, place, revision, new AbortController().signal),
     // As a run the author asked to work through pinned notes reads, pins and resolves them (#2000).
     notes: noteToolHost({ read: notesOf(session).list, make: notesOf(session).make, stage: new NoteStage(), pin: true, resolve: true }),
@@ -672,7 +689,7 @@ describe('one result envelope for every tool (#744)', () => {
       }
     ];
     const caps: Partial<ModelCapabilities> = c.where === 'design' || c.small ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 } : {};
-    const { run } = runner(session, turns, caps, { library: () => libraryOf(session, ids.design) });
+    const { run } = runner(session, turns, caps, { library: () => libraryOf(session, ids.design), images: () => imagesOf(session) });
     const sel = selectionAt(session.state, c.where);
     await run(c.request ?? 'Go on', { selection: sel, selectionLabel: sel ? 'the selection' : null, ...(c.where === 'design' ? { component: { id: ids.design, name: 'Split hero' } } : {}), ...(c.where === 'ask' ? { mode: 'ask' as const } : {}), ...(c.where === 'layout' ? { template: { collectionId: 'posts', name: 'Posts' } } : {}), ...c.context });
     // Offered at each call, so each result is the tool's own, never a refusal of a tool the step did not offer.

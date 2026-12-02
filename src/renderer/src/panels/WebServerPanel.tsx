@@ -390,7 +390,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
           </div>
           <div className="web-server-actions">
             <button type="submit" className="btn btn-primary" aria-disabled={off || browse?.status === 'loading' || undefined} aria-describedby={problem ? `${ids}-problem` : undefined}>
-              {saving ? <Spinner decorative /> : <Server size={13} aria-hidden />} {saving ? 'Connecting…' : server ? 'Save changes' : 'Test and connect'}
+              <Server size={13} aria-hidden /> {saving ? 'Connecting…' : server ? 'Save changes' : 'Test and connect'}
             </button>
             {server && (
               <button type="button" className="btn" aria-disabled={saving || undefined} onClick={() => !saving && (setEditing(false), closeBrowse(), setAccepted(null), setChallenge(null), setNewIn(null), setDraft(fresh()), setProblem(''), setNote(''))}>

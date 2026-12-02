@@ -2514,6 +2514,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate('window.__setHold = true');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => panel.locator('button[type="submit"]').innerText()).toContain('Connecting…');
+    // One spinner while it runs: the status line's, not the button's.
+    expect(await panel.locator('button[type="submit"] [role="status"], button[type="submit"] .spinner').count()).toBe(0);
     await page.evaluate('window.__setHold = false; window.__settleSet()');
     // The host key is new: asked about under the button, and nothing is saved until the author trusts it.
     const trust = panel.getByTestId('web-server-trust');
@@ -2602,6 +2604,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
     expect(await outcome.innerText()).toContain('Your website is live on Web server.');
     expect(await outcome.getByTestId('publish-backup').innerText()).toContain('The 2 files it replaced were backed up first, to /data/web-server-backups/ftp.example.com-20261201-090000Z-abcdef.');
+    // No own-domain step: a web server has no domain screen, and its address is the one typed into its form (#3287).
+    const next = page.getByTestId('publish-next');
+    expect(await next.getByRole('listitem').allInnerTexts()).toEqual([expect.stringContaining('Look through the live site'), expect.stringContaining('Share your website’s address')]);
+    expect(await next.innerText()).not.toContain('own domain');
+    expect(await next.getByRole('button', { name: 'Set the website’s address in Site settings' }).count()).toBe(0);
   });
 
   it('browses the server’s folders from the account’s home, asks about its identity first, and saves the folder and the identity accepted (#2660)', async () => {
@@ -4161,6 +4168,17 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
     await expect.poll(() => page.getByTestId('netlify-account').innerText()).toBe('Connected as Sam Example');
     expect(await destinationSelect(page).locator('.option-select-status').innerText()).toBe('Connected');
+    // The chosen host's check sits in line with its state (#3275): the same line and the same right edge as every
+    // other row's state, with no column of its own held open on the rows that are not chosen.
+    await destinationSelect(page).click();
+    const edges = await page.evaluate<number[][]>(`[...document.querySelectorAll('[data-testid="publish-hosts"] [role="option"]')].map((el) => { const r = (n) => n && n.getBoundingClientRect(); const s = r(el.querySelector('.option-select-status')); const c = r(el.querySelector('.option-select-check')); return [s ? Math.round(s.right) : -1, s ? Math.round(s.top + s.height / 2) : -1, c ? Math.round(c.right) : -1, c ? Math.round(c.top + c.height / 2) : -1, Math.round(el.getBoundingClientRect().right)]; })`);
+    const netlify = edges[1];
+    expect(netlify[2]).toBeGreaterThan(0);
+    expect(Math.abs(netlify[1] - netlify[3])).toBeLessThanOrEqual(2);
+    expect(edges.filter((e) => e[2] > 0)).toHaveLength(1);
+    // The state runs to the row's right edge (less its padding), where the check column used to stop it short.
+    expect(edges[1][4] - netlify[0]).toBeLessThanOrEqual(10);
+    await page.keyboard.press('Escape');
     await chooseDestination(page, 'Vercel');
     // A host not set up yet says so: the select claims no connection for it, and its panel tells its reader.
     expect(await destinationOption(page, 'Vercel').getAttribute('aria-selected')).toBe('true');

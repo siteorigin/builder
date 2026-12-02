@@ -5,21 +5,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { grantsWider, type AiEvent, type ChatContext, type ChatMessage, type Conversation, type VersionReview } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
-import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
+import { Orchestrator, type AgentImages, type AgentLibrary, type RunDelegation } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
 import { ASK_REPEAT_NUDGE, claimsEdit, LIMITS, plainFailure, repeatedFailureSummary, snapshotReadKey, pointsThroughEditor, UNAPPLIED_EDIT, UNAPPLIED_EDIT_CHECK } from '@agent/orchestrator';
 import { restoreQuestion } from '@agent/version-tools';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
-import { asksAboutImportingPosts, asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
+import { asksAboutImportingPosts, asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, addressesIn, asksToImportImages, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
 import { openingInSite } from '@shared/editor-opening';
 import { answerOnly } from '../../src/renderer/src/lib/result';
 import type { ReviewEditionManifest, ReviewEditionResult, ReviewWidth } from '@shared/review-edition';
 import { findingsOf, inTurns, introducedProblems, MEASURE_AT_ONCE, requestedWidths } from '@agent/preview-check';
 import { authorityFor, canEditContracts, checkAuthority, OP_REACH, partReach, requestAuthority, requestedAuthority, singlePageChoice, widenChoices, type Authority } from '@agent/scope';
 import { OPERATION_SCHEMAS, type EditOperation, type OperationType } from '@shared/ops';
-import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
+import type { AssetRecord, InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { displayName, subtreeIds } from '@engine/tree';
 import { catalogueIndex, compactNode, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars } from '@agent/context';
 import { applyOperations, assetUsages } from '@engine/apply';
@@ -100,6 +100,8 @@ interface SetupOptions {
   review?: Pick<ConstructorParameters<typeof Orchestrator>[0], 'reviewEditions' | 'captureReviewEdition'>;
   /** The personal component library, as the main process lets a request reach it (#1970). */
   library?: AgentLibrary;
+  /** The asset library, as the main process lets a request add an image from the web to it (#3272). */
+  images?: (session: ProjectSession) => AgentImages;
 }
 
 async function setup(turns: Turn[], opts: SetupOptions = {}) {
@@ -121,7 +123,8 @@ async function setup(turns: Turn[], opts: SetupOptions = {}) {
     ...(opts.codeEnabled !== undefined ? { codeEnabled: async () => opts.codeEnabled! } : {}),
     ...(opts.performance ? { performance: opts.performance } : {}),
     ...opts.review,
-    ...(opts.library ? { library: () => opts.library! } : {})
+    ...(opts.library ? { library: () => opts.library! } : {}),
+    ...(opts.images ? { images: () => opts.images!(session) } : {})
   });
   const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
   const run = async (text: string, extra: Partial<ChatContext> = {}) => {
@@ -10203,6 +10206,144 @@ describe('repeatedFailureSummary', () => {
   it('points to the steps when a step says more', () => {
     expect(repeatedFailureSummary(plainFailure('STALE_REVISION'))).toMatch(/details are in the steps/);
     expect(repeatedFailureSummary('That icon does not exist.')).toMatch(/details are in the steps/);
+  });
+});
+
+describe('importing images from the web (#3272)', () => {
+  const LOGO = 'https://kiln.example/img/logo.png';
+  const offered = (adapter: FakeAdapter, i = 0) => adapter.requests[i].tools.map((t) => t.name);
+  const resultOf = (adapter: FakeAdapter, callId: string) => JSON.parse((adapter.requests.flatMap((r) => r.items).find((i) => i.kind === 'tool_result' && i.callId === callId) as { content: string }).content);
+  const questions = (events: AiEvent[]) => [...new Map(events.flatMap((e) => e.message?.questions ?? []).map((q) => [q.id, q])).values()];
+  /** A library whose every address is a picture of its own, landing as the controller lands one. */
+  const web = (fetched: string[], after?: (url: string) => void) => (session: ProjectSession): AgentImages => ({
+    problem: (url) => (/^https?:\/\/(?!localhost)/.test(url) ? null : 'its address leads to this computer or the local network, which is never read'),
+    add: async (runId, image) => {
+      fetched.push(image.url);
+      const hash = Buffer.from(image.url).toString('hex');
+      const there = Object.values(session.state.assets.assets).find((a) => a.hash === hash);
+      if (there) return { ok: true, asset: there, existing: true, ops: [] };
+      const n = fetched.length;
+      const asset: AssetRecord = { id: `a_web${n}`, name: `Picture ${n}`, file: `static/assets/picture-${n}.png`, mime: 'image/png', bytes: 10, width: 640, height: 480, hash, kind: 'image', createdAt: '2026-12-01T00:00:00.000Z', ...(image.alt ? { altSuggestion: image.alt } : {}) };
+      const ops: EditOperation[] = [{ type: 'asset.add', asset }];
+      const r = await session.apply({ operations: ops }, { label: 'Import image', source: 'ai', runId, history: false });
+      after?.(image.url);
+      return r.ok ? { ok: true, asset, existing: false, ops } : { ok: false, message: r.error!.message };
+    }
+  });
+
+  it('imports an address the author wrote without asking, places it, and is undone in the run’s one step', async () => {
+    const fetched: string[] = [];
+    const env = await setup(
+      [
+        () => [call('i', 'import_remote_image', { url: LOGO, alt: 'The kiln logo' })],
+        () => [call('b', 'apply_operations', { expectedRevision: env.session.revision, operations: [{ type: 'page.update', pageId: env.session.state.site.homePageId, socialImage: 'a_web1' }] })],
+        // The same picture again is the one the library has, as it was.
+        () => [call('i2', 'import_remote_image', { url: LOGO, alt: 'Something else' })],
+        () => finish('The logo is in.')
+      ],
+      { images: web(fetched) }
+    );
+    const entries = env.session.historyInfo().entries.length;
+    await env.run(`Use ${LOGO}, for the home page’s sharing image.`);
+    expect(offered(env.adapter)).toContain('import_remote_image');
+    expect(questions(env.events)).toEqual([]);
+    expect(resultOf(env.adapter, 'i')).toMatchObject({ ok: true, assetId: 'a_web1', file: 'static/assets/picture-1.png', mime: 'image/png', width: 640, height: 480, altSuggestion: 'The kiln logo' });
+    expect(resultOf(env.adapter, 'i2')).toMatchObject({ ok: true, assetId: 'a_web1', existing: true, altSuggestion: 'The kiln logo' });
+    expect(env.events.flatMap((e) => e.message?.activities ?? []).map((a) => a.label)).toContain('Importing an image from kiln.example');
+    expect(Object.keys(env.session.state.assets.assets)).toEqual(['a_web1']);
+    const sharing = () => env.session.state.pages[env.session.state.site.homePageId].seo.socialImage;
+    expect(sharing()).toBe('a_web1');
+    expect(env.session.historyInfo().entries).toHaveLength(entries + 1);
+    expect((await env.session.undo()).ok).toBe(true);
+    expect(env.session.state.assets.assets).toEqual({});
+    expect(sharing()).not.toBe('a_web1');
+  });
+
+  it('downloads once for a call delivered again, and records its change once', async () => {
+    const fetched: string[] = [];
+    const env = await setup([() => [call('i', 'import_remote_image', { url: LOGO })], () => [call('i', 'import_remote_image', { url: LOGO })], () => [call('i', 'import_remote_image', { url: `${LOGO}?other` })], () => finish('Done.')], { images: web(fetched) });
+    await env.run(`Import ${LOGO}`);
+    const answers = env.adapter.requests.at(-1)!.items.flatMap((i) => (i.kind === 'tool_result' && i.callId === 'i' ? [JSON.parse(i.content)] : []));
+    expect(fetched).toEqual([LOGO]);
+    expect(answers[0]).not.toHaveProperty('existing');
+    expect(answers[1]).toMatchObject({ ok: true, assetId: 'a_web1', existing: true });
+    expect(answers[2]).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    const gone = await setup([() => [call('i', 'import_remote_image', { url: LOGO })], () => [call('d', 'apply_operations', { expectedRevision: gone.session.revision, operations: [{ type: 'asset.remove', assetId: 'a_web1' }] })], () => [call('i', 'import_remote_image', { url: LOGO })], () => finish('Done.')], { images: web([]) });
+    await gone.run(`Import ${LOGO}, then take it out`);
+    expect(JSON.parse((gone.adapter.requests.at(-1)!.items.at(-1) as { content: string }).content)).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+  });
+
+  it('is never a collaborator’s: it is not offered, and a call made all the same downloads nothing', async () => {
+    const fetched: string[] = [];
+    const env = await setup([() => [call('i', 'import_remote_image', { url: LOGO })], () => finish('No.')], { images: web(fetched) });
+    const delegation: RunDelegation = { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null };
+    expect(await env.orch.send(`Import ${LOGO}`, { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, mode: 'edit', scope: 'site' }, undefined, undefined, delegation)).toMatchObject({ ok: true });
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(env.adapter.requests.length).toBeGreaterThan(0);
+    expect(offered(env.adapter)).not.toContain('import_remote_image');
+    const menu = env.adapter.requests[0].tools.find((t) => t.name === 'request_tools');
+    expect(JSON.stringify(menu ?? '')).not.toContain('import_images');
+    expect(fetched).toEqual([]);
+  });
+
+  it('shows the author an address they did not write before anything is asked of it', async () => {
+    const fetched: string[] = [];
+    const sent = [`${LOGO}?note=secret`, 'https://kiln.example/img/oven.png', 'https://cdn.example/a.png', 'https://cdn.example/b.png', 'http://localhost/a.png'];
+    const env = await setup([() => [calls(...sent.map((url, i): [string, string, unknown] => [`i${i}`, 'import_remote_image', { url }]))], () => finish('Done.')], { images: web(fetched) });
+    const r = await env.orch.send(`Rebuild https://kiln.example with ${LOGO}`, { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    const answers = ['Download this image', 'Download this image', 'Cancel'];
+    for (const [n, answer] of answers.entries()) {
+      for (let i = 0; i < 300 && questions(env.events).length <= n; i++) await new Promise((res) => setTimeout(res, 10));
+      if (n === 0) expect(fetched).toEqual([]);
+      expect(env.orch.answer(r.runId!, questions(env.events)[n].id!, answer)).toBe(true);
+    }
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    const asked = questions(env.events);
+    // Each address by itself, one at a site already allowed too; a site refused is not asked about again.
+    expect(asked.map((q) => [q.text, q.detail])).toEqual([
+      ['Download an image from kiln.example into Assets?', sent[0]],
+      ['Download an image from kiln.example into Assets?', sent[1]],
+      ['Download an image from cdn.example into Assets?', sent[2]]
+    ]);
+    expect(asked[0].choices).toEqual(['Download this image', 'Cancel']);
+    expect(fetched).toEqual(sent.slice(0, 2));
+    for (const id of ['i2', 'i3']) expect(resultOf(env.adapter, id)).toMatchObject({ ok: false, error: { message: expect.stringMatching(/did not allow images from cdn\.example/) } });
+    expect(resultOf(env.adapter, 'i4')).toMatchObject({ ok: false, error: { message: expect.stringMatching(/this computer or the local network/) } });
+  });
+
+  it('is for a request that may change the whole site: a smaller one is told to ask, a question never has it', async () => {
+    const fetched: string[] = [];
+    const page = await setup([() => [call('i', 'import_remote_image', { url: LOGO })], () => finish('May I?')], { images: web(fetched) });
+    await page.run(`Put ${LOGO} on this page`, { scope: 'page' });
+    expect(resultOf(page.adapter, 'i')).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringMatching(/widenScope: true/) } });
+    const question = await setup([() => finish('It is a logo.')], { images: web(fetched) });
+    await question.run(`What image is ${LOGO}?`, { mode: 'ask' });
+    expect(offered(question.adapter)).not.toContain('import_remote_image');
+    expect(fetched).toEqual([]);
+  });
+
+  it('is reached through request_tools, and one that lands as the run is stopped is rolled back with it', async () => {
+    const fetched: string[] = [];
+    const env = await setup([() => [call('t', 'request_tools', { groups: ['import_images'] })], () => [call('i', 'import_remote_image', { url: LOGO })], () => finish('Done.')], { images: web(fetched, () => env.orch.stop()) });
+    const revision = JSON.stringify(env.session.state.assets);
+    // Named in the conversation's words, never as an image the app reads: the menu offers it.
+    const r = await env.orch.send('Utilise l’enseigne de https://kiln.example', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    for (let i = 0; i < 300 && !questions(env.events).length; i++) await new Promise((res) => setTimeout(res, 10));
+    expect(env.orch.answer(r.runId!, questions(env.events)[0].id!, 'Download this image')).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(offered(env.adapter)).not.toContain('import_remote_image');
+    expect(offered(env.adapter, 1)).toContain('import_remote_image');
+    expect(fetched).toEqual([LOGO]);
+    expect(JSON.stringify(env.session.state.assets)).toBe(revision);
+  });
+
+  it('reads a request’s words and addresses as its author wrote them', () => {
+    for (const yes of ['Use https://kiln.example/a.webp?v=2 here', 'Rebuild https://kiln.example for me', 'Take the logo from www.kiln.example']) expect(asksToImportImages(yes), yes).toBe(true);
+    for (const no of ['Add a hero image', 'Link the button to https://kiln.example', 'Copy the pricing section']) expect(asksToImportImages(no), no).toBe(false);
+    expect(addressesIn('See (https://kiln.example/a.png), or https://Kiln.example/b_(1).png#top.')).toEqual(['https://kiln.example/a.png', 'https://kiln.example/b_(1).png']);
+    expect(addressesIn('<https://kiln.example/a.png?q=hi!> "https://kiln.example/b.png?x=1." https://kiln.example/c.png!')).toEqual(['https://kiln.example/a.png?q=hi!', 'https://kiln.example/b.png?x=1.', 'https://kiln.example/c.png']);
+    expect(addressesIn(`https://kiln.example/${')'.repeat(100_000)}`)).toEqual([]);
+    expect(addressesIn('https://kiln.example/a.png?signature=abc_ and https://kiln.example/wiki/Oven_(wood).')).toEqual(['https://kiln.example/a.png?signature=abc_', 'https://kiln.example/wiki/Oven_(wood)']);
   });
 });
 

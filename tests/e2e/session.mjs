@@ -288,7 +288,17 @@ try {
   const late = session({
     hooks: {
       phase: async (p, s) => {
-        if (p === 'app.spawned') sampler = setInterval(() => void sample(s).catch(() => undefined), 250);
+        // One reading at a time: on Windows each starts PowerShell, and readings piled on each other slowed the start
+        // they watched until its deadline passed before the preview was up.
+        let reading = false;
+        if (p === 'app.spawned')
+          sampler = setInterval(() => {
+            if (reading) return;
+            reading = true;
+            void sample(s)
+              .catch(() => undefined)
+              .finally(() => (reading = false));
+          }, 250);
         // Once the preview is up, the start waits here until its deadline passes.
         if (p === 'fixture.ready') {
           await sample(s);
@@ -301,7 +311,7 @@ try {
   let timedOut;
   // Long enough to reach the preview however long session A's start took (a start's time varies, by more on Windows),
   // so the deadline passes while the start waits there.
-  await assert.rejects(late.start({ fixture: 'business-v1' }, { timeoutMs: fixtureStartMs * 2 + 20000 }), (e) => ((timedOut = e), e.code === 'TIMEOUT'));
+  await assert.rejects(late.start({ fixture: 'business-v1' }, { timeoutMs: fixtureStartMs * (process.platform === 'win32' ? 3 : 2) + 20000 }), (e) => ((timedOut = e), e.code === 'TIMEOUT'));
   clearInterval(sampler);
   console.log(`timed out at ${timedOut.details.phase}, having seen ${seen.size} processes of the session's, ${previewWorkers.length} of them utility processes`);
   assert.equal(timedOut.details.phase, 'fixture.ready');

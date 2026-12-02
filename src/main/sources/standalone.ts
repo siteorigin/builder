@@ -94,6 +94,22 @@ const removable = (rel: string) => REMOVABLE.test(rel) || isGeneratedPath(rel);
 /** `real` is `root` or inside it. */
 const within = (root: string, real: string) => real === root || real.startsWith(root + sep);
 
+/**
+ * What is at `abs` (below `root`) as lstat says, null for nothing there, or the error reaching it, with a file where one
+ * of its folders goes said as ENOTDIR on every system: Windows answers ENOENT for a path through a file, so a sync there
+ * read the place as free and only failed at the write (EEXIST), after its checks had passed.
+ */
+async function lstatAt(root: string, abs: string): Promise<import('node:fs').Stats | null | NodeJS.ErrnoException> {
+  const st = await fs.lstat(abs).catch((e: NodeJS.ErrnoException) => e);
+  if (!(st instanceof Error)) return st;
+  if (st.code !== 'ENOENT') return st;
+  for (let up = dirname(abs); up !== root && within(root, up); up = dirname(up)) {
+    const there = await fs.stat(up).catch(() => null);
+    if (there) return there.isDirectory() ? null : Object.assign(new Error(`ENOTDIR: not a directory, lstat '${abs}'`), { code: 'ENOTDIR' });
+  }
+  return null;
+}
+
 /** `rel` inside `dir`, through no link that leads elsewhere, and never a link itself. */
 async function inside(dir: string, rel: string): Promise<string> {
   if (!writable(rel)) throw new SyncCliError(`A sync never writes ${rel}.`);
@@ -208,7 +224,7 @@ export async function finishPending(dir: string, kept?: (rel: string) => void): 
   const hashAt = (abs: string) => fs.readFile(abs).then(sha, (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : 'unreadable'));
   for (const [i, step] of plan.entries()) {
     // Only a file, or nothing yet, is replaced or taken away: never a folder or a pipe, which a read could wait on.
-    const at = await fs.lstat(targets[i]).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : e));
+    const at = await lstatAt(realpathSync(dir), targets[i]);
     if (at instanceof Error) throw new SyncCliError(`${step.rel} cannot be reached (${at.code === 'ENOTDIR' ? 'a file is where one of its folders goes' : at.code}), so the sync was not finished.`);
     if (at && !at.isFile()) throw new SyncCliError(`${step.rel} is not a file, so the sync was not finished.`);
     // A generated file is only ever replaced or taken away while it is what the plan found, or already what it made.
@@ -552,7 +568,7 @@ async function generatedWrites(dir: string, start: ProjectState, state: ProjectS
 async function hashOnDisk(dir: string, rel: string): Promise<string | null> {
   if (!isGeneratedPath(rel)) throw new SyncCliError(`A sync never writes ${rel}.`);
   const abs = await inside(dir, rel);
-  const st = await fs.lstat(abs).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : e));
+  const st = await lstatAt(realpathSync(dir), abs);
   if (st instanceof Error) throw new SyncCliError(`${rel} cannot be written (${st.code === 'ENOTDIR' ? 'a file is where one of its folders goes' : st.code}), so nothing was synced.`);
   if (!st) return null;
   if (!st.isFile()) throw new SyncCliError(`${rel} is not a file, so nothing was synced.`);

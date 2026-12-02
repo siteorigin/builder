@@ -152,13 +152,22 @@ describe('the code workspace in the controller', () => {
   });
 
   it('hands only files inside the project to the developer’s editor', async () => {
-    const { c, dir, opening, def } = await opened({ 'src/lib/util.js': 'x\n' });
+    // A TypeScript file, which the system's own app opens on Windows too (a .js file is shown in File Explorer there).
+    const { c, dir, opening, def } = await opened({ 'src/lib/util.ts': 'x\n' });
     const handed: string[] = [];
     setEditorHandOff({ openPath: async (p) => (handed.push(p), ''), reveal: () => undefined, launch: async () => undefined });
-    expect(await c.openInEditor(opening, { kind: 'file', path: 'src/lib/util.js' })).toEqual({ ok: true });
+    expect(await c.openInEditor(opening, { kind: 'file', path: 'src/lib/util.ts' })).toEqual({ ok: true });
     expect(await c.openInEditor(opening, { kind: 'component', definitionId: def.id })).toEqual({ ok: true });
     expect(await c.openInEditor(opening, { kind: 'project' })).toEqual({ ok: true });
-    expect(handed).toEqual([join(dir, 'src/lib/util.js'), join(dir, ...defFile(def).split('/')), dir]);
+    expect(handed).toEqual([join(dir, 'src/lib/util.ts'), join(dir, ...defFile(def).split('/')), dir]);
+    // A script, by this computer's own rules: Windows would run it, so there it is shown in File Explorer.
+    writeFileSync(join(dir, 'src/lib/run.js'), 'x\n');
+    const scripts = { opened: [] as string[], revealed: [] as string[] };
+    setEditorHandOff({ openPath: async (p) => (scripts.opened.push(p), ''), reveal: (p) => void scripts.revealed.push(p), launch: async () => undefined });
+    expect(await c.openInEditor(opening, { kind: 'file', path: 'src/lib/run.js' })).toEqual({ ok: true });
+    const run = [join(dir, 'src/lib/run.js')];
+    expect(scripts).toEqual(process.platform === 'win32' ? { opened: [], revealed: run } : { opened: run, revealed: [] });
+    setEditorHandOff({ openPath: async (p) => (handed.push(p), ''), reveal: () => undefined, launch: async () => undefined });
     for (const target of [{ kind: 'file', path: '../outside.js' }, { kind: 'file', path: 'src/routes/+page.svelte' }, { kind: 'component', definitionId: 'nope' }, { kind: 'shell', command: 'rm' }, null])
       expect(await c.openInEditor(opening, target), JSON.stringify(target)).toMatchObject({ ok: false });
     expect(await c.openInEditor('another-opening', { kind: 'project' })).toMatchObject({ ok: false });

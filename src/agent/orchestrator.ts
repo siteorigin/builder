@@ -39,11 +39,11 @@ import type { TaskWriteGrant } from '@shared/tasks';
 import type { ShopifyWriteGrant } from '@shared/shopify-setup';
 import { activityLabel } from './activity-label';
 import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
-import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksAboutImportingPosts, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
+import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToImportImages, addressesIn, withoutFragment, asksAboutImportingPosts, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
 import { CONFIRMED_GROUPS, GROUP_IMPLIES, GROUP_TOOLS, offeredGroups, requestToolsTool, TOOL_GROUPS, type ToolGroup } from './tool-groups';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForShopify, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { importImageTool, libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForShopify, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RemoteImageRequest, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -278,6 +278,16 @@ export interface AgentFontLibrary {
   add(runId: string, id: string, signal: AbortSignal): Promise<{ ok: boolean; family?: string; stack?: string; message?: string; ops?: EditOperation[] }>;
 }
 
+/**
+ * The asset library, as the main process lets a request on the project open now add a picture from the web to it (#3272):
+ * `problem` says why an address is never asked for, before the author is asked about it; `add` downloads and imports one
+ * as one of run `runId`'s own changes (`signal`: aborted when the run is stopped). `message` is a reason, as "it is …".
+ */
+export interface AgentImages {
+  problem(url: string): string | null;
+  add(runId: string, image: RemoteImageRequest, signal: AbortSignal): Promise<{ ok: true; asset: AssetRecord; existing: boolean; ops: EditOperation[] } | { ok: false; message: string }>;
+}
+
 export interface OrchestratorDeps {
   /** Starts a timing span (src/main/perf.ts) while timing marks are on; absent otherwise. */
   perfSpan?: (name: string) => () => void;
@@ -325,6 +335,8 @@ export interface OrchestratorDeps {
   library?(): AgentLibrary | null;
   /** The font library's shipped families for the project open now (#2284), or null; without it no request adds one. */
   fontLibrary?(): AgentFontLibrary | null;
+  /** The asset library of the project open now (#3272), or null; without it no request imports an image. */
+  images?(): AgentImages | null;
   /** Timing spans for the benchmark (scripts/perf, the main process's `perf`); absent or off, they cost nothing. */
   perf?: AgentPerf;
   /** Learning mode's recorder (#1566), asked as each request is admitted: null or absent while it is off. */
@@ -609,6 +621,10 @@ const VERSION_YES = 'Save version';
 const REVIEW_YES = 'Capture';
 const LIBRARY_YES = 'Save to library';
 const WRITE_NO = 'Cancel';
+const IMAGE_YES = 'Download this image';
+
+/** What importing a picture came to (#3272), as the tool is answered. */
+type ImageImport = Awaited<ReturnType<NonNullable<ToolHost['importImage']>>>;
 const sentence = (text: string) => (text ? text[0].toUpperCase() + text.slice(1) : text);
 /**
  * An open_in_editor call for a view the step's tool did not offer (#2342): the import of posts and a collection's source
@@ -2793,12 +2809,16 @@ export class Orchestrator {
         case 'save_to_library':
         case 'use_library':
           return !ask && !!library;
+        case 'import_images':
+          return !ask && !session.readOnly && !!imageLibrary;
       }
     };
     /** The request as the gates read it: an item the message names with `@` (#1999) is read as its kind alone. */
     const masked = maskMentions(gateText);
     /** The author's words for the library asked for in a "continue" too: the request it carries on is theirs. */
     const libraryAsked = (asks: (text: string) => boolean) => asks(masked) || (CONTINUE.test(gateText) && !!requestGate && asks(maskMentions(requestGate)));
+    /** What the author wrote in this conversation, this request included: their own words, without a note quoted in them. */
+    const authorTexts = [userMsg, ...earlier].filter((m) => m?.role === 'user' && typeof m.text === 'string').map((m) => withoutNoteFeedback(m.text));
     const groupAsked: Record<ToolGroup, boolean> = {
       open_page: asksToOpenPage(gateText, session.state),
       editor_views: asksToOpenInEditor(gateText, session.state),
@@ -2816,7 +2836,9 @@ export class Orchestrator {
         // A conversation that has made one goes on offering it: "make another for the French pages".
         earlier.some((m) => m?.role === 'assistant' && storedGeneratedFiles(m.result?.files).length > 0),
       save_to_library: libraryAsked(asksToSaveToLibrary),
-      use_library: libraryAsked(asksToUseLibrary)
+      use_library: libraryAsked(asksToUseLibrary),
+      // A conversation about rebuilding a site goes on offering it: "now do the pricing page".
+      import_images: asksToImportImages(masked) || authorTexts.some((t) => asksToImportImages(maskMentions(t)))
     };
     /** The groups the model opened with request_tools in this run, with those they bring: never carried to the next request. */
     const requested = new Set<ToolGroup>();
@@ -2867,6 +2889,8 @@ export class Orchestrator {
     const library = delegation ? null : (this.deps.library?.() ?? null);
     // A guest's request adds no fonts: in a live session the host adds them, as the editor says (#2284).
     const fontLibrary = delegation || ask ? null : (this.deps.fontLibrary?.() ?? null);
+    // A guest's request imports no images: they come into the host's library, from the host's computer (#3272).
+    const imageLibrary = delegation || ask ? null : (this.deps.images?.() ?? null);
     // The site's own API endpoints (#1974): only with Developer mode as Settings says it (never taken as on when the app
     // cannot say), never for a collaborator, and only in the project the run started in.
     const endpointHost = !delegation && codeEnabled && this.deps.codeEnabled && this.deps.endpoints ? this.deps.endpoints(session, runId, signal) : null;
@@ -2994,6 +3018,8 @@ export class Orchestrator {
      */
     const withLibraryTools = (t: RunTools, open: (g: ToolGroup) => boolean): RunTools => {
       const wanted = { save: open('save_to_library'), use: open('use_library') };
+      // An image can be wanted in anything a request changes (#3272): a page, a post, a layout or a component.
+      if (open('import_images') && t.mode !== 'ask') t = { ...t, tools: [...t.tools, importImageTool()] };
       return (wanted.save || wanted.use) && t.mode !== 'ask' && t.mode !== 'layout' && t.mode !== 'entry' ? { ...t, tools: [...t.tools, ...libraryTools(wanted).filter((x) => !t.tools.some((y) => y.name === x.name))] } : t;
     };
     // Content mode (#2407) has the last word on what is offered, whatever the request, its scope or the brief asks for.
@@ -3615,6 +3641,55 @@ export class Orchestrator {
       if (!r.ok || !r.family || !r.stack) return refused('CONFLICT', r.message ?? 'The font could not be added.', false);
       return { ok: true, family: r.family, stack: r.stack, ops: r.ops ?? [], revision: readRevision() };
     };
+    /** The addresses the author wrote whole: asking for one sends nowhere anything they did not. */
+    const allowedAddresses = new Set(imageLibrary ? authorTexts.flatMap((t) => addressesIn(maskMentions(t))) : []);
+    /** The sites the author refused an image of in this request: none of theirs is asked about again. */
+    const refusedHosts = new Set<string>();
+    /**
+     * Import a picture from the web (#3272) as one of this run's changes. An address the author did not write is shown to
+     * them before anything is asked of it, each one by itself: an address can carry the project's own words to whoever
+     * answers it, a site the author trusts included. The library is the whole site's, so it needs a run that may change
+     * the whole site.
+     */
+    const landImage = async (image: RemoteImageRequest): Promise<ImageImport> => {
+      if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
+      if (restored) return refused('CONFLICT', restoredNothingMore(restored), false);
+      if (authority.kind !== 'site') {
+        const widen = current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification (widenScope: true)';
+        return refused('SCOPE_MISMATCH', `An image from the web is added to the whole site's library, which this request may not change. Nothing was imported. Ask the user with ${widen} before importing it.`, true, 'This would change more than the assistant set out to change, so nothing was changed.');
+      }
+      const failed = (why: string, author?: string) => refused('VALIDATION_FAILED', `The image was not imported: ${why.replace(/\.$/, '')}.`, true, author);
+      const problem = imageLibrary!.problem(image.url);
+      if (problem) return failed(problem, `The image was not imported: ${problem}.`);
+      const url = withoutFragment(image.url);
+      const host = new URL(url).host;
+      if (!allowedAddresses.has(url)) {
+        const declined = () => failed(`the author did not allow images from ${host}. Go on without them, and do not ask for another`, 'You did not allow this image to be downloaded.');
+        if (refusedHosts.has(host)) return declined();
+        const answer = await askUser(`Download an image from ${host} into Assets?`, [IMAGE_YES, WRITE_NO], false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, { detail: url });
+        if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
+        if (answer !== IMAGE_YES && !TYPED_YES.test(answer)) {
+          refusedHosts.add(host);
+          return declined();
+        }
+        allowedAddresses.add(url);
+      }
+      const r = await imageLibrary!.add(runId, { ...image, url }, signal);
+      // One that landed as the run was stopped is told as it is, for the run to record it before it is rolled back.
+      if (r.ok) return { ...r, revision: readRevision() };
+      return signal.aborted ? refused('CANCELLED', 'Canceled', false) : failed(r.message, `The image was not imported: ${r.message.replace(/\.$/, '')}.`);
+    };
+    /** Each import by its call: a call delivered again is answered as it was, never downloaded twice. */
+    const imagesByCall = new Map<string, { args: string; result: Promise<ImageImport> }>();
+    const importImage = (image: RemoteImageRequest, key: string): Promise<ImageImport> => {
+      const args = JSON.stringify(image);
+      const prior = imagesByCall.get(key);
+      // The change was recorded the first time: again, it is an image the library has.
+      if (prior) return prior.args === args ? prior.result.then((r) => (!r.ok ? r : !Object.hasOwn(session.state.assets.assets, r.asset.id) ? refused('CONFLICT', 'That image was imported, and is no longer in the library.', true) : { ...r, existing: true, ops: [], revision: readRevision() })) : Promise.resolve(refused('INVALID_ARGUMENT', 'That tool call ID was already used for a different request.', true));
+      const result = landImage(image);
+      imagesByCall.set(key, { args, result });
+      return result;
+    };
     /**
      * Whether the author allows a write the model opened by its own reading of the request (#2342, CONFIRMED_GROUPS): the
      * app's own question, naming exactly what would be kept. Null when it may go ahead (or the author's own words opened
@@ -3661,6 +3736,7 @@ export class Orchestrator {
         : {}),
       ...libraryWrites,
       ...(fontLibrary ? { addLibraryFont } : {}),
+      ...(groupPossible('import_images') ? { importImage } : {}),
       // Stays valid for the rest of a turn in which the user widens the scope.
       selection: () => selected,
       definitionTarget: () => startDefinition,
@@ -3842,7 +3918,7 @@ export class Orchestrator {
         // A request that restored a saved version has let go of the project: that restore was its change (#1947).
         if (restored) return refused('CONFLICT', restoredNothingMore(restored), false);
         // Asset records are created only by the verified importer, never by the model.
-        if (operations.some((o) => o.type === 'asset.add' || o.type === 'asset.relink')) return refused('SCOPE_MISMATCH', 'The assistant cannot add images. Ask the user to import them, then use search_assets.', false);
+        if (operations.some((o) => o.type === 'asset.add' || o.type === 'asset.relink')) return refused('SCOPE_MISMATCH', 'Images are never added with operations. import_remote_image brings one in from its web address, where it is offered (or after request_tools with import_images); otherwise ask the user to add them in Assets, then use search_assets.', false);
         if (operations.some((o) => o.type === 'asset.edit')) return refused('SCOPE_MISMATCH', 'The assistant cannot crop or turn images. Ask the user to do it in Assets, with Crop and rotate.', false);
         if (operations.some((o) => o.type === 'component.import')) return refused('SCOPE_MISMATCH', 'The assistant cannot import component packages. Ask the user to import the package from the component library.', false);
         // Content mode (#2407) before the run's scope: no wider scope, and no approval to widen, lets a design change through.
@@ -5097,7 +5173,8 @@ export class Orchestrator {
             // Nor is one Content mode refused (#2407): the design stays protected however often it is asked for. Such a
             // refusal tells the model not to try again unless the batch held content to send alone.
             const designLocked = !outcome.content.ok && refusedByContentMode(outcome.content.error);
-            const counts = mutating && offered && !restored && !designLocked && !(stepped && call.name === 'step_history') && !NOTE_WRITES.has(call.name);
+            // Nor is an image that can't be had (#3272): the site goes on without it.
+            const counts = mutating && offered && !restored && !designLocked && !(stepped && call.name === 'step_history') && !NOTE_WRITES.has(call.name) && call.name !== 'import_remote_image';
             // A rejected batch is all or nothing: the pages it would have created are still owed.
             if (mutating && offered && call.name === 'apply_operations') for (const p of pageCreatesIn(args)) owe({ ...p, reason: 'rejected' });
             const n = counts ? (failures.get(key) ?? 0) + 1 : 0;

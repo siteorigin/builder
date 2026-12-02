@@ -1028,7 +1028,7 @@ describe('what a copy editor’s editor offers (#1318)', () => {
     const grid = r.results[0].nodeId as string;
     const items = node<InstanceNode>(state, owner, grid).props.items as Array<{ id: string }>;
     const grant = grantOf(state);
-    expect(copyEditableListsOf(state, grant, at(owner, grid))).toEqual([{ prop: 'items', fields: ['title', 'description', 'linkLabel'] }]);
+    expect(copyEditableListsOf(state, grant, at(owner, grid))).toEqual([{ prop: 'items', fields: ['image', 'title', 'description', 'linkLabel'] }]);
     const title: EditOperation = { type: 'instance.setProp', owner, nodeId: grid, prop: 'items', itemId: items[0].id, field: 'title', value: 'Garden design' };
     expect(copyBatchProblem(state, grant, [title])).toBeNull();
     expect(copyEdit(state, [title]).problem).toBeNull();
