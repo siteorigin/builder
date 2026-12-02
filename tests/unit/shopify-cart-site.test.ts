@@ -295,6 +295,27 @@ describe('the endpoint of a website with a server', () => {
     }
   });
 
+  it('stops waiting for a command whose body is still arriving at the deadline', async () => {
+    const { module } = await endpoint();
+    const sent = shopify(['CreateCart', cartCreate]);
+    // A body that starts and never ends.
+    const stream = new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('{"type":"add",')) });
+    const request = new Request(URL_, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json' }, body: stream, duplex: 'half' } as RequestInit);
+    const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('The deadline passed.', 'TimeoutError')), 20);
+      return c.signal;
+    });
+    try {
+      const res = await module.POST({ request, cookies: jar({}), url: URL_ });
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ error: 'timeout' });
+      expect(sent).toEqual([]);
+    } finally {
+      deadline.mockRestore();
+    }
+  });
+
   it('stops a command when the page that sent it stops waiting', async () => {
     const { module, cookie } = await endpoint();
     const sent = shopify(['CreateCart', cartCreate]);

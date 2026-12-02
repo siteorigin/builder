@@ -553,6 +553,24 @@ describe('checkout', () => {
     expect((await cart.add(B)).ok).toBe(true);
   });
 
+  it('never lets the hold of a checkout the buyer came back from give back a later one still on its way', async () => {
+    const shop = memoryShop();
+    const run = cartService(shop.client, memoryIds(), { connection: LIVE });
+    const navigate = vi.fn();
+    const cart = cartController({ run, checkout: 'live', navigate, checkoutHold: 30 });
+    await cart.add(A);
+    expect((await cart.checkout()).ok).toBe(true);
+    // Back from checkout before the hold is up, and checkout again, still reading the cart after the first hold.
+    await cart.resume();
+    shop.hold();
+    const second = cart.checkout();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(cart.state.checkingOut).toBe(true);
+    shop.release();
+    expect((await second).ok).toBe(true);
+    expect(navigate).toHaveBeenCalledTimes(2);
+  });
+
   it('gives the cart back when the browser cannot leave for checkout', async () => {
     const { cart, navigate } = setup();
     await cart.add(A);
@@ -933,6 +951,20 @@ describe('two tabs of one website', () => {
     expect(two.state).toMatchObject({ stale: true, notice: { kind: 'failed' } });
     expect(shop.calls.filter((c) => c === 'updateLines')).toHaveLength(1);
     expect(quantities(one.state)).toEqual({ [A]: 2 });
+  });
+
+  it('gives the cart back when checkout cannot first read a cart another tab changed', async () => {
+    const { shop, one, two } = twoTabs();
+    await one.add(A);
+    await two.restore();
+    await one.add(B);
+    shop.fault('getCart', { kind: 'network', commit: false });
+    expect(await two.checkout()).toEqual({ ok: false, reason: 'failed', messages: [] });
+    expect(two.state).toMatchObject({ checkingOut: false, pending: 0, stale: true });
+    // Retry reads it, and checkout can be asked for again.
+    expect((await two.refresh()).ok).toBe(true);
+    expect(two.canCheckout()).toBe(true);
+    expect(shop.calls).not.toContain('getCheckout');
   });
 
   it('works out a + from the quantity another tab left', async () => {

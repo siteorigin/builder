@@ -166,8 +166,9 @@ const START = Object.freeze({ ready: false, cart: null, pending: 0, stale: false
 const NOT_YET = Object.freeze({ ok: false, reason: 'failed', messages: [] });
 
 /**
- * Where the browser keeps the cart's ID: in its storage, or for this page alone where storage is refused, or once it
- * refuses a change (full), so the page never goes back to an ID it has moved on from.
+ * Where the browser keeps the cart's ID: in its storage, or for this page alone where storage is refused. Once storage
+ * refuses a change (full), the page keeps its cart to itself from then on: it never goes back to an ID it has moved on
+ * from, and never writes its own over a cart another tab has kept there since.
  */
 function storedId(key) {
 	let kept = null;
@@ -183,6 +184,7 @@ function storedId(key) {
 		},
 		set(id) {
 			kept = id;
+			if (own) return;
 			try {
 				localStorage.setItem(key, id);
 			} catch {
@@ -191,6 +193,7 @@ function storedId(key) {
 		},
 		clear() {
 			kept = null;
+			if (own) return;
 			try {
 				localStorage.removeItem(key);
 			} catch {
@@ -721,23 +724,34 @@ const HEADERS = { 'cache-control': 'private, no-store' };
 
 const refuse = (status, error) => json({ error }, { status, headers: HEADERS });
 
-/** The request's body as text, read no further than MAX_BODY bytes: null when it is longer. */
-async function body(request) {
+/**
+ * The request's body as text, read no further than MAX_BODY bytes (null when it is longer), and no later than
+ * \`signal\` allows: a body still arriving then throws.
+ */
+async function body(request, signal) {
 	if (Number(request.headers.get('content-length')) > MAX_BODY) return null;
+	if (signal.aborted) throw new Error('The command did not arrive in time.');
 	if (!request.body) return '';
 	const reader = request.body.getReader();
+	const stop = () => reader.cancel().catch(() => {});
+	signal.addEventListener('abort', stop, { once: true });
 	const chunks = [];
 	let size = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		size += value.byteLength;
-		if (size > MAX_BODY) {
-			reader.cancel().catch(() => {});
-			return null;
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			size += value.byteLength;
+			if (size > MAX_BODY) {
+				stop();
+				return null;
+			}
+			chunks.push(value);
 		}
-		chunks.push(value);
+	} finally {
+		signal.removeEventListener('abort', stop);
 	}
+	if (signal.aborted) throw new Error('The command did not arrive in time.');
 	const all = new Uint8Array(size);
 	let at = 0;
 	for (const c of chunks) {
@@ -756,9 +770,10 @@ export async function POST({ request, cookies, url }) {
 	if (!/^application\\/json(;|$)/.test(request.headers.get('content-type') ?? '')) return refuse(415, 'type');
 	let text;
 	try {
-		text = await body(request);
+		text = await body(request, signal);
 	} catch {
-		return refuse(400, 'body');
+		// Never run: the page that stopped waiting for it reads the cart again.
+		return signal.aborted ? refuse(502, 'timeout') : refuse(400, 'body');
 	}
 	if (text === null) return refuse(413, 'size');
 	let command = null;
@@ -775,6 +790,7 @@ export async function POST({ request, cookies, url }) {
 		clear: () => cookies.delete(COOKIE, { path, httpOnly: true, sameSite: 'lax' })
 	};
 	const run = cartService(createStorefrontClient(CONNECTION), ids, { connection: CONNECTION, siteHost: url.hostname });
+	if (signal.aborted) return refuse(502, 'timeout');
 	try {
 		return json(await run(command, signal), { headers: HEADERS });
 	} catch (e) {

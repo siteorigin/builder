@@ -349,6 +349,39 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
     }
   });
 
+  it('keeps a cart the browser would not store to its own page, never writing it over one stored since', async () => {
+    const store = memoryStorefront();
+    const { page, problems } = await open(store);
+    try {
+      await settled(page, 0);
+      // The browser's storage refuses the cart's ID, as when it is full (the mark of a change is small enough).
+      await page.evaluate(() => {
+        const set = Storage.prototype.setItem;
+        (globalThis as unknown as { full: boolean }).full = true;
+        Storage.prototype.setItem = function (key: string, value: string) {
+          if ((globalThis as unknown as { full: boolean }).full && !key.endsWith(':changed')) throw new DOMException('Storage is full.', 'QuotaExceededError');
+          return set.call(this, key, value);
+        };
+      });
+      await page.click('#add-sand');
+      await settled(page, 1);
+      // Room again, and another tab's cart stored meanwhile.
+      const key = await page.evaluate(() => {
+        (globalThis as unknown as { full: boolean }).full = false;
+        const key = Object.keys(localStorage).find((k) => k.endsWith(':changed'))!.slice(0, -':changed'.length);
+        localStorage.setItem(key, 'gid://shopify/Cart/other-tab?key=other');
+        return key;
+      });
+      await page.click('#add-sand');
+      await settled(page, 2);
+      expect(store.quantities()).toEqual({ Sand: 2 });
+      expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe('gid://shopify/Cart/other-tab?key=other');
+      expect(problems).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
   it('keeps one cart across two tabs that add at once, each showing what the other added', async () => {
     const store = memoryStorefront();
     const { page: one, problems } = await open(store);

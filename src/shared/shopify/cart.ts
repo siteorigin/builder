@@ -419,8 +419,9 @@ export interface CartControllerOptions {
   /** Whether another tab changed the cart since this one last read it: a change then waits for a fresh reading. */
   changedElsewhere?: () => boolean;
   /**
-   * How long the page stays held for checkout once the browser was told to leave, in ms: a navigation the page cancels
-   * (a "leave this page?" prompt the buyer declines) gives no sign of it, so the cart is given back after this.
+   * How long the page stays held for checkout once the browser was told to leave, in ms (30 seconds unless given): a
+   * navigation the page cancels (a "leave this page?" prompt the buyer declines) gives no sign of it, so the cart is
+   * given back after this.
    */
   checkoutHold?: number;
 }
@@ -456,6 +457,13 @@ export function cartController(opts: CartControllerOptions) {
   let disposed = false;
   /** How many pieces of work were ever queued: a reading joins one still waiting only when nothing came after it. */
   let queued = 0;
+  /** Which checkout is the latest, so what an earlier one leaves behind (its hold) never gives back a later one. */
+  let handoffs = 0;
+  let hold: ReturnType<typeof setTimeout> | null = null;
+  const unhold = () => {
+    if (hold) clearTimeout(hold);
+    hold = null;
+  };
 
   function set(patch: Partial<CartState>) {
     if (disposed) return;
@@ -718,6 +726,7 @@ export function cartController(opts: CartControllerOptions) {
         return Promise.resolve({ ok: false, reason: opts.checkout, messages: [] });
       }
       set({ checkingOut: true });
+      const attempt = ++handoffs;
       const handoff = queue(async () => {
         let r: CartResponse;
         try {
@@ -743,19 +752,31 @@ export function cartController(opts: CartControllerOptions) {
           set({ checkingOut: false });
           return failed('failed', 'checkout-failed');
         }
-        setTimeout(() => {
-          if (state.checkingOut) set({ checkingOut: false });
-        }, opts.checkoutHold ?? 10_000);
+        unhold();
+        hold = setTimeout(() => {
+          hold = null;
+          if (attempt === handoffs && state.checkingOut) set({ checkingOut: false });
+        }, opts.checkoutHold ?? 30_000);
         return { ok: true, warnings: [] };
       });
-      return handoff.catch(() => {
-        set({ checkingOut: false });
-        return failed('failed', 'checkout-failed');
-      });
+      // However its turn ended short of the browser leaving (its own failures, a fresh reading refused before it, a
+      // turn that threw), the cart is given back.
+      return handoff.then(
+        (outcome) => {
+          if (!outcome.ok && attempt === handoffs && state.checkingOut) set({ checkingOut: false });
+          return outcome;
+        },
+        () => {
+          if (attempt === handoffs) set({ checkingOut: false });
+          return failed('failed', 'checkout-failed');
+        }
+      );
     },
 
     /** The page is shown again (Back from checkout): it lets the buyer change the cart again, and reads it afresh. */
     resume(): Promise<CartOutcome> {
+      unhold();
+      handoffs++;
       if (state.checkingOut) set({ checkingOut: false });
       return refresh();
     },
@@ -768,6 +789,7 @@ export function cartController(opts: CartControllerOptions) {
     /** Stops telling anyone of new states. */
     dispose() {
       disposed = true;
+      unhold();
       listeners.clear();
     }
   };
