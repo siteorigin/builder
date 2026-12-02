@@ -34,6 +34,7 @@ import type { ProjectState } from '@shared/types';
 import { basePath, liveRedirects, nodeRedirectAnswer } from '@generator/index';
 import { maintenanceAnswerProblem } from '../maintenance';
 import { lockAnswerProblem } from '../password-gate';
+import { signInAsked } from './host-sign-in';
 import { holdingMode, passwordProtected, PASSWORD_HOST_GUIDES, type PasswordHost } from '@shared/site-visibility';
 
 export interface SmokeOptions {
@@ -246,24 +247,6 @@ function hostRefused(res: Response, asked: string, host: PasswordHost): boolean 
   try {
     const url = new URL(to, asked);
     return url.protocol === 'https:' && url.hostname === 'vercel.com' && /^\/(sso-api|sso|login)(\/|$)/.test(url.pathname);
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Whether `res` asks a visitor to sign in to the host before anything of the site's (#2815): HTTP 401, or a redirect to
- * Netlify's or Vercel's own sign-in. A Netlify site private to its team answers so.
- */
-function signInAsked(res: Response, asked: string): boolean {
-  if (res.status === 401) return true;
-  const to = res.headers.get('location');
-  if (res.status < 300 || res.status >= 400 || !to) return false;
-  try {
-    const url = new URL(to, asked);
-    if (url.protocol !== 'https:') return false;
-    if (url.hostname === 'app.netlify.com') return /^\/(edge-access|login|authorize)(\/|$)/.test(url.pathname);
-    return url.hostname === 'vercel.com' && /^\/(sso-api|sso|login)(\/|$)/.test(url.pathname);
   } catch {
     return false;
   }

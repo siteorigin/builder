@@ -26,6 +26,7 @@ import { Resolver } from 'node:dns/promises';
 import { hostingDomainName, netlifySiteName, type HostingAccount, type HostingDomain, type HostingSite, type HostingVisitorAccess } from '@shared/hosting';
 import { HostingError, HostingUnreachable, UnconfirmedAddressError, withDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { firstServing, hostName, httpsProbe, type HttpsProbe } from './production-address';
+import { hostSignInAddress } from './host-sign-in';
 import { DeployListError } from './publish';
 import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
 import { attachedDomain, certificateFor, certificateNames, challengeRecord, domainRefusal, domainSite, isNetlifyAddress, netlifyDomainName, registrableDomain, siteDomains, type NetlifyDomainSite } from './netlify-domains';
@@ -44,6 +45,10 @@ export type NetlifyFetch = (url: string, init: RequestInit) => Promise<Response>
 
 export interface NetlifyAdapterOptions {
   fetch?: NetlifyFetch;
+  /** A visitor's request for a site's own address, with nothing of the author's (#2990): Netlify's API is never asked so. */
+  visit?: NetlifyFetch;
+  /** How long a visitor's request may take, moves included. */
+  visitMs?: number;
   /** Waits `ms`, or rejects as soon as `signal` is aborted. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** How long one API request may take. */
@@ -271,15 +276,63 @@ function ownAddress(site: Record<string, unknown>): string | null {
   return typeof site.name === 'string' && NETLIFY_SITE_NAME_RE.test(site.name) ? `${site.name}.netlify.app` : null;
 }
 
+/** How long a visitor's request for a site's address may take, moves included (#2990). */
+const VISIT_MS = 8_000;
+/** The most moves a visitor's request is followed through: on to the site's primary domain, and within it. */
+const MAX_VISIT_MOVES = 3;
+
+/** `location`, as a reply to `asked`, when it is an HTTPS address at one of `hosts`; else null. */
+function onwardWithin(location: string, asked: string, hosts: ReadonlySet<string>): string | null {
+  try {
+    const url = new URL(location, asked);
+    return url.protocol === 'https:' && !url.port && hosts.has(url.hostname) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The names a Netlify site answers at: its own netlify.app address, and its custom domain and aliases (#2648). */
+function siteHosts(site: Record<string, unknown>): string[] {
+  const aliases = Array.isArray(site.domain_aliases) ? site.domain_aliases : [];
+  return [ownAddress(site), hostName(site.custom_domain), ...aliases.map(hostName)].filter((h): h is string => !!h);
+}
+
 /**
- * Who a site's live address is open to, as Netlify says it (#2815): its Project visibility asks for a team sign-in on
- * production (`sso_login` for `all` contexts) on a new team by default. One behind its own password is the author's
- * choice (#2620), and not said here; nor is a sign-in asked for in any other way Netlify names.
+ * Who a site's live address is open to (#2815), from what a visitor asking for `address` gets (#2990): a site's Project
+ * visibility can follow its team's default, which its own record (`sso_login`) does not say, so only asking as a visitor
+ * would, with nothing of the author's, tells. Netlify's sign-in (HTTP 401, or a move to its sign-in) before anything of
+ * the site's is `team`, and a page is `public`. A few moves are followed, among the site's own `hosts` alone (on to its
+ * primary domain, say), so its sign-in there is seen: a page elsewhere may be another service's sign-in. Anything else
+ * (Basic-Auth the author set in `_headers`, a site with nothing published, a refusal, a move off the site, no answer in
+ * time) is `unknown`: never said to be public. Throws only when `signal` called it off.
  */
-export function netlifyVisitorAccess(site: unknown): HostingVisitorAccess {
-  if (!isRecord(site) || typeof site.sso_login !== 'boolean' || site.has_password === true) return 'unknown';
-  if (!site.sso_login) return 'public';
-  return site.sso_login_context === 'all' ? 'team' : 'unknown';
+export async function netlifyVisitorAccess(address: string, hosts: readonly string[], visit: NetlifyFetch, signal?: AbortSignal, timeoutMs = VISIT_MS): Promise<HostingVisitorAccess> {
+  const within = new Set([new URL(address).hostname, ...hosts]);
+  const limit = AbortSignal.timeout(timeoutMs);
+  const stop = signal ? AbortSignal.any([signal, limit]) : limit;
+  let asked = address;
+  try {
+    for (let move = 0; ; move++) {
+      signal?.throwIfAborted();
+      const res = await visit(asked, { method: 'GET', redirect: 'manual', credentials: 'omit', headers: { 'cache-control': 'no-cache' }, signal: stop });
+      void res.body?.cancel().catch(() => undefined);
+      // An answer that came in as it was called off is not waited on, nor given.
+      signal?.throwIfAborted();
+      if (res.status === 401) return res.headers.has('www-authenticate') ? 'unknown' : 'team';
+      if (res.status >= 300 && res.status < 400) {
+        const to = res.headers.get('location');
+        if (hostSignInAddress(to, asked)) return 'team';
+        const next = to && move < MAX_VISIT_MOVES ? onwardWithin(to, asked, within) : null;
+        if (!next) return 'unknown';
+        asked = next;
+        continue;
+      }
+      return res.status >= 200 && res.status < 300 ? 'public' : 'unknown';
+    }
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return 'unknown';
+  }
 }
 
 /** States in which Netlify has said which contents it needs. */
@@ -299,6 +352,8 @@ const reachesFunctions = (v: Record<string, unknown>): boolean =>
 
 export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): HostingProviderAdapter {
   const doFetch: NetlifyFetch = options.fetch ?? ((url, init) => fetch(url, init));
+  const visit: NetlifyFetch = options.visit ?? ((url, init) => fetch(url, init));
+  const visitMs = options.visitMs ?? VISIT_MS;
   const sleep = options.sleep ?? realSleep;
   const requestMs = options.requestMs ?? 30_000;
   const uploadMs = options.uploadMs ?? 120_000;
@@ -571,7 +626,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         let made: unknown;
         try {
           // Not tried again once sent: a lost answer may mean the site was made.
-          // Open to visitors (#2815): a team's default visibility can otherwise make it private to the team's members.
+          // Open to visitors (#2815) as far as the site's own setting goes. A team's default visibility still wins over it
+          // (#2990), and Netlify's API has no setting that does: who can see it is asked as a visitor (visitorAccess).
           made = await api(token, `/${encodeURIComponent(team.slug)}/sites`, signal, { method: 'POST', json: { ...(typed ? { name: typed } : {}), sso_login: false }, attempts: 1, once429: true });
         } catch (e) {
           if (e instanceof NetlifyHttpError && e.status === 422) {
@@ -623,10 +679,21 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 
     async visitorAccess(token, target, signal) {
       if (target.kind !== 'site') throw new HostingError('not-found', MESSAGES.siteGone);
+      let site: unknown;
       try {
-        return netlifyVisitorAccess(await api(token, sitePath(target.siteId), signal));
+        site = await api(token, sitePath(target.siteId), signal);
       } catch (e) {
         throw failure(e);
+      }
+      // Behind its own password, the author's choice (#2620): its password page answers visitors, and is not said here.
+      if (!isRecord(site) || site.has_password === true) return 'unknown';
+      // Asked at its own netlify.app address, which always reaches it: a custom domain may not point at Netlify yet.
+      const own = ownAddress(site);
+      if (!own) return 'unknown';
+      try {
+        return await netlifyVisitorAccess(`https://${own}/`, siteHosts(site), visit, signal, visitMs);
+      } catch {
+        throw new HostingError('cancelled', 'Stopped before Netlify answered.');
       }
     },
 
