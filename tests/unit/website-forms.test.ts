@@ -9,7 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
 import { websiteFormNotes } from '@engine/validate';
-import { formPrint, formTestPages, hostFormNotes, websiteForms, withHostFormNotes, type WebsiteForm } from '@engine/website-forms';
+import { formPrint, formServiceHostWarning, formTestPages, hostFormNotes, websiteForms, withHostFormNotes, type WebsiteForm } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
 import { formDestinationField, noteState } from '../../src/renderer/src/lib/destinations';
 import { receiptFormsOk } from '../../src/main/hosting/binding';
@@ -42,6 +42,16 @@ describe('a form whose service can’t work on the bound host', () => {
     expect(hostFormNotes(s, host)).toEqual([
       {
         message: `Lookbook: the contact form “enquiries” sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on ${name}. Choose another form service in its settings.`,
+        destination: { kind: 'form', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, setting: 'service' }
+      }
+    ]);
+  });
+
+  it('names the author’s own web server as theirs, leading to its choice of service', () => {
+    const { s, node } = lookbook(NETLIFY);
+    expect(hostFormNotes(s, 'web-server')).toEqual([
+      {
+        message: 'Lookbook: the contact form “enquiries” sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on your web server. Choose another form service in its settings.',
         destination: { kind: 'form', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, setting: 'service' }
       }
     ]);
@@ -102,6 +112,43 @@ describe('a form whose service can’t work on the bound host', () => {
     const dest = hostFormNotes(s, 'cloudflare')[0].destination!;
     if (dest.kind !== 'form') throw new Error('not a form');
     expect(formDestinationField(s, dest)).toEqual({ prop: 'provider', label: s.components[node.definitionId].properties.provider.label });
+  });
+});
+
+describe('the warning under a form’s Form service menu (#2989)', () => {
+  const form = (props: Record<string, unknown>) => {
+    const { s, node } = lookbook(props);
+    return { def: s.components[node.definitionId], props: node.props };
+  };
+
+  it.each([
+    ['cloudflare', 'Cloudflare'],
+    ['vercel', 'Vercel'],
+    ['web-server', 'your web server']
+  ] as const)('names %s, where Netlify Forms can’t take messages', (host, name) => {
+    expect(formServiceHostWarning(form(NETLIFY), host)).toBe(`This site publishes to ${name}. Netlify Forms can’t receive messages here, so visitors’ messages won’t reach you. Choose another form service.`);
+  });
+
+  it('says nothing on Netlify, or with no host chosen yet', () => {
+    expect(formServiceHostWarning(form(NETLIFY), 'netlify')).toBeUndefined();
+    expect(formServiceHostWarning(form(NETLIFY), null)).toBeUndefined();
+    expect(formServiceHostWarning(form(NETLIFY), undefined)).toBeUndefined();
+  });
+
+  it.each(['netlify', 'cloudflare', 'vercel', 'web-server'] as const)('says nothing of a form that sends with another service on %s', (host) => {
+    expect(formServiceHostWarning(form(ENDPOINT), host)).toBeUndefined();
+    expect(formServiceHostWarning(form({ provider: 'web3forms', accessKey: 'k' }), host)).toBeUndefined();
+  });
+
+  it('follows the host as it changes: a site moved off Netlify, then back', () => {
+    const f = form(NETLIFY);
+    expect([undefined, 'netlify', 'cloudflare', 'netlify'].map((host) => !!formServiceHostWarning(f, host))).toEqual([false, false, true, false]);
+  });
+
+  it('labels the menu’s Netlify Forms with where it works, still a choice', () => {
+    const { s, node } = lookbook(NETLIFY);
+    const schema = s.components[node.definitionId].properties.provider;
+    expect(schema.type === 'enum' && schema.options.find((o) => o.value === 'netlify')?.label).toBe('Netlify Forms (Netlify hosting only)');
   });
 });
 

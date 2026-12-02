@@ -12765,7 +12765,7 @@
 						},
 						{
 							"value": "netlify",
-							"label": "Netlify Forms"
+							"label": "Netlify Forms (Netlify hosting only)"
 						}
 					],
 					"group": "Sending"
@@ -14798,7 +14798,7 @@
 						},
 						{
 							"value": "netlify",
-							"label": "Netlify Forms"
+							"label": "Netlify Forms (Netlify hosting only)"
 						}
 					],
 					"group": "Sending"

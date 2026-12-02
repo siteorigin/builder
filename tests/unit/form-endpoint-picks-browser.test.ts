@@ -32,7 +32,8 @@ const ENTRY = [
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', state }, pageId: state.site.homePageId, selection: null, leftTab: null, postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
   "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
   '};',
-  "window.setRemote = (phase) => flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase } }));"
+  "window.setRemote = (phase) => flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase } }));",
+  "window.bindHost = (provider) => flushSync(() => useStore.setState({ snapshot: { ...useStore.getState().snapshot, publishStatus: provider ? { state: 'never', by: 'host', host: provider, site: 'test-studio', address: 'test-studio', hostTarget: { bindingId: 'b1', host: provider, site: 'test-studio', provider, state: 'never' } } : undefined } }));"
 ].join('\n');
 
 /**
@@ -84,11 +85,11 @@ const endpoint = (route: string, methods: string[]): EndpointFile => ({ file: `s
 const ENDPOINTS = [endpoint('/api/search', ['GET']), endpoint('/api/newsletter', ['POST']), endpoint('/api/contact', ['GET', 'POST']), endpoint('/api/posts/[id]', ['POST']), endpoint('/api/any', ['fallback'])];
 
 /** The business starter with a contact form on top of the home page, on a Node.js server unless named otherwise. */
-function project(deployTarget: 'node' | 'static' = 'node') {
+function project(deployTarget: 'node' | 'static' = 'node', props: Record<string, unknown> = { provider: 'endpoint', endpoint: '' }) {
   const s: ProjectState = createStarterState('business', 'Test Studio', false);
   if (deployTarget === 'node') s.site.deployTarget = 'node';
   const def = s.components[installComponent(s, 'contact.form')];
-  const node = makeInstance(def, { provider: 'endpoint', endpoint: '' }) as InstanceNode;
+  const node = makeInstance(def, props) as InstanceNode;
   const home = s.pages[s.site.homePageId];
   home.nodes[node.id] = node;
   home.rootIds.unshift(node.id);
@@ -271,5 +272,33 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     await page.evaluate(() => (globalThis as unknown as { setRemote: (phase: string) => void }).setRemote('admitted'));
     await expect.poll(() => picks().count()).toBe(0);
     expect(await listed()).toEqual([]);
+  });
+
+  it('warns under Form service when the site publishes where Netlify Forms can’t take messages, as the host changes (#2989)', async () => {
+    const { s, node } = project('static', { provider: 'netlify', formName: 'enquiries' });
+    await show(s, node.id, false);
+    const bind = (provider: string | null) => page.evaluate((p) => (globalThis as unknown as { bindHost: (p: string | null) => void }).bindHost(p), provider);
+    const warning = () => page.locator('.field-warning', { hasText: 'This site publishes to' });
+    // Said under the menu, as its description.
+    const said = async () => (await Promise.all(((await page.getByLabel('Form service').getAttribute('aria-describedby')) ?? '').split(' ').filter(Boolean).map((id) => page.locator(`[id="${id}"]`).innerText()))).join(' ');
+    // Still a choice, saying where it works.
+    expect(await page.getByLabel('Form service').innerText()).toContain('Netlify Forms (Netlify hosting only)');
+    // No host chosen yet: nothing is said of one.
+    expect(await warning().count()).toBe(0);
+    await bind('cloudflare');
+    await expect.poll(() => warning().allInnerTexts()).toEqual(['This site publishes to Cloudflare. Netlify Forms can’t receive messages here, so visitors’ messages won’t reach you. Choose another form service.']);
+    expect(await said()).toContain('This site publishes to Cloudflare.');
+    await bind('netlify');
+    await expect.poll(() => warning().count()).toBe(0);
+    await bind('web-server');
+    await expect.poll(() => warning().allInnerTexts()).toEqual([expect.stringContaining('This site publishes to your web server.')]);
+    await bind('vercel');
+    await expect.poll(() => warning().allInnerTexts()).toEqual([expect.stringContaining('This site publishes to Vercel.')]);
+    // Another service on the same host: nothing to warn of.
+    const other = project('static');
+    await show(other.s, other.node.id, false);
+    await bind('vercel');
+    await page.getByText(/Create a form with Formspree/).waitFor();
+    expect(await warning().count()).toBe(0);
   });
 });
