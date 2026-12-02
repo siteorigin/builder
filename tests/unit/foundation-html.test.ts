@@ -688,30 +688,47 @@ describe('features.grid (#3284)', () => {
   const mark = (card: string) => /<div class="features__mark[^"]*">([\s\S]*?)<\/div>/.exec(card)![1].trim();
   const card = (id: string, image?: unknown) => ({ id, icon: 'compass', title: `Card ${id}`, description: 'Text.', linkLabel: '', link: { type: 'none', target: '' }, ...(image === undefined ? {} : { image }) });
 
-  it('shows a card’s own picture in its colours where the icon was: a wide one across the card, any other as a mark', () => {
+  it('shows a card’s own picture in its colours where the icon was: one of a photo’s shape across the card, any other as a mark', () => {
     const asset = (id: string, file: string, mime: string, width: number, height: number) =>
       (bundle.state.assets.assets[id] = { id, name: id, file, mime, bytes: 1, width, height, hash: id, kind: 'image', createdAt: '' } as never);
     asset('as_app', 'static/media/app.svg', 'image/svg+xml', 64, 64);
     asset('as_shot', 'static/media/shot.jpg', 'image/jpeg', 1600, 900);
     asset('as_tall', 'static/media/tall.png', 'image/png', 300, 400);
+    asset('as_almost', 'static/media/almost.png', 'image/png', 1250, 1000);
+    asset('as_word', 'static/media/word.svg', 'image/svg+xml', 240, 60);
     const out = authoredHtml('features.grid', {
-      items: [card('a', { assetId: 'as_app', alt: 'Acme Forms' }), card('b', { assetId: 'as_shot', alt: 'The dashboard' }), card('c', { assetId: 'as_tall', alt: 'A phone' }), card('d')]
+      items: [
+        card('a', { assetId: 'as_app', alt: 'Acme Forms' }),
+        card('b', { assetId: 'as_shot', alt: 'The dashboard' }),
+        card('c', { assetId: 'as_tall', alt: 'A phone' }),
+        card('d'),
+        card('e', { assetId: 'as_almost', alt: 'Almost square' }),
+        card('f', { assetId: 'as_word', alt: 'Acme wordmark' })
+      ]
     });
-    const [app, shot, tall, plain] = cards(out).map(mark);
-    expect(app).toMatch(/^<img\b[^>]*src="\/media\/app\.svg"[^>]*alt="Acme Forms"[^>]*\/?>$/);
-    expect(app).toMatch(classed('features__image'));
-    expect(app).not.toMatch(classed('features__image--wide'));
-    expect(shot).toMatch(/^<img\b[^>]*src="\/media\/shot\.jpg"[^>]*alt="The dashboard"[^>]*\/?>$/);
+    const [app, shot, tall, plain, almost, word] = cards(out).map(mark);
+    const picture = (file: string, alt: string) => new RegExp(`^<img\\b[^>]*src="/media/${file.replace('.', '\\.')}"[^>]*alt="${alt}"[^>]*/?>$`);
+    expect(app).toMatch(picture('app.svg', 'Acme Forms'));
+    expect(shot).toMatch(picture('shot.jpg', 'The dashboard'));
+    expect(tall).toMatch(picture('tall.png', 'A phone'));
+    expect(almost).toMatch(picture('almost.png', 'Almost square'));
+    expect(word).toMatch(picture('word.svg', 'Acme wordmark'));
+    // Only the photo's shape runs across the card; a square, a portrait, a nearly square picture and a wordmark are marks.
     expect(shot).toMatch(classed('features__image--wide'));
-    expect(tall).not.toMatch(classed('features__image--wide'));
+    for (const m of [app, tall, almost, word]) {
+      expect(m).toMatch(classed('features__image'));
+      expect(m).not.toMatch(classed('features__image--wide'));
+    }
     // No icon beside a picture, and the card without one keeps its icon.
-    for (const m of [app, shot, tall]) expect(m).not.toContain('<svg');
-    expect(plain).toMatch(/^<svg\b/);
+    for (const m of [app, shot, tall, almost, word]) expect(m).not.toContain('<svg');
+    expect(plain).toMatch(/^<svg\b[^>]*>[\s\S]*<\/svg>$/);
     expect(plain).toMatch(classed('features__icon'));
   });
 
   it('keeps the icon, and no picture or placeholder, for a card whose picture is unset or no longer in Assets', () => {
     const icon = mark(cards(authoredHtml('features.grid', { items: [card('a')] }))[0]);
+    expect(icon).toMatch(/^<svg\b[^>]*>[\s\S]*<\/svg>$/);
+    expect(icon).toMatch(classed('features__icon'));
     const out = authoredHtml('features.grid', { items: [card('a', { assetId: null, alt: '' }), card('b', { assetId: 'as_gone', alt: 'Gone' })] });
     expect(out).not.toContain('<img');
     expect(out).not.toContain('so-img--placeholder');

@@ -1827,12 +1827,12 @@ describe('selection tools', () => {
 
   it('gives a Services grid card its own picture and takes it away again, keeping its icon and words (#3284)', async () => {
     let target = '';
+    let set: unknown;
     const { session, run } = await setup(
       [
         () => [call('p1', 'edit_selected_list', { prop: 'items', action: 'update', itemId: target, fields: { image: { assetId: 'a_appmark1', alt: 'Acme Forms' } } })],
-        (req) => {
-          expect(lastResult(req).results[0]).toMatchObject({ itemId: target });
-          expect((nodeAt(session.state, 2).props.items as Array<ListItem & { image?: unknown }>)[0].image).toEqual({ assetId: 'a_appmark1', alt: 'Acme Forms' });
+        () => {
+          set = (nodeAt(session.state, 2).props.items as Array<ListItem & { image?: unknown }>)[0].image;
           return [call('p2', 'edit_selected_list', { prop: 'items', action: 'update', itemId: target, fields: { image: { assetId: null, alt: '' } } })];
         },
         () => finish()
@@ -1844,9 +1844,11 @@ describe('selection tools', () => {
     expect(session.state.components[nodeAt(session.state, 2).definitionId as string].componentId).toBe('features.grid');
     const before = (nodeAt(session.state, 2).props.items as ListItem[])[0];
     target = before.id;
-    await run('Use the Acme Forms logo on the first card, then take it off', { ...heroRef(session.state), nodeId: pageAt(session.state, '/')!.rootIds[2] });
+    const { result } = await run('Use the Acme Forms logo on the first card, then take it off', { ...heroRef(session.state), nodeId: pageAt(session.state, '/')!.rootIds[2] });
+    expect(result?.status).toBe('completed');
+    expect(set).toEqual({ assetId: 'a_appmark1', alt: 'Acme Forms' });
     const after = (nodeAt(session.state, 2).props.items as ListItem[])[0];
-    expect(after).toEqual(before);
+    expect(after).toEqual({ ...before, image: { assetId: null, alt: '' } });
   });
 
   /** The instructions a focused run on the home page's card grid starts with: Foundation's managed design of it when `managed`. */
