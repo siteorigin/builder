@@ -1,8 +1,9 @@
 import './NotesPopover.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { StickyNote, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, ChevronRight, StickyNote, Trash2, X } from 'lucide-react';
 import { NOTE_TEXT_MAX, normalizeNoteText, type LiveNote } from '@shared/live/notes';
+import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectTasks } from '@shared/tasks';
 import { getState, projectHistory, setState, useStore } from '../store';
 import { quietFocus, Tooltip } from '../components/Tooltip';
@@ -98,7 +99,7 @@ export function NotesControl() {
         <button
           ref={trigger}
           type="button"
-          className="btn btn-sm notes-btn"
+          className="notes-btn"
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
@@ -146,7 +147,11 @@ function NotesPopover({
   openedWritable: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // Tasks below the fold, once the notes above them grow: the head offers the way down, with what is still to do.
+  const [tasksBelow, setTasksBelow] = useState(false);
+  const openTasks = useStore((s) => (isRemoteShell(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).filter((t) => !t.done).length));
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
   const leaving = useStore((s) => s.leaving);
   const remote = useStore(isRemoteShell);
@@ -157,6 +162,15 @@ function NotesPopover({
   const canManage = useStore((s) => noteRights(s).manage);
   const asking = useDialogOpen();
   const wasAsking = useRef(asking);
+  useEffect(() => {
+    const root = scroller.current;
+    // Shown until the first thing to act on in Project tasks is in view: the composer, or the heading when it is locked.
+    const heading = root?.querySelector('[data-task-composer]') ?? root?.querySelector('[data-tasks-heading]');
+    if (!root || !heading || typeof IntersectionObserver === 'undefined') return;
+    const watch = new IntersectionObserver(([e]) => setTasksBelow(e.intersectionRatio < 1 && e.boundingClientRect.bottom > (e.rootBounds?.bottom ?? 0)), { root, threshold: [0, 1] });
+    watch.observe(heading);
+    return () => watch.disconnect();
+  }, [remote, pos]);
   const hadFocus = useRef(false);
   const ownedMenu = `[data-menu-owner="${CSS.escape(id)}"]`;
   const didInitialFocus = useRef(false);
@@ -282,15 +296,17 @@ function NotesPopover({
     };
   }, [trigger, dismiss, closeWithFlush, ownedMenu]);
 
-  // Above the status bar's button, its right edge with the button's, kept 8px inside the window. Follows resize and
-  // the button's own width as the counts change.
+  // Above the status bar's right end, its right edge with the end of Project health (the last of the bar's own items),
+  // so it rises over the Inspector rather than the canvas being worked on, kept 8px inside the window. Follows resize
+  // and the buttons' widths as the counts change.
   useLayoutEffect(() => {
     const place = () => {
       const el = box.current;
       const a = trigger.current?.getBoundingClientRect();
       if (!el || !a) return;
+      const end = trigger.current?.parentElement?.querySelector('.problems')?.getBoundingClientRect().right ?? a.right;
       const w = el.offsetWidth;
-      const left = Math.max(8, Math.min(a.right - w, window.innerWidth - w - 8));
+      const left = Math.max(8, Math.min(Math.max(a.right, end) - w, window.innerWidth - w - 8));
       const top = Math.max(8, a.top - el.offsetHeight - 6);
       setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }));
     };
@@ -319,18 +335,22 @@ function NotesPopover({
   const notesList = !currentNotes ? (
     <p className="share-quiet notes-empty">Reading the notes…</p>
   ) : open.length === 0 && done.length === 0 ? (
-    <p className="share-quiet notes-empty">No notes yet. Pin one to what is selected, or to the page, for whoever works on it next.</p>
+    // The host's composer above says where a note goes; a guest, who may not be able to leave one, is told there are none.
+    remote ? <p className="share-quiet notes-empty">No notes yet.</p> : null
   ) : (
     <>
       <ul className="notes-list" aria-label="Open notes">
-        {open.length === 0 ? <li className="share-quiet notes-empty">Every note is resolved.</li> : open.map((n) => <NoteRow key={n.id} note={n} manage={canManage} onJump={() => dismiss('none')} />)}
+        {open.length === 0 ? <li className="share-quiet notes-empty">Every note is resolved.</li> : open.map((n) => <NoteRow key={n.id} note={n} manage={canManage} onJump={() => dismiss('destination')} />)}
       </ul>
       {done.length > 0 && (
         <details className="notes-done">
-          <summary>Resolved ({done.length})</summary>
+          <summary>
+            <ChevronRight className="notes-done-mark" aria-hidden="true" />
+            Resolved ({done.length})
+          </summary>
           <ul className="notes-list" aria-label="Resolved notes">
             {done.map((n) => (
-              <NoteRow key={n.id} note={n} manage={canManage} onJump={() => dismiss('none')} />
+              <NoteRow key={n.id} note={n} manage={canManage} onJump={() => dismiss('destination')} />
             ))}
           </ul>
         </details>
@@ -393,6 +413,21 @@ function NotesPopover({
     >
       <div className="share-head">
         <h2 id={`${id}-title`}>{remote ? 'Notes' : 'Notes & tasks'}</h2>
+        {!remote && tasksBelow && (
+          <button
+            type="button"
+            className="notes-tasks-jump"
+            aria-label={openTasks ? `Go to Project tasks, ${openTasks} to do` : 'Go to Project tasks'}
+            onClick={() => {
+              const heading = scroller.current?.querySelector<HTMLElement>('[data-tasks-heading]');
+              heading?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+              heading?.focus({ preventScroll: true });
+            }}
+          >
+            {openTasks ? `Tasks · ${openTasks} to do` : 'Tasks'}
+            <ArrowDown aria-hidden="true" />
+          </button>
+        )}
         <Tooltip label="Close">
           <button type="button" className="icon-btn" aria-label="Close" onClick={() => closeWithFlush('trigger')}>
             <X />
@@ -408,15 +443,15 @@ function NotesPopover({
         </div>
       ) : (
         <div className="share-body notes-combined-body">
-          <div className="share-scroll notes-combined-scroll">
+          <div ref={scroller} className="share-scroll notes-combined-scroll">
             <section className="notes-part" aria-labelledby={`${id}-notes-heading`} data-notes-part>
               <div className="notes-part-head">
                 <StickyNote aria-hidden="true" />
                 <h3 id={`${id}-notes-heading`}>Pinned notes</h3>
-                {currentNotes && <span className="notes-part-count">{open.length > 0 ? `${open.length} open` : list.length > 0 ? 'All resolved' : 'None yet'}</span>}
+                {currentNotes && list.length > 0 && <span className="notes-part-count">{open.length > 0 ? `${open.length} open` : 'All resolved'}</span>}
               </div>
               <NoteForm locked={!canAdd} />
-              <div className="notes-part-list">{notesList}</div>
+              {notesList && <div className="notes-part-list">{notesList}</div>}
             </section>
             <ProjectTasks
               heading="Project tasks"
@@ -439,7 +474,8 @@ function NotesPopover({
 function NoteForm({ locked }: { locked: boolean }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
-  const counterId = useId();
+  const formId = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
   const where = useStore((s) => {
     const place = notePlaceNow(s);
     const st = s.snapshot?.state;
@@ -454,31 +490,46 @@ function NoteForm({ locked }: { locked: boolean }) {
   useEffect(() => registerUnsent(() => (unsent.current.text.trim() ? { label: unsent.current.where ? `Note on ${unsent.current.where}` : 'Note', text: unsent.current.text, ...(unsent.current.sending ? { uncertain: true } : {}) } : null)), []);
   const length = [...text.normalize('NFC').replace(/\s+/gu, ' ').trim()].length;
   const usable = normalizeNoteText(text) !== null;
+  const over = length > NOTE_TEXT_MAX;
+  // The count shows once the note nears its limit (as the GOV.UK character count does), so an empty field is not a
+  // "0/280"; past it, the count becomes the reason the note can't be pinned yet.
+  const near = length >= NOTE_TEXT_MAX * 0.8;
   const send = async () => {
     if (locked || !usable || sending) return;
     setSending(true);
+    const from = document.activeElement;
     const kept = await addNote(text);
     setSending(false);
-    if (kept) setText('');
+    if (!kept) return;
+    setText('');
+    // Pinned with the button, which goes with the text: the field takes focus for the next, as after Enter.
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (field.current?.isConnected && (!at || at === document.body || at === from || at === field.current.closest('[role="dialog"]'))) field.current.focus();
+    });
   };
   // Nothing to show while notes are off and nothing was written; a draft stays visible, read-only.
   if (locked && !text) return null;
+  const typed = text.trim().length > 0;
   return (
     <form
-      className="notes-form"
+      className={`notes-form${typed ? ' typed' : ''}`}
       onSubmit={(e) => {
         e.preventDefault();
         void send();
       }}
     >
       <textarea
+        ref={field}
+        className="textarea"
         aria-label="New note"
-        aria-describedby={counterId}
-        rows={2}
+        aria-describedby={`${formId}-where ${formId}-limit${over ? ` ${formId}-over` : ''}`}
+        aria-invalid={over || undefined}
+        rows={1}
         value={text}
         // What is typed while a note is being sent would be lost when the field empties for it.
         readOnly={sending || locked}
-        placeholder={where ? 'Swap this photo, check this price…' : 'Open a page to leave a note on it.'}
+        placeholder={where ? 'Add a note' : 'Open a page to leave a note on it'}
         disabled={!where}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -490,13 +541,32 @@ function NoteForm({ locked }: { locked: boolean }) {
         }}
       />
       <div className="notes-form-foot">
-        <span className="share-quiet notes-where">{where ? `On ${where}` : 'No page shown'}</span>
-        <span id={counterId} className={`share-quiet notes-count${length > NOTE_TEXT_MAX ? ' over' : ''}`} aria-live="polite">
-          {length}/{NOTE_TEXT_MAX}
+        <span id={`${formId}-where`} className="share-quiet notes-where">
+          {where ? `Pins to ${where}` : 'No page shown'}
         </span>
-        <button type="submit" className="btn btn-sm btn-primary" disabled={locked || !where || !usable || sending}>
-          Pin note
-        </button>
+        <span id={`${formId}-limit`} className="sr-only">
+          Up to {NOTE_TEXT_MAX} characters.
+        </span>
+        {over ? (
+          <span id={`${formId}-over`} className="notes-count over">
+            {length - NOTE_TEXT_MAX} too many
+          </span>
+        ) : (
+          near && (
+            <span className="share-quiet notes-count" aria-hidden="true">
+              {length} / {NOTE_TEXT_MAX}
+            </span>
+          )
+        )}
+        {/* Said once the note nears its limit, not at every keystroke from the first. */}
+        <span className="sr-only" aria-live="polite">
+          {over ? `${length - NOTE_TEXT_MAX} characters too many` : near ? `${NOTE_TEXT_MAX - length} characters left` : ''}
+        </span>
+        {typed && (
+          <button type="submit" className="btn btn-sm" aria-disabled={locked || !where || !usable || sending ? true : undefined} aria-describedby={over ? `${formId}-over` : undefined}>
+            Pin note
+          </button>
+        )}
       </div>
     </form>
   );
@@ -504,62 +574,89 @@ function NoteForm({ locked }: { locked: boolean }) {
 
 function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; onJump: () => void }) {
   const place = useStore((s) => (s.snapshot ? notePlaceLabel(s.snapshot.state, note) : ''));
+  // Who left it says something only when it wasn't the author reading the list: a guest's note, or any note to a guest.
+  const byline = useStore((s) => (isRemoteShell(s) || note.authorRole !== 'host' ? note.authorName : null));
   // A collection's index is no request's place, and an entry is the host's to change (#2186): offered only while there is one to ask about.
   const entryAsk = useStore((s) => note.pageId === undefined && !!s.snapshot && noteHandoff(s.snapshot.state, note, isRemoteShell(s)) !== null);
   const [busy, setBusy] = useState(false);
-  const run = async (fn: () => Promise<boolean>) => {
+  const rowRef = useRef<HTMLLIElement>(null);
+  /**
+   * Resolve, open again, or delete; then, if the focus went with the row, put it where the keyboard left off: on this
+   * note's box in its new list (or the Resolved fold's summary while that is folded), or after a delete on the next
+   * note's box, or the composer. Never taken back from wherever the author went meanwhile.
+   */
+  const run = async (fn: () => Promise<boolean>, then: 'follow' | 'next') => {
+    const li = rowRef.current;
+    const box = li?.closest<HTMLElement>('[role="dialog"]') ?? null;
+    const near = (li?.nextElementSibling ?? li?.previousElementSibling) as HTMLElement | null;
+    const nextId = then === 'next' ? near?.dataset.note : note.id;
     setBusy(true);
-    await fn();
+    const ok = await fn();
     setBusy(false);
+    if (!ok || !box) return;
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!box.isConnected || (at && at !== document.body && at !== box)) return;
+      const check = nextId ? box.querySelector<HTMLElement>(`[data-note="${CSS.escape(nextId)}"] input[type='checkbox']`) : null;
+      const folded = check?.closest('details:not([open])');
+      (folded?.querySelector<HTMLElement>('summary') ?? check ?? box.querySelector<HTMLElement>('.notes-form textarea'))?.focus();
+    });
   };
   return (
-    <li className={`notes-row${note.resolved ? ' resolved' : ''}`}>
+    <li ref={rowRef} className={`notes-row list-row${note.resolved ? ' resolved' : ''}`} data-note={note.id}>
       {manage && (
         <Tooltip label={note.resolved ? 'Open again' : 'Resolve'}>
-          <input type="checkbox" aria-label={note.resolved ? 'Resolved: open it again' : 'Resolve'} checked={note.resolved} disabled={busy} onChange={(e) => void run(() => resolveNote(note.id, e.target.checked))} />
+          <input type="checkbox" className="row-check" aria-label={note.resolved ? `Resolved: ${note.text}. Open it again` : `Resolve: ${note.text}`} checked={note.resolved} disabled={busy} onChange={(e) => void run(() => resolveNote(note.id, e.target.checked), 'follow')} />
         </Tooltip>
       )}
-      <Tooltip label={`Go to ${place}${note.viewportWidth !== undefined ? ` at ${noteWidthLabel(note.viewportWidth)}` : ''}`}>
-        <button
-          type="button"
-          className="notes-jump"
-          onClick={() => {
-            onJump();
-            const now = getState().notes?.notes.find((n) => n.id === note.id) ?? note;
-            if (now.pageId === undefined) void jumpToCollectionNote(now);
-            else jumpToNote(now);
-          }}
-        >
-          <span className="notes-body">{note.text}</span>
-          <span className="notes-meta">
-            {note.authorName} · {noteAge(note.createdAt)} · {place}
-            {note.viewportWidth !== undefined && ` · ${noteWidthLabel(note.viewportWidth)}`}
+      {/* No tooltip: the row already prints where it goes, and one would only cover the next row. */}
+      <button
+        type="button"
+        className="notes-jump"
+        onClick={() => {
+          onJump();
+          const now = getState().notes?.notes.find((n) => n.id === note.id) ?? note;
+          if (now.pageId === undefined) void jumpToCollectionNote(now);
+          else jumpToNote(now);
+        }}
+      >
+        <span className="notes-body">{note.text}</span>
+        {/* Where it leads first, as a task's link does; then when, who (if not you), and a width other than the desktop's. */}
+        <span className="notes-meta">
+          <span className="notes-place">
+            <ArrowUpRight aria-hidden="true" />
+            {place}
           </span>
-        </button>
-      </Tooltip>
-      {/* Fix with AI (#2000): the AI panel opens on the note's element or page with a request about it, never sent. */}
-      {!note.resolved && (note.pageId !== undefined || entryAsk) && (
-        <AiHandoffButton
-          label="Fix with AI"
-          iconOnly
-          className="icon-btn notes-ai"
-          request={() => {
-            // The note as it is now: one deleted or resolved since this row was drawn asks for nothing.
-            const s = getState();
-            const now = s.notes?.notes.find((n) => n.id === note.id);
-            const h = s.snapshot && now ? noteHandoff(s.snapshot.state, now, isRemoteShell(s)) : null;
-            if (h) onJump();
-            return h;
-          }}
-        />
-      )}
-      {manage && (
-        <Tooltip label="Delete note">
-          <button type="button" className="icon-btn notes-delete" aria-label="Delete note" disabled={busy} onClick={() => void run(() => deleteNote(note.id))}>
-            <Trash2 />
-          </button>
-        </Tooltip>
-      )}
+          {` · ${noteAge(note.createdAt)}`}
+          {byline && ` · ${byline}`}
+          {note.viewportWidth !== undefined && note.viewportWidth !== VIEWPORT_PRESETS.desktop && ` · ${noteWidthLabel(note.viewportWidth)}`}
+        </span>
+      </button>
+      <div className="row-actions">
+        {/* Fix with AI (#2000): the AI panel opens on the note's element or page with a request about it, never sent. */}
+        {!note.resolved && (note.pageId !== undefined || entryAsk) && (
+          <AiHandoffButton
+            label="Fix with AI"
+            iconOnly
+            className="icon-btn sm notes-ai"
+            request={() => {
+              // The note as it is now: one deleted or resolved since this row was drawn asks for nothing.
+              const s = getState();
+              const now = s.notes?.notes.find((n) => n.id === note.id);
+              const h = s.snapshot && now ? noteHandoff(s.snapshot.state, now, isRemoteShell(s)) : null;
+              if (h) onJump();
+              return h;
+            }}
+          />
+        )}
+        {manage && (
+          <Tooltip label="Delete note">
+            <button type="button" className="icon-btn sm notes-delete" aria-label={`Delete note: ${note.text}`} disabled={busy} onClick={() => void run(() => deleteNote(note.id), 'next')}>
+              <Trash2 />
+            </button>
+          </Tooltip>
+        )}
+      </div>
     </li>
   );
 }
