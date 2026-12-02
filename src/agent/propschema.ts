@@ -10,6 +10,7 @@ import { TABLE_LIMITS } from '@engine/table';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { requiredHint } from '@shared/required';
 import { MAX_FILE_URL } from '@shared/video';
+import { listsEntries } from '@shared/entry-feed';
 
 export type JsonSchema = Record<string, unknown>;
 
@@ -226,9 +227,14 @@ export function writableProp(s: PropSchema): boolean {
   return !(s.type === 'list' && s.feed);
 }
 
+/** An entry feed's `entry` property, for the model: the one entry it pins by ID, or empty for the automatic choice. */
+const PINNED_ENTRY =
+  'Pinned entry: the entryId (en_…, from list_collection_entries) of one published entry of the chosen collection to show in place of the automatic choice, whatever the category and tag; "" for automatic.';
+
 export function propsJsonSchema(def: Pick<ComponentDefinition, 'properties'>): JsonSchema {
   const properties: Record<string, JsonSchema> = {};
-  for (const [k, s] of Object.entries(def.properties)) if (writableProp(s)) properties[k] = propJsonSchema(s);
+  const pins = listsEntries(def);
+  for (const [k, s] of Object.entries(def.properties)) if (writableProp(s)) properties[k] = pins && k === 'entry' && s.type === 'string' ? { ...propJsonSchema(s), description: PINNED_ENTRY } : propJsonSchema(s);
   return { type: 'object', properties, additionalProperties: false };
 }
 

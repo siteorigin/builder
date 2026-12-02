@@ -1,7 +1,7 @@
 /** Read-only helpers over the project state for the editor UI. */
 import type { ComponentDefinition, ElementRef, GraphNode, InstanceNode, ListProp, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { propBindingValue } from '@shared/bindings';
-import { entryQuery, feedLimit, feedRows } from '@shared/entry-feed';
+import { ENTRY_QUERY_PROPS, entryQuery, feedLimit, feedRows } from '@shared/entry-feed';
 import { isBinding, isEntryBinding, refKey } from '@shared/types';
 import { displayName, enclosingRepeatProp, findParent, isEmptyLayout } from '@engine/tree';
 import { definitionRole } from '@engine/insert-role';
@@ -198,8 +198,8 @@ export function placedFeedRows(
     // A filter read from each entry can show any of the collection's entries on one page or another (and a collection
     // read from each entry, any collection's).
     const bound = (k: string) => isEntryBinding(props[k]);
-    if (['collection', 'category', 'tag', 'count'].some(bound)) {
-      const widened = { category: bound('category') ? '' : query.category, tag: bound('tag') ? '' : query.tag };
+    if (ENTRY_QUERY_PROPS.some(bound)) {
+      const widened = { category: bound('category') ? '' : query.category, tag: bound('tag') ? '' : query.tag, ...(query.entry ? { entry: query.entry } : {}) };
       const ids = bound('collection') ? Object.keys(state.collections ?? {}).sort() : [query.collection];
       return ids.flatMap((collection) => feedRows(state, { feed: 'entries' }, { entry, query: { collection, ...widened } }));
     }

@@ -16,7 +16,7 @@ import { resolveArchivePreset } from '@shared/archive-presets';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { listCellLabel, listCellText, listFieldRows } from '@shared/list-field';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
-import { entryQuery, feedRows } from '@shared/entry-feed';
+import { entryQuery, feedRows, pinState } from '@shared/entry-feed';
 import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder, websiteShellMarks } from '@engine/tree';
 import { englishLanguageName, shellLanguages, shellMarkFor } from '@shared/shell-languages';
 import { isCalendarDate } from '@shared/dates';
@@ -1316,10 +1316,27 @@ const PICTURE_SECTIONS: ReadonlySet<string> = new Set(['media.gallery', 'media.c
  */
 const PICTURE_ROWS: Readonly<Record<string, { node: string; field: string }>> = { 'logos.strip': { node: 'md-logo', field: 'logo' } };
 
+/**
+ * What brings back a feed's pinned entry that cannot show (see pinState), for a finding about its section being empty;
+ * undefined when it pins none, or one that shows.
+ */
+function pinFix(state: ProjectState, def: ComponentDefinition, props: Record<string, unknown>, entry?: { collectionId: string; entryId: string }): string | undefined {
+  const query = entryQuery(def.properties, props);
+  const why = pinState(state, query, entry ? { entry } : {});
+  if (why === 'none' || why === 'shown') return undefined;
+  const title = query.entry ? findEntry(state, query.entry)?.entry.title : undefined;
+  const pinned = title ? `Its pinned entry, “${title}”,` : 'Its pinned entry';
+  const reason = { missing: 'no longer exists', elsewhere: 'is in another collection', draft: 'is a draft', unlisted: 'has no page on the site', here: 'is the entry this page shows' }[why];
+  return `${pinned} ${reason}: ${why === 'draft' ? 'publish it, pin another' : 'pin another'} or set it back to Automatic`;
+}
+
 /** What fills a design's content list, for a finding about it being empty. */
-function listFix(n: GraphNode & { kind: 'instance' }, prop: string, schema: Extract<PropSchema, { type: 'list' }>, pictures = true): { what: string; fix: string } {
+function listFix(state: ProjectState, n: GraphNode & { kind: 'instance' }, prop: string, schema: Extract<PropSchema, { type: 'list' }>, pictures = true, entry?: { collectionId: string; entryId: string }): { what: string; fix: string } {
   const what = ((typeof schema.label === 'string' && schema.label.trim()) || 'items').toLowerCase();
   if (n.listSources && Object.hasOwn(n.listSources, prop)) return { what: 'entries', fix: 'Add entries to the collection it shows, or show another one' };
+  const def = schema.feed === 'entries' ? state.components[n.definitionId] : undefined;
+  const pinned = def ? pinFix(state, def, n.props, entry) : undefined;
+  if (pinned) return { what, fix: pinned };
   if (schema.feed) return { what, fix: `It fills itself from the site’s ${what}: add some` };
   if (schema.pageTeaser) return { what, fix: 'Choose the pages it links to' };
   if (pictures && Object.values(schema.fields).some((f) => f.type === 'image')) return { what, fix: `Choose its ${what} from Assets` };
@@ -1402,7 +1419,7 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
       const placed = state.components[n.definitionId];
       const list = placed ? listOf(placed) : null;
       if (!placed || !list || hidden()) return;
-      const { what, fix } = listFix(n, list.prop, list.schema, placed.kind !== 'code' || PICTURE_SECTIONS.has(placed.componentId));
+      const { what, fix } = listFix(state, n, list.prop, list.schema, placed.kind !== 'code' || PICTURE_SECTIONS.has(placed.componentId), entry);
       const connected = n.listSources && Object.hasOwn(n.listSources, list.prop) ? list.prop : undefined;
       const connectedNeeds = connected === undefined ? undefined : list.schema.pageTeaser?.link;
       open.push({ found: { nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: '', what, fix }, filled: false, instance: n, read: false, connected, connectedNeeds, slots: scope.slots?.length ?? 0 });

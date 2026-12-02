@@ -431,7 +431,7 @@ export function checkProps(
       if (Array.isArray(v) && !v.length) continue;
       issues.push({
         field: `${path}.${k}`,
-        message: `"${k}" fills itself from a collection's published entries. Leave it out; choose which with collection, category, tag and count instead.`
+        message: `"${k}" fills itself from a collection's published entries. Leave it out; choose which with collection, category, tag and count (or pin one entry with entry, where the component has it) instead.`
       });
       continue;
     }

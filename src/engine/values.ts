@@ -685,7 +685,7 @@ export function normalizeProp(schema: PropSchema, v: unknown, state: ProjectStat
     if (!Array.isArray(v)) fail(`${label}: expected a list.`);
     if (schema.feed) {
       // Its items are a collection's entries, worked out where it is placed; there is nothing to store.
-      if (v.length) fail(`${label} fills itself from a collection's published entries; choose which with its collection, category, tag and count instead of items.`);
+      if (v.length) fail(`${label} fills itself from a collection's published entries; choose which with its collection, category, tag and count (or pin one entry with entry) instead of items.`);
       return [];
     }
     if (schema.max !== undefined && v.length > schema.max) fail(`${label}: at most ${schema.max} items.`);

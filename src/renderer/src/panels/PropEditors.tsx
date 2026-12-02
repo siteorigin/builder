@@ -45,8 +45,8 @@ import { pagesToAdd, teaserFieldNote } from '../lib/page-teasers';
 import type { PictureStandIn } from '../lib/sharing';
 import { effectiveItem, teaserPage } from '@shared/page-teasers';
 import { isCalendarDate } from '@shared/dates';
-import { entryQuery, feedCollection, feedLimit, hasCollections, listedEntries, publishedEntries, termsNamed, type EntryQuery } from '@shared/entry-feed';
-import { findEntry, hasDetailPages } from '@shared/collections';
+import { ENTRY_QUERY_PROPS, entryQuery, feedCollection, feedLimit, hasCollections, listedEntries, pinState, publishedEntries, termsNamed, type EntryQuery, type PinState } from '@shared/entry-feed';
+import { entryPickerLabel, entryTitleCounts, findEntry, hasDetailPages, isDraftEntry } from '@shared/collections';
 import { linkIndexes } from '../lib/link-indexes';
 import { linkableEntries } from '../lib/linkable-entries';
 import { openPost, selectPage } from '../lib/actions';
@@ -3067,14 +3067,15 @@ function openContentPanel() {
   setState({ leftTab: 'posts' });
 }
 
-/** The properties of a post feed's placement that name a collection and its terms, chosen by name (see FeedQueryField). */
-export const FEED_QUERY_PICKS = ['collection', 'category', 'tag'] as const;
+/** The properties of a post feed's placement that name a collection, its terms and a pinned entry, chosen by name (see FeedQueryField). */
+export const FEED_QUERY_PICKS = ['collection', 'category', 'tag', 'entry'] as const;
 export type FeedQueryPick = (typeof FEED_QUERY_PICKS)[number];
 
 /**
- * A post feed's collection, category or tag, chosen by name from the project's collections and their terms rather
- * than typed as an ID. Empty is the default: the blog (in a layout, the entry's own collection), every category, every
- * tag. A value that names nothing in the project stays listed, marked as not found, until another is chosen.
+ * A post feed's collection, category, tag or pinned entry, chosen by name from the project's collections, their terms
+ * and their published entries rather than typed as an ID. Empty is the default: the blog (in a layout, the entry's own
+ * collection), every category, every tag, the automatic choice. A value that names nothing in the project stays listed,
+ * marked as not found, until another is chosen; a pinned entry that cannot show says why.
  */
 export function FeedQueryField({ prop, label, value, query: own, layout, state, onChange }: { prop: FeedQueryPick; label: string; value: unknown; query: EntryQuery; layout?: { collectionId: string; nodeId: string; properties: Record<string, PropSchema> }; state: ProjectState; onChange: (v: string) => void }) {
   const current = typeof value === 'string' ? value.trim() : '';
@@ -3094,6 +3095,19 @@ export function FeedQueryField({ prop, label, value, query: own, layout, state, 
       .map((c) => ({ value: c.settings.id, label: c.settings.name }))
       .sort((a, b) => a.label.localeCompare(b.label));
     options = [{ value: '', label: !all.length ? 'No collection yet' : layoutOf ? `This entry’s collection${auto ? ` (${auto.settings.name})` : ''}` : auto ? `The blog (${auto.settings.name})` : 'The blog' }, ...all];
+  } else if (prop === 'entry') {
+    // The collection's published entries, by title (and address where two share one); with no collection, nothing to pin.
+    if (!collection && !current) return null;
+    const listed = collection ? publishedEntries(state, collection) : [];
+    const titles = collection ? entryTitleCounts(collection) : undefined;
+    options = [{ value: '', label: 'Automatic' }, ...listed.map((e) => ({ value: e.id, label: entryPickerLabel(collection!, e, titles) }))];
+    if (current && !listed.some((e) => e.id === current)) {
+      // A pin that cannot show stays selected, saying why, until another is chosen or it is set back to automatic.
+      const found = findEntry(state, current);
+      const why = !found ? 'no longer exists' : found.collection.settings.id !== collection?.settings.id ? `in ${found.collection.settings.name}` : isDraftEntry(found.entry) ? 'draft' : 'no page on the site';
+      options.push({ value: current, label: `${found ? `“${found.entry.title}”` : `“${current}”`} (${why})` });
+    }
+    hint = current ? 'Shown in place of the automatic choice, whatever the category and tag.' : collection && !listed.length ? `Nothing in ${collection.settings.name} is published yet.` : undefined;
   } else {
     // With no collection (none at all, or one that is not there) there is nothing to filter: the list above says so
     // and offers the fix.
@@ -3263,7 +3277,7 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
     const shown = layoutId && sample?.entryId ? sampleQuery(state, layoutId, sample.entryId, sample.nodeId, properties) : undefined;
     const query = shown ?? entryQuery(properties, props);
     // A layout read of the entry with no entry to read it on: the rows are every entry's, so no count is given.
-    const unread = !!layoutId && !shown && ['collection', 'category', 'tag', 'count'].some((k) => isEntryBinding(props[k]));
+    const unread = !!layoutId && !shown && ENTRY_QUERY_PROPS.some((k) => isEntryBinding(props[k]));
     const where = layoutId ? { entry: { collectionId: layoutId, entryId: sample?.entryId ?? '' } } : {};
     const collection = feedCollection(state, query, where);
     const named = collection?.settings.name ?? 'the blog';
@@ -3293,20 +3307,30 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
     const inWords = query.category ? `in ${termWords('categories', query.category)}` : '';
     const taggedWords = query.tag ? `tagged ${termWords('tags', query.tag)}` : '';
     // A filter read from each entry (in a layout) is changed in Entry content, never cleared from here.
-    const bound = (prop: 'category' | 'tag') => isEntryBinding(props[prop]);
+    const bound = (prop: string) => isEntryBinding(props[prop]);
     // How many could show with `patch` applied: a fix is offered only when it would fill the list.
     const after = (patch: Partial<EntryQuery>) => (collection ? listedEntries(state, { ...query, ...patch, count: undefined }, where).entries.length : 0);
-    const fix = (patch: Partial<EntryQuery>, words: string): ComputedEmpty['action'] => (setProps && after(patch) > 0 && !(Object.keys(patch) as Array<'category' | 'tag'>).some(bound) ? { label: words, run: () => setProps(patch, words) } : undefined);
+    const fix = (patch: Partial<EntryQuery>, words: string): ComputedEmpty['action'] => (setProps && after(patch) > 0 && !Object.keys(patch).some(bound) ? { label: words, run: () => setProps(patch, words) } : undefined);
     const another = 'Publish another entry to fill it.';
     const filterFix = (patch: Partial<EntryQuery>, words: string, text: string): ComputedEmpty => {
       const action = fix(patch, words);
       if (action) return { text, action };
       // Clearing it would not help: in a layout, the page's own entry is all there is; or the filter is read from each
       // entry.
-      if ((Object.keys(patch) as Array<'category' | 'tag'>).some(bound)) return { text: `${text} That filter is read from each entry, in Entry content.` };
+      if (Object.keys(patch).some(bound)) return { text: `${text} That filter is read from each entry, in Entry content.` };
       return { text: `${text} ${another}`, action: { label: 'Open Content', run: openContentPanel } };
     };
     const both = !!(query.category && query.tag);
+    // A pinned entry stands in for the automatic choice: when it cannot show, the list is empty for that reason alone.
+    const pin = pinState(state, query, where);
+    const pinned = query.entry ? findEntry(state, query.entry) : undefined;
+    const pinWords: Partial<Record<PinState, string>> = {
+      missing: 'The pinned entry no longer exists.',
+      elsewhere: `The pinned entry, “${pinned?.entry.title}”, is in ${pinned?.collection.settings.name}, not ${named}.`,
+      draft: `The pinned entry, “${pinned?.entry.title}”, is a draft. Publish it to show it here.`,
+      unlisted: `The pinned entry, “${pinned?.entry.title}”, has no page on the site.`,
+      here: 'The pinned entry is the one this page shows, and a list leaves that one out.'
+    };
     const empty: ComputedEmpty = !hasCollections(state)
       ? { text: 'This site has no blog or other collection yet. Start one in Content.', action: { label: 'Open Content', run: openContentPanel } }
       : !collection
@@ -3315,7 +3339,9 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
           : setProps && fallback && listedEntries(state, { ...query, collection: '', count: undefined }, where).entries.length > 0
             ? { text: `There is no collection called “${query.collection}”.`, action: { label: `Use ${fallback.settings.name} instead`, run: () => setProps({ collection: '' }, `Show ${fallback.settings.name}`) } }
             : { text: `There is no collection called “${query.collection}”. Choose one under Which entries.` }
-        : missingTerm('categories', query.category)
+        : pinWords[pin]
+          ? filterFix({ entry: '' }, 'Use automatic', pinWords[pin]!)
+          : missingTerm('categories', query.category)
           ? filterFix({ category: '' }, 'Show every category', `${named} has no category called “${query.category}”.`)
           : missingTerm('tags', query.tag)
             ? filterFix({ tag: '' }, 'Show every tag', `${named} has no tag called “${query.tag}”.`)
@@ -3351,7 +3377,7 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
           single={single}
           // Said only of a collection that exists: with none, the box below says what is wrong. With nothing to show,
           // only where it fills from: the box names the filter.
-          source={!collection ? undefined : !raw.length ? `Fills itself from ${named}.` : single ? `Fills itself with the ${ordered ? 'first' : 'newest'} published entry of ${named}${filters ? ` ${filters}` : ''}.` : `Fills itself from ${named}${filters ? `, ${filters}` : ''}, ${ordered ? 'in collection order' : 'newest first'}.`}
+          source={!collection ? undefined : pin !== 'none' && raw.length ? `Shows the pinned entry, from ${named}.` : !raw.length ? `Fills itself from ${named}.` : single ? `Fills itself with the ${ordered ? 'first' : 'newest'} published entry of ${named}${filters ? ` ${filters}` : ''}.` : `Fills itself from ${named}${filters ? `, ${filters}` : ''}, ${ordered ? 'in collection order' : 'newest first'}.`}
           opens={single ? 'Select the entry to open it in Content.' : 'Select one to open it in Content.'}
           rule={`Drafts are left out${inLayout ? ', and so is the entry whose page shows the list' : ''}.`}
           empty={empty}
