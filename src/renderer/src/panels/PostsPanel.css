@@ -210,6 +210,9 @@
   .posts-source-note.is-failed { align-items: flex-start; background: var(--amber-soft); border-color: var(--amber); color: var(--text); }
   .posts-source-note.is-failed > svg { margin-top: 1px; color: var(--amber); }
   .posts-source-sync { flex: none; align-self: center; }
+  .posts-source-note.is-failed { flex-wrap: wrap; }
+  .posts-source-note.is-failed > .posts-source-text { flex: 1 1 calc(100% - 28px); }
+  .posts-source-note.is-failed > .posts-source-sync { margin-left: 21px; align-self: flex-start; }
   /* Add a collection (AddCollection), in the sidebar and, larger, in the centre. A starter is a card: identified by its
      glyph and words, so it takes .action-card's soft ring and lift, never a control's edge. The card is the list item;
      its button fills it, and the blog's option sits under the button as its sibling (never inside it), across a
