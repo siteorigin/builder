@@ -200,6 +200,39 @@ await shot('contrast-fail', `${PANEL} .ss-contrast .ss-pair.fail`, { before: () 
 await shot('contrast-flag', `${PANEL} .ss-color .ss-flag`, { themes: ['light'], before: () => scrollToEl(`${PANEL} .ss-color:has(.ss-flag)`, 160) });
 await mustApply([{ type: 'token.set', tokenId: 'color.brand', value: '#2b5d8a' }], 'Design capture: readable brand');
 
+// ---- Colour rows side by side: a see-through colour, and one that follows another ----
+await mustApply([{ type: 'token.set', tokenId: 'color.border', value: 'rgb(25 26 24 / 0.14)' }], 'Design capture: see-through border');
+await shot('color-rows', `${PANEL} .ss-color[data-token-id="color.border"]`, { before: () => scrollToEl(`${PANEL} .ss-color[data-token-id="color.border"]`, 160) });
+await mustApply([{ type: 'token.set', tokenId: 'color.border', value: null }], 'Design capture: plain border');
+
+// ---- Palette from brand, opened from its fold at the top of Colors ----
+await win.locator(`${PANEL} [data-testid="ss-harmony-fold"] > summary`).click();
+await pause(300);
+await shot('palette-open', `${PANEL} .ss-harmony`, { before: () => scrollToEl(`${PANEL} [data-testid="ss-harmony-fold"]`, 110) });
+await win.locator(`${PANEL} [data-testid="ss-harmony-fold"] > summary`).click();
+
+// ---- Type scale: the comparison and presets, opened from their fold ----
+{
+  const fold = `${PANEL} [data-testid="ss-scale-fold"]`;
+  const setOpen = (open) => win.evaluate(([sel, o]) => { const d = document.querySelector(sel); if (d) d.open = o; return !!d; }, [fold, open]);
+  if (await setOpen(true)) {
+    await pause(300);
+    await shot('scale-open', `${PANEL} .ss-scale-choices`, { before: () => scrollToEl(`${PANEL} .ss-scale`, 110) });
+    await setOpen(false);
+  } else console.log('scale fold missing:', await win.evaluate((s) => document.querySelector(s)?.outerHTML.slice(0, 200) ?? 'none', `${PANEL} .ss-scale`));
+}
+
+// ---- Shadows as CSS, switched from their group's heading ----
+{
+  const shadows = win.locator(`${PANEL} .ss-group[aria-label="Shadows"] .ss-group-head .ss-css-toggle`);
+  if (await shadows.count()) {
+    await shadows.click();
+    await pause(200);
+    await shot('shadows-css', `${PANEL} .ss-group[aria-label="Shadows"] .ss-css-area`, { themes: ['light'], before: () => scrollToEl(`${PANEL} .ss-group[aria-label="Shadows"]`, 110) });
+    await shadows.click();
+  }
+}
+
 // ---- Your own styles: one of each common kind, a very long name, a link, and one that is in use ----
 await mustApply(
   [
@@ -242,7 +275,7 @@ if (box) {
   await win.mouse.up();
   await pause(500);
 }
-await shot('narrow', PANEL, { themes: ['light'], before: () => scrollTo(0) });
+await shot('narrow', PANEL, { before: () => scrollTo(0) });
 
 // Put the theme's values back so a rerun starts clean.
 await apply(['color.brand', 'color.focus', 'text.h1', 'font.display', 'radius.md'].map((tokenId) => ({ type: 'token.set', tokenId, value: null })), 'Design capture: reset');
