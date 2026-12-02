@@ -605,7 +605,7 @@ describe('Markdown copies', () => {
     s = insert(s, home, d.news, { heading: 'Studio news' }).state;
     const md = files(s).get('static/index.html.md')!;
     expect(md).toContain(`[Spring pottery classes](https://example.com/studio${postRoute(s)})`);
-    expect(md).toContain(`### Studio news\n\n- [Services](https://example.com/studio/services/)\n  Classes ${SECRET}`);
+    expect(md).toContain(`### Studio news\n\n- [Services](https://example.com/studio/services/)\n  January 5, 2027\n  Classes ${SECRET}`);
     // Hidden from search engines, the article leaves the list: nothing of it is shown.
     const hidden = files(run(s, { type: 'page.update', pageId: services, noindex: true })).get('static/index.html.md')!;
     expect(hidden).toContain('### Studio news');

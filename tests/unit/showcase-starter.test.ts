@@ -101,6 +101,8 @@ describe('Component showcase starter', () => {
       const s = createStarterState('showcase', 'Showcase', false, theme.id);
       expect(Object.values(s.pages).filter((p) => p.article)).toEqual([]);
       expect(showcasePages(theme.id).find((p) => p.kind === 'blog')!.components.map((c) => c.componentId)).toEqual(['blog.featured', 'blog.grid', 'blog.list']);
+      const blog = Object.values(s.pages).find((p) => p.route === '/blog/')!;
+      expect(componentIds(s, placed(blog))).toEqual(['blog.featured', 'blog.grid', 'blog.list']);
     });
 
   it('fills empty images, galleries and carousels with the sample photos when asked, and generates', () => {

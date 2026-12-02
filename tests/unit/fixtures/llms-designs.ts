@@ -117,6 +117,7 @@ export function markdownDesigns(state: ProjectState) {
             b.el('card-item', 'li', { name: 'Card item', when: { $item: 'pageLink' } }, [
               b.el('card', 'article', { name: 'Card' }, [
                 b.link('card-title', { $item: 'pageLink' }, { $item: 'title' }, 'plain', { name: 'Title' }),
+                b.text('card-date', 'p', { $item: 'dateLabel' }, { name: 'Date', datetime: { $item: 'date' }, when: { $item: 'dateLabel' } }),
                 b.text('card-text', 'p', { $item: 'excerpt' }, { name: 'Excerpt', when: { $item: 'excerpt' } })
               ])
             ])

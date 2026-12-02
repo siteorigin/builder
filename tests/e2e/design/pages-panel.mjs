@@ -194,7 +194,7 @@ await pause(300);
     ['Gift vouchers', '/services/gift-vouchers/']
   ];
   const create = async (title, route, opts = {}, afterPageId) => {
-    const op = { type: 'page.create', title, route, starter: opts.article ? 'article' : 'intro', ...(opts.article ? { articleDate: opts.article } : {}), ...(afterPageId ? { afterPageId } : {}) };
+    const op = { type: 'page.create', title, route, starter: 'intro', ...(opts.article ? { articleDate: opts.article } : {}), ...(afterPageId ? { afterPageId } : {}) };
     const r = await apply([op], `Add ${title}`);
     if (!r?.ok) throw new Error(`could not add page ${title}: ${JSON.stringify(r?.error)}`);
     const id = r.results?.[0]?.pageId;
