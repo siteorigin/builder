@@ -1,5 +1,5 @@
-// Fix with AI and Optimize with AI (#599): a Search & AI readiness finding, a Project health warning, or a page's or
-// entry's Search & sharing previews, open the AI chat with the request in the message box and the scope it needs: the page it is about, or the
+// Fix with AI (#599) and Write or Improve with AI (#3109): a Search & AI readiness finding, a Project health warning, or
+// a page's or entry's search title or description, open the AI chat with the request in the message box and the scope it needs: the page it is about, or the
 // whole site. Nothing is sent, and a message already being written is never replaced.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ElementRef, ProjectState } from '@shared/types';
@@ -9,7 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { runSeoAudit } from '@engine/seo-audit';
 import { withTypedSeo } from '../../src/renderer/src/lib/seo-preview';
-import { archiveHandoff, diagnosticHandoff, findingHandoff, guestCanSend, previewHandoff, type SeoHandoff } from '../../src/renderer/src/lib/seoHandoff';
+import { archiveHandoff, diagnosticHandoff, findingHandoff, guestCanSend, previewHandoff, seoFieldActionLabel, type SeoHandoff } from '../../src/renderer/src/lib/seoHandoff';
 import { validateState } from '@engine/validate';
 
 const newConversation = vi.fn();
@@ -84,7 +84,7 @@ describe('the request for a finding', () => {
     (damaged.pages[contact] as { title?: unknown }).title = undefined;
     expect(() => findingHandoff(damaged, finding('SEO_DESCRIPTION_MISSING', pageSeo(about, 'description')))).not.toThrow();
     expect(findingHandoff(damaged, finding('SEO_DESCRIPTION_MISSING', pageSeo(about, 'description')))).toBeNull();
-    expect(previewHandoff(damaged, { kind: 'page', pageId: about })).toBeNull();
+    expect(previewHandoff(damaged, { kind: 'page', pageId: about }, 'title')).toBeNull();
   });
 
   it('turns the audit’s own findings into requests, a post’s about that post alone', () => {
@@ -137,7 +137,7 @@ describe('the request for a finding', () => {
     const synced = structuredClone(posted);
     (synced.collections.posts.settings as { sourceId?: string }).sourceId = 'src_1';
     for (const f of found) expect(findingHandoff(synced, f)).toBeNull();
-    expect(previewHandoff(synced, { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' })).toBeNull();
+    expect(previewHandoff(synced, { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' }, 'description')).toBeNull();
     const theirs = runSeoAudit(synced).filter((x) => x.owner?.kind === 'entry');
     expect(theirs.map((f) => f.code)).toEqual(expect.arrayContaining(['SEO_ENTRY_HEADING_SKIP', 'SEO_LINK_TEXT_GENERIC']));
     for (const f of theirs) expect(f.aiFixable, f.code).toBe(false);
@@ -169,55 +169,90 @@ describe('the request for a finding', () => {
   });
 });
 
-describe('the request for the Search & sharing previews', () => {
-  it('asks to improve a page’s search title and meta description, on that page', () => {
-    expect(previewHandoff(base, { kind: 'page', pageId: about })).toEqual({ mode: 'edit', scope: 'page', pageId: about, text: 'Read the “About” page and improve its search title and meta description for search results, link previews and AI answers' });
-    expect(previewHandoff(base, { kind: 'page', pageId: 'pg_gone' })).toBeNull();
-  });
-
-  it('names the page it is about, whichever page that is', () => {
-    expect(previewHandoff(base, { kind: 'page', pageId: contact })).toEqual({ mode: 'edit', scope: 'page', pageId: contact, text: 'Read the “Contact” page and improve its search title and meta description for search results, link previews and AI answers' });
-  });
-
-  it('asks for an edit of a post’s search settings, quoting only what is typed there and not saved', () => {
-    const r = applyOperations(base, [
+describe('the request for a search title or description (#3109)', () => {
+  const post = (extra: Record<string, unknown> = {}) =>
+    applyOperations(base, [
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt: '2027-03-02', excerpt: 'Wheel classes.' }
-    ]);
-    const subject = { kind: 'entry' as const, collectionId: 'posts', entryId: 'en_spring' };
-    const request = 'Read the post “Spring classes” and improve its search title and meta description for search results, link previews and AI answers, in its Search & sharing settings';
-    const edit = (text: string): SeoHandoff => ({ mode: 'edit', scope: 'entry', collectionId: 'posts', entryId: 'en_spring', text });
-    expect(previewHandoff(r.state, subject)).toEqual(edit(request));
-    expect(previewHandoff(r.state, subject, withTypedSeo(r.state, subject, { description: 'Autumn dates' }))).toEqual(edit(`${request}\nMeta description typed but not saved: Autumn dates`));
-    expect(previewHandoff(r.state, { ...subject, entryId: 'en_gone' })).toBeNull();
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt: '2027-03-02', excerpt: 'Wheel classes.', ...extra }
+    ]).state;
+  const spring = { kind: 'entry' as const, collectionId: 'posts', entryId: 'en_spring' };
+  const onPage = (text: string, pageId = about): SeoHandoff => ({ mode: 'edit', scope: 'page', pageId, text });
+  const onPost = (text: string): SeoHandoff => ({ mode: 'edit', scope: 'entry', collectionId: 'posts', entryId: 'en_spring', text });
+  // The starter's pages come with descriptions of their own: these have none, so each field shows its default.
+  const blank = applyOperations(base, [about, contact].map((pageId) => ({ type: 'page.update' as const, pageId, seoTitle: '', description: '' }))).state;
+
+  it('is called Write with AI while the field shows its default, and Improve with AI once it holds the author’s text', () => {
+    expect(seoFieldActionLabel(undefined)).toBe('Write with AI');
+    expect(seoFieldActionLabel('')).toBe('Write with AI');
+    expect(seoFieldActionLabel('   ')).toBe('Write with AI');
+    expect(seoFieldActionLabel('Pottery classes in Leeds')).toBe('Improve with AI');
   });
 
-  it('asks a live session’s guest a question about a post, with what it holds as typed', () => {
-    const r = applyOperations(base, [
-      { type: 'collection.create', collectionId: 'posts' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt: '2027-03-02', draft: false, excerpt: 'Wheel  classes\nfor beginners.', body: [{ type: 'p', spans: [{ text: 'x'.repeat(700) }] }] }
-    ]);
-    const subject = { kind: 'entry' as const, collectionId: 'posts', entryId: 'en_spring' };
-    // A description typed a moment ago, and not saved yet, is the one asked about.
-    const typed = withTypedSeo(r.state, subject, { description: 'Autumn dates' });
-    const h = previewHandoff(typed, subject, typed, true)!;
-    expect(h.mode).toBe('ask');
-    const lines = h.text.split('\n');
-    expect(lines.slice(0, 4)).toEqual([
-      'Suggest a search title (15 to 60 characters) and a meta description (50 to 160 characters) for my post “Spring classes”, for me to paste into its Search & sharing settings.',
-      'Post title: Spring classes',
-      'Meta description now: Autumn dates',
-      'Excerpt: Wheel classes for beginners.'
-    ]);
+  it('asks to write a page’s own search title, or its own description, while each shows the default, on that page alone', () => {
+    expect(previewHandoff(blank, { kind: 'page', pageId: about }, 'title')).toEqual(onPage('Read the “About” page and write a search title of its own for search results, link previews and AI answers, in its Search & sharing settings. Change only its search title.'));
+    expect(previewHandoff(blank, { kind: 'page', pageId: about }, 'description')).toEqual(onPage('Read the “About” page and write a meta description of its own for search results, link previews and AI answers, in its Search & sharing settings. Change only its meta description.'));
+    expect(previewHandoff(blank, { kind: 'page', pageId: contact }, 'title')?.text).toMatch(/^Read the “Contact” page and write a search title/);
+    expect(previewHandoff(blank, { kind: 'page', pageId: 'pg_gone' }, 'title')).toBeNull();
+  });
+
+  it('asks to improve a page’s field once it holds the author’s text, saved or typed, quoting what is not saved, and leaves the other field to its own', () => {
+    const titled = applyOperations(blank, [{ type: 'page.update', pageId: about, seoTitle: 'About our studio' }]).state;
+    const subject = { kind: 'page' as const, pageId: about };
+    // Saved: improve it. The description beside it still shows its default, so its own request is to write one.
+    expect(previewHandoff(titled, subject, 'title')).toEqual(onPage('Read the “About” page and improve its search title for search results, link previews and AI answers, in its Search & sharing settings. Change only its search title.'));
+    expect(previewHandoff(titled, subject, 'description')?.text).toMatch(/^Read the “About” page and write a meta description of its own/);
+    // Typed and not saved: improve it, quoting it, and only in its own field's request.
+    const typed = withTypedSeo(blank, subject, { description: 'Wheel and glaze classes for beginners.' });
+    expect(previewHandoff(blank, subject, 'description', typed)).toEqual(
+      onPage('Read the “About” page and improve its meta description for search results, link previews and AI answers, in its Search & sharing settings. Change only its meta description.\nMeta description typed but not saved: Wheel and glaze classes for beginners.')
+    );
+    expect(previewHandoff(blank, subject, 'title', typed)?.text).not.toContain('typed but not saved');
+    // Cleared in the field and not saved: it shows the default again, so the request is to write one.
+    const cleared = withTypedSeo(titled, subject, { title: '' });
+    expect(previewHandoff(titled, subject, 'title', cleared)?.text).toMatch(/^Read the “About” page and write a search title of its own/);
+  });
+
+  it('quotes a typed description that differs from the saved one only past the length it is quoted to', () => {
+    const subject = { kind: 'page' as const, pageId: about };
+    const long = applyOperations(blank, [{ type: 'page.update', pageId: about, description: `${'a'.repeat(305)}x` }]).state;
+    const h = previewHandoff(long, subject, 'description', withTypedSeo(long, subject, { description: `${'a'.repeat(305)}y` }))!;
+    expect(h.text.split('\n')[1]).toMatch(/^Meta description typed but not saved: a{299}…$/);
+    // The same text, typed again, is not a change.
+    expect(previewHandoff(long, subject, 'description', withTypedSeo(long, subject, { description: `${'a'.repeat(305)}x` }))!.text).not.toContain('typed but not saved');
+  });
+
+  it('asks for an edit of one of a post’s search fields, write or improve by what it shows, quoting only what is typed there and not saved', () => {
+    const s = post();
+    expect(previewHandoff(s, spring, 'title')).toEqual(onPost('Read the post “Spring classes” and write a search title of its own for search results, link previews and AI answers, in its Search & sharing settings. Change only its search title.'));
+    expect(previewHandoff(s, spring, 'description')).toEqual(onPost('Read the post “Spring classes” and write a meta description of its own for search results, link previews and AI answers, in its Search & sharing settings. Change only its meta description.'));
+    const typed = withTypedSeo(s, spring, { description: 'Autumn dates' });
+    expect(previewHandoff(s, spring, 'description', typed)).toEqual(onPost('Read the post “Spring classes” and improve its meta description for search results, link previews and AI answers, in its Search & sharing settings. Change only its meta description.\nMeta description typed but not saved: Autumn dates'));
+    expect(previewHandoff(s, spring, 'title', typed)?.text).not.toContain('Autumn dates');
+    const saved = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', seoTitle: 'Spring wheel classes' }]).state;
+    expect(previewHandoff(saved, spring, 'title')).toEqual(onPost('Read the post “Spring classes” and improve its search title for search results, link previews and AI answers, in its Search & sharing settings. Change only its search title.'));
+    expect(previewHandoff(s, { ...spring, entryId: 'en_gone' }, 'title')).toBeNull();
+  });
+
+  it('asks a live session’s guest a question about one of a post’s fields, with what it holds as typed', () => {
+    const r = post({ draft: false, excerpt: 'Wheel  classes\nfor beginners.', body: [{ type: 'p', spans: [{ text: 'x'.repeat(700) }] }] });
+    // Nothing of its own in the field: a suggestion to paste in.
+    const write = previewHandoff(r, spring, 'title', r, true)!;
+    expect(write.mode).toBe('ask');
+    const lines = write.text.split('\n');
+    expect(lines.slice(0, 3)).toEqual(['Suggest a search title (15 to 60 characters) for my post “Spring classes”, for me to paste into its Search & sharing settings.', 'Post title: Spring classes', 'Excerpt: Wheel classes for beginners.']);
     // The opening is clipped, and a field with nothing in it is left out.
-    expect(lines[4]).toMatch(/^Opening: x{599}…$/);
-    expect(lines).toHaveLength(5);
-    expect(h.text).not.toContain('Search title now');
-    expect(previewHandoff(r.state, { ...subject, entryId: 'en_gone' }, r.state, true)).toBeNull();
-    // Saved since the previews last drew (its excerpt), with what they show typed in its search fields laid over it:
-    // the latest save for the rest, the typed text for those.
-    const newer = applyOperations(r.state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: 'Evening wheel classes.' }]).state;
-    const mixed = previewHandoff(newer, subject, typed, true)!.text.split('\n');
+    expect(lines[3]).toMatch(/^Opening: x{599}…$/);
+    expect(lines).toHaveLength(4);
+    // A description typed a moment ago, and not saved yet, is the one asked about, and the title is not.
+    const typed = withTypedSeo(r, spring, { description: 'Autumn dates' });
+    const improve = previewHandoff(typed, spring, 'description', typed, true)!.text.split('\n');
+    expect(improve.slice(0, 3)).toEqual(['Suggest a better meta description (50 to 160 characters) for my post “Spring classes” than the one it has now, for me to paste into its Search & sharing settings.', 'Post title: Spring classes', 'Meta description now: Autumn dates']);
+    expect(previewHandoff(typed, spring, 'title', typed, true)!.text).not.toContain('Autumn dates');
+    expect(previewHandoff(r, { ...spring, entryId: 'en_gone' }, 'title', r, true)).toBeNull();
+    // Saved since the fields last drew (its excerpt), with what they show typed laid over it: the latest save for the
+    // rest, the typed text for the field.
+    const newer = applyOperations(r, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: 'Evening wheel classes.' }]).state;
+    const mixed = previewHandoff(newer, spring, 'description', typed, true)!.text.split('\n');
     expect(mixed).toContain('Excerpt: Evening wheel classes.');
     expect(mixed).toContain('Meta description now: Autumn dates');
   });
@@ -229,13 +264,14 @@ describe('the request for the Search & sharing previews', () => {
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_glaze', seoTitle: 'Glaze classes' }
     ]);
     const subject = { kind: 'entry' as const, collectionId: 'posts', entryId: 'en_glaze' };
-    const lines = previewHandoff(r.state, subject, r.state, true)!.text.split('\n');
+    const lines = previewHandoff(r.state, subject, 'title', r.state, true)!.text.split('\n');
+    expect(lines[0]).toMatch(/^Suggest a better search title /);
     expect(lines).toContain('Search title now: Glaze classes');
     // Cut after the emoji, never through it.
     expect(lines).toContain(`Excerpt: ${'a'.repeat(298)}😀…`);
     const damaged = structuredClone(r.state);
     (damaged.collections.posts.entries.en_glaze as { body: unknown }).body = [{ type: 'p', spans: 'not spans' }];
-    const h = previewHandoff(damaged, subject, damaged, true)!;
+    const h = previewHandoff(damaged, subject, 'title', damaged, true)!;
     expect(h.mode).toBe('ask');
     expect(h.text).not.toContain('Opening:');
   });
@@ -423,16 +459,16 @@ describe('opening the chat with the request', () => {
   });
 });
 
-// Optimize with AI in the SEO view (#701): about the page or post chosen there, whatever the post writer holds out of
-// sight under the view. The writer is saved first only when it holds that same post, never another.
-describe('Optimize with AI on a picked document', () => {
+// Write or Improve with AI in the SEO view (#701, #3109): about the page or post chosen there, whatever the post writer
+// holds out of sight under the view. The writer is saved first only when it holds that same post, never another.
+describe('Write or Improve with AI on a picked document', () => {
   type ViewState = EditorState & { leftTab: string | null; postView: 'write' | 'preview'; post: { collectionId: string; entryId: string } | null; seoSubject: unknown };
   type Entry = { kind: 'entry'; collectionId: string; entryId: string };
   let view: {
     getState: () => ViewState;
     setState: (p: Partial<ViewState>) => void;
   };
-  let handoff: { postPreviewHandoff: (s: Entry, typed: { title?: string; description?: string }, from: 'writer' | 'view') => Promise<SeoHandoff | null>; openSeoChat: (h: SeoHandoff) => Promise<boolean> };
+  let handoff: { postPreviewHandoff: (s: Entry, field: 'title' | 'description', typed: { title?: string; description?: string }, from: 'writer' | 'view', intent?: 'write' | 'improve') => Promise<SeoHandoff | null>; openSeoChat: (h: SeoHandoff) => Promise<boolean> };
   let writer: { setOpenWriter: (flush: () => Promise<boolean>, all?: () => Promise<boolean>, post?: { collectionId: string; entryId: string }) => () => void };
   const blog = applyOperations(base, [
     { type: 'collection.create', collectionId: 'posts' },
@@ -460,7 +496,7 @@ describe('Optimize with AI on a picked document', () => {
   const editOf = (entryId: string, title: string) => ({ mode: 'edit', scope: 'entry', collectionId: 'posts', entryId, text: expect.stringContaining(`Read the post “${title}”`) });
 
   it('asks about a post picked in the view with no post open in the writer, saving nothing', async () => {
-    expect(await handoff.postPreviewHandoff(spring, {}, 'view')).toEqual(editOf('en_spring', 'Spring classes'));
+    expect(await handoff.postPreviewHandoff(spring, 'description', {}, 'view')).toEqual(editOf('en_spring', 'Spring classes'));
   });
 
   it('never saves the other post the writer holds, and asks about the picked one', async () => {
@@ -471,7 +507,7 @@ describe('Optimize with AI on a picked document', () => {
       { collectionId: 'posts', entryId: 'en_winter' }
     );
     view.setState({ post: { collectionId: 'posts', entryId: 'en_winter' } });
-    const h = await handoff.postPreviewHandoff(spring, { description: 'Typed in the view' }, 'view');
+    const h = await handoff.postPreviewHandoff(spring, 'description', { description: 'Typed in the view' }, 'view');
     expect(saves).toEqual([]);
     expect(h).toEqual(editOf('en_spring', 'Spring classes'));
     expect(h?.text).toContain('Meta description typed but not saved: Typed in the view');
@@ -493,7 +529,7 @@ describe('Optimize with AI on a picked document', () => {
       { collectionId: 'posts', entryId: 'en_spring' }
     );
     view.setState({ post: { collectionId: 'posts', entryId: 'en_spring' } });
-    const h = await handoff.postPreviewHandoff(spring, {}, 'view');
+    const h = await handoff.postPreviewHandoff(spring, 'description', {}, 'view');
     expect(saves).toEqual(['all']);
     expect(h).toEqual(editOf('en_spring', 'Evening classes'));
     // A refused save still asks: the writer says what could not be saved, and Send saves it again first.
@@ -503,7 +539,7 @@ describe('Optimize with AI on a picked document', () => {
       async () => (saves.push('refused'), false),
       { collectionId: 'posts', entryId: 'en_spring' }
     );
-    expect(await handoff.postPreviewHandoff(spring, {}, 'view')).toEqual(editOf('en_spring', 'Spring classes'));
+    expect(await handoff.postPreviewHandoff(spring, 'description', {}, 'view')).toEqual(editOf('en_spring', 'Spring classes'));
     expect(saves).toEqual(['all', 'refused']);
     refused();
     off();
@@ -517,14 +553,14 @@ describe('Optimize with AI on a picked document', () => {
       { collectionId: 'posts', entryId: 'en_spring' }
     );
     // Another post chosen in the view.
-    let asked = handoff.postPreviewHandoff(spring, {}, 'view');
+    let asked = handoff.postPreviewHandoff(spring, 'description', {}, 'view');
     await Promise.resolve();
     view.setState({ seoSubject: winter });
     land();
     expect(await asked).toBeNull();
     // The view put away (the Pages panel).
     view.setState({ seoSubject: spring });
-    asked = handoff.postPreviewHandoff(spring, {}, 'view');
+    asked = handoff.postPreviewHandoff(spring, 'description', {}, 'view');
     await Promise.resolve();
     view.setState({ leftTab: 'pages' });
     land();
@@ -532,7 +568,7 @@ describe('Optimize with AI on a picked document', () => {
     // A dialog, or another project.
     for (const meanwhile of [{ modal: { kind: 'settings' } }, { snapshot: snap(blog, 1, 'opening#2') }] as Partial<ViewState>[]) {
       view.setState({ leftTab: 'seo', modal: null, snapshot: snap(blog) });
-      asked = handoff.postPreviewHandoff(spring, {}, 'view');
+      asked = handoff.postPreviewHandoff(spring, 'description', {}, 'view');
       await Promise.resolve();
       view.setState(meanwhile);
       land();
@@ -540,7 +576,7 @@ describe('Optimize with AI on a picked document', () => {
     }
     // Away and back to the same post before the save lands: another request may have been made meanwhile.
     view.setState({ leftTab: 'seo', modal: null, snapshot: snap(blog), seoSubject: spring });
-    asked = handoff.postPreviewHandoff(spring, {}, 'view');
+    asked = handoff.postPreviewHandoff(spring, 'description', {}, 'view');
     await Promise.resolve();
     view.setState({ seoSubject: winter });
     view.setState({ seoSubject: spring });
@@ -549,7 +585,7 @@ describe('Optimize with AI on a picked document', () => {
     off();
     // Not the view's document: nothing is asked.
     view.setState({ leftTab: 'seo', modal: null, snapshot: snap(blog), seoSubject: winter });
-    expect(await handoff.postPreviewHandoff(spring, {}, 'view')).toBeNull();
+    expect(await handoff.postPreviewHandoff(spring, 'description', {}, 'view')).toBeNull();
     // Gone from the project while chosen and held in the writer: nothing is asked, and nothing saved.
     const gone: Entry = { ...spring, entryId: 'en_gone' };
     const saves: string[] = [];
@@ -559,7 +595,7 @@ describe('Optimize with AI on a picked document', () => {
       { collectionId: 'posts', entryId: 'en_gone' }
     );
     view.setState({ seoSubject: gone });
-    expect(await handoff.postPreviewHandoff(gone, {}, 'view')).toBeNull();
+    expect(await handoff.postPreviewHandoff(gone, 'description', {}, 'view')).toBeNull();
     expect(saves).toEqual([]);
     held();
   });
@@ -571,18 +607,45 @@ describe('Optimize with AI on a picked document', () => {
       async () => true,
       { collectionId: 'posts', entryId: 'en_spring' }
     );
-    expect((await handoff.postPreviewHandoff(spring, { title: 'Spring wheel classes' }, 'writer'))?.text).toContain('Search title typed but not saved: Spring wheel classes');
+    expect((await handoff.postPreviewHandoff(spring, 'title', { title: 'Spring wheel classes' }, 'writer'))?.text).toContain('Search title typed but not saved: Spring wheel classes');
     // About another post than the one in front: nothing.
-    expect(await handoff.postPreviewHandoff(winter, {}, 'writer')).toBeNull();
+    expect(await handoff.postPreviewHandoff(winter, 'description', {}, 'writer')).toBeNull();
     // The writer's previews are not the view's: with the view in front they ask nothing.
     view.setState({ leftTab: 'seo' });
-    expect(await handoff.postPreviewHandoff(spring, {}, 'writer')).toBeNull();
+    expect(await handoff.postPreviewHandoff(spring, 'description', {}, 'writer')).toBeNull();
+    off();
+  });
+
+  it('asks to write a description the author cleared in the view, though the project still holds the saved one, and to improve one typed', async () => {
+    const described = applyOperations(blog, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', description: 'Wheel classes on Tuesdays and Thursdays.' }]).state;
+    view.setState({ snapshot: snap(described) });
+    expect((await handoff.postPreviewHandoff(spring, 'description', { description: '' }, 'view'))?.text).toMatch(/^Read the post “Spring classes” and write a meta description of its own /);
+    expect((await handoff.postPreviewHandoff(spring, 'description', {}, 'view'))?.text).toMatch(/^Read the post “Spring classes” and improve its meta description /);
+    // The title beside it shows its default: its own request is to write one.
+    expect((await handoff.postPreviewHandoff(spring, 'title', {}, 'view'))?.text).toMatch(/^Read the post “Spring classes” and write a search title of its own .*Change only its search title\.$/);
+  });
+
+  it('asks for what the action said when pressed, though the writer’s save lands a description meanwhile', async () => {
+    const off = writer.setOpenWriter(
+      async () => true,
+      async () => {
+        await new Promise((r) => setTimeout(r, 0));
+        view.setState({ snapshot: snap(applyOperations(blog, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', description: 'Typed in the writer a moment ago.' }]).state, 2) });
+        return true;
+      },
+      { collectionId: 'posts', entryId: 'en_spring' }
+    );
+    view.setState({ post: { collectionId: 'posts', entryId: 'en_spring' } });
+    // The view showed the default when Write with AI was pressed: write one, as it said.
+    expect((await handoff.postPreviewHandoff(spring, 'description', {}, 'view', 'write'))?.text).toMatch(/^Read the post “Spring classes” and write a meta description of its own /);
+    // Pressed once the view shows the saved text, it improves it.
+    expect((await handoff.postPreviewHandoff(spring, 'description', {}, 'view', 'improve'))?.text).toMatch(/^Read the post “Spring classes” and improve its meta description /);
     off();
   });
 
   it('opens the page picked in the view, out of the view, with the request about it in the chat', async () => {
     view.setState({ seoSubject: { kind: 'page', pageId: about }, mode: 'preview' });
-    const h = previewHandoff(blog, { kind: 'page', pageId: about })!;
+    const h = previewHandoff(blog, { kind: 'page', pageId: about }, 'description')!;
     expect(await handoff.openSeoChat(h)).toBe(true);
     const s = view.getState();
     // The page is on the canvas, so the request stays with it whatever the view shows next.

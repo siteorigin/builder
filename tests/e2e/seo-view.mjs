@@ -580,8 +580,9 @@ await row('Winter hours').click();
 await eventually(async () => assert.match(await view.innerText(), /draft is left out of the website/i));
 await surface('Structured data').click();
 await eventually(async () => assert.ok((await view.locator('.seo-graph-none').innerText()).trim(), 'the draft’s structured data says why it has none'));
-// Optimize with AI is in the view, on the chosen document.
-assert.equal(await view.getByRole('button', { name: 'Optimize with AI' }).count(), 1, 'Optimize with AI is in the view');
+// Write with AI is in the view, on each of the chosen document's search fields (#3109).
+assert.equal(await view.getByRole('button', { name: /Optimize with AI/ }).count(), 0, 'no Optimize with AI is left');
+for (const field of ['Search title', 'Description']) assert.equal(await view.getByRole('button', { name: `Write with AI: ${field}`, exact: true }).count(), 1, `Write with AI is on the ${field} field`);
 // An overlong title and description are cut after each platform's own number of lines, in Chinese and in a word too
 // long for a line too.
 await row('About').click();
@@ -1290,12 +1291,15 @@ const inspectKitchens = async () => {
 await inspectKitchens();
 assert.equal(await inspSearch.getByRole('tab').count(), 0, 'the Inspector shows no previews of its own');
 assert.equal(await inspSearch.locator('.serp, .share-card, [data-testid="seo-graph"]').count(), 0);
-assert.equal(await inspSearch.getByRole('button', { name: 'Optimize with AI' }).count(), 1, 'Optimize with AI is still beside the settings');
-assert.equal(await inspSearch.getByRole('button', { name: 'Optimize with AI' }).isEnabled(), true);
+// Each search field has its own AI action, named by what it shows (#3109): the title shows its default.
+assert.equal(await inspSearch.getByRole('button', { name: /Optimize with AI/ }).count(), 0, 'no Optimize with AI is left');
+assert.equal(await inspSearch.getByRole('button', { name: 'Write with AI: Search title', exact: true }).isEnabled(), true, 'Write with AI is on the search title');
+assert.equal(await inspSearch.getByRole('button', { name: 'Write with AI: Description', exact: true }).count(), 1, 'Write with AI is on the description');
 assert.equal(await inspMeter('title').innerText(), 'Default · 27 characters · fits everywhere', 'the Inspector keeps the title meter');
 assert.match(await inspMeter('description').innerText(), /^Default · \d+ characters/, 'and the description meter');
 await inspField('title').fill('Kitchens in oak');
 await eventually(async () => assert.equal(await inspMeter('title').innerText(), '15 characters · fits everywhere', 'the meter follows the title as it is typed'));
+await eventually(async () => assert.equal(await inspSearch.getByRole('button', { name: 'Improve with AI: Search title', exact: true }).count(), 1, 'the title’s action improves what is typed'));
 await inspField('title').press('Escape');
 await eventually(async () => assert.match(await inspMeter('title').innerText(), /^Default ·/));
 await openInView.click();

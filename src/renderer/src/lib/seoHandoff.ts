@@ -1,8 +1,8 @@
 /**
- * Fix with AI and Optimize with AI (#599): the request the AI chat opens with for a Search & AI readiness finding or a
- * Project health warning (Project health, the SEO view), or for a page's or an entry's Search & sharing previews, and
- * how far it reaches. The request goes into the message box, never straight to the AI: the author reads it, changes it
- * if they like, and sends it. It names its page or entry as the chat's own starters do (lib/chatSuggestions), so it
+ * Fix with AI (#599) and Write or Improve with AI (#3109): the request the AI chat opens with for a Search & AI readiness
+ * finding or a Project health warning (Project health, the SEO view), or for a page's or an entry's search title or
+ * description in Search & sharing, and how far it reaches. The request goes into the message box, never straight to the
+ * AI: the author reads it, changes it if they like, and sends it. It names its page or entry as the chat's own starters do (lib/chatSuggestions), so it
  * keeps its target once edited.
  *
  * One is offered only when the AI has an edit that settles it and this knows how to ask for it: a page's search
@@ -295,48 +295,73 @@ function plainBody(body: unknown): string {
   }
 }
 
+/** A document's search title or meta description: the two fields Search & sharing offers the AI for, each alone. */
+export type SeoTextField = 'title' | 'description';
+
+/** Whether a Search & sharing field holds the author's own text (typed or saved), not its default: what its AI action is called. */
+export const seoFieldAction = (shown: string | undefined): 'write' | 'improve' => (shown?.trim() ? 'improve' : 'write');
+
+/** The label of a Search & sharing field's AI action, as the app's other AI actions word the same two requests. */
+export const seoFieldActionLabel = (shown: string | undefined) => (seoFieldAction(shown) === 'improve' ? 'Improve with AI' : 'Write with AI');
+
 /**
- * The request for a document's Search & sharing previews, from `state`. A post's search title and description are read
- * from `typed` when given: the project with the text typed into those fields laid over it (lib/seo-preview's
- * `withTypedSeo`), so a description changed a moment ago, or one refused for being too long, is the one asked about.
- * `ask`: a question about the post instead of an edit, for a live session's guest, whose host takes no edit of one.
+ * The request for one of a document's Search & sharing fields (#3109), from `state`: write its own search title or
+ * meta description while the field shows the default, or improve the author's. Each changes only its field. Its text
+ * is read from `typed` when given: the project with the text typed into the fields laid over it (lib/seo-preview's
+ * `withTypedSeo`), so a description changed a moment ago, or one refused for being too long, is the one asked about,
+ * and quoted when it is not saved. `ask`: a question about a post instead of an edit, for a live session's guest, whose
+ * host takes no edit of one. `intent`: what the action said when it was pressed, so a save landing meanwhile (a post the
+ * writer held) never turns a Write into an Improve; by default, what the field shows now.
  */
-export function previewHandoff(state: ProjectState, subject: SeoSubject, typed: ProjectState = state, ask = false): SeoHandoff | null {
+export function previewHandoff(state: ProjectState, subject: SeoSubject, field: SeoTextField, typed: ProjectState = state, ask = false, intent?: 'write' | 'improve'): SeoHandoff | null {
   try {
-    return forPreview(state, subject, typed, ask);
+    return forPreview(state, subject, field, typed, ask, intent);
   } catch {
     return null;
   }
 }
 
-function forPreview(state: ProjectState, subject: SeoSubject, typed: ProjectState, ask: boolean): SeoHandoff | null {
+const textOf = (seo: unknown, field: SeoTextField): string => {
+  const v = seo && typeof seo === 'object' ? (seo as Record<string, unknown>)[field] : undefined;
+  return typeof v === 'string' ? v : '';
+};
+
+function forPreview(state: ProjectState, subject: SeoSubject, field: SeoTextField, typed: ProjectState, ask: boolean, intent: 'write' | 'improve' | undefined): SeoHandoff | null {
+  const words = FIELD_WORDS[field];
+  const saved = subject.kind === 'page' ? own(state.pages, subject.pageId)?.seo : own(own(state.collections, subject.collectionId)?.entries, subject.entryId)?.seo;
+  const shownSeo = subject.kind === 'page' ? own(typed.pages, subject.pageId)?.seo : own(own(typed.collections, subject.collectionId)?.entries, subject.entryId)?.seo;
+  // What the field shows: typed and not saved, or saved. It decides between writing one and improving the author's.
+  const raw = textOf(shownSeo ?? saved, field);
+  const shown = clip(raw, POST_LINE);
+  const improve = (intent ?? seoFieldAction(shown)) === 'improve';
+  const purpose = 'for search results, link previews and AI answers';
+  const only = `Change only its ${words}.`;
+  // What is typed and not saved (a value refused for being too long) is what the author means to have improved.
+  // Compared whole: a change past the quoted length is still a change.
+  const unsaved = shown && raw.trim() !== textOf(saved, field).trim() ? [`${field === 'title' ? 'Search title' : 'Meta description'} typed but not saved: ${shown}`] : [];
+  const request = (name: string) => (improve ? `Read ${name} and improve its ${words} ${purpose}, in its Search & sharing settings. ${only}` : `Read ${name} and write a ${words} of its own ${purpose}, in its Search & sharing settings. ${only}`);
   if (subject.kind === 'page') {
     const page = own(state.pages, subject.pageId);
     if (!page) return null;
-    return { mode: 'edit', scope: 'page', pageId: page.id, text: `Read the ${pageName(state, page)} page and improve its search title and meta description for search results, link previews and AI answers` };
+    return { mode: 'edit', scope: 'page', pageId: page.id, text: [request(`the ${pageName(state, page)} page`), ...unsaved].join('\n') };
   }
   const collection = own(state.collections, subject.collectionId);
   const entry = own(collection?.entries, subject.entryId);
   if (!collection || !entry) return null;
-  const title = clip(typeof entry.title === 'string' ? entry.title : '', POST_LINE);
-  const typedSeo = own(own(typed.collections, subject.collectionId)?.entries, subject.entryId)?.seo ?? entry.seo;
-  const seo = typedSeo && typeof typedSeo === 'object' ? typedSeo : {};
   if (!ask) {
     const at = entryTarget(state, subject.collectionId, subject.entryId);
     if (!at) return null;
-    // What is typed and not saved (a value refused for being too long) is what the author means to have improved.
-    const unsaved = (['title', 'description'] as const).flatMap((k) => {
-      const now = clip(typeof seo[k] === 'string' ? seo[k] : '', POST_LINE);
-      return now && now !== clip(typeof entry.seo?.[k] === 'string' ? entry.seo[k] : '', POST_LINE) ? [`${k === 'title' ? 'Search title' : 'Meta description'} typed but not saved: ${now}`] : [];
-    });
-    const request = `Read ${at.name} and improve its search title and meta description for search results, link previews and AI answers, in its Search & sharing settings`;
-    return at.edit([request, ...unsaved].join('\n'));
+    return at.edit([request(at.name), ...unsaved].join('\n'));
   }
+  const title = clip(typeof entry.title === 'string' ? entry.title : '', POST_LINE);
+  const range = RANGE[field];
+  const post = `my post ${title ? quoted(title) : 'below'}`;
   const lines = [
-    `Suggest a search title (${SEO_TITLE_RANGE.min} to ${SEO_TITLE_RANGE.max} characters) and a meta description (${SEO_DESCRIPTION_RANGE.min} to ${SEO_DESCRIPTION_RANGE.max} characters) for my post ${title ? quoted(title) : 'below'}, for me to paste into its Search & sharing settings.`,
+    improve
+      ? `Suggest a better ${words} (${range.min} to ${range.max} characters) for ${post} than the one it has now, for me to paste into its Search & sharing settings.`
+      : `Suggest a ${words} (${range.min} to ${range.max} characters) for ${post}, for me to paste into its Search & sharing settings.`,
     ['Post title', title],
-    ['Search title now', clip(typeof seo.title === 'string' ? seo.title : '', POST_LINE)],
-    ['Meta description now', clip(typeof seo.description === 'string' ? seo.description : '', POST_LINE)],
+    [`${field === 'title' ? 'Search title' : 'Meta description'} now`, shown],
     ['Excerpt', clip(typeof entry.excerpt === 'string' ? entry.excerpt : '', POST_LINE)],
     ['Opening', clip(plainBody(entry.body), POST_OPENING)]
   ];

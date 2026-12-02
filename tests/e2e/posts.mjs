@@ -513,19 +513,24 @@ step('Search & sharing keeps its fields and meters, and opens the post in the SE
 const seoBox = win.locator('.post-seo');
 await seoBox.locator('.section-head').first().click();
 const postMeter = (kind) => seoBox.locator(`.seo-meter[data-meter="${kind}"]`);
-const postTitleBox = seoBox.getByLabel('Search title');
+const postTitleBox = seoBox.getByLabel('Search title', { exact: true });
 const postCanonical = seoBox.getByRole('textbox', { name: 'Canonical URL' });
 const openInView = seoBox.getByRole('button', { name: 'Open in SEO view' });
 const seoView = win.getByRole('region', { name: 'SEO view' });
 const savedSeo = () => entryFile(entryId).seo ?? {};
 assert.equal(await seoBox.getByRole('tab').count(), 0, 'the writer shows no previews of its own');
 assert.equal(await seoBox.locator('.serp, .share-card').count(), 0);
-assert.equal(await seoBox.getByRole('button', { name: 'Optimize with AI' }).count(), 1, 'Optimize with AI is still beside the settings');
-assert.equal(await seoBox.getByRole('button', { name: 'Optimize with AI' }).isEnabled(), true);
+// Each search field has its own AI action, named by what it shows: here, the defaults (#3109).
+assert.equal(await seoBox.getByRole('button', { name: /Optimize with AI/ }).count(), 0, 'no Optimize with AI is left');
+for (const field of ['Search title', 'Description']) {
+  assert.equal(await seoBox.getByRole('button', { name: `Write with AI: ${field}`, exact: true }).count(), 1, `Write with AI is on the ${field} field`);
+  assert.equal(await seoBox.getByRole('button', { name: `Write with AI: ${field}`, exact: true }).isEnabled(), true);
+}
 await eventually(async () => assert.match(await postMeter('title').innerText(), /^Default · \d+ characters · too long$/, 'the title meter measures the default title'));
 assert.match(await postMeter('description').innerText(), /^Default ·/, 'the description meter measures the excerpt it falls back to');
 await postTitleBox.fill('Raku notes');
 await eventually(async () => assert.equal(await postMeter('title').innerText(), '10 characters · aim for 15–60', 'the meter follows the title as it is typed'));
+await eventually(async () => assert.equal(await seoBox.getByRole('button', { name: 'Improve with AI: Search title', exact: true }).count(), 1, 'the title’s action improves what is typed'));
 assert.equal(savedSeo().title, undefined, 'nothing is saved while it is typed');
 await postTitleBox.press('Escape');
 await eventually(async () => assert.match(await postMeter('title').innerText(), /^Default ·/, 'Escape puts the default back'));

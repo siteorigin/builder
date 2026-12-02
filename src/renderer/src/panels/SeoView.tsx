@@ -27,7 +27,7 @@ import { copyEditing } from '../lib/copy-only';
 import { archiveHandoff } from '../lib/seoHandoff';
 import { AiHandoffButton } from '../components/AiHandoff';
 import { leaveField } from '../lib/leave-field';
-import { LengthMeter, SeoAiAction, SeoPreview, useDocumentPreview, useTypedSeo, type TypedSeoOn } from './SeoPreview';
+import { LengthMeter, SeoPreview, useDocumentPreview, useTypedSeo, type SeoFieldAi, type TypedSeoOn } from './SeoPreview';
 import { openSiteSharing } from './SharingPreview';
 import { previewArchive, resultNoun, type DocumentPreview } from '../lib/seo-preview';
 import { StructuredDataFields } from '../components/StructuredDataFields';
@@ -528,7 +528,7 @@ function SeoOverview({
  * same way, whether or not the writer holds the post (savePostSeo). What they show as they are typed reaches the
  * previews and meters through `on`; `preview` is what the previews show now.
  */
-function SeoViewPostSettings({ state, subject, preview, on, action }: { state: ProjectState; subject: Extract<SeoSubject, { kind: 'entry' }>; preview: DocumentPreview | null; on: TypedSeoOn; action: ReactNode }) {
+function SeoViewPostSettings({ state, subject, preview, on, action, ai }: { state: ProjectState; subject: Extract<SeoSubject, { kind: 'entry' }>; preview: DocumentPreview | null; on: TypedSeoOn; action: ReactNode; ai?: SeoFieldAi }) {
   const headId = useId();
   const post = { collectionId: subject.collectionId, entryId: subject.entryId };
   const collection = Object.hasOwn(state.collections, post.collectionId) ? state.collections[post.collectionId] : undefined;
@@ -541,7 +541,7 @@ function SeoViewPostSettings({ state, subject, preview, on, action }: { state: P
           Search & sharing
         </SettingsHead>
         <SeoViewEntryAddress state={state} collection={collection} entry={entry} post={post} />
-        <PostSearchFields state={state} collection={collection} entry={entry} doc={preview} on={on} save={(edit) => savePostSeo(post, edit)} ids="seo-view" />
+        <PostSearchFields state={state} collection={collection} entry={entry} doc={preview} on={on} save={(edit) => savePostSeo(post, edit)} ids="seo-view" ai={ai} />
       </section>
     </div>
   );
@@ -578,8 +578,8 @@ function SeoViewEntryAddress({ state, collection, entry, post }: { state: Projec
 }
 
 /**
- * A settings group's heading, on the same line as the previews' tabs beside it, with the group's one action at its end
- * (Optimize with AI, which writes the title and description under it).
+ * A settings group's heading, on the same line as the previews' tabs beside it, with the group's actions at its end
+ * (Back to the previews, while they are above rather than beside).
  */
 function SettingsHead({ id, action, children }: { id: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -597,7 +597,7 @@ function SettingsHead({ id, action, children }: { id: string; action?: ReactNode
  * not, so the page's text is never in two fields at once: text refused for being too long goes with the field, and
  * comes back wherever the field shows next. While they are away, nothing typed is laid over the previews.
  */
-function SeoViewPageSettings({ state, pageId, on, preview, action }: { state: ProjectState; pageId: string; on: TypedSeoOn; preview: DocumentPreview | null; action: ReactNode }) {
+function SeoViewPageSettings({ state, pageId, on, preview, action, ai }: { state: ProjectState; pageId: string; on: TypedSeoOn; preview: DocumentPreview | null; action: ReactNode; ai?: SeoFieldAi }) {
   // A page's structured data is the host's in a live session, and its address a collaborator's at most (#2187).
   const outer = useLockedFields();
   const scope = useStore(guestSeoScope);
@@ -624,7 +624,7 @@ function SeoViewPageSettings({ state, pageId, on, preview, action }: { state: Pr
         />
         {/* Typed in the page's language, as the Inspector's are (#2215). */}
         <ContentLanguageContext.Provider value={{ lang: pageLanguage(state.site, page), dir: pageDirection(state.site, page) }}>
-          <PageSearchFields page={page} state={state} draft={isDraftPage(state, page)} upd={upd} on={on} doc={preview} ids="seo-view" />
+          <PageSearchFields page={page} state={state} draft={isDraftPage(state, page)} upd={upd} on={on} doc={preview} ids="seo-view" ai={ai} />
         </ContentLanguageContext.Provider>
       </section>
       <section className="seo-settings-group" aria-labelledby="seo-view-structured-head">
@@ -654,8 +654,9 @@ function SeoViewDocument({ state, doc, subject, shown, locked }: { state: Projec
   // A post synced from an external source is changed there, as the post writer says, whatever the project allows.
   const synced = subject.kind === 'entry' && isReadOnlyCollection(Object.hasOwn(state.collections, subject.collectionId) ? state.collections[subject.collectionId] : undefined);
   const settingsLocked = locked || synced;
-  // Optimize with AI, with the settings it writes: left out where they can't be changed (read-only, a synced post).
-  const ai = settingsLocked ? null : <SeoAiAction subject={subject} overlay={overlay} typed={typed} from="view" hint={false} />;
+  // Write or Improve with AI on the title and description fields (#3109): left out where they can't be changed
+  // (read-only, a synced post), and while the view is put away.
+  const ai = useMemo<SeoFieldAi | undefined>(() => (settingsLocked || !shown ? undefined : { typed, from: 'view' }), [settingsLocked, shown, typed]);
   // What the overview says of it, carried here so a finding is in sight, a click from the field that fixes it.
   const row = useMemo(() => seoOverviewOnce(seen).find((r) => r.key === doc.key), [seen, doc.key]);
   // The page type's own details, as its field checks them: what the overview doesn't rank, said here too, so the
@@ -687,13 +688,12 @@ function SeoViewDocument({ state, doc, subject, shown, locked }: { state: Projec
     tab?.scrollIntoView({ block: 'start' });
     tab?.focus({ preventScroll: true });
   };
-  // The Search & sharing heading's actions: the way back up to the previews (while they are above, not beside), and AI.
+  // The Search & sharing heading's action: the way back up to the previews (while they are above, not beside).
   const action = (
     <span className="seo-settings-actions">
       <button type="button" className="link-btn seo-to-previews" onClick={toPreviews}>
         Back to the previews
       </button>
-      {ai}
     </span>
   );
   return (
@@ -784,8 +784,8 @@ function SeoViewDocument({ state, doc, subject, shown, locked }: { state: Projec
         onDragOverCapture={settingsLocked ? (e) => e.stopPropagation() : undefined}
       >
         <LockedFields value={settingsLocked}>
-        {page && shown && <SeoViewPageSettings state={state} pageId={page} on={on} preview={preview} action={action} />}
-        {subject.kind === 'entry' && <SeoViewPostSettings state={state} subject={subject} preview={preview} on={on} action={action} />}
+        {page && shown && <SeoViewPageSettings state={state} pageId={page} on={on} preview={preview} action={action} ai={ai} />}
+        {subject.kind === 'entry' && <SeoViewPostSettings state={state} subject={subject} preview={preview} on={on} action={action} ai={ai} />}
         </LockedFields>
       </div>
     </div>

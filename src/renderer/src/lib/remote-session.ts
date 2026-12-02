@@ -123,7 +123,7 @@ function guestAi(s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'>): NonNullabl
   return s.remoteAi?.joinId === remote.joinId && s.remoteAi.access.allowed ? s.remoteAi : null;
 }
 /**
- * Whether Fix with AI, Optimize with AI and Improve with AI are offered (#1854). On this computer's own project, unless
+ * Whether Fix with AI and Write or Improve with AI are offered (#1854). On this computer's own project, unless
  * it is open read-only. In the remote shell, only to a collaborator the host has allowed AI editing, whose AI view takes
  * the request: a viewer and a copy editor have no AI view at all.
  */

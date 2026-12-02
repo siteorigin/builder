@@ -929,7 +929,7 @@ const InfoText = ({ id, children }: { id: string; children: ReactNode }) => (
  * at most one visible line under the control, for what the field is doing now; `info` is its optional explanation,
  * behind an info button beside the label (see InfoTip).
  */
-export function Field({ label, children, hint, info, infoLabel, error, extra, controlId: explicitId }: { label?: ReactNode; children: ReactNode; hint?: ReactNode; info?: ReactNode; /** The info button's name, when the label is not plain text. */ infoLabel?: string; error?: ReactNode; extra?: ReactNode; controlId?: string }) {
+export function Field({ label, children, hint, info, infoLabel, error, extra, action, controlId: explicitId }: { label?: ReactNode; children: ReactNode; hint?: ReactNode; info?: ReactNode; /** The info button's name, when the label is not plain text. */ infoLabel?: string; error?: ReactNode; extra?: ReactNode; /** A control at the end of the label's row, beside the label and never inside it (a field's own AI action). */ action?: ReactNode; controlId?: string }) {
   const generated = useId();
   const id = explicitId ?? generated;
   const noteId = `${id}-note`;
@@ -952,8 +952,9 @@ export function Field({ label, children, hint, info, infoLabel, error, extra, co
   return (
     <div className="field">
       {label &&
-        (info ? (
-          // The info button is the label's neighbour, never inside it: inside, it would be part of the field's name.
+        (info || action ? (
+          // The info button and an action are the label's neighbours, never inside it: inside, they would be part of the
+          // field's name, and a click on the action would also reach the field.
           <div className="field-head">
             {controlId ? (
               <label htmlFor={controlId}>{label}</label>
@@ -963,8 +964,13 @@ export function Field({ label, children, hint, info, infoLabel, error, extra, co
                 {label}
               </div>
             )}
-            <InfoTip label={infoLabel ?? infoName(label)}>{info}</InfoTip>
-            {extra && <span className="field-extra">{extra}</span>}
+            {info && <InfoTip label={infoLabel ?? infoName(label)}>{info}</InfoTip>}
+            {(extra || action) && (
+              <span className="field-extra">
+                {extra}
+                {action}
+              </span>
+            )}
           </div>
         ) : !controlId ? (
           <div className="field-label" id={grouped ? `${id}-label` : undefined}>

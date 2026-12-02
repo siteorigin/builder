@@ -1050,10 +1050,12 @@ describe('the host’s AI (#769)', () => {
     const running = () => ai('join-1', { activeRunId: 'run-1', turns: [{ runId: 'run-1', request: 'Bigger', reply: '', status: 'running', activities: [], question: null, result: null }] });
     afterEach(() => store.setState({ leftTab: 'pages', rightTab: 'inspect', remoteAiDraft: null }));
 
-    it('offers neither Optimize with AI to a guest with no AI view, nor AI to a collaborator not allowed it, and the SEO view to the editing roles (#2187)', async () => {
-      const { SeoInlineActions } = await import(/* @vite-ignore */ PATHS.seoPreview);
+    it('offers neither Write with AI to a guest with no AI view, nor AI to a collaborator not allowed it, and the SEO view to the editing roles (#2187, #3109)', async () => {
+      const { SeoInlineActions, SeoFieldAiAction } = await import(/* @vite-ignore */ PATHS.seoPreview);
       const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
-      const render = () => renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, createElement(SeoInlineActions, { subject: { kind: 'page', pageId: home }, overlay: state, typed: {} })));
+      const within = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, el));
+      const render = () => within(createElement(SeoInlineActions, { subject: { kind: 'page', pageId: home } }));
+      const field = (shown?: string) => within(createElement(SeoFieldAiAction, { state, subject: { kind: 'page', pageId: home }, field: 'description', shown, ai: { typed: {}, from: 'inline' } }));
       for (const role of ['viewer', 'copy-editor'] as const) {
         await shown({ role });
         store.setState({ remoteAi: ai('join-1') });
@@ -1061,24 +1063,28 @@ describe('the host’s AI (#769)', () => {
         // A copy editor writes search text in the SEO view (#2187); a viewer has none.
         if (role === 'viewer') expect(render()).not.toContain('Open in SEO view');
         else expect(render()).toContain('Open in SEO view');
-        expect(render()).not.toContain('Optimize with AI');
+        expect(field()).toBe('');
       }
       await shown();
       store.setState({ remoteAi: null });
       expect(render()).toContain('Open in SEO view');
-      expect(render()).not.toContain('Optimize with AI');
+      expect(field()).toBe('');
       store.setState({ remoteAi: ai('join-1', { access: { allowed: false, turnsLeft: null } }) });
-      expect(render()).not.toContain('Optimize with AI');
+      expect(field()).toBe('');
       // Another join's allowance is not this one's.
       store.setState({ remoteAi: ai('join-0') });
-      expect(render()).not.toContain('Optimize with AI');
+      expect(field()).toBe('');
       store.setState({ remoteAi: ai('join-1') });
-      expect(render()).toMatch(/<button type="button" class="btn btn-sm" aria-description="Opens the AI panel[^"]*"><svg[\s\S]*?<\/svg> Optimize with AI/);
+      // Named for its field, and for what the field shows: its default, or the author's own text.
+      expect(field()).toMatch(/<button type="button" class="link-btn seo-field-ai" aria-label="Write with AI: Description" aria-description="Opens the AI panel[^"]*"><svg[\s\S]*?<\/svg> Write with AI<\/button>/);
+      expect(field('Our studio in Leeds')).toMatch(/aria-label="Improve with AI: Description"[^>]*><svg[\s\S]*?<\/svg> Improve with AI<\/button>/);
+      // The SEO view's way in has no AI of its own any more.
+      expect(render()).not.toMatch(/with AI/);
       // Its own request still running on the host, or none left, it waits, saying why.
       store.setState({ remoteAi: running() });
-      expect(render()).toMatch(/<button(?=[^>]*aria-disabled="true")[^>]*aria-description="Your request to the host’s AI is still running/);
+      expect(field()).toMatch(/<button(?=[^>]*aria-disabled="true")[^>]*aria-description="Your request to the host’s AI is still running/);
       store.setState({ remoteAi: ai('join-1', { access: { allowed: true, turnsLeft: 0 } }) });
-      expect(render()).toMatch(/<button(?=[^>]*aria-disabled="true")[^>]*aria-description="You have used all the AI requests/);
+      expect(field()).toMatch(/<button(?=[^>]*aria-disabled="true")[^>]*aria-description="You have used all the AI requests/);
     });
 
     it('opens the SEO view for a guest who writes search text, never a viewer (#2187)', async () => {
