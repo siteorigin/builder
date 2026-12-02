@@ -962,9 +962,9 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
     expect(patch.path).toBe('/sites/site_1');
     expect(patch.json).toEqual({ processing_settings: { html: { pretty_urls: true }, skip: false, ignore_html_forms: false } });
     expect(net.sites[0]!.processing_settings).toEqual({ html: { pretty_urls: true }, skip: false, ignore_html_forms: false });
-    // On when Netlify made the deployment, which is when it finds the form; and the target asked about again after.
+    // On when Netlify made the deployment, which is when it finds the form; and the target asked about last, after it.
     expect(net.deploys.get('dpl_1')!.formDetection).toBe(true);
-    expect(order.slice(0, order.indexOf('POST /sites/site_1/deploys') + 1)).toEqual(['beforeLive', 'GET /sites/site_1', 'PATCH /sites/site_1', 'beforeLive', 'POST /sites/site_1/deploys']);
+    expect(order.slice(0, order.indexOf('POST /sites/site_1/deploys') + 1)).toEqual(['GET /sites/site_1', 'PATCH /sites/site_1', 'beforeLive', 'POST /sites/site_1/deploys']);
     expect(messages).toEqual([]);
   });
 
@@ -976,7 +976,7 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
     await adapter(on).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn, beforeLive: async () => void order.push('beforeLive') }));
     expect(on.requests.filter((r) => r.method === 'PATCH')).toEqual([]);
     expect(on.deploys.get('dpl_1')!.formDetection).toBe(true);
-    expect(order.slice(0, order.indexOf('POST /sites/site_1/deploys') + 1)).toEqual(['beforeLive', 'GET /sites/site_1', 'POST /sites/site_1/deploys']);
+    expect(order.slice(0, order.indexOf('POST /sites/site_1/deploys') + 1)).toEqual(['GET /sites/site_1', 'beforeLive', 'POST /sites/site_1/deploys']);
     expect(messages).toEqual([]);
 
     const off = withDetection(false);
@@ -992,6 +992,9 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
       const { messages, warn } = said();
       expect(await adapter(net).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn }))).toMatchObject({ deployId: 'dpl_1' });
       expect(net.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1);
+      // Refused outright: not asked again what the site has.
+      expect(net.requests.filter((r) => r.method === 'GET' && r.path === '/sites/site_1')).toHaveLength(1);
+      expect(net.deploys.get('dpl_1')!.formDetection).toBe(false);
       expect(messages).toEqual([FORM_DETECTION_OFF]);
       expect(FORM_DETECTION_OFF).toMatch(/Turn on form detection under Forms/);
     }
@@ -1002,9 +1005,10 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
     net.intercept = (r) => (r.method === 'PATCH' ? 'lost' : undefined);
     const { messages, warn } = said();
     await adapter(net).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn }));
-    // Sent once, as a lost answer may mean Netlify has it: what the site has now is read instead.
+    // Sent once, as a lost answer may mean Netlify has it: what the site has now is read instead, before the deployment.
     expect(net.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1);
-    expect(net.requests.filter((r) => r.method === 'GET' && r.path === '/sites/site_1').length).toBeGreaterThanOrEqual(2);
+    const asked = net.requests.map((r) => `${r.method} ${r.path}`);
+    expect(asked.slice(0, asked.indexOf('POST /sites/site_1/deploys'))).toEqual(['GET /sites/site_1', 'PATCH /sites/site_1', 'GET /sites/site_1']);
     expect(net.deploys.get('dpl_1')!.formDetection).toBe(true);
     expect(messages).toEqual([]);
 
@@ -1016,11 +1020,10 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
     expect(later.messages).toEqual([FORM_DETECTION_OFF]);
   });
 
-  it('makes no deployment when the target changed while detection was turned on, or the publish was called off', async () => {
+  it('makes no deployment when the target changed while detection was turned on, or the publish was called off or took too long', async () => {
     const net = withDetection(false);
-    let asked = 0;
     const beforeLive = async () => {
-      if (++asked === 2) throw new HostingError('failed', 'The site now serves another deployment.');
+      if (net.requests.some((r) => r.method === 'PATCH')) throw new HostingError('failed', 'The site now serves another deployment.');
     };
     const e = await failing(adapter(net).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, beforeLive })));
     expect(e.message).toBe('The site now serves another deployment.');
@@ -1034,9 +1037,26 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
       caller.abort();
       return 'hang';
     };
-    const stopped = await failing(adapter(off).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, signal: caller.signal })));
+    const { messages, warn } = said();
+    const stopped = await failing(adapter(off).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, signal: caller.signal, warn })));
     expect(stopped.code).toBe('cancelled');
     expect(off.requests.some((r) => r.method === 'POST')).toBe(false);
+
+    // The deployment's own deadline passes while Netlify is asked about the site.
+    const slow = withDetection(false);
+    slow.intercept = (r) => (r.method === 'GET' && r.path === '/sites/site_1' ? 'hang' : undefined);
+    const late = await failing(adapter(slow, { deployMs: 20 }).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn })));
+    expect([late.code, late.message]).toEqual(['failed', 'Netlify took too long with the deployment, so it was called off. Try publishing again in a few minutes.']);
+    expect(slow.requests.some((r) => r.method === 'PATCH' || r.method === 'POST')).toBe(false);
+    expect(messages).toEqual([]);
+  });
+
+  it('turns detection on before a full site’s deployment too', async () => {
+    const net = withDetection(false);
+    const { a } = adapter(net);
+    expect(await a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ assets: FULL_ASSETS }), { netlifyForms: true }))).toMatchObject({ deployId: 'dpl_1' });
+    expect(net.requests.filter((r) => r.method === 'PATCH').map((r) => r.json)).toEqual([{ processing_settings: { html: { pretty_urls: true }, skip: false, ignore_html_forms: false } }]);
+    expect(net.deploys.get('dpl_1')!.formDetection).toBe(true);
   });
 });
 

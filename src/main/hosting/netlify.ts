@@ -905,22 +905,21 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       const withFunctions = functions.length
         ? { functions: Object.fromEntries(functions.map((fn) => [fn.name, fn.sha256])), functions_config: Object.fromEntries(functions.map((fn) => [fn.name, fn.config])) }
         : {};
-      // Netlify can put the deployment live as it is made, from contents it already has: the target is still what it
-      // was (#2656).
-      await request.beforeLive?.();
       // Netlify finds a website's forms only while it processes a deployment, and only with form detection on, which is
-      // off for a new site (#2991): turned on first. Asked again after, as the target may have changed meanwhile.
+      // off for a new site (#2991): turned on first, before the target is asked about below.
       if (request.netlifyForms) {
-        let detection: { sent: boolean; on: boolean };
+        let on: boolean;
         try {
-          detection = await formDetection(token, request.siteId, base);
+          on = await formDetection(token, request.siteId, base);
         } catch (e) {
           if (e instanceof Stopped) throw e.by === 'caller' ? new HostingError('cancelled', CALLED_OFF) : new HostingError('failed', MESSAGES.deployTooLong);
           throw e;
         }
-        if (!detection.on) request.warn?.(FORM_DETECTION_OFF);
-        if (detection.sent) await request.beforeLive?.();
+        if (!on) request.warn?.(FORM_DETECTION_OFF);
       }
+      // Netlify can put the deployment live as it is made, from contents it already has: the target is still what it
+      // was (#2656). Asked last, with nothing waited for between it and the request.
+      await request.beforeLive?.();
       const track: Track = { sent: false, ambiguous: false };
       let deployment: Deploy | null;
       try {
@@ -954,11 +953,11 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
   }
 
   /**
-   * Form detection turned on for the site, keeping its other processing settings, unless it is on already: whether a
-   * change was sent, and whether Netlify is known to have it on now. Throws only a Stopped; anything else Netlify
-   * answers, or no answer, leaves it unconfirmed (`on` false) for the author to turn on.
+   * Form detection turned on for the site, keeping its other processing settings, unless it is on already: whether
+   * Netlify is known to have it on now. Throws only a Stopped; anything else Netlify answers, or no answer, leaves it
+   * unconfirmed (false) for the author to turn on.
    */
-  async function formDetection(token: string, siteId: string, base: Run): Promise<{ sent: boolean; on: boolean }> {
+  async function formDetection(token: string, siteId: string, base: Run): Promise<boolean> {
     const settings = (site: unknown): Record<string, unknown> | null => (isRecord(site) ? (isRecord(site.processing_settings) ? site.processing_settings : {}) : null);
     const read = () =>
       call(token, sitePath(siteId), { ...base, attempts: 2 }).then(settings, (e: unknown) => {
@@ -966,19 +965,19 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         return null;
       });
     const before = await read();
-    if (!before) return { sent: false, on: false };
-    if (before.ignore_html_forms === false) return { sent: false, on: true };
+    if (!before) return false;
+    if (before.ignore_html_forms === false) return true;
     try {
       // Sent once (and once more when refused for too many requests): what came back after a lost answer is read below.
       const answer = await call(token, sitePath(siteId), { ...base, method: 'PATCH', json: { processing_settings: { ...before, ignore_html_forms: false } }, attempts: 1, once429: true });
-      if (settings(answer)?.ignore_html_forms === false) return { sent: true, on: true };
+      if (settings(answer)?.ignore_html_forms === false) return true;
     } catch (e) {
       if (e instanceof Stopped) throw e;
       // Refused outright: Netlify has not changed it.
-      if (e instanceof NetlifyHttpError && e.status < 500 && e.status !== 408) return { sent: true, on: false };
+      if (e instanceof NetlifyHttpError && e.status < 500 && e.status !== 408) return false;
     }
     // No answer, Netlify's server error, or an answer that does not say: asked what the site has now.
-    return { sent: true, on: (await read())?.ignore_html_forms === false };
+    return (await read())?.ignore_html_forms === false;
   }
 
   /** A deployment Netlify has: its files uploaded, and it followed until it is live, or called off when it cannot be. */
@@ -1165,7 +1164,7 @@ const CALLED_OFF = 'Called off before Netlify published anything.';
 
 /** Said with a publish whose website has a form for Netlify Forms when its site's form detection could not be turned on (#2991). */
 export const FORM_DETECTION_OFF =
-  'This website sends a form through Netlify Forms, which receives its messages only with form detection on, and it could not be turned on for this site. Turn on form detection under Forms in the site’s Netlify settings, then publish again, with Publish anyway when the live site is already up to date. Once the website is live, send a message from it to check that it arrives.';
+  'This website sends a form through Netlify Forms, which receives its messages only with form detection on, and SiteOrigin Builder could not confirm it is on for this site. Turn on form detection under Forms in the site’s Netlify settings, then publish again, with Publish anyway when the live site is already up to date. Once the website is live, send a message from it to check that it arrives.';
 
 /** A variable sent to Netlify whose answer never came: it may or may not have it now. */
 function unknownEnv(name: string): HostingError {
