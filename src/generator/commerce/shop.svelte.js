@@ -32,6 +32,30 @@ import { currentSearch, onArrive, replaceAddress, routeHandle } from './shop-add
 const inBrowser = typeof window !== 'undefined';
 const client = connection ? createStorefrontClient(connection) : null;
 
+/**
+ * The buyer's market (#3223): what the layout's Market Selector gives (getShopifyMarket() in shopify-market.svelte.js),
+ * reached by the same context key, since that file is written only for a site connected to a store. Its `active` is the
+ * country and language every read asks in, so Shopify answers each price in that market's currency; undefined on a site
+ * with no selector, which asks in its own. Called while a component starts.
+ */
+export const marketAround = () => getContext(Symbol.for('siteorigin.shopify-market'));
+
+const clients = new Map();
+/** The client that asks in `market`, or in the site's own without one. */
+function clientIn(market) {
+	if (!connection || !market) return client;
+	const at = `${market.country}-${market.language}`;
+	if (!clients.has(at)) {
+		try {
+			clients.set(at, createStorefrontClient(connection, { market }));
+		} catch {
+			// Not a market Shopify takes: the site's own is asked.
+			return client;
+		}
+	}
+	return clients.get(at);
+}
+
 /** Whether the shop components show anything: a store is connected, or the editor has samples to show in its place. */
 export const shopOn = !!client || !!samples;
 
@@ -57,9 +81,10 @@ function keep(key, value) {
 }
 
 /**
- * Something read from the store, again whenever `ask().key` changes. A read that is no longer wanted is cancelled, and
- * its answer is never shown. `ask` gives null while there is nothing to read, else `{ key, read, sample }`: `read` takes
- * a signal, and `sample` is what the editor shows when there is no store or it cannot be reached. `sampled` in it says
+ * Something read from the store, again whenever `ask().key` or the buyer's market changes. A read that is no longer
+ * wanted is cancelled, and its answer is never shown. `ask` gives null while there is nothing to read, else
+ * `{ key, read, sample }`: `read` takes a signal and the client to ask (the buyer's market's), and `sample` is what the
+ * editor shows when there is no store or it cannot be reached. `sampled` in it says
  * nothing is chosen, so the editor shows the sample and asks nothing. `fresh` reads again what a visitor comes back to,
  * showing what was read before meanwhile: a price or stock is not trusted for long.
  *
@@ -69,7 +94,10 @@ function keep(key, value) {
  * `status` is `idle`, `loading`, `ready`, `none` (the store has no such thing) or `error`.
  */
 export function storeRead(ask, { hold = false } = {}) {
-	const key = $derived(ask()?.key ?? null);
+	const market = marketAround();
+	// Each answer is kept under the market it was asked in: one market's prices are never shown in another.
+	const keyFor = (q) => (q ? JSON.stringify([market?.active ?? null, q.key]) : null);
+	const key = $derived(keyFor(ask()));
 	const asksStore = (q) => !!client && !q.sampled;
 	const sampleFor = (q) => ({ status: samples ? 'ready' : 'idle', value: samples ? q.sample : undefined, sampled: !!samples, unreached: false });
 	const NOTHING = { status: 'idle', value: undefined, sampled: false, unreached: false };
@@ -77,7 +105,7 @@ export function storeRead(ask, { hold = false } = {}) {
 		const q = ask();
 		if (!q) return NOTHING;
 		if (!asksStore(q)) return sampleFor(q);
-		const value = recall(q.key);
+		const value = recall(keyFor(q));
 		return { ...NOTHING, status: value === undefined ? 'loading' : 'ready', value };
 	});
 	let now = $state.raw({ ...start, key: untrack(() => key) });
@@ -98,7 +126,7 @@ export function storeRead(ask, { hold = false } = {}) {
 				now = { ...now, value: hold ? now.value : undefined, status: 'loading', key: asked };
 			}
 			const control = new AbortController();
-			q.read(control.signal).then(
+			q.read(control.signal, clientIn(market?.active)).then(
 				(value) => {
 					if (control.signal.aborted) return;
 					// Gone from the store: what was read of it is not to come back.
@@ -222,6 +250,7 @@ const GRID = Symbol('shop grid');
  * shown are the visitor's, kept there for a collection. Filters and their counts are Shopify's answer for all of it.
  */
 export function productGrid(props) {
+	const market = marketAround();
 	const size = () => Math.min(48, Math.max(1, Math.round(Number(props().pageSize)) || 12));
 	const firstSort = () => (isProductSort(props().sort) ? props().sort : 'featured');
 	const start = $derived({ sort: firstSort(), filters: [], shown: size() });
@@ -248,7 +277,7 @@ export function productGrid(props) {
 	const filtersOf = (v) => v.filters.map(readFilter).filter(Boolean);
 
 	/** The first `count` products of a view, in requests of at most 250. */
-	async function readList(v, count, signal, from = null) {
+	async function readList(client, v, count, signal, from = null) {
 		let list = from;
 		const most = (from?.nodes.length ?? 0) + count;
 		do {
@@ -267,12 +296,12 @@ export function productGrid(props) {
 				if (!chosen.length) return samples ? { key: keyOf('sample grid'), sampled: true, sample: samples.grid } : null;
 				return {
 					key: keyOf('products', chosen),
-					read: async (signal) => ({ title: '', filters: [], pageInfo: { hasNextPage: false, endCursor: null }, nodes: (await client.getProductsById(chosen, { signal })).filter(Boolean) }),
+					read: async (signal, client) => ({ title: '', filters: [], pageInfo: { hasNextPage: false, endCursor: null }, nodes: (await client.getProductsById(chosen, { signal })).filter(Boolean) }),
 					sample: samples?.grid
 				};
 			}
 			if (!where) return samples ? { key: keyOf('sample grid'), sampled: true, sample: samples.grid } : null;
-			return { key: keyOf('collection', where, view.sort, view.filters, asked), read: (signal) => readList(view, asked, signal), sample: samples?.grid };
+			return { key: keyOf('collection', where, view.sort, view.filters, asked), read: (signal, client) => readList(client, view, asked, signal), sample: samples?.grid };
 		},
 		{ hold: true }
 	);
@@ -371,7 +400,7 @@ export function productGrid(props) {
 			control = mine;
 			more = 'loading';
 			try {
-				const next = await readList(seen, Math.min(size(), MAX_SHOWN - from.nodes.length), mine.signal, from);
+				const next = await readList(clientIn(market?.active), seen, Math.min(size(), MAX_SHOWN - from.nodes.length), mine.signal, from);
 				if (mine.signal.aborted || list.key !== of) return;
 				list.put(next);
 				more = '';
@@ -399,7 +428,7 @@ export const gridAround = () => getContext(GRID) ?? (samples?.alone ? productGri
 function productAsked(props) {
 	const where = lookup(props().product, 'product');
 	if (!where) return samples ? { key: keyOf('sample product'), sampled: true, sample: samples.product } : null;
-	return { key: keyOf('product', where), fresh: true, read: (signal) => client.getProduct({ ...where, signal }), sample: samples?.product };
+	return { key: keyOf('product', where), fresh: true, read: (signal, client) => client.getProduct({ ...where, signal }), sample: samples?.product };
 }
 
 /** One product as a card shows it. */
@@ -412,7 +441,7 @@ export function collectionList(props) {
 		const first = Math.min(48, Math.max(1, Math.round(Number(props().count)) || 6));
 		return {
 			key: keyOf('collections', ids, first),
-			read: async (signal) => (ids.length ? (await client.getCollectionsById(ids, { signal })).filter(Boolean) : (await client.listCollections({ first, signal })).nodes),
+			read: async (signal, client) => (ids.length ? (await client.getCollectionsById(ids, { signal })).filter(Boolean) : (await client.listCollections({ first, signal })).nodes),
 			sample: samples?.collections
 		};
 	});
@@ -438,7 +467,7 @@ export function productSearch(props) {
 		enough && props().suggest
 			? {
 					key: keyOf('suggest', query),
-					read: (signal) => client.predictiveSearch({ query, limit: 6, signal }),
+					read: (signal, client) => client.predictiveSearch({ query, limit: 6, signal }),
 					sample: samples?.suggestions
 				}
 			: null
@@ -447,7 +476,7 @@ export function productSearch(props) {
 		enough && !props().suggest
 			? {
 					key: keyOf('search', query, props().count),
-					read: (signal) => client.search({ query, first: Math.min(48, Math.max(1, Math.round(Number(props().count)) || 12)), signal }),
+					read: (signal, client) => client.search({ query, first: Math.min(48, Math.max(1, Math.round(Number(props().count)) || 12)), signal }),
 					sample: samples && { ...samples.grid, totalCount: samples.grid.nodes.length }
 				}
 			: null
@@ -524,7 +553,7 @@ export function productDetails(props) {
 			? {
 					key: keyOf('variant', product.id, selected),
 					fresh: true,
-					read: (signal) => client.getProductVariant({ id: product.id, selectedOptions: selected, signal }).then((v) => (v === 'no-product' ? null : (v ?? { missing: true })))
+					read: (signal, client) => client.getProductVariant({ id: product.id, selectedOptions: selected, signal }).then((v) => (v === 'no-product' ? null : (v ?? { missing: true })))
 				}
 			: null
 	);
@@ -605,10 +634,14 @@ export async function addToCart(cart, merchandiseId, quantity) {
 	return 'added';
 }
 
-/** What a Quick add of a product would do: its one variant's ID, `choose` when there is a choice to make, or `sold-out`. */
-export async function quickAdd(productId, signal) {
-	if (!client) return { state: 'choose' };
-	const found = await client.getProductPurchase({ id: productId, signal });
+/**
+ * What a Quick add of a product would do, in the buyer's `market` (marketAround's `active`): its one variant's ID,
+ * `choose` when there is a choice to make, or `sold-out`.
+ */
+export async function quickAdd(productId, signal, market) {
+	const asking = clientIn(market);
+	if (!asking) return { state: 'choose' };
+	const found = await asking.getProductPurchase({ id: productId, signal });
 	const variants = found?.variants.nodes ?? [];
 	if (!found || found.requiresSellingPlan || found.variants.pageInfo.hasNextPage || variants.length !== 1) return { state: found && !variants.length ? 'sold-out' : 'choose' };
 	return variants[0].availableForSale ? { state: 'add', id: variants[0].id } : { state: 'sold-out' };

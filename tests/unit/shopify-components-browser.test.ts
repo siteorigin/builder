@@ -27,12 +27,17 @@ const MOCK: ShopifyConnection = { connectionId: 'demo', provider: 'shopify', mod
 const CART_FILE = `${RUNTIME_DIR}/shopify-cart.svelte.js`;
 /** What a page's layout gives the shared cart (cartConfigJs), set as `window.cartConfig` before the page runs. */
 const CART_CONFIG = `window.cartConfig = ${JSON.stringify({ connection: MOCK, storageKey: 'so-cart-test', endpoint: null, checkout: 'demo', cartPage: null })};`;
+/** The buyer's market (generator/shopify-market.ts), and what a page's layout gives it (marketConfigJs), as `window.marketConfig`. */
+const MARKET_FILE = `${RUNTIME_DIR}/shopify-market.svelte.js`;
+const MARKET_CONFIG = `window.marketConfig = ${JSON.stringify({ connection: MOCK, cookie: 'so-market-test', path: '/', fallback: null, endpoint: null, serverPages: false })};`;
 
 const NAVIGATION = `
 export const heard = [];
 export const afterNavigate = (fn) => { heard.push(fn); };
 export const beforeNavigate = () => {};
 export const replaceState = (url) => history.replaceState({}, '', url);
+export const goto = async () => {};
+export const invalidate = async (what) => { (window.invalidated ??= []).push(String(what)); };
 window.arrive = () => heard.forEach((fn) => fn({ shallow: false }));`;
 const APP: Record<string, string> = {
   '$app/paths': "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';",
@@ -54,11 +59,18 @@ async function bundle(state: ProjectState, instrument: boolean): Promise<string>
   // The site's real shared cart around the components, as its layout makes it, when the site has one and the page asks.
   const cart = files.has(CART_FILE)
     ? `import { provideShopifyCart } from ${JSON.stringify(posix.relative('src/lib/harness', CART_FILE))};
-	const cart = window.cartConfig ? provideShopifyCart(window.cartConfig) : null;
+	// In the buyer's market, as the layout's cart is (cartConfigJs).
+	const cart = window.cartConfig ? provideShopifyCart({ ...window.cartConfig, market: () => window.market?.active }) : null;
 	window.cartOpen = () => !!cart?.isOpen;`
+    : '';
+  // The buyer's market beside it, as the layout makes it after the cart, when the page asks for one.
+  const market = files.has(MARKET_FILE)
+    ? `import { provideShopifyMarket } from ${JSON.stringify(posix.relative('src/lib/harness', MARKET_FILE))};
+	window.market = window.marketConfig ? provideShopifyMarket(window.marketConfig, cart) : null;`
     : '';
   const harness = `<script>
 	${cart}
+	${market}
 	import Details from ${JSON.stringify('../../../' + of('shop.product-details'))};
 	import Grid from ${JSON.stringify('../../../' + of('shop.product-grid'))};
 	import Filters from ${JSON.stringify('../../../' + of('shop.collection-filters'))};
@@ -480,6 +492,56 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       await page.locator('.shop-card__add').nth(1).click();
       await expect.poll(() => page.evaluate('window.went')).toBe('/products/candle-2');
       expect(added()).toHaveLength(1);
+    } finally {
+      await page.close();
+    }
+  });
+
+  /** A store selling in the US and Canada (#3223): the product's prices in Canadian dollars when asked in Canada. */
+  const marketStore = (rest: Store = () => null): Store => {
+    const language = (isoCode: string, name: string) => ({ isoCode, name, endonymName: name });
+    const country = (isoCode: string, name: string, currency: string, languages: ReturnType<typeof language>[]) => ({ isoCode, name, currency: { isoCode: currency, name: currency, symbol: '$' }, availableLanguages: languages, defaultLanguage: languages[0] });
+    const us = country('US', 'United States', 'USD', [language('EN', 'English')]);
+    const ca = country('CA', 'Canada', 'CAD', [language('EN', 'English'), language('FR', 'Français')]);
+    const canadian = JSON.parse(JSON.stringify(PRODUCT).replaceAll('"USD"', '"CAD"'));
+    return (op, v) => {
+      if (op === 'GetLocalization') return { data: { localization: { country: v.country === 'CA' ? ca : us, language: language('EN', 'English'), availableCountries: [us, ca], availableLanguages: [language('EN', 'English'), language('FR', 'Français')] } } };
+      if (op === 'GetProduct') return { data: { product: v.country === 'CA' ? canadian : PRODUCT } };
+      return rest(op, v);
+    };
+  };
+
+  it('reads a product again in the market the buyer moves to, keeps each market’s answer apart, and starts the next page in it (#3223)', async () => {
+    const { page, asked, errors, load } = await open('details', { product: BINDING }, marketStore(), { prepare: MARKET_CONFIG });
+    const products = () => asked.filter((a) => a.op === 'GetProduct').map((a) => `${a.v.country ?? '-'}-${a.v.language ?? '-'}`);
+    try {
+      await expect.poll(() => text(page, '.shop-price')).toBe('$25.00');
+      expect(products()).toEqual(['---']);
+      expect(await page.evaluate('window.market.choose({ country: "CA", language: "FR" })')).toBe(true);
+      await expect.poll(() => text(page, '.shop-price')).toBe('CA$25.00');
+      expect(products()).toEqual(['---', 'CA-FR']);
+      expect(await page.evaluate('document.cookie')).toBe('so-market-test=CA-FR');
+      expect(await page.evaluate('window.invalidated')).toEqual(['siteorigin:market']);
+      // The next page starts in the market the buyer chose.
+      asked.length = 0;
+      await load('/');
+      await expect.poll(() => text(page, '.shop-price')).toBe('CA$25.00');
+      expect(products()).toEqual(['CA-FR']);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('quick adds in the buyer’s market (#3223)', async () => {
+    const variant = { id: 'gid://shopify/ProductVariant/1', availableForSale: true };
+    const store = marketStore((op, v) => (op === 'CreateCart' ? { data: cartCreated.data } : op === 'GetProductPurchase' ? { data: { product: { id: v.id, requiresSellingPlan: false, variants: { nodes: [variant], pageInfo: { hasNextPage: false, endCursor: null } } } } } : collectionStore(op, v)));
+    const { page, asked } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, quickAdd: true }, store, { prepare: `${CART_CONFIG} ${MARKET_CONFIG} document.cookie = 'so-market-test=CA-EN';` });
+    try {
+      await page.locator('.shop-card__add').nth(0).click();
+      await expect.poll(() => asked.filter((a) => a.op === 'CreateCart').length).toBe(1);
+      for (const op of ['GetCollection', 'GetProductPurchase', 'CreateCart']) expect(asked.find((a) => a.op === op)!.v, op).toMatchObject({ country: 'CA', language: 'EN' });
+      expect(asked.find((a) => a.op === 'CreateCart')!.v.input).toMatchObject({ buyerIdentity: { countryCode: 'CA' } });
     } finally {
       await page.close();
     }
