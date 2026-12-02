@@ -4,7 +4,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { instancesOf } from '@engine/tree';
 import { withManaged } from './fixtures/component-contract-designs';
-import { emptyContentNote, sharedReach } from '../../src/renderer/src/lib/component-reach';
+import { emptyContentNote, emptyContentWays, sharedReach } from '../../src/renderer/src/lib/component-reach';
 import type { SlotOverview } from '../../src/renderer/src/lib/slot-overview';
 
 /** A Section holding a Callout made into a component on Home, with `titles` pages added. */
@@ -89,15 +89,27 @@ const slot = (over: Partial<SlotOverview>): SlotOverview => ({ slot: 'content', 
 const note = (over: Partial<Parameters<typeof emptyContentNote>[0]>) => emptyContentNote({ noun: 'section', slots: [], managed: true, canMakeUnique: true, locked: false, ...over });
 const FULL = 'Full. Take something out to add more.';
 
+describe('emptyContentWays (#3106)', () => {
+  const args = { noun: 'section', slots: [], managed: true, canMakeUnique: true, locked: false };
+  it('offers the buttons the note names', () => {
+    expect(emptyContentWays(args)).toEqual({ everywhere: true, unique: true });
+    expect(emptyContentWays({ ...args, managed: false })).toEqual({ everywhere: false, unique: true });
+  });
+  it('offers none when locked or when Slots is the place to go', () => {
+    expect(emptyContentWays({ ...args, locked: true })).toEqual({ everywhere: false, unique: false });
+    expect(emptyContentWays({ ...args, slots: [slot({})] })).toEqual({ everywhere: false, unique: false });
+  });
+});
+
 describe('emptyContentNote (#2147)', () => {
   it('points a component with no slots at Edit everywhere and Make unique, never Insert', () => {
-    expect(note({})).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it on every page that uses it, or Make unique… to change a copy for this placement alone, from More actions above.');
+    expect(note({})).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it on every page that uses it, or Make unique… to change a copy for this placement alone.');
     expect(note({})).not.toMatch(/Insert/);
   });
 
   it('offers only what the component allows', () => {
-    expect(note({ noun: 'component', managed: false })).toBe('This component has no settings of its own: its content is part of its design. Choose Make unique… to change a copy for this placement alone, from More actions above.');
-    expect(note({ canMakeUnique: false })).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it on every page that uses it, from More actions above.');
+    expect(note({ noun: 'component', managed: false })).toBe('This component has no settings of its own: its content is part of its design. Choose Make unique… to change a copy for this placement alone.');
+    expect(note({ canMakeUnique: false })).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it on every page that uses it.');
     expect(note({ noun: 'component', managed: false, canMakeUnique: false })).toBe('This component has no settings of its own.');
   });
 

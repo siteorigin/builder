@@ -48,11 +48,24 @@ export function sharedReach(state: ProjectState, def: ComponentDefinition, owner
  * placement's menu, never by adding elements "inside" it, which Insert would put beside it instead. `locked`: the design
  * can't be changed from here (read-only, Content mode, a live session's guest), so it only says where the content is.
  */
-export function emptyContentNote({ noun, slots, managed, canMakeUnique, locked }: { noun: string; slots: SlotOverview[]; managed: boolean; canMakeUnique: boolean; locked: boolean }): string {
+type EmptyContentArgs = { noun: string; slots: SlotOverview[]; managed: boolean; canMakeUnique: boolean; locked: boolean };
+
+/** Which actions an empty Content section's note points at (and the Inspector shows as buttons beside it); none when Slots is the place to go. */
+export function emptyContentWays({ slots, managed, canMakeUnique, locked }: EmptyContentArgs): { everywhere: boolean; unique: boolean } {
+  const none = { everywhere: false, unique: false };
+  if (locked) return none;
+  if (slots.some((s) => !s.closed && !s.damaged)) return none;
+  if (slots.some((s) => !s.damaged && s.children.length && s.max !== undefined && s.count >= s.max)) return none;
+  return { everywhere: managed, unique: canMakeUnique };
+}
+
+export function emptyContentNote(args: EmptyContentArgs): string {
+  const { noun, slots, managed, locked } = args;
   const none = `This ${noun} has no settings of its own`;
   if (slots.some((s) => !s.closed && !s.damaged)) return locked ? `${none}. What it holds is listed in Slots.` : `${none}. Add elements inside it with Add in Slots.`;
   if (slots.some((s) => !s.damaged && s.children.length && s.max !== undefined && s.count >= s.max)) return `${none}, and its slots are full. What they hold is listed in Slots.`;
-  const ways = locked ? [] : [managed && 'Edit everywhere… to change it on every page that uses it', canMakeUnique && 'Make unique… to change a copy for this placement alone'].filter(Boolean);
+  const w = emptyContentWays(args);
+  const ways = [w.everywhere && 'Edit everywhere… to change it on every page that uses it', w.unique && 'Make unique… to change a copy for this placement alone'].filter(Boolean);
   if (!ways.length) return managed ? `${none}: its content is part of its design.` : `${none}.`;
-  return `${none}: its content is part of its design. Choose ${ways.join(', or ')}, from More actions above.`;
+  return `${none}: its content is part of its design. Choose ${ways.join(', or ')}.`;
 }
