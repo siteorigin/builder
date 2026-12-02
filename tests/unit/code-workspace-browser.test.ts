@@ -440,6 +440,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await save(page);
     await page.getByText('Saved to the file. The preview shows it.').waitFor();
     await expect.poll(() => pane.getByRole('combobox', { name: 'Method' }).inputValue()).toBe('POST');
+    // A save loads the page preview again (its frame new), as for any file: marked again to see the tabs keep it.
+    await pane.locator('iframe').waitFor({ state: 'attached' });
+    await page.evaluate(`document.querySelector('.cw-preview iframe').dataset.kept = 'yes'`);
 
     // The variables: names and whether each has a value here, a value typed but never shown.
     await tools.getByRole('tab', { name: 'Variables' }).click();
