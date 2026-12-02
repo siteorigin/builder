@@ -416,7 +416,7 @@ export async function publicationAuthor(): Promise<GitPublicationAuthor | null> 
 /** Keep who publications to a Git repository are by (checkedAuthor), for every project; throws `invalid` for one a commit cannot name. */
 export async function setPublicationAuthor(author: unknown): Promise<GitPublicationAuthor> {
   const checked = checkedAuthor(author);
-  if (!checked) throw Object.assign(new Error('Give a name and one email address to publish as.'), { code: 'invalid' });
+  if (!checked) throw Object.assign(new Error('Give a name and one email address to push as.'), { code: 'invalid' });
   const s = await loadSettings();
   const before = s.publicationAuthor;
   s.publicationAuthor = checked;

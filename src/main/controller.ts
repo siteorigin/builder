@@ -8390,12 +8390,12 @@ export class Controller {
     const checked = checkedAuthor(author);
     if (!checked) {
       const a = (author && typeof author === 'object' ? author : {}) as Record<string, unknown>;
-      return { ok: false, code: 'invalid', message: authorNameProblem(a.name) ?? authorEmailProblem(a.email) ?? 'Give a name and one email address to publish as.' };
+      return { ok: false, code: 'invalid', message: authorNameProblem(a.name) ?? authorEmailProblem(a.email) ?? 'Give a name and one email address to push as.' };
     }
     try {
       return { ok: true, author: await this.publicationAuthors.save(checked) };
     } catch (e) {
-      return (e as { code?: string })?.code === 'invalid' ? { ok: false, code: 'invalid', message: (e as Error).message } : { ok: false, code: 'failed', message: 'Who you publish as could not be saved.' };
+      return (e as { code?: string })?.code === 'invalid' ? { ok: false, code: 'invalid', message: (e as Error).message } : { ok: false, code: 'failed', message: 'Who you push as could not be saved.' };
     }
   }
 
@@ -8446,16 +8446,16 @@ export class Controller {
    */
   gitRemotePublish(request: unknown): Promise<GitRemotePublishResult> {
     const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
-    if (typeof r.bindingId !== 'string' || !r.bindingId) return Promise.resolve({ ok: false, code: 'invalid', message: 'Choose the repository to publish to.' });
+    if (typeof r.bindingId !== 'string' || !r.bindingId) return Promise.resolve({ ok: false, code: 'invalid', message: 'Choose the repository to push to.' });
     const bindingId = r.bindingId;
-    const closed: GitRemoteFailure = { ok: false, code: 'closed', message: 'The project was closed before it was published.' };
+    const closed: GitRemoteFailure = { ok: false, code: 'closed', message: 'The project was closed before it was pushed.' };
     // Asked of the opening the author saw: a request that arrives once that project was closed (and opened again) is not its.
     if (typeof r.opening !== 'string' || !this.workspaceKey || r.opening !== this.workspaceKey) return Promise.resolve(closed);
-    if (this.gitPublishRun) return Promise.resolve({ ok: false, code: 'busy', message: 'The website is already being published.' });
+    if (this.gitPublishRun) return Promise.resolve({ ok: false, code: 'busy', message: 'The website is already being pushed.' });
     const s = this.session;
     const run = new AbortController();
     this.gitPublishRun = run;
-    const stopped = (): GitRemoteFailure => (run.signal.reason === STOPPED ? { ok: false, code: 'cancelled', message: 'Publishing was stopped, so nothing was sent.' } : closed);
+    const stopped = (): GitRemoteFailure => (run.signal.reason === STOPPED ? { ok: false, code: 'cancelled', message: 'Pushing was stopped, so nothing was sent.' } : closed);
     // What it sends is captured as it is staged, and kept until it is recorded or given up.
     const publishing: { held: Array<() => void>; sent?: PublishCapture; warnings: string[] } = { held: [], warnings: [] };
     const publish = async (): Promise<GitRemotePublishResult> => {
@@ -8472,7 +8472,7 @@ export class Controller {
       if (state.binding.id !== bindingId) return { ok: false, code: 'not-bound', message: BINDING_CHANGED };
       // Who it is by (#2662): the person publishing, asked once before the first publish, read once for this one.
       const author = await this.publicationAuthors.saved().catch(() => null);
-      if (!author) return { ok: false, code: 'no-author', message: 'Say who you publish as (your name and email) first, so the host credits the publication to you.' };
+      if (!author) return { ok: false, code: 'no-author', message: 'Say who you push as (your name and email) first, so the host credits the push to you.' };
       // What the host's branch holds first: a branch with history of its own stops it before anything is prepared, and
       // the publication follows the one the host holds, so one prepared here and never sent is never sent with it.
       const { binding } = state;
@@ -8483,7 +8483,7 @@ export class Controller {
         if (!credential) return { ok: false, code: 'auth-rejected', message: 'No credential is saved for this project here, so nothing was sent to the host. Connect the project to its repository again.' };
         const held = credential;
         const c = await this.remoteTransport.compare(s.dir, { endpoint: binding.url, binding: binding.id, ref: publishBranchRef(binding.branch), credentials: async (url) => (url === binding.url ? held : null), signal: run.signal });
-        if (c.relation === 'diverged') return { ok: false, code: 'diverged', message: 'The branch at the host holds history of its own, which this project did not publish, so nothing was sent and the branch was left as it is. Publish to a branch that is empty or holds only this project’s publications.', actual: c.tip };
+        if (c.relation === 'diverged') return { ok: false, code: 'diverged', message: 'The branch at the host holds history of its own, which this project did not push, so nothing was sent and the branch was left as it is. Push to a branch that is empty or holds only this project’s publications.', actual: c.tip };
         after = c.tip ? { commit: c.tip, tree: (await this.repository(s.dir).readCommit(c.tip)).tree } : null;
       } catch (e) {
         if (run.signal.aborted) return stopped();

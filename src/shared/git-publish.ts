@@ -16,7 +16,7 @@ export const MAX_PUBLISH_BRANCH = 200;
  * here (`HEAD`, a full `refs/…` name, a name starting with a dash).
  */
 export function publishBranchProblem(name: unknown): string | null {
-  if (typeof name !== 'string' || !name.trim()) return 'Name the branch to publish to.';
+  if (typeof name !== 'string' || !name.trim()) return 'Name the branch to push to.';
   if (name.length > MAX_PUBLISH_BRANCH) return `A branch name is at most ${MAX_PUBLISH_BRANCH} characters.`;
   // What was typed is never said back: it may be a token pasted into the wrong field.
   if (name.startsWith('refs/')) return 'Give the branch’s short name, such as “main”, without “refs/heads/”.';
@@ -99,7 +99,7 @@ const IDENTITY_BREAKERS = /[\u0000-\u001f\u007f<>\u2028\u2029]/;
 
 /** Why `name` cannot be a publication's author's name, in the app's words, or null. What was typed is never said back. */
 export function authorNameProblem(name: unknown): string | null {
-  if (typeof name !== 'string' || !name.trim()) return 'Give the name to publish as.';
+  if (typeof name !== 'string' || !name.trim()) return 'Give the name to push as.';
   if (name.length > MAX_AUTHOR_NAME) return `A name is at most ${MAX_AUTHOR_NAME} characters.`;
   if (IDENTITY_BREAKERS.test(name)) return 'A name has no line breaks and none of < or >.';
   return null;
@@ -107,7 +107,7 @@ export function authorNameProblem(name: unknown): string | null {
 
 /** Why `email` cannot be a publication's author's address, in the app's words, or null: one address, as name@host. */
 export function authorEmailProblem(email: unknown): string | null {
-  if (typeof email !== 'string' || !email.trim()) return 'Give the email address to publish as.';
+  if (typeof email !== 'string' || !email.trim()) return 'Give the email address to push as.';
   if (email.length > MAX_AUTHOR_EMAIL) return `An email address is at most ${MAX_AUTHOR_EMAIL} characters.`;
   // One address: no list separators, quotes or brackets, and a host that neither starts nor ends with a dot.
   if (IDENTITY_BREAKERS.test(email) || !/^[^\s@,;"()[\]\\]+@(?!\.)[^\s@,;"()[\]\\]+(?<!\.)$/u.test(email.trim())) return 'Give one email address, such as name@example.com.';

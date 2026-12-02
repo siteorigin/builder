@@ -209,14 +209,14 @@ function remoteFailure(e: unknown, at: { posted: boolean; signal: AbortSignal; p
   const unknown = () => fail('outcome-unknown', 'The push was sent, but its reply was lost, so the host may or may not have taken it: look at the host’s branch again.');
   const code = (e as { code?: string })?.code;
   const data = (e as { data?: Record<string, unknown> })?.data ?? {};
-  if (code === 'PushRejectedError') return fail('diverged', 'The branch at the host holds history of its own, which this project did not publish, so nothing was sent and the branch was left as it is. Publish to a branch that is empty or holds only this project’s publications.', at.previous ?? null);
+  if (code === 'PushRejectedError') return fail('diverged', 'The branch at the host holds history of its own, which this project did not push, so nothing was sent and the branch was left as it is. Push to a branch that is empty or holds only this project’s publications.', at.previous ?? null);
   if (code === 'HttpError') {
     const status = Number(data.statusCode);
     // A host asks to be signed in to before it reads what is sent: a 401 moved nothing, whenever it came.
-    if (status === 401) return fail('auth-rejected', 'The host refused the credential, so nothing was published.');
+    if (status === 401) return fail('auth-rejected', 'The host refused the credential, so nothing was pushed.');
     // Anything else once the push was sent may stand in front of a push the host took (a proxy's page, say).
     if (at.posted) return unknown();
-    if (status === 403 || status === 203) return fail('auth-rejected', 'The host refused the credential, so nothing was published.');
+    if (status === 403 || status === 203) return fail('auth-rejected', 'The host refused the credential, so nothing was pushed.');
     return fail('unreachable', status === 404 ? 'The host has no repository at that address.' : `The host answered as no Git host does (HTTP ${status}), so nothing was sent.`);
   }
   if (e instanceof GitError && e.code === 'invalid') return e;
@@ -224,7 +224,7 @@ function remoteFailure(e: unknown, at: { posted: boolean; signal: AbortSignal; p
   if (e instanceof GitError && e.code === 'redirect-refused') return e;
   if (at.signal.aborted) return fail('cancelled', 'The push was stopped before anything was sent.');
   if (e instanceof GitError) return e;
-  if (code === 'SmartHttpError') return fail('unreachable', 'That address is not a Git repository the app can publish to.');
+  if (code === 'SmartHttpError') return fail('unreachable', 'That address is not a Git repository the app can push to.');
   if (typeof code === 'string' && TLS_CODES.test(code)) return fail('unreachable', 'The host’s certificate could not be trusted, so nothing was sent.');
   if (typeof code === 'string' && NETWORK_CODES.has(code)) return fail('unreachable', 'The host could not be reached, so nothing was sent.');
   return fail('failed', 'The push could not be made, and nothing was sent.');
@@ -572,7 +572,7 @@ export async function pushCommit(repo: Pick<Repo, 'source'>, target: unknown, co
       if (now === commit) return { previous: previous ?? null, uploaded: true };
       if (now === undefined || now === (previous ?? null)) throw new GitError('rejected', 'The host refused the update to its branch.');
       if (now === null || (await follows(view, gitdir, commit, now, cache))) throw new GitError('conflict', 'The branch at the host changed while the push was sent, so it was not moved. Publish again.', now);
-      throw new GitError('diverged', 'The branch at the host moved while the push was sent, to history of its own that this project did not publish, so it was left as it is.', now);
+      throw new GitError('diverged', 'The branch at the host moved while the push was sent, to history of its own that this project did not push, so it was left as it is.', now);
     }
     throw remoteFailure(e, { posted, signal, previous });
   } finally {
