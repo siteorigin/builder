@@ -5761,7 +5761,7 @@ export class Controller {
    * and put the new review in its place once it is ready. Until then review `id` is still the one under review: one
    * that can't be read leaves it so, and one canceled or replaced meanwhile is no one's.
    */
-  async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false): Promise<PostImportReviewResult> {
+  async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = []): Promise<PostImportReviewResult> {
     const s = this.session;
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
@@ -5781,7 +5781,7 @@ export class Controller {
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
     try {
-      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome);
+      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter);
     } finally {
       pending.refreshing = false;
     }
@@ -5801,7 +5801,9 @@ export class Controller {
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
     again?: { from: PendingPostImport; download?: string[] },
     /** The old site's front page goes on the Home page (#2155). */
-    intoHome = false
+    intoHome = false,
+    /** The starter pages imported pages take the place of, by the IDs they are imported as (#3097). */
+    replaceStarter: string[] = []
   ): Promise<PostImportReviewResult> {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     const review = perf.span('posts.review', { kind });
@@ -5861,7 +5863,7 @@ export class Controller {
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.
-      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId, ...(intoHome ? { frontPage: 'home' as const } : {}) });
+      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId, ...(intoHome ? { frontPage: 'home' as const } : {}), ...(replaceStarter.length ? { replaceStarter } : {}) });
       const id = randomUUID();
       let stored: StoredPlan | null = null;
       if (!plan.problems.length) {

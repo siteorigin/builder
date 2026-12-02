@@ -1716,6 +1716,8 @@ function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: ApplyContex
   // A draft published takes over an old address kept where it is now (one it moved to has been taken over already).
   if (wasDraft && !isDraftPage(state, page)) claimRoute(state, page.route);
   if (op.importedFrom !== undefined) page.importedFrom = op.importedFrom;
+  // An imported page's address, live on the website it came from (#3092), as a new one's is on page.create (#3097).
+  if (op.liveAddress) page.liveAddress = page.route.toLowerCase();
   if (op.navLabel !== undefined) page.navLabel = op.navLabel || undefined;
   // A page whose search settings were written by hand as something else starts them afresh before any is set, so what
   // this edit saves there (its structured data, and a search setting beside it) keeps.

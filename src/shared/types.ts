@@ -1614,6 +1614,11 @@ export interface ProjectManifest {
    */
   starterSiteName?: string;
   /**
+   * The pages the starter made besides Home, by ID, each with what it was as the starter made it (see starterPageMark):
+   * while a page is still exactly that, a WordPress import may put a page with the same address in its place (#3097).
+   */
+  starterPages?: Record<string, string>;
+  /**
    * The `name` SiteOrigin Builder gave package.json and its lockfile when it made the project (#2755). While
    * package.json still has it, an editable export renames the package after the site as it is called then; a name of
    * the developer's own is never changed.
