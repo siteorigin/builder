@@ -2476,6 +2476,15 @@ export class Controller {
     return r.ok ? { ok: true } : { ok: false, message: r.error?.message ?? 'Content mode could not be changed.' };
   }
 
+  /** Turn on or off updating the live site when publishing posts (#3069) for the project `opening` names, never another opened since. */
+  async setPublishPostsLive(opening: unknown, on: unknown): Promise<{ ok: boolean; message?: string }> {
+    const s = this.session;
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'The project was closed, so nothing was changed.' };
+    if (typeof on !== 'boolean') return { ok: false, message: 'That setting can only be on or off.' };
+    const r = await s.setPublishPostsLive(on);
+    return r.ok ? { ok: true } : { ok: false, message: r.error?.message ?? 'The setting could not be changed.' };
+  }
+
   /** Both versions of a file in conflict, for the author to compare before choosing. */
   async compareConflict(path: string): Promise<{ ok: boolean; builder?: FileText; disk?: FileText; attempted?: FileText; message?: string }> {
     const s = this.session;
@@ -4423,6 +4432,9 @@ export class Controller {
       manifest.projectId = projectId;
       manifest.name = name;
       manifest.workingCopyName = name;
+      // Whether the writer's Publish updates the live site (#3069) was the first client's choice: a fresh site's host,
+      // once one is connected, publishes from the writer only when its author turns that on.
+      if (opts.mode === 'fresh') delete manifest.publishPostsLive;
       manifest.createdAt = new Date().toISOString();
       await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
       await replaceEmptyFolder(tmp, dest, () => {

@@ -1180,7 +1180,7 @@ export type SiteSettingsSection =
   | 'site-not-found';
 
 /** What Site settings' Project group holds, each reached by its own control there (#2897). */
-export type ProjectSettingsField = 'description' | 'notes' | 'handover' | 'contentMode';
+export type ProjectSettingsField = 'description' | 'notes' | 'handover' | 'contentMode' | 'publishPostsLive';
 
 /** The site settings in Site settings' Site details group, each reached by its own control there. */
 export type SiteDetailsField = 'name' | 'description' | 'siteText' | 'baseUrl' | 'language' | 'direction' | 'languageSwitcher' | 'languageSelector' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs';
@@ -2721,6 +2721,11 @@ export interface BuilderApi {
      * workspaceKey): ProjectManifest.editingMode, saved outside History.
      */
     setEditingMode(opening: string, mode: 'full' | 'content'): Promise<{ ok: boolean; message?: string }>;
+    /**
+     * Turn on or off updating the live site when publishing posts (#3069) for the project `opening` names:
+     * ProjectManifest.publishPostsLive, saved outside History.
+     */
+    setPublishPostsLive(opening: string, on: boolean): Promise<{ ok: boolean; message?: string }>;
     /** `workspaceKey` is the opening of the project the state belongs to (from its snapshot); any other is dropped. */
     saveLocalState(state: LocalWorkspaceState, workspaceKey: string): Promise<void>;
     /**

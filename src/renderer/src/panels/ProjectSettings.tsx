@@ -5,7 +5,8 @@ import './ProjectSettings.css';
  * and edited like everything else (undo, History); the website leaves it out, as the editable project does unless its
  * author asks for it (#2194). The AI reads it as background on every request (agent/brief.ts), the summary whole and
  * only the start of long notes. The handover note goes with the project to whoever it is handed to (#2406), and the
- * design lock (Content mode, #2403) protects the design before it is. Site details' default search description is the
+ * design lock (Content mode, #2403) protects the design before it is; publishing posts can update the live site at once
+ * (#3069). Site details' default search description is the
  * visitor-facing one, and stays where it is.
  */
 import { useRef } from 'react';
@@ -16,6 +17,7 @@ import { applyOps, setState, useStore } from '../store';
 import { BlockedNote, BlockedStatus, readOnlyBlock } from '../components/BlockedNote';
 import { DraftInput, Field } from '../components/ui';
 import { ContentModeSetting } from './ContentModeSetting';
+import { PublishPostsLiveSetting } from './PublishPostsLiveSetting';
 import { CONTENT_MODE_HINT } from '../lib/content-mode';
 import { handoverNote, handoverPublication } from '@shared/handover-note';
 import { markHandoverDocSeen } from '../lib/handover-seen';
@@ -105,6 +107,13 @@ function ProjectFields() {
           Design lock
         </h3>
         <ContentModeSetting id="project-content-mode" label="Lock design (Content mode)" hint={CONTENT_MODE_HINT} />
+      </div>
+      {/* Whether the writer's Publish updates the live site (#3069): set up, like the design lock, before a handover. */}
+      <div className="ssv-card brief-content-mode" id="project-publish-posts-live-row" tabIndex={-1} role="group" aria-labelledby="project-publishing-title">
+        <h3 className="ssv-card-title" id="project-publishing-title">
+          Publishing posts
+        </h3>
+        <PublishPostsLiveSetting id="project-publish-posts-live" />
       </div>
     </div>
   );
