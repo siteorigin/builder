@@ -31,7 +31,7 @@ import type {
   RichText,
   VariantAxis
 } from '@shared/types';
-import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, NotFoundLink, SiteIntegrations, SiteRedirect, SiteSearchSettings, SiteTextFields } from '@shared/types';
+import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, NotFoundLink, SiteIntegrations, SiteRedirect, SiteSearchSettings, SiteTextFields, ValuePlace } from '@shared/types';
 import { SITE_TEXT_KEYS, SITE_TEXT_LIMITS, isSiteLanguage, ownSiteText, ownSiteTextFor, siteTextLanguage } from '@shared/site-text';
 import { tooLongMessage } from '@shared/text-limits';
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
@@ -74,6 +74,8 @@ import { externalRedirectProblem, isExternalRedirect, libraryFileAt, loopText, n
 import { type AddressOwner, keptOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
 import { planPageAddress } from '@shared/page-address';
 import { finishSourceSync, sourceRemove, sourceUpsert, type SourceSyncGrant } from './sources';
+import { remapShopifyBinding } from './shopify-bindings';
+import { shopifyConnectionProblem, type ShopifyBinding, type ShopifyConnection } from '@shared/shopify/connection';
 import { POSTS_PRESET_NAME, archivesAtStartOf, collectionCreate, isArchiveAddressOf, collectionRemove, collectionUpdate, entryAddressesInUse, entryCreate, entryRemove, entryReorder, entryUpdate, refuseSyncedHolders, syncedEntryChange, type ArchivesAtStart, type EntryAddress } from './collections';
 import { termCreate, termRemove, termRename } from './terms';
 import { isListBlock } from '@shared/richtext';
@@ -659,6 +661,20 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return sourceUpsert(state, op);
     case 'source.remove':
       return sourceRemove(state, op);
+    case 'shopify.connect': {
+      // Checked whole, in words that never repeat what it holds: a private token pasted into it never lands.
+      const problem = shopifyConnectionProblem(op.connection);
+      if (problem) fail(`The Shopify connection cannot be saved: ${problem}`);
+      const c = op.connection as unknown as ShopifyConnection;
+      state.site.shopify = { connectionId: c.connectionId, provider: c.provider, mode: c.mode, shopDomain: c.shopDomain, apiVersion: c.apiVersion, ...(c.publicToken !== undefined ? { publicToken: c.publicToken } : {}), ...(c.market !== undefined ? { market: { country: c.market.country, language: c.market.language } } : {}) };
+      return {};
+    }
+    case 'shopify.disconnect':
+      delete state.site.shopify;
+      return {};
+    case 'shopify.remapBinding':
+      remapShopifyBinding(state, op.place as ValuePlace, op.from as ShopifyBinding, op.to as ShopifyBinding);
+      return {};
     case 'asset.remove': {
       const removing = own(state.assets.assets, op.assetId);
       if (!removing) fail(`Asset "${op.assetId}" does not exist.`);

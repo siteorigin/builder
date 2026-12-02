@@ -230,7 +230,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       await page.evaluate(`window.project(${JSON.stringify(field)})`);
       await landed(focused);
       expect(await now()).toMatchObject({ group: 'project' });
-      expect(await page.evaluate('window.offered()')).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'text']);
+      expect(await page.evaluate('window.offered()')).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'commerce', 'text']);
     });
   }
 
@@ -301,7 +301,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       ['w1', false]
     ]);
     await page.evaluate('window.content(false)');
-    await expect.poll(() => page.evaluate('window.offered()')).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'text']);
+    await expect.poll(() => page.evaluate('window.offered()')).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'commerce', 'text']);
   });
 
   for (const role of ['viewer', 'collaborator']) {
@@ -401,9 +401,9 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
 
   it('lists only the groups with something to show: Deployment and API endpoints come with Developer mode', async () => {
     const listed = () => page.evaluate('window.groups()');
-    expect(await listed()).toEqual(['Site details', 'Project', 'Search visibility', 'Site search', 'Redirects', 'Integrations and code', 'Visitor text and not-found page']);
+    expect(await listed()).toEqual(['Site details', 'Project', 'Search visibility', 'Site search', 'Redirects', 'Integrations and code', 'Shopify store', 'Visitor text and not-found page']);
     await page.evaluate('window.dev(true)');
-    await expect.poll(listed).toEqual(['Site details', 'Project', 'Search visibility', 'Site search', 'Redirects', 'Integrations and code', 'Deployment and API endpoints', 'Visitor text and not-found page']);
+    await expect.poll(listed).toEqual(['Site details', 'Project', 'Search visibility', 'Site search', 'Redirects', 'Integrations and code', 'Shopify store', 'Deployment and API endpoints', 'Visitor text and not-found page']);
     // A group chosen from the list shows at its heading; Developer mode turned off while it shows puts Site details back.
     await page.getByRole('button', { name: /^Deployment and API endpoints/ }).click();
     await landed('site-settings-deployment');

@@ -63,6 +63,9 @@ const owner = z
   })
   .describe('Owner document of the node.');
 
+/** A product or collection of a Shopify store, as a component keeps it (shared/shopify/connection.ts, checked as it lands). */
+const SHOPIFY_BINDING = z.object({ kind: z.enum(['product', 'collection']), connectionId: z.string().max(40), id: z.string().max(300), handle: z.string().max(255) }).strict();
+
 /** One use of a library image (ImageUseTarget): list items are reached by their ID, never by position. */
 const USE_PATH = z.array(z.string().min(1)).min(1).max(64);
 const IMAGE_USE = z.discriminatedUnion('kind', [
@@ -1517,6 +1520,20 @@ export const OPERATION_SCHEMAS = {
     })
     .describe('Add an external source, or replace its settings whole.'),
   'source.remove': z.object({ type: z.literal('source.remove'), sourceId: z.string() }).describe('Delete an external source. Refused while a collection is synced from it.'),
+
+  // Editor only (#3218): the site's Shopify connection, saved from Site settings > Shopify once a test of the store
+  // passed there (controller.shopifySave), never from anywhere else. The connection is checked whole as it lands, so
+  // one holding anything but its own settings (a private token above all) is refused in fixed words.
+  'shopify.connect': z.object({ type: z.literal('shopify.connect'), connection: z.record(z.string().max(40), z.unknown()) }),
+  'shopify.disconnect': z.object({ type: z.literal('shopify.disconnect') }),
+  // Editor only: a product or collection a component shows chosen again from the connected store, in place of one
+  // chosen from another store (engine/shopify-bindings.ts), while the value there is still `from`.
+  'shopify.remapBinding': z.object({
+    type: z.literal('shopify.remapBinding'),
+    place: z.union([z.object({ owner, nodeId: z.string(), path: z.array(z.union([z.string(), z.number().int().min(0)])).min(1).max(64) }).strict(), z.object({ definitionId: z.string(), path: z.array(z.union([z.string(), z.number().int().min(0)])).min(1).max(64) }).strict()]),
+    from: SHOPIFY_BINDING,
+    to: SHOPIFY_BINDING
+  }),
 
   'asset.add': z.object({
     type: z.literal('asset.add'),
