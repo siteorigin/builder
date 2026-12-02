@@ -276,7 +276,7 @@ const graphql: SourceAdapter = {
     for (;;) {
       // The cursor is the server's own, sent as it came: never a place a secret is filled in.
       const sent = cursor === null ? variables : { ...variables, [paging!.param]: cursor };
-      const r = await transport.json(config.url!, { method: 'POST', headers, body: JSON.stringify({ query: config.graphql, variables: sent }), errorBody: true });
+      const r = await transport.json(config.url!, { method: 'POST', headers, body: JSON.stringify({ query: config.graphql, variables: sent, ...(config.operationName ? { operationName: config.operationName } : {}) }), errorBody: true });
       // An answer with errors is no full read, whatever data came with it.
       const errors = readPath(r.body, 'errors');
       if (Array.isArray(errors) && errors.length) {

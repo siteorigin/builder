@@ -11,12 +11,13 @@
  * is seen wherever the form is scrolled to.
  */
 import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { Compartment, EditorState } from '@codemirror/state';
-import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
+import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder as placeholderText } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { HighlightStyle, bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { lintGutter, nextDiagnostic, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { javascript } from '@codemirror/lang-javascript';
+import { json as jsonCode } from '@codemirror/lang-json';
 import { tags as t } from '@lezer/highlight';
 import { Check, KeyRound, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { SourceSampleResult, SourceSettingsDraft } from '@shared/api';
@@ -27,6 +28,7 @@ import { credentialsChanged, onCredentialsChanged } from '../lib/credentials';
 import { syncSavedAction } from '../lib/source-sync';
 import { ChoiceField, Disclosure, Field, Modal } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
+import { graphqlLanguage, variablesProblem } from '../lib/code-languages';
 import { ADAPTER_IDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT, UNSYNCED_FIELDS, draftSecretNames, kindChange, possessive, sourceDraft, sourceForm, sourceOfCollection, type PairRow, type SourceForm } from '../lib/sources';
 // The app's code frame and syntax colours, as the Svelte editor draws them.
 import './SourceModal.css';
@@ -213,9 +215,11 @@ function Part({ title, hint, children }: { title: string; hint?: ReactNode; chil
   );
 }
 
-/** A problem a failed Test found in the conversion script: its line when the message names one. */
+/** A problem found in code: a failed Test's in the conversion script, or one in what is typed. Its line when one is known. */
 interface ScriptProblem {
   line?: number;
+  /** Where in the text it is, when known closer than its line. */
+  at?: number;
   text: string;
   /** convert stopped on the records it was given: the records are what to read to fix it. */
   ran?: boolean;
@@ -253,13 +257,14 @@ const scriptHighlight = HighlightStyle.define([
   { tag: [t.number, t.bool, t.null], color: 'var(--cm-num)' },
   { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--cm-fn)' },
   { tag: [t.propertyName, t.definition(t.propertyName)], color: 'var(--cm-attr)' },
+  { tag: [t.typeName, t.special(t.variableName)], color: 'var(--cm-fn)' },
   { tag: [t.comment, t.lineComment, t.blockComment], color: 'var(--text-3)', fontStyle: 'italic' }
 ]);
 
 /** The script editor drawn as the app's code editor draws code: its frame, type, gutter and marks. */
 const scriptTheme = EditorView.theme({
   '&': { fontSize: '12.5px', backgroundColor: 'var(--code-bg)', color: 'var(--text)', maxHeight: 'min(440px, 52vh)' },
-  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.65', minHeight: 'calc(14 * 1.65em + 16px)', overflow: 'auto', scrollbarWidth: 'thin', scrollbarColor: 'var(--border-control) transparent' },
+  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.65', overflow: 'auto', scrollbarWidth: 'thin', scrollbarColor: 'var(--border-control) transparent' },
   '.cm-content': { padding: '8px 0', fontVariantLigatures: 'none' },
   '.cm-gutters': { backgroundColor: 'var(--code-bg)', color: 'var(--text-3)', border: 'none' },
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '30px', padding: '0 4px 0 10px', fontVariantNumeric: 'tabular-nums' },
@@ -280,6 +285,12 @@ const scriptTheme = EditorView.theme({
   '.cm-diagnostic, .cm-diagnostic-error': { borderLeft: 'none', marginLeft: 0, padding: '8px 12px', fontFamily: 'var(--font)', fontSize: '12px', lineHeight: '1.45' }
 });
 
+/** The code languages the dialog's editors take, made once: each editor reads its own when it is made. */
+const CODE_LANGUAGES = { javascript: javascript(), graphql: graphqlLanguage(), json: jsonCode() } as const;
+/** The least an editor of each shows, in lines: the script is written at length, a query and its variables are short. */
+const CODE_LINES = { javascript: 14, graphql: 6, json: 3 } as const;
+type CodeLanguage = keyof typeof CODE_LANGUAGES;
+
 /** Where the dialog puts the editor's caret: a line, with the lines around it in view. */
 interface ScriptHandle {
   goTo: (line: number) => void;
@@ -287,11 +298,12 @@ interface ScriptHandle {
 }
 
 /**
- * The conversion script, in a JavaScript code editor of its own: line numbers to match a failure's line, the app's
- * syntax colours, and the failing lines marked. Tab is left to the form, so the editor is never a place focus cannot
- * leave; Escape reaches the dialog.
+ * Code in an editor of its own (the conversion script, a GraphQL query and its variables): line numbers to match a
+ * problem's line, bracket matching, the app's syntax colours, and the problem lines marked. Tab is left to the form, so
+ * the editor is never a place focus cannot leave; Escape reaches the dialog. `id` is the editable text's, so a link to
+ * the field focuses it.
  */
-function ScriptEditor({ value, onChange, locked, labelledBy, describedBy, problems, handle }: { value: string; onChange: (v: string) => void; locked: boolean; labelledBy: string; describedBy: string; problems: ScriptProblem[]; handle: MutableRefObject<ScriptHandle | null> }) {
+function CodeEditor({ value, onChange, locked, labelledBy, describedBy, problems, handle, language, id, testId, placeholder }: { value: string; onChange: (v: string) => void; locked: boolean; labelledBy: string; describedBy: string; problems: ScriptProblem[]; handle: MutableRefObject<ScriptHandle | null>; language: CodeLanguage; id?: string; testId: string; placeholder?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const lockSlot = useRef(new Compartment());
@@ -301,7 +313,7 @@ function ScriptEditor({ value, onChange, locked, labelledBy, describedBy, proble
   const [focused, setFocused] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const invalid = problems.length > 0;
-  const attrs = () => EditorView.contentAttributes.of({ 'aria-labelledby': labelledBy, 'aria-describedby': describedBy, ...(invalid ? { 'aria-invalid': 'true' } : {}) });
+  const attrs = () => EditorView.contentAttributes.of({ ...(id ? { id } : {}), 'aria-labelledby': labelledBy, 'aria-describedby': describedBy, ...(invalid ? { 'aria-invalid': 'true' } : {}) });
   handle.current = {
     goTo: (n) => {
       const v = view.current;
@@ -329,9 +341,11 @@ function ScriptEditor({ value, onChange, locked, labelledBy, describedBy, proble
           history(),
           indentOnInput(),
           bracketMatching(),
-          javascript(),
+          CODE_LANGUAGES[language],
           syntaxHighlighting(scriptHighlight),
           scriptTheme,
+          EditorView.theme({ '.cm-scroller': { minHeight: `calc(${CODE_LINES[language]} * 1.65em + 16px)` }, '.cm-placeholder': { color: 'var(--text-3)' } }),
+          placeholder ? placeholderText(placeholder) : [],
           indentUnit.of('  '),
           // Every finding is reached from the keyboard; Tab is not taken, so it still moves through the form.
           // Escape leaves the editor (to its frame) rather than closing the dialog round a script being written; a
@@ -356,7 +370,7 @@ function ScriptEditor({ value, onChange, locked, labelledBy, describedBy, proble
   }, [value]);
   useEffect(() => {
     view.current?.dispatch({ effects: [lockSlot.current.reconfigure([EditorState.readOnly.of(locked), EditorView.editable.of(!locked)]), attrSlot.current.reconfigure(attrs())] });
-  }, [locked, labelledBy, describedBy, invalid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [locked, labelledBy, describedBy, invalid, id]); // eslint-disable-line react-hooks/exhaustive-deps
   // A failing line is marked across its text and in the gutter, with the problem as its tooltip.
   useEffect(() => {
     const v = view.current;
@@ -365,13 +379,18 @@ function ScriptEditor({ value, onChange, locked, labelledBy, describedBy, proble
     const marks = problems.flatMap((p): Diagnostic[] => {
       if (!p.line || p.line > doc.lines) return [];
       const line = doc.line(p.line);
-      const start = line.from + (/^\s*/.exec(line.text)?.[0].length ?? 0);
-      return [{ from: start, to: Math.max(start, line.to), severity: 'error', message: `Line ${p.line}: ${p.text}` }];
+      // A place within the line marks the character there (the last one, at the line's end); else the line's text.
+      const at = p.at !== undefined && p.at >= line.from && p.at <= line.to && line.to > line.from ? Math.min(p.at, line.to - 1) : undefined;
+      const start = at ?? line.from + (/^\s*/.exec(line.text)?.[0].length ?? 0);
+      return [{ from: start, to: at !== undefined ? at + 1 : Math.max(start, line.to), severity: 'error', message: `Line ${p.line}: ${p.text}` }];
     });
     v.dispatch(setDiagnostics(v.state, marks));
-  }, [JSON.stringify(problems)]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A problem placed in the text (`at`) is the text's as it is now, so it is marked again whenever the text changes:
+    // an edit over its mark drops the mark, though the problem it leaves may read the same. One from a Test is of the
+    // text then, and its marks move with the edits instead.
+  }, [JSON.stringify(problems), problems.some((p) => p.at !== undefined) ? value : '']); // eslint-disable-line react-hooks/exhaustive-deps
   // The frame takes focus on Escape, and is named by the field's label there too.
-  return <div ref={host} tabIndex={-1} role="group" aria-labelledby={labelledBy} className={`code-frame sd-script${invalid ? ' invalid' : ''}${focused ? ' focused' : ''}${selecting ? ' selecting' : ''}${locked ? ' locked' : ''}`} data-testid="source-script" />;
+  return <div ref={host} tabIndex={-1} role="group" aria-labelledby={labelledBy} className={`code-frame sd-script${invalid ? ' invalid' : ''}${focused ? ' focused' : ''}${selecting ? ' selecting' : ''}${locked ? ' locked' : ''}`} data-testid={testId} />;
 }
 
 const NO_PROBLEMS: ScriptProblem[] = [];
@@ -650,6 +669,9 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   const recordsHead = useRef<HTMLHeadingElement>(null);
   const replyHead = useRef<HTMLHeadingElement>(null);
   const scriptHandle = useRef<ScriptHandle | null>(null);
+  const variablesIssue = useMemo(() => variablesProblem(form?.variables ?? ''), [form?.variables]);
+  const queryHandle = useRef<ScriptHandle | null>(null);
+  const variablesHandle = useRef<ScriptHandle | null>(null);
   const sampleRef = useRef<HTMLElement>(null);
   const sampleHead = useRef<HTMLHeadingElement>(null);
   const testButton = useRef<HTMLButtonElement>(null);
@@ -761,6 +783,41 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
       <textarea id={`${uid}-${k}`} className="textarea sd-code" spellCheck={false} rows={rows} placeholder={placeholder} value={form[k] as string} onChange={(e) => set({ [k]: e.target.value } as Partial<SourceForm>)} />
     </Field>
   );
+  /**
+   * A field of code (a GraphQL query, its variables) in an editor of its own: named by its label, described by its hint
+   * and, while what is typed has one, by its problem, which is marked in the editor and links to its line.
+   */
+  const code = (k: 'graphql' | 'variables', label: string, language: 'graphql' | 'json', handle: MutableRefObject<ScriptHandle | null>, placeholder: string, hint?: ReactNode, problem?: ScriptProblem | null) => {
+    const describedBy = [problem ? `${uid}-${k}-error` : '', hint ? `${uid}-${k}-hint` : ''].filter(Boolean).join(' ');
+    return (
+      <div className="field sd-script-field">
+        <div className="field-label" id={`${uid}-${k}-label`} onClick={() => handle.current?.focus()}>
+          {label}
+        </div>
+        <CodeEditor language={language} testId={`source-${k}`} id={`${uid}-${k}`} value={form[k]} onChange={(v) => set({ [k]: v } as Partial<SourceForm>)} locked={busy !== null} labelledBy={`${uid}-${k}-label`} describedBy={describedBy} problems={problem ? [problem] : NO_PROBLEMS} handle={handle} placeholder={placeholder} />
+        {problem && (
+          <div className="field-error sd-script-error" id={`${uid}-${k}-error`}>
+            <span className="sd-script-problem">
+              {problem.line ? (
+                <>
+                  <button type="button" className="link-btn" onClick={() => handle.current?.goTo(problem.line!)}>
+                    Line {problem.line}
+                  </button>
+                  {': '}
+                </>
+              ) : null}
+              {problem.text}
+            </span>
+          </div>
+        )}
+        {hint && (
+          <div className="field-hint" id={`${uid}-${k}-hint`}>
+            {hint}
+          </div>
+        )}
+      </div>
+    );
+  };
   /** The paths each detail is read from as the form stands: the box's own, else the kind of source's default. */
   const pathsNow = (): Record<string, string> => {
     const out: Record<string, string> = {};
@@ -1106,8 +1163,9 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
             <>
               {text('url', 'Address', 'https://api.example.com/graphql')}
               {headers}
-              {area('graphql', 'Query', 'query { people { id name } }', 6, 'The GraphQL query that asks for the records.')}
-              {area('variables', 'Variables (JSON)', '{ "first": 100 }', 3)}
+              {code('graphql', 'Query', 'graphql', queryHandle, 'query { people { id name } }', 'The GraphQL query that asks for the records.')}
+              {code('variables', 'Variables (JSON)', 'json', variablesHandle, '{ "first": 100 }', undefined, variablesIssue)}
+              {text('operationName', 'Operation to run', 'AllPeople', 'Leave empty when the query has one operation. With several, the name of the one that reads the records.')}
               {text('itemsPath', 'Where the records are in a reply', 'data.people', 'Leave empty to read the first list under data.')}
               <Field label="How it sends long lists" controlId={`${uid}-paging`}>
                 <select id={`${uid}-paging`} className="select" value={form.paging === 'cursor' ? 'cursor' : 'none'} onChange={(e) => set({ paging: e.target.value as SourceForm['paging'] })}>
@@ -1299,7 +1357,9 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
               <div className="field-label" id={`${uid}-script-label`} onClick={() => scriptHandle.current?.focus()}>
                 Conversion script (JavaScript)
               </div>
-              <ScriptEditor
+              <CodeEditor
+                language="javascript"
+                testId="source-script"
                 value={form.converter}
                 onChange={(converter) => set({ converter })}
                 locked={busy !== null}
