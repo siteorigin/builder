@@ -13,7 +13,7 @@ import { DraftInput, Modal, Tabs } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { trackApply } from '../lib/pending';
 import { postAt, type PostRef } from '../lib/posts';
-import { entryNounLower, pluralNoun, withArticle } from '../lib/content';
+import { entriesCount, entryNounLower, pluralNoun, termNoun, termsEmptyNote } from '../lib/content';
 
 /**
  * The groupings a post is filed under: those its collection declares (the blog starts with categories and tags). One
@@ -32,9 +32,6 @@ export function termsManagerTitle(collection: Collection): string {
   return named.length === 1 ? named[0] : named.length ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)!.toLowerCase()}` : 'Groupings';
 }
 
-/** "category", "tag", or "term" for any other grouping. */
-export const termNoun = (taxonomyId: string) => (taxonomyId === 'categories' ? 'category' : taxonomyId === 'tags' ? 'tag' : 'term');
-
 /** A grouping's terms in the order they are offered. */
 export function termsOf(collection: Collection | undefined, taxonomyId: string): Array<{ id: string; label: string }> {
   const t = collection?.settings.taxonomies && Object.hasOwn(collection.settings.taxonomies, taxonomyId) ? collection.settings.taxonomies[taxonomyId] : undefined;
@@ -44,16 +41,6 @@ export function termsOf(collection: Collection | undefined, taxonomyId: string):
 
 /** The term of a grouping with this name, ignoring case. */
 const termCalled = (collection: Collection | undefined, taxonomyId: string, label: string) => termsOf(collection, taxonomyId).find((t) => t.label.trim().toLowerCase() === label.trim().toLowerCase());
-
-/** How many entries of a collection, by its own name for one ("1 post", "3 projects"). */
-export const entriesCount = (collection: Collection | undefined, n: number) => {
-  const noun = entryNounLower(collection);
-  return `${n} ${n === 1 ? noun : pluralNoun(noun)}`;
-};
-
-/** What a grouping's empty list says, naming the collection's own entries ("…while writing a project"). */
-export const termsEmptyNote = (collection: Collection | undefined, taxonomy: { id: string; label: string }) =>
-  `No ${taxonomy.label.toLowerCase()} yet. Add the first one above, or type a new ${termNoun(taxonomy.id)} while writing ${withArticle(entryNounLower(collection))}.`;
 
 /**
  * The answer to a change sent at a revision: applied (with the revision it made), the project moved on
