@@ -1,8 +1,8 @@
 /**
  * Property schema validation for component definitions, and where a managed definition binds its properties.
  */
-import type { AssetRecord, BindingRef, ComponentDefinition, Comparison, GraphNode, ListFeed, ListProp, NodeTree, PageTeaser, ProjectState, PropSchema, RepeatFilter, ScalarPropSchema, StateRef, TokenGroup, UiStateSchema } from '@shared/types';
-import { repeatProp, DIVIDER_SHAPES, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, LIST_FEEDS, OVERLAY_MODES, RICH_CODE_FORMS, STATE_ACTION_OPS, TEXT_TAGS, UI_STATE_TYPES, conditionRef, isBinding, isBindingRef, isComparison, isStateRef } from '@shared/types';
+import type { AssetRecord, BindingRef, ComponentDefinition, Comparison, GraphNode, ListFeed, ListProp, NodeTree, PageTeaser, ProjectState, PropSchema, RepeatFilter, ScalarPropSchema, ShopifyBindingProp, StateRef, TokenGroup, UiStateSchema } from '@shared/types';
+import { repeatProp, DIVIDER_SHAPES, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, LIST_FEEDS, OVERLAY_MODES, RICH_CODE_FORMS, STATE_ACTION_OPS, TEXT_TAGS, UI_STATE_TYPES, conditionRef, isBinding, isBindingRef, isComparison, isStateRef, sameValueType } from '@shared/types';
 import { feedRowFields } from '@shared/entry-feed';
 import { PAGE_TEASER_TYPES, PAGE_TEASER_VALUES, type PageTeaserValue } from '@shared/page-teasers';
 import { axesOf } from '@shared/variants';
@@ -275,11 +275,38 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
   }
   const schema = out as unknown as PropSchema;
   if (schema.type === 'list' && schema.feed) return schema;
-  // Nothing chosen is a Shopify property's only default, also while it is required (each placement is then asked for one).
-  if (schema.type === 'shopify') return schema;
   const value = r.default === undefined ? (schema.type === 'list' && schema.min ? Array.from({ length: schema.min }, () => ({})) : schema.default) : r.default;
-  (schema as { default: unknown }).default = normalizeProp(schema, value, state, `${label} default`);
+  (schema as { default: unknown }).default = normalizeDefault(schema, value, state, `${label} default`);
   return schema;
+}
+
+/**
+ * Why a property's default cannot be used, or null: it holds a Shopify product or collection, itself or in an item or
+ * a field. A design never starts with one store's: each placement chooses its own.
+ */
+export function shopifyDefaultProblem(schema: PropSchema, value: unknown): string | null {
+  const chosen = (f: PropSchema | ScalarPropSchema, v: unknown) => f.type === 'shopify' && v !== null && v !== undefined;
+  const why = (f: PropSchema | ScalarPropSchema) => `default must be null, since each placement chooses its own ${(f as ShopifyBindingProp).bindingKind}`;
+  if (chosen(schema, value)) return `its ${why(schema)}`;
+  if (schema.type !== 'list' && schema.type !== 'object') return null;
+  for (const holder of Array.isArray(value) ? value : [value]) {
+    if (!holder || typeof holder !== 'object') continue;
+    for (const [k, f] of Object.entries(schema.fields)) if (Object.hasOwn(holder, k) && chosen(f, (holder as Record<string, unknown>)[k])) return `the "${k}" in its ${why(f)}`;
+  }
+  return null;
+}
+
+/**
+ * A property's default, checked as a placement's value is. Nothing chosen is a Shopify property's or field's only
+ * default, also while it is required: each placement is then asked for one.
+ */
+export function normalizeDefault(schema: PropSchema, value: unknown, state: ProjectState, label: string, stored?: unknown): unknown {
+  const unasked = <T extends PropSchema | ScalarPropSchema>(f: T): T => (f.type === 'shopify' && f.required ? { ...f, required: false } : f);
+  const open = schema.type === 'list' || schema.type === 'object' ? ({ ...schema, fields: Object.fromEntries(Object.entries(schema.fields).map(([k, f]) => [k, unasked(f)])) } as PropSchema) : unasked(schema);
+  const out = normalizeProp(open, value, state, label, stored);
+  const problem = shopifyDefaultProblem(schema, out);
+  if (problem) fail(`${label}: ${problem}.`);
+  return out;
 }
 
 /** The named single-value fields of a list item or an object: 1 to 20, each a camelCase name. */
@@ -533,8 +560,11 @@ export function bindingProblem(state: ProjectState, site: Pick<BindingSite, 'nod
         const from = Object.hasOwn(schema.fields, k) ? schema.fields[k] : undefined;
         if (f.type === 'token' && from && (from.type !== 'token' || from.tokenGroup !== f.tokenGroup))
           return `passes "${schema.label}" to "${to.label}" of "${nested!.name}", whose "${k}" takes ${f.tokenGroup} tokens, not ${from.type === 'token' ? `${from.tokenGroup} tokens` : `a ${from.type}`}.`;
-        if (f.type === 'shopify' && from && (from.type !== 'shopify' || from.bindingKind !== f.bindingKind))
-          return `passes "${schema.label}" to "${to.label}" of "${nested!.name}", whose "${k}" takes a Shopify ${f.bindingKind}, not a ${from.type === 'shopify' ? from.bindingKind : from.type}.`;
+        // A product or collection arrives as an object of its own: no other field takes one, and its field takes nothing else.
+        if (from && (f.type === 'shopify' || from.type === 'shopify') && !sameValueType(f, from)) {
+          const what = (x: ScalarPropSchema) => (x.type === 'shopify' ? `a Shopify ${x.bindingKind}` : `a ${x.type}`);
+          return `passes "${schema.label}" to "${to.label}" of "${nested!.name}", whose "${k}" takes ${what(f)}, not ${what(from)}.`;
+        }
         // A recording reaches code as its address and download name (#1945): only an audio field takes one, and an
         // audio field takes nothing else.
         if (from && (f.type === 'audio') !== (from.type === 'audio')) {

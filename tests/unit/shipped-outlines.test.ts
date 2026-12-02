@@ -20,7 +20,7 @@ const PACKS = ['foundation', 'foundation-alt'];
 const ELSEWHERE: Record<string, string> = {
   'shell.header': 'the shared header is no page’s content',
   'shell.footer': 'the shared footer is no page’s content',
-  'shop.product-grid': 'has a slot, and its products are read from the store as the page opens',
+  'shop.product-grid': 'its heading and lead are written by generator/markdown.ts; its products are read from the store as the page opens',
   'shop.product-card': 'its product is read from the store as the page opens',
   'shop.product-details': 'its product is read from the store as the page opens',
   'shop.collection-filters': 'controls of the product grid around it',

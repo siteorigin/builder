@@ -40,17 +40,23 @@ export function shopConnectionJs(state: ProjectState, samples: false | 'page' | 
 const ROUTE_HANDLE = `
 /** The handle the page's address names under /products/ or /collections/, or undefined on any other page. */
 export function routeHandle(base) {
-	return page.route?.id?.includes(\`/\${base}/[\`) ? page.params?.handle : undefined;
+	const id = page.route?.id ?? '';
+	if (id.includes(\`/\${base}/[\`)) return page.params?.handle;
+	// A page of its own for one product or collection: /products/candle/.
+	return new RegExp(\`/\${base}/([^/[\\\\]]+)/?$\`).exec(id)?.[1];
 }
 `;
 
 /** How a product grid keeps its view in the page's address. In the editor the address is the editor's, so it keeps none. */
 export function shopAddressJs(instrument = false): string {
-  if (instrument) return `// ${NOTE}\nimport { page } from '$app/state';\n${ROUTE_HANDLE}\nexport const replaceAddress = () => {};\nexport const onArrive = () => {};\n`;
+  if (instrument) return `// ${NOTE}\nimport { page } from '$app/state';\n${ROUTE_HANDLE}\nexport const currentSearch = () => '';\nexport const replaceAddress = () => {};\nexport const onArrive = () => {};\n`;
   return `// ${NOTE}
 import { afterNavigate, replaceState } from '$app/navigation';
 import { navigating, page } from '$app/state';
 ${ROUTE_HANDLE}
+/** The page's own query. */
+export const currentSearch = () => window.location.search;
+
 /** Puts a view's address in place of the page's own, with no new history entry, so Back still leaves the page. */
 export function replaceAddress(change) {
 	if (!navigating.type) replaceState(change(new URL(window.location.href)), page.state);

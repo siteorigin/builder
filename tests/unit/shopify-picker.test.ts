@@ -29,11 +29,11 @@ const { Controller } = await import('../../src/main/controller');
 const LIVE: ShopifyConnection = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'riverside-studio.myshopify.com', apiVersion: '2026-10' };
 const MOCK: ShopifyConnection = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
 
-type Sent = { url: string; body: { query: string; variables: Record<string, unknown> } };
+type Sent = { url: string; headers: Headers; body: { query: string; variables: Record<string, unknown> } };
 function store(answer: unknown, status = 200) {
   const sent: Sent[] = [];
   const fetch = (async (url: unknown, init?: RequestInit) => {
-    sent.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+    sent.push({ url: String(url), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
     return new Response(JSON.stringify(answer), { status, headers: { 'content-type': 'application/json' } });
   }) as typeof globalThis.fetch;
   return { sent, fetch };
@@ -67,13 +67,30 @@ describe('a listing of the store', () => {
     expect(sent[0].body.variables.query).toBeUndefined();
     expect(r.ok && r.items.map((x) => x.handle)).toEqual(productsPage1.data.products.nodes.map((n) => n.handle).filter((h) => h.includes('orange') && h.includes('cand')));
     expect(r.ok && r.items.length).toBeGreaterThan(0);
+    // In its title alone, as well as in its handle.
+    const renamed = structuredClone(productsPage1);
+    renamed.data.products.nodes[1].title = 'Amber Glow';
+    const titled = await listShopifyCatalogue(MOCK, { kind: 'product', search: 'amber' }, { fetch: store(renamed).fetch });
+    expect(titled.ok && titled.items.map((x) => x.id)).toEqual([renamed.data.products.nodes[1].id]);
+  });
+
+  it('asks with the store’s public token, which never comes back', async () => {
+    const publicToken = '0123456789abcdef0123456789abcdef';
+    const { sent, fetch } = store(productsPage1);
+    const r = await listShopifyCatalogue({ ...LIVE, publicToken }, { kind: 'product' }, { fetch });
+    expect(sent[0].headers.get('x-shopify-storefront-access-token')).toBe(publicToken);
+    expect(r.ok).toBe(true);
+    expect(JSON.stringify(r)).not.toContain(publicToken);
   });
 
   it('sends nothing for a request that is not one, or for no words at all', async () => {
     const { sent, fetch } = store(productsPage1);
-    for (const bad of [null, {}, { kind: 'page' }, { kind: 'product', search: 7 }, { kind: 'product', search: 'x'.repeat(101) }, { kind: 'product', after: {} }]) expect(await listShopifyCatalogue(LIVE, bad, { fetch })).toMatchObject({ ok: false });
+    for (const bad of [null, {}, { kind: 'page' }, { kind: 'product', search: 7 }, { kind: 'product', search: 'x'.repeat(101) }, { kind: 'product', after: {} }, { kind: 'product', after: 'x'.repeat(2001) }]) expect(await listShopifyCatalogue(LIVE, bad, { fetch })).toMatchObject({ ok: false });
     expect(await listShopifyCatalogue(LIVE, { kind: 'product', search: '":(' }, { fetch })).toMatchObject({ ok: true, items: [] });
     expect(sent).toEqual([]);
+    // The longest cursor is one still.
+    expect(await listShopifyCatalogue(LIVE, { kind: 'product', after: 'x'.repeat(2000) }, { fetch })).toMatchObject({ ok: true });
+    expect(sent[0].body.variables.after).toHaveLength(2000);
   });
 
   it('says what went wrong in its own words', async () => {
@@ -153,5 +170,32 @@ describe('the controller', () => {
     await vi.waitFor(() => expect(asked).toHaveLength(1));
     await c.closeProject();
     expect(await r).toMatchObject({ ok: false });
+  });
+
+  it('drops one that came while the project was closing, before its listing was stopped', async () => {
+    await open(MOCK);
+    const r = c.shopifyCatalogue({ kind: 'product' }, opening, 'a');
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    const ends = vi.spyOn(c as unknown as { endExports(): void }, 'endExports').mockImplementation(() => undefined);
+    await c.closeProject();
+    expect(ends).toHaveBeenCalled();
+    answers[0]();
+    expect(await r).toEqual({ ok: false, message: 'The project was closed before the store answered.', stopped: true });
+    ends.mockRestore();
+  });
+
+  it('drops the answer of a connection changed since, in the same opening', async () => {
+    for (const change of [{ connectionId: 'other' }, { market: { country: 'GB', language: 'EN' } }] as Array<Partial<ShopifyConnection>>) {
+      answers.length = asked.length = 0;
+      await open(MOCK);
+      const r = c.shopifyCatalogue({ kind: 'product' }, opening, 'a');
+      await vi.waitFor(() => expect(asked).toHaveLength(1));
+      const { session } = c as unknown as { session: { state: { site: { shopify?: ShopifyConnection } } } };
+      session.state = { ...session.state, site: { ...session.state.site, shopify: { ...MOCK, ...change } } };
+      answers[0]();
+      expect(await r, JSON.stringify(change)).toEqual({ ok: false, message: 'The site’s store connection changed before the store answered. Try again.' });
+      expect(c.openingKey).toBe(opening);
+      await c.close();
+    }
   });
 });

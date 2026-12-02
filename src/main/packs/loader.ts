@@ -16,7 +16,7 @@ import { codeAxisProblems, variantIdsValid } from '@shared/variants';
 import { propBindingSchema } from '@shared/bindings';
 import { sampleDefaultProblem } from '@shared/sample-defaults';
 import { isCarouselTrack } from '@generator/card-links';
-import { boundSchema, styleBindingSites } from '@engine/schema';
+import { boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
 import { hasStylePropRef, styleBindingProblem } from '@shared/styles';
 import { defKey, designHasMedia, slotIdent } from '@generator/index';
 import { MAX_UI_STATES, dividerProblem, overlayProblem, repeatFilterProblem, stateActionProblem, stateRefProblem, uiStateProblem } from '@engine/schema';
@@ -329,6 +329,9 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
           const fieldSample = sampleDefaultProblem(field as { type?: unknown; sampleDefault?: unknown }, true);
           if (fieldSample) refuse(`${where}: the field "${f}" of "${name}" is marked wrongly: ${fieldSample}.`);
         }
+      // Nor does a list's or an object's own default choose one for a field.
+      const chosen = (prop.type === 'object' || prop.type === 'list') && isRecord(prop.fields) ? shopifyDefaultProblem(p, prop.default) : null;
+      if (chosen) refuse(`${where}: the property "${name}" starts with one store's choice: ${chosen}.`);
       if (prop.type === 'enum' && !Array.isArray(prop.options)) refuse(`${where}: the choice property "${name}" has no options.`);
     }
     if (def.state !== undefined) {

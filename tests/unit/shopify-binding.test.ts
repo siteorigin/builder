@@ -57,13 +57,38 @@ describe('the property’s schema', () => {
     expect(applyOperations(placed, [{ type: 'component.setPropDefault', definitionId, prop: 'product', value: null }]).state.components[definitionId].properties.product.default).toBeNull();
   });
 
+  it('refuses one inside an object’s or a list’s own default too', () => {
+    const promo = { type: 'object', label: 'Promo', fields: { offer: single }, default: {} };
+    expect(() => normalizePropSchema({ ...promo, default: { offer: product } }, s, 'promo')).toThrow(/the "offer" in its default must be null/);
+    expect(() => normalizePropSchema({ ...picks, default: [{ title: 'One' }, { title: 'Two', shelf: collection }] }, s, 'picks')).toThrow(/the "shelf" in its default must be null/);
+    expect(normalizePropSchema(promo, s, 'promo')).toMatchObject({ default: { offer: null } });
+    // A required one is asked for in each placement, so it starts with none too.
+    const needed = { ...single, required: true };
+    expect(normalizePropSchema({ ...promo, fields: { offer: needed } }, s, 'promo')).toMatchObject({ fields: { offer: { required: true } }, default: { offer: null } });
+    expect(normalizePropSchema({ ...picks, fields: { shelf: needed }, min: 1, default: undefined }, s, 'picks')).toMatchObject({ fields: { shelf: { required: true } }, default: [{ shelf: null }] });
+
+    const { s: placed, definitionId } = project();
+    const withPromo = applyOperations(placed, [{ type: 'component.setPropSchema', definitionId, prop: 'promo', schema: promo as never }]).state;
+    const setDefault = (prop: string, value: unknown) => applyOperations(withPromo, [{ type: 'component.setPropDefault', definitionId, prop, value }]).state.components[definitionId].properties[prop].default;
+    expect(() => setDefault('promo', { offer: product })).toThrow(/the "offer" in its default must be null/);
+    expect(() => setDefault('picks', [{ title: 'One', shelf: collection }])).toThrow(/the "shelf" in its default must be null/);
+    expect(setDefault('promo', { offer: null })).toEqual({ offer: null });
+    expect(setDefault('picks', [{ title: 'One' }])).toMatchObject([{ title: 'One', shelf: null }]);
+  });
+
   it('is empty until something is chosen', () => {
     expect([isEmptyPropValue(single, null), isEmptyPropValue(single, product), guaranteesValue(single)]).toEqual([true, false, false]);
     expect(requiredHint(single)).toBe('it needs a product from the Shopify store');
   });
 
   it('is described to the AI as a value to copy, never to make up', () => {
-    expect(propJsonSchema(single)).toMatchObject({ type: ['object', 'null'], properties: { kind: { enum: ['product'] } }, description: expect.stringContaining('Never make one up') });
+    const fields = (kind: string) => ({
+      properties: { kind: { type: 'string', enum: [kind] }, connectionId: { type: 'string', maxLength: 64 }, id: { type: 'string', maxLength: 300 }, handle: { type: 'string', maxLength: 255 } },
+      required: ['kind', 'connectionId', 'id', 'handle'],
+      additionalProperties: false
+    });
+    expect(propJsonSchema(single)).toEqual({ type: ['object', 'null'], ...fields('product'), description: expect.stringContaining('Never make one up') });
+    expect(propJsonSchema(P.shopify('Shelf', 'collection'))).toMatchObject({ type: ['object', 'null'], ...fields('collection') });
     expect(propJsonSchema({ ...single, required: true } as PropSchema)).toMatchObject({ type: 'object' });
   });
 });
@@ -155,11 +180,61 @@ describe('products and collections are two contracts', () => {
   });
 });
 
+describe('passed on by a design to a component inside it', () => {
+  const list = (f: PropSchema): PropSchema => ({ type: 'list', label: 'Rows', itemLabel: 'Row', fields: { title: f }, default: [] }) as PropSchema;
+  const object = (f: PropSchema): PropSchema => ({ type: 'object', label: 'Rows', fields: { title: f }, default: {} }) as PropSchema;
+  const text: PropSchema = { type: 'string', label: 'Title', default: '' };
+  /** A design whose `rows` are bound to the `rows` of a code component placed in it. */
+  const pass = (from: PropSchema, to: PropSchema) => {
+    const s = createStarterState('blank', 'Riverside Studio', false);
+    s.site.shopify = STORE;
+    const made = applyOperations(s, [
+      { type: 'component.createCode', name: 'Inner', source: '<script>let { rows } = $props();</script><p>{JSON.stringify(rows)}</p>', properties: { rows: to } as never },
+      { type: 'component.create', name: 'Outer' }
+    ]);
+    const [inner, outer] = made.results.map((r) => r.definitionId as string);
+    const owner: OwnerRef = { kind: 'component', id: outer };
+    const placed = applyOperations(made.state, [
+      { type: 'component.setPropSchema', definitionId: outer, prop: 'rows', schema: from as never },
+      { type: 'node.insert', owner, parentId: made.results[1].rootNodeId as string, definitionId: inner }
+    ]);
+    const nodeId = placed.results[1].nodeId as string;
+    return { inner, outer, state: applyOperations(placed.state, [{ type: 'node.setBinding', owner, nodeId, field: 'prop', prop: 'rows', binding: { $prop: 'rows' } }]).state };
+  };
+  const pick = P.shopify('Title', 'product');
+  const shelf = P.shopify('Title', 'collection');
+
+  it('keeps to the same kind of field, whichever side takes a product', () => {
+    for (const holder of [list, object]) {
+      expect(() => pass(holder(pick), holder(pick))).not.toThrow();
+      for (const [from, to] of [[pick, text], [text, pick], [pick, shelf], [shelf, pick]]) expect(() => pass(holder(from), holder(to)), `${holder === list ? 'list' : 'object'} ${from.type} to ${to.type}`).toThrow(/passes "Rows" to "Rows" of "Inner", whose/);
+    }
+    expect(() => pass(list(pick), list(text))).toThrow(/whose "title" takes a string, not a Shopify product/);
+  });
+
+  it('reports the component inside changing to a field the design’s does not fit', () => {
+    const { state, inner } = pass(list(pick), list(pick));
+    expect(validateState(state).filter((d) => d.code === 'BINDING_INVALID')).toEqual([]);
+    const retyped = applyOperations(state, [{ type: 'component.setPropSchema', definitionId: inner, prop: 'rows', schema: list(text) as never }]).state;
+    expect(validateState(retyped).filter((d) => d.code === 'BINDING_INVALID').map((d) => [d.severity, d.message])).toEqual([['error', expect.stringContaining('whose "title" takes a string, not a Shopify product')]]);
+  });
+
+  it('refuses the design’s field changing to one the component inside does not take', () => {
+    const { state, outer } = pass(list(pick), list(pick));
+    for (const f of [text, shelf]) expect(() => applyOperations(state, [{ type: 'component.setPropSchema', definitionId: outer, prop: 'rows', schema: list(f) as never }]), f.type).toThrow(/"rows" cannot change this way/);
+  });
+});
+
 describe('the generated site', () => {
   const page = (s: ProjectState) => [...generateProject(s)].find(([p]) => p.startsWith('src/routes/') && p.endsWith('+page.svelte'))![1] as string;
+  /** What the placed component is handed as a property, exactly. */
+  const given = (s: ProjectState, prop: string) => JSON.parse(new RegExp(`^\\t${prop}=\\{(.*)\\}$`, 'm').exec(page(s))![1]);
   it('hands a code component the binding’s four fields, or null', () => {
     const { s, set, inst } = project();
     const filled = set(set(s, 'product', product), 'picks', [{ title: 'One', shelf: collection }]);
+    expect(given(filled, 'product')).toEqual(product);
+    expect(given(filled, 'picks')).toMatchObject([{ title: 'One', shelf: collection }]);
+    expect(given(set(filled, 'product', null), 'product')).toBeNull();
     expect(page(filled)).toContain(product.id);
     expect(page(filled)).toContain(collection.id);
     expect(page(filled)).toContain('deep-orange-soy-candle');
@@ -169,5 +244,6 @@ describe('the generated site', () => {
     expect(page(copy)).not.toContain('SENTINEL');
     inst(copy).props.product = { ...collection, id: 'gid://shopify/Collection/999' };
     expect(page(copy)).not.toContain('gid://shopify/Collection/999');
+    expect(given(copy, 'product')).toBeNull();
   });
 });

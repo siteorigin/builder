@@ -32,12 +32,32 @@ export interface BrowseView {
   shown: number;
 }
 
-/** The most products one request reads, and so the most an address brings back at once. */
-export const MAX_SHOWN = 250;
-const MAX_FILTERS = 25;
+/** The most products an address brings back at once, in requests of at most 250. */
+export const MAX_SHOWN = 1000;
+/** The most filters a view holds: chosen, written into the address and read from it alike. */
+export const MAX_FILTERS = 25;
 const MAX_FILTER_TEXT = 500;
-/** What a filter can name (Shopify's ProductFilter input): an address holding anything else is ignored, not sent. */
-const FILTER_KEYS = new Set(['available', 'category', 'price', 'productMetafield', 'productType', 'productVendor', 'tag', 'taxonomyMetafield', 'variantMetafield', 'variantOption']);
+/** Text of a filter's own. */
+const words = (v: unknown): boolean => typeof v === 'string' && v.length > 0 && v.length <= 255;
+/** An object with these keys and no others, each text. */
+const texts =
+  (...keys: string[]) =>
+  (v: unknown): boolean =>
+    !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).sort().join() === [...keys].sort().join() && Object.values(v).every(words);
+const amount = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+/** What a filter can be (Shopify's ProductFilter input), by its one key: an address holding anything else is ignored, not sent. */
+const FILTERS: Readonly<Record<string, (v: unknown) => boolean>> = {
+  available: (v) => typeof v === 'boolean',
+  category: texts('id'),
+  price: (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 0 && Object.entries(v).every(([k, n]) => (k === 'min' || k === 'max') && amount(n)),
+  productMetafield: texts('namespace', 'key', 'value'),
+  productType: words,
+  productVendor: words,
+  tag: words,
+  taxonomyMetafield: texts('namespace', 'key', 'value'),
+  variantMetafield: texts('namespace', 'key', 'value'),
+  variantOption: texts('name', 'value')
+};
 
 /** A filter's input as Shopify takes it, or null when the text is not one. */
 export function readFilter(text: unknown): ProductFilter | null {
@@ -45,8 +65,8 @@ export function readFilter(text: unknown): ProductFilter | null {
   try {
     const v: unknown = JSON.parse(text);
     if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
-    const keys = Object.keys(v);
-    return keys.length === 1 && FILTER_KEYS.has(keys[0]) ? (v as ProductFilter) : null;
+    const [key, ...others] = Object.keys(v);
+    return key !== undefined && !others.length && Object.hasOwn(FILTERS, key) && FILTERS[key]((v as Record<string, unknown>)[key]) ? (v as ProductFilter) : null;
   } catch {
     return null;
   }

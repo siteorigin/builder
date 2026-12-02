@@ -241,7 +241,10 @@ describe('what the shop components ask', () => {
   });
 
   it('reads a product’s first two variants for a Quick add', async () => {
-    const { c } = client([reply('GetProductPurchase', { data: { product: null } })]);
+    const bought = { id: ID, requiresSellingPlan: false, variants: { nodes: [{ id: 'gid://shopify/ProductVariant/1' }, { id: 'gid://shopify/ProductVariant/2' }], pageInfo: { hasNextPage: true, endCursor: 'x' } } };
+    const { c } = client([reply('GetProductPurchase', { data: { product: bought } }), reply('GetProductPurchase', { data: { product: null } })]);
+    expect((await c.getProductPurchase({ id: ID }))?.variants.nodes).toHaveLength(2);
+    expect(DOCUMENTS.getProductPurchase).toMatch(/variants\(first: 2\)/);
     expect(await c.getProductPurchase({ id: ID })).toBeNull();
   });
 });

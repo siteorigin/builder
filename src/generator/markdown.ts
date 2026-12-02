@@ -505,7 +505,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     if (which === 'block.map') return void (place(), addPlain(props.caption));
     if (which === 'block.embed') return void addPlain(props.caption);
     const audio = which === 'media.audio' || which === 'block.audio';
-    if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video' && which !== 'media.map' && which !== 'media.embed' && !audio) return;
+    if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video' && which !== 'media.map' && which !== 'media.embed' && which !== 'shop.product-grid' && !audio) return;
     const words = (key: string) => (Array.isArray(props[key]) ? addRich(props[key]) : addPlain(props[key]));
     if (which !== 'block.audio') {
       words('eyebrow');

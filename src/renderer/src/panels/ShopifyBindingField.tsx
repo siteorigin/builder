@@ -1,5 +1,5 @@
 import './ShopifyBindingField.css';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import type { ShopifyCatalogueResult } from '@shared/api';
 import { isShopifyConnection, shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';
@@ -18,6 +18,9 @@ const titleKey = (store: string, id: string) => `${store} ${id}`;
 
 let asked = 0;
 
+/** A choice and a Clear are each an undo step of their own, however soon after the other, unlike typing. */
+const OWN_STEP: PendingEdit = { operations: [], separate: true };
+
 /**
  * The control for one Shopify product or collection (#3220): what is chosen (its title once the store has given it,
  * else its handle) and its store, and a list of the store's own to choose from, searched by title. The list is read by
@@ -33,6 +36,7 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const connection = isShopifyConnection(state.site.shopify) ? state.site.shopify : null;
+  const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
   const bound = shopifyBindingProblem(value) === null && (value as ShopifyBinding).kind === kind ? (value as ShopifyBinding) : null;
   const damaged = !bound && value !== null && value !== undefined;
   const elsewhere = !!bound && bound.connectionId !== connection?.connectionId;
@@ -78,7 +82,7 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
             aria-label={`Clear ${label}`}
             disabled={locked}
             onClick={() => {
-              onChange(null);
+              onChange(null, OWN_STEP);
               // Its own button goes with the choice: focus stays in the field.
               if (connection) close();
             }}
@@ -95,7 +99,8 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
       {open && connection && !locked && (
         <Catalogue
           // Another store's list, or another project's, is never this one's: it starts over.
-          key={JSON.stringify(connection)}
+          key={JSON.stringify([opening, connection])}
+          opening={opening}
           id={panelId}
           kind={kind}
           label={label}
@@ -103,10 +108,11 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
           current={elsewhere ? null : (bound?.id ?? null)}
           onClose={close}
           onPick={(item, connectionId) => {
-            const now = getState().snapshot?.state.site.shopify;
-            // The site's store changed between the list and the click: what was listed is not its own.
-            if (!isShopifyConnection(now) || now.connectionId !== connectionId || now.shopDomain !== connection.shopDomain) return;
-            if (bound?.id !== item.id || bound.handle !== item.handle || elsewhere) onChange({ kind, connectionId, id: item.id, handle: item.handle });
+            const now = getState().snapshot;
+            const store = now?.state.site.shopify;
+            // The project or its store changed between the list and the click: what was listed is not its own.
+            if (now?.workspaceKey !== opening || !isShopifyConnection(store) || store.connectionId !== connectionId || JSON.stringify(store) !== JSON.stringify(connection)) return;
+            if (bound?.id !== item.id || bound.handle !== item.handle || elsewhere) onChange({ kind, connectionId, id: item.id, handle: item.handle }, OWN_STEP);
             close();
           }}
         />
@@ -116,15 +122,28 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
 }
 
 /** The store's products or collections, a page at a time. */
-function Catalogue({ id, kind, label, store, current, onPick, onClose }: { id: string; kind: ShopifyBinding['kind']; label: string; store: string; current: string | null; onPick: (item: Item, connectionId: string) => void; onClose: () => void }) {
-  const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
+function Catalogue({ opening, id, kind, label, store, current, onPick, onClose }: { opening: string | null; id: string; kind: ShopifyBinding['kind']; label: string; store: string; current: string | null; onPick: (item: Item, connectionId: string) => void; onClose: () => void }) {
   const [search, setSearch] = useState('');
-  const [found, setFound] = useState<{ items: Item[]; cursor: string | null; connectionId: string } | null>(null);
+  const words = search.trim();
+  /** What the store last gave, and what it was asked for: only that is ever chosen from. */
+  const [found, setFound] = useState<{ items: Item[]; cursor: string | null; connectionId: string; kind: ShopifyBinding['kind']; words: string } | null>(null);
+  const fresh = !!found && found.kind === kind && found.words === words;
   /** What went wrong, and the page it was asked for, to ask again. */
   const [problem, setProblem] = useState<{ message: string; after: string | null } | null>(null);
   const [busy, setBusy] = useState(true);
   // The one request whose answer counts: a new one, or the list going, stops it and drops what it still brings.
   const live = useRef<string | null>(null);
+  const box = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  /** Where focus goes should the answer take Show more (or Try again) away while it has focus: the first new row. */
+  const moved = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const at = moved.current;
+    moved.current = null;
+    if (at === null || more.current) return;
+    (list.current?.querySelectorAll('button')[at] ?? box.current)?.focus();
+  }, [found, problem]);
   const stop = () => {
     const was = live.current;
     live.current = null;
@@ -136,24 +155,26 @@ function Catalogue({ id, kind, label, store, current, onPick, onClose }: { id: s
     const request = `shopify-${++asked}`;
     live.current = request;
     setBusy(true);
-    setProblem(null);
-    const r: ShopifyCatalogueResult = await api.project.shopifyCatalogue({ kind, search: search.trim(), after }, opening, request).catch(() => ({ ok: false as const, message: 'The store could not answer. Try again.' }));
+    const r: ShopifyCatalogueResult = await api.project.shopifyCatalogue({ kind, search: words, after }, opening, request).catch(() => ({ ok: false as const, message: 'The store could not answer. Try again.' }));
     if (live.current !== request) return;
     live.current = null;
     setBusy(false);
+    if (document.activeElement === more.current) moved.current = after ? (found?.items.length ?? 0) : 0;
     if (!r.ok) {
       // What the last words found is not what these would.
       if (after === null) setFound(null);
       return setProblem({ message: r.message, after });
     }
+    setProblem(null);
     for (const x of r.items) titles.set(titleKey(store, x.id), x.title);
-    setFound((was) => ({ connectionId: r.connectionId, cursor: r.cursor, items: after && was ? [...was.items, ...r.items.filter((x) => !was.items.some((y) => y.id === x.id))] : r.items }));
+    setFound((was) => ({ connectionId: r.connectionId, kind, words, cursor: r.cursor, items: after && was ? [...was.items, ...r.items.filter((x) => !was.items.some((y) => y.id === x.id))] : r.items }));
   };
   const first = useRef(true);
   useEffect(() => {
     // The words changed: what the store still says of the last ones is dropped at once, not after the rest.
     stop();
     setBusy(true);
+    setProblem(null);
     const t = setTimeout(() => void ask(null), first.current ? 0 : TYPING_REST);
     first.current = false;
     return () => {
@@ -161,10 +182,20 @@ function Catalogue({ id, kind, label, store, current, onPick, onClose }: { id: s
       stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.trim(), opening, kind]);
+  }, [words, opening, kind]);
   const plural = kind === 'product' ? 'products' : 'collections';
   const items = found?.items ?? [];
-  const status = busy ? `Reading ${plural}…` : problem ? '' : !items.length ? (found?.cursor ? `None so far. Show more to keep looking.` : search.trim() ? `No ${plural} match “${search.trim()}”.` : `The store has no ${plural} to show.`) : '';
+  const status = busy
+    ? `Reading ${plural}…`
+    : problem
+      ? ''
+      : items.length
+        ? `${items.length} ${items.length === 1 ? kind : plural}${found?.cursor ? ' so far' : ''}`
+        : found?.cursor
+          ? `None so far. Show more to keep looking.`
+          : words
+            ? `No ${plural} match “${words}”.`
+            : `The store has no ${plural} to show.`;
   return (
     <div
       className="shopify-catalogue"
@@ -180,13 +211,13 @@ function Catalogue({ id, kind, label, store, current, onPick, onClose }: { id: s
     >
       <div className="shopify-catalogue-search">
         <Search aria-hidden="true" />
-        <input className="input sm" type="search" autoFocus value={search} maxLength={100} placeholder={`Search ${plural}`} aria-label={`Search ${plural}`} onChange={(e) => setSearch(e.target.value)} />
+        <input ref={box} className="input sm" type="search" autoFocus value={search} maxLength={100} placeholder={`Search ${plural}`} aria-label={`Search ${plural}`} onChange={(e) => setSearch(e.target.value)} />
       </div>
       {!!items.length && (
-        <ul className="shopify-catalogue-list" aria-busy={busy}>
+        <ul ref={list} className="shopify-catalogue-list" aria-busy={busy}>
           {items.map((x) => (
             <li key={x.id}>
-              <button type="button" className="shopify-catalogue-item" aria-current={x.id === current || undefined} onClick={() => found && onPick(x, found.connectionId)}>
+              <button type="button" className="shopify-catalogue-item" aria-current={x.id === current || undefined} disabled={!fresh} onClick={() => fresh && onPick(x, found.connectionId)}>
                 <span>{x.title}</span>
                 <span className="shopify-catalogue-handle">{x.handle}</span>
               </button>
@@ -198,13 +229,14 @@ function Catalogue({ id, kind, label, store, current, onPick, onClose }: { id: s
         {busy && <Spinner />}
         {status}
       </div>
-      {problem && (
+      {problem && !busy && (
         <div className="field-error" role="alert">
           {problem.message}
         </div>
       )}
-      {!busy && (problem || found?.cursor) && (
-        <button type="button" className="btn btn-sm" onClick={() => void ask(problem ? problem.after : (found?.cursor ?? null))}>
+      {/* Kept while its page is read, so the keyboard keeps its place. */}
+      {(problem || (fresh && found.cursor)) && (
+        <button ref={more} type="button" className="btn btn-sm" aria-disabled={busy || undefined} onClick={() => !busy && void ask(problem ? problem.after : (found?.cursor ?? null))}>
           {problem ? 'Try again' : 'Show more'}
         </button>
       )}

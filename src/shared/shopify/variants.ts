@@ -56,7 +56,10 @@ export function decodeVariants(encoded: string | null | undefined, sizes: readon
         const start = at;
         for (let i = from; i <= to; i++) {
           at = start;
+          const before = out.size;
           level([...path, i]);
+          // A branch that names no combination is not this format.
+          if (out.size === before) throw new RangeError();
         }
         if (text[at] === ',') at++;
       } else {
@@ -71,7 +74,7 @@ export function decodeVariants(encoded: string | null | undefined, sizes: readon
   try {
     level([]);
     // A last comma closes the last group; anything after that is not this format.
-    return at >= text.length ? out : null;
+    return at >= text.length && out.size ? out : null;
   } catch {
     return null;
   }

@@ -261,7 +261,7 @@ export function buildShowcase(state: ProjectState, homeId: string, photos: Start
 }
 
 /** The shop section and slot each of the shop's blocks works in. */
-const SHOP_SLOTS: Readonly<Record<string, readonly [section: string, slot: string]>> = {
+export const SHOP_SLOTS: Readonly<Record<string, readonly [section: string, slot: string]>> = {
   'shop.collection-filters': ['shop.product-grid', 'filters'],
   'shop.product-gallery': ['shop.product-details', 'gallery'],
   'shop.price': ['shop.product-details', 'details'],

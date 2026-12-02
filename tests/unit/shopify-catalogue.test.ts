@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { combinationStates, decodeVariants, hasChoices, startingOptions, variantOf, withChoice, type VariantChoices } from '@shared/shopify/variants';
-import { priceFilter, readFilter, readView, writeView, type BrowseView } from '@shared/shopify/browse';
+import { MAX_FILTERS, MAX_SHOWN, priceFilter, readFilter, readView, writeView, type BrowseView } from '@shared/shopify/browse';
 import { readDescription, safeHref, type DescriptionNode } from '@shared/shopify/description';
 import type { Product, ProductOption, ProductVariant } from '@shared/shopify/operations';
 import multiVariant from './fixtures/shopify/product.multi-variant.json';
@@ -27,7 +27,7 @@ describe('encoded combinations', () => {
   });
 
   it('says none rather than guess at a string it cannot read whole', () => {
-    for (const bad of [null, undefined, 'v2_0:0,', '0:0,', 'v1_0:9,', 'v1_0', 'v1_0:0:0,,', 'v1_x', 'v1_2-1:0,', 'v1_0:0,,1:0,']) expect(decodeVariants(bad, [2, 3]), String(bad)).toBeNull();
+    for (const bad of [null, undefined, 'v2_0:0,', '0:0,', 'v1_0:9,', 'v1_0', 'v1_0:0:0,,', 'v1_x', 'v1_2-1:0,', 'v1_0:0,,1:0,', 'v1_0:,', 'v1_0:,1:0,']) expect(decodeVariants(bad, [2, 3]), String(bad)).toBeNull();
     expect(decodeVariants('v1_0-49999', [50_000])).toBeNull();
     expect(decodeVariants('', [2, 3])!.size).toBe(0);
   });
@@ -64,6 +64,8 @@ describe('combinations of options', () => {
   it('starts from the visitor’s choices that still exist, then what Shopify offers first', () => {
     expect(startingOptions(product)).toEqual(pick(['Vessel Color', 'Sand'], ['Wax Finish', 'Matte']));
     expect(startingOptions(product, { 'Wax Finish': 'Glazed', 'Vessel Color': 'Gold' })).toEqual(pick(['Vessel Color', 'Sand'], ['Wax Finish', 'Glazed']));
+    const offered = product.variants.nodes.find((v) => v.title === 'Charcoal / Satin')!;
+    expect(startingOptions({ ...product, selectedOrFirstAvailableVariant: offered })).toEqual(pick(['Vessel Color', 'Charcoal'], ['Wax Finish', 'Satin']));
     expect(withChoice(startingOptions(product), 'Vessel Color', 'Charcoal')).toEqual(pick(['Vessel Color', 'Charcoal'], ['Wax Finish', 'Matte']));
     expect(hasChoices(product)).toBe(true);
     expect(hasChoices({ options: [option('Title', ['Default Title'])] })).toBe(false);
@@ -86,8 +88,12 @@ describe('a view of a collection in the address', () => {
 
   it('sends nothing an address made up', () => {
     const params = new URLSearchParams('c.sort=cheapest&c.show=99999&c.filter=%7B%22query%22%3A1%7D&c.filter=nonsense&c.filter=%7B%22available%22%3Atrue%2C%22tag%22%3A%22x%22%7D');
-    expect(readView(params, 'c', start)).toEqual({ sort: 'featured', filters: [], shown: 250 });
-    expect(readFilter('[]')).toBeNull();
+    expect(readView(params, 'c', start)).toEqual({ sort: 'featured', filters: [], shown: MAX_SHOWN });
+    for (const bad of ['[]', '{"available":"yes"}', '{"price":{"min":-1}}', '{"price":{}}', '{"price":{"low":1}}', '{"tag":3}', '{"variantOption":{"name":"Size"}}', '{"constructor":{}}']) expect(readFilter(bad), bad).toBeNull();
+    for (const good of ['{"available":false}', '{"price":{"max":30}}', '{"variantOption":{"name":"Size","value":"S"}}', '{"productMetafield":{"namespace":"a","key":"b","value":"c"}}']) expect(readFilter(good), good).toEqual(JSON.parse(good));
+    // No more filters than a view can hold are read.
+    const many = new URLSearchParams(Array.from({ length: MAX_FILTERS + 5 }, (_, i): [string, string] => ['c.filter', `{"tag":"t${i}"}`]));
+    expect(readView(many, 'c', start).filters).toHaveLength(MAX_FILTERS);
   });
 
   it('reads a price range as typed', () => {
@@ -111,6 +117,21 @@ describe('a merchant’s description', () => {
     for (const bad of ['<script>alert(1)</script>', '<SCRIPT src=//x></SCRIPT >', '<style>p{}</style>', '<iframe src="x"><p>in</p></iframe>', '<svg><svg></svg><a href="javascript:x">y</a></svg>', '<math><mi>x</mi></math>', '<form><input></form>', '<template><p>t</p></template>', '<object><embed></object>', '<img src=x onerror=alert(1)>', '<!-- <p>c</p> -->', '<script>never closed <p>x</p>']) expect(show(readDescription(`a${bad}`)), bad).toBe('a');
   });
 
+  it('reads names an object is born with as unknown elements, and entities in their own case', () => {
+    expect(show(readDescription('<ul><li>a<constructor>b</constructor><toString>c</toString></ul>'))).toBe('<ul><li>abc</li></ul>');
+    expect(show(readDescription('&Eacute;&eacute; &AMP; &eAcute;'))).toBe('Éé & &eAcute;');
+  });
+
+  it('keeps out of sight all of what it drops, whatever a comment or attribute in it says', () => {
+    expect(show(readDescription('a<object><!-- </object> --><p title="</object>">x</p></object>b'))).toBe('ab');
+  });
+
+  it('is quick with markup cut off again and again', () => {
+    const t = performance.now();
+    for (const piece of ['</script', '<object></object', '<svg><', '<p "', "<a '"]) readDescription(piece.repeat(Math.floor(199_000 / piece.length)));
+    expect(performance.now() - t).toBeLessThan(4000);
+  });
+
   it('keeps no attribute, and no address but a web, mail or phone one', () => {
     expect(show(readDescription('<p onclick="x()" id="y">hi</p>'))).toBe('<p>hi</p>');
     for (const bad of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'java\nscript:alert(1)', ' \u0001javascript:alert(1)', 'data:text/html,x', 'vbscript:x', '//evil.test', 'https://u:p@evil.test/', '&#106;avascript:alert(1)'])
@@ -120,6 +141,8 @@ describe('a merchant’s description', () => {
 
   it('reads an angle bracket that is no tag as text, and gives up on what is too deep or too large', () => {
     expect(show(readDescription('2 < 3 <p'))).toBe('2 &lt; 3 &lt;p');
+    // A picture holding its own data is far longer than any tag read whole, and is no text.
+    expect(show(readDescription(`a<img src="data:image/png;base64,${'A'.repeat(9000)}">b`))).toBe('ab');
     expect(readDescription('<b>'.repeat(60))).toBeNull();
     expect(readDescription('x'.repeat(200_001))).toBeNull();
     expect(readDescription(null)).toEqual([]);

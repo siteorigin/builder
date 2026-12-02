@@ -2,12 +2,31 @@
  * The Inspector's Shopify product field (#3220), in a real browser: with no store it says to connect one; it lists the
  * store's products through the app, with no picture and no request of its own; a late answer to earlier words is
  * stopped and dropped; a choice is saved as a binding, one of another store is asked for again, and Clear takes it away.
+ * Only what the store gave for the words shown is chosen from, the keyboard keeps its place as pages arrive, and, through
+ * the whole Inspector and a real project's history, a choice and a Clear are each undone alone.
  */
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { EditBatch } from '@shared/ops';
+import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
+import { P } from '@catalogue/dsl';
+import { listThemes } from '@catalogue/index';
+import { applyOperations } from '@engine/apply';
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: () => tmpdir(), getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+  BrowserWindow: class {},
+  shell: {},
+  nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+  dialog: {},
+  utilityProcess: { fork: () => ({ on: () => undefined, once: () => undefined, postMessage: () => undefined, kill: () => true }) }
+}));
+const { createStarterState } = await import('@catalogue/starters');
+const { ProjectSession } = await import('../../src/main/project/session');
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://shopify-binding.test';
@@ -19,7 +38,11 @@ import { createElement as h, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { ScalarField } from ${renderer('panels/PropEditors')};
+import { Inspector } from ${renderer('panels/Inspector')};
 import { useStore } from ${renderer('store')};
+import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};
+// As the editor does before it first renders.
+window.__packs = (list) => registerPacks(list);
 const Host = () => {
   const snapshot = useStore((s) => s.snapshot);
   const [value, setValue] = useState(null);
@@ -27,9 +50,13 @@ const Host = () => {
   window.__setValue = (v) => flushSync(() => setValue(v));
   return h(ScalarField, { schema: { type: 'shopify', label: 'Product', bindingKind: 'product', default: null }, value, onChange: setValue, state: snapshot.state });
 };
-window.__site = (shopify) => flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'opening-1', revision: 1, state: { site: { shopify }, tokens: { custom: [] }, pages: {}, components: {}, collections: {}, assets: { assets: {} } } } }));
+window.__site = (shopify, opening = 'opening-1') => flushSync(() => useStore.setState({ snapshot: { workspaceKey: opening, revision: 1, state: { site: { shopify }, tokens: { custom: [] }, pages: {}, components: {}, collections: {}, assets: { assets: {} } } } }));
 window.__site(undefined);
-createRoot(document.getElementById('root')).render(h(Host));
+const root = createRoot(document.getElementById('root'));
+root.render(h(Host));
+// The whole Inspector, over a project of the test's own.
+window.__project = (state, revision, selection) => flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'opening-1', revision, state }, ...(selection ? { pageId: state.site.homePageId, selection, leftTab: null, mode: 'edit' } : {}) }));
+window.__inspect = () => flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));
 `;
 
 /** The app's side: each listing waits in __asked until the test answers it. */
@@ -37,6 +64,11 @@ const BUILDER = `
 window.__asked = []; window.__stopped = [];
 const known = {
   'project.shopifyCatalogue': (req, opening, id) => new Promise((answer) => window.__asked.push({ req, opening, id, answer })),
+  'project.apply': async (batch, opts) => {
+    const { result, state, revision } = await window.__apply(batch, opts);
+    window.__project(state, revision);
+    return result;
+  },
   'project.stopShopifyCatalogue': (id) => { window.__stopped.push(id); return Promise.resolve(); }
 };
 const at = (path) => new Proxy(() => undefined, {
@@ -52,7 +84,14 @@ async function bundle(): Promise<string> {
     logLevel: 'silent',
     resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'shopify-binding', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+    plugins: [
+      {
+        name: 'shopify-binding',
+        enforce: 'pre',
+        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
     build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
@@ -77,8 +116,11 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
       if (new URL(route.request().url()).pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><meta charset="utf-8"><body><div id="root"></div><script src="/app.js"></script>' });
     });
-    await page.goto(`${SITE}/`);
   }, 180_000);
+  beforeEach(async () => {
+    errors.length = outside.length = 0;
+    await page.goto(`${SITE}/`);
+  });
   afterAll(async () => {
     await browser?.close();
   }, 60_000);
@@ -87,6 +129,15 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
   const request = (i: number) => page.evaluate(`(({ req, opening, id }) => ({ req, opening, id }))(window.__asked[${i}])`) as Promise<{ req: { after: string | null }; opening: string; id: string }>;
   const answer = (i: number, r: unknown) => page.evaluate(`window.__asked[${i}].answer(${JSON.stringify(r)})`);
   const value = () => page.evaluate('window.__value');
+  /** Long enough for an answer already given to have been taken in, and drawn. */
+  const settled = () => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))))');
+  const focusOn = async (what: Locator) => vi.waitFor(async () => expect(await what.evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true));
+  const rows = () => page.locator('.shopify-catalogue-item').allTextContents();
+  const open = async () => {
+    await page.evaluate(`window.__site(${JSON.stringify(STORE)})`);
+    await page.getByRole('button', { name: 'Product', exact: true }).click();
+    await asked(1);
+  };
   const item = (n: number, title: string) => ({ id: `gid://shopify/Product/${n}`, handle: title.toLowerCase().replaceAll(' ', '-'), title });
 
   it('asks for a store, lists its products, saves a choice and takes it away', async () => {
@@ -101,7 +152,6 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     await answer(0, { ok: true, connectionId: 'demo', items: [item(1, 'Soy Candle')], cursor: 'next' });
     await page.getByRole('button', { name: /^Soy Candle/ }).waitFor();
 
-    // The next page is added under the first.
     await page.getByRole('button', { name: 'Show more' }).click();
     await asked(2);
     expect((await request(1)).req.after).toBe('next');
@@ -113,6 +163,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     await answer(2, { ok: true, connectionId: 'demo', items: [item(3, 'Night Lamp')], cursor: null });
     await page.getByRole('button', { name: /^Night Lamp/ }).waitFor();
     await answer(1, { ok: true, connectionId: 'demo', items: [item(2, 'Late Candle')], cursor: null });
+    await settled();
     expect(await page.getByRole('button', { name: /Candle/ }).count()).toBe(0);
     expect(await page.locator('#root img').count()).toBe(0);
 
@@ -120,6 +171,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     expect(await value()).toEqual({ kind: 'product', connectionId: 'demo', id: 'gid://shopify/Product/3', handle: 'night-lamp' });
     expect(await trigger.textContent()).toBe('Night Lampcandles.mock.shop');
     expect(await page.getByRole('searchbox').count()).toBe(0);
+    await focusOn(trigger);
 
     // One of another store stays, shown as one to choose again.
     await page.evaluate(`window.__setValue(${JSON.stringify({ kind: 'product', connectionId: 'old', id: 'gid://shopify/Product/9', handle: 'old-lamp' })})`);
@@ -137,11 +189,136 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     await page.getByRole('searchbox').press('Escape');
     expect(await page.getByRole('searchbox').count()).toBe(0);
     expect(await page.evaluate('window.__stopped')).toContain((await request(4)).id);
+    await focusOn(trigger);
 
     await page.getByRole('button', { name: 'Clear Product' }).click();
     expect(await value()).toBeNull();
     expect(await trigger.textContent()).toBe('Choose a product');
+    await focusOn(trigger);
     expect(errors).toEqual([]);
     expect(outside).toEqual([]);
+  });
+
+  it('never chooses from what it found for other words, or in another opening', async () => {
+    await open();
+    await answer(0, { ok: true, connectionId: 'demo', items: [item(1, 'Soy Candle')], cursor: 'next' });
+    const candle = page.getByRole('button', { name: /^Soy Candle/ });
+    await candle.waitFor();
+    await page.getByRole('searchbox').fill('lamp');
+    // At once, while the typing still rests, and while the store is asked.
+    for (const when of [1, 2]) {
+      await asked(when);
+      expect(await candle.isDisabled()).toBe(true);
+      await candle.evaluate((b) => (b as unknown as { click(): void }).click());
+      await page.getByRole('searchbox').press('Tab');
+      await page.keyboard.press('Enter');
+      expect(await value()).toBeNull();
+      expect(await page.getByRole('searchbox').count()).toBe(1);
+      expect(await page.getByRole('button', { name: 'Show more' }).count()).toBe(0);
+      await page.getByRole('searchbox').focus();
+      if (when === 1) await asked(2);
+    }
+    await answer(1, { ok: true, connectionId: 'demo', items: [item(3, 'Night Lamp')], cursor: null });
+    await page.getByRole('button', { name: /^Night Lamp/ }).waitFor();
+    // The same store in another opening of a project: its list starts over.
+    await page.evaluate(`window.__site(${JSON.stringify(STORE)}, 'opening-2')`);
+    expect(await page.getByRole('button', { name: /^Night Lamp/ }).count()).toBe(0);
+    await asked(3);
+    expect(await request(2)).toMatchObject({ req: { search: '', after: null }, opening: 'opening-2' });
+    expect(errors).toEqual([]);
+  });
+
+  it('adds a page under the last, says how many there are, and keeps the keyboard’s place', async () => {
+    await open();
+    const more = page.getByRole('button', { name: 'Show more' });
+    const status = page.getByRole('status');
+    await answer(0, { ok: true, connectionId: 'demo', items: [item(1, 'Soy Candle')], cursor: 'two' });
+    await status.getByText('1 product so far', { exact: true }).waitFor();
+
+    await more.press('Enter');
+    await asked(2);
+    // It stays, with focus, and asks no second time.
+    await focusOn(more);
+    expect(await more.getAttribute('aria-disabled')).toBe('true');
+    await more.press('Enter');
+    await settled();
+    expect(await page.evaluate('window.__asked.length')).toBe(2);
+    await answer(1, { ok: true, connectionId: 'demo', items: [item(1, 'Soy Candle'), item(2, 'Beeswax Candle')], cursor: 'three' });
+    await status.getByText('2 products so far', { exact: true }).waitFor();
+    expect(await rows()).toEqual(['Soy Candlesoy-candle', 'Beeswax Candlebeeswax-candle']);
+    await focusOn(more);
+
+    // A page that fails keeps the rows, and Try again keeps its place.
+    await more.press('Enter');
+    await asked(3);
+    await answer(2, { ok: false, message: 'The store is busy. Wait a moment and try again.' });
+    const again = page.getByRole('button', { name: 'Try again' });
+    await page.getByRole('alert').waitFor();
+    await focusOn(again);
+    await again.press('Enter');
+    await asked(4);
+    expect((await request(3)).req.after).toBe('three');
+    await focusOn(again);
+    // With the last page there is nothing more to ask for: focus goes to its first row.
+    await answer(3, { ok: true, connectionId: 'demo', items: [item(3, 'Night Lamp')], cursor: null });
+    await status.getByText('3 products', { exact: true }).waitFor();
+    await focusOn(page.getByRole('button', { name: /^Night Lamp/ }));
+    expect(await page.getByRole('alert').count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it('is undone a step at a time: a choice, then its Clear, of a property, an object’s field and a list’s', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-shopify-undo-')));
+    const s = createStarterState('blank', 'Riverside Studio', false);
+    s.site.shopify = STORE as ProjectState['site']['shopify'];
+    const properties = {
+      product: P.shopify('Product', 'product'),
+      promo: { type: 'object', label: 'Promo', fields: { offer: P.shopify('Offer', 'product') }, default: {} },
+      picks: { type: 'list', label: 'Picks', itemLabel: 'Pick', fields: { pick: P.shopify('Choice', 'product') }, default: [] }
+    };
+    const made = applyOperations(s, [{ type: 'component.createCode', name: 'Shelf', source: '<script>let { product, promo, picks } = $props();</script><p>{product?.handle}{promo.offer?.handle}{picks.length}</p>', properties: properties as never }]);
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const placed = applyOperations(made.state, [{ type: 'node.insert', owner, parentId: null, definitionId: made.results[0].definitionId as string }]).state;
+    const nodeId = placed.pages[owner.id].rootIds.at(-1)!;
+    const ready = applyOperations(placed, [{ type: 'instance.setProp', owner, nodeId, prop: 'picks', value: [{}] }]).state;
+    const session = await ProjectSession.create(dir, ready);
+    try {
+      const props = () => (session.state.pages[owner.id].nodes[nodeId] as InstanceNode).props as { product?: unknown; promo?: { offer?: unknown }; picks: ListItem[] };
+      const show = (selection?: unknown) => page.evaluate(([state, revision, sel]) => (globalThis as unknown as { __project: (...a: unknown[]) => void }).__project(state, revision, sel), [session.state, session.revision, selection ?? null] as const);
+      await page.exposeFunction('__apply', async (batch: EditBatch, opts: { label?: string; coalesceKey?: string }) => {
+        const result = await session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' });
+        return { result, state: session.state, revision: session.revision };
+      });
+      await page.evaluate((list) => (globalThis as unknown as { __packs: (l: unknown) => void }).__packs(list), listThemes() as unknown);
+      await show({ owner, instancePath: [], nodeId });
+      await page.evaluate('window.__inspect()');
+      const binding = (n: number, title: string) => ({ kind: 'product', connectionId: 'demo', id: item(n, title).id, handle: item(n, title).handle });
+      const fields: Array<[string, () => unknown]> = [
+        ['Product', () => props().product ?? null],
+        ['Offer', () => props().promo?.offer ?? null],
+        ['Choice', () => props().picks[0].pick ?? null]
+      ];
+      let n = 0;
+      for (const [label, saved] of fields) {
+        if (label === 'Choice') await page.locator(`#list-head-${props().picks[0].id}`).click();
+        const field = page.getByRole('button', { name: label, exact: true });
+        await field.click();
+        await asked(++n);
+        await answer(n - 1, { ok: true, connectionId: 'demo', items: [item(1, 'Soy Candle')], cursor: null });
+        await page.getByRole('button', { name: /^Soy Candle/ }).click();
+        await vi.waitFor(() => expect(saved(), label).toEqual(binding(1, 'Soy Candle')));
+        await page.getByRole('button', { name: `Clear ${label}` }).click();
+        await vi.waitFor(() => expect(saved(), label).toBeNull());
+        expect((await session.undo()).ok).toBe(true);
+        expect(saved(), label).toEqual(binding(1, 'Soy Candle'));
+        expect((await session.undo()).ok).toBe(true);
+        expect(saved(), label).toBeNull();
+        await show();
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await session.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

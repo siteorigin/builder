@@ -10,6 +10,7 @@ import { getContext, onDestroy, setContext, untrack } from 'svelte';
 import { resolve } from '$app/paths';
 import {
 	COLLECTION_SORTS,
+	MAX_FILTERS,
 	MAX_SHOWN,
 	combinationStates,
 	createStorefrontClient,
@@ -26,7 +27,7 @@ import {
 	writeView
 } from '../shopify/index';
 import { connection, samples } from './shop-connection.js';
-import { onArrive, replaceAddress, routeHandle } from './shop-address.js';
+import { currentSearch, onArrive, replaceAddress, routeHandle } from './shop-address.js';
 
 const inBrowser = typeof window !== 'undefined';
 const client = connection ? createStorefrontClient(connection) : null;
@@ -58,18 +59,26 @@ function keep(key, value) {
 /**
  * Something read from the store, again whenever `ask().key` changes. A read that is no longer wanted is cancelled, and
  * its answer is never shown. `ask` gives null while there is nothing to read, else `{ key, read, sample }`: `read` takes
- * a signal, and `sample` is what the editor shows when there is no store or it cannot be reached.
+ * a signal, and `sample` is what the editor shows when there is no store or it cannot be reached. `sampled` in it says
+ * nothing is chosen, so the editor shows the sample and asks nothing. `fresh` reads again what a visitor comes back to,
+ * showing what was read before meanwhile: a price or stock is not trusted for long.
+ *
+ * What was read is dropped the moment the key changes, so one product's answer is never used for another. `hold` keeps
+ * it on screen, marked as loading, while a new view of the same thing is read.
  *
  * `status` is `idle`, `loading`, `ready`, `none` (the store has no such thing) or `error`.
  */
-export function storeRead(ask) {
+export function storeRead(ask, { hold = false } = {}) {
 	const key = $derived(ask()?.key ?? null);
+	const asksStore = (q) => !!client && !q.sampled;
+	const sampleFor = (q) => ({ status: samples ? 'ready' : 'idle', value: samples ? q.sample : undefined, sampled: !!samples, unreached: false });
+	const NOTHING = { status: 'idle', value: undefined, sampled: false, unreached: false };
 	const start = untrack(() => {
 		const q = ask();
-		if (!q) return { status: 'idle', value: undefined, sampled: false };
-		if (!client) return { status: samples ? 'ready' : 'idle', value: samples ? q.sample : undefined, sampled: !!samples };
+		if (!q) return NOTHING;
+		if (!asksStore(q)) return sampleFor(q);
 		const value = recall(q.key);
-		return value === undefined ? { status: 'loading', value, sampled: false } : { status: 'ready', value, sampled: false };
+		return { ...NOTHING, status: value === undefined ? 'loading' : 'ready', value };
 	});
 	let now = $state.raw({ ...start, key: untrack(() => key) });
 	let tries = $state(0);
@@ -79,45 +88,56 @@ export function storeRead(ask) {
 		void tries;
 		return untrack(() => {
 			const q = asked === null ? null : ask();
-			if (!q) return void (now = { status: 'idle', value: undefined, sampled: false, key: asked });
-			if (!client) return void (now = { status: samples ? 'ready' : 'idle', value: samples ? q.sample : undefined, sampled: !!samples, key: asked });
+			if (!q) return void (now = { ...NOTHING, key: asked });
+			if (!asksStore(q)) return void (now = { ...sampleFor(q), key: asked });
 			const before = recall(asked);
-			if (before !== undefined) return void (now = { status: 'ready', value: before, sampled: false, key: asked });
-			// What is on screen stays, marked as loading, while a new view of it is read.
-			now = { ...now, status: 'loading', key: asked };
+			if (before !== undefined) {
+				now = { ...NOTHING, status: 'ready', value: before, key: asked };
+				if (!q.fresh) return;
+			} else {
+				now = { ...now, value: hold ? now.value : undefined, status: 'loading', key: asked };
+			}
 			const control = new AbortController();
 			q.read(control.signal).then(
 				(value) => {
 					if (control.signal.aborted) return;
-					if (value === null || value === undefined) return void (now = { status: 'none', value: undefined, sampled: false, key: asked });
+					if (value === null || value === undefined) return void (now = { ...NOTHING, status: 'none', key: asked });
 					keep(asked, value);
-					now = { status: 'ready', value, sampled: false, key: asked };
+					now = { ...NOTHING, status: 'ready', value, key: asked };
 				},
 				() => {
-					if (control.signal.aborted) return;
-					now = samples ? { status: 'ready', value: q.sample, sampled: true, key: asked } : { status: 'error', value: undefined, sampled: false, key: asked };
+					// What was read before stays, when there is any: a page that could be read a moment ago still can be used.
+					if (control.signal.aborted || before !== undefined) return;
+					now = samples && q.sample ? { status: 'ready', value: q.sample, sampled: true, unreached: true, key: asked } : { ...NOTHING, status: 'error', key: asked };
 				}
 			);
 			return () => control.abort();
 		});
 	});
 
+	const current = () => now.key === key;
 	return {
+		get key() {
+			return key;
+		},
 		get status() {
 			// A changed question is loading from the moment it changes, before its effect runs.
-			return now.key === key ? now.status : 'loading';
+			return current() ? now.status : 'loading';
 		},
 		get value() {
-			return now.value;
+			return current() || hold ? now.value : undefined;
 		},
-		/** The editor is showing sample products in place of the store's. */
+		/** The editor is showing sample products, which nothing can be bought from. */
 		get sampled() {
 			return now.sampled;
 		},
+		/** The samples stand in for a store that could not be reached. */
+		get unreached() {
+			return current() && now.unreached;
+		},
 		/** Shows `value` in place of what was read, under the same key (a longer list, say). */
 		put(value) {
-			if (now.key !== key) return;
-			now = { ...now, value };
+			if (current()) now = { ...now, value };
 		},
 		retry() {
 			tries++;
@@ -193,49 +213,74 @@ const GRID = Symbol('shop grid');
 
 /**
  * The products a grid shows. `props()` gives `source` ('collection' or 'manual'), `collection` and `products` (bindings),
- * `pageSize` and `sort`. Filters, sort and how many are shown are the visitor's, kept in the page's address for a
- * collection. Filters and their counts are Shopify's answer for the whole collection.
+ * `pageSize`, `sort`, and `address`: the section's own anchor, which names its view in the page's address, so two lists
+ * of one collection on a page keep their own. Without one it is the collection's handle. Filters, sort and how many are
+ * shown are the visitor's, kept there for a collection. Filters and their counts are Shopify's answer for all of it.
  */
 export function productGrid(props) {
 	const size = () => Math.min(48, Math.max(1, Math.round(Number(props().pageSize)) || 12));
 	const firstSort = () => (isProductSort(props().sort) ? props().sort : 'featured');
 	const start = $derived({ sort: firstSort(), filters: [], shown: size() });
-	const where = $derived(props().source === 'manual' ? null : lookup(props().collection, 'collection'));
-	// The view is named in the address by the collection's handle, so two lists on a page keep their own.
-	const name = $derived(props().collection?.handle ?? routeHandle('collections') ?? '');
-	const read = () => (inBrowser && name ? readView(new URLSearchParams(window.location.search), name, start) : start);
+	const isManual = $derived(props().source === 'manual');
+	const where = $derived(isManual ? null : lookup(props().collection, 'collection'));
+	const name = $derived(props().address || (isManual ? '' : (props().collection?.handle ?? routeHandle('collections') ?? '')));
+	const read = () => (name ? readView(new URLSearchParams(currentSearch()), name, start) : start);
+	const listed = (v) => JSON.stringify([v.sort, v.filters]);
 
-	let view = $state.raw(untrack(read));
+	// The first render, on a server and in the browser alike, is the list as it starts; the address is read as it mounts.
+	let view = $state.raw(untrack(() => start));
 	/** How many the current list was first asked for: more come a page at a time. */
-	let asked = $state.raw(untrack(() => view.shown));
-
-	const manual = $derived((Array.isArray(props().products) ? props().products : []).map((p) => p?.product).filter((b) => b?.kind === 'product' && (!connection || b.connectionId === connection.connectionId)));
-	const list = storeRead(() => {
-		if (props().source === 'manual') {
-			const ids = manual.map((b) => b.id);
-			if (!ids.length && client && !samples) return null;
-			return {
-				key: keyOf('products', ids),
-				read: async (signal) => (ids.length ? { title: '', filters: [], pageInfo: { hasNextPage: false, endCursor: null }, nodes: (await client.getProductsById(ids, { signal })).filter(Boolean) } : samples?.grid),
-				sample: samples?.grid
-			};
-		}
-		if (!where && !samples) return null;
-		return {
-			key: keyOf('collection', where, view.sort, view.filters, asked),
-			read: async (signal) => {
-				if (!where) return samples.grid;
-				const found = await client.getCollection({ ...where, first: asked, ...COLLECTION_SORTS[view.sort], filters: view.filters.map(readFilter).filter(Boolean), signal });
-				return found && { title: found.title, filters: found.products.filters, pageInfo: found.products.pageInfo, nodes: found.products.nodes };
-			},
-			sample: samples?.grid
-		};
+	let asked = $state.raw(untrack(() => start.shown));
+	$effect(() => {
+		void name;
+		void start;
+		untrack(() => {
+			view = read();
+			asked = view.shown;
+		});
 	});
+
+	const chosen = $derived([...new Set((Array.isArray(props().products) ? props().products : []).map((p) => p?.product).filter((b) => b?.kind === 'product' && (!connection || b.connectionId === connection.connectionId)).map((b) => b.id))]);
+	const filtersOf = (v) => v.filters.map(readFilter).filter(Boolean);
+
+	/** The first `count` products of a view, in requests of at most 250. */
+	async function readList(v, count, signal, from = null) {
+		let list = from;
+		const most = (from?.nodes.length ?? 0) + count;
+		do {
+			const page = await client.getCollection({ ...where, first: Math.min(250, most - (list?.nodes.length ?? 0)), ...(list ? { after: list.pageInfo.endCursor } : {}), ...COLLECTION_SORTS[v.sort], filters: filtersOf(v), signal });
+			if (!page) return list ?? null;
+			const seen = new Set(list?.nodes.map((p) => p.id));
+			list = { title: page.title, filters: list?.filters ?? page.products.filters, pageInfo: page.products.pageInfo, nodes: [...(list?.nodes ?? []), ...page.products.nodes.filter((p) => !seen.has(p.id))] };
+			if (!page.products.nodes.length) break;
+		} while (list.pageInfo.hasNextPage && list.nodes.length < most);
+		return list;
+	}
+
+	const list = storeRead(
+		() => {
+			if (isManual) {
+				if (!chosen.length) return samples ? { key: keyOf('sample grid'), sampled: true, sample: samples.grid } : null;
+				return {
+					key: keyOf('products', chosen),
+					read: async (signal) => ({ title: '', filters: [], pageInfo: { hasNextPage: false, endCursor: null }, nodes: (await client.getProductsById(chosen, { signal })).filter(Boolean) }),
+					sample: samples?.grid
+				};
+			}
+			if (!where) return samples ? { key: keyOf('sample grid'), sampled: true, sample: samples.grid } : null;
+			return { key: keyOf('collection', where, view.sort, view.filters, asked), read: (signal) => readList(view, asked, signal), sample: samples?.grid };
+		},
+		{ hold: true }
+	);
 
 	function show(next, again = true) {
 		view = next;
 		if (again) asked = next.shown;
 		if (name) replaceAddress((url) => writeView(url, name, next, start));
+	}
+	/** Another sort or other filters, from the start of the list; what is already chosen changes nothing. */
+	function change(next) {
+		if (listed(next) !== listed(view)) show({ ...next, shown: start.shown });
 	}
 
 	// A link to this page with another view, or Back and Forward, shows the view the address now names.
@@ -249,11 +294,9 @@ export function productGrid(props) {
 
 	let more = $state.raw('');
 	let control = null;
-	// Another view, or leaving, drops the page of products on its way.
+	// Another list, or leaving, drops the page of products on its way.
 	$effect(() => {
-		void view.sort;
-		void view.filters;
-		void where;
+		void list.key;
 		return () => {
 			control?.abort();
 			more = '';
@@ -267,11 +310,15 @@ export function productGrid(props) {
 		get sampled() {
 			return list.sampled;
 		},
+		get unreached() {
+			return list.unreached;
+		},
 		get title() {
 			return list.value?.title ?? '';
 		},
 		get products() {
-			return list.value?.nodes ?? [];
+			const nodes = list.value?.nodes ?? [];
+			return isManual && !list.sampled ? nodes.slice(0, view.shown) : nodes;
 		},
 		/** Shopify's filters for the collection, each with its counts. */
 		get filters() {
@@ -281,50 +328,52 @@ export function productGrid(props) {
 			return view;
 		},
 		get canSort() {
-			return props().source !== 'manual';
+			return !isManual;
 		},
 		get hasMore() {
-			return !!list.value?.pageInfo?.hasNextPage;
+			return isManual ? !list.sampled && (list.value?.nodes.length ?? 0) > view.shown : !!list.value?.pageInfo?.hasNextPage;
 		},
 		/** '', 'loading' or 'error', for the Show more button. */
 		get more() {
 			return more;
 		},
 		sort(value) {
-			if (isProductSort(value)) show({ ...view, sort: value, shown: start.shown });
+			if (isProductSort(value)) change({ ...view, sort: value });
 		},
 		/** Puts a filter on or takes it off. There is one price range at a time. */
 		toggle(input) {
-			const on = view.filters.includes(input);
 			const rest = view.filters.filter((f) => f !== input && !(isPriceFilter(f) && isPriceFilter(input)));
-			show({ ...view, filters: on ? rest : [...rest, input], shown: start.shown });
+			if (view.filters.includes(input)) change({ ...view, filters: rest });
+			else if (rest.length < MAX_FILTERS && readFilter(input)) change({ ...view, filters: [...rest, input] });
 		},
 		/** The price range as a filter, or none. */
 		price(input) {
 			const rest = view.filters.filter((f) => !isPriceFilter(f));
-			show({ ...view, filters: input ? [...rest, input] : rest, shown: start.shown });
+			if (!input || rest.length < MAX_FILTERS) change({ ...view, filters: input ? [...rest, input] : rest });
 		},
 		clear() {
-			show({ ...view, filters: [], shown: start.shown });
+			change({ ...view, filters: [] });
 		},
 		retry: () => list.retry(),
 		async showMore() {
+			if (isManual) return show({ ...view, shown: view.shown + size() }, false);
 			const from = list.value;
-			if (more === 'loading' || !from?.pageInfo?.hasNextPage || !where) return;
+			// Never while the list is being replaced: its end is then another view's.
+			if (more === 'loading' || list.status !== 'ready' || list.sampled || !from?.pageInfo?.hasNextPage || !where) return;
+			const of = list.key;
+			const seen = view;
 			const mine = new AbortController();
 			control = mine;
 			more = 'loading';
 			try {
-				const found = await client.getCollection({ ...where, first: size(), after: from.pageInfo.endCursor, ...COLLECTION_SORTS[view.sort], filters: view.filters.map(readFilter).filter(Boolean), signal: mine.signal });
-				if (mine.signal.aborted) return;
-				const seen = new Set(from.nodes.map((p) => p.id));
-				const next = { ...from, pageInfo: found?.products.pageInfo ?? { hasNextPage: false, endCursor: null }, nodes: [...from.nodes, ...(found?.products.nodes ?? []).filter((p) => !seen.has(p.id))] };
+				const next = await readList(seen, size(), mine.signal, from);
+				if (mine.signal.aborted || list.key !== of) return;
 				list.put(next);
 				more = '';
 				const shown = Math.min(MAX_SHOWN, next.nodes.length);
 				// Kept as the list an address with this many names, so coming back shows it at once, in its place.
-				keep(keyOf('collection', where, view.sort, view.filters, shown), next);
-				show({ ...view, shown }, false);
+				keep(keyOf('collection', where, seen.sort, seen.filters, shown), next);
+				show({ ...seen, shown }, false);
 			} catch {
 				if (!mine.signal.aborted) more = 'error';
 			}
@@ -341,23 +390,20 @@ export const gridAround = () => getContext(GRID) ?? (samples?.alone ? productGri
 // Single products, collections and search
 // ---------------------------------------------------------------------------
 
-/** One product as a card shows it. */
-export function productCard(props) {
-	return storeRead(() => {
-		const where = lookup(props().product, 'product');
-		if (!where && !samples) return null;
-		return {
-			key: keyOf('card', where),
-			read: async (signal) => (where ? client.getProduct({ ...where, signal }) : samples.product),
-			sample: samples?.product
-		};
-	});
+/** What a single product's section reads: the one chosen, or the one the page's address names; in the editor, else the sample. */
+function productAsked(props) {
+	const where = lookup(props().product, 'product');
+	if (!where) return samples ? { key: keyOf('sample product'), sampled: true, sample: samples.product } : null;
+	return { key: keyOf('product', where), fresh: true, read: (signal) => client.getProduct({ ...where, signal }), sample: samples?.product };
 }
+
+/** One product as a card shows it. */
+export const productCard = (props) => storeRead(() => productAsked(props));
 
 /** The collections chosen, or the store's own list while none is. */
 export function collectionList(props) {
 	return storeRead(() => {
-		const ids = (Array.isArray(props().collections) ? props().collections : []).map((c) => c?.collection).filter((b) => b?.kind === 'collection' && (!connection || b.connectionId === connection.connectionId)).map((b) => b.id);
+		const ids = [...new Set((Array.isArray(props().collections) ? props().collections : []).map((c) => c?.collection).filter((b) => b?.kind === 'collection' && (!connection || b.connectionId === connection.connectionId)).map((b) => b.id))];
 		const first = Math.min(48, Math.max(1, Math.round(Number(props().count)) || 6));
 		return {
 			key: keyOf('collections', ids, first),
@@ -408,6 +454,8 @@ export function productSearch(props) {
 		set typed(text) {
 			typed = text;
 			clearTimeout(timer);
+			// What was found for other words goes at once, and a search for them is dropped.
+			if (text.trim() !== query) query = '';
 			timer = setTimeout(() => settle(text), 250);
 		},
 		get query() {
@@ -426,6 +474,15 @@ export function productSearch(props) {
 		clear() {
 			typed = '';
 			settle('');
+		},
+		/** For the site's search history: Back brings the words back, and what they found (runtime/search-history.js). */
+		history: {
+			capture: () => ({ typed }),
+			restore(kept) {
+				if (typeof kept?.typed !== 'string') return;
+				typed = kept.typed;
+				settle(typed);
+			}
 		}
 	};
 }
@@ -443,15 +500,7 @@ const PRODUCT = Symbol('shop product');
  * a product sold only as a subscription.
  */
 export function productDetails(props) {
-	const details = storeRead(() => {
-		const where = lookup(props().product, 'product');
-		if (!where && !samples) return null;
-		return {
-			key: keyOf('product', where),
-			read: async (signal) => (where ? client.getProduct({ ...where, signal }) : samples.product),
-			sample: samples?.product
-		};
-	});
+	const details = storeRead(() => productAsked(props));
 	/** The visitor's choices, for the product they were made on only. */
 	let chosen = $state.raw({ id: '', values: {} });
 
@@ -468,13 +517,14 @@ export function productDetails(props) {
 		product && client && !details.sampled && !local && states(selected) !== 'missing'
 			? {
 					key: keyOf('variant', product.id, selected),
+					fresh: true,
 					read: (signal) => client.getProductVariant({ id: product.id, selectedOptions: selected, signal }).then((v) => (v === 'no-product' ? null : (v ?? { missing: true })))
 				}
 			: null
 	);
 	const variant = $derived(local ?? (exact.status === 'ready' && exact.value?.id ? exact.value : undefined));
 	const state = $derived.by(() => {
-		if (!product) return 'checking';
+		if (!product || details.status !== 'ready') return 'checking';
 		if (product.requiresSellingPlan) return 'unsupported';
 		if (variant) return variant.availableForSale ? 'available' : 'sold-out';
 		if (details.sampled || states(selected) === 'missing') return 'missing';
@@ -488,6 +538,9 @@ export function productDetails(props) {
 		},
 		get sampled() {
 			return details.sampled;
+		},
+		get unreached() {
+			return details.unreached;
 		},
 		get product() {
 			return product;

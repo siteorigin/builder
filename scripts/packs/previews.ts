@@ -13,7 +13,8 @@ import { compile, compileModule } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
 import sharp from 'sharp';
 import type { Page } from 'playwright';
-import type { ProjectState } from '@shared/types';
+import type { GraphNode, ProjectState } from '@shared/types';
+import { SHOP_SLOTS } from '@catalogue/showcase';
 import { registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { previewFile, type ComponentPreviews, type ThemePack } from '@catalogue/pack';
@@ -105,7 +106,17 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
     for (const o of options) {
       const pageId = `pg_preview${cases.length}`;
       const node = makeInstance(def, {}, o ? { [o.axis]: o.option } : undefined);
-      state.pages[pageId] = { ...structuredClone(template), id: pageId, title: entry.name, route: `/preview-${cases.length}/`, rootIds: [node.id], nodes: { [node.id]: node } };
+      const nodes: Record<string, GraphNode> = { [node.id]: node };
+      // An arrangement of the author's own blocks is drawn with the theme's blocks for it.
+      if (o?.axis === 'content') {
+        for (const [block, [section, slot]] of Object.entries(SHOP_SLOTS)) {
+          if (section !== entry.componentId || (o.option === 'own-gallery' && slot !== 'gallery') || !pack.components.some((c) => c.componentId === block)) continue;
+          const inner = makeInstance(state.components[installComponent(state, block)]);
+          nodes[inner.id] = inner;
+          node.slots = { ...node.slots, [slot]: [...(node.slots?.[slot] ?? []), inner.id] };
+        }
+      }
+      state.pages[pageId] = { ...structuredClone(template), id: pageId, title: entry.name, route: `/preview-${cases.length}/`, rootIds: [node.id], nodes };
       state.site.pageOrder.push(pageId);
       cases.push({ componentId: entry.componentId, block: def.insertAs === 'element', ...o, pageId });
     }

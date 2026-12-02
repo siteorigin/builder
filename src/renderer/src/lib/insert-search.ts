@@ -103,6 +103,12 @@ const isNamed = (name: string, words: string[]) => {
   return named.length === words.length && words.every((w, i) => named[i] === w || (WORD_FORMS.get(w)?.includes(named[i]) ?? false));
 };
 
+/** Whether a name starts with the typed words in order, each as typed or as another form: "Product Pricing Grid" for "product price". */
+const startsNamed = (name: string, words: string[]) => {
+  const named = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return words.every((w, i) => named[i] === w || (WORD_FORMS.get(w)?.includes(named[i]) ?? false));
+};
+
 /** Whether a typed word is in the text: as typed, anywhere in it, or as one of its other forms. */
 const finds = (text: string, word: string) => text.includes(word) || (WORD_FORMS.get(word)?.some((form) => hasWord(text, form)) ?? false);
 
@@ -123,7 +129,7 @@ export function searchItems<T extends { name: string; hay: string }>(items: T[],
     if (n.startsWith(query) || full.startsWith(query)) return 1;
     if (isNamed(n, words) || isNamed(full, words)) return 2;
     if (!words.every((w) => finds(full, w))) return 6;
-    if (WORD_FORMS.get(words[0])?.some((form) => new RegExp(`^${form}\\b`).test(full))) return 3;
+    if (startsNamed(n, words) || startsNamed(full, words)) return 3;
     return words.every((w) => full.includes(w)) ? 4 : 5;
   };
   return items

@@ -39,6 +39,7 @@ import {
   checkStateName,
   enclosingList,
   isProtoKey,
+  normalizeDefault,
   normalizeProperties,
   normalizePropSchema,
   damagedState,
@@ -446,10 +447,8 @@ export function orderProperties(state: ProjectState, op: Op<'component.orderProp
 export function setPropDefault(state: ProjectState, op: Op<'component.setPropDefault'>): OpResult {
   const def = projectDef(state, op.definitionId);
   const schema = own(def.properties, op.prop) ?? fail(`"${def.name}" has no property "${op.prop}".`);
-  // A design never starts with one store's product (normalizePropSchema): each placement chooses its own.
-  if (schema.type === 'shopify' && op.value !== null) fail(`${def.name} → ${schema.label}: its default must be null, since each placement chooses its own ${schema.bindingKind}.`);
   // An object's default can change one field at a time; the fields left out keep theirs.
-  (schema as { default: unknown }).default = normalizeProp(schema, op.value, state, `${def.name} → ${schema.label}`, schema.type === 'object' ? schema.default : undefined);
+  (schema as { default: unknown }).default = normalizeDefault(schema, op.value, state, `${def.name} → ${schema.label}`, schema.type === 'object' ? schema.default : undefined);
   return {};
 }
 

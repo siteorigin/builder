@@ -18,9 +18,13 @@
 		return [...extra.filter((i, n) => extra.findIndex((x) => x.url === i.url) === n), ...own];
 	});
 	const variantImage = $derived(shop?.variant?.image?.url ?? '');
-	/** The thumbnail picked, and the variant's picture it was picked over. */
-	let picked = $state.raw({ url: '', over: '' });
-	const shown = $derived(images.find((i) => picked.over === variantImage && i.url === picked.url) ?? images.find((i) => i.url === variantImage) ?? images[0]);
+	/** The thumbnail picked, until another variant is chosen. */
+	let picked = $state.raw('');
+	$effect(() => {
+		void shop?.variant?.id;
+		picked = '';
+	});
+	const shown = $derived(images.find((i) => i.url === picked) ?? images.find((i) => i.url === variantImage) ?? images[0]);
 </script>
 
 {#if product}
@@ -32,7 +36,7 @@
 			<ul class={['shop-gallery__thumbnails', thumbnailsClass]}>
 				{#each images as image, i (image.url)}
 					<li>
-						<button type="button" class={['shop-gallery__thumbnail', thumbnailClass]} aria-label={fill(text().shopImage, { index: i + 1, count: images.length })} aria-pressed={image.url === shown?.url} onclick={() => (picked = { url: image.url, over: variantImage })}>
+						<button type="button" class={['shop-gallery__thumbnail', thumbnailClass]} aria-label={fill(text().shopImage, { index: i + 1, count: images.length })} aria-pressed={image.url === shown?.url} onclick={() => (picked = image.url)}>
 							<img {...picture(image, '96px')} alt="" loading="lazy" />
 						</button>
 					</li>

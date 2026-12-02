@@ -46,7 +46,7 @@ const ENDS_SIBLING: Readonly<Record<string, { ends: string[]; within: string[] }
 const NEEDS: Readonly<Record<string, string[]>> = { li: ['ul', 'ol'], dt: ['dl'], dd: ['dl'], tr: ['table', 'thead', 'tbody', 'tfoot'], td: ['tr'], th: ['tr'], thead: ['table'], tbody: ['table'], tfoot: ['table'], caption: ['table'] };
 
 const MAX_HTML = 200_000;
-const MAX_ELEMENTS = 5_000;
+const MAX_ELEMENTS = 10_000;
 const MAX_DEPTH = 40;
 
 const ENTITIES: Readonly<Record<string, string>> = Object.freeze({
@@ -56,7 +56,13 @@ const ENTITIES: Readonly<Record<string, string>> = Object.freeze({
 
 function decode(text: string): string {
   return text.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z][a-z0-9]{1,30}));?/gi, (whole, hex?: string, dec?: string, name?: string) => {
-    if (name) return Object.hasOwn(ENTITIES, name) ? ENTITIES[name] : Object.hasOwn(ENTITIES, name.toLowerCase()) ? ENTITIES[name.toLowerCase()] : whole;
+    if (name) {
+      if (Object.hasOwn(ENTITIES, name)) return ENTITIES[name];
+      const lower = name.toLowerCase();
+      if (!Object.hasOwn(ENTITIES, lower)) return whole;
+      // `&AMP;` is `&amp;`, and `&Eacute;` the capital of `&eacute;`; no other spelling is an entity.
+      return name === name.toUpperCase() ? ENTITIES[lower] : name.slice(1) === lower.slice(1) && /^\p{Ll}$/u.test(ENTITIES[lower]) ? ENTITIES[lower].toUpperCase() : whole;
+    }
     const n = hex ? parseInt(hex, 16) : Number(dec);
     return n === 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff) ? '\ufffd' : String.fromCodePoint(n);
   });
@@ -100,22 +106,25 @@ const span = (v: string | undefined): number | undefined => {
   return Number.isInteger(n) && n > 1 && n <= 50 ? n : undefined;
 };
 
-/** Where an element that holds no markup ends: after its closing tag, or at the end. */
+/** Where an element that holds no markup ends: after its closing tag, or at the end. Each of the text is looked at once. */
 function rawEnd(html: string, from: number, tag: string): number {
-  const close = new RegExp(`</${tag}(?=[\\s/>])[^>]*>`, 'gi');
+  const close = new RegExp(`</${tag}(?=[\\s/>])`, 'gi');
   close.lastIndex = from;
   const m = close.exec(html);
-  return m ? m.index + m[0].length : html.length;
+  const end = m ? html.indexOf('>', m.index) : -1;
+  return end < 0 ? html.length : end + 1;
 }
 
 /** A description's HTML as the tree the website shows, or null when it is too large or too deep to read whole. */
 export function readDescription(html: unknown): DescriptionNode[] | null {
   if (typeof html !== 'string') return [];
   if (html.length > MAX_HTML) return null;
-  type Open = { name: string; node: DescriptionElement | null; into: DescriptionNode[] };
+  /** `drop` is an element dropped with everything in it: what it holds goes nowhere, and nothing inside it ends what is outside. */
+  type Open = { name: string; node: DescriptionElement | null; into: DescriptionNode[]; drop?: boolean };
   const root: DescriptionNode[] = [];
   const open: Open[] = [];
   const into = () => (open.length ? open[open.length - 1].into : root);
+  const lastClose = html.lastIndexOf('>');
   let count = 0;
   let at = 0;
   const closeTo = (i: number) => void open.splice(i);
@@ -123,7 +132,7 @@ export function readDescription(html: unknown): DescriptionNode[] | null {
   const nearest = (names: string[], within: string[] = []) => {
     for (let i = open.length - 1; i >= 0; i--) {
       if (names.includes(open[i].name)) return i;
-      if (within.includes(open[i].name)) return -1;
+      if (open[i].drop || within.includes(open[i].name)) return -1;
     }
     return -1;
   };
@@ -152,8 +161,15 @@ export function readDescription(html: unknown): DescriptionNode[] | null {
       at = end < 0 ? html.length : end + 1;
       continue;
     }
-    const m = TAG.exec(html.slice(at, at + 8192));
+    // Every angle bracket counts, a tag or not, so the work is bounded however the text is cut off.
+    if (++count > MAX_ELEMENTS) return null;
+    const m = TAG.exec(html.slice(at, at + 4096));
     if (!m) {
+      // A tag too long to read, such as a picture holding its own data: it goes, up to where it closes.
+      if (at < lastClose && /^<\/?[a-z]/i.test(html.slice(at, at + 3))) {
+        at = html.indexOf('>', at) + 1;
+        continue;
+      }
       // Not a tag: an angle bracket in the text. Nothing is rendered as HTML, so it shows as one.
       text('<');
       at++;
@@ -170,29 +186,17 @@ export function readDescription(html: unknown): DescriptionNode[] | null {
       at = rawEnd(html, at, name);
       continue;
     }
-    if (++count > MAX_ELEMENTS) return null;
     if (DROP.has(name)) {
       if (VOID.has(name) || m[3].trimEnd().endsWith('/')) continue;
-      // Its whole subtree, counting others of its name inside it.
-      const tags = new RegExp(`<(/?)${name}(?=[\\s/>])[^>]*>`, 'gi');
-      tags.lastIndex = at;
-      let depth = 1;
-      let end = html.length;
-      for (let t = tags.exec(html); t; t = tags.exec(html)) {
-        depth += t[1] ? -1 : 1;
-        if (depth === 0) {
-          end = t.index + t[0].length;
-          break;
-        }
-      }
-      at = end;
+      if (open.length >= MAX_DEPTH) return null;
+      open.push({ name, node: null, into: [], drop: true });
       continue;
     }
     if (ENDS_P.has(name)) {
       const i = nearest(['p'], ['td', 'th', 'li', 'blockquote', 'dd']);
       if (i >= 0) closeTo(i);
     }
-    const sibling = ENDS_SIBLING[name];
+    const sibling = Object.hasOwn(ENDS_SIBLING, name) ? ENDS_SIBLING[name] : undefined;
     if (sibling) {
       for (let i = nearest(sibling.ends, sibling.within); i >= 0; i = nearest(sibling.ends, sibling.within)) closeTo(i);
     }
@@ -208,7 +212,7 @@ export function readDescription(html: unknown): DescriptionNode[] | null {
     if (name === 'a' && (!href || open.some((o) => o.node?.tag === 'a'))) tag = undefined;
     // The elements it would sit in, past those that gave way to what they hold.
     const parent = [...open].reverse().find((o) => o.node)?.node?.tag;
-    if (tag && NEEDS[tag] && !NEEDS[tag].includes(parent ?? '')) tag = undefined;
+    if (tag && Object.hasOwn(NEEDS, tag) && !NEEDS[tag].includes(parent ?? '')) tag = undefined;
     if (!tag) {
       open.push({ name, node: null, into: into() });
       continue;

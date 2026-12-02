@@ -52,7 +52,9 @@ async function bundle(state: ProjectState, instrument: boolean): Promise<string>
 	import Filters from ${JSON.stringify('../../../' + of('shop.collection-filters'))};
 	import Search from ${JSON.stringify('../../../' + of('shop.search'))};
 	import Price from ${JSON.stringify('../../../' + of('shop.price'))};
-	let { kind, props } = $props();
+	let { kind, props: first } = $props();
+	let props = $state.raw(first);
+	window.change = (next) => (props = next);
 </script>
 {#if kind === 'details'}<Details {...props} />
 {:else if kind === 'grid'}<Grid {...props}>{#snippet slot_filters()}<Filters />{/snippet}</Grid>
@@ -95,9 +97,9 @@ async function bundle(state: ProjectState, instrument: boolean): Promise<string>
   return chunk.code;
 }
 
-type Vars = Record<string, unknown> & { selectedOptions?: Array<{ name: string; value: string }>; first?: number; after?: string | null; filters?: unknown[]; sortKey?: string };
-/** What the store answers an operation with, after waiting as long as `wait` says. */
-type Store = (op: string, v: Vars) => { data: unknown; wait?: number } | null;
+type Vars = Record<string, unknown> & { selectedOptions?: Array<{ name: string; value: string }>; first?: number; after?: string | null; filters?: unknown[]; sortKey?: string; reverse?: boolean; id?: string; handle?: string };
+/** What the store answers an operation with, after waiting as long as `wait` says, or until `hold` is let go. */
+type Store = (op: string, v: Vars) => { data: unknown; wait?: number; hold?: Promise<void> } | null;
 
 const image = (name: string) => ({ url: `https://cdn.shopify.com/${name}.png`, altText: name, width: 800, height: 800 });
 /** The multi-variant fixture with a picture of each vessel color, and a description that tries to run something. */
@@ -116,7 +118,7 @@ const NAMES = Array.from({ length: 5 }, (_, i) => ({ ...COLLECTION.products.node
 const IN_STOCK = '{"available":true}';
 const collectionStore: Store = (op, v) => {
   if (op !== 'GetCollection') return null;
-  const nodes = (v.filters?.length ? NAMES.slice(0, 1) : v.sortKey === 'PRICE' ? [...NAMES].reverse() : NAMES).slice(v.after ? Number(v.after) : 0);
+  const nodes = (v.filters?.length ? NAMES.slice(0, 1) : v.sortKey === 'PRICE' && v.reverse ? [...NAMES].reverse() : NAMES).slice(v.after ? Number(v.after) : 0);
   const first = v.first ?? 2;
   const end = (v.after ? Number(v.after) : 0) + first;
   return {
@@ -124,7 +126,7 @@ const collectionStore: Store = (op, v) => {
       collection: {
         ...COLLECTION,
         products: {
-          filters: [{ id: 'availability', label: 'Availability', type: 'LIST', values: [{ id: 'in', label: 'In stock', count: 1, input: IN_STOCK }] }],
+          filters: [{ id: 'availability', label: 'Availability', type: 'LIST', values: [{ id: 'in', label: 'In stock', count: 1, input: IN_STOCK }] }, { id: 'price', label: 'Price', type: 'PRICE_RANGE', values: [{ id: 'range', label: 'Price', count: 5, input: '{"price":{"min":0,"max":50}}' }] }],
           pageInfo: { hasNextPage: nodes.length > first, endCursor: String(end) },
           nodes: nodes.slice(0, first)
         }
@@ -138,8 +140,9 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   let browser: Browser;
   let website: string;
   let editor: string;
+  let editorWithStore: string;
   beforeAll(async () => {
-    [website, editor] = await Promise.all([bundle(site(MOCK), false), bundle(site(), true)]);
+    [website, editor, editorWithStore] = await Promise.all([bundle(site(MOCK), false), bundle(site(), true), bundle(site(MOCK), true)]);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 120_000);
   afterAll(async () => {
@@ -162,6 +165,7 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       const answer = store(op, body.variables);
       if (!answer) return route.abort();
       if (answer.wait) await new Promise((r) => setTimeout(r, answer.wait));
+      await answer.hold;
       await route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ data: answer.data }) }).catch(() => undefined);
     });
     const load = async (path: string) => {
@@ -183,6 +187,7 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     try {
       await page.getByRole('heading', { name: 'Deep Orange Soy Candle' }).waitFor();
       const add = page.locator('.shop-buy__button');
+      expect(await page.locator('.shop-gallery__image').getAttribute('src')).toContain('/sand.png');
       expect(await text(page, '.shop-price')).toBe('$25.00');
       expect(await add.isEnabled()).toBe(true);
       await pick(page, 'Satin');
@@ -239,7 +244,7 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   });
 
   it('buys through one event, and says when the site has no cart', async () => {
-    const answered = `window.addEventListener('so:cart-add', (e) => { window.added = { ...e.detail, respondWith: undefined }; e.detail.respondWith(Promise.resolve()); });`;
+    const answered = `window.addEventListener('so:cart-add', (e) => { window.times = (window.times ?? 0) + 1; window.added = { ...e.detail, respondWith: undefined }; e.detail.respondWith(Promise.resolve()); });`;
     for (const [prepare, said] of [[answered, 'Added to cart.'], ['0', 'The cart is not available here yet.']]) {
       const { page } = await open('details', { product: BINDING }, () => ({ data: { product: PRODUCT } }), { prepare });
       try {
@@ -247,6 +252,7 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
         await page.locator('.shop-buy__button').click();
         await expect.poll(() => text(page, '.shop-buy__result')).toBe(said);
         if (said.startsWith('Added')) expect(await page.evaluate('window.added')).toEqual({ merchandiseId: PRODUCT.variants.nodes[0].id, quantity: 2 });
+        if (said.startsWith('Added')) expect(await page.evaluate('window.times')).toBe(1);
       } finally {
         await page.close();
       }
@@ -294,6 +300,120 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     }
   });
 
+  it('never sells one product on another’s page while that is read', async () => {
+    const other = { ...PRODUCT, id: 'gid://shopify/Product/2', handle: 'other', title: 'Other candle' };
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const { page, asked } = await open('details', { product: BINDING }, (op, v) => ({ data: { product: v.id === other.id ? other : PRODUCT }, hold: v.id === other.id ? held : undefined }));
+    try {
+      await page.getByRole('heading', { name: 'Deep Orange Soy Candle' }).waitFor();
+      await page.evaluate(`window.change(${JSON.stringify({ product: { ...BINDING, id: other.id, handle: 'other' } })})`);
+      await expect.poll(() => asked.length).toBe(2);
+      expect(await page.locator('.shop-buy__button:enabled').count()).toBe(0);
+      expect(await page.getByRole('heading', { name: 'Deep Orange Soy Candle' }).count()).toBe(0);
+      release();
+      await page.getByRole('heading', { name: 'Other candle' }).waitFor();
+      expect(await page.locator('.shop-buy__button').isEnabled()).toBe(true);
+    } finally {
+      release();
+      await page.close();
+    }
+  });
+
+  it('forgets a picked thumbnail when another variant is chosen', async () => {
+    const { page } = await open('details', { product: BINDING }, () => ({ data: { product: PRODUCT } }));
+    const src = () => page.locator('.shop-gallery__image').getAttribute('src');
+    try {
+      await page.locator('.shop-gallery button').last().click();
+      await expect.poll(src).toContain('/charcoal.png');
+      await pick(page, 'Charcoal');
+      await pick(page, 'Sand');
+      await expect.poll(src).toContain('/sand.png');
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('asks for no more of a list that is being replaced, and changes nothing for a filter already as chosen', async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const { page, asked } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2 }, (op, v) => ({ ...collectionStore(op, v)!, hold: v.sortKey === 'PRICE' ? held : undefined }));
+    const titles = () => page.locator('.shop-card__title').allInnerTexts();
+    try {
+      await expect.poll(titles).toEqual(['Candle 1', 'Candle 2']);
+      await page.getByRole('button', { name: 'Show more' }).click();
+      await expect.poll(titles).toHaveLength(4);
+      const before = asked.length;
+      // An empty price range, when there is none, is the view already shown.
+      await page.locator('form.shop-filters__price').evaluate((f) => (f as unknown as { requestSubmit(): void }).requestSubmit());
+      expect(await titles()).toHaveLength(4);
+      expect(asked).toHaveLength(before);
+      expect(new URL(page.url()).searchParams.get('candles.show')).toBe('4');
+      await page.getByRole('combobox', { name: 'Sort by' }).selectOption('price-down');
+      await expect.poll(() => asked.length).toBe(before + 1);
+      expect(await page.getByRole('button', { name: 'Show more' }).isDisabled()).toBe(true);
+      release();
+      await expect.poll(titles).toEqual(['Candle 5', 'Candle 4']);
+    } finally {
+      release();
+      await page.close();
+    }
+  });
+
+  it('follows the address when the page is arrived at again', async () => {
+    const { page } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2 }, collectionStore);
+    const titles = () => page.locator('.shop-card__title').allInnerTexts();
+    try {
+      await expect.poll(titles).toEqual(['Candle 1', 'Candle 2']);
+      await page.evaluate("history.pushState({}, '', '/?candles.sort=price-down'); window.arrive()");
+      await expect.poll(titles).toEqual(['Candle 5', 'Candle 4']);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('keeps two lists of one collection apart by their anchors', async () => {
+    const { page } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, so_id: 'featured' }, collectionStore, { path: '/?candles.sort=price-down&other.show=4' });
+    try {
+      await expect.poll(() => page.locator('.shop-card__title').allInnerTexts()).toEqual(['Candle 1', 'Candle 2']);
+      await page.getByRole('button', { name: 'Show more' }).click();
+      await expect.poll(() => new URL(page.url()).search).toBe('?candles.sort=price-down&other.show=4&featured.show=4');
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('shows chosen products once each, a page at a time, with no filters to offer', async () => {
+    const bound = [0, 1, 0, 2].map((i) => ({ product: { kind: 'product', connectionId: 'demo', id: NAMES[i].id, handle: NAMES[i].handle } }));
+    const { page, asked, errors } = await open('grid', { source: 'manual', products: bound, pageSize: 2 }, (op) => (op === 'GetProductsById' ? { data: { nodes: NAMES.slice(0, 3) } } : null));
+    const titles = () => page.locator('.shop-card__title').allInnerTexts();
+    try {
+      await expect.poll(titles).toEqual(['Candle 1', 'Candle 2']);
+      expect(asked[0].v.ids).toEqual(NAMES.slice(0, 3).map((n) => n.id));
+      expect(await page.locator('.product-grid__filters').count()).toBe(0);
+      await page.getByRole('button', { name: 'Show more' }).click();
+      await expect.poll(titles).toEqual(['Candle 1', 'Candle 2', 'Candle 3']);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('quick adds a product of one variant, and opens one with a choice to make', async () => {
+    const prepare = `window.added = []; window.addEventListener('so:cart-add', (e) => { window.added.push(e.detail.merchandiseId); e.detail.respondWith(Promise.resolve()); }); document.addEventListener('click', (e) => { const a = e.target.closest('a'); if (a) { e.preventDefault(); window.went = a.getAttribute('href'); } });`;
+    const variant = (n: number) => ({ id: `gid://shopify/ProductVariant/${n}`, availableForSale: true });
+    const { page } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, quickAdd: true }, (op, v) => (op === 'GetProductPurchase' ? { data: { product: { id: v.id, requiresSellingPlan: false, variants: { nodes: v.id === NAMES[0].id ? [variant(1)] : [variant(2), variant(3)], pageInfo: { hasNextPage: false, endCursor: null } } } } } : collectionStore(op, v)), { prepare });
+    try {
+      await page.locator('.shop-card__add').nth(0).click();
+      await expect.poll(() => page.evaluate('window.added')).toEqual(['gid://shopify/ProductVariant/1']);
+      await page.locator('.shop-card__add').nth(1).click();
+      await expect.poll(() => page.evaluate('window.went')).toBe('/products/candle-2');
+      expect(await page.evaluate('window.added')).toHaveLength(1);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('says it could not load, and tries again', async () => {
     let down = true;
     const { page } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, errorMessage: 'The shop is resting.' }, (op, v) => (down ? null : collectionStore(op, v)));
@@ -320,6 +440,33 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     }
   });
 
+  it('drops what it found for other words as soon as they change', async () => {
+    const { page } = await open('search', { variant_layout: 'suggestions' }, (op, v) => (op === 'PredictiveSearch' ? { data: { predictiveSearch: { products: String(v.query) === 'red' ? NAMES.slice(0, 1) : NAMES.slice(1, 2), collections: [], queries: [] } } } : null));
+    const links = () => page.locator('.shop-search__link').allInnerTexts();
+    try {
+      await page.getByRole('searchbox').fill('red');
+      await expect.poll(links).toEqual(['Candle 1']);
+      await page.getByRole('searchbox').fill('blue');
+      expect(await links()).toEqual([]);
+      await expect.poll(links).toEqual(['Candle 2']);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('sells no sample from the editor, with a store or without', async () => {
+    for (const script of [editor, editorWithStore]) {
+      const { page, asked } = await open('details', {}, () => null, { script, prepare: "window.times = 0; window.addEventListener('so:cart-add', () => window.times++);" });
+      try {
+        await page.locator('.shop-buy__button').click({ force: true });
+        expect(await page.evaluate('window.times')).toBe(0);
+        expect(asked).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
   it('shows samples in the editor with no store, and says where a block belongs', async () => {
     const { page, asked } = await open('grid', {}, () => null, { script: editor });
     const alone = await open('price', {}, () => null, { script: editor });
@@ -335,6 +482,17 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
 });
 
 describe('the shop components in an exported website', () => {
+  it('have their heading and lead in the page’s Markdown copy', () => {
+    const s = site(MOCK);
+    s.site.markdownMirrors = true;
+    const def = Object.values(s.components).find((c) => c.componentId === 'shop.product-grid')!;
+    const page = Object.values(s.pages).find((p) => Object.values(p.nodes).some((n) => n.kind === 'instance' && n.definitionId === def.id))!;
+    for (const n of Object.values(page.nodes)) if (n.kind === 'instance' && n.definitionId === def.id) n.props = { ...n.props, heading: 'Candles we pour', lead: 'Small batches.' };
+    const copies = [...generateProject(s)].filter(([path, source]) => path.endsWith('.md') && source.includes('Candles we pour')).map(([, source]) => source);
+    expect(copies.length).toBeGreaterThan(0);
+    expect(copies[0]).toMatch(/## Candles we pour\n\nSmall batches\./);
+  });
+
   it('are plain files with no samples, editor marks or Builder packages', () => {
     const files = generateProject(site(MOCK));
     const shop = [...files].filter(([path]) => path.startsWith(`${RUNTIME_DIR}/Shop`) || path.startsWith(`${RUNTIME_DIR}/shop`));
@@ -344,5 +502,7 @@ describe('the shop components in an exported website', () => {
       for (const m of source.matchAll(/from '([^']+)'/g)) expect(m[1], path).toMatch(/^(?:svelte$|\.{1,2}\/|\$app\/)/);
     }
     expect(files.get(`${RUNTIME_DIR}/shop-connection.js`)).toContain('export const samples = null;');
+    // Nor in any component or page written from the theme.
+    for (const [path, source] of files) if (/\.(?:svelte|js|ts)$/.test(path)) expect(source, path).not.toMatch(/data-so-editor-only|Sample product/);
   });
 });
