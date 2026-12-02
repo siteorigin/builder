@@ -282,17 +282,19 @@ export function ftpsFolder(first: Client, secrets: readonly (string | undefined)
   };
   const refused = (e: unknown) => e instanceof basicFtp().FTPError && e.code >= 400;
 
-  /** The folder the account signs in to, which every relative path is read from: null when the server won't say. */
-  let home: string | null | undefined;
+  /** The folder each connection signed in to, which its relative paths are read from: null when the server won't say. */
+  const homes = new WeakMap<Client, string | null>();
   const homeFolder = async (client: Client): Promise<string | null> => {
-    if (home !== undefined) return home;
+    const known = homes.get(client);
+    if (known !== undefined) return known;
+    let home: string | null = null;
     try {
       const m = /"((?:[^"]|"")+)"/.exec((await call(client, () => client.send('PWD'))).message);
       home = m ? m[1].replace(/""/g, '"') : null;
     } catch (e) {
       if (!refused(e)) throw e;
-      home = null;
     }
+    homes.set(client, home);
     return home;
   };
   const goBack = async (client: Client, back: string): Promise<void> => {

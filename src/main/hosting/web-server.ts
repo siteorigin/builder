@@ -383,6 +383,7 @@ async function siteFoundIn(remote: RemoteFolder, folder: string, root: Map<strin
  * hidden: some servers leave dot files out of a listing, and it is looked for there when the folder looks empty.
  */
 export const WRITE_TEST_PREFIX = 'siteorigin-write-test-';
+const WRITE_TEST_TEXT = 'SiteOrigin Builder checked it can publish to this folder. It deletes this file at once.\n';
 const WRITE_TEST_NAME = new RegExp(`^${WRITE_TEST_PREFIX}[0-9a-f]{16}$`);
 
 /** Whether `folder` lists the file `name` just written there. A listing refused shows nothing. */
@@ -466,7 +467,7 @@ export async function testWebServer(target: WebServerTarget, connect: WebServerC
     failing = (reason) => `SiteOrigin Builder can’t put files in ${where} on the server. Check the folder’s permissions, or choose another folder. ${serverSaid(reason)}`;
     probe = name;
     try {
-      await remote.write(at, Buffer.from('SiteOrigin Builder checked it can publish to this folder. It deletes this file at once.\n'));
+      await remote.write(at, Buffer.from(WRITE_TEST_TEXT));
     } catch (e) {
       // A write refused part way may have left the file: taken away when the connection still allows it.
       if (!(e instanceof ConnectionLost)) await remote.remove(at).then(() => (probe = null), () => undefined);
@@ -740,7 +741,8 @@ async function uploadOnce(
     // Upward from the folder to the first one that is there: one above it (/home, say) may not be the account's to list.
     const missing: string[] = [];
     for (let dir = folder; dir !== '.' && dir !== '/'; dir = posix.dirname(dir)) {
-      const entries = await remote.list(dir);
+      // One above the folder that can't be listed is there, and may still take a new folder.
+      const entries = await remote.list(dir).catch((e: unknown) => (dir === folder || e instanceof ConnectionLost ? Promise.reject(e) : new Map<string, RemoteEntry>()));
       // Kept, so the folder is listed once.
       if (entries && dir === folder) listings.set('.', entries);
       if (entries) break;
@@ -764,9 +766,12 @@ async function uploadOnce(
   try {
     let root = await listing('.');
     if (root === null) fail('folder', `The folder ${folder} could not be opened on the server`);
-    // A test file a dropped connection left here is Builder's own: taken away, and no sign of a website.
+    // A test file a dropped connection left here, whole or cut short, is Builder's own: taken away, and no sign of a
+    // website. One with other bytes is not, whatever its name.
     for (const name of [...root!.keys()]) {
       if (!WRITE_TEST_NAME.test(name) || root!.get(name)!.type !== 'file') continue;
+      const bytes = await remote.read(at(name));
+      if (!bytes || !WRITE_TEST_TEXT.startsWith(bytes.toString('utf8'))) continue;
       await remote.remove(at(name)).then(() => root!.delete(name), (e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : undefined));
     }
     // A folder that was there and looks empty is seen to list a file before anything is taken as missing from it. What it
@@ -774,7 +779,7 @@ async function uploadOnce(
     if (existingSite && !madeFolder && root!.size === 0) {
       const name = `${WRITE_TEST_PREFIX}${randomBytes(8).toString('hex')}`;
       try {
-        await remote.write(at(name), Buffer.from('SiteOrigin Builder checked it can see this folder. It deletes this file at once.\n'));
+        await remote.write(at(name), Buffer.from(WRITE_TEST_TEXT));
       } catch (e) {
         if (!(e instanceof ConnectionLost)) await remote.remove(at(name)).catch(() => undefined);
         fail('folder', `SiteOrigin Builder can’t put files in the folder ${folder} on the server`, e);

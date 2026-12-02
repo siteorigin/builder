@@ -378,9 +378,11 @@ describe.runIf(FTPS_HOST_AVAILABLE)('a first publish into folders that aren’t 
     expect((await publish()).uploaded).toBe(1);
     expect(readdirSync(join(host.root, 'public_html')).filter((n) => n.startsWith('siteorigin-write-test-'))).toEqual([]);
     // A test file a dropped connection left there goes with the next publish.
-    writeFileSync(join(host.root, 'public_html/siteorigin-write-test-0123456789abcdef'), 'left');
+    writeFileSync(join(host.root, 'public_html/siteorigin-write-test-0123456789abcdef'), 'SiteOrigin Builder checked');
+    // One with other bytes is not Builder's, whatever its name.
+    writeFileSync(join(host.root, 'public_html/siteorigin-write-test-fedcba9876543210'), 'mine');
     await publish();
-    expect(readdirSync(join(host.root, 'public_html')).sort()).toEqual([PUBLISH_RECORD, 'index.html']);
+    expect(readdirSync(join(host.root, 'public_html')).sort()).toEqual([PUBLISH_RECORD, 'index.html', 'siteorigin-write-test-fedcba9876543210']);
   });
 });
 
