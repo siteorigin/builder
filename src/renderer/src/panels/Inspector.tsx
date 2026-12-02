@@ -1,5 +1,6 @@
 import './Inspector.css';
 import { axesOf, designLayers, designStyles, selectedVariants, selectedVariantStyles, startingVariants } from '@shared/variants';
+import { structuralLooks, structuralResets } from '../lib/structural-styles';
 import { propBindingSchema } from '@shared/bindings';
 import { Children, Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -3694,16 +3695,6 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
       )}
     </>
   );
-}
-
-/** The looks of a design with a rule on one of its nodes. */
-function structuralLooks(def: ComponentDefinition, nodeId: string): Array<{ axis: string; option: string }> {
-  return Object.entries(def.variantAxes ?? {}).flatMap(([axis, a]) => Object.entries(a.options ?? {}).flatMap(([option, o]) => (o.styles && Object.hasOwn(o.styles, nodeId) ? [{ axis, option }] : [])));
-}
-
-/** Clears every style a list or a slot of a design holds: its own and each look's rule on it. */
-function structuralResets(def: ComponentDefinition, owner: OwnerRef, nodeId: string): EditOperation[] {
-  return [{ type: 'node.resetStyles', owner, nodeId }, ...structuralLooks(def, nodeId).map(({ axis, option }): EditOperation => ({ type: 'node.resetStyles', owner, nodeId, variant: option, axis }))];
 }
 
 /**

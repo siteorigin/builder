@@ -13,6 +13,7 @@ import { validateState } from '@engine/validate';
 import { defFile, generateManagedComponent } from '@generator/index';
 import { executeTool, toolDefinitions } from '@agent/tools';
 import { OP_REACH } from '@agent/scope';
+import { structuralLooks, structuralResets } from '../../src/renderer/src/lib/structural-styles';
 import { ProjectSession } from '../../src/main/project/session';
 import { foundationDesign } from './fixtures/packs';
 
@@ -209,6 +210,16 @@ describe('component.upsert: building a managed component in one operation (#358)
     const reset = applyOperations(st, [{ type: 'node.resetStyles', owner, nodeId: 'plans', variant: 'grid', axis: 'layout' }]).state;
     expect(reset.components[id].variantAxes!.layout.options.grid.styles).toEqual({ list: { desktop: { columns: 4 } } });
     expect(errors(reset)).toEqual([]);
+    // The Inspector's Clear: the list's own styles and every look's rule on it, in one change, skipping a look the
+    // engine cannot name (its ID could not be generated) rather than failing the whole change on it.
+    st.components[id].variantAxes!.layout.options.stack.styles = { plans: { base: { gap: { token: 'space.sm' } } } };
+    st.components[id].variantAxes!.layout.options['old grid'] = { label: 'Old grid', styles: { plans: { base: { gap: '1px' } } } };
+    st.components[id].tree!.nodes.plans.styles = { base: { layout: 'grid' } };
+    expect(structuralLooks(st.components[id], 'plans')).toEqual([{ axis: 'layout', option: 'stack' }, { axis: 'layout', option: 'grid' }]);
+    const clear = applyOperations(st, structuralResets(st.components[id], owner, 'plans')).state;
+    expect(clear.components[id].tree!.nodes.plans).not.toHaveProperty('styles');
+    expect(clear.components[id].variantAxes!.layout.options.stack.styles).toBeUndefined();
+    expect(clear.components[id].variantAxes!.layout.options.grid.styles).toEqual({ list: { desktop: { columns: 4 } } });
   });
 
   it('refuses a design that breaks its root, its bindings, its slots or its parts, and changes nothing', async () => {
