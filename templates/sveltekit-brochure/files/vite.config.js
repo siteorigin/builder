@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { closeSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import nodeAdapter from '@sveltejs/adapter-node';
@@ -162,13 +162,16 @@ function netlifyBundled(netlify) {
 				logLevel: 'warn',
 				output: { dir: `${root}/bundle`, format: 'esm', entryFileNames: '[name].mjs', chunkFileNames: 'chunks/[name]-[hash].js' }
 			});
-			// Only the adapter's own server code, never the project's sources or its packages, which were bundled too.
-			const at = resolve(root);
-			for (const id of new Set(output.flatMap((o) => (o.type === 'chunk' ? o.moduleIds : [])))) {
-				const rel = isAbsolute(id) ? relative(at, id) : '';
-				if (!rel || rel.startsWith('..') || isAbsolute(rel) || rel.split(/[/\\]/)[0] === 'bundle') continue;
-				for (const file of [id, `${id}.map`]) rmSync(file, { force: true });
-			}
+			// Only the adapter's own server code, never the project's sources or its packages, which were bundled too: a
+			// module below .netlify/v1, however its path is spelled (through a link or not), and outside the bundle.
+			const roots = [...new Set([resolve(root), realpathSync(root)])];
+			const own = (id) =>
+				isAbsolute(id) &&
+				roots.some((at) => {
+					const rel = relative(at, id);
+					return !!rel && !rel.startsWith('..') && !isAbsolute(rel) && rel.split(/[/\\]/)[0] !== 'bundle';
+				});
+			for (const id of new Set(output.flatMap((o) => (o.type === 'chunk' ? o.moduleIds : [])))) if (own(id)) for (const file of [id, `${id}.map`]) rmSync(file, { force: true });
 			for (const f of modules) writeFileSync(`${functions}/${f}`, `export { default } from '../bundle/${f}';\n\nexport const config = ${JSON.stringify(routing.get(f), null, '\t')};\n`);
 			builder.log.minor('Bundled the server code into each Netlify function');
 		}

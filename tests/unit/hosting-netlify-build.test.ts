@@ -244,25 +244,54 @@ describe('Netlify full site: packaging', () => {
     const opts = { bootstrap: BOOT, stopped: () => undefined };
     const chunk = 'bundle/chunks/answer-a1b2.js';
     const withChunk = (code: string, more: Record<string, string> = {}) => netlifyArtifact({ server: { ...SERVER, [chunk]: `${code}\nexport const answer = () => 'x';\n`, ...more } });
-    // A package loaded only when a route asks for it, by a plain string, fails as surely there.
-    expect((await refused(netlifyPayload(withChunk("export const later = () => import('devalue');"), opts))).message).toMatch(/imports the package devalue \(in bundle\/chunks\/answer-a1b2\.js\)/);
-    expect((await refused(netlifyPayload(withChunk('export const later = () => import(`cookie`);'), opts))).message).toMatch(/imports the package cookie /);
+    // A package the module imports as it starts, directly or as a re-export, and through a module loaded lazily.
+    expect((await refused(netlifyPayload(withChunk("import { uneval } from 'devalue';"), opts))).message).toMatch(/imports the package devalue \(in bundle\/chunks\/answer-a1b2\.js\)/);
     expect((await refused(netlifyPayload(withChunk("export * from 'esm-env';"), opts))).message).toMatch(/imports the package esm-env /);
-    // A file of the build it does not have, or one outside it.
+    expect((await refused(netlifyPayload(withChunk('export const later = () => import(`./lazy.js`);', { 'bundle/chunks/lazy.js': "import 'svelte/server';\n" }), opts))).message).toMatch(/imports the package svelte\/server \(in bundle\/chunks\/lazy\.js\)/);
+    // No module of Node.js's by that name, and no file it names.
+    expect((await refused(netlifyPayload(withChunk("import 'node:nonesuch';"), opts))).message).toMatch(/imports node:nonesuch \(in bundle\/chunks\/answer-a1b2\.js\), which is nowhere in what is sent to Netlify/);
+    expect((await refused(netlifyPayload(withChunk("import '/var/task/x.js';"), opts))).message).toMatch(/imports \/var\/task\/x\.js \(in bundle\/chunks\/answer-a1b2\.js\), which is nowhere in what is sent to Netlify/);
+    // A file of the build it does not have, or one outside it however it is spelled.
     expect((await refused(netlifyPayload(withChunk("import './gone.js';"), opts))).message).toMatch(/imports \.\/gone\.js \(in bundle\/chunks\/answer-a1b2\.js\), a file its build does not have/);
-    expect((await refused(netlifyPayload(withChunk("import '../../../outside.js';"), opts))).message).toMatch(/a file its build does not have/);
-    // Through a module another loads lazily.
-    expect((await refused(netlifyPayload(withChunk("export const later = () => import('./lazy.js');", { 'bundle/chunks/lazy.js': "import 'svelte/server';\n" }), opts))).message).toMatch(/imports the package svelte\/server \(in bundle\/chunks\/lazy\.js\)/);
-    // Node.js's own modules, either spelling; a file that is no module, which need only be there; a computed import,
-    // which cannot be followed; and a module nothing loads, which never runs.
-    const fine = withChunk("import fs from 'fs';\nimport data from './data.json' with { type: 'json' };\nexport const later = (name) => import(name);\nexport const c = () => import('node:crypto');", { 'bundle/chunks/data.json': '{}', 'server/index.js': "import '@sveltejs/kit';\n" });
+    expect((await refused(netlifyPayload(withChunk("export const later = () => import('./gone.js');"), opts))).message).toMatch(/imports \.\/gone\.js /);
+    for (const out of ['../../../outside.js', './%2e%2e/%2e%2e/%2e%2e/x.js']) expect((await refused(netlifyPayload(withChunk(`import '${out}';`, { 'x.js': '' }), opts))).message, out).toMatch(/a file its build does not have/);
+    // Every function is followed, not only the first.
+    const second = { 'fn/api.mjs': "export { default } from '../bundle/api.mjs';\nexport const config = { \"path\": \"/api/*\" };\n", 'bundle/api.mjs': "import 'cookie';\nexport default () => new Response('');\n" };
+    expect((await refused(netlifyPayload(netlifyArtifact({ server: { ...SERVER, ...second }, entries: [FUNCTION, 'fn/api.mjs'] }), opts))).message).toMatch(/imports the package cookie \(in bundle\/api\.mjs\)/);
+    // Node.js's own modules, either spelling; a data: URL; a file named as a URL names it, with a query; the bundle's
+    // package.json, as zipped; a file that is no module, which need only be there; a package loaded only later, which
+    // fails or is done without as it is in the preview; a computed import, which cannot be followed; modules that load
+    // each other; and a module nothing loads, which never runs.
+    const fine = withChunk(
+      [
+        "import fs from 'fs';",
+        "import data from './data.json' with { type: 'json' };",
+        "import pkg from '../../package.json' with { type: 'json' };",
+        "import './space%20name.js?v=1#h';",
+        "import { back } from './cycle.js';",
+        "import 'data:text/javascript,export default 1';",
+        "export const later = (name) => import(name);",
+        "export const optional = () => import('@opentelemetry/api').catch(() => null);",
+        "export const c = () => import('node:crypto');"
+      ].join('\n'),
+      { 'bundle/chunks/data.json': '{}', 'bundle/chunks/space name.js': '', 'bundle/chunks/cycle.js': "import { answer } from './answer-a1b2.js';\nexport const back = answer;\n", 'server/index.js': "import '@sveltejs/kit';\n" }
+    );
     expect((await netlifyPayload(fine, opts)).functions).toHaveLength(1);
     expect((await refused(netlifyPayload(withChunk("import './data.json' with { type: 'json' };"), opts))).message).toMatch(/imports \.\/data\.json /);
   });
 
   it('reads what each module loads by its syntax, never its comments or strings', () => {
-    expect(moduleLoads('a.js', "/** @import { Span } from '@opentelemetry/api' */\nconst s = \"import('x')\";\nimport a from './a.js';\nexport { b } from './b.js';\nexport * as c from './c.js';\nawait import('./d.js');\nimport(`./e${s}.js`);\n").sort()).toEqual(['./a.js', './b.js', './c.js', './d.js']);
+    const loads = moduleLoads('a.js', "/** @import { Span } from '@opentelemetry/api' */\nconst s = \"import('x')\";\nimport a from './a.js';\nexport { b } from './b.js';\nexport * as c from './c.js';\nawait import('./d.js');\nimport(`./e${s}.js`);\nimport(`./\\x66.js`);\n");
+    expect(loads.sort((x, y) => (x.spec < y.spec ? -1 : 1))).toEqual([
+      { spec: './a.js', dynamic: false },
+      { spec: './b.js', dynamic: false },
+      { spec: './c.js', dynamic: false },
+      { spec: './d.js', dynamic: true },
+      { spec: './f.js', dynamic: true }
+    ]);
     expect(() => moduleLoads('bad.js', 'import {')).toThrow(/has server code, bad\.js, that could not be read/);
+    // A chunk with more statements than a call takes arguments.
+    expect(moduleLoads('big.js', `import './a.js';\n${'x;\n'.repeat(200_000)}`)).toEqual([{ spec: './a.js', dynamic: false }]);
   });
 
   it('stops between files when it is called off', async () => {

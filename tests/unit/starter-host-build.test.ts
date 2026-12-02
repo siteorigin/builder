@@ -24,7 +24,7 @@ import { SERVER_HEADERS_FILE } from '@generator/host-redirects';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
 import { locateServerBuild, unservedBuiltFile } from '../../src/main/hosting/server-build';
 import { serverArtifact } from '../../src/main/hosting/publish';
-import { loadNetlifyBootstrap, netlifyPayload } from '../../src/main/hosting/netlify-build';
+import { entryConfig, loadNetlifyBootstrap, netlifyPayload } from '../../src/main/hosting/netlify-build';
 import { readZipEntries } from '../../src/main/unzip';
 
 const STARTER = join(__dirname, '../../templates/sveltekit-brochure/files');
@@ -274,14 +274,16 @@ describe('a website built as a server, for each host', () => {
     // Every address goes to it, unless a file of the site answers first.
     expect(source).toContain('"preferStatic": true');
     expect(source).toMatch(/"path": \[\s*"\/\*"\s*\]/);
-    // The function loads a bundle of the server code with its packages (#2992): the routes and the hook are in it.
+    // The function loads a bundle of the server code with its packages (#2992): the routes and the hook are in it, and
+    // its routing is the adapter's, whole.
     expect(source).toMatch(/^export \{ default \} from '\.\.\/bundle\/sveltekit-render\.mjs';$/m);
+    expect(entryConfig('sveltekit-render.mjs', source)).toEqual({ name: 'SvelteKit server', generator: '@sveltejs/adapter-netlify@7.1.0', path: ['/*'], excludedPath: ['/.netlify/*'], preferStatic: true });
     const bundle = join(v1, 'bundle');
     expect(holding(bundle, 'id: "/api/hello"').length).toBeGreaterThan(0);
     expect(holding(bundle, 'id: "/old"').length).toBeGreaterThan(0);
     expect(holding(bundle, HOOK).length).toBeGreaterThan(0);
     // The server code the bundle took in is gone, and nothing left imports a package by name.
-    for (const f of ['serverless.js', 'server-sveltekit-render.js', 'server/index.js']) expect(existsSync(join(v1, f)), f).toBe(false);
+    for (const f of ['serverless.js', 'server-sveltekit-render.js', 'server/index.js', 'server/index.js.map']) expect(existsSync(join(v1, f)), f).toBe(false);
     expectServerCode(await answers(site, fn, '(r) => m.default(r, { ip: "127.0.0.1" })'));
     // The project's _headers goes into the folder it publishes, its rule for every file under the sub-path.
     expectSiteRule(readFileSync(join(site, 'build/_headers'), 'utf8'));
@@ -294,6 +296,9 @@ describe('a website built as a server, for each host', () => {
     expect(functions.map((f) => f.name)).toEqual(['sveltekit-render']);
     const apart = await unzipApart('functions/sveltekit-render.mjs', functions[0]!.bytes);
     try {
+      // No node_modules in it, nor in any folder above it, for a package to be found in.
+      expect(filesIn(apart).filter((f) => f.split('/').includes('node_modules'))).toEqual([]);
+      for (let dir = dirname(apart); dir !== dirname(dir); dir = dirname(dir)) expect(existsSync(join(dir, 'node_modules')), dir).toBe(false);
       const got = await answers(apart, join(apart, 'functions/sveltekit-render.mjs'), '(r) => m.default(r, { ip: "127.0.0.1" })');
       expectServerCode(got);
       expect(got['/venue/nowhere/']).toMatchObject({ status: 404, hook: 'on' });
@@ -373,7 +378,10 @@ describe('a server, as each host builds it from the repository', () => {
     expect(existsSync(join(site, 'build/index.js'))).toBe(false);
     if (host === 'workers') expect(await dryDeploy()).toMatch(/env\.ASSETS\s+Assets/);
     // Netlify's own build packages the function with its packages: the adapter's output is left as it wrote it.
-    if (host === 'netlify') expect(existsSync(join(site, '.netlify/v1/bundle'))).toBe(false);
+    if (host === 'netlify') {
+      expect(existsSync(join(site, '.netlify/v1/bundle'))).toBe(false);
+      for (const f of ['serverless.js', 'server/index.js']) expect(existsSync(join(site, '.netlify/v1', f)), f).toBe(true);
+    }
   }, CASE_MS);
 
   it('stops on Cloudflare Pages, saying where to import it instead', async () => {
