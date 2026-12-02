@@ -229,6 +229,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Visitor browsing while 
       await page.evaluate('window.hold = false; window.release()');
       await expect.poll(() => browses(page)).toEqual([{ sort: ['title'] }, { search: true, sort: ['title'] }]);
       expect((await calls(page))[1].label).toBe('Let visitors search the Posts index');
+      expect((await calls(page))[1].expectedRevision).toBe(2);
       await expect.poll(() => saved(page)).toEqual({ search: true, sort: ['title'] });
     }));
 
@@ -248,7 +249,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Visitor browsing while 
       await expect.poll(() => saved(page)).toEqual({ sort: ['title', 'publishedAt'] });
     }));
 
-  it('says so when the project never shows a save, and never undoes it with the next click', () =>
+  it('says so when the project never shows a save, and never undoes it with a click made before it shows', () =>
     withPanel(async (page) => {
       await page.evaluate('window.lag = true');
       await sort(page, 'Title').check();
@@ -257,12 +258,20 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Visitor browsing while 
       await expect.poll(() => errors(page), { timeout: 6000 }).toEqual([expect.stringContaining('did not show the change before them')]);
       expect(await calls(page)).toHaveLength(1);
       expect(await page.evaluate('window.store.getState().pendingSave')).toBe(0);
-      // A click now waits for the project to show the save main answered, and builds on it.
+      // A click on the panel as it still shows the project waits for the save main answered to show, and is not made on
+      // top of a setting it never saw.
       await search(page).click();
       await page.waitForTimeout(300);
       expect(await calls(page)).toHaveLength(1);
       await page.evaluate('window.lag = false; window.deliver()');
+      await expect.poll(() => errors(page)).toContainEqual(expect.stringContaining('changed meanwhile'));
+      expect(await calls(page)).toHaveLength(1);
+      expect(await saved(page)).toEqual({ sort: ['title'] });
+      await expect.poll(() => search(page).getAttribute('aria-checked')).toBe('false');
+      // Shown now, so the next click is made on it, held to the revision it saw.
+      await search(page).click();
       await expect.poll(() => browses(page)).toEqual([{ sort: ['title'] }, { search: true, sort: ['title'] }]);
+      expect((await calls(page))[1].expectedRevision).toBeUndefined();
       await expect.poll(() => saved(page)).toEqual({ search: true, sort: ['title'] });
     }));
 });

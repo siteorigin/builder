@@ -19,9 +19,8 @@ interface Burst {
   /** The project opening it was made in. */
   opening: string;
   wanted: CollectionBrowse;
-  /** The setting its first click was made on, and its clicks in order, to make them again on the setting as it is. */
+  /** The setting its first click was made on. */
   base: CollectionBrowse;
-  changes: Array<(was: CollectionBrowse) => CollectionBrowse>;
   /** The labels of the choices not yet sent. */
   labels: string[];
 }
@@ -47,7 +46,7 @@ function savedSettings(collectionId: string): CollectionDoc | null {
 
 /**
  * The last save of each collection's browsing main acknowledged, by opening: the next burst waits until the project
- * shows it, so a burst whose wait ran out never has its saved choices undone by one built on the project shown before.
+ * shows it, so one made on the project shown before, after a wait that ran out, never undoes it.
  */
 const acknowledged = new Map<string, { opening: string; revision: number }>();
 
@@ -71,16 +70,11 @@ async function saveBurst(collectionId: string, burst: Burst, name: string): Prom
   };
   try {
     const before = acknowledged.get(collectionId);
+    // Held to the revision it waited for, so it never overwrites what came after either.
+    let waited = false;
     if (before?.opening === opening) {
+      waited = (getState().snapshot?.revision ?? 0) < before.revision;
       if (!(await shownAt(before.revision, opening))) return unsaved('the project did not show the change before them.');
-      // The clicks were made on the setting shown before it: made again on the one shown now.
-      const settings = savedSettings(collectionId);
-      const shown = settings && (storedBrowse(settings) ?? {});
-      if (settings && shown && !same(shown, burst.base)) {
-        burst.wanted = burst.changes.reduce((was, change) => storedBrowse({ ...settings, browse: change(was) }) ?? {}, shown);
-        burst.base = shown;
-        changed();
-      }
     }
     let sent: CollectionBrowse | undefined;
     for (let first = true; ; first = false) {
@@ -89,14 +83,20 @@ async function saveBurst(collectionId: string, burst: Burst, name: string): Prom
       const settings = savedSettings(collectionId);
       if (!settings) return unsaved('the collection was removed.');
       const saved = storedBrowse(settings);
-      // Fields the collection no longer offers are left out.
+      // Fields the collection no longer offers are left out, and the author is told.
       const next = storedBrowse({ ...settings, browse: burst.wanted });
-      if (same(next, saved)) return same(next, burst.wanted) ? undefined : unsaved('a field they name was removed.');
-      if (!first && !same(saved, sent)) return unsaved('the collection changed meanwhile.');
+      if (!same(next, burst.wanted)) {
+        unsaved('a field they name was removed.');
+        burst.wanted = next ?? {};
+        changed();
+      }
+      if (same(next, saved)) return;
+      // Made on a setting other than the one shown now: the clicks would undo the change between.
+      if (!same(saved, first ? burst.base : sent)) return unsaved('the collection changed meanwhile.');
       const label = burst.labels.length === 1 ? burst.labels[0] : `Change visitor browsing for ${name}`;
       burst.labels = [];
       // After the first, held to the revision checked here, so main refuses it if the setting changed since.
-      const r = await commitOps([{ type: 'collection.update', collectionId, browse: next ?? null }], label, undefined, first ? undefined : s.revision);
+      const r = await commitOps([{ type: 'collection.update', collectionId, browse: next ?? null }], label, undefined, first && !waited ? undefined : s.revision);
       // Refused (and said so): the choices made meanwhile were made on top of it, so they go too.
       if (!r?.ok) return unsaved('the change before them was refused.');
       acknowledged.set(collectionId, { opening, revision: r.revision });
@@ -135,10 +135,9 @@ export function CollectionBrowsing(props: { collectionId: string; name: string; 
     if (same(next, was)) return;
     if (burst) {
       burst.wanted = next;
-      burst.changes.push(change);
       burst.labels.push(label);
     } else {
-      const b: Burst = { opening, wanted: next, base: was, changes: [change], labels: [label] };
+      const b: Burst = { opening, wanted: next, base: was, labels: [label] };
       bursts.set(collectionId, b);
       void saveBurst(collectionId, b, name);
     }
