@@ -3,32 +3,40 @@
  * browser: drawn as the site draws them and read back to the same stored text, and made and changed with the toolbar's
  * commands and the keys PostWriter gives them (Enter, Tab and Shift+Tab).
  */
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
-import { build, type Rolldown } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { RichText } from '../../src/shared/types';
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { chromium, type Browser, type Page } from "playwright";
+import { build, type Rolldown } from "vite";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { RichText } from "../../src/shared/types";
 
 const browserInstalled = existsSync(chromium.executablePath());
 
 let browser: Browser;
 let page: Page;
-let script = '';
+let script = "";
 
 const state = {
-  pages: { about: { id: 'about', route: '/about/' } },
-  collections: { posts: { settings: { id: 'posts', name: 'Posts', route: '/posts/' }, entries: {} } },
+  pages: { about: { id: "about", route: "/about/" } },
+  collections: {
+    posts: {
+      settings: { id: "posts", name: "Posts", route: "/posts/" },
+      entries: {},
+    },
+  },
   assets: { assets: {} },
-  site: { pageOrder: ['about'] }
+  site: { pageOrder: ["about"] },
 };
 
 /**
  * The writer showing `body` (drawn by renderArticle) or `html`, with the caret at the end of the text node holding
  * `at` (the last block when left out), and the keys PostWriter gives the writer's commands.
  */
-async function writer(content: { body?: RichText; html?: string }, at?: string) {
-  await page.setContent(`<!doctype html><div id="body" contenteditable="true">${content.html ?? ''}</div><script>${script}</script>
+async function writer(
+  content: { body?: RichText; html?: string },
+  at?: string,
+) {
+  await page.setContent(`<!doctype html><div id="body" contenteditable="true">${content.html ?? ""}</div><script>${script}</script>
 <script>
 {
   const state = ${JSON.stringify(state)};
@@ -48,7 +56,7 @@ async function writer(content: { body?: RichText; html?: string }, at?: string) 
   el.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'Enter' && !e.shiftKey) {
-      const run = postDom.codeEnter(el) ?? postDom.enterShortcut(el);
+      const run = postDom.codeEnter(el) ?? postDom.enterShortcut(el) ?? postDom.headingEnter(el);
       if (run) return void (e.preventDefault(), run());
     }
     const where = postDom.blockAtCaret(el)?.tagName;
@@ -75,118 +83,239 @@ async function writer(content: { body?: RichText; html?: string }, at?: string) 
 }
 </script>`);
 }
-const read = () => page.evaluate<RichText>(`postDom.readArticle(document.getElementById('body'), window.state)`);
-const html = () => page.evaluate<string>(`document.getElementById('body').innerHTML`);
+const read = () =>
+  page.evaluate<RichText>(
+    `postDom.readArticle(document.getElementById('body'), window.state)`,
+  );
+const html = () =>
+  page.evaluate<string>(`document.getElementById('body').innerHTML`);
 const run = (call: string) => page.evaluate<boolean>(`postDom.${call}`);
 
-const p = (text: string) => ({ type: 'p' as const, spans: [{ text }] });
+const p = (text: string) => ({ type: "p" as const, spans: [{ text }] });
 
-describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists in the post writer', () => {
-  beforeAll(async () => {
-    const out = (await build({
-      configFile: false,
-      logLevel: 'silent',
-      resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'runtime'].map((d) => [`@${d}`, resolve(`src/${d}`)])) },
-      build: { write: false, minify: false, lib: { entry: resolve('src/renderer/src/lib/post-dom.ts'), formats: ['iife'], name: 'postDom' } }
-    })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
-    script = (Array.isArray(out) ? out[0] : out).output[0].code;
-    browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
-    page = await browser.newPage();
-  }, 60_000);
-  afterAll(async () => {
-    await browser?.close();
-  });
+describe.skipIf(!browserInstalled)(
+  "code, tables, rules and lists inside lists in the post writer",
+  () => {
+    beforeAll(async () => {
+      const out = (await build({
+        configFile: false,
+        logLevel: "silent",
+        resolve: {
+          alias: Object.fromEntries(
+            ["shared", "engine", "generator", "catalogue", "runtime"].map(
+              (d) => [`@${d}`, resolve(`src/${d}`)],
+            ),
+          ),
+        },
+        build: {
+          write: false,
+          minify: false,
+          lib: {
+            entry: resolve("src/renderer/src/lib/post-dom.ts"),
+            formats: ["iife"],
+            name: "postDom",
+          },
+        },
+      })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+      script = (Array.isArray(out) ? out[0] : out).output[0].code;
+      browser = await chromium.launch({
+        headless: true,
+        executablePath: chromium.executablePath(),
+      });
+      page = await browser.newPage();
+    }, 60_000);
+    afterAll(async () => {
+      await browser?.close();
+    });
 
-  it('draws each as the site does and reads it back to the same text', async () => {
-    const body: RichText = [
-      { type: 'p', spans: [{ text: 'Use ' }, { text: 'npm ci', code: true }, { text: ' and ' }, { text: 'go', code: true, link: { type: 'page', target: 'about' } }] },
-      { type: 'pre', spans: [{ text: 'if (a) {\n\treturn  b;\n}\n\n// done' }] },
-      { type: 'hr' },
-      { type: 'table', head: true, rows: [[[{ text: 'A' }], [{ text: 'B' }]], [[], [{ text: 'two\nlines' }]]] },
-      { type: 'ul', items: [[{ text: 'One' }]] },
-      { type: 'ol', depth: 1, items: [[{ text: 'Inner' }], []] },
-      { type: 'check', depth: 2, items: [[{ text: 'Deep' }]] },
-      { type: 'ul', items: [[{ text: 'Two' }]] },
-      { type: 'pre', spans: [{ text: 'last' }], lang: 'bash' }
-    ];
-    await writer({ body });
-    expect(await read()).toEqual(body);
-    const drawn = await html();
-    expect(drawn).toContain('<pre>if (a) {\n\treturn  b;\n}\n\n// done</pre><hr><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td><br></td><td>two<br>lines</td></tr></tbody></table>');
-    expect(drawn).toContain('<ul><li>One<ol><li>Inner</li><li><br><ul class="so-rich--check"><li>Deep</li></ul></li></ol></li><li>Two</li></ul>');
-    // Room to type after a block of code that ends the text.
-    expect(drawn.endsWith('<pre data-lang="bash">last</pre><p><br></p>')).toBe(true);
-  });
+    it("draws each as the site does and reads it back to the same text", async () => {
+      const body: RichText = [
+        {
+          type: "p",
+          spans: [
+            { text: "Use " },
+            { text: "npm ci", code: true },
+            { text: " and " },
+            { text: "go", code: true, link: { type: "page", target: "about" } },
+          ],
+        },
+        {
+          type: "pre",
+          spans: [{ text: "if (a) {\n\treturn  b;\n}\n\n// done" }],
+        },
+        { type: "hr" },
+        {
+          type: "table",
+          head: true,
+          rows: [
+            [[{ text: "A" }], [{ text: "B" }]],
+            [[], [{ text: "two\nlines" }]],
+          ],
+        },
+        { type: "ul", items: [[{ text: "One" }]] },
+        { type: "ol", depth: 1, items: [[{ text: "Inner" }], []] },
+        { type: "check", depth: 2, items: [[{ text: "Deep" }]] },
+        { type: "ul", items: [[{ text: "Two" }]] },
+        { type: "pre", spans: [{ text: "last" }], lang: "bash" },
+      ];
+      await writer({ body });
+      expect(await read()).toEqual(body);
+      const drawn = await html();
+      expect(drawn).toContain(
+        "<pre>if (a) {\n\treturn  b;\n}\n\n// done</pre><hr><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td><br></td><td>two<br>lines</td></tr></tbody></table>",
+      );
+      expect(drawn).toContain(
+        '<ul><li>One<ol><li>Inner</li><li><br><ul class="so-rich--check"><li>Deep</li></ul></li></ol></li><li>Two</li></ul>',
+      );
+      // Room to type after a block of code that ends the text.
+      expect(
+        drawn.endsWith('<pre data-lang="bash">last</pre><p><br></p>'),
+      ).toBe(true);
+    });
 
-  it('makes a block of code from ``` and Enter, keeps every line typed in it, and leaves it on an empty last line', async () => {
-    await writer({ html: '<p>Before</p><p><br></p>' });
-    await page.keyboard.type('```js');
-    await page.keyboard.press('Enter');
-    await page.keyboard.type('a();');
-    await page.keyboard.press('Enter');
-    await page.keyboard.type('  b();');
-    await page.keyboard.press('Enter');
-    await page.keyboard.press('Enter');
-    await page.keyboard.type('After');
-    // The fence's language stays with the block.
-    expect(await read()).toEqual([p('Before'), { type: 'pre', spans: [{ text: 'a();\n  b();' }], lang: 'js' }, p('After')]);
-  });
+    it("makes a block of code from ``` and Enter, keeps every line typed in it, and leaves it on an empty last line", async () => {
+      await writer({ html: "<p>Before</p><p><br></p>" });
+      await page.keyboard.type("```js");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("a();");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("  b();");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("After");
+      // The fence's language stays with the block.
+      expect(await read()).toEqual([
+        p("Before"),
+        { type: "pre", spans: [{ text: "a();\n  b();" }], lang: "js" },
+        p("After"),
+      ]);
+    });
 
-  it('makes a horizontal rule from --- and Enter, and from the toolbar', async () => {
-    await writer({ html: '<p>Above</p><p><br></p>' });
-    await page.keyboard.type('---');
-    await page.keyboard.press('Enter');
-    await page.keyboard.type('Below');
-    expect(await read()).toEqual([p('Above'), { type: 'hr' }, p('Below')]);
-    await writer({ html: '<p>Only</p>' }, 'Only');
-    expect(await run('insertRule(document.getElementById("body"))')).toBe(true);
-    expect(await html()).toBe('<p>Only</p><hr><p><br></p>');
-  });
+    it.each([
+      ["h2", "<h2>Title</h2>", "Title"],
+      ["h3", "<h3>Title</h3>", "Title"],
+      ["h2 ending in bold", "<h2>A <b>bold</b></h2>", "bold"],
+      ["h2 ending in a link", '<h2>A <a href="/x">link</a></h2>', "link"],
+    ])(
+      "starts a plain paragraph on Enter at the end of a heading (%s)",
+      async (_name, markup, at) => {
+        await writer({ html: markup }, at);
+        await page.keyboard.press("Enter");
+        await page.keyboard.type("Body");
+        await page.keyboard.press("Enter");
+        await page.keyboard.type("More");
+        expect(await html()).toMatch(
+          /^<h[23]>.*<\/h[23]><p>Body<\/p><p>More<\/p>$/,
+        );
+      },
+    );
 
-  it('puts a list item inside the one before it with Tab, and takes it out again with Shift+Tab', async () => {
-    await writer({ html: '<ol><li>One</li><li>Two</li><li>Three</li></ol>' }, 'Two');
-    await page.keyboard.press('Tab');
-    expect(await read()).toEqual([{ type: 'ol', items: [[{ text: 'One' }]] }, { type: 'ol', depth: 1, items: [[{ text: 'Two' }]] }, { type: 'ol', items: [[{ text: 'Three' }]] }]);
-    // Typing goes on where the caret was.
-    await page.keyboard.type('!');
-    expect(await html()).toBe('<ol><li>One<ol><li>Two!</li></ol></li><li>Three</li></ol>');
-    await page.keyboard.press('Shift+Tab');
-    expect(await html()).toBe('<ol><li>One</li><li>Two!</li><li>Three</li></ol>');
-    // The first item has nothing to go inside: Tab is left to move on.
-    await writer({ html: '<ul><li>First</li></ul>' }, 'First');
-    expect(await run('indentItem(document.getElementById("body"))')).toBe(false);
-    // Shift+Tab takes the items after it along, inside it.
-    await writer({ html: '<ul><li>A<ul><li>b</li><li>c</li></ul></li></ul>' }, 'b');
-    await page.keyboard.press('Shift+Tab');
-    expect(await html()).toBe('<ul><li>A</li><li>b<ul><li>c</li></ul></li></ul>');
-    // A list item made a paragraph comes out of every list it was in, and the lists inside it stay, after it.
-    await writer({ html: '<ul><li>A<ul><li>b<ol><li>c</li></ol></li></ul></li></ul>' }, 'b');
-    expect(await run('setBlock(document.getElementById("body"), "p")')).toBe(true);
-    expect(await read()).toEqual([{ type: 'ul', items: [[{ text: 'A' }]] }, p('b'), { type: 'ol', items: [[{ text: 'c' }]] }]);
-  });
+    it("makes a horizontal rule from --- and Enter, and from the toolbar", async () => {
+      await writer({ html: "<p>Above</p><p><br></p>" });
+      await page.keyboard.type("---");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("Below");
+      expect(await read()).toEqual([p("Above"), { type: "hr" }, p("Below")]);
+      await writer({ html: "<p>Only</p>" }, "Only");
+      expect(await run('insertRule(document.getElementById("body"))')).toBe(
+        true,
+      );
+      expect(await html()).toBe("<p>Only</p><hr><p><br></p>");
+    });
 
-  it('inserts a table, moves through its cells with Tab, and adds a row from its last cell', async () => {
-    await writer({ html: '<p><br></p>' });
-    expect(await run('insertTable(document.getElementById("body"), 2, 2)')).toBe(true);
-    await page.keyboard.type('Name');
-    await page.keyboard.press('Tab');
-    await page.keyboard.type('Price');
-    await page.keyboard.press('Tab');
-    await page.keyboard.type('Tea');
-    await page.keyboard.press('Tab');
-    await page.keyboard.type('$3');
-    await page.keyboard.press('Tab');
-    await page.keyboard.type('Cake');
-    expect(await read()).toEqual([{ type: 'table', head: true, rows: [[[{ text: 'Name' }], [{ text: 'Price' }]], [[{ text: 'Tea' }], [{ text: '$3' }]], [[{ text: 'Cake' }], []]] }]);
-    // Shift+Tab goes back a cell, its words chosen, so typing replaces them.
-    await page.keyboard.press('Shift+Tab');
-    await page.keyboard.type('$4');
-    expect(await read()).toEqual([{ type: 'table', head: true, rows: [[[{ text: 'Name' }], [{ text: 'Price' }]], [[{ text: 'Tea' }], [{ text: '$4' }]], [[{ text: 'Cake' }], []]] }]);
-  });
+    it("puts a list item inside the one before it with Tab, and takes it out again with Shift+Tab", async () => {
+      await writer(
+        { html: "<ol><li>One</li><li>Two</li><li>Three</li></ol>" },
+        "Two",
+      );
+      await page.keyboard.press("Tab");
+      expect(await read()).toEqual([
+        { type: "ol", items: [[{ text: "One" }]] },
+        { type: "ol", depth: 1, items: [[{ text: "Two" }]] },
+        { type: "ol", items: [[{ text: "Three" }]] },
+      ]);
+      // Typing goes on where the caret was.
+      await page.keyboard.type("!");
+      expect(await html()).toBe(
+        "<ol><li>One<ol><li>Two!</li></ol></li><li>Three</li></ol>",
+      );
+      await page.keyboard.press("Shift+Tab");
+      expect(await html()).toBe(
+        "<ol><li>One</li><li>Two!</li><li>Three</li></ol>",
+      );
+      // The first item has nothing to go inside: Tab is left to move on.
+      await writer({ html: "<ul><li>First</li></ul>" }, "First");
+      expect(await run('indentItem(document.getElementById("body"))')).toBe(
+        false,
+      );
+      // Shift+Tab takes the items after it along, inside it.
+      await writer(
+        { html: "<ul><li>A<ul><li>b</li><li>c</li></ul></li></ul>" },
+        "b",
+      );
+      await page.keyboard.press("Shift+Tab");
+      expect(await html()).toBe(
+        "<ul><li>A</li><li>b<ul><li>c</li></ul></li></ul>",
+      );
+      // A list item made a paragraph comes out of every list it was in, and the lists inside it stay, after it.
+      await writer(
+        { html: "<ul><li>A<ul><li>b<ol><li>c</li></ol></li></ul></li></ul>" },
+        "b",
+      );
+      expect(await run('setBlock(document.getElementById("body"), "p")')).toBe(
+        true,
+      );
+      expect(await read()).toEqual([
+        { type: "ul", items: [[{ text: "A" }]] },
+        p("b"),
+        { type: "ol", items: [[{ text: "c" }]] },
+      ]);
+    });
 
-  it('makes chosen words code, and the code the caret is in words again', async () => {
-    await writer({ html: '<p>Run npm ci now</p>' });
-    await page.evaluate(`(() => {
+    it("inserts a table, moves through its cells with Tab, and adds a row from its last cell", async () => {
+      await writer({ html: "<p><br></p>" });
+      expect(
+        await run('insertTable(document.getElementById("body"), 2, 2)'),
+      ).toBe(true);
+      await page.keyboard.type("Name");
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("Price");
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("Tea");
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("$3");
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("Cake");
+      expect(await read()).toEqual([
+        {
+          type: "table",
+          head: true,
+          rows: [
+            [[{ text: "Name" }], [{ text: "Price" }]],
+            [[{ text: "Tea" }], [{ text: "$3" }]],
+            [[{ text: "Cake" }], []],
+          ],
+        },
+      ]);
+      // Shift+Tab goes back a cell, its words chosen, so typing replaces them.
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.type("$4");
+      expect(await read()).toEqual([
+        {
+          type: "table",
+          head: true,
+          rows: [
+            [[{ text: "Name" }], [{ text: "Price" }]],
+            [[{ text: "Tea" }], [{ text: "$4" }]],
+            [[{ text: "Cake" }], []],
+          ],
+        },
+      ]);
+    });
+
+    it("makes chosen words code, and the code the caret is in words again", async () => {
+      await writer({ html: "<p>Run npm ci now</p>" });
+      await page.evaluate(`(() => {
       const t = document.querySelector('#body p').firstChild;
       const r = document.createRange();
       r.setStart(t, 4);
@@ -194,176 +323,347 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
       getSelection().removeAllRanges();
       getSelection().addRange(r);
     })()`);
-    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'Run ' }, { text: 'npm ci', code: true }, { text: ' now' }] }]);
-    expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(true);
-    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    expect(await read()).toEqual([p('Run npm ci now')]);
-  });
+      expect(await run('toggleCode(document.getElementById("body"))')).toBe(
+        true,
+      );
+      expect(await read()).toEqual([
+        {
+          type: "p",
+          spans: [
+            { text: "Run " },
+            { text: "npm ci", code: true },
+            { text: " now" },
+          ],
+        },
+      ]);
+      expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(
+        true,
+      );
+      expect(await run('toggleCode(document.getElementById("body"))')).toBe(
+        true,
+      );
+      expect(await read()).toEqual([p("Run npm ci now")]);
+    });
 
-  it('starts code at a collapsed caret, and leaves it again at its end without unwrapping its words', async () => {
-    await writer({ html: '<p>Run </p>' }, 'Run');
-    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(true);
-    await page.keyboard.type('veld snapshot create');
-    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(false);
-    await page.keyboard.type(' now');
-    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'Run ' }, { text: 'veld snapshot create', code: true }, { text: ' now' }] }]);
-    // Code already there: the caret at its end leaves it, the code stays whole.
-    await writer({ html: '<p>Use <code>veld snapshot create</code></p>' }, 'create');
-    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    await page.keyboard.type('!');
-    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'Use ' }, { text: 'veld snapshot create', code: true }, { text: '!' }] }]);
-  });
+    it("starts code at a collapsed caret, and leaves it again at its end without unwrapping its words", async () => {
+      await writer({ html: "<p>Run </p>" }, "Run");
+      expect(await run('toggleCode(document.getElementById("body"))')).toBe(
+        true,
+      );
+      expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(
+        true,
+      );
+      await page.keyboard.type("veld snapshot create");
+      expect(await run('toggleCode(document.getElementById("body"))')).toBe(
+        true,
+      );
+      expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(
+        false,
+      );
+      await page.keyboard.type(" now");
+      expect(await read()).toEqual([
+        {
+          type: "p",
+          spans: [
+            { text: "Run " },
+            { text: "veld snapshot create", code: true },
+            { text: " now" },
+          ],
+        },
+      ]);
+      // Code already there: the caret at its end leaves it, the code stays whole.
+      await writer(
+        { html: "<p>Use <code>veld snapshot create</code></p>" },
+        "create",
+      );
+      expect(await run('toggleCode(document.getElementById("body"))')).toBe(
+        true,
+      );
+      await page.keyboard.type("!");
+      expect(await read()).toEqual([
+        {
+          type: "p",
+          spans: [
+            { text: "Use " },
+            { text: "veld snapshot create", code: true },
+            { text: "!" },
+          ],
+        },
+      ]);
+    });
 
-  it('starts code at a collapsed caret that leaves nothing behind when no words are typed in it', async () => {
-    await writer({ html: '<p>Run</p>' }, 'Run');
-    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    await page.keyboard.type(' it');
-    expect(await read()).toEqual([p('Run it')]);
-  });
+    it("starts code at a collapsed caret that leaves nothing behind when no words are typed in it", async () => {
+      await writer({ html: "<p>Run</p>" }, "Run");
+      expect(await run('toggleCode(document.getElementById("body"))')).toBe(
+        true,
+      );
+      expect(await run('toggleCode(document.getElementById("body"))')).toBe(
+        true,
+      );
+      await page.keyboard.type(" it");
+      expect(await read()).toEqual([p("Run it")]);
+    });
 
-  it('makes words typed between backticks code', async () => {
-    await writer({ html: '<p><br></p>' });
-    await page.keyboard.type('Run `npm ci` now');
-    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'Run ' }, { text: 'npm ci', code: true }, { text: ' now' }] }]);
-    // A fence being typed, an escaped backtick and backticks with nothing between stay as typed.
-    await writer({ html: '<p><br></p>' });
-    await page.keyboard.type('```js');
-    expect(await read()).toEqual([p('```js')]);
-    await writer({ html: '<p><br></p>' });
-    await page.keyboard.type('a \\`b` c');
-    expect(await read()).toEqual([p('a \\`b` c')]);
-    await writer({ html: '<p><br></p>' });
-    await page.keyboard.type('x `` y');
-    expect(await read()).toEqual([p('x `` y')]);
-  });
+    it("makes words typed between backticks code", async () => {
+      await writer({ html: "<p><br></p>" });
+      await page.keyboard.type("Run `npm ci` now");
+      expect(await read()).toEqual([
+        {
+          type: "p",
+          spans: [
+            { text: "Run " },
+            { text: "npm ci", code: true },
+            { text: " now" },
+          ],
+        },
+      ]);
+      // A fence being typed, an escaped backtick and backticks with nothing between stay as typed.
+      await writer({ html: "<p><br></p>" });
+      await page.keyboard.type("```js");
+      expect(await read()).toEqual([p("```js")]);
+      await writer({ html: "<p><br></p>" });
+      await page.keyboard.type("a \\`b` c");
+      expect(await read()).toEqual([p("a \\`b` c")]);
+      await writer({ html: "<p><br></p>" });
+      await page.keyboard.type("x `` y");
+      expect(await read()).toEqual([p("x `` y")]);
+    });
 
-  it('leaves code in its middle by splitting it, and makes chosen words in code words again, keeping the rest code', async () => {
-    await writer({ html: '<p><code>abcd</code></p>' });
-    await page.evaluate(`getSelection().collapse(document.querySelector('#body code').firstChild, 2)`);
-    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    await page.keyboard.type('+-');
-    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'ab', code: true }, { text: '+-' }, { text: 'cd', code: true }] }]);
-    // At its start, the words go before it.
-    await writer({ html: '<p>x <code>cmd</code></p>' });
-    await page.evaluate(`getSelection().collapse(document.querySelector('#body code').firstChild, 0)`);
-    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    await page.keyboard.type('run');
-    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'x run' }, { text: 'cmd', code: true }] }]);
-    // Words chosen inside code.
-    await writer({ html: '<p><code>npm run build</code></p>' });
-    await page.evaluate(`(() => { const t = document.querySelector('#body code').firstChild; const r = document.createRange(); r.setStart(t, 4); r.setEnd(t, 7); getSelection().removeAllRanges(); getSelection().addRange(r); })()`);
-    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    // The spaces at code's edges are read as the words' own, as ever.
-    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'npm', code: true }, { text: ' run ' }, { text: 'build', code: true }] }]);
-    expect(await page.evaluate('getSelection().toString()')).toBe('run');
-  });
+    it("leaves code in its middle by splitting it, and makes chosen words in code words again, keeping the rest code", async () => {
+      await writer({ html: "<p><code>abcd</code></p>" });
+      await page.evaluate(
+        `getSelection().collapse(document.querySelector('#body code').firstChild, 2)`,
+      );
+      expect(await run('toggleCode(document.getElementById("body"))')).toBe(
+        true,
+      );
+      await page.keyboard.type("+-");
+      expect(await read()).toEqual([
+        {
+          type: "p",
+          spans: [
+            { text: "ab", code: true },
+            { text: "+-" },
+            { text: "cd", code: true },
+          ],
+        },
+      ]);
+      // At its start, the words go before it.
+      await writer({ html: "<p>x <code>cmd</code></p>" });
+      await page.evaluate(
+        `getSelection().collapse(document.querySelector('#body code').firstChild, 0)`,
+      );
+      expect(await run('toggleCode(document.getElementById("body"))')).toBe(
+        true,
+      );
+      await page.keyboard.type("run");
+      expect(await read()).toEqual([
+        { type: "p", spans: [{ text: "x run" }, { text: "cmd", code: true }] },
+      ]);
+      // Words chosen inside code.
+      await writer({ html: "<p><code>npm run build</code></p>" });
+      await page.evaluate(
+        `(() => { const t = document.querySelector('#body code').firstChild; const r = document.createRange(); r.setStart(t, 4); r.setEnd(t, 7); getSelection().removeAllRanges(); getSelection().addRange(r); })()`,
+      );
+      expect(await run('toggleCode(document.getElementById("body"))')).toBe(
+        true,
+      );
+      // The spaces at code's edges are read as the words' own, as ever.
+      expect(await read()).toEqual([
+        {
+          type: "p",
+          spans: [
+            { text: "npm", code: true },
+            { text: " run " },
+            { text: "build", code: true },
+          ],
+        },
+      ]);
+      expect(await page.evaluate("getSelection().toString()")).toBe("run");
+    });
 
-  it('keeps code started at the caret when the block becomes a heading, and reads a fence with a space before its language', async () => {
-    await writer({ html: '<p>Intro</p><p><br></p>' });
-    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    expect(await run('setBlock(document.getElementById("body"), "h2")')).toBe(true);
-    expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(true);
-    await page.keyboard.type('xy');
-    expect(await read()).toEqual([p('Intro'), { type: 'h2', spans: [{ text: 'xy', code: true }] }]);
-    // A block of code takes its text as typed: code started before it became one is forgotten.
-    await writer({ html: '<p>x=1</p>' });
-    await page.evaluate(`getSelection().collapse(document.querySelector('#body p').firstChild, 1)`);
-    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    expect(await run('setBlock(document.getElementById("body"), "pre")')).toBe(true);
-    await page.keyboard.type(' ');
-    expect(await html()).toBe('<pre>x =1</pre>');
-    await writer({ html: '<p><br></p>' });
-    await page.keyboard.type('``` c++');
-    await page.keyboard.press('Enter');
-    await page.keyboard.type('int a;');
-    expect(await read()).toEqual([{ type: 'pre', spans: [{ text: 'int a;' }], lang: 'c++' }]);
-  });
+    it("keeps code started at the caret when the block becomes a heading, and reads a fence with a space before its language", async () => {
+      await writer({ html: "<p>Intro</p><p><br></p>" });
+      expect(await run('toggleCode(document.getElementById("body"))')).toBe(
+        true,
+      );
+      expect(await run('setBlock(document.getElementById("body"), "h2")')).toBe(
+        true,
+      );
+      expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(
+        true,
+      );
+      await page.keyboard.type("xy");
+      expect(await read()).toEqual([
+        p("Intro"),
+        { type: "h2", spans: [{ text: "xy", code: true }] },
+      ]);
+      // A block of code takes its text as typed: code started before it became one is forgotten.
+      await writer({ html: "<p>x=1</p>" });
+      await page.evaluate(
+        `getSelection().collapse(document.querySelector('#body p').firstChild, 1)`,
+      );
+      expect(await run('toggleCode(document.getElementById("body"))')).toBe(
+        true,
+      );
+      expect(
+        await run('setBlock(document.getElementById("body"), "pre")'),
+      ).toBe(true);
+      await page.keyboard.type(" ");
+      expect(await html()).toBe("<pre>x =1</pre>");
+      await writer({ html: "<p><br></p>" });
+      await page.keyboard.type("``` c++");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("int a;");
+      expect(await read()).toEqual([
+        { type: "pre", spans: [{ text: "int a;" }], lang: "c++" },
+      ]);
+    });
 
-  it('forgets code started at the caret once the caret moves', async () => {
-    await writer({ html: '<p>ab</p>' }, 'ab');
-    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    await page.keyboard.press('ArrowLeft');
-    expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(false);
-    await page.keyboard.type('x');
-    expect(await read()).toEqual([p('axb')]);
-  });
+    it("forgets code started at the caret once the caret moves", async () => {
+      await writer({ html: "<p>ab</p>" }, "ab");
+      expect(await run('toggleCode(document.getElementById("body"))')).toBe(
+        true,
+      );
+      await page.keyboard.press("ArrowLeft");
+      expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(
+        false,
+      );
+      await page.keyboard.type("x");
+      expect(await read()).toEqual([p("axb")]);
+    });
 
-  it('turns a paragraph into a block of code and back, its line breaks its lines', async () => {
-    await writer({ html: '<p>a<br><b>b</b></p>' }, 'b');
-    expect(await run('setBlock(document.getElementById("body"), "pre")')).toBe(true);
-    expect(await read()).toEqual([{ type: 'pre', spans: [{ text: 'a\nb' }] }]);
-    expect(await run('setBlock(document.getElementById("body"), "p")')).toBe(true);
-    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'a\nb' }] }]);
-  });
+    it("turns a paragraph into a block of code and back, its line breaks its lines", async () => {
+      await writer({ html: "<p>a<br><b>b</b></p>" }, "b");
+      expect(
+        await run('setBlock(document.getElementById("body"), "pre")'),
+      ).toBe(true);
+      expect(await read()).toEqual([
+        { type: "pre", spans: [{ text: "a\nb" }] },
+      ]);
+      expect(await run('setBlock(document.getElementById("body"), "p")')).toBe(
+        true,
+      );
+      expect(await read()).toEqual([{ type: "p", spans: [{ text: "a\nb" }] }]);
+    });
 
-  it('leaves a paragraph that only starts with ``` as it is, and makes a block only at the end of the marker', async () => {
-    await writer({ html: '<p>```js and more words</p>' });
-    await page.keyboard.press('Enter');
-    expect(await read()).toEqual([p('```js and more words')]);
-    // Inside the marker, not at its end.
-    await writer({ html: '<p>```js</p>' });
-    await page.evaluate(`getSelection().collapse(document.querySelector('#body p').firstChild, 2)`);
-    expect(await run('enterShortcut(document.getElementById("body")) === null')).toBe(true);
-  });
+    it("leaves a paragraph that only starts with ``` as it is, and makes a block only at the end of the marker", async () => {
+      await writer({ html: "<p>```js and more words</p>" });
+      await page.keyboard.press("Enter");
+      expect(await read()).toEqual([p("```js and more words")]);
+      // Inside the marker, not at its end.
+      await writer({ html: "<p>```js</p>" });
+      await page.evaluate(
+        `getSelection().collapse(document.querySelector('#body p').firstChild, 2)`,
+      );
+      expect(
+        await run('enterShortcut(document.getElementById("body")) === null'),
+      ).toBe(true);
+    });
 
-  it('takes the later lists of the item along when Shift+Tab takes an item out, keeping the reading order', async () => {
-    await writer({ html: '<ul><li>A<ul><li>B</li></ul><ol><li>C</li></ol></li></ul>' }, 'B');
-    await page.keyboard.press('Shift+Tab');
-    expect(await html()).toBe('<ul><li>A</li><li>B<ol><li>C</li></ol></li></ul>');
-    // Words of the item after its list stay its own.
-    await writer({ html: '<ul><li>A<ul><li>B</li></ul><strong>tail</strong></li></ul>' }, 'B');
-    await page.keyboard.press('Shift+Tab');
-    expect(await html()).toBe('<ul><li>A<strong>tail</strong></li><li>B</li></ul>');
-  });
+    it("takes the later lists of the item along when Shift+Tab takes an item out, keeping the reading order", async () => {
+      await writer(
+        { html: "<ul><li>A<ul><li>B</li></ul><ol><li>C</li></ol></li></ul>" },
+        "B",
+      );
+      await page.keyboard.press("Shift+Tab");
+      expect(await html()).toBe(
+        "<ul><li>A</li><li>B<ol><li>C</li></ol></li></ul>",
+      );
+      // Words of the item after its list stay its own.
+      await writer(
+        { html: "<ul><li>A<ul><li>B</li></ul><strong>tail</strong></li></ul>" },
+        "B",
+      );
+      await page.keyboard.press("Shift+Tab");
+      expect(await html()).toBe(
+        "<ul><li>A<strong>tail</strong></li><li>B</li></ul>",
+      );
+    });
 
-  it('keeps the caret in place when a paragraph with a line break becomes a block of code', async () => {
-    await writer({ html: '<p>ab<br>cd</p>' }, 'c');
-    await page.evaluate(`(() => { const t = document.querySelector('#body p').lastChild; getSelection().collapse(t, 1); })()`);
-    expect(await run('setBlock(document.getElementById("body"), "pre")')).toBe(true);
-    await page.keyboard.type('!');
-    expect(await read()).toEqual([{ type: 'pre', spans: [{ text: 'ab\nc!d' }] }]);
-  });
+    it("keeps the caret in place when a paragraph with a line break becomes a block of code", async () => {
+      await writer({ html: "<p>ab<br>cd</p>" }, "c");
+      await page.evaluate(
+        `(() => { const t = document.querySelector('#body p').lastChild; getSelection().collapse(t, 1); })()`,
+      );
+      expect(
+        await run('setBlock(document.getElementById("body"), "pre")'),
+      ).toBe(true);
+      await page.keyboard.type("!");
+      expect(await read()).toEqual([
+        { type: "pre", spans: [{ text: "ab\nc!d" }] },
+      ]);
+    });
 
-  it('pastes into a block of code as plain text, and a list into a list inside an item at its depth', async () => {
-    const paste = (html: string, at: string, clip: string) =>
-      page.evaluate<boolean>(`(() => {
+    it("pastes into a block of code as plain text, and a list into a list inside an item at its depth", async () => {
+      const paste = (html: string, at: string, clip: string) =>
+        page.evaluate<boolean>(`(() => {
         const el = document.getElementById('body');
         return postDom.pasteArticle(el, postDom.pastedArticle(${JSON.stringify(clip)}, window.state, null), window.state, null, 'x');
       })()`);
-    await writer({ html: '<pre>let a;</pre>' }, 'let');
-    expect(await paste('', '', '<p><b>bold</b></p>')).toBe(false);
-    await writer({ html: '<ul><li>A<ul><li>B</li></ul></li></ul>' }, 'B');
-    expect(await paste('', '', '<ul><li>X</li></ul><p>after</p>')).toBe(true);
-    expect(await read()).toEqual([{ type: 'ul', items: [[{ text: 'A' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'B' }], [{ text: 'X' }]] }, p('after')]);
-    // Items pasted after another block start at the top, side by side.
-    await writer({ html: '<ul><li>A<ul><li>B</li></ul></li></ul>' }, 'B');
-    expect(await paste('', '', '<h2>Title</h2><ul><li>X</li><li>Y</li></ul>')).toBe(true);
-    expect(await read()).toEqual([{ type: 'ul', items: [[{ text: 'A' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'B' }]] }, { type: 'h2', spans: [{ text: 'Title' }] }, { type: 'ul', items: [[{ text: 'X' }], [{ text: 'Y' }]] }]);
-    // After a pasted block of code, typing goes on below it.
-    await writer({ html: '<p><br></p>' });
-    expect(await paste('', '', '<pre>abc</pre>')).toBe(true);
-    await page.keyboard.type('!');
-    expect(await read()).toEqual([{ type: 'pre', spans: [{ text: 'abc' }] }, p('!')]);
-  });
+      await writer({ html: "<pre>let a;</pre>" }, "let");
+      expect(await paste("", "", "<p><b>bold</b></p>")).toBe(false);
+      await writer({ html: "<ul><li>A<ul><li>B</li></ul></li></ul>" }, "B");
+      expect(await paste("", "", "<ul><li>X</li></ul><p>after</p>")).toBe(true);
+      expect(await read()).toEqual([
+        { type: "ul", items: [[{ text: "A" }]] },
+        { type: "ul", depth: 1, items: [[{ text: "B" }], [{ text: "X" }]] },
+        p("after"),
+      ]);
+      // Items pasted after another block start at the top, side by side.
+      await writer({ html: "<ul><li>A<ul><li>B</li></ul></li></ul>" }, "B");
+      expect(
+        await paste("", "", "<h2>Title</h2><ul><li>X</li><li>Y</li></ul>"),
+      ).toBe(true);
+      expect(await read()).toEqual([
+        { type: "ul", items: [[{ text: "A" }]] },
+        { type: "ul", depth: 1, items: [[{ text: "B" }]] },
+        { type: "h2", spans: [{ text: "Title" }] },
+        { type: "ul", items: [[{ text: "X" }], [{ text: "Y" }]] },
+      ]);
+      // After a pasted block of code, typing goes on below it.
+      await writer({ html: "<p><br></p>" });
+      expect(await paste("", "", "<pre>abc</pre>")).toBe(true);
+      await page.keyboard.type("!");
+      expect(await read()).toEqual([
+        { type: "pre", spans: [{ text: "abc" }] },
+        p("!"),
+      ]);
+    });
 
-  it('finds words in a table cell and a list inside an item where Find counts them', async () => {
-    await writer({ body: [{ type: 'ul', items: [[{ text: 'Same' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'Same' }]] }, { type: 'table', rows: [[[{ text: 'Same' }], [{ text: 'Same' }]]] }] });
-    const at = (block: number, item: number) =>
-      page.evaluate<string>(`(() => {
+    it("finds words in a table cell and a list inside an item where Find counts them", async () => {
+      await writer({
+        body: [
+          { type: "ul", items: [[{ text: "Same" }]] },
+          { type: "ul", depth: 1, items: [[{ text: "Same" }]] },
+          { type: "table", rows: [[[{ text: "Same" }], [{ text: "Same" }]]] },
+        ],
+      });
+      const at = (block: number, item: number) =>
+        page.evaluate<string>(`(() => {
         const el = postDom.revealWords(document.getElementById('body'), { block: ${block}, item: ${item}, start: 0, end: 4, words: 'Same' });
         return el ? el.tagName + ':' + [...el.parentElement.children].indexOf(el) + ':' + (el.closest('ul ul') ? 'inner' : 'outer') : 'none';
       })()`);
-    expect(await at(1, 0)).toBe('LI:0:inner');
-    expect(await at(2, 1)).toBe('TD:1:outer');
-    // Nor is an empty item that holds only a list of empty items.
-    await writer({ html: '<ul><li><br><ul><li><br></li></ul></li><li>B</li></ul><p>Same</p><p>Same</p>' });
-    expect(await page.evaluate<number>(`(() => { const el = postDom.revealWords(document.getElementById('body'), { block: 2, start: 0, end: 4, words: 'Same' }); return [...el.parentElement.children].indexOf(el); })()`)).toBe(2);
-    // A list of empty items is no block of the stored text.
-    await writer({ html: '<ul><li>A<ul><li><br></li></ul></li></ul><h2>Same</h2><blockquote>Same</blockquote>' });
-    expect(await page.evaluate<string>(`postDom.revealWords(document.getElementById('body'), { block: 2, start: 0, end: 4, words: 'Same' })?.tagName`)).toBe('BLOCKQUOTE');
-  });
-});
+      expect(await at(1, 0)).toBe("LI:0:inner");
+      expect(await at(2, 1)).toBe("TD:1:outer");
+      // Nor is an empty item that holds only a list of empty items.
+      await writer({
+        html: "<ul><li><br><ul><li><br></li></ul></li><li>B</li></ul><p>Same</p><p>Same</p>",
+      });
+      expect(
+        await page.evaluate<number>(
+          `(() => { const el = postDom.revealWords(document.getElementById('body'), { block: 2, start: 0, end: 4, words: 'Same' }); return [...el.parentElement.children].indexOf(el); })()`,
+        ),
+      ).toBe(2);
+      // A list of empty items is no block of the stored text.
+      await writer({
+        html: "<ul><li>A<ul><li><br></li></ul></li></ul><h2>Same</h2><blockquote>Same</blockquote>",
+      });
+      expect(
+        await page.evaluate<string>(
+          `postDom.revealWords(document.getElementById('body'), { block: 2, start: 0, end: 4, words: 'Same' })?.tagName`,
+        ),
+      ).toBe("BLOCKQUOTE");
+    });
+  },
+);
