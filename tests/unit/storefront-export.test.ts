@@ -28,7 +28,7 @@ const site = (over: Partial<ProjectState['site']> = {}): ProjectState => {
   return { ...s, site: { ...s.site, baseUrl: 'https://harbour.example/venue', shopify: LIVE, ...over } };
 };
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
-const ROUTES = ['products/[handle]', 'collections/[handle]', 'shop', 'search', 'cart'];
+const ROUTES = ['products/[handle]', 'collections/[handle]', 'shop', 'search'];
 const text = (files: Map<string, string | Uint8Array>, path: string) => String(files.get(path));
 
 describe('the storefront’s files', () => {
@@ -43,7 +43,8 @@ describe('the storefront’s files', () => {
       expect(text(files, `src/routes/${r}/+page.server.js`)).toContain('prerender = false');
       expect(files.has(`src/routes/${r}/+page.js`), r).toBe(false);
     }
-    expect(text(files, 'src/routes/cart/+page.server.js')).toContain("'private, no-store'");
+    // The cart is #3221's: its page has no data of its own, and its endpoint keeps nothing on the way.
+    expect(text(files, 'src/routes/api/siteorigin/cart/+server.js')).toContain("'private, no-store'");
     expect(files.has('src/lib/siteorigin/storefront/storefront.server.js')).toBe(true);
     expect(files.has('src/lib/siteorigin/storefront/ask.js')).toBe(false);
     // Each answer is kept under the connection's own market.
@@ -71,7 +72,7 @@ describe('the storefront’s files', () => {
     expect(() => validateState({ ...s, site: { ...s.site, redirects: {} as never } })).not.toThrow();
     expect(validateState(moved).filter((d) => d.code === 'STOREFRONT_PAGE_REPLACED')).toMatchObject([{ message: expect.stringContaining('A redirect is at /search/') }]);
     expect(validateState(s).filter((d) => d.code === 'STOREFRONT_PAGE_REPLACED')).toEqual([]);
-    expect(text(files, 'src/routes/cart/+page.svelte')).toContain('StorefrontPage');
+    expect(text(files, 'src/routes/search/+page.svelte')).toContain('StorefrontPage');
     expect(Object.keys(own.pages)).toHaveLength(before);
   });
 
@@ -149,7 +150,6 @@ describe('a route file edited outside the app and no longer generated', () => {
       expect(files.length).toBeGreaterThan(6);
       for (const [path, body] of files) expect(importsStorefront(path, `${body}\n// edited`), path).toBe(true);
     }
-    for (const name of ['+page.server.js', '+page.svelte']) expect(importsStorefront(`src/routes/cart/${name}`, text(generateProject(site({ deployTarget: 'node' })) as Map<string, string>, `src/routes/cart/${name}`)), name).toBe(true);
     // A page of the author's own at the same address is not the store's.
     expect(importsStorefront('src/routes/shop/+page.svelte', '<h1>Shop</h1>')).toBe(false);
   });
@@ -160,12 +160,12 @@ describe('a storefront loader edited outside the app, then made obsolete by a sw
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-store-session-')));
     const s = await ProjectSession.create(dir, site({ deployTarget: 'node' }));
     try {
-      for (const path of ['src/routes/cart/+page.server.js', 'src/routes/search/+page.server.js']) {
+      for (const path of ['src/routes/shop/+page.server.js', 'src/routes/search/+page.server.js']) {
         const file = join(dir, path);
         writeFileSync(file, `${readFileSync(file, 'utf8')}// mine\n`);
       }
       await s.apply({ operations: [{ type: 'site.update', deployTarget: 'static' }] }, { label: 'Static' });
-      for (const path of ['src/routes/cart/+page.server.js', 'src/routes/search/+page.server.js']) {
+      for (const path of ['src/routes/shop/+page.server.js', 'src/routes/search/+page.server.js']) {
         expect(s.conflicts.find((c) => c.path === path)?.reason, path).toContain('Shopify storefront');
         await s.restoreGeneratedFile(path);
         expect(existsSync(join(dir, path)), path).toBe(false);

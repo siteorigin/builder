@@ -14,7 +14,7 @@ import productAnswer from './fixtures/shopify/product.multi-variant.json';
 const product = productAnswer.data.product as unknown as Product;
 const collection = collectionAnswer.data.collection as unknown as Collection;
 const SITE: StorefrontSite = { name: 'Harbour Lane', description: 'A shop by the sea.', url: 'https://harbour.example/venue', image: 'https://harbour.example/venue/share.png', locale: 'en-US', noindex: false };
-const WORDS = { home: 'Home', storeShop: 'Shop', storeInStock: 'In stock', storeSoldOut: 'Sold out', storeFrom: 'From {price}', storeWas: 'Was {price}', storeEmpty: 'Nothing yet', storeNone: 'None match “{query}”', storeMore: 'More', storeCart: 'Cart', searchButton: 'Search' };
+const WORDS = { home: 'Home', storeShop: 'Shop', storeInStock: 'In stock', storeSoldOut: 'Sold out', storeFrom: 'From {price}', storeWas: 'Was {price}', storeEmpty: 'Nothing yet', storeNone: 'None match “{query}”', storeMore: 'More', searchButton: 'Search' };
 const graphOf = (head: { graph: string | null }) => (JSON.parse(head.graph!) as { '@graph': Array<Record<string, any>> })['@graph'];
 
 describe('the storefront’s addresses', () => {
@@ -159,8 +159,8 @@ describe('what a page tells search engines', () => {
     expect(graphOf(head)[0].name).toContain('</script>');
   });
 
-  it('keeps a search, a cart, a hidden site and a page with no answer out of the index', () => {
-    for (const data of [null, { kind: 'cart' }, { kind: 'search', query: 'x', results: null }] as const) expect(storefrontHead(data, SITE, WORDS)).toMatchObject({ noindex: true, graph: null });
+  it('keeps a search, a hidden site and a page with no answer out of the index', () => {
+    for (const data of [null, { kind: 'search', query: 'x', results: null }] as const) expect(storefrontHead(data, SITE, WORDS)).toMatchObject({ noindex: true, graph: null });
     expect(storefrontHead({ kind: 'product', product }, { ...SITE, noindex: true }, WORDS)).toMatchObject({ noindex: true, graph: null });
     expect(storefrontHead({ kind: 'product', product }, { ...SITE, url: null }, WORDS).canonical).toBeNull();
   });

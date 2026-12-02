@@ -69,7 +69,7 @@ export function holdingState(live: ProjectState): ProjectState {
     markdownMirrors: _mirrors,
     webmcp: _webmcp,
     noindex: _noindex,
-    // Nor is the store it is connected to sold from (#3219).
+    // Nothing is sold while the site is held: its holding page has no cart and no storefront (#3219).
     shopify: _shopify,
     storefront: _storefront,
     ...site

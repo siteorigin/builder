@@ -19,8 +19,7 @@ export type StorefrontData =
   | { kind: 'product'; product: Product }
   | { kind: 'collection'; collection: Collection }
   | { kind: 'shop'; products: Page<ProductSummary>; collections: CollectionSummary[] }
-  | { kind: 'search'; query: string; results: SearchResults | null }
-  | { kind: 'cart' };
+  | { kind: 'search'; query: string; results: SearchResults | null };
 
 /** The products a list shows at once. */
 export const PAGE_PRODUCTS = 24;
@@ -78,7 +77,6 @@ export interface StorefrontWords {
   storeWas: string;
   storeEmpty: string;
   storeMore: string;
-  storeCart: string;
   searchButton: string;
 }
 
@@ -120,7 +118,6 @@ export function storefrontTrail(data: StorefrontData, words: StorefrontWords): A
     { name: words.storeShop, path: STOREFRONT_PAGES.shop }
   ];
   if (data.kind === 'search') steps.push({ name: words.searchButton, path: STOREFRONT_PAGES.search });
-  if (data.kind === 'cart') steps.push({ name: words.storeCart, path: STOREFRONT_PAGES.cart });
   if (data.kind === 'product') steps.push({ name: data.product.title, path: cataloguePath('product', data.product.handle)! });
   if (data.kind === 'collection') steps.push({ name: data.collection.title, path: cataloguePath('collection', data.collection.handle)! });
   return steps;
@@ -229,15 +226,15 @@ function summary(text: string, limit = 160): string {
  */
 export function storefrontHead(data: StorefrontData | null, site: StorefrontSite, words: StorefrontWords): StorefrontHead {
   const subject = data?.kind === 'product' ? data.product : data?.kind === 'collection' ? data.collection : null;
-  const name = data?.kind === 'search' ? words.searchButton : data?.kind === 'cart' ? words.storeCart : words.storeShop;
+  const name = data?.kind === 'search' ? words.searchButton : words.storeShop;
   const own = oneLine(subject?.seo?.title) || oneLine(subject?.title) || name;
   const title = site.name && own !== site.name ? `${own} · ${site.name}` : own;
   const description = summary(oneLine(subject?.seo?.description) || oneLine(subject?.description) || oneLine(site.description));
   const path = !data ? null : data.kind === 'product' ? cataloguePath('product', data.product.handle) : data.kind === 'collection' ? cataloguePath('collection', data.collection.handle) : storefrontPath(data.kind);
   const canonical = site.url && path ? site.url + path : null;
   const picture = shownImage(data?.kind === 'product' ? (data.product.featuredImage ?? data.product.images?.nodes?.[0]) : data?.kind === 'collection' ? data.collection.image : null, subject?.title ?? '');
-  // A search and a cart are a visitor's own: never listed.
-  const noindex = site.noindex || !data || data.kind === 'search' || data.kind === 'cart';
+  // A search is a visitor's own: never listed.
+  const noindex = site.noindex || !data || data.kind === 'search';
   const graph: object[] = [];
   if (data && !noindex) {
     if (data.kind === 'product') graph.push(productGraph(data.product, canonical));
@@ -292,7 +289,7 @@ export function storefrontSitemap(url: string, handles: { products: readonly str
  * What the Collection template's properties show of any list of products: a collection, the whole shop or the products
  * a search found. One design shows them all, so an edit to it reaches each.
  */
-export function listProps(data: Exclude<StorefrontData, { kind: 'product' } | { kind: 'cart' }>, site: StorefrontSite, words: StorefrontWords & { storeNone: string }) {
+export function listProps(data: Exclude<StorefrontData, { kind: 'product' }>, site: StorefrontSite, words: StorefrontWords & { storeNone: string }) {
   if (data.kind === 'collection') return collectionProps(data, site, words);
   const page = data.kind === 'shop' ? data.products : data.results;
   const rows = (page?.nodes ?? []).map((p) => productRow(p, site, words));

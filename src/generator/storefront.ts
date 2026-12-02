@@ -1,6 +1,6 @@
 /**
  * The storefront's pages in the website (#3219), while the site is connected to a Shopify store: one route for every
- * product and one for every collection, whatever the store sells, with the shop's own page, its search and its cart.
+ * product and one for every collection, whatever the store sells, with the shop's own page and its search. The cart and its page are ./shopify-cart's.
  *
  * Both ways a site is built share the pages, their templates and src/shared/storefront/ (copied into the website): what
  * differs is who asks Shopify. A site with a server asks on each visit (+page.server.js), with the store's private
@@ -156,12 +156,6 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 		</section>
 	{:else if shown.kind === 'product'}
 		{#key shown.product.id}<Product {...productProps(shown, SITE, text())} so_eager />{/key}
-	{:else if shown.kind === 'cart'}
-		<section class="so-container so-store">
-			<h1>{text().storeCart}</h1>
-			<p>{text().storeCartText}</p>
-			<p><a href={resolve('/shop/')}>{text().storeShop}</a></p>
-		</section>
 	{:else}
 		{#if shown.kind === 'search'}
 			<form class="so-container so-store-search" method="get" action={resolve('/search/')} role="search" data-so-store-search>
@@ -355,21 +349,21 @@ export const GET = () => new Response(storefrontSitemap(SITE.url, CATALOGUE, SIT
 `
 }`;
 
-type RouteKind = CatalogueKind | 'shop' | 'search' | 'cart';
+// The cart page at /cart/ is ./shopify-cart's.
+type RouteKind = CatalogueKind | 'shop' | 'search';
 const ROUTES: ReadonlyArray<{ kind: RouteKind; dir: string }> = [
   { kind: 'product', dir: 'src/routes/products/[handle]' },
   { kind: 'collection', dir: 'src/routes/collections/[handle]' },
-  ...(Object.keys(STOREFRONT_PAGES) as Array<keyof typeof STOREFRONT_PAGES>).map((kind) => ({ kind, dir: `src/routes${STOREFRONT_PAGES[kind].replace(/\/$/, '')}` }))
+  ...(['shop', 'search'] as const).map((kind) => ({ kind, dir: `src/routes${STOREFRONT_PAGES[kind].replace(/\/$/, '')}` }))
 ];
 
 /**
- * Whether a route file is one the storefront wrote or imports its library, which goes when the store does or the site is
- * built another way: a cart's loader imports nothing, and only its note says whose it is.
+ * Whether a route file imports the storefront's library, which goes when the store does or the site is built another way.
  */
-export const importsStorefront = (path: string, text: string): boolean => /^src\/routes\/(?:[^/]+\/)+\+(?:page|server)(?:\.server)?\.(?:js|svelte)$/.test(path) && (text.includes('lib/siteorigin/storefront/') || text.includes('for the site’s Shopify storefront'));
+export const importsStorefront = (path: string, text: string): boolean => /^src\/routes\/(?:[^/]+\/)+\+(?:page|server)(?:\.server)?\.(?:js|svelte)$/.test(path) && text.includes('lib/siteorigin/storefront/');
 
 const routePage = (kind: RouteKind, node: boolean) =>
-  node || kind === 'cart'
+  node
     ? `${PAGE_NOTE}<script>
 	import StorefrontPage from 'LIB/StorefrontPage.svelte';
 
@@ -392,11 +386,6 @@ const routePage = (kind: RouteKind, node: boolean) =>
 `;
 
 function routeModules(kind: RouteKind, node: boolean): Array<[file: string, source: string]> {
-  if (kind === 'cart') {
-    // The cart is a visitor's own (#3221): the page itself holds nothing, and is never kept by a cache on the way.
-    if (!node) return [['+page.js', `${NOTE}export const load = () => ({ storefront: { kind: 'cart' } });\n`]];
-    return [['+page.server.js', `${NOTE}export const prerender = false;\n\nexport function load({ setHeaders }) {\n\tsetHeaders({ 'cache-control': 'private, no-store' });\n\treturn { storefront: { kind: 'cart' } };\n}\n`]];
-  }
   if (node) return [['+page.server.js', `${NOTE}import { page } from 'LIB/storefront.server.js';\n\nexport const prerender = false;\n\nexport const load = (event) => page(${js(kind)}, event);\n`]];
   const out: Array<[string, string]> = [['+page.js', `${NOTE}import { page } from 'LIB/ask.js';\n\nexport const load = (event) => page(${js(kind)}, event);\n`]];
   // The handles are the build's alone: in a module of their own, they are never sent to a browser.
@@ -416,7 +405,7 @@ export interface StorefrontParts {
 /** A route's file with its imports of the storefront's library (`LIB/`) written from where it is. */
 const fromRoute = (dir: string, source: string) => source.replaceAll("'LIB/", `'${'../'.repeat(dir.split('/').length - 1)}lib/siteorigin/storefront/`);
 
-/** The storefront's library and routes, by project path. A page the site already has at /shop/, /search/ or /cart/ stands. */
+/** The storefront's library and routes, by project path. A page the site already has at /shop/ or /search/ stands. */
 export function addStorefront(state: ProjectState, files: Map<string, string>, file: (key: string, make: (state: ProjectState) => string) => string, parts: StorefrontParts): void {
   if (!hasStorefront(state.site)) return;
   const { node } = parts;
