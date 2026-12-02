@@ -6537,7 +6537,7 @@ export class Controller {
     const tested = await this.testShopify(s, connection);
     if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the store was saved.' };
     if (!tested.ok) return tested;
-    if (tested.check.state !== 'connected-demo' && tested.check.state !== 'connected-live' && tested.check.state !== 'empty-catalogue') return { ok: false, message: tested.check.message, check: tested.check };
+    if (tested.check.state !== 'connected-demo' && tested.check.state !== 'connected-live' && tested.check.state !== 'empty-catalog') return { ok: false, message: tested.check.message, check: tested.check };
     if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing the Shopify connection.', check: tested.check };
     const switching = !!before && before.connectionId !== connection.connectionId;
     const label = !before ? 'Connect a Shopify store' : switching ? (before.mode === 'mock' && connection.mode === 'live' ? 'Switch the demo store to a live store' : 'Connect another Shopify store') : 'Update the Shopify connection';
@@ -6625,7 +6625,7 @@ export class Controller {
       if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the endpoints were installed.' };
       if (!tested.ok) return tested;
       check = tested.check;
-      if (check.state !== 'connected-live' && check.state !== 'empty-catalogue') return { ok: false, message: check.message, check };
+      if (check.state !== 'connected-live' && check.state !== 'empty-catalog') return { ok: false, message: check.message, check };
     }
     const r = await installShopifyEndpoints(s.dir, { domain: connection.shopDomain, ...(privateToken ? { privateToken } : {}) }, this.shopifyFence(s, connection, { server: true }));
     if (!r.ok) return { ...r, ...(check ? { check } : {}) };
@@ -6659,7 +6659,7 @@ export class Controller {
       if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the token was saved.' };
       if (!tested.ok) return tested;
       check = tested.check;
-      if (check.state !== 'connected-live' && check.state !== 'empty-catalogue') return { ok: false, message: check.message, check };
+      if (check.state !== 'connected-live' && check.state !== 'empty-catalog') return { ok: false, message: check.message, check };
     }
     const r = await setShopifyPrivateToken(s.dir, { domain: connection.shopDomain, token: privateToken }, this.shopifyFence(s, connection, { server: true }));
     if (!r.ok) return { ...r, ...(check ? { check } : {}) };

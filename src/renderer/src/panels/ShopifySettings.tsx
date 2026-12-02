@@ -28,7 +28,7 @@ const STATE_LABELS: Record<ShopifyConnectionState, string> = {
   'connected-live': 'Connected',
   degraded: 'Connected, with a problem',
   'invalid-credentials': 'Credentials refused',
-  'empty-catalogue': 'No products on the storefront',
+  'empty-catalog': 'No products on the storefront',
   offline: 'Can’t reach Shopify'
 };
 
@@ -44,7 +44,7 @@ const errorOf = (e: unknown): ShopifyFailure => ({ ok: false, message: e instanc
 const connectionKey = (c: ShopifyConnection) => JSON.stringify(c);
 
 /** Whether a test found the store usable. */
-const passes = (check: ShopifyCheck) => check.state === 'connected-demo' || check.state === 'connected-live' || check.state === 'empty-catalogue';
+const passes = (check: ShopifyCheck) => check.state === 'connected-demo' || check.state === 'connected-live' || check.state === 'empty-catalog';
 
 /** The scope Site settings shows beside the section's title. */
 export function shopifyScope(site: ProjectState['site']): string {
@@ -166,7 +166,7 @@ function ConnectForm({ opening, current, startAt, onDone, onCancel }: { opening:
         ]}
       />
       {path === 'demo' && (
-        <Field label="Demo store" hint="Shopify’s own sample catalogues, with no account and no token. Its products are samples, and nothing can be bought." controlId={`${id}-demo`}>
+        <Field label="Demo store" hint="Shopify’s own sample catalogs, with no account and no token. Its products are samples, and nothing can be bought." controlId={`${id}-demo`}>
           <select id={`${id}-demo`} className="input" value={demo} disabled={!!busy} onChange={(e) => setDemo(e.target.value)}>
             {MOCK_SHOP_STORES.map((s) => (
               <option key={s.domain} value={s.domain}>
@@ -273,7 +273,7 @@ function EndpointsPart({ opening, connection, status, refresh, held, onChecked }
       <p className="ss-group-label">Server endpoints</p>
       {none ? (
         <>
-          <p className="field-hint">Installs {SHOPIFY_ENDPOINTS.map((x) => x.route).join(', ')} in the site’s own code, so its pages can read the catalogue and keep a visitor’s cart through the site’s server.</p>
+          <p className="field-hint">Installs {SHOPIFY_ENDPOINTS.map((x) => x.route).join(', ')} in the site’s own code, so its pages can read the catalog and keep a visitor’s cart through the site’s server.</p>
           {tokenField}
           <div className="shopify-actions">{install('Install endpoints', 'Installed the Shopify endpoints.', true)}</div>
         </>
@@ -519,7 +519,7 @@ export function ShopifySettings(): ReactNode {
       {!readOnly && (
         <div className="shopify-actions">
           <button type="button" className="btn btn-sm" disabled={testing} onClick={() => void testNow()}>
-            {shownCheck ? 'Refresh catalogue' : 'Test connection'}
+            {shownCheck ? 'Refresh catalog' : 'Test connection'}
           </button>
           {testing && (
             <button type="button" className="btn btn-sm" onClick={() => void api.project.shopifyCancel()}>
@@ -553,7 +553,7 @@ export function ShopifySettings(): ReactNode {
             disabled={testing}
             onChange={(v) => void allowDemo(v)}
             label="Allow a demo website"
-            hint="A demo store’s website is not exported, published or pushed as a shop. Allow it to deliver one labelled “Demo store” on every page, until the project is closed."
+            hint="A demo store’s website is not exported, published or pushed as a shop. Allow it to deliver one labeled “Demo store” on every page, until the project is closed."
           />
         </div>
       )}

@@ -81,7 +81,7 @@ describe('a test of a store', () => {
   it('says a store with nothing on its storefront is empty, not broken', async () => {
     const f = store({ ListProducts: EMPTY, ListCollections: NO_COLLECTIONS });
     const check = await found(testShopifyConnection(LIVE, { fetch: f.fetch, wait: noWait }));
-    expect(check.state).toBe('empty-catalogue');
+    expect(check.state).toBe('empty-catalog');
     expect(check.remedies).toEqual(['headless-channel', 'market']);
     expect(check.shop!.products).toEqual([]);
   });
@@ -183,9 +183,9 @@ describe('the states', () => {
     for (const text of Object.values(REMEDIES)) expect(text.length).toBeGreaterThan(20);
     const shop = { name: 'Candles', currency: 'USD', products: [], collections: [{ id: 'gid://shopify/Collection/1', handle: 'a', title: 'A' }], moreProducts: false, moreCollections: false };
     expect(catalogueCheck('mock', shop).state).toBe('connected-demo');
-    expect(catalogueCheck('mock', { ...shop, collections: [] })).toMatchObject({ state: 'empty-catalogue', remedies: ['retry'] });
+    expect(catalogueCheck('mock', { ...shop, collections: [] })).toMatchObject({ state: 'empty-catalog', remedies: ['retry'] });
     expect((['connected-demo', 'connected-live'] as const).every(isConnectedState)).toBe(true);
-    expect((['disconnected', 'validating', 'degraded', 'invalid-credentials', 'empty-catalogue', 'offline'] as const).some(isConnectedState)).toBe(false);
+    expect((['disconnected', 'validating', 'degraded', 'invalid-credentials', 'empty-catalog', 'offline'] as const).some(isConnectedState)).toBe(false);
   });
 });
 

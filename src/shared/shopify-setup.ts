@@ -19,11 +19,11 @@ export const isShopifyOp = (op: Pick<EditOperation, 'type'>): boolean => op.type
 
 /**
  * Where a site's Shopify connection stands. `validating` while a test runs; `connected-demo` and `connected-live` once
- * a test read a catalogue; `empty-catalogue` when the store answered with no products and no collections (its
+ * a test read a catalogue; `empty-catalog` when the store answered with no products and no collections (its
  * credentials are fine); `invalid-credentials` when Shopify refused the token, or has no store at the address;
  * `offline` when Shopify could not be reached; `degraded` when it answered but could not serve now.
  */
-export type ShopifyConnectionState = 'disconnected' | 'validating' | 'connected-demo' | 'connected-live' | 'degraded' | 'invalid-credentials' | 'empty-catalogue' | 'offline';
+export type ShopifyConnectionState = 'disconnected' | 'validating' | 'connected-demo' | 'connected-live' | 'degraded' | 'invalid-credentials' | 'empty-catalog' | 'offline';
 
 /** What the author can do about a state: each says itself in REMEDIES. */
 export type ShopifyRemedy = 'domain' | 'token' | 'private-token' | 'headless-channel' | 'market' | 'network' | 'store-status' | 'retry';
@@ -129,7 +129,7 @@ export function failureCheck(kind: StorefrontErrorKind | 'unknown', mode: Shopif
 export function catalogueCheck(mode: ShopifyMode, shop: ShopifyShop): Omit<ShopifyCheck, 'checkedAt'> {
   if (!shop.products.length && !shop.collections.length)
     return {
-      state: 'empty-catalogue',
+      state: 'empty-catalog',
       message: 'The store answered, but its storefront has no products or collections.',
       remedies: mode === 'live' ? ['headless-channel', 'market'] : ['retry'],
       shop
@@ -201,7 +201,7 @@ export type ShopifyEndpointsResult = { ok: true; files: string[]; message?: stri
 export function shopifyDeliveryStop(connection: { mode?: unknown; connectionId?: unknown } | undefined, demoFor: string | null): string | null {
   if (!connection || connection.mode !== 'mock') return null;
   if (demoFor !== null && demoFor === connection.connectionId) return null;
-  return 'This site sells from a Mock.shop demo store, whose products are samples and whose checkout is not real, so its website is not delivered as a shop. Connect your Shopify store in Site settings > Shopify, or turn on Allow a demo website there to deliver one labelled as a demo.';
+  return 'This site sells from a Mock.shop demo store, whose products are samples and whose checkout is not real, so its website is not delivered as a shop. Connect your Shopify store in Site settings > Shopify, or turn on Allow a demo website there to deliver one labeled as a demo.';
 }
 
 // ---------------------------------------------------------------------------

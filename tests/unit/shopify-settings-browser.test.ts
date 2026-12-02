@@ -215,7 +215,7 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await expect.poll(() => page.getByText('Connected to Harbour Lane.').count()).toBe(1);
     // The site's own connection is tested: no draft is sent.
     expect(await calls('project.shopifyTest')).toEqual([[{}, 'w1']]);
-    expect(await button('Refresh catalogue').count()).toBe(1);
+    expect(await button('Refresh catalog').count()).toBe(1);
   });
 
   it('chooses again, from this store and by its exact ID, a product a component chose from the demo store', async () => {
