@@ -2514,6 +2514,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate('window.__setHold = true');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => panel.locator('button[type="submit"]').innerText()).toContain('Connecting…');
+    // One spinner while it runs: the status line's, not the button's.
+    expect(await panel.locator('button[type="submit"] [role="status"], button[type="submit"] .spinner').count()).toBe(0);
     await page.evaluate('window.__setHold = false; window.__settleSet()');
     // The host key is new: asked about under the button, and nothing is saved until the author trusts it.
     const trust = panel.getByTestId('web-server-trust');
