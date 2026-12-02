@@ -14,7 +14,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
-import { handoverPublicationOf, publishedSiteIn } from '@shared/handover-note';
+import { handoverPublicationOf } from '@shared/handover-note';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, RedirectHost, SourceDoc } from '@shared/types';
 import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
@@ -8642,7 +8642,8 @@ export class Controller {
 
   /**
    * Where the project publishes its website, as a handover note names it (#2655): the host, the account's and the site's
-   * names, and the live address. Null without a target, or when the file holds a token, which is never handed on.
+   * names, the live address, and the deployment the project last published there (#3070). Null without a target, or
+   * when the file holds a token, which is never handed on.
    */
   private async handoverPublication(s: ProjectSession): Promise<HandoverPublication | null> {
     try {
@@ -8653,10 +8654,12 @@ export class Controller {
       const [first, second] = [await read(now), await read(now === 'full' ? 'static' : 'full')];
       const b = first ?? second;
       if (!b) return null;
-      // The address a publish of the same site left, whichever way it went out.
-      const url = (first?.receipt ?? null)?.url ?? [first, second].find((x) => x && x.provider === b.provider && x.kind === b.kind && x.siteId === b.siteId && x.accountId === b.accountId && x.receipt)?.receipt?.url;
-      if (holdsSecretValue([b.accountName ?? '', b.siteName, url ?? ''].join('\n'), await this.hostingCredentials.values())) return null;
-      return { provider: b.provider, kind: b.kind, siteName: b.siteName, ...(b.accountName && b.accountName !== b.accountId ? { accountName: b.accountName } : {}), ...(url ? { url } : {}) };
+      // The address and deployment a publish of the same site left, whichever way it went out.
+      const receipt = first?.receipt ?? [first, second].find((x) => x && x.provider === b.provider && x.kind === b.kind && x.siteId === b.siteId && x.accountId === b.accountId && x.receipt)?.receipt;
+      const url = receipt?.url;
+      const deployId = receipt?.deployId;
+      if (holdsSecretValue([b.accountName ?? '', b.siteName, url ?? '', deployId ?? ''].join('\n'), await this.hostingCredentials.values())) return null;
+      return { provider: b.provider, kind: b.kind, siteName: b.siteName, ...(b.accountName && b.accountName !== b.accountId ? { accountName: b.accountName } : {}), ...(url ? { url } : {}), ...(deployId ? { deployId } : {}) };
     } catch {
       return null;
     }
@@ -9318,10 +9321,9 @@ export class Controller {
         const made = this.hostingMade.get(Controller.targetKey({ provider: t.provider!, accountId: t.accountId!, kind: t.kind!, siteId: t.siteId! }));
         const own = !live || here.some((b) => ownDeployIds(b).includes(live.deployId)) || (made?.projectId === owner.projectId && made.deployId === live.deployId);
         if (!own && o.replaceLive !== live.deployId) {
-          // Or the site the handover note names (#3070): what its author published there is this website, handed on
-          // without the deploy record, which stays with the folder it was written in. Chosen without asking.
-          handedOverAs = await this.handedOverSite(s, access, t as HostingBinding, live.url);
-          if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
+          // Or what the handover note says the project last published there (#3070): this website, handed on without
+          // the deploy record, which stays with the folder it was written in. Chosen without asking.
+          handedOverAs = Controller.handedOverLive(s, t as HostingBinding, live.deployId);
           if (handedOverAs === null) return Controller.liveAsked('live-elsewhere', t.siteName!, live);
         }
         replaces = live?.deployId ?? null;
@@ -9363,37 +9365,15 @@ export class Controller {
   }
 
   /**
-   * Whether `t` is the site the open project's handover note says it was published to (#2655, #3070): the one that note
-   * names among the sites the connection reaches now, found as the host's list in the editor finds it (publishedSiteIn),
-   * by the host's own names and address rather than what the editor sent. Found in the account the note names; or, with
-   * no account named, at the address it gives, as listed or as served now (`liveUrl`). Any doubt (no note, another name,
-   * the same name twice, no account and no address to go by, a list that could not be read) is no. The note's record,
-   * as it was when found (to check it is unchanged when the target is saved), or null.
+   * Whether `t`, serving `deployId`, is where the open project's handover note says it was published (#2655), still
+   * serving the deployment the project last published there (#3070): the host's own ID for it, which no other site
+   * serves. The note's record as it is (to check it is unchanged when the target is saved), or null: another site, or
+   * one published to since, is asked about as any is.
    */
-  private async handedOverSite(s: ProjectSession, access: { adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; secrets: string[] }, t: Pick<HostingBinding, 'provider' | 'accountId' | 'kind' | 'siteId' | 'siteName'>, liveUrl: string | null | undefined): Promise<string | null> {
+  private static handedOverLive(s: ProjectSession, t: Pick<HostingBinding, 'provider' | 'kind' | 'siteName'>, deployId: string): string | null {
     const published = handoverPublicationOf(s.state.handover?.published);
-    if (!published || published.provider !== t.provider || published.kind !== t.kind || published.siteName !== t.siteName) return null;
-    try {
-      const listed = await access.adapter.listSites(access.token);
-      const sites = (Array.isArray(listed?.sites) ? listed.sites : []).map((site) => this.shownSite(access.adapter.id, site, access.secrets)).filter((site): site is HostingSite => !!site);
-      const accounts = this.shownAccounts(access.adapter.id, listed?.accounts, access.secrets);
-      const found = publishedSiteIn(published, t.provider, sites, new Map(accounts.map((a) => [a.id, a.name])));
-      if (!found || found.accountId !== t.accountId || found.kind !== t.kind || found.id !== t.siteId) return null;
-      const host = (url: string | null | undefined) => {
-        try {
-          return url ? new URL(url).host : '';
-        } catch {
-          return '';
-        }
-      };
-      // The account's name is the host's own. Without one, a site of that name anywhere the token reaches is only
-      // the note's at its address: a custom domain added since, say, is asked about once.
-      const at = host(published.url);
-      const known = !!published.accountName || (!!at && [host(found.url), host(liveUrl)].includes(at));
-      return known ? JSON.stringify(published) : null;
-    } catch {
-      return null;
-    }
+    if (!published?.deployId || published.provider !== t.provider || published.kind !== t.kind || published.siteName !== t.siteName || published.deployId !== deployId) return null;
+    return JSON.stringify(published);
   }
 
   /** Who a web server folder's credential is kept for: the project in its folder, and the server account and folder. */
