@@ -37,6 +37,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
 import type { WebPageHost, WebPageRead } from '@agent/web-page-tool';
+import type { SiteMapRead } from '@agent/site-map-tool';
 import type { EndpointFile } from '@shared/endpoints';
 import { sourceConversionKey, sourceFingerprint } from '@shared/sources';
 
@@ -152,8 +153,13 @@ interface Case {
 /** A web page the author named (#3270), as the main process reads it: any other address is not found. */
 const webPagesOf = (): WebPageHost => {
   let named = false;
-  return { name: (text) => void (named ||= text.includes('https://acme.com/')), named: () => named, read: webPageOf };
+  return { name: (text) => void (named ||= text.includes('https://acme.com/')), named: () => named, read: webPageOf, map: siteMapOf, grant: () => undefined };
 };
+/** A site the author named (#3282), as the main process maps it: any other is not found. */
+const siteMapOf = async (url: string): Promise<SiteMapRead> =>
+  url === 'https://acme.com/'
+    ? { ok: true, site: { origin: 'https://acme.com', title: 'Acme', pages: [{ url: 'https://acme.com/', path: '/', title: 'Acme', source: 'nav' }], sitemaps: [], failed: [], offSite: 0, partial: null } }
+    : { ok: false, kind: 'failed', message: 'The site could not be found.' };
 const webPageOf = async (url: string): Promise<WebPageRead> =>
   url === 'https://acme.com/'
     ? { ok: true, page: { url, status: 200, title: 'Acme', description: '', language: 'en', canonical: '', openGraph: {}, headings: [], navigation: [], links: [], images: [], stylesheets: [], fonts: [], text: 'Anvils.', cutShort: false } }
@@ -323,6 +329,7 @@ const CASES = {
   request_tools: { where: 'ask', request: 'What is on the home page?', ok: () => ({ groups: ['download'] }), fail: () => ({ groups: ['nothing'] }), code: 'INVALID_ARGUMENT' },
   open_in_editor: { where: 'ask', request: 'Open Site Styles', ok: () => ({ view: 'site_styles' }), fail: () => ({ view: 'entry', target: 'Nowhere at all' }), code: 'INVALID_ARGUMENT' },
   fetch_web_page: { where: 'ask', request: 'What do https://acme.com/ and https://acme.com/gone say?', ok: () => ({ url: 'https://acme.com/' }), fail: () => ({ url: 'https://acme.com/gone' }), code: 'VALIDATION_FAILED' },
+  map_website: { where: 'ask', request: 'Which pages do https://acme.com/ and https://gone.com/ have?', ok: () => ({ url: 'https://acme.com/', exclude: ['/forums/'] }), fail: () => ({ url: 'https://gone.com/' }), code: 'VALIDATION_FAILED' },
   read_attached_file: { where: 'ask', context: { textFiles: [NOTES_FILE] }, ok: () => ({ fileId: NOTES_FILE.id }), fail: () => ({ fileId: 'tf_missing' }), code: 'INVALID_ARGUMENT' },
   // A file the author asked to save (#1926), made from a question as from an edit: JSON that does not parse is refused.
   create_download: { where: 'ask', request: 'Export the pages as a JSON file I can download', ok: () => ({ filename: 'pages', format: 'json', content: '[{"title":"Home"}]' }), fail: () => ({ filename: 'pages', format: 'json', content: '[{"title":' }), code: 'INVALID_ARGUMENT' },
@@ -488,6 +495,7 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     revision: () => session.revision,
     attachedFile: (id) => (id === NOTES_FILE.id ? NOTES_FILE : null),
     webPages: { read: webPageOf, room: () => 8000, took: () => undefined },
+    siteMaps: { map: siteMapOf, grant: () => undefined, room: () => 8000, took: () => undefined },
     makeDownload: (f) => ({ ok: true, file: { id: 'gf_envelope', name: f.name, format: f.format, bytes: f.bytes } }),
     diagnostics: () => session.diagnostics(),
     apply: (operations, expectedRevision, label, key, grants) =>

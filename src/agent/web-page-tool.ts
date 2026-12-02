@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { textFilePart } from '@shared/chat-text-files';
 import { toolError, type ToolOutcome } from './result';
+import type { SiteMapRead } from './site-map-tool';
 
 /** A page as the main process read it (main/web-page). */
 export interface WebPage {
@@ -42,6 +43,10 @@ export interface WebPageHost {
   /** Whether the author has named any. */
   named(): boolean;
   read(url: string): Promise<WebPageRead>;
+  /** Map the pages of a site the author named (#3282), kept for the run: `url` is its home page or any address on it. */
+  map(url: string): Promise<SiteMapRead>;
+  /** Let read take these addresses of a site mapped in this run: those a map's result showed. Any other is passed over. */
+  grant(urls: readonly string[]): void;
 }
 
 const PARTS = ['text', 'headings', 'navigation', 'links', 'images'] as const;

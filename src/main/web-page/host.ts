@@ -6,14 +6,18 @@
  * root page of each site), and links the pages it read gave to the same site, each exactly as given. That is decided
  * before anything is asked, a name looked up included.
  */
+import type { SiteMapRead } from '@agent/site-map-tool';
 import type { WebPage, WebPageHost, WebPageRead } from '@agent/web-page-tool';
 import { tldts } from '../lazy-packages';
 import { extractWebPage } from './extract';
 import { fetchPage, WebPageError, type FetchPageOptions } from './fetch';
+import { mapSite } from './sitemap';
 
 /** The most pages one run asks for, and the most addresses it may be allowed. */
 const MAX_FETCHES = 40;
 const MAX_ALLOWED = 5000;
+/** The most a run reads to map sites (#3282): home pages, robots.txt files and sitemaps, apart from the pages it reads. */
+const MAX_DISCOVERY = 32;
 
 /** A host without its leading "www.", which a site answers with or without. */
 const site = (u: URL): string => u.hostname.replace(/\.$/, '').replace(/^www\./, '');
@@ -63,7 +67,7 @@ export function addressesIn(text: string): URL[] {
   return out;
 }
 
-export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptions, 'signal' | 'redirect'> = {}): WebPageHost {
+export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptions, 'signal' | 'redirect' | 'kind'> & { mapMs?: number } = {}): WebPageHost {
   /** What may be asked, exactly as given, and which of them an address written a little differently means. */
   const allowed = new Set<string>();
   const alias = new Map<string, string>();
@@ -71,6 +75,10 @@ export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptio
   const pages = new Map<string, WebPage>();
   const finals = new Map<string, WebPage>();
   let fetches = 0;
+  /** The sites mapped, by the home page asked, and every page they listed. */
+  const maps = new Map<string, Promise<SiteMapRead>>();
+  const mapped = new Set<string>();
+  let discoveries = 0;
   const allow = (url: URL, first = false) => {
     const href = exact(url);
     if (href.length > 2048 || (allowed.size >= MAX_ALLOWED && !allowed.has(href))) return;
@@ -87,6 +95,35 @@ export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptio
       }
     },
     named: () => allowed.size > 0,
+    map(address): Promise<SiteMapRead> {
+      if (!URL.canParse(address)) return Promise.resolve({ ok: false, kind: 'failed', message: 'That is not a web address. Send the site’s home page, starting with https:// or http://.' });
+      const asked = new URL(address);
+      if (asked.protocol !== 'http:' && asked.protocol !== 'https:') return Promise.resolve({ ok: false, kind: 'refused', message: 'Only http:// and https:// sites can be mapped.' });
+      if (asked.username || asked.password) return Promise.resolve({ ok: false, kind: 'refused', message: 'An address that signs in (user:password@) cannot be read.' });
+      // Only a site the author named: its home page is allowed with any address on it they wrote.
+      const home = new URL('/', asked);
+      const href = allowed.has(exact(home)) ? exact(home) : alias.get(keyOf(home));
+      if (!href || new URL(href).pathname !== '/' || new URL(href).search) return Promise.resolve({ ok: false, kind: 'refused', message: 'Only a site the author named in their own messages can be mapped. Ask the author for its address.' });
+      const had = maps.get(href);
+      if (had) return had;
+      const work = mapSite(new URL(href), { ...opts, signal, take: () => discoveries < MAX_DISCOVERY && ++discoveries > 0 }).then(
+        (site): SiteMapRead => {
+          for (const p of site.pages) mapped.add(p.url);
+          return { ok: true, site };
+        },
+        (e): SiteMapRead => {
+          // One that failed can be asked again: the site may answer next time.
+          maps.delete(href);
+          if (e instanceof WebPageError) return { ok: false, kind: e.kind, message: e.message };
+          throw e;
+        }
+      );
+      maps.set(href, work);
+      return work;
+    },
+    grant(urls) {
+      for (const u of urls) if (mapped.has(u)) allow(new URL(u));
+    },
     async read(address): Promise<WebPageRead> {
       if (!URL.canParse(address)) return { ok: false, kind: 'failed', message: 'That is not a web address. Send the whole address, starting with https:// or http://.' };
       const asked = new URL(address);

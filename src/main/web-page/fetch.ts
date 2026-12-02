@@ -9,7 +9,7 @@ import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { pipeline } from 'node:stream/promises';
-import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
+import { createBrotliDecompress, createGunzip, createInflate, gunzipSync } from 'node:zlib';
 import { addressProblem, hostName, isPublicAddress, onOwnNetwork, NAT64_PROBE, translatedBy } from './address';
 
 /** The most a page may be, as sent and once decompressed. */
@@ -40,6 +40,11 @@ export interface FetchedPage {
 
 export interface FetchPageOptions {
   signal?: AbortSignal;
+  /**
+   * What is read: a web page (HTML or plain text), or a site's robots.txt or sitemap (#3282), which can also be XML or a
+   * gzip file, unpacked within the same limit.
+   */
+  kind?: 'page' | 'sitemap';
   /** Why a redirect from one address to another is not followed, or null. */
   redirect?: (from: URL, to: URL) => string | null;
   timeoutMs?: number;
@@ -85,6 +90,10 @@ async function publicAddresses(u: URL, opts: FetchPageOptions, signal: AbortSign
 }
 
 /** Ask for `u` at `addresses` alone: the name is for the server and its certificate, and is never looked up again. */
+const ACCEPT = { page: 'text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.1', sitemap: 'application/xml,text/xml,text/plain;q=0.9,*/*;q=0.1' };
+/** What a robots.txt or sitemap may be sent as, besides a page's own types: XML, and a gzip file (often with no type of its own). */
+const SITEMAP_TYPES = /^(?:text\/xml|application\/xml|application\/[\w.-]+\+xml|application\/(?:x-)?gzip|application\/octet-stream)$/;
+
 function ask(u: URL, addresses: Address[], opts: FetchPageOptions, signal: AbortSignal): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const req = (u.protocol === 'https:' ? httpsRequest : httpRequest)({
@@ -97,7 +106,7 @@ function ask(u: URL, addresses: Address[], opts: FetchPageOptions, signal: Abort
       signal,
       maxHeaderSize: 32 * 1024,
       lookup: (_host, o, done) => (o.all ? done(null, addresses) : done(null, addresses[0].address, addresses[0].family)),
-      headers: { host: u.host, 'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)', accept: 'text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.1', 'accept-language': 'en;q=0.5,*;q=0.4', 'accept-encoding': 'gzip, deflate, br' }
+      headers: { host: u.host, 'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)', accept: ACCEPT[opts.kind ?? 'page'], 'accept-language': 'en;q=0.5,*;q=0.4', 'accept-encoding': 'gzip, deflate, br' }
     });
     req.setTimeout(IDLE_MS, () => req.destroy(new WebPageError('failed', 'The site took too long to answer. Try again later, or ask the author for the page’s text.')));
     req.on('response', (res) => {
@@ -129,6 +138,15 @@ function decoderFor(encoding: string) {
       return createBrotliDecompress();
     default:
       throw new WebPageError('failed', 'The site sent the page in a compression that cannot be read.');
+  }
+}
+
+function gunzipped(bytes: Buffer, max: number): Buffer {
+  try {
+    return gunzipSync(bytes, { maxOutputLength: max });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' || e instanceof RangeError) throw tooLarge(max);
+    throw new WebPageError('failed', 'The site sent a gzip file that could not be unpacked.');
   }
 }
 
@@ -198,9 +216,13 @@ export async function fetchPage(address: string, opts: FetchPageOptions = {}): P
     }
     const contentType = String(res.headers['content-type'] ?? '');
     const mime = contentType.split(';')[0].trim().toLowerCase();
-    const html = mime === '' || mime === 'text/html' || mime === 'application/xhtml+xml';
-    if (!html && mime !== 'text/plain' && mime !== 'text/markdown') throw new WebPageError('failed', `That address is not a web page: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}. Only HTML and plain text can be read.`);
-    const bytes = await readBody(res, max, signal);
+    const sitemap = opts.kind === 'sitemap';
+    const html = !sitemap && (mime === '' || mime === 'text/html' || mime === 'application/xhtml+xml');
+    if (sitemap && mime && !SITEMAP_TYPES.test(mime) && !/^text\/(?:plain|html)$|^application\/xhtml\+xml$/.test(mime)) throw new WebPageError('failed', `It is not a sitemap: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}.`);
+    if (!sitemap && !html && mime !== 'text/plain' && mime !== 'text/markdown') throw new WebPageError('failed', `That address is not a web page: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}. Only HTML and plain text can be read.`);
+    const sent = await readBody(res, max, signal);
+    // A sitemap can be a gzip file of its own, whatever it was sent as: unpacked within the same limit.
+    const bytes = sitemap && sent[0] === 0x1f && sent[1] === 0x8b ? gunzipped(sent, max) : sent;
     const body = binary(bytes, contentType) ? null : decode(bytes, contentType, html);
     if (body === null) throw new WebPageError('failed', 'That address is not a web page: it is a binary file. Only HTML and plain text can be read.');
     u.hash = '';

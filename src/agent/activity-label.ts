@@ -322,6 +322,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   read_attached_file: () => 'Reading an attached file',
   // Never which: the address is the model's to write, and can be long or hold a token.
   fetch_web_page: () => 'Fetching a web page',
+  map_website: () => 'Mapping a website',
   create_download: (a) => `Making ${typeof a.filename === 'string' && a.filename.trim() ? `“${a.filename.trim().slice(0, 60)}”` : 'a file to save'}`,
   set_preview: (a, { state }) => previewLabel(a, state),
   step_history: (a) => {

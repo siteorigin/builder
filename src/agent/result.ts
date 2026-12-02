@@ -105,6 +105,7 @@ const MORE: Record<string, string> = {
   read_collection_entry: 'Read the rest from a later offset.',
   read_layout: 'Read one section at a time with read_layout and its nodeId.',
   fetch_web_page: 'Read one part of the page at a time with part and offset.',
+  map_website: 'Read on through the pages with offset, or leave sections out with exclude.',
   audit_seo: 'Audit one page or one pillar, or page through the findings with offset.',
   audit_performance: 'Audit one page with route, or page through the rows with offset.'
 };
