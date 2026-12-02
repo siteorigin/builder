@@ -96,7 +96,7 @@ await noWindowShown('opening the view');
 
 step('the list: pages in the site’s page order, then posts by collection, drafts included');
 const groups = await panel.locator('.seo-group').evaluateAll((els) =>
-  els.map((g) => ({ head: g.querySelector('.seo-group-head')?.textContent, rows: [...g.querySelectorAll('.seo-open')].map((b) => ({ title: b.querySelector('.seo-row-title')?.textContent, address: b.querySelector('.seo-row-address')?.textContent, draft: !!b.querySelector('.badge.amber') })) }))
+  els.map((g) => ({ head: g.querySelector('.seo-group-head')?.textContent, rows: [...g.querySelectorAll('.seo-open')].map((b) => ({ title: b.querySelector('.seo-row-title')?.textContent, address: b.querySelector('.seo-row-address')?.textContent, draft: [...b.querySelectorAll('.badge')].some((x) => x.textContent === 'Draft') })) }))
 );
 assert.deepEqual(
   groups.map((g) => g.head),

@@ -1387,7 +1387,7 @@ export function PagesPanel() {
                     </span>
                     {!solo && (
                       <span className="page-meta">
-                        {draft && <span className="badge amber page-draft">Draft</span>}
+                        {draft && <span className="badge page-draft">Draft</span>}
                         {behind.length > 0 && (
                           <Tooltip side="right" label={crowded ? 'Needs review' : undefined} state={`${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}>
                             <span className={`badge amber page-review${crowded ? ' compact' : ''}`}>{crowded ? <Languages aria-hidden="true" /> : 'Needs review'}</span>

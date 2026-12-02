@@ -26,9 +26,10 @@ const ENTRY = [
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { applyOperations } from ${src('engine/apply')};`,
-  'window.mount = (state, assetUsage) => {',
+  // `extra` goes into the snapshot: its publishing status (#3068).
+  'window.mount = (state, assetUsage, extra) => {',
   '  flushSync(() => useStore.setState({',
-  "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
+  "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null, ...extra }, pageId: state.site.homePageId,",
   "    leftTab: 'posts', post: null, postView: 'write', contentCollection: 'posts'",
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(PostsPanel), h(ConfirmHost))));",
@@ -42,9 +43,12 @@ const ENTRY = [
   "  try { r = applyOperations(s.state, batch.operations); } catch (e) { return { ok: false, revision: s.revision, error: { code: 'VALIDATION_FAILED', message: e.message } }; }",
   '  const revision = s.revision + 1;',
   '  useStore.setState({ snapshot: { ...s, state: r.state, revision } });',
-  "  return { ok: true, revision, results: r.results };",
+  // With History entries when a test asks, so a notice's Undo is offered.
+  "  return { ok: true, revision, results: r.results, ...(window.entryIds ? { entryId: 'h' + revision, workspaceKey: s.workspaceKey } : {}) };",
   '};',
   'window.so = {',
+  '  notices: () => useStore.getState().toasts.map((t) => ({ text: t.text, action: t.action?.label ?? null })),',
+  '  entryIds: () => { window.entryIds = true; },',
   '  snapshot: () => useStore.getState().snapshot,',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   // Another edit landing while the dialog is open, as a save or the assistant's would.
@@ -115,8 +119,8 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
 
   const so = <R = unknown>(name: string, arg?: unknown): Promise<R> => page.evaluate(([name, arg]) => (globalThis as unknown as { so: Record<string, (a: unknown) => unknown> }).so[name](arg), [name, arg] as const) as Promise<R>;
   const project = async () => (await so<{ state: ProjectState }>('snapshot')).state;
-  async function mount(state: ProjectState) {
-    await page.evaluate(([state, usage]) => (globalThis as unknown as { mount(s: unknown, u: unknown): void }).mount(state, usage), [state as unknown, assetUsages(state)] as const);
+  async function mount(state: ProjectState, extra: Record<string, unknown> = {}) {
+    await page.evaluate(([state, usage, extra]) => (globalThis as unknown as { mount(s: unknown, u: unknown, e: unknown): void }).mount(state, usage, extra), [state as unknown, assetUsages(state), extra] as const);
   }
   const row = (title: string) => page.getByRole('option', { name: new RegExp(`^${title}\\b`) });
   const selected = () => page.locator('[role="option"][aria-selected="true"]').evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post));
@@ -209,6 +213,39 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
       ]
     ]);
     expect((await so<string[]>('toasts')).join(' ')).toContain('Published 3 posts');
+  });
+
+  it.each([
+    ['the next export, with no host bound', {}, 'from the next export', 'at the next export', 'in the next export'],
+    [
+      'the bound site once it is updated (#3068)',
+      { publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: 'https://bookshop.netlify.app/', hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state: 'changes' } } },
+      'once bookshop.netlify.app is updated',
+      'once bookshop.netlify.app is updated',
+      'in the next update of bookshop.netlify.app'
+    ]
+  ])('says picked posts published or moved to drafts reach %s, keeping Undo', async (_, extra, from, at, inNext) => {
+    const s = blog();
+    s.collections.posts.entries.en_two.publishedAt = '2099-01-01';
+    await mount(s, extra);
+    await so('entryIds');
+    await page.getByRole('radio', { name: /Drafts/ }).click();
+    await page.getByTestId('collection-options-posts').click();
+    await page.getByRole('menuitem', { name: /Select all 3 shown/ }).click();
+    await expect.poll(selected).toHaveLength(3);
+    await action('Publish');
+    const ask = page.getByRole('dialog', { name: 'Publish 3 posts?' });
+    await ask.getByText(`published now, it is included ${inNext}.`, { exact: false }).waitFor();
+    await ask.getByRole('button', { name: 'Publish now' }).click();
+    await expect.poll(() => so('notices')).toEqual([{ text: `Published 3 posts: they are on the website ${from}.`, action: 'Undo' }]);
+    await page.getByRole('radio', { name: /Published/ }).click();
+    await page.getByTestId('collection-options-posts').click();
+    await page.getByRole('menuitem', { name: /Select all \d+ shown/ }).click();
+    await action('Move to drafts');
+    const moved = async () => (await so<Array<{ text: string; action: string | null }>>('notices')).find((t) => t.text.startsWith('Moved'));
+    await expect.poll(moved).toMatchObject({ action: 'Undo' });
+    expect((await moved())!.text).toMatch(/^Moved \d+ posts to drafts: they come off the website /);
+    expect((await moved())!.text.endsWith(` ${at}.`)).toBe(true);
   });
 
   it('a filter that hides picked posts lets go of them, so nothing hidden is changed', async () => {

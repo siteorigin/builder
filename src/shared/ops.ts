@@ -1090,6 +1090,15 @@ export const OPERATION_SCHEMAS = {
       .describe(
         'What the site says on its own (skip link, menu button, form progress, search, image viewer, and the not-found page\'s notFoundHeading, notFoundMessage and notFoundLinkLabel) in one language. Built in for en, ar, he, es, fr, de, pt, it, nl, ja, zh (Simplified and Traditional) and ko; read_project sections ["visitorText"] shows the wording now. The not-found page reads in the language of the translated Home a missing address is under, and in the site\'s language anywhere else.'
       ),
+    siteText: z
+      .object({
+        language: z.string().max(20).describe('Language code, e.g. "ar": pages in it use this name and description. Not the site\'s own language, which uses name and description.'),
+        name: limited(TEXT_LIMITS.siteName).optional().describe('The site\'s name in this language, ending its pages\' default titles. "" falls back to its primary language\'s ("ar" for "ar-EG"), else the site\'s name.'),
+        description: limited(TEXT_LIMITS.siteDescription).optional().describe('The default search description for pages in this language. "" falls back to its primary language\'s, else the site\'s description.')
+      })
+      .strict()
+      .optional()
+      .describe('The site\'s name and default search description in one of its other languages (projectSummary.site.siteText shows them). Only the pieces given change.'),
     identity: z
       .object({
         kind: z.enum(['Organization', 'LocalBusiness', 'Person']).nullable().optional().describe('Who publishes the site. Unset: described as an organization named after the site.'),

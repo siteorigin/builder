@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { todayDate } from '@shared/dates';
-import { futureDateWarning, futureDraftNote, futurePublishChoice, futurePublishQuestion } from '../../src/renderer/src/lib/posts';
+import { futureDateWarning, futureDraftNote, futurePublishChoice, futurePublishQuestion, websiteUpdate } from '../../src/renderer/src/lib/posts';
 
 const today = '2026-11-27';
 const ask = (date: unknown) => futurePublishQuestion(date, 'post', 'en-GB', today);
@@ -109,5 +109,29 @@ describe('a draft dated ahead (#2808)', () => {
       const entry = { publishedAt: '2099-01-01', draft: draft as boolean };
       expect([futureDraftNote(entry, 'post', today), futureDateWarning(entry, 'post', 'en-GB', today)].filter(Boolean)).toHaveLength(1);
     }
+  });
+});
+
+describe('what Content says a change reaches, with a host bound or not (#3068)', () => {
+  it('says the next export without a host, and the bound site once it is updated with one', () => {
+    expect(websiteUpdate(null)).toEqual({ from: 'from the next export', at: 'at the next export', inNext: 'in the next export', schedule: 'Static exports don’t schedule publishing.' });
+    expect(websiteUpdate('')).toEqual(websiteUpdate(undefined));
+    expect(websiteUpdate('bookshop.netlify.app')).toEqual({
+      from: 'once bookshop.netlify.app is updated',
+      at: 'once bookshop.netlify.app is updated',
+      inNext: 'in the next update of bookshop.netlify.app',
+      schedule: 'A future date doesn’t schedule publishing.'
+    });
+  });
+
+  it('names the bound site in the future-date question and warning, and the next export without one', () => {
+    const bound = futurePublishQuestion('2026-11-28', 'post', 'en-GB', today, 'bookshop.netlify.app')!;
+    expect(bound.body).toContain('published now, it is included in the next update of bookshop.netlify.app.');
+    expect(bound.details[0].text).toBe('It is included in the next update of bookshop.netlify.app, dated 28 November 2026.');
+    expect(JSON.stringify(bound)).not.toContain('export');
+    expect(futurePublishQuestion('2026-11-28', 'post', 'en-GB', today, null)).toEqual(ask('2026-11-28'));
+    const entry = { publishedAt: '2099-01-01', draft: false };
+    expect(futureDateWarning(entry, 'post', 'en-GB', today, 'bookshop.netlify.app')).toBe('This post is published, so it is still in the next update of bookshop.netlify.app, dated 1 January 2099.');
+    expect(futureDateWarning(entry, 'post', 'en-GB', today)).toBe('This post is published, so it is still in the next export, dated 1 January 2099.');
   });
 });

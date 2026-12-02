@@ -26,6 +26,7 @@ import { handoverNote } from '@shared/handover-note';
 import { isTaskOp, projectTasks } from '@shared/tasks';
 import { isPageStructuredType, STRUCTURED_FACTS } from '@shared/page-structured-data';
 import { integration, isIntegrationId, type IntegrationId } from '@shared/integrations';
+import { SITE_TEXT_KEYS, ownSiteTextFor } from '@shared/site-text';
 
 /**
  * A typed edit made while the AI is working is held, not dropped. Each operation it is made of names one
@@ -83,6 +84,13 @@ function visitorTextRead(state: ProjectState, language: string, keys: string[]):
   const own: Record<string, string> = ownVisitorTextFor(state.site, language);
   const value = (key: string) => has(own, key);
   return keys.length === 1 ? value(keys[0]) : Object.fromEntries(keys.map((k) => [k, value(k)]));
+}
+
+/** The site's name or description (or both) in a language, as the site keeps them whatever case the language is under. */
+function siteTextRead(state: ProjectState, patch: { language: string; name?: string; description?: string }): unknown {
+  const own = ownSiteTextFor(state.site, patch.language);
+  const pieces = SITE_TEXT_KEYS.filter((k) => patch[k] !== undefined);
+  return pieces.length === 1 ? own[pieces[0]] : Object.fromEntries(pieces.map((k) => [k, own[k]]));
 }
 
 /** The identity fields a `site.update` writes. */
@@ -260,6 +268,8 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       if (op.holdingMessage !== undefined) fields.holdingMessage = state.site.holdingPage?.message;
       // Visitor text is read piece by piece, so wording typed for one piece never waits on a change to another.
       if (op.visitorText) fields.visitorText = visitorTextRead(state, op.visitorText.language, Object.keys(op.visitorText.text));
+      // So is the site's name and description in another language, piece by piece.
+      if (op.siteText) fields.siteText = siteTextRead(state, op.siteText);
       // So is who publishes it: a held name waits on no change to the profiles. A field belongs to the publisher it was
       // typed for, though: one cleared, or made another kind, meanwhile is a conflict, never recreated by the field.
       if (op.identity !== undefined) {
@@ -635,6 +645,8 @@ export function fieldKey(operations: EditOperation[]): string {
           if (op.type === 'token.set' && k === 'value' && v && typeof v === 'object' && !Array.isArray(v) && !('token' in v)) return [k, Object.keys(v).sort()];
           // Visitor text is set piece by piece, in one language at a time: each piece in each language is its own field.
           if (op.type === 'site.update' && k === 'visitorText' && op.visitorText) return [k, op.visitorText.language.toLowerCase(), Object.keys(op.visitorText.text).sort()];
+          // So is the site's name and description in another language: each piece in each language is its own field.
+          if (op.type === 'site.update' && k === 'siteText' && op.siteText) return [k, op.siteText.language.toLowerCase(), SITE_TEXT_KEYS.filter((p) => op.siteText![p] !== undefined)];
           // Who publishes the site is set field by field: each is its own; clearing it all writes every one.
           if (op.type === 'site.update' && k === 'identity') return [k, op.identity ? identityKeys(op.identity) : null];
           // And which search the site runs, setting by setting.
@@ -701,6 +713,11 @@ export function typedText(op: EditOperation): string | null {
     if (key === 'font') return shownValue((o.font as { family?: unknown } | undefined)?.family);
     if (key === 'visitorText') {
       const text = Object.values((o.visitorText as { text?: Record<string, unknown> } | undefined)?.text ?? {});
+      return text.length === 1 ? shownValue(text[0]) : null;
+    }
+    if (key === 'siteText') {
+      const patch = o.siteText as Record<string, unknown> | undefined;
+      const text = SITE_TEXT_KEYS.map((k) => patch?.[k]).filter((v) => v !== undefined);
       return text.length === 1 ? shownValue(text[0]) : null;
     }
     if (key === 'identity' || key === 'structuredData' || key === 'verification') {

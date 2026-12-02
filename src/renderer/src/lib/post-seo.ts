@@ -64,6 +64,12 @@ export const seoSlugKey = (post: PostRef) => `seo:entry:${post.collectionId}:${p
  * shows it. Text the project has caught up with since (an Undo) is nothing unsaved, and is let go here, as the field
  * would on showing it, so it never stands in the way again.
  */
+/** Whether the view keeps slug text for the post that its saved slug doesn't say, only looked up: safe while rendering. */
+export function seoSlugKept(workspaceKey: string | undefined, post: PostRef, slug: string): boolean {
+  const kept = keptDraft(keptField(workspaceKey, seoSlugKey(post)));
+  return !!kept && normalizeRoute(kept.text).slice(1, -1) !== slug;
+}
+
 export function seoSlugUnsaved(workspaceKey: string | undefined, post: PostRef, slug: string): boolean {
   const field = keptField(workspaceKey, seoSlugKey(post));
   const kept = keptDraft(field);

@@ -460,12 +460,29 @@ function isFutureDay(publishedAt: unknown, today: string): publishedAt is string
 }
 
 /**
+ * When a change to an entry reaches the website (#3068): with a host the project publishes to in one click
+ * (`publishStatus.hostTarget`), once its site (`site`, as the toolbar names it) is updated; without one, at the next
+ * export. `from` and `at` end "it is on the website …" and "it comes off the website …"; `inNext` ends "it is included
+ * …"; `schedule` says a date ahead holds nothing back.
+ */
+export interface WebsiteUpdate {
+  from: string;
+  at: string;
+  inNext: string;
+  schedule: string;
+}
+export function websiteUpdate(site?: string | null): WebsiteUpdate {
+  if (!site) return { from: 'from the next export', at: 'at the next export', inNext: 'in the next export', schedule: 'Static exports don’t schedule publishing.' };
+  return { from: `once ${site} is updated`, at: `once ${site} is updated`, inNext: `in the next update of ${site}`, schedule: 'A future date doesn’t schedule publishing.' };
+}
+
+/**
  * What the Publication date of an entry already on the website says when it is after `today` (#1317): moving the date
  * ahead holds nothing back. Null for a draft, which Publish asks about itself, and for a date today or earlier.
  */
-export function futureDateWarning(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, noun: string, language: string | undefined, today: string): string | null {
+export function futureDateWarning(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, noun: string, language: string | undefined, today: string, site?: string | null): string | null {
   if (entry.draft !== false || !isFutureDay(entry.publishedAt, today)) return null;
-  return `This ${noun} is published, so it is still in the next export, dated ${formatCalendarDate(entry.publishedAt, language)}.`;
+  return `This ${noun} is published, so it is still ${websiteUpdate(site).inNext}, dated ${formatCalendarDate(entry.publishedAt, language)}.`;
 }
 
 /**
@@ -480,21 +497,22 @@ export function futureDraftNote(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, 
 
 /**
  * What Publish asks first when the post is dated after `today` (#1115): nothing makes the website wait for that day,
- * so a post published now is included in the next export. Null for a post dated today or earlier,
- * or without a valid date.
+ * so a post published now is included in the next export, or the next update of `site` when it publishes to a host
+ * (#3068). Null for a post dated today or earlier, or without a valid date.
  */
-export function futurePublishQuestion(publishedAt: unknown, noun: string, language: string | undefined, today: string): FuturePublishQuestion | null {
+export function futurePublishQuestion(publishedAt: unknown, noun: string, language: string | undefined, today: string, site?: string | null): FuturePublishQuestion | null {
   if (!isFutureDay(publishedAt, today)) return null;
   const day = formatCalendarDate(publishedAt, language);
+  const { inNext } = websiteUpdate(site);
   return {
     title: `Publish this ${noun} dated ${day}?`,
-    body: `This ${noun} is dated ${day}, which has not come yet. Nothing holds it back until then: published now, it is included in the next export.`,
+    body: `This ${noun} is dated ${day}, which has not come yet. Nothing holds it back until then: published now, it is included ${inNext}.`,
     confirmLabel: 'Publish now',
     cancelLabel: 'Keep as draft',
     tone: 'neutral',
     icon: 'warning',
     subject: day,
-    details: [{ kind: 'risk', text: `It is included in the next export, dated ${day}.` }]
+    details: [{ kind: 'risk', text: `It is included ${inNext}, dated ${day}.` }]
   };
 }
 
@@ -550,8 +568,8 @@ export function publishFindings(state: ProjectState, collection: Collection, ent
  * `today` folded in as one more line, so the author answers once. A date ahead alone asks `futurePublishQuestion` as it
  * always has; nothing to say publishes at once (null). The answers mean what `futurePublishChoice` says.
  */
-export function publishReview(state: ProjectState, collection: Collection, entry: EntryDoc, noun: string, language: string | undefined, today: string): PublishReviewQuestion | FuturePublishQuestion | null {
-  const future = futurePublishQuestion(entry.publishedAt, noun, language, today);
+export function publishReview(state: ProjectState, collection: Collection, entry: EntryDoc, noun: string, language: string | undefined, today: string, site?: string | null): PublishReviewQuestion | FuturePublishQuestion | null {
+  const future = futurePublishQuestion(entry.publishedAt, noun, language, today, site);
   const findings = publishFindings(state, collection, entry, noun);
   if (!findings.length) return future;
   const details: PublishReviewQuestion['details'] = [];
@@ -562,7 +580,7 @@ export function publishReview(state: ProjectState, collection: Collection, entry
   const risky = details.some((d) => d.kind === 'risk');
   return {
     title: risky ? `Publish this ${noun} as it is?` : `Publish this ${noun}?`,
-    body: 'Once published, it goes on the website at the next export.',
+    body: `Once published, it goes on the website ${websiteUpdate(site).at}.`,
     confirmLabel: risky ? 'Publish anyway' : `Publish ${noun}`,
     cancelLabel: 'Keep as draft',
     tone: 'neutral',

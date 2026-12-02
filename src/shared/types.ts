@@ -1314,6 +1314,12 @@ export interface SiteDoc {
    */
   visitorText?: Record<string, Record<string, string>>;
   /**
+   * The site's name and default search description in its other languages, by lower-case language code
+   * (src/shared/site-text.ts): a page in one of them ends its default title with that name and falls back to that
+   * description. The site's own language uses `name` and `description`; a language left out uses them too.
+   */
+  siteText?: Record<string, SiteTextFields>;
+  /**
    * What the website offers AI agents beside its pages (src/shared/llms.ts): the llms.txt index of its pages and entries,
    * on unless this is false (off unless it is true while `crawlerPolicy` keeps AI search and AI assistants out); llms-full.txt, every one of them in one file, while true; a Markdown copy beside each one
    * (`/about/index.html.md`), while true; and the short summary the index opens with, else the site's description.
@@ -1393,6 +1399,12 @@ export interface SiteDoc {
    * published website writes each one's <meta> tag. Kept only while one is set.
    */
   verification?: SiteVerification;
+}
+
+/** The site's name and default search description in one of its other languages; a piece left out is the site's own. */
+export interface SiteTextFields {
+  name?: string;
+  description?: string;
 }
 
 /** A site's search engine verification codes, each the bare code its service gave. */

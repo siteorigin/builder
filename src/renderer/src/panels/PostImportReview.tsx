@@ -84,7 +84,7 @@ function PostRow({ p, language }: { p: PostImportPreviewPost; language?: string 
     <li className={`import-review-row post-import-row${p.draft ? ' draft' : ''}`} data-testid="post-import-row">
       <div className="import-review-name">
         <b>{p.title}</b>
-        {p.draft && <span className="badge amber">Draft</span>}
+        {p.draft && <span className="badge">Draft</span>}
       </div>
       <PostMeta p={p} language={language} />
       <ul className="post-import-notes">
@@ -107,7 +107,7 @@ function PlainPostRow({ p, language, full }: { p: PostImportPreviewPost; languag
     <li className={`post-import-line${p.draft ? ' draft' : ''}${full ? ' full' : ''}`} data-testid="post-import-row">
       <span className="post-import-line-title">
         <b>{p.title}</b>
-        {p.draft && <span className="badge amber">Draft</span>}
+        {p.draft && <span className="badge">Draft</span>}
       </span>
       {full ? (
         <span className="post-import-line-more">
@@ -189,7 +189,7 @@ function PageRow({ p }: { p: PostImportPreviewPage }) {
     <li className={`import-review-row post-import-row${p.draft ? ' draft' : ''}`} data-testid="post-import-page-row">
       <div className="import-review-name">
         <b>{p.title}</b>
-        {p.draft && <span className="badge amber">Draft</span>}
+        {p.draft && <span className="badge">Draft</span>}
       </div>
       <span className="import-review-meta">{pageMeta(p)}</span>
       <ul className="post-import-notes">
@@ -209,7 +209,7 @@ function PlainPages({ pages }: { pages: PostImportPreviewPage[] }) {
         <li key={i} className={`post-import-line${p.draft ? ' draft' : ''} full`} data-testid="post-import-page-row">
           <span className="post-import-line-title">
             <b>{p.title}</b>
-            {p.draft && <span className="badge amber">Draft</span>}
+            {p.draft && <span className="badge">Draft</span>}
           </span>
           {/* Its whole address and the one it had, wrapping rather than cut short. */}
           <span className="post-import-line-more">
