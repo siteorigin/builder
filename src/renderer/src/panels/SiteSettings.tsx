@@ -14,19 +14,20 @@ import { SiteDetailsFields } from './SiteDetails';
 import { ProjectSettingsFields } from './ProjectSettings';
 import { SiteSettingsSections } from './SiteSettingsSections';
 import { siteDetailsScope } from './site-details';
+import { siteVisibilityScope } from './SiteVisibility';
 import { Tooltip } from '../components/Tooltip';
 import './SiteSettings.css';
 
 /** What each group says about itself above its fields, in the workspace. */
 const INTRO: Record<SiteSettingsGroup, string> = {
-  details: 'The website’s own name and description, where it is published, its language, the pictures browsers and link previews show for it, and who publishes it.',
-  project: 'Private to this project and never part of the website: what it is for, the notes the AI reads on every request, the note for whoever it is handed to, and whether its design is locked.',
-  visibility: 'What visitors, search engines and AI agents may see of the website, and the codes that prove it is yours.',
-  search: 'Whether the website has its own search, and where it looks.',
-  redirects: 'Where an address the website used to have, or has moved from, now leads.',
-  code: 'Analytics and other services the website loads, and the code you add to every page.',
+  details: 'How the website names and describes itself, where it lives, and who publishes it.',
+  project: 'Private to this project and never part of the website.',
+  visibility: 'Who can open the website, and what search engines and AI tools may read.',
+  search: 'The search box visitors use on the website.',
+  redirects: 'Old addresses, and where they send visitors now.',
+  code: 'Analytics, and code added to every page.',
   deployment: 'How the website is built to be published, and the endpoints it answers to.',
-  text: 'The words the website says for itself in each language, and the page visitors get at an address it does not have.'
+  text: 'The words the website says for itself, and the page at an address it does not have.'
 };
 
 /** The groups offered now (see siteSettingsGroups), in the list's order. */
@@ -49,6 +50,9 @@ const useShownGroup = (): SiteSettingsGroup =>
 export function SiteSettingsPanel() {
   // Where the site lives, or who publishes it, under Site details' name once it is set (see siteDetailsScope).
   const scope = useStore((s) => (s.snapshot ? siteDetailsScope(s.snapshot.state.site) : undefined));
+  // Who can see the site, under Search visibility, while it is anything but public and listed: the state an author most
+  // needs to see without opening the group.
+  const hidden = useStore((s) => (s.snapshot ? siteVisibilityScope(s.snapshot.state.site) : undefined));
   const shown = useShownGroup();
   // The groups with something to show: Deployment and API endpoints come and go with Developer mode, the site's build target
   // and a live session's guest (see siteSectionShown), the website's own with Content mode, which the list follows.
@@ -62,7 +66,7 @@ export function SiteSettingsPanel() {
         {groups.map((g) => (
           <button key={g.id} type="button" className="ssg-row" data-group={g.id} aria-current={g.id === shown ? 'true' : undefined} onClick={() => openSiteSettings(null, { group: g.id, control: `#site-settings-${g.id}` })}>
             <span className="ssg-label">{g.label}</span>
-            <span className="ssg-description">{(g.id === 'details' && scope) || g.description}</span>
+            {g.id === 'visibility' && hidden ? <span className="ssg-description ssg-state">{hidden}</span> : <span className="ssg-description">{(g.id === 'details' && scope) || g.description}</span>}
           </button>
         ))}
       </nav>
@@ -80,6 +84,7 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
   const built = useRef<{ opening?: string; groups: Set<SiteSettingsGroup> }>({ opening, groups: new Set() });
   if (built.current.opening !== opening) built.current = { opening, groups: new Set() };
   built.current.groups.add(group);
+  const groups = SITE_SETTINGS_GROUPS.filter((g) => built.current.groups.has(g.id));
   // Said in the status region: a wording put back, which happens where focus is not.
   const [said, setSaid] = useState('');
   const say = useCallback((text: string) => setSaid((prev) => (prev === text ? `${text} ` : text)), []);
@@ -111,9 +116,14 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
   }, [group, shown]);
   return (
     <section className="site-settings-view" aria-label="Site settings" ref={root}>
+      {/* The bar names the group shown, under the sidebar's Site settings, and stays in view while its fields scroll. */}
       <div className="ssv-bar">
         <Settings2 aria-hidden="true" />
-        <h2 className="ssv-title">Site settings</h2>
+        {groups.map((g) => (
+          <h2 key={g.id} className="ssv-title" id={`site-settings-${g.id}`} tabIndex={-1} hidden={g.id !== group}>
+            {g.label}
+          </h2>
+        ))}
         <Tooltip state="Back to the page. Esc also closes it.">
           <button
             className="btn btn-sm ssv-leave"
@@ -133,11 +143,8 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
         <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {said}
         </div>
-        {SITE_SETTINGS_GROUPS.filter((g) => built.current.groups.has(g.id)).map((g) => (
+        {groups.map((g) => (
           <div key={g.id} className="ssv-group" role="group" aria-labelledby={`site-settings-${g.id}`} data-ssv-group={g.id} data-group={g.id} hidden={g.id !== group}>
-            <h3 className="ssv-group-title" id={`site-settings-${g.id}`} tabIndex={-1}>
-              {g.label}
-            </h3>
             <p className="ssv-group-description">{INTRO[g.id]}</p>
             {g.id === 'details' ? <SiteDetailsFields /> : g.id === 'project' ? <ProjectSettingsFields /> : <SiteSettingsSections group={g.id} say={say} />}
           </div>

@@ -36,7 +36,7 @@ describe('Site visibility', () => {
     expect(open).toContain('Who can see the site');
     expect(open).toContain('id="site-visibility-mode"');
     expect(radios(open)).toEqual([['Public', 'true'], ['Coming soon', 'false'], ['Maintenance', 'false'], ['Password protected', 'false']]);
-    expect(open).toContain('Visitors see the whole website.');
+    expect(open).toContain('Once published, visitors see the whole website.');
     expect(open).not.toContain('data-testid="site-holding-page"');
     const held = shown({ visibility: 'maintenance', holdingPage: { title: 'Back on Monday' } });
     expect(radios(held)).toEqual([['Public', 'false'], ['Coming soon', 'false'], ['Maintenance', 'true'], ['Password protected', 'false']]);
@@ -74,7 +74,7 @@ describe('Site visibility', () => {
   it('while Password protected, takes the password, says where it is checked, and keeps the lock page’s text (#2618)', () => {
     expect(siteVisibilityScope(site({ visibility: 'password' }))).toBe('Password protected');
     const html = shown({ visibility: 'password' });
-    expect(html).toContain('Visitors see a lock page at every address until they enter the password, then the whole website.');
+    expect(html).toContain('Once published, visitors see a lock page at every address until they enter the password, then the whole website.');
     expect(html).toContain('Lock page');
     expect(html).toContain('data-testid="site-password"');
     expect(html).toMatch(/<input[^>]*type="password"[^>]*autoComplete="new-password"|<input[^>]*autocomplete="new-password"[^>]*type="password"|type="password"/);

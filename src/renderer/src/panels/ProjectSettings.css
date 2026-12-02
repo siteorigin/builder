@@ -1,23 +1,22 @@
 @layer components {
   /* Site settings' Project group (#2897): the project's private brief, its handover note and the design lock, in the
-     workspace's one readable column (SiteSettings.css), each part set apart from the next by a rule. */
-  .brief { display: flex; flex-direction: column; gap: 16px; }
-  .brief-fields { display: flex; flex-direction: column; gap: 16px; }
-  /* The notes take a good share of the window and scroll inside themselves. */
-  .brief-fields .brief-notes { height: clamp(160px, 32vh, 360px); max-height: none; field-sizing: fixed; }
+     workspace's one readable column (SiteSettings.css), each part a card of its own. */
+  .brief { display: flex; flex-direction: column; gap: 12px; }
+  .brief-fields { display: flex; flex-direction: column; gap: 14px; }
+  /* The notes start at a few lines and grow with what is written, up to a good share of the window, then scroll. */
+  .brief-fields .brief-notes { height: auto; min-height: 88px; max-height: clamp(200px, 40vh, 420px); field-sizing: content; }
   .brief-fields .field-frame:has(> .brief-notes) { max-height: none; }
-  /* The summary grows with its text and the notes keep their height, so neither is resized by hand. */
+  /* Both grow with their text, so neither is resized by hand. */
   .brief :is(.textarea, .field-frame) { resize: none; }
   /* The notes keep far more than the AI reads (agent/brief.ts), so their count, inside the box like any other, waits
      for the storage limit to near. */
   .brief .brief-notes + .field-count.quiet { visibility: hidden; }
   /* The handover note (#2406), which unlike the brief goes with the project, and the way back to the project as it was
      handed over. */
-  .brief-fields.brief-handover { gap: 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+  .brief-fields.brief-handover { gap: 10px; }
   .brief-handover-show { align-self: flex-start; }
   .brief-recovery .link-btn { display: inline-flex; align-items: center; gap: 6px; }
   .brief-recovery svg { width: 14px; height: 14px; flex: none; }
   /* The design lock (Content mode, #2403): how the project opens for editing. */
-  .brief-content-mode { padding-top: 16px; border-top: 1px solid var(--border); }
   .brief-content-mode:focus:not(:focus-visible) { outline: none; }
 }

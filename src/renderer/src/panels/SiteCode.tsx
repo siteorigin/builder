@@ -6,11 +6,16 @@ import { readVerification, VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES, verifi
 import { DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
 import type { SiteSettingsSection } from '@shared/api';
 import { revealSiteSection } from '../lib/site-settings';
+import { setState } from '../store';
 
 /** What the Integrations section's closed heading says: how many are added, and whether visitors are asked first. */
 export function integrationsScope(site: SiteDoc): string | undefined {
-  const n = addedIntegrations(site).length;
-  return [n ? `${n} added` : '', asksConsent(site) ? 'asks for consent' : ''].filter(Boolean).join(', ') || undefined;
+  // Named while one or two are added, so the closed heading says which; counted past that.
+  const names = addedIntegrations(site).map((id) => INTEGRATIONS.find((i) => i.id === id)?.name ?? id);
+  const added = names.length > 2 ? `${names.length} added` : names.join(' and ');
+  // Consent is said as what visitors meet: a banner only once something waits for it.
+  const consent = asksConsent(site) ? (waitingFor(site).length ? 'asks for consent' : 'consent on, nothing waiting') : '';
+  return [added, consent].filter(Boolean).join(', ') || undefined;
 }
 
 /** What waits for a visitor's consent on a site that asks: the integrations that run, then what the head code holds back. */
@@ -86,14 +91,29 @@ function CodeField({ id, label, info, value: saved, check, limit, rows, placehol
  */
 export function SiteCodeFields({ site, developer, onChange }: { site: SiteDoc; developer: boolean; onChange: (patch: Record<string, unknown>) => unknown }) {
   const has = hasCode(site.headCode) || hasCode(site.globalCss);
-  if (!developer && !has) return <p className="site-code-note">Turn on Developer mode in App settings to add your own head code and CSS to the website.</p>;
+  if (!developer && !has)
+    return (
+      <p className="site-code-note">
+        Head code and CSS of your own are added with Developer mode on.{' '}
+        <button type="button" className="link-btn" onClick={openDeveloperMode}>
+          Open App settings
+        </button>
+      </p>
+    );
   return (
     <>
-      {!developer && <p className="site-code-note">Turn on Developer mode in App settings to change this code.</p>}
+      {!developer && (
+        <p className="site-code-note">
+          This code changes with Developer mode on.{' '}
+          <button type="button" className="link-btn" onClick={openDeveloperMode}>
+            Open App settings
+          </button>
+        </p>
+      )}
       <CodeField
         id="site-head-code"
         label="Head code"
-        info="Added to the <head> of every page of the published website: <meta> tags, <link> hints and stylesheets, and <script>s such as analytics. It never runs in the editor, so your own visits are never counted. While the site asks visitors for consent (Integrations), its scripts, early connections, and stylesheets and fonts from other servers wait until they accept: give your own files a path from the site’s root (/…), as a full address counts as another server. Google and Bing verification codes go in Search engine verification, without Developer mode. For styles of your own, use Custom CSS, which loads after the site’s."
+        info="Added to the <head> of every published page, never in the editor, so your own visits are never counted. While the site asks for consent, its scripts and outside resources wait until visitors accept. Verification codes go in Search engine verification."
         value={site.headCode}
         check={headCodeProblem}
         limit={HEAD_CODE_MAX}
@@ -121,6 +141,9 @@ export function SiteCodeFields({ site, developer, onChange }: { site: SiteDoc; d
     </>
   );
 }
+
+/** App settings at Developer mode, where the site's own head code and CSS are turned on. */
+const openDeveloperMode = () => setState({ modal: { kind: 'settings', tab: 'general', focus: 'developer-mode' } });
 
 /** A setting's name inside a sentence: "site ID", "custom domain". */
 const settingName = (field: IntegrationField) => field.label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
@@ -168,9 +191,11 @@ export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange:
         checked={asks}
         onChange={(v) => onChange({ privacyConsent: v })}
         label="Ask visitors for consent"
-        hint={asks ? (waiting.length ? `Waits until a visitor accepts: ${listed(waiting)}.` : 'Nothing here waits for consent yet, so visitors are not asked.') : undefined}
-        info="Shows a banner at the top of the published website asking each visitor before analytics and marketing load. Every integration waits until they accept, as do the head code’s scripts, early connections, and stylesheets and fonts from other servers (not what a <style> or Custom CSS asks for); with Reject, none loads. A Privacy settings button after the footer changes the choice. Change the banner’s words in Visitor text."
+        hint={asks ? (waiting.length ? `Waits until a visitor accepts: ${listed(waiting)}.` : 'Nothing here waits for consent yet, so visitors are not asked.') : 'Turn on to ask each visitor before analytics load.'}
+        info="Integrations, and the head code’s scripts and outside resources, wait until a visitor accepts; with Reject, none loads. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
       />
+      {/* The services, one row each: a list under the switch that governs them all. */}
+      <div className="site-integrations">
       {INTEGRATIONS.map((integration) => {
         const { id, name, summary, working: workingText, fields } = integration;
         const on = added.includes(id);
@@ -200,18 +225,18 @@ export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange:
             <div className="site-integration-head">
               <div className="site-integration-name">
                 <span id={`integration-${id}`}>{name}</span>
-                <span className="site-integration-summary">
+                <span className="site-integration-summary" id={`integration-${id}-summary`}>
                   {working ? workingText : on ? `Added, but not counting visits until its ${broken ? settingName(broken) : 'settings'} ${broken ? 'is' : 'are'} corrected.${otherProblem ? ` ${otherProblem}` : ''}` : summary}
                   {on && integration.cookies && !asks && ' It sets cookies: where visitors must agree first, turn on Ask visitors for consent.'}
                 </span>
               </div>
               {on ? (
-                <button type="button" className="btn btn-sm" onClick={() => (setProblems((all) => Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith(`${id}.`)))), onChange({ integrations: { [id]: null } }))}>
+                <button type="button" className="btn btn-sm" aria-describedby={`integration-${id}-summary`} onClick={() => (setProblems((all) => Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith(`${id}.`)))), onChange({ integrations: { [id]: null } }))}>
                   Remove<span className="sr-only"> {name}</span>
                 </button>
               ) : (
                 adding !== id && (
-                  <button type="button" className="btn btn-sm" disabled={saving} onClick={() => (setAdding(id), setTyped({}), setAddProblem(null))}>
+                  <button type="button" className="btn btn-sm" aria-describedby={`integration-${id}-summary`} disabled={saving} onClick={() => (setAdding(id), setTyped({}), setAddProblem(null))}>
                     Add<span className="sr-only"> {name}</span>
                   </button>
                 )
@@ -280,6 +305,7 @@ export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange:
           </div>
         );
       })}
+      </div>
     </>
   );
 }
