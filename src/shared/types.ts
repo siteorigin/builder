@@ -922,7 +922,7 @@ export interface VariantAxis {
 /** Kinds of element a slot can take besides placed components, as stored: a heading and a paragraph are both text. */
 export type SlotPrimitive = 'element' | 'text' | 'image' | 'link' | 'icon' | 'divider';
 export const SLOT_PRIMITIVES: readonly SlotPrimitive[] = ['element', 'text', 'image', 'link', 'icon', 'divider'];
-export const COMPONENT_CATEGORIES: readonly ComponentCategory[] = ['hero', 'content', 'social-proof', 'conversion', 'media', 'layout', 'shell', 'primitive', 'custom'];
+export const COMPONENT_CATEGORIES: readonly ComponentCategory[] = ['hero', 'content', 'social-proof', 'conversion', 'commerce', 'media', 'layout', 'shell', 'primitive', 'custom'];
 
 /**
  * A place in a component where each placement puts content of its own. With none of `categories`, `componentIds` and
@@ -1054,7 +1054,7 @@ export interface ComponentDefinition {
   insertAs?: 'section' | 'element';
 }
 
-export type ComponentCategory = 'hero' | 'content' | 'social-proof' | 'conversion' | 'media' | 'layout' | 'shell' | 'primitive' | 'custom';
+export type ComponentCategory = 'hero' | 'content' | 'social-proof' | 'conversion' | 'commerce' | 'media' | 'layout' | 'shell' | 'primitive' | 'custom';
 
 // ---------------------------------------------------------------------------
 // Tokens

@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { compile } from 'svelte/compiler';
+import { compile, compileModule } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
 import sharp from 'sharp';
 import type { Page } from 'playwright';
@@ -162,18 +162,22 @@ export async function bundlePages(files: Map<string, string>, pages: string[]): 
           if (id === '$app/paths' || id === '$app/state' || id === '$app/navigation') return `\0${id}`;
           if (importer?.startsWith(GEN) && id.startsWith('.')) {
             const path = posix.join(posix.dirname(importer.slice(GEN.length)), id);
-            if (files.has(path)) return GEN + path;
+            // A module of the site's own may leave its extension out, as the Shopify library's do.
+            const found = [path, `${path}.ts`, `${path}/index.ts`].find((f) => files.has(f));
+            if (found) return GEN + found;
           }
           return null;
         },
         load(id) {
           if (id === '\0entry') return entry;
           if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
-          if (id === '\0$app/state') return "export const page = { route: { id: '/' }, url: new URL('https://site.test/') };";
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const beforeNavigate = () => {};';
+          if (id === '\0$app/state') return "export const page = { route: { id: '/' }, params: {}, state: {}, url: new URL('https://site.test/') }; export const navigating = { type: null };";
+          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const beforeNavigate = () => {}; export const replaceState = () => {};';
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
+          if (path.endsWith('.ts')) return { code: source, moduleType: 'ts' };
+          if (path.endsWith('.svelte.js')) return { code: compileModule(source, { filename: path, generate: 'server' }).js.code, moduleType: 'js' };
           const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true, css: 'injected' }).js.code : source;
           return { code, moduleType: 'js' };
         }
@@ -264,7 +268,8 @@ export async function frameOf(page: Page, ink: string, block: boolean): Promise<
 export async function renderPreviews(pack: ThemePack, files: Map<string, string>, cacheDir: string, opts: { require?: boolean } = {}): Promise<{ previews: Record<string, ComponentPreviews>; bytes: Map<string, Buffer>; drawn: number }> {
   registerPacks([pack]);
   const { state, cases } = withFixedIds(() => previewProject(pack));
-  const generated = generateProject(state);
+  // Shop components draw sample products: a thumbnail reads no store.
+  const generated = generateProject(state, { shopSamples: true });
   const pageFiles = cases.map((c) => pageFile(state.pages[c.pageId]));
   const rendered = await renderPages(generated, pageFiles, { blocks: new Set(pageFiles.filter((_, i) => cases[i].block)) });
   const fontBytes = new Map([...files].filter(([rel]) => rel.startsWith('fonts/')).map(([rel, abs]) => [rel.slice('fonts/'.length), readFileSync(abs)]));

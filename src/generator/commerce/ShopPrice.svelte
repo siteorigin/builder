@@ -31,7 +31,7 @@
 		font-weight: 600;
 	}
 	.shop-price__was {
-		color: var(--so-color-muted, inherit);
+		color: color-mix(in srgb, currentColor 76%, transparent);
 		font-weight: 400;
 	}
 </style>

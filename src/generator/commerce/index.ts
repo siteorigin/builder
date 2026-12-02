@@ -22,14 +22,17 @@ export function shopRuntime(instrument = false): Array<[name: string, source: st
   return SHOP_FILES.map(([name, source]) => [name, (name.endsWith('.svelte') ? `<!-- ${NOTE} -->\n` : `// ${NOTE}\n`) + source.replace(instrument ? MARKS : EDITOR_ONLY, '')]);
 }
 
-/** The store the site is connected to, public values only, and the samples where they are wanted. */
-export function shopConnectionJs(state: ProjectState, samples = false): string {
+/**
+ * The store the site is connected to, public values only, and the samples where they are wanted: `alone` where a block
+ * may be drawn outside the section it belongs in, which then shows them too.
+ */
+export function shopConnectionJs(state: ProjectState, samples: false | 'page' | 'alone' = false): string {
   const c = state.site.shopify;
   return [
     `// ${NOTE}`,
     '// The Shopify store the shop components read. Its token is the public Storefront one, made to be seen by visitors.',
     `export const connection = ${isShopifyConnection(c) ? JSON.stringify(c, null, '\t') : 'null'};`,
-    `export const samples = ${samples ? JSON.stringify(SHOP_SAMPLES) : 'null'};`,
+    `export const samples = ${samples ? JSON.stringify({ ...SHOP_SAMPLES, alone: samples === 'alone' }) : 'null'};`,
     ''
   ].join('\n');
 }

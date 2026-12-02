@@ -108,7 +108,7 @@
 		inset-block-start: var(--so-space-xs, 0.5rem);
 		inset-inline-start: var(--so-space-xs, 0.5rem);
 		padding: 0.25em 0.75em;
-		border-radius: var(--so-radius-full, 999px);
+		border-radius: var(--so-radius-pill, 999px);
 		background: var(--so-color-surface, #fff);
 		color: var(--so-color-text, #111);
 		font-size: 0.8125rem;
@@ -124,7 +124,7 @@
 	.shop-card__vendor,
 	.shop-card__status {
 		margin: 0;
-		color: var(--so-color-muted, inherit);
+		color: color-mix(in srgb, currentColor 76%, transparent);
 		font-size: 0.875rem;
 	}
 	.shop-card__title {
@@ -138,7 +138,7 @@
 		color: inherit;
 		text-decoration: none;
 	}
-	.shop-card__link:hover {
+	.shop-card__link:where(:hover) {
 		text-decoration: underline;
 		text-underline-offset: 0.2em;
 	}
@@ -153,7 +153,7 @@
 			align-items: center;
 			gap: var(--so-space-2xl, 3rem);
 		}
-		.shop-card--featured .shop-card__title {
+		:where(.shop-card--featured) .shop-card__title {
 			font-family: var(--so-text-h2-family);
 			font-size: var(--so-text-h2-size, 2rem);
 			line-height: var(--so-text-h2-line-height, 1.2);

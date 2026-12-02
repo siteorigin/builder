@@ -93,7 +93,7 @@
 		min-height: 32px;
 	}
 	.shop-filters__count {
-		color: var(--so-color-muted, inherit);
+		color: color-mix(in srgb, currentColor 76%, transparent);
 	}
 	.shop-filters__price {
 		display: flex;
@@ -101,14 +101,14 @@
 		align-items: end;
 		gap: var(--so-space-xs, 0.5rem);
 	}
-	.shop-filters__price label {
+	:where(.shop-filters__price) label {
 		display: flex;
 		flex-direction: column;
 		gap: 0.25rem;
 		font-size: 0.875rem;
 	}
-	.shop-filters__price input,
-	.shop-filters__sort select {
+	:where(.shop-filters__price) input,
+	:where(.shop-filters__sort) select {
 		box-sizing: border-box;
 		min-height: 44px;
 		padding: 0.5rem 0.75rem;
@@ -118,7 +118,7 @@
 		color: inherit;
 		font: inherit;
 	}
-	.shop-filters__price input {
+	:where(.shop-filters__price) input {
 		width: 6.5rem;
 	}
 	.shop-filters__wrong {

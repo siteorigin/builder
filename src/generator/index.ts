@@ -177,7 +177,7 @@ export interface GenerateOptions {
    * inside it, a page's placements) keeps the author's own Show to edit.
    */
   previewOpen?: string;
-  /** Sample products in the shop components without the editor's instrumentation: a pack's thumbnails, which read no store. */
+  /** Sample products in the shop components, also in a block drawn outside its section: a pack's thumbnails and a component's isolated preview. */
   shopSamples?: boolean;
 }
 
@@ -7207,8 +7207,8 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   const shop = usesShop(state);
   if (shop || isShopifyConnection(state.site.shopify)) for (const [name, source] of SHOPIFY_LIBRARY) put(`${SHOPIFY_DIR}/${name}`, () => SHOPIFY_NOTE + source);
   if (shop) {
-    const samples = !!opts.instrument || !!opts.shopSamples;
-    put(`${RUNTIME_DIR}/${SHOP_CONNECTION_FILE}`, () => file(`${SHOP_CONNECTION_FILE}${samples ? '#samples' : ''}`, (s) => shopConnectionJs(s, samples)));
+    const samples = opts.shopSamples ? 'alone' : opts.instrument ? 'page' : false;
+    put(`${RUNTIME_DIR}/${SHOP_CONNECTION_FILE}`, () => file(`${SHOP_CONNECTION_FILE}#${samples || 'clean'}`, (s) => shopConnectionJs(s, samples)));
     put(`${RUNTIME_DIR}/${SHOP_ADDRESS_FILE}`, () => shopAddressJs(!!opts.instrument));
     for (const [name, source] of shopRuntime(!!opts.instrument)) put(`${RUNTIME_DIR}/${name}`, () => source);
   }

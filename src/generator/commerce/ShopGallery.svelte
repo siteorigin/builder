@@ -80,15 +80,15 @@
 		background: none;
 		cursor: pointer;
 	}
-	.shop-gallery__thumbnail[aria-pressed='true'] {
+	.shop-gallery__thumbnail:where([aria-pressed='true']) {
 		outline: 2px solid currentColor;
 		outline-offset: 1px;
 	}
-	.shop-gallery__thumbnail:focus-visible {
+	.shop-gallery__thumbnail:where(:focus-visible) {
 		outline: 3px solid var(--so-color-focus, currentColor);
 		outline-offset: 3px;
 	}
-	.shop-gallery__thumbnail img {
+	:where(.shop-gallery__thumbnail) img {
 		display: block;
 		width: 100%;
 		height: 100%;
@@ -99,10 +99,10 @@
 			flex-direction: row-reverse;
 			align-items: start;
 		}
-		.shop-gallery--beside .shop-gallery__frame {
+		:where(.shop-gallery--beside) .shop-gallery__frame {
 			flex: 1;
 		}
-		.shop-gallery--beside .shop-gallery__thumbnails {
+		:where(.shop-gallery--beside) .shop-gallery__thumbnails {
 			flex-direction: column;
 			flex: none;
 		}

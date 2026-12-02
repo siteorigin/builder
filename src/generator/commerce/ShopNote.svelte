@@ -22,7 +22,7 @@
 		margin: 0;
 	}
 	.shop-note__text--quiet {
-		color: var(--so-color-muted, inherit);
+		color: color-mix(in srgb, currentColor 76%, transparent);
 	}
 	.shop-note--silent {
 		position: absolute;
@@ -42,7 +42,7 @@
 		border: 1px dashed currentColor;
 		font-size: 0.875em;
 	}
-	.shop-note__sample button {
+	:where(.shop-note__sample) button {
 		font: inherit;
 		text-decoration: underline;
 		background: none;

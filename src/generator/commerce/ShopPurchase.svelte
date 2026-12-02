@@ -78,8 +78,8 @@
 		border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
 		border-radius: var(--so-radius-md, 0);
 	}
-	.shop-buy__quantity button,
-	.shop-buy__quantity input {
+	:where(.shop-buy__quantity) button,
+	:where(.shop-buy__quantity) input {
 		min-width: 44px;
 		min-height: 44px;
 		border: 0;
@@ -88,14 +88,14 @@
 		font: inherit;
 		text-align: center;
 	}
-	.shop-buy__quantity input {
+	:where(.shop-buy__quantity) input {
 		width: 3rem;
 		appearance: textfield;
 	}
-	.shop-buy__quantity button {
+	:where(.shop-buy__quantity) button {
 		cursor: pointer;
 	}
-	.shop-buy__quantity button:disabled {
+	:where(.shop-buy__quantity) button:where(:disabled) {
 		opacity: 0.4;
 		cursor: default;
 	}

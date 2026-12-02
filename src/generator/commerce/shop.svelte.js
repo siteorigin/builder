@@ -334,8 +334,8 @@ export function productGrid(props) {
 	return grid;
 }
 
-/** The grid a filter is inside, or null. */
-export const gridAround = () => getContext(GRID) ?? null;
+/** The grid a filter is inside, or null. A block the editor draws on its own (a thumbnail, its design) has the sample one. */
+export const gridAround = () => getContext(GRID) ?? (samples?.alone ? productGrid(() => ({ source: 'collection' })) : null);
 
 // ---------------------------------------------------------------------------
 // Single products, collections and search
@@ -519,8 +519,8 @@ export function productDetails(props) {
 	return scope;
 }
 
-/** The product a control is inside, or null. */
-export const productAround = () => getContext(PRODUCT) ?? null;
+/** The product a control is inside, or null; on its own in the editor, the sample one, as for gridAround. */
+export const productAround = () => getContext(PRODUCT) ?? (samples?.alone ? productDetails(() => ({ product: null })) : null);
 
 /**
  * Asks the site's cart to add a variant, by a `so:cart-add` event from the button pressed. The cart answers by calling

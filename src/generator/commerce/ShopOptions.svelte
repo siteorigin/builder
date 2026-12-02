@@ -90,7 +90,7 @@
 		border-radius: var(--so-radius-md, 0);
 		cursor: pointer;
 	}
-	.shop-options__value input {
+	:where(.shop-options__value) input {
 		position: absolute;
 		inset: 0;
 		width: 100%;
@@ -99,15 +99,15 @@
 		opacity: 0;
 		cursor: pointer;
 	}
-	.shop-options__value:has(input:checked) {
+	.shop-options__value:where(:has(input:checked)) {
 		border-color: currentColor;
 		box-shadow: inset 0 0 0 1px currentColor;
 	}
-	.shop-options__value:has(input:focus-visible) {
+	.shop-options__value:where(:has(input:focus-visible)) {
 		outline: 3px solid var(--so-color-focus, currentColor);
 		outline-offset: 2px;
 	}
-	.shop-options__value--off .shop-options__name {
+	:where(.shop-options__value--off) .shop-options__name {
 		text-decoration: line-through;
 	}
 	.shop-options__note {

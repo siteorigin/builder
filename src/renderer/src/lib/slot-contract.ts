@@ -29,6 +29,7 @@ export const SLOT_CATEGORY_LABELS: Partial<Record<ComponentCategory, string>> = 
   content: 'Content',
   'social-proof': 'Social proof',
   conversion: 'Conversion',
+  commerce: 'Shop',
   media: 'Media',
   layout: 'Layout',
   primitive: 'Basics',
