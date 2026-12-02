@@ -2,6 +2,7 @@ import { AlertTriangle, Plug } from 'lucide-react';
 import type { SourceSyncStatus } from '@shared/api';
 import { SOURCE_SYNC_FAILURES, sourceSyncFailureCode } from '@shared/sources';
 import { Spinner } from '../components/ui';
+import { syncCountsText } from '../lib/sources';
 
 /** A sync's time as the author reads it: the day and the time, in their own locale. */
 /** A sync's time, as this computer writes dates, kept machine-readable. */
@@ -12,7 +13,8 @@ export function SyncTime({ at }: { at: string }) {
 
 /**
  * The note under a synced collection's head (#1859): where its entries are changed, when the editor last brought them in
- * from the source, and a failed sync since then, which stays until a sync succeeds, with a way to try again. `attached`:
+ * from the source and what that sync changed (#3064), and a failed sync since then, which stays until a sync succeeds,
+ * with a way to try again. Syncing again is a button on the note wherever the project can sync. `attached`:
  * the collection holds the source's entries (its first sync landed); before that it is only connected. `orphaned`: it is
  * attached to a source the project no longer has, so it can only be detached.
  */
@@ -49,7 +51,8 @@ export function SourceSyncNote({
     );
   const failure = status?.lastFailure;
   const success = status?.lastSuccessAt;
-  const action = onSync && (failure || !attached) && (
+  // Offered wherever the collection can sync, not only before its first sync or after a failure (#3064).
+  const action = onSync && (
     <button type="button" className="btn btn-sm posts-source-sync" disabled={!canSync} onClick={onSync}>
       {failure ? 'Try again' : 'Sync now'}
     </button>
@@ -62,7 +65,8 @@ export function SourceSyncNote({
           {attached ? 'The last sync' : 'The first sync'} from {name ?? 'its source'} failed on <SyncTime at={failure.at} />. {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(failure.code)]}{' '}
           {success ? (
             <>
-              The last sync that succeeded was on <SyncTime at={success} />.
+              The last sync that succeeded was on <SyncTime at={success} />
+              {status?.lastCounts ? `: ${syncCountsText(status.lastCounts)}.` : '.'}
             </>
           ) : attached ? (
             'Its entries are from an earlier sync.'
@@ -81,7 +85,8 @@ export function SourceSyncNote({
           `Connected to ${name ?? 'an external source'}. Its entries come in with its first sync.`
         ) : success ? (
           <>
-            Synced from {name ?? 'an external source'}: its entries are changed there. Last synced on <SyncTime at={success} />.
+            Synced from {name ?? 'an external source'}: its entries are changed there. Last synced on <SyncTime at={success} />
+            {status?.lastCounts ? `: ${syncCountsText(status.lastCounts)}.` : '.'}
           </>
         ) : (
           `Synced from ${name ?? 'an external source'}: its entries are changed there.`

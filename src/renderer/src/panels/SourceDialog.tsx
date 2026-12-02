@@ -22,10 +22,11 @@ import { Check, KeyRound, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react
 import type { SourceSampleResult, SourceSettingsDraft } from '@shared/api';
 import type { CollectionFieldSchema, ListFieldSchema, SourceDoc } from '@shared/types';
 import { CONVERTER_FILE, SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, sourceFingerprint } from '@shared/sources';
-import { api, toast, useStore } from '../store';
+import { api, getState, shownAt, toast, useStore } from '../store';
+import { syncSavedAction } from '../lib/source-sync';
 import { ChoiceField, Disclosure, Field, Modal } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
-import { ADAPTER_IDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT, UNSYNCED_FIELDS, draftSecretNames, kindChange, sourceDraft, sourceForm, sourceOfCollection, type PairRow, type SourceForm } from '../lib/sources';
+import { ADAPTER_IDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT, UNSYNCED_FIELDS, draftSecretNames, kindChange, possessive, sourceDraft, sourceForm, sourceOfCollection, type PairRow, type SourceForm } from '../lib/sources';
 // The app's code frame and syntax colours, as the Svelte editor draws them.
 import './SourceModal.css';
 import './SourceDialog.css';
@@ -679,8 +680,17 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
       if (form.shape === 'converter' && scriptProblems(r.message)?.some((p) => p.ran)) setCheckAgainst(true);
       return setSample({ key: key ?? '', shape: form.shape, where: whereOf(form, secretsRead), result });
     }
-    toast(`Saved “${draft.name}”. Sync now to bring its entries in.`, 'info');
     onClose();
+    // Synced from the toast in one step (#3064), once the editor shows the settings saved: the action syncs only those.
+    const { name, sourceId } = draft;
+    const shown = await shownAt(r.revision, opening);
+    const snapNow = getState().snapshot;
+    // Said only in the project it was saved in; the action only while the editor shows exactly that save, so it never
+    // takes settings changed since for the ones saved.
+    if (snapNow?.workspaceKey !== opening) return;
+    const sources = shown && snapNow.revision === r.revision ? snapNow.state.sources : undefined;
+    const saved = sources && Object.hasOwn(sources, sourceId) ? sources[sourceId] : undefined;
+    toast(`Saved “${name}”. Sync now to bring its entries in.`, 'info', saved ? syncSavedAction(saved, opening) : undefined);
   };
 
   /**
@@ -1004,9 +1014,9 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
               </div>
               {(groupings.length > 0 || Object.keys(form.mapping).some((k) => k.startsWith('terms.'))) && (
                 <>
-                  <h4 className="sd-subhead">{collection.settings.name}’s groupings</h4>
+                  <h4 className="sd-subhead">{possessive(collection.settings.name)} groupings</h4>
                   <p className="sd-part-hint">Each record’s terms, by their names or IDs. A term the grouping doesn’t have yet stops the sync until it is added in Content.</p>
-                  <div className="sd-map" role="group" aria-label={`Where each of ${collection.settings.name}’s groupings is read from`}>
+                  <div className="sd-map" role="group" aria-label={`Where each of ${possessive(collection.settings.name)} groupings is read from`}>
                     {groupings.map(([tax, g]) => (
                       <Field key={tax} label={g.label} controlId={`${uid}-map-terms-${tax}`}>
                         <input id={`${uid}-map-terms-${tax}`} className="input" placeholder="Not read" value={form.mapping[`terms.${tax}`] ?? ''} onChange={(e) => set({ mapping: { ...form.mapping, [`terms.${tax}`]: e.target.value } })} />
@@ -1025,8 +1035,8 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
               )}
               {(fields.length > 0 || Object.keys(form.mapping).some((k) => k.startsWith('values.'))) && (
                 <>
-                  <h4 className="sd-subhead">{collection.settings.name}’s fields</h4>
-                  <div className="sd-map" role="group" aria-label={`Where each of ${collection.settings.name}’s fields is read from`}>
+                  <h4 className="sd-subhead">{possessive(collection.settings.name)} fields</h4>
+                  <div className="sd-map" role="group" aria-label={`Where each of ${possessive(collection.settings.name)} fields is read from`}>
                     {fields.map(([name, f]) => {
                       const path = form.mapping[`values.${name}`] ?? '';
                       const why = Object.hasOwn(UNSYNCED_FIELDS, f.type) ? UNSYNCED_FIELDS[f.type] : undefined;

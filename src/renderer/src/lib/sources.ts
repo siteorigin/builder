@@ -5,7 +5,7 @@
  */
 import type { CollectionDoc, ProjectState, SourceAdapterId, SourceDoc, SourceListMapping, SourceMapping, SourcePagination, SourceRemoval } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import type { SourceSettingsDraft, SourceSyncResult } from '@shared/api';
+import type { SourceSettingsDraft, SourceSyncCounts, SourceSyncResult } from '@shared/api';
 import { droppedLinksText, freeSourceId, isListMapping, SOURCE_ADAPTERS, sourceOfCollection, sourceSecretNames } from '@shared/sources';
 
 export const ADAPTER_IDS = Object.keys(SOURCE_ADAPTERS) as SourceAdapterId[];
@@ -294,15 +294,30 @@ export function syncSummary(name: string, r: Extract<SourceSyncResult, { ok: tru
   return r.droppedLinks ? `${changed} ${droppedLinksText(r.droppedLinks)}` : changed;
 }
 
-function syncChanges(name: string, r: Extract<SourceSyncResult, { ok: true }>): string {
-  const parts = [
+/** What a sync changed, as the parts of a sentence ("2 added", "1 made a draft"): none when it changed nothing. */
+export function syncChangeParts(r: SourceSyncCounts): string[] {
+  return [
     r.created && `${r.created} added`,
     r.updated && `${r.updated} changed`,
-    r.unpublished && `${r.unpublished} made drafts`,
+    r.unpublished && `${r.unpublished} ${r.unpublished === 1 ? 'made a draft' : 'made drafts'}`,
     r.removed && `${r.removed} deleted`,
     r.kept && `${r.kept} kept that the source no longer has`,
     r.images && `${r.images} ${r.images === 1 ? 'picture' : 'pictures'} added to the library`
-  ].filter(Boolean);
+  ].filter((p): p is string => !!p);
+}
+
+/** What a sync that succeeded changed, as a note under the collection says it: “2 added, 1 changed; 5 unchanged”. */
+export function syncCountsText(c: SourceSyncCounts): string {
+  const parts = syncChangeParts(c);
+  if (!parts.length) return c.unchanged ? `${c.unchanged} ${c.unchanged === 1 ? 'entry' : 'entries'} unchanged` : 'nothing changed';
+  return `${parts.join(', ')}${c.unchanged ? `; ${c.unchanged} unchanged` : ''}`;
+}
+
+/** A collection's name as the owner of what follows: “Instructors’ fields”, “Team’s fields”. */
+export const possessive = (name: string): string => (/s$/i.test(name.trim()) ? `${name}’` : `${name}’s`);
+
+function syncChanges(name: string, r: Extract<SourceSyncResult, { ok: true }>): string {
+  const parts = syncChangeParts(r);
   // Only the order changed: the records came in another order, and the collection lists them as they came (#2245).
   if (!parts.length && r.reordered) return `Synced “${name}”: its entries now follow the source’s order${r.unchanged ? `; ${r.unchanged} unchanged` : ''}.`;
   if (!parts.length) return `“${name}” is up to date: ${r.unchanged} ${r.unchanged === 1 ? 'entry' : 'entries'} unchanged.`;

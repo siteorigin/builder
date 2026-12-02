@@ -205,7 +205,8 @@ describe('how a source last synced (#1859)', () => {
     env.syncReply = twoRecords;
     expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: true, created: 2 });
     const first = c.snapshot()!.sourceSyncStatus!.team;
-    expect(first).toEqual({ lastSuccessAt: expect.any(String) });
+    // What it changed is kept with it, as counts only (#3064).
+    expect(first).toEqual({ lastSuccessAt: expect.any(String), lastCounts: { created: 2, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0, images: 0 } });
 
     // The source is down: nothing changes in the project, and the failure is kept beside the last success.
     env.syncReply = { ok: false, code: 'network', detail: 'HTTP 503' };
@@ -214,8 +215,8 @@ describe('how a source last synced (#1859)', () => {
     expect(c.session!.revision).toBe(revision);
     expect(Object.keys(c.session!.state.collections.team.entries)).toHaveLength(2);
     const failed = c.snapshot()!.sourceSyncStatus!.team;
-    expect(failed).toEqual({ lastSuccessAt: first.lastSuccessAt, lastFailure: { at: expect.any(String), code: 'network' } });
-    // Only the times and the failure's code are kept on disk, never its words.
+    expect(failed).toEqual({ lastSuccessAt: first.lastSuccessAt, lastCounts: first.lastCounts, lastFailure: { at: expect.any(String), code: 'network' } });
+    // Only the times, the counts and the failure's code are kept on disk, never its words or a record.
     expect(JSON.parse(readFileSync(join(dir, '.siteorigin', 'source-sync.json'), 'utf8'))).toEqual({ sources: { team: failed } });
 
     // Reopened, the project says the same.
@@ -227,7 +228,7 @@ describe('how a source last synced (#1859)', () => {
     env.syncReply = twoRecords;
     expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: true, unchanged: 2 });
     const again = c.snapshot()!.sourceSyncStatus!.team;
-    expect(again).toEqual({ lastSuccessAt: expect.any(String) });
+    expect(again).toEqual({ lastSuccessAt: expect.any(String), lastCounts: { created: 0, updated: 0, unchanged: 2, unpublished: 0, removed: 0, kept: 0, images: 0 } });
     expect(Date.parse(again.lastSuccessAt!)).toBeGreaterThanOrEqual(Date.parse(failed.lastFailure!.at));
 
     // The same settings saved again keep their last sync; other settings start with none, as nothing synced them yet.

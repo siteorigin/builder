@@ -16,7 +16,8 @@ import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { AddCollection } from './AddCollection';
 import { SourceSyncNote } from './SourceSyncNote';
 import { exportCollectionCsv, reviewRecordFile } from './RecordImportDialog';
-import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
+import { detachOps, sourceOfCollection } from '../lib/sources';
+import { syncSourceNow } from '../lib/source-sync';
 import { sourceFingerprint } from '@shared/sources';
 import { contentRows, entryNoun, entryNounLower, isReadOnlyCollection, previewShowingNote, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
 import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat } from '../lib/actions';
@@ -348,8 +349,9 @@ export function PostsPanel() {
   };
   /** Held from the moment an import is asked for, before the entry being written is saved: one import at a time. */
   const importing = useRef(false);
-  /** The collection whose source is syncing now, said under the head until it is done. */
-  const [syncing, setSyncing] = useState<string | null>(null);
+  /** The collection whose source is syncing now, however the sync was asked for: said under the head until it is done. */
+  const sourceSyncing = useStore((s) => s.sourceSyncing);
+  const syncing = sourceSyncing && sourceSyncing.opening === snap?.workspaceKey ? sourceSyncing.collectionId : null;
   /** The head's menus: the collection switcher and the collection's options. */
   const menu = useMenu();
   /** A post's options, from its … button, a right-click or Shift+F10; `rowMenuFor` is the post it is open for. */
@@ -817,16 +819,7 @@ export function PostsPanel() {
   };
 
   /** Sync a collection's source now, and say what changed; the panel says it is syncing until it is done. */
-  const syncNow = async (collectionId: string, sourceId: string, name: string) => {
-    if (syncing) return;
-    setSyncing(collectionId);
-    const opening = snap.workspaceKey;
-    const r = await api.project.syncSource(sourceId, opening).catch((e: Error) => ({ ok: false as const, message: e.message }));
-    setSyncing(null);
-    // Said only in the project it was asked in, never into another opened since.
-    if (getState().snapshot?.workspaceKey !== opening) return;
-    toast(r.ok ? syncSummary(name, r) : r.message, r.ok ? 'info' : 'error');
-  };
+  const syncNow = (collectionId: string, sourceId: string, name: string) => syncSourceNow(collectionId, sourceId, name);
 
   /** Detach a collection from its source: its entries become local ones, and the source's settings go. */
   const detach = async (collectionId: string) => {
