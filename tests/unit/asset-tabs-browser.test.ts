@@ -154,4 +154,25 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       }
     });
   }
+
+  // #3125: the Fonts head holds Font library and Add fonts; "Add fonts" was clipped at the right edge of the default sidebar.
+  for (const [width, narrow] of [[260, false], [232, true]] as const) {
+    it(`keeps Add fonts inside the ${width}px sidebar`, async () => {
+      const { page, close } = await open(width, narrow);
+      try {
+        await page.locator('#asset-section-tab-fonts').click();
+        const add = page.getByRole('button', { name: 'Add fonts' });
+        await add.waitFor();
+        const panel = (await page.locator('.side-panel').boundingBox())!;
+        const box = (await add.boundingBox())!;
+        expect(box.x + box.width, 'Add fonts is clipped').toBeLessThanOrEqual(panel.x + panel.width);
+        expect(box.x).toBeGreaterThanOrEqual(panel.x);
+        const lib = (await page.locator('.panel-head .asset-lib').boundingBox())!;
+        expect(lib.x + lib.width, 'the buttons overlap').toBeLessThanOrEqual(box.x + 0.5);
+        expect(await add.evaluate((e) => (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (e as unknown as { clientWidth: number }).clientWidth)).toBe(true);
+      } finally {
+        await close();
+      }
+    });
+  }
 });

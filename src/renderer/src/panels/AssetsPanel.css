@@ -8,6 +8,12 @@
    * in a filled chip, like the size chip), at the badge's 11px (primitives.css). */
   .asset-host { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .panel-head .asset-add { flex: none; margin-left: auto; }
+  /* The Fonts head holds two labelled buttons: below ~300px the library one shows its icon only (its name stays in its tooltip and label), so "Add fonts" is never clipped. */
+  .panel-head:has(.asset-lib) { container-type: inline-size; }
+  @container (max-width: 299px) {
+    .panel-head .asset-lib .asset-lib-lbl { display: none; }
+    .panel-head .asset-lib { width: 28px; padding: 0; justify-content: center; gap: 0; }
+  }
   /* Images, Fonts and Documents, each its own view: a long grid never buries the other two. */
   .asset-sections.dock-tabs { height: 38px; gap: 0; padding: 0 4px; container-type: inline-size; overflow-x: auto; scrollbar-width: none; }
   /* Five tabs share the bar: each keeps its whole label (the bar scrolls sideways at the very narrowest, never overlapping), and the longest word gives way to its short form below 300px. */

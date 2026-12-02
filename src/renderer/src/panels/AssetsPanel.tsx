@@ -2247,8 +2247,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         <h3>Assets</h3>
         {browsing && section === 'fonts' && (
           <Tooltip side="right" state="Open-license fonts that come with SiteOrigin Builder, or any from Fontsource">
-            <button className="btn btn-sm asset-add" onClick={() => setFontLibrary(true)} disabled={importing}>
-              <Library /> Font library
+            <button className="btn btn-sm asset-add asset-lib" onClick={() => setFontLibrary(true)} disabled={importing} aria-label="Font library">
+              <Library /> <span className="asset-lib-lbl">Font library</span>
             </button>
           </Tooltip>
         )}
