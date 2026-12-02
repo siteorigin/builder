@@ -1120,6 +1120,7 @@ letter-spacing: var(--so-text-h3-tracking, normal);`,
     `display: inline-flex;
 align-items: center;
 min-height: 2.75rem;
+min-inline-size: 2.75rem;
 color: inherit;
 text-decoration: none;`,
   ],
@@ -1191,6 +1192,7 @@ letter-spacing: var(--so-text-h2-tracking, normal);`,
     `display: inline-flex;
 align-items: center;
 min-height: 2.75rem;
+min-inline-size: 2.75rem;
 color: inherit;
 text-decoration: none;`,
   ],

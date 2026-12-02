@@ -440,9 +440,7 @@ function matchReader(
   collection: Collection,
   controls: BrowseControls,
   cards = false,
-): (
-  entry: EntryDoc,
-) => BrowseMatch & {
+): (entry: EntryDoc) => BrowseMatch & {
   row: ReturnType<typeof entryRow>;
   categories: string[];
   facts: RecordFact[];
@@ -1267,6 +1265,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 		align-items: center;
 		gap: var(--so-space-xs, 0.5rem);
 		min-block-size: 2.75rem;
+		min-inline-size: 2.75rem;
 	}
 	.so-browse__input {
 		min-inline-size: 0;
