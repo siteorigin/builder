@@ -133,7 +133,7 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
       if (got) seen.add(new URL(got.url).href);
       if (got && !map) failed.push({ url: u.href, reason: `It answered ${got.status}.` });
       else if (map?.kind === 'none') failed.push({ url: u.href, reason: 'It is not a sitemap.' });
-      if (!map || map.kind === 'none') {
+      if (!got || !map || map.kind === 'none') {
         if ((listed || depth) && failed.length > failures) reasons.add('A sitemap the site lists could not be read.');
         continue;
       }
