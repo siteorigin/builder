@@ -277,7 +277,7 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
                 // Logos and extreme shapes are shown whole, as Assets shows them.
                 const whole = fitFor(a).contain;
                 return (
-                  <Tooltip key={a.id} label={label} clipped={shortName(labels.get(a.id)?.name ?? '', 22) === (labels.get(a.id)?.name ?? '')} state={why ? `${why[0].toUpperCase()}${why.slice(1)}` : undefined} side="top">
+                  <Tooltip key={a.id} label={label} clipped={(labels.get(a.id)?.name ?? '').length <= 22} state={why ? `${why[0].toUpperCase()}${why.slice(1)}` : undefined} side="top">
                   <button
                     role="option"
                     aria-selected={at >= 0}
@@ -304,7 +304,7 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
                       </span>
                     )}
                     <span className="insp-pick-name" aria-hidden="true">
-                      {shortName(labels.get(a.id)?.name ?? '', 22)}
+                      {labels.get(a.id)?.name ?? ''}
                     </span>
                     {/* Another image has this name: its ID, on a line of its own, tells them apart. */}
                     {labels.get(a.id)?.label !== labels.get(a.id)?.name && <span className="ellipsis insp-pick-id">{a.id}</span>}
