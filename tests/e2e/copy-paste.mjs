@@ -176,7 +176,7 @@ const editableGrid = await win.evaluate(async () => {
 await win.locator(`[role="tree"][aria-label="Layers"] .list-item[data-node="${editableGrid}"]`).click();
 const componentSection = win.locator('.section-head', { hasText: 'Component' });
 if ((await componentSection.getAttribute('aria-expanded')) === 'false') await componentSection.click();
-await win.getByRole('button', { name: 'Edit everywhere…' }).click();
+await win.getByRole('button', { name: 'Edit everywhere…' }).first().click();
 await win.getByRole('dialog').getByRole('button', { name: /Edit (everywhere|design)/ }).click();
 await win.locator('.mode-band').waitFor();
 const design = () =>
