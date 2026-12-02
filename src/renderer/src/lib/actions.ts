@@ -1322,6 +1322,12 @@ export function openAddPage() {
   setTimeout(() => window.dispatchEvent(new Event('builder-add-page')), 0);
 }
 
+/** How the canvas takes its frame back to the page the editor shows (Canvas showEditedPage), handed over from there. */
+let shownPageReturn: (() => void) | null = null;
+export function setShownPageReturn(back: () => void) {
+  shownPageReturn = back;
+}
+
 export function selectPage(pageId: string, target?: ElementRef | null) {
   // A page chosen while a post is previewed ends that preview: the canvas goes to the page (see Editor). One chosen
   // while the post writer or the SEO view covers the canvas puts it away, so the page shows and the editor names it
@@ -1339,6 +1345,9 @@ export function selectPage(pageId: string, target?: ElementRef | null) {
   const pageReveal = s.snapshot ? { opening: s.snapshot.workspaceKey, pageId } : null;
   setState({ pageId, pageReveal, selection, definitionMode: null, templateMode: null, previewReturn: null, ...(itself ? { pagePlaces: forgetPlace(s.pagePlaces, pageId) } : {}) });
   saveLocal({ pageId });
+  // The page under a place a visitor's link went to while previewing (a collection's index, #3102), chosen again: the
+  // frame goes back to it, as choosing it names it. Another page or a layout left is opened by the canvas itself.
+  if (s.sitePreviewAt !== null && pageId === s.pageId && !s.templateMode) shownPageReturn?.();
 }
 setPageOpener((pageId) => selectPage(pageId));
 
