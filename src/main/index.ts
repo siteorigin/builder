@@ -81,6 +81,7 @@ import { createMainErrorReporter, errorText } from './main-errors';
 import { fixComponentSource } from '@agent/fixer';
 import { recordedAdapter, type ChatRecord } from '@agent/learning';
 import { newId } from '@shared/ids';
+import { devServerUrl, editorAddress } from './editor-address';
 import { historyChanges, LearningRecorder, readLearningConfig, type HistoryStep } from './learning';
 import { redact } from '@agent/types';
 import type { Diagnostic } from '@engine/validate';
@@ -679,7 +680,7 @@ controller.onSessionClosing = () => orchestrator.close();
 // ---------------------------------------------------------------------------
 
 /** The editor's own origin: the dev server only in unpackaged builds, otherwise app://editor. */
-const DEV_URL = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined;
+const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
 function isEditorUrl(url: string): boolean {
   try {
     const u = new URL(url);
@@ -1546,7 +1547,7 @@ function rendererRoot() {
 }
 
 /** The editor's address: the dev server in development, otherwise the packaged editor. */
-const editorUrl = () => DEV_URL ?? 'app://editor/index.html';
+const editorUrl = () => editorAddress(DEV_URL);
 
 /** Each editor window's way back from a crash (editor-recovery.ts). */
 const recoveries = new WeakMap<BrowserWindow, EditorRecovery>();
