@@ -1,7 +1,7 @@
 /**
  * Images pasted into the AI Chat composer with no file of their own, such as a screenshot on the clipboard (#1410).
  * Each paste's pictures are written to a private folder of their own in the system's temporary folder, so the verified
- * importer reads them as it reads dropped files (review included). The folder goes once the import is done with it,
+ * importer reads them as it reads dropped files (review included). Pictures downloaded by address (url-images.ts) are kept the same way. The folder goes once the import is done with it,
  * and every one left goes when the editor's page is replaced or gone (it can release none) and when the app quits.
  */
 import { randomUUID } from 'node:crypto';
@@ -46,8 +46,8 @@ export function readPasted(files: unknown): PastedImage[] | string {
 interface Batch {
   dir: string | null;
   reading: number;
-  /** Released while still being made or read: removed as soon as neither is going on. */
-  released: boolean;
+  /** Released while still being made or read: removed as soon as neither is going on. Aborting it stops what makes it. */
+  release: AbortController;
 }
 
 export class PastedImages {
@@ -65,7 +65,7 @@ export class PastedImages {
     if (this.batches.size >= MAX_PASTED_BATCHES) return { ok: false, message: 'Too many pasted images are still being added. Paste again once they show under your message.' };
     // Held before anything is awaited, so the cap counts it and a release meanwhile removes what it goes on to make.
     const batch = randomUUID();
-    const entry: Batch = { dir: null, reading: 1, released: false };
+    const entry: Batch = { dir: null, reading: 1, release: new AbortController() };
     this.batches.set(batch, entry);
     try {
       entry.dir = await mkdtemp(join(this.root(), 'siteorigin-paste-'));
@@ -75,11 +75,32 @@ export class PastedImages {
       const written = await Promise.allSettled(read.map((f, i) => writeFile(paths[i], f.bytes, { mode: 0o600 })));
       const failed = written.find((w): w is PromiseRejectedResult => w.status === 'rejected');
       if (failed) throw failed.reason;
-      if (entry.released) return { ok: false, message: 'The pasted image could not be added: the editor was reloaded.' };
+      if (entry.release.signal.aborted) return { ok: false, message: 'The pasted image could not be added: the editor was reloaded.' };
       return { ok: true, batch, paths };
     } catch (e) {
-      entry.released = true;
+      entry.release.abort();
       return { ok: false, message: `The pasted image could not be added: ${e instanceof Error ? e.message : String(e)}` };
+    } finally {
+      entry.reading--;
+      await this.settle(batch, entry);
+    }
+  }
+
+  /**
+   * Hold a folder of its own for the batch the renderer names `batch`, and have `make` write files for the importer in
+   * it (pictures downloaded from the web, #3283). `signal` aborts once the batch is released, which calls `make` off.
+   * Null when there is no room for another, or the name is taken or no name.
+   */
+  async fill<T>(batch: unknown, make: (dir: string, signal: AbortSignal) => Promise<T>): Promise<T | null> {
+    if (typeof batch !== 'string' || !batch || batch.length > 100 || this.batches.has(batch) || this.batches.size >= MAX_PASTED_BATCHES) return null;
+    const entry: Batch = { dir: null, reading: 1, release: new AbortController() };
+    this.batches.set(batch, entry);
+    try {
+      entry.dir = await mkdtemp(join(this.root(), 'siteorigin-download-'));
+      return await make(entry.dir, entry.release.signal);
+    } catch (e) {
+      entry.release.abort();
+      throw e;
     } finally {
       entry.reading--;
       await this.settle(batch, entry);
@@ -108,7 +129,7 @@ export class PastedImages {
     if (typeof batch !== 'string') return;
     const entry = this.batches.get(batch);
     if (!entry) return;
-    entry.released = true;
+    entry.release.abort();
     await this.settle(batch, entry);
   }
 
@@ -116,7 +137,7 @@ export class PastedImages {
    *  is not. */
   releaseAll(): void {
     for (const [id, entry] of [...this.batches]) {
-      entry.released = true;
+      entry.release.abort();
       void this.settle(id, entry);
     }
   }
@@ -124,7 +145,7 @@ export class PastedImages {
   /** Remove every paste's folder still here, at once, whatever is reading it: the app is quitting and waits for nothing. */
   removeAll(): void {
     for (const entry of this.batches.values()) {
-      entry.released = true;
+      entry.release.abort();
       if (entry.dir) this.leftovers.add(entry.dir);
     }
     this.batches.clear();
@@ -140,9 +161,12 @@ export class PastedImages {
 
   /** A released paste no longer being made or read is removed. */
   private async settle(batch: string, entry: Batch): Promise<void> {
-    if (!entry.released || entry.reading > 0 || this.batches.get(batch) !== entry) return;
+    if (!entry.release.signal.aborted || entry.reading > 0 || this.batches.get(batch) !== entry) return;
     this.batches.delete(batch);
     const dir = entry.dir;
-    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => void this.leftovers.add(dir));
+    if (!dir) return;
+    // Until it is gone, quitting still removes it.
+    this.leftovers.add(dir);
+    await rm(dir, { recursive: true, force: true }).then(() => void this.leftovers.delete(dir), () => undefined);
   }
 }

@@ -1568,6 +1568,11 @@ export type EditorOpening =
   | { kind: 'postImport'; importKind: PostImportKind; collectionId?: string }
   | { kind: 'view'; view: EditorView };
 
+/** The most pictures imported by their web address at once (#3283). */
+export const MAX_URL_IMAGES = 20;
+/** What came of downloading one picture by its address: its file, for importAssets to read, or why there is none. */
+export type UrlImage = { url: string; path: string } | { url: string; problem: string };
+
 /** One file in an import review: what it is, and what importing it would add to Assets. */
 export interface ImportReviewRow {
   path: string;
@@ -2375,8 +2380,14 @@ export interface BuilderApi {
      * (#1410): PNG, JPEG, GIF, WebP or AVIF, at most four. Release the batch once the import is done with its paths.
      */
     stagePastedImages(files: Array<{ type: string; bytes: Uint8Array }>): Promise<{ ok: true; batch: string; paths: string[] } | { ok: false; message: string }>;
-    /** Remove what stagePastedImages wrote for one paste. */
+    /** Remove what stagePastedImages or downloadImages wrote for one batch, calling off a download under way. */
     releasePastedImages(batch: string): Promise<void>;
+    /**
+     * Download the pictures at public web addresses where importAssets can read them (#3283), at most MAX_URL_IMAGES:
+     * for each, in order, its file or why there is none. `batch` is a name of the caller's own for them, released
+     * (releasePastedImages) once the import is done with the files. Null when too many batches are still being added.
+     */
+    downloadImages(batch: string, urls: string[]): Promise<UrlImage[] | null>;
     /**
      * Save a project component as a package file another project can import, where the author chooses. `notes` says
      * what the package leaves out. Neither `ok` nor a message: the chooser was closed.

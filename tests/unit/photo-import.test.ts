@@ -64,6 +64,8 @@ vi.mock('electron', () => ({
 }));
 
 const { checkPixels, importAsset, importAssetBatch, importPackageImage, locateAssetFile, makePendingCopies, MEDIA_PARALLEL, noConverterReason, reviewImportFile, isOpaquePicture, stopMediaWorker, webCopySize, WEB_EDGE, LIGHTER_SHARE } = await import('../../src/main/project/assets');
+const { PastedImages } = await import('../../src/main/pasted-images');
+const { downloadUrlImages } = await import('../../src/main/url-images');
 const { generateProject } = await import('../../src/generator/index');
 const { heicDecoder } = await import('../../src/main/project/photo-convert');
 const { WEB_EDGE: WORKER_WEB_EDGE } = await import('../../src/main/project/image-variants');
@@ -434,6 +436,26 @@ describe('importing a reviewed batch', () => {
     const added = r.assetIds.map((id) => assets[id]);
     expect(added.map((a) => [a.name, a.mime, a.width])).toEqual([...(canConvert ? [['IMG 0042', 'image/jpeg', 1200]] : []), ['scan', 'image/jpeg', 2560], ['kept', 'image/png', 3000], ['plain', 'image/jpeg', 640]]);
     // One step adds them all, and one Undo takes them all away.
+    await c.session!.undo();
+    expect(r.assetIds.some((id) => id in c.session!.state.assets.assets)).toBe(false);
+  }, 60_000);
+
+  it('imports pictures downloaded by their web address as one step, a picture already here as that one (#3283)', async () => {
+    const { c } = await openProject();
+    const photo = await noisy(3000, 2000, 'png');
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="M0 0h10v10z"/></svg>');
+    const served: Record<string, { bytes: Buffer; mime: string }> = { 'https://example.com/hero.png': { bytes: photo, mime: 'image/png' }, 'https://cdn.example/same.png': { bytes: photo, mime: 'image/png' }, 'https://example.com/logo.svg': { bytes: svg, mime: 'image/svg+xml' } };
+    const pasted = new PastedImages(() => temp('downloads'));
+    const got = await pasted.fill('batch', (dir, signal) => downloadUrlImages(Object.keys(served), dir, signal, { fetchImage: async (url) => ({ ...served[url], bytes: new Uint8Array(served[url].bytes), size: served[url].bytes.length }) }));
+    const paths = got!.map((g) => ('path' in g ? g.path : g.problem));
+    const review = await c.reviewImport(paths, 'image');
+    expect(review?.rows.map((r) => r.action)).toEqual(['offer', 'offer', 'import']);
+    const files = review!.rows.filter((r) => r.action === 'offer').map((r) => ({ path: r.path, fingerprint: r.fingerprint!, webCopy: true }));
+    const r = await pasted.reading(paths, () => c.importAssets(paths, 'image', { opening: c.openingKey!, files }));
+    await pasted.release('batch');
+    expect(r.message).toBeUndefined();
+    expect(r.note).toMatch(/hero\.png and same\.png match/);
+    expect(r.assetIds.map((id) => c.session!.state.assets.assets[id]).map((a) => [a.name, a.mime, a.width])).toEqual([['hero', 'image/jpeg', 2560], ['logo', 'image/svg+xml', 10]]);
     await c.session!.undo();
     expect(r.assetIds.some((id) => id in c.session!.state.assets.assets)).toBe(false);
   }, 60_000);

@@ -56,10 +56,17 @@ const ENTRY = [
 
 const BRIDGE = `
   window.perfRecords = [];
+  // What the test has the main process answer, and what it was asked.
+  window.answers = {};
+  window.calls = {};
   window.builderPerf = { send: (record) => window.perfRecords.push(record) };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
-    apply: () => (path === 'on' ? () => {} : Promise.resolve(undefined))
+    apply: (_, __, args) => {
+      if (path === 'on') return () => {};
+      (window.calls[path] ??= []).push(args);
+      return Promise.resolve(window.answers[path]?.(...args));
+    }
   });
   window.builder = any('');
 `;
@@ -116,7 +123,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="side-panel" style="width: ${width}px; height: 700px; display: flex; flex-direction: column"><div id="root" style="display: contents"></div></aside><script>${BRIDGE}window.__theme = ${THEME};</script><script src="/app.js"></script></body>` })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="side-panel${narrow ? ' narrow' : ''}" style="width: ${width}px; height: 700px; display: flex; flex-direction: column"><div id="root" style="display: contents"></div></aside><script>${BRIDGE}window.__theme = ${THEME};</script><script src="/app.js"></script></body>` })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate(([s, n]) => (globalThis as unknown as { mount(s: unknown, n: unknown): void }).mount(s, n), [library(), narrow] as const);
@@ -178,4 +185,111 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       }
     });
   }
+
+  // #3283: the Images head holds Import from URL and Add images.
+  for (const [width, narrow] of [[260, false], [232, true], [200, true]] as const) {
+    it(`keeps Import from URL and Add images inside the ${width}px sidebar`, async () => {
+      const { page, close } = await open(width, narrow);
+      try {
+        const panel = (await page.locator('.side-panel').boundingBox())!;
+        const url = (await page.locator('.panel-head').getByRole('button', { name: 'Import from URL' }).boundingBox())!;
+        const add = (await page.locator('.panel-head').getByRole('button', { name: 'Add images' }).boundingBox())!;
+        expect(url.x).toBeGreaterThanOrEqual(panel.x);
+        expect(url.x + url.width, 'the buttons overlap').toBeLessThanOrEqual(add.x + 0.5);
+        expect(add.x + add.width, 'Add images is clipped').toBeLessThanOrEqual(panel.x + panel.width);
+        // Only images are imported by their address.
+        await page.locator('#asset-section-tab-videos').click();
+        expect(await page.getByRole('button', { name: 'Import from URL' }).count()).toBe(0);
+      } finally {
+        await close();
+      }
+    });
+  }
+
+  // Linux's system font sets the head's words wider than macOS's: widened past that, both buttons stay whole and inside
+  // the 200px sidebar, and the title is what gives way.
+  it('keeps Import from URL and Add images whole in the 200px sidebar with wider type', async () => {
+    const { page, close } = await open(200, true);
+    try {
+      await page.addStyleTag({ content: '.panel-head.asset-head { letter-spacing: 1px; }' });
+      const head = page.locator('.panel-head');
+      const panel = (await page.locator('.side-panel').boundingBox())!;
+      const url = (await head.getByRole('button', { name: 'Import from URL' }).boundingBox())!;
+      const add = head.getByRole('button', { name: 'Add images' });
+      const box = (await add.boundingBox())!;
+      expect(url.x + url.width, 'the buttons overlap').toBeLessThanOrEqual(box.x + 0.5);
+      expect(box.x + box.width, 'Add images is clipped').toBeLessThanOrEqual(panel.x + panel.width);
+      expect(await add.evaluate((e) => (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (e as unknown as { clientWidth: number }).clientWidth), 'Add images is cut short').toBe(true);
+      const title = (await head.locator('h3').boundingBox())!;
+      expect(title.x + title.width, 'the title runs under the buttons').toBeLessThanOrEqual(url.x + 0.5);
+    } finally {
+      await close();
+    }
+  });
+
+  it('imports what an address gave, and keeps each address that failed with why (#3283)', async () => {
+    const { page, close } = await open(260, false);
+    const calls = <T>(path: string) => page.evaluate<T>(`window.calls[${JSON.stringify(path)}] ?? []`);
+    try {
+      await page.evaluate(`Object.assign(window.answers, {
+        'project.downloadImages': (batch, urls) => urls.map((url) => (url.includes('bad') ? { url, problem: 'There is no image at this address.' } : { url, path: '/tmp/d/' + url.split('/').pop() })),
+        'project.reviewImport': (paths) => ({ paths, rows: paths.map((path) => ({ path, name: 'x', bytes: 1, action: 'import' })) }),
+        'project.importAssets': () => ({ ok: true, assetIds: ['img-1'] }),
+        'project.releasePastedImages': () => undefined
+      })`);
+      await page.getByRole('button', { name: 'Import from URL' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Import from URL' });
+      const field = dialog.getByLabel('Image addresses');
+      expect(await dialog.getByRole('button', { name: 'Import image' }).isDisabled()).toBe(true);
+      // One that fails alone stays, with why, and imports nothing.
+      await field.fill('https://example.com/bad.png');
+      await dialog.getByRole('button', { name: 'Import image' }).click();
+      await dialog.getByRole('alert').getByText('There is no image at this address.').waitFor();
+      expect(await field.getAttribute('aria-invalid')).toBe('true');
+      expect(await calls('project.importAssets')).toEqual([]);
+      // Edited, it is no longer the address that failed; one still there keeps its reason.
+      await field.fill('https://example.com/bad.png\nhttps://example.com/bad2.png');
+      await dialog.getByRole('button', { name: 'Import 2 images' }).click();
+      await dialog.locator('.url-import-problems p').nth(1).waitFor();
+      await field.fill('https://example.com/better.png\nhttps://example.com/bad2.png');
+      expect(await dialog.locator('.url-import-problems p').allTextContents()).toEqual(['https://example.com/bad2.pngThere is no image at this address.']);
+      // A file dropped on the dialog is not for the panel behind it.
+      await field.evaluate((e) => {
+        const w = globalThis as unknown as { DataTransfer: new () => { items: { add(f: unknown): void } }; File: new (b: string[], n: string) => unknown; DragEvent: new (t: string, o: unknown) => unknown };
+        const dataTransfer = new w.DataTransfer();
+        dataTransfer.items.add(new w.File(['x'], 'x.png'));
+        (e as unknown as { dispatchEvent(e: unknown): void }).dispatchEvent(new w.DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer }));
+      });
+      expect(await page.locator('.asset-drop-overlay').count()).toBe(0);
+      await field.fill('https://example.com/a.png\n\nhttps://example.com/bad.png\n https://example.com/b.png ');
+      await dialog.getByRole('button', { name: 'Import 3 images' }).click();
+      await page.waitForFunction('(window.calls["project.releasePastedImages"] ?? []).length === 3');
+      expect((await calls<Array<[string[]]>>('project.importAssets')).map((c) => c[0])).toEqual([['/tmp/d/a.png', '/tmp/d/b.png']]);
+      const batches = (await calls<Array<[string]>>('project.downloadImages')).map((c) => c[0]);
+      expect((await calls<Array<[string]>>('project.releasePastedImages')).map((c) => c[0])).toEqual(batches);
+      // Back with the address that failed, and the focus in the field.
+      await dialog.getByText('There is no image at this address.').waitFor();
+      expect(await field.inputValue()).toBe('https://example.com/bad.png');
+      expect(await field.evaluate((e) => e === (e as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
+      // Closed while a download is under way, it is called off and nothing is imported.
+      await page.evaluate(`window.answers['project.downloadImages'] = (batch, urls) => new Promise((done) => (window.finish = () => done(urls.map((url) => ({ url, path: '/tmp/d/late.png' })))))`);
+      await dialog.getByRole('button', { name: 'Import image' }).click();
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await dialog.waitFor({ state: 'detached' });
+      await page.evaluate('window.finish()');
+      expect(await calls<unknown[]>('project.releasePastedImages')).toHaveLength(4);
+      expect(await calls<unknown[]>('project.importAssets')).toHaveLength(1);
+      // The ordinary import's review closed: nothing is added, and the addresses are all back.
+      await page.evaluate(`Object.assign(window.answers, { 'project.downloadImages': (batch, urls) => urls.map((url) => ({ url, path: '/tmp/d/big.png' })), 'project.reviewImport': () => null })`);
+      await page.getByRole('button', { name: 'Import from URL' }).click();
+      await field.fill('https://example.com/big.png');
+      await dialog.getByRole('button', { name: 'Import image' }).click();
+      await page.waitForFunction('window.calls["project.releasePastedImages"].length === 5');
+      await field.waitFor();
+      expect(await field.inputValue()).toBe('https://example.com/big.png');
+      expect(await calls<unknown[]>('project.importAssets')).toHaveLength(1);
+    } finally {
+      await close();
+    }
+  });
 });

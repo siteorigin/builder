@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, AudioLines, BookType, Check, ChevronRight, Component, Crop, FileDown, FileSearch, FileText, FileType, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, MapPin, Newspaper, PanelTop, Plus, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
+import { ArrowLeft, AudioLines, BookType, Check, ChevronRight, Component, Crop, FileDown, FileSearch, FileText, FileType, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, Link, MapPin, Newspaper, PanelTop, Plus, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
 import { collectionAssetValues, isDocumentLink } from '@engine/apply';
 import { orderedEntries } from '@shared/collections';
@@ -13,6 +13,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { isValidFontAsset } from '@shared/fonts';
 import { FontList } from './FontFiles';
 import { FontLibraryDialog } from './FontLibraryDialog';
+import { UrlImportDialog, type UrlImportDraft } from './UrlImportDialog';
 import { inSeries, sortAssets } from '@shared/asset-order';
 import { AssetOrderControls, shortName, useAssetSeries } from '../components/AssetOrder';
 import { Picture, Thumb } from '../components/AssetPicture';
@@ -783,6 +784,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [filter, setFilter] = useState<'all' | 'unused' | 'missing'>('all');
   const [importing, setImporting] = useState(false);
   const [fontLibrary, setFontLibrary] = useState(false);
+  // Import from URL, with the addresses it opens on (#3283).
+  const [urlImport, setUrlImport] = useState<{ opening: string; draft: UrlImportDraft } | null>(null);
+  const openUrlImport = () => {
+    const opening = getState().snapshot?.workspaceKey;
+    if (opening) setUrlImport({ opening, draft: { text: '', problems: [] } });
+  };
   // Files are being written: only once the author has confirmed what comes in, never while they review it.
   const [adding, setAdding] = useState(false);
   const [section, setSection] = useState<Section>('images');
@@ -1127,10 +1134,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   };
   /**
    * Adding keeps the view (details, search, filter) as it is; the toast says what arrived. After a review (a photo
-   * converted or made web-sized), the first image that arrived opens, so the author sees what was made.
+   * converted or made web-sized), the first image that arrived opens, so the author sees what was made. False when
+   * nothing was to be imported (the chooser or the review was closed).
    */
-  const addImages = async (paths?: string[]) => {
-    if (importing) return;
+  const addImages = async (paths?: string[]): Promise<boolean> => {
+    if (importing) return false;
     const wasEmpty = assets.length === 0;
     const session = replaceSession.current;
     const run = ++importRun.current;
@@ -1138,17 +1146,17 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const opening = getState().snapshot?.workspaceKey;
     // The chooser offers pictures, as every kind's Add offers its own kind (and only pictures come in while choosing a
     // replacement). Files dropped on the panel may be of any kind: each goes to its own tab.
-    const { ids, added, reviewed } = await importFiles(paths, replacing || !paths ? 'image' : undefined);
+    const { ids, added, reviewed, chosen } = await importFiles(paths, replacing || !paths ? 'image' : undefined);
     if (replacing && replaceSession.current === session) {
       // A file that was already here is a candidate too: the search and series make way for the first file given.
       const next = ids.find((id) => id !== sel?.id);
-      if (!next) return;
+      if (!next) return chosen > 0;
       setPickQ('');
       pickSeries.choose('');
       focusTile(next);
-      return;
+      return true;
     }
-    if (reviewed && ids.length && opening && !(await assetArrived(ids[ids.length - 1], opening))) return;
+    if (reviewed && ids.length && opening && !(await assetArrived(ids[ids.length - 1], opening))) return true;
     // Only while the panel shows what it did when the import began: another import, a replacement, or the panel gone.
     const still = run === importRun.current && replaceSession.current === session && selectedNow.current === shownBefore && getState().snapshot?.workspaceKey === opening;
     const image = reviewed && still ? ids.find((id) => getState().snapshot?.state.assets.assets[id]?.kind === 'image') : undefined;
@@ -1158,6 +1166,37 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       setSelected(image);
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-detail .asset-back')?.focus());
     } else if (added.length && wasEmpty && still && section === 'images') requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-add')?.focus());
+    return chosen > 0;
+  };
+
+  /**
+   * Pictures downloaded by their address go through the ordinary import, as one step. The dialog makes way for its
+   * review, and comes back with the addresses that failed, or with all of them when the review was canceled, while the
+   * project they were for is still the one open.
+   */
+  const importDownloaded = async (opening: string, paths: string[], draft: UrlImportDraft, release: () => void) => {
+    const here = () => getState().snapshot?.workspaceKey === opening;
+    setUrlImport(null);
+    let went = false;
+    try {
+      if (here()) went = await addImages(paths);
+    } finally {
+      release();
+    }
+    const failed = draft.problems;
+    if (went && !failed.length) return;
+    // After the import has placed the focus (a frame later), so it stays in the dialog.
+    requestAnimationFrame(() => {
+      if (!here()) return;
+      // Another dialog opened meanwhile keeps its place: what failed is said instead.
+      if (!document.querySelector('[role="dialog"]')) setUrlImport({ opening, draft: went ? { text: failed.map((p) => p.url).join('\n'), problems: failed } : draft });
+      else {
+        // Without what may be private in an address (a sign-in, a query): the notice stays until it is dismissed.
+        const plain = (url: string) => (URL.canParse(url) ? new URL(url).host + new URL(url).pathname : 'an address');
+        const why = failed.length ? `Not imported: ${failed.map((p) => `${plain(p.url)} (${p.problem.replace(/\.$/, '')})`).join(', ')}.` : '';
+        toast([went ? '' : 'The images were not imported because another dialog is open. Import them again once it is closed.', why].filter(Boolean).join(' '), 'error');
+      }
+    });
   };
 
   /**
@@ -2248,6 +2287,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <span>Drop files here, or click to choose</span>
           <small>JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC</small>
         </button>
+        <p>
+          Or{' '}
+          <button className="link-btn" onClick={openUrlImport} disabled={importing}>
+            import from a URL
+          </button>
+          , such as an image on your current website.
+        </p>
         <p>Images you add are copied into this project, so the site keeps working wherever it goes.</p>
       </div>
     );
@@ -2290,6 +2336,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
 
   return (
     <>
+      {/* Outside what takes dropped files: one dropped on the dialog is not for the panel. */}
+      {urlImport && urlImport.opening === snap.workspaceKey && (
+        <UrlImportDialog draft={urlImport.draft} onClose={() => setUrlImport(null)} onDownloaded={(...got) => void importDownloaded(urlImport.opening, ...got)} />
+      )}
       {/* Files can be dropped on the head too: it is part of the panel the drop overlay covers. */}
       <div className="panel-head asset-head" {...dropProps}>
         <h3>Assets</h3>
@@ -2297,6 +2347,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <Tooltip side="right" label="Font library" state="Open-license fonts that come with SiteOrigin Builder, or any from Fontsource">
             <button className="icon-btn asset-lib" onClick={() => setFontLibrary(true)} disabled={importing} aria-label="Font library">
               <BookType />
+            </button>
+          </Tooltip>
+        )}
+        {browsing && section === 'images' && (
+          <Tooltip side="right" label="Import from URL" state="Copy images from the web into this project by their address">
+            <button className="icon-btn asset-lib" onClick={openUrlImport} disabled={importing} aria-label="Import from URL">
+              <Link />
             </button>
           </Tooltip>
         )}
