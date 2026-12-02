@@ -37,7 +37,7 @@ describe('a source’s sync status', () => {
   });
 
   it('keeps a success’s counts and nothing else of what it read (#3064)', () => {
-    const read = { ...ok, created: 1, reordered: true, droppedLinks: { count: 1, records: 1, titles: ['Secret page'] } } as const;
+    const read = { ...ok, created: 1, reordered: true, droppedLinks: { count: 1, records: 1, titles: ['Secret page'] } };
     const kept = withSyncResult({}, new Set(['stock']), 'stock', read, 't1');
     expect(kept).toEqual({ stock: { lastSuccessAt: 't1', lastCounts: { ...counts, created: 1 } } });
     expect(JSON.stringify(kept)).not.toContain('Secret page');
