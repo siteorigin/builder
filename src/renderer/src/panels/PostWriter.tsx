@@ -1518,7 +1518,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               </Tooltip>
             )}
             {!structured && (
-              <Tooltip state={`Jump to the ${nounLower}’s date, address, author, summary, picture and groupings`}>
+              <Tooltip state={`Jump to the ${nounLower}’s publishing details`}>
                 <button className="btn btn-sm btn-ghost" onClick={showDetails}>
                   <Info aria-hidden="true" /> {noun} details
                 </button>
