@@ -4067,6 +4067,30 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     expect(kept(again)).toEqual(['/about-us/']);
   });
 
+  it('keeps no WordPress address the author let go of, nor one a page was never live at (#3092)', async () => {
+    const s = site();
+    const about = page(31, { title: 'About us', 'wp:post_name': 'about-us', link: 'https://old.example/about-us/', 'wp:status': 'publish' }, '<p>Words.</p>');
+    const hidden = page(32, { title: 'Hidden', 'wp:post_name': 'hidden', link: 'https://old.example/hidden/', 'wp:status': 'private' }, '<p>Words.</p>');
+    const first = commit(s, await read(wxr([about, hidden]), s)).after;
+    const id = importedPageId('https://old.example', '31');
+    const priv = importedPageId('https://old.example', '32');
+    expect([first.pages[id].liveAddress, first.pages[priv].liveAddress]).toEqual(['/about-us/', undefined]);
+    const kept = (state: ProjectState) => redirectRecords(state).map((r) => [r.from, r.pageId]);
+    const step = (state: ProjectState, op: object) => applyOperations(state, [op] as EditOperation[]).state;
+    // A page never live where it was imported (private at the source) keeps nothing.
+    expect(kept(step(first, { type: 'page.update', pageId: priv, route: '/secret/' }))).toEqual([]);
+    // Removed, the redirect stays gone, however the page leaves its old address again.
+    const moved = step(first, { type: 'page.update', pageId: id, route: '/our-story/' });
+    const removed = step(moved, { type: 'redirect.remove', from: '/about-us/' });
+    expect(removed.site.droppedAddresses).toEqual([{ from: '/about-us/', pageId: id }]);
+    const back = step(removed, { type: 'page.update', pageId: id, route: '/about-us/' });
+    expect(kept(step(back, { type: 'page.update', pageId: id, route: '/company/' }))).toEqual([]);
+    // Making it Home keeps it too, and a copy was never live anywhere.
+    expect(kept(step(first, { type: 'page.setHome', pageId: id, keepOldAddress: true }))).toEqual([['/about-us/', id]]);
+    const copy = step(first, { type: 'page.duplicate', pageId: id });
+    expect(Object.values(copy.pages).filter((p) => p.liveAddress)).toHaveLength(1);
+  });
+
   it('gives an old category address a post already here now has to the category’s archive, skipping or updating it', async () => {
     const s = site();
     const filed = '<category domain="category" nicename="soil"><![CDATA[Soil]]></category>';

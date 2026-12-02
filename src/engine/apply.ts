@@ -69,7 +69,7 @@ import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, collectionRoute
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 import { collectionIndexRoutes } from '@shared/archives';
 import { externalRedirectProblem, isExternalRedirect, libraryFileAt, loopText, normalizeExternalRedirect, redirectSourceProblem, redirectTargetKey, redirectTargetProblem, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
-import { type AddressOwner, publishedOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
+import { type AddressOwner, keptOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
 import { planPageAddress } from '@shared/page-address';
 import { finishSourceSync, sourceRemove, sourceUpsert, type SourceSyncGrant } from './sources';
 import { POSTS_PRESET_NAME, archivesAtStartOf, collectionCreate, isArchiveAddressOf, collectionRemove, collectionUpdate, entryAddressesInUse, entryCreate, entryRemove, entryReorder, entryUpdate, refuseSyncedHolders, syncedEntryChange, type ArchivesAtStart, type EntryAddress } from './collections';
@@ -1239,10 +1239,10 @@ function keptPublishedAt(state: ProjectState, route: string): SiteRedirect | und
 }
 
 /**
- * Stop keeping `address` working for the page, or the entry's own page, an export delivered it for, should it leave it
- * (or have left it).
+ * Stop keeping `address` working for the page, or the entry's own page, an export delivered it for (or a page was live
+ * at before it was imported, #3092), should it leave it (or have left it).
  */
-function dropAddress(state: ProjectState, address: string, owner: AddressOwner | undefined = publishedOwnerAt(state, address)) {
+function dropAddress(state: ProjectState, address: string, owner: AddressOwner | undefined = keptOwnerAt(state, address)) {
   const live = owner && ('pageId' in owner ? Object.hasOwn(state.pages, owner.pageId) : !!findEntry(state, owner.entryId));
   const dropped = withDroppedAddress(state, address, live ? owner : undefined);
   if (dropped) state.site.droppedAddresses = dropped;
@@ -1425,7 +1425,7 @@ function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, entriesA
   const temporary = (op.temporary ?? was.temporary) ? { temporary: true as const } : {};
   state.site.redirects![i] = { from: was.from, ...(was.custom ? { custom: true } : {}), ...target, ...temporary, ...archiveOf } as SiteRedirect;
   // Sent somewhere else, it never goes back to the page an export delivered it for, should this redirect go later.
-  const recorded = publishedOwnerAt(state, was.from);
+  const recorded = keptOwnerAt(state, was.from);
   const same = recorded && ('pageId' in recorded ? target.pageId === recorded.pageId : target.entryId === recorded.entryId);
   if (!same) dropAddress(state, was.from);
   // For the rest of the batch it is an old address of the entry it now sends visitors to, or of none.
