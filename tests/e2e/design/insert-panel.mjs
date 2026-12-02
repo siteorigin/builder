@@ -132,7 +132,7 @@ await shot('rest', '.insert-grid', THEMES, { full: true });
 
 // The panel's own components area before any exist (Developer mode off).
 await scrollPanel('end');
-await shot('components-empty', '.side-panel-view:not([hidden]) .panel-body', ['light']);
+await shot('components-empty', '.side-panel-view:not([hidden]) .panel-body');
 await scrollPanel(0);
 
 // ---- A section selected: sections go after it ----
@@ -184,7 +184,7 @@ await shot('focus', '.insert-grid', ['light']);
 // ---- Search ----
 await search('image');
 await shot('search', '.insert-results, .insert-grid', ['light']);
-await search('carousel');
+await search('xylophone');
 await shot('no-results', '.side-panel-view:not([hidden]) .panel-body', THEMES);
 // Section results carry the theme pack's real thumbnails.
 await search('hero');
@@ -212,17 +212,21 @@ const def = await win.evaluate(async () => {
   const snap = await window.builder.project.snapshot();
   return { pageId: snap.state.site.homePageId ?? Object.keys(snap.state.pages)[0] };
 });
-for (const [name, description] of [
-  ['Booking widget', 'Lets visitors pick a consultation slot.'],
-  ['Opening hours and location map', 'Studio hours with a map of how to find us.'],
-  ['Annual and monthly pricing comparison with feature notes','Compares every plan side by side.'],
-  ['Newsletter signup', 'Collects an email address.'],
-  ['Client logo wall', 'A wall of client logos.']
+// Each one draws something of its own, as a real component would, so its thumbnail has something to show.
+const card = (title, body, cta) =>
+  `<section class="w"><div class="c"><h3>${title}</h3><p>${body}</p>${cta ? `<a class="b">${cta}</a>` : ''}</div></section>\n<style>.w{padding:3rem;background:#f4efe6}.c{max-width:520px;margin:auto;padding:2rem;border-radius:12px;background:#fff;font:16px/1.5 Georgia,serif;box-shadow:0 2px 8px #0002}.c h3{margin:0 0 .5rem;font-size:2rem}.b{display:inline-block;margin-top:1rem;padding:.6rem 1.2rem;border-radius:99px;background:#2d4a3e;color:#fff}</style>\n`;
+const cols = (title, items) =>
+  `<section class="w"><h2>${title}</h2><div class="g">${items.map((i) => `<div class="i"><b>${i[0]}</b><span>${i[1]}</span></div>`).join('')}</div></section>\n<style>.w{padding:3rem;font:16px/1.5 system-ui}.w h2{font:700 2.2rem Georgia,serif;margin:0 0 1.5rem}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:1.5rem}.i{padding:1.5rem;border:1px solid #ccc;border-radius:10px;display:grid;gap:.4rem}.i b{font-size:1.6rem}</style>\n`;
+for (const [name, description, source] of [
+  ['Booking widget', 'Lets visitors pick a consultation slot.', card('Book a consultation', 'Pick a 30-minute slot at the studio or on a call.', 'See times')],
+  ['Opening hours and location map', 'Studio hours with a map of how to find us.', cols('Visit the studio', [['Mon–Fri', '9am – 5pm'], ['Saturday', '10am – 2pm'], ['Sunday', 'Closed']])],
+  ['Annual and monthly pricing comparison with feature notes', 'Compares every plan side by side.', cols('Plans and pricing', [['$29', 'Starter'], ['$79', 'Studio'], ['$149', 'Practice']])],
+  ['Newsletter signup', 'Collects an email address.', card('Notes from the studio', 'One email a month: new projects and what we learned.', 'Subscribe')],
+  ['Client logo wall', 'A wall of client logos.', cols('Trusted by', [['Fernhill', 'Yoga'], ['Copperline', 'Retail'], ['Oakhurst', 'Homes']])]
 ]) {
   const r = await win.evaluate(
-    ([name, description]) =>
-      window.builder.project.apply({ operations: [{ type: 'component.createCode', name, description, source: `<section class="w"><p>${name}</p></section>\n<style>.w{padding:2rem}</style>\n` }], label: `Create ${name}` }),
-    [name, description]
+    ([name, description, source]) => window.builder.project.apply({ operations: [{ type: 'component.createCode', name, description, source }], label: `Create ${name}` }),
+    [name, description, source]
   );
   if (!r?.ok) throw new Error(`could not create ${name}: ${JSON.stringify(r).slice(0, 200)}`);
 }
@@ -272,6 +276,22 @@ await panel.getByRole('button', { name: 'Testimonials', exact: true }).hover();
 await pause(200);
 await shot('after-insert-next', '.insert-where.added .insert-undo', ['light'], { keepPointer: true });
 
+// ---- A 1180px window: the sidebar keeps its default width, the canvas gives way ----
+await win.setViewportSize({ width: 1180, height: 900 });
+await pause(600);
+// Nothing keeps focus from the insert above, so the panel is at rest rather than previewing the last tile.
+await win.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+await clearSelection();
+await openInsert();
+await scrollPanel(0);
+await shot('w1180', '.insert-grid', THEMES, { full: true });
+const blocksHead = panel.locator('.insert-head', { hasText: 'Blocks' }).first();
+await blocksHead.evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+await pause(250);
+await shot('w1180-blocks', '.insert-grid', ['light']);
+await win.setViewportSize({ width: 1440, height: 900 });
+await pause(600);
+
 // ---- The narrowest sidebar the divider allows (last: the width is not put back) ----
 const divider = win.locator('.seam.left .resizer');
 const sideWidth = async () => (await win.locator('.side-panel').boundingBox())?.width ?? 0;
@@ -282,10 +302,19 @@ for (let presses = 0; presses < 24; presses++) {
   await pause(60);
   if ((await sideWidth()) >= before) break;
 }
+// The divider keeps no focus ring into the captures.
+await win.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
 await win.mouse.move(900, 6);
 await pause(300);
 await scrollPanel(0);
-await shot('narrow', '.insert-grid', ['light']);
+await shot('narrow', '.insert-grid', THEMES);
+await blocksHead.evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+await pause(250);
+await shot('narrow-blocks', '.insert-grid', ['light']);
+await search('hero');
+await pause(300);
+await shot('narrow-search', '.insert-result', ['light']);
+await search('');
 
 await app.close();
 rmSync(WORK, { recursive: true, force: true });

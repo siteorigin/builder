@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, Code, CornerDownRight, Check, Plus, SearchX, X, ArrowDown, Ellipsis, Pencil, Trash2, FileText, PanelTop, PanelBottom, Component, SwatchBook, Undo2, ChevronDown, FileCode2, Download, Upload, LayoutTemplate, SquareDashed, Library, BookmarkPlus, Copy, RefreshCw } from 'lucide-react';
+import { Ban, Search, Code, CornerDownRight, Check, Plus, SearchX, X, ChevronsDown, Ellipsis, Pencil, Trash2, FileText, PanelTop, PanelBottom, Component, SwatchBook, Undo2, ChevronDown, FileCode2, Download, Upload, LayoutTemplate, SquareDashed, Library, BookmarkPlus, Copy, RefreshCw } from 'lucide-react';
 import { LucideIcon } from '../components/InsertIcon';
 import type { ComponentDefinition, GraphNode, OwnerRef, ProjectState } from '@shared/types';
 import type { ComponentPreviewSpec } from '@shared/component-preview';
@@ -636,12 +636,12 @@ function usePeekTop(ref: React.RefObject<HTMLDivElement | null>, anchor: DOMRect
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const place = () => setTop(Math.round(Math.max(panel.top + 8, Math.min(anchor.top - 8, window.innerHeight - el.offsetHeight - 12))));
+    const place = () => setTop(Math.round(Math.max(panel.top + 8, Math.min(anchor.top - 8, Math.min(window.innerHeight, panel.bottom) - el.offsetHeight - 8))));
     place();
     const ro = new ResizeObserver(place);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [anchor.top, panel.top]);
+  }, [anchor.top, panel.top, panel.bottom]);
   return top;
 }
 
@@ -650,7 +650,7 @@ function usePeekTop(ref: React.RefObject<HTMLDivElement | null>, anchor: DOMRect
  * code, a copy of another); where it is used; and where it lands among the sections around it. Like the section
  * preview it is never a target and is hidden from assistive technology, which hears the same from the row.
  */
-function LibraryPeek({ it, def, st, anchor, panel, map, onEnter, onLeave }: { it: Item; def: ComponentDefinition; st: ProjectState; anchor: DOMRect; panel: DOMRect; map: Neighbours | null; onEnter: () => void; onLeave: () => void }) {
+function LibraryPeek({ it, def, st, anchor, panel, map, placement, refused, onEnter, onLeave }: { it: Item; def: ComponentDefinition; st: ProjectState; anchor: DOMRect; panel: DOMRect; map: Neighbours | null; placement?: { lead: string; target: string } | null; refused?: string | null; onEnter: () => void; onLeave: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const top = usePeekTop(ref, anchor, panel);
   const left = Math.round(Math.min(panel.right + 10, window.innerWidth - 346 - 8));
@@ -680,8 +680,31 @@ function LibraryPeek({ it, def, st, anchor, panel, map, onEnter, onLeave }: { it
       {map && (
         <PlacementMap map={map} name={fullName(it)} />
       )}
+      {!map && <PeekPlacement placement={placement} refused={refused} />}
     </div>,
     document.body
+  );
+}
+/**
+ * Where an item that is wrapped as it goes in (a block or element on its own, after a section) lands, in the place a
+ * section's map takes, so the preview never leaves its description's general rule to be squared with the strip.
+ */
+function PeekPlacement({ placement, refused }: { placement?: { lead: string; target: string } | null; refused?: string | null }) {
+  if (refused)
+    return (
+      <span className="insert-peek-where refused">
+        <Ban aria-hidden="true" />
+        <span>Can’t go here. {refused}</span>
+      </span>
+    );
+  if (!placement) return null;
+  return (
+    <span className="insert-peek-where">
+      <CornerDownRight aria-hidden="true" />
+      <span>
+        {placeLead(placement.lead)} <b>{placement.target}</b>
+      </span>
+    </span>
   );
 }
 /** The places either side of where a new section or component lands, for the preview's map: the page's sections, or
@@ -720,6 +743,19 @@ function neighboursAt(st: ProjectState, at: InsertAt | null): Neighbours | null 
 /** A place in words, with the container it is in when that is not the page: "Exhibitor card in Exhibitors grid". */
 const placeText = (w: NonNullable<Where>) => (w.within ? `${w.target} in ${w.within}` : w.target);
 const sameWhere = (a: Where, b: Where) => a === b || (!!a && !!b && a.lead === b.lead && placeText(a) === placeText(b));
+/**
+ * Where a group's items go, said once for all of them: the one place they share, or, when some of them go in a new
+ * section of their own and some do not, the place they all land by (the end of the page, after the selected section).
+ */
+const groupWhere = (all: Where[]): Where => {
+  const first = all[0];
+  if (!first || !all.every((w) => sameWhere(w, first))) {
+    const bare = (w: Where) => w && { ...w, lead: w.lead.replace(/^in a new section /, '') };
+    const b = bare(first);
+    return b && all.every((w) => sameWhere(bare(w), b)) ? b : null;
+  }
+  return first;
+};
 
 /** Saved components shown before "Show all", so a large library never buries the built-in catalogue. */
 const MINE_SHOWN = 4;
@@ -734,6 +770,8 @@ const COLUMN_LAYOUTS = 'Column layouts';
 /** The theme's blocks: compact components for a column, a grid cell or a slot, offered beside the column layouts. */
 const BLOCKS = 'Blocks';
 const SLOTS = 'Slots';
+/** What the strip says of an item the place it would go does not take: it can still be dragged somewhere that does. */
+const REFUSED_LINE = 'Can’t go here: select another place or drag it';
 const KIND_SUBJECT: Record<Kind, string> = { section: 'Sections go', block: 'Blocks go', element: 'Elements go', component: 'Components go', saved: 'Saved components go' };
 /** The personal library's group (#372): components saved from any project, for every project. */
 const SAVED_GROUP = 'Saved across projects';
@@ -813,6 +851,13 @@ function SectionThumb({ it }: { it: Item }) {
   const [broken, setBroken] = useState<string | null>(null);
   const shot = url && url !== broken ? url : null;
   const extent = usePreviewExtent(it.preview?.pack, it.preview?.file, shot);
+  // A section inserted without its media shows little more than its heading at this size, so its layout says more.
+  if (shot && STARTS_EMPTY.has(it.spec.componentId!))
+    return (
+      <span className="sparse">
+        <SectionSketch id={it.spec.componentId!} />
+      </span>
+    );
   if (shot && extent >= SPARSE) return <img className="insert-shot" src={shot} alt="" draggable={false} onError={() => setBroken(shot)} />;
   // Marked when the sketch is chosen over loaded artwork, rather than standing in while it loads.
   return shot ? (
@@ -830,7 +875,7 @@ function SectionThumb({ it }: { it: Item }) {
  * a target (the tile stays the one thing to click), so it is hidden from assistive technology, which hears the same
  * description and destination from the tile itself.
  */
-function InsertPeek({ it, anchor, panel, option, map, onEnter, onLeave }: { it: Item; anchor: DOMRect; panel: DOMRect; option: string | null; map: Neighbours | null; onEnter: () => void; onLeave: () => void }) {
+function InsertPeek({ it, anchor, panel, option, map, placement, refused, onEnter, onLeave }: { it: Item; anchor: DOMRect; panel: DOMRect; option: string | null; map: Neighbours | null; placement?: { lead: string; target: string } | null; refused?: string | null; onEnter: () => void; onLeave: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState<number | null>(null);
   const url = usePackPreview(it.preview?.pack, it.preview?.file);
@@ -843,8 +888,8 @@ function InsertPeek({ it, anchor, panel, option, map, onEnter, onLeave }: { it: 
   // Level with the top of its tile, kept inside the window.
   useLayoutEffect(() => {
     const h = ref.current?.offsetHeight ?? 0;
-    setTop(Math.round(Math.max(panel.top + 8, Math.min(anchor.top - 8, window.innerHeight - h - 12))));
-  }, [anchor.top, panel.top, it.key, frame, !!shot]);
+    setTop(Math.round(Math.max(panel.top + 8, Math.min(anchor.top - 8, Math.min(window.innerHeight, panel.bottom) - h - 8))));
+  }, [anchor.top, panel.top, panel.bottom, it.key, frame, !!shot, placement]);
   const left = Math.round(Math.min(panel.right + 10, window.innerWidth - 346 - 8));
   return createPortal(
     <div ref={ref} className="insert-peek" style={{ left, top: top ?? Math.round(anchor.top), visibility: top === null ? 'hidden' : undefined }} aria-hidden="true" onMouseEnter={onEnter} onMouseLeave={onLeave}>
@@ -874,6 +919,7 @@ function InsertPeek({ it, anchor, panel, option, map, onEnter, onLeave }: { it: 
       {map && (
         <PlacementMap map={map} name={it.name} />
       )}
+      {!map && <PeekPlacement placement={placement} refused={refused} />}
     </div>,
     document.body
   );
@@ -958,7 +1004,11 @@ function TileGrid({ items, bands, labelledBy, className = '', cols = 2, render, 
       {content}
     </div>
   );
-  const unitsOf = (list: Item[]) => list.map((it) => [cell(it.key, render(it)), ...(aside ? [cell(`${it.key}:aside`, aside(it))] : [])]);
+  const unitsOf = (list: Item[]) =>
+    list.map((it) => {
+      const side = aside?.(it);
+      return [cell(it.key, render(it)), ...(side ? [cell(`${it.key}:aside`, side)] : [])];
+    });
   const rowsOf = (units: ReactNode[][], base: string) => {
     const rows: ReactNode[] = [];
     for (let i = 0; i < units.length; i += cols)
@@ -1151,7 +1201,8 @@ export function InsertPanel() {
     const ro = new ResizeObserver(() => setNarrow((was) => narrowLayout(body.offsetWidth, was)));
     ro.observe(body);
     return () => ro.disconnect();
-  }, []);
+    // The body exists only once there is a project to show: a panel mounted before it observes it when it arrives.
+  }, [!!snap]);
   useEffect(() => {
     if (!added) {
       setHoldPointer(false);
@@ -1401,13 +1452,15 @@ export function InsertPanel() {
     return refusals.get(it.key)!;
   };
   // Components as a group go to one place only when each of them does.
-  const componentTo = mine.length && mine.every((it) => sameWhere(whereOf(it), whereOf(mine[0]))) ? whereOf(mine[0]) : null;
-  const savedTo = savedItems.length && savedItems.every((it) => sameWhere(whereOf(it), whereOf(savedItems[0]))) ? whereOf(savedItems[0]) : null;
+  const componentTo = groupWhere(mine.map(whereOf));
+  const slotsTo = groupWhere(slotItems.map(whereOf));
+  const savedTo = groupWhere(savedItems.map(whereOf));
   const where: Record<Kind, Where> = { section: sectionTo, block: elementTo, element: elementTo, component: componentTo, saved: savedTo };
   // Your components, and the saved ones beside them, lead the panel once there is any (or code can be written).
-  const lead = mine.length > 0 || dev || savedItems.length > 0;
-  // The first group shown speaks for the panel at rest: Your components when they lead, else the column layouts.
-  const topKind: Kind = lead ? 'component' : 'element';
+  // An empty library waits after the palette, its way in beside it, whatever else there is.
+  const lead = mine.length > 0;
+  // The first group shown speaks for the panel at rest: the library that leads, else the column layouts.
+  const topKind: Kind = mine.length ? 'component' : savedItems.length ? 'saved' : 'element';
 
   // One insert at a time: a second click or Enter before the first has landed would read the same insertion point
   // and put both in one place.
@@ -1415,7 +1468,7 @@ export function InsertPanel() {
     if (adding.current) return;
     // Said here rather than tried: the slot it would go into does not take it.
     const refused = refusalOf(it);
-    if (refused) return void toast(`${fullName(it)} can’t go there. ${refused}`, 'error');
+    if (refused) return void toast(`${fullName(it)} can’t go here. ${refused}`, 'error');
     adding.current = true;
     clearTimeout(peekTimer.current);
     setPeek(null);
@@ -1485,6 +1538,7 @@ export function InsertPanel() {
       setPeek(null);
     } else if (e.key === 'Escape' && q) {
       e.preventDefault();
+      e.stopPropagation();
       setQ('');
     } else if (e.key === 'Enter' && current) {
       e.preventDefault();
@@ -1570,7 +1624,8 @@ export function InsertPanel() {
     if (body.scrollTop + body.clientHeight >= body.scrollHeight - 4) k = (body.querySelector<HTMLElement>('.insert-group[data-kind="element"]') ? 'element' : null);
     else if (body.scrollTop > 4) {
       const top = body.getBoundingClientRect().top + 24;
-      const group = [...body.querySelectorAll<HTMLElement>('.insert-group')].find((g) => g.getBoundingClientRect().bottom > top);
+      // An empty library (its ways in, no components) has nothing to place: the group after it speaks instead.
+      const group = [...body.querySelectorAll<HTMLElement>('.insert-group')].find((g) => g.getBoundingClientRect().bottom > top && g.querySelector('.insert-tile:not(.new)'));
       k = (group?.dataset.kind as Kind) || null;
     }
     if (k !== scrolled) setScrolled(k);
@@ -1618,13 +1673,14 @@ export function InsertPanel() {
   });
   const descId = (it: Item) => `${id}-d-${it.key}`;
   // Components, saved ones and slots each say where they go; other items share their group's line.
-  const describedBy = (it: Item) => `${id}-to-${it.kind === 'component' || it.kind === 'saved' || it.spec.primitive === 'slot' ? it.key : it.kind}${it.description || it.usage || refusalOf(it) ? ` ${descId(it)}` : ''}`;
+  const describedBy = (it: Item) =>
+    refusalOf(it) ? descId(it) : `${id}-to-${it.kind === 'component' || it.kind === 'saved' || it.spec.primitive === 'slot' ? it.key : it.kind}${it.description || it.usage ? ` ${descId(it)}` : ''}`;
   // A saved component's description also says, in full, where it is used: the row shows only the start of it.
   const usageText = (u?: Usage) => (!u ? '' : u.status === 'used' ? `${u.short}: ${u.places.join(', ')}.` : u.status === 'needed' ? 'Not placed, but needed by code.' : 'Not used anywhere.');
   const description = (it: Item) =>
     it.description || it.usage || refusalOf(it) ? (
       <span hidden id={descId(it)}>
-        {[refusalOf(it) && `Can’t go there. ${refusalOf(it)}`, it.description, it.variant && it.usage ? `The component: ${usageText(it.usage)}` : usageText(it.usage)].filter(Boolean).join(' ')}
+        {[refusalOf(it) && `Can’t go here. ${refusalOf(it)}`, it.description, it.variant && it.usage ? `The component: ${usageText(it.usage)}` : usageText(it.usage)].filter(Boolean).join(' ')}
       </span>
     ) : null;
   // A tile or result pressed and moved a few pixels is dragged onto the canvas, which shows where it would land; the
@@ -1674,7 +1730,7 @@ export function InsertPanel() {
   const tileProps = (it: Item) => ({
     'data-kind': it.kind,
     'data-key': it.key,
-    ...(refusalOf(it) ? { 'data-refused': '' } : {}),
+    ...(refusalOf(it) ? { 'data-refused': '', 'aria-disabled': true } : {}),
     'aria-describedby': describedBy(it),
     onClick: (e: React.MouseEvent<HTMLElement>) => clickAdds(it, e) && void add(it, e.currentTarget),
     // A saved component isn't in this project until it is inserted, so it is clicked in rather than dragged.
@@ -1838,7 +1894,7 @@ export function InsertPanel() {
   // What the strip says next: the item about to be added and where it goes, else where the next one goes.
   // Under a confirmation there is room for one short line, so it names only the place: the tile in view says what.
   const aim = query ? (current?.key ?? null) : (pointed ?? focused);
-  const aimItem = aim && aim !== 'new' && aim !== 'new-component' ? byKey.get(aim) : undefined;
+  const aimItem = aim && aim !== 'new' && aim !== 'new-component' && aim !== 'import' ? byKey.get(aim) : undefined;
   const next = !!added;
   const fallback: Kind = next ? added.kind : query ? 'section' : (scrolled ?? topKind);
   // The next one of what was just added goes where that item now goes, from the new selection.
@@ -1846,23 +1902,42 @@ export function InsertPanel() {
   const nextTo = next ? (aimItem ? whereOf(aimItem) : addedItem ? whereOf(addedItem) : where[added.kind]) : null;
   const aimTo = aimItem ? whereOf(aimItem) : null;
   const line: Line =
-    aim === 'new'
+    query && !results.length
+      ? { verb: '' }
+      : aim === 'new'
       ? { verb: 'Opens the code editor to write a new component' }
       : aim === 'new-component'
         ? { verb: 'Starts a new component, blank or built by AI' }
+      : aim === 'import'
+        ? { verb: 'Adds a component from a file to this project' }
+      : aimItem && refusalOf(aimItem)
+        ? { name: fullName(aimItem), verb: REFUSED_LINE, full: `${fullName(aimItem)} can’t go here. ${refusalOf(aimItem)}` }
       : next && nextTo
         ? { verb: `Next: ${nextTo.lead.replace(/^in a new section /, 'new section ')}`, target: placeText(nextTo), full: `The next one goes ${nextTo.lead} ${placeText(nextTo)}` }
         : aimItem && aimTo
           ? { name: fullName(aimItem), verb: placeLead(aimTo.lead), target: placeText(aimTo), full: `${fullName(aimItem)} goes ${aimTo.lead} ${placeText(aimTo)}` }
           : aimItem?.spec.primitive === 'slot'
             ? { verb: SLOT_NO_PLACE }
+          : !next && !query && !scrolled && slotItems.length
+            ? // A component's own slots lead the panel while it is edited: they say where they go.
+              slotsTo
+              ? { verb: `Slots go ${slotsTo.lead}`, target: placeText(slotsTo) }
+              : { verb: SLOT_NO_PLACE }
           : where[fallback]
             ? { verb: `${KIND_SUBJECT[fallback]} ${where[fallback]!.lead}`, target: placeText(where[fallback]!) }
-            : fallback === 'component' && mine.length
-              ? { verb: 'Point at a component to see where it goes' }
+            : (fallback === 'component' && mine.length > 0) || (fallback === 'saved' && savedItems.length > 0)
+              ? // A library whose components go to different places has no one answer: each says its own.
+                { verb: 'Point to a component to see where it goes' }
+            : where.section
+              ? { verb: `${KIND_SUBJECT.section} ${where.section.lead}`, target: placeText(where.section) }
               : { verb: '' };
 
   const peekItem = peek && byKey.get(peek.key);
+  /** Where an item that is wrapped as it goes in lands, for its preview. */
+  const wrappedPlacement = (it: Item) => {
+    const w = wrapped(planOf(it)) ? whereOf(it) : null;
+    return w ? { lead: w.lead, target: placeText(w) } : null;
+  };
   const panelRect = peekItem ? bodyRef.current?.closest('.side-panel')?.getBoundingClientRect() : undefined;
 
   const newComponent = (
@@ -1876,13 +1951,13 @@ export function InsertPanel() {
   const newCode = dev && (
     <button className="insert-tile new" data-kind="new" data-key="new" onClick={() => setState({ modal: { kind: 'new-code' } })} {...hover('new')}>
       <span className="ico">
-        <Plus />
+        <Code />
       </span>
       <strong>New code component</strong>
     </button>
   );
   const importTile = (
-    <button className="insert-tile new" data-kind="import" data-key="import" onClick={() => void importPackage()}>
+    <button className="insert-tile new" data-kind="import" data-key="import" onClick={() => void importPackage()} {...hover('import')}>
       <span className="ico">
         <Upload />
       </span>
@@ -1893,15 +1968,19 @@ export function InsertPanel() {
   const components = mine.filter((it) => !it.variant).length;
   let counted = 0;
   const shownMine = allMine ? mine : mine.filter((it) => (it.variant ? counted <= MINE_SHOWN : ++counted <= MINE_SHOWN));
-  // The unused components Show all would reveal.
-  const unusedCount = mine.filter((it) => !it.variant && it.usage?.status === 'unused' && !shownMine.includes(it)).length;
   const showAll = components > MINE_SHOWN && (
     <button className="btn btn-sm btn-ghost insert-more" aria-expanded={allMine} onClick={() => setAllMine(!allMine)}>
       <ChevronDown aria-hidden="true" />
-      {allMine ? 'Show fewer' : `Show all ${components} components`}
-      {!allMine && unusedCount > 0 && <span className="insert-more-note">{unusedCount} not used</span>}
+      <span className="lbl">{allMine ? 'Show fewer' : narrow ? `Show all ${components}` : `Show all ${components} components`}</span>
     </button>
   );
+  // Once there are components, making or importing another is one menu in the group's head, so the library's own
+  // commands never stand between the author and the palette; the empty library keeps them as its way in.
+  const libraryActions = (): MenuItem[] => [
+    { label: 'Create component', icon: <Plus />, hint: 'Blank or built by AI', onSelect: () => setState({ modal: { kind: 'new-component' } }) },
+    ...(dev ? [{ label: 'New code component', icon: <Code />, hint: 'In the code editor', onSelect: () => setState({ modal: { kind: 'new-code' } }) }] : []),
+    { label: 'Import component…', icon: <Upload />, hint: 'From a file', onSelect: () => void importPackage() }
+  ];
   /** A saved component's picture, marked as a component or code, or as just added. */
   const libraryPic = (it: Item) => {
     const def = st.components[it.spec.definitionId!];
@@ -1928,7 +2007,10 @@ export function InsertPanel() {
     const after = u?.status === 'used' ? u.where : it.copyOf ? `Copy of ${it.copyOf}` : it.themeCopy ? 'Theme copy' : '';
     return (
       <>
-        {u?.status === 'used' ? <span className="use">{u.short}</span> : <span className="insert-lib-chip">{u?.short ?? 'Not used'}</span>}
+        <span className="insert-lib-kind" aria-hidden="true">
+          {justAdded(it) ? <Check /> : it.code ? <Code /> : <Component />}
+        </span>
+        <span className="use">{u?.short ?? 'Not used'}</span>
         <Where text={after} />
       </>
     );
@@ -1954,6 +2036,7 @@ export function InsertPanel() {
             <button className={`insert-tile basic${justAdded(it) ? ' just-added' : ''}`} {...tileProps(it)}>
               {iconFor(it)}
               <strong>{it.name}</strong>
+              {badge(it)}
               {description(it)}
             </button>
           )
@@ -1963,10 +2046,20 @@ export function InsertPanel() {
   );
   const yours = (
     <section className="insert-group" data-kind="component" aria-labelledby={`${id}-yours`}>
-      <h4 className="insert-head" id={`${id}-yours`}>
-        Your components
-        {components > 0 && <span className="count">{components}</span>}
-      </h4>
+      <div className="insert-head-row">
+        <h4 className="insert-head" id={`${id}-yours`}>
+          Your components
+          {components > 0 && <span className="count">{components}</span>}
+        </h4>
+        {components > 0 && (
+          <Tooltip side="right" label="New component" state="Create one, write one in code, or import one">
+            <button className="btn btn-sm btn-ghost insert-lib-new" {...menu.triggerProps('library-new')} aria-label="New component" onClick={(e) => menu.openAt(e.currentTarget, libraryActions, 'New component')}>
+              <Plus aria-hidden="true" />
+              <span className="lbl">New</span>
+            </button>
+          </Tooltip>
+        )}
+      </div>
       {!components && (
         <div className="insert-lib-empty">
           <span className="ico" aria-hidden="true">
@@ -1985,7 +2078,7 @@ export function InsertPanel() {
         labelledBy={`${id}-yours`}
         className="compact list managed"
         cols={1}
-        extra={[showAll, newComponent, newCode, importTile].filter(Boolean) as ReactNode[]}
+        extra={(components > 0 ? [showAll] : [newComponent, newCode, importTile]).filter(Boolean) as ReactNode[]}
         render={(it) =>
           tileTip(
             it,
@@ -2062,7 +2155,7 @@ export function InsertPanel() {
           </span>
         </div>
       )}
-      <TileGrid
+      {savedItems.length > 0 && <TileGrid
         items={savedItems}
         labelledBy={`${id}-saved`}
         className="compact list managed"
@@ -2100,7 +2193,7 @@ export function InsertPanel() {
             </button>
           </Tooltip>
         )}
-      />
+      />}
     </section>
   );
 
@@ -2109,20 +2202,19 @@ export function InsertPanel() {
       {menu.node}
       <div className="panel-head">
         <h3>Insert</h3>
+        {/* Both actions keep their places in every state: from a search, the jump clears it and goes to the elements. */}
+        <Tooltip side="right" label={narrow ? 'Elements' : undefined} state={query ? 'Clear the search and jump to the basic elements' : 'Jump to the basic elements'}>
+          <button className="btn btn-sm btn-ghost insert-jump" aria-label={narrow ? 'Elements' : undefined} onClick={() => (query ? (setQ(''), requestAnimationFrame(() => jumpToElements())) : jumpToElements())}>
+            <ChevronsDown aria-hidden="true" />
+            <span className="lbl">Elements</span>
+          </button>
+        </Tooltip>
         <Tooltip side="right" label={narrow ? 'Variants' : undefined} state="Lists each section's and component's variants (tone, layout) as their own items">
           <button className="btn btn-sm btn-ghost insert-variants" aria-pressed={showVariants} aria-label={narrow ? 'Variants' : undefined} onClick={toggleVariants}>
             <SwatchBook aria-hidden="true" />
             <span className="lbl">Variants</span>
           </button>
         </Tooltip>
-        {!query && (
-          <Tooltip side="right" label="Jump to the basic elements">
-            <button className="btn btn-sm btn-ghost insert-jump" onClick={jumpToElements}>
-              <ArrowDown aria-hidden="true" />
-              <span className="lbl">Elements</span>
-            </button>
-          </Tooltip>
-        )}
       </div>
       <div className="search insert-search">
         <Search aria-hidden="true" />
@@ -2159,7 +2251,7 @@ export function InsertPanel() {
       </div>
       <div
         ref={stripRef}
-        className={`insert-where${added ? ' added' : ''}`}
+        className={`insert-where${added ? ' added' : ''}${!added && !line.verb && !line.name ? ' blank' : ''}`}
         onMouseEnter={() => added && setHoldPointer(true)}
         onMouseLeave={() => setHoldPointer(false)}
         onFocus={() => added && setHoldFocus(true)}
@@ -2191,14 +2283,14 @@ export function InsertPanel() {
             )}
           </div>
         )}
-        <div className="insert-where-next">
-          <CornerDownRight aria-hidden="true" />
+        <div className={`insert-where-next${line.verb === REFUSED_LINE ? ' refused' : ''}`}>
+          {line.verb === REFUSED_LINE ? <Ban aria-hidden="true" /> : (line.verb || line.name) && <CornerDownRight aria-hidden="true" />}
           <Tooltip side="right" label={lineText(line) || undefined} clipped>
             <span className={`txt${next || line.name ? ' split' : ''}`}>
               <LineText line={line} row={next} />
             </span>
           </Tooltip>
-          {query && current && typing && (
+          {query && current && typing && !refusalOf(current) && (
             <Tooltip side="right" label="Enter adds it">
               <kbd className="kbd">↵</kbd>
             </Tooltip>
@@ -2210,6 +2302,7 @@ export function InsertPanel() {
       </p>
       <p className="sr-only" role="status">
         {confirmed}
+        {undo ? '. Undo is available' : ''}
         {added && added.n % 2 ? '\u00a0' : ''}
       </p>
       {(['section', 'block', 'element'] as const).map((k) => (
@@ -2230,13 +2323,14 @@ export function InsertPanel() {
           results.length ? (
             <div className="insert-results" role="listbox" id={`${id}-results`} aria-label="Results" onMouseLeave={(e) => document.activeElement !== searchRef.current && hidePeek(undefined, e.clientX >= e.currentTarget.getBoundingClientRect().right - 2 ? 500 : 200)}>
               {results.map((it, i) => (
-                <Tooltip side="right" key={it.key} state={refusalOf(it) ?? (!fromTheme(it) && it.description ? it.description : undefined)}>
+                <Tooltip side="right" key={it.key} label={peekable(it.kind) ? undefined : it.variant ? `${it.name} · ${optionLabel(it)}` : it.name} clipped state={refusalOf(it) ?? (!fromTheme(it) && it.description ? it.description : undefined)}>
                 <div
                   id={`${id}-r${i}`}
                   role="option"
                   data-kind={it.kind}
                   data-key={it.key}
                   data-refused={refusalOf(it) ? '' : undefined}
+                  aria-disabled={refusalOf(it) ? true : undefined}
                   aria-selected={it === current}
                   aria-describedby={describedBy(it)}
                   className={`insert-result${it === current ? ' active' : ''}`}
@@ -2257,7 +2351,12 @@ export function InsertPanel() {
                   }}
                 >
                   {fromTheme(it) ? (
-                    <span className="insert-thumb" aria-hidden="true">
+                    <span className={`insert-thumb${justAdded(it) ? ' done' : ''}`} aria-hidden="true">
+                      {justAdded(it) && (
+                        <span className="insert-thumb-done">
+                          <Check />
+                        </span>
+                      )}
                       <SectionThumb it={it} />
                     </span>
                   ) : it.kind === 'component' ? (
@@ -2309,7 +2408,7 @@ export function InsertPanel() {
           <>
             {slotItems.length > 0 && elementGroup('slots', SLOTS, slotItems)}
             {lead && yours}
-            {lead && savedGroup}
+            {savedItems.length > 0 && savedGroup}
             {elementGroup('columns', COLUMN_LAYOUTS, elements.filter((it) => it.group === COLUMN_LAYOUTS))}
             {[...groups.entries()].map(([group, list], gi) => (
               <section key={group} className="insert-group" data-kind={list[0].kind} data-group={list[0].kind === 'block' ? 'blocks' : undefined} aria-labelledby={`${id}-g${gi}`}>
@@ -2323,20 +2422,23 @@ export function InsertPanel() {
                   render={(it) => (
                     tileTip(it, <button className={`insert-tile section${justAdded(it) ? ' just-added' : ''}`} aria-label={showVariants ? [it.name, optionLabel(it), it.defaults].filter(Boolean).join(', ') : undefined} {...tileProps(it)}>
                       <SectionThumb it={it} />
+                      {/* Every pictured tile keeps two lines for its name, so a group's rows step evenly; a longer
+                          name is cut at two lines and read in full in the tooltip. In Variants the theme's own look
+                          is named by what it is ("Card"), on the same line as its siblings' options. */}
                       <span className="insert-label">
-                        <strong>{showVariants ? optionLabel(it) : it.name}</strong>
+                        <strong>{showVariants ? (!it.variant && it.defaults ? it.defaults : optionLabel(it)) : it.name}</strong>
+                        {showVariants && !it.variant && it.defaults && <small className="insert-defaults">Theme default</small>}
                         {badge(it)}
                       </span>
-                      {showVariants && it.defaults && <small className="insert-defaults">{it.defaults}</small>}
                       {description(it)}
-                    </button>)
+                    </button>, { label: showVariants ? `${it.name}: ${!it.variant && it.defaults ? `${it.defaults} (theme default)` : optionLabel(it)}` : it.name, clipped: true })
                   )}
                 />
               </section>
             ))}
             {elementGroup('basics', 'Basic elements', elements.filter((it) => it.group !== COLUMN_LAYOUTS))}
             {!lead && yours}
-            {!lead && savedGroup}
+            {!savedItems.length && savedGroup}
           </>
         )}
       </div>
@@ -2347,7 +2449,9 @@ export function InsertPanel() {
           st={st}
           anchor={peek.rect}
           panel={panelRect}
-          map={neighboursAt(st, planOf(peekItem).at)}
+          map={refusalOf(peekItem) || wrapped(planOf(peekItem)) ? null : neighboursAt(st, planOf(peekItem).at)}
+          placement={wrappedPlacement(peekItem)}
+          refused={refusalOf(peekItem)}
           onEnter={keepPeek}
           onLeave={searching && document.activeElement === searchRef.current ? keepPeek : () => hidePeek(peek.key)}
         />
@@ -2358,7 +2462,9 @@ export function InsertPanel() {
           anchor={peek.rect}
           panel={panelRect}
           option={showVariants || peekItem.variant ? `${optionLabel(peekItem)}${peekItem.defaults ? ` · ${peekItem.defaults}` : ''}` : null}
-          map={wrapped(planOf(peekItem)) ? null : neighboursAt(st, planOf(peekItem).at)}
+          map={refusalOf(peekItem) || wrapped(planOf(peekItem)) ? null : neighboursAt(st, planOf(peekItem).at)}
+          placement={wrappedPlacement(peekItem)}
+          refused={refusalOf(peekItem)}
           onEnter={keepPeek}
           onLeave={searching && document.activeElement === searchRef.current ? keepPeek : () => hidePeek(peek.key)}
         />
