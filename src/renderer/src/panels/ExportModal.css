@@ -222,6 +222,9 @@
   .export-result .export-note-line::before { content: ''; position: absolute; left: 3px; top: 0.62em; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
   .export-result .export-note-line.warn::before { content: none; }
   .export-result .export-note-line.warn > svg { position: absolute; left: -1px; top: 0.22em; width: 12px; height: 12px; color: var(--amber); }
+  .publish-outcome .export-note-line:has(> svg) { position: relative; padding-left: 18px; text-indent: 0; }
+  .publish-outcome .export-note-line > svg { position: absolute; left: 0; top: 0.2em; width: 13px; height: 13px; color: var(--text-2); }
+  .publish-outcome .export-note-line.warn > svg { color: var(--amber); }
   .scope-note.shared.export-result .export-note-body > span.export-note-line.warn { color: var(--text); }
   .export-result .export-note-line .export-health-go { display: inline-flex; min-height: 0; vertical-align: baseline; }
   .export-failure { border-radius: var(--r-sm); background: var(--red-soft); }
@@ -286,8 +289,8 @@
   /* Client review pages (#1134): folded under the exports' setup, opened to capture pages and save an edition as one file. */
   .client-review { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
   .client-review-title { margin: 0; font-size: 13px; font-weight: 600; }
-  .client-review-toggle { gap: 4px; margin-left: -6px; padding-left: 4px; font-weight: 600; color: var(--text); }
-  .client-review-toggle:is(:disabled, [aria-disabled='true']) { color: var(--disabled-ink); }
+  .client-review-toggle { gap: 4px; margin-left: -6px; padding-left: 4px; font-weight: 600; }
+  .client-review-toggle:not(:disabled, [aria-disabled='true']) { color: var(--text); }
   .client-review-toggle[aria-expanded='true'] > svg { transform: rotate(90deg); }
   .client-review-body { display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
   .client-review-body[hidden] { display: none; }
@@ -347,7 +350,7 @@
   #publish-checks-line[hidden] { display: none; }
   /* What matters most, in full ink; the rest counted on a quieter line. */
   .publish-checks-lead { font-size: 12.5px; color: var(--text); text-wrap: pretty; }
-  .publish-checks-also { margin-inline-start: 6px; font-size: 12px; color: var(--text-2); }
+  .publish-checks-also { font-size: 12px; color: var(--text-2); }
   .publish-checks-go { display: inline-flex; align-items: center; gap: 2px; flex: none; align-self: center; margin-left: 8px; height: 26px; padding: 0 6px 0 10px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-control); font-size: 12.5px; font-weight: 500; color: var(--text); }
   .publish-checks-go svg { color: var(--text-2); }
   .publish-checks-toggle:disabled { cursor: default; }
@@ -386,9 +389,28 @@
   .publish-target-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
   .publish-target-text > strong { font-size: 13.5px; font-weight: 600; color: var(--text); }
   .publish-target-text > span { font-size: 12.5px; color: var(--text-2); }
-  .publish-target-head > :is(.publish-go, .publish-change) { flex: none; }
-  /* As wide as its longest label (Publishing…, Publish again), so the title beside it never reflows as it changes. */
-  .publish-target-head > .publish-go { min-width: 116px; }
+  .publish-target-head > :is(.publish-go, .publish-change) { flex: none; align-self: flex-start; }
+  /* As wide as its longest label (Publish changes), so the title beside it never reflows as it changes. */
+  .publish-target-head > .publish-go { min-width: 124px; }
+  /* How far a publish is (#2898), under the card's head, on the title's text edge. */
+  /* On the title's text edge: a spinner, while there is no count, sits under the host's mark. */
+  .publish-target-progress { display: flex; align-items: flex-start; gap: 13px; padding-left: 3px; font-size: 12px; line-height: 1.45; }
+  .publish-target-progress.is-counted { padding-left: 30px; }
+  .publish-target-progress strong { font-size: 13px; font-weight: 600; color: var(--text); }
+  .publish-target-progress > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--accent); animation: spin 1s linear infinite; }
+  .publish-target-progress > span { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+  .publish-target-count { margin-top: 4px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .publish-target-text > span:empty { display: none; }
+  .publish-target-check { margin-left: 30px; font-size: 12.5px; }
+  .publish-target-check .export-note-body { gap: 2px; }
+  :where(:root[data-appearance='dark']) .publish-target-check { background: color-mix(in srgb, var(--amber) 14%, var(--raised)); }
+  .publish-target-when { white-space: nowrap; }
+  .publish-target-bar { width: 100%; height: 6px; margin-top: 6px; border: 0; border-radius: 3px; overflow: hidden; appearance: none; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border-control); }
+  .publish-target-bar::-webkit-progress-bar { background: transparent; }
+  .publish-target-bar::-webkit-progress-value { background: var(--accent); border-radius: 2px; transition: width 0.2s ease; }
+  /* The dialog's close while a publish runs: unavailable (Cancel publish is in the footer), so it steps back rather than
+     filling in, which reads as pressed. */
+  .modal:has(> .modal-body > .export-dialog) > .modal-head .icon-btn:disabled { background: none; color: var(--disabled-ink); }
   .publish-target .publish-receipt { padding-left: 30px; }
   /* A site with a server's variables on its host (#2526): each with where it is set, and setting it there. */
   .publish-env { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
@@ -401,6 +423,7 @@
   .publish-env-row:first-child { border-top: 0; padding-top: 0; }
   .publish-env-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
   .publish-env-name { font-family: var(--mono); font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+  .publish-env-public { flex: none; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--text-2); }
   .publish-env-place { display: inline-flex; align-items: center; gap: 4px; flex: 1; min-width: 0; font-size: 12px; color: var(--text-2); }
   .publish-env-place.is-host > svg { color: var(--green); }
   .publish-env-place.is-none { color: var(--red); }
@@ -514,7 +537,8 @@
   .publish-after-target:empty { display: none; }
   /* The target card's last line: choosing somewhere else to publish, quiet beside Publish (#2866). */
   .publish-target-foot { display: flex; justify-content: flex-start; padding-top: 8px; border-top: 1px solid var(--border); }
-  .publish-target-foot > .publish-change { min-height: 24px; font-size: 12.5px; }
+  .publish-target-foot > .publish-change { min-height: 24px; font-size: 12.5px; color: var(--text-2); font-weight: 500; }
+  .publish-target-foot > .publish-change:hover:not(:disabled) { color: var(--text); }
   /* The site type: Static site or Site with server (#2525, #2798), one compact row in Developer mode with the chosen one
      explained under it, and why the other is unavailable when it is. */
   .publish-mode { display: flex; flex-direction: column; gap: 6px; padding: 0 2px; }
@@ -562,6 +586,11 @@
   .host-accounts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
   .host-accounts-field { margin: 0; width: 100%; max-width: 320px; }
   .host-accounts-add { min-height: 24px; }
+  /* On Export files, the publish's notes and checks follow the export's own choices, set apart from them. The address
+     the publish set is the Publish tab's to confirm. */
+  .export-files-after { display: flex; flex-direction: column; gap: 12px; }
+  .export-files-after .export-url-set { display: none; }
+  .export-files-after:not(:has(> :not(.sr-only, .export-url-set))) { display: none; }
   .host-accounts-adding { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
   /* Adding another account (#3082): one heading, with the steps under it. */
   .host-accounts-heading { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--text); }
@@ -613,14 +642,19 @@
   .publish-outcome { padding: 12px 14px; border-radius: var(--r-md); }
   .publish-outcome > svg { margin-top: 2px; }
   .scope-note.shared.publish-outcome { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 22%, transparent); }
-  .scope-note.danger.publish-outcome { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 22%, transparent); }
-  .scope-note.site.publish-outcome { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 24%, transparent); }
+  .scope-note.danger.publish-outcome { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 36%, transparent); }
+  .scope-note.site.publish-outcome { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 40%, transparent); }
+  /* In dark the soft amber goes grey on the panel: a warmer tint keeps a warning reading as one, as in the popover. */
+  :where(:root[data-appearance='dark']) .scope-note.site.publish-outcome { background: color-mix(in srgb, var(--amber) 14%, var(--raised)); }
   .scope-note.site .publish-more { border-top-color: color-mix(in srgb, var(--amber) 24%, transparent); }
   .publish-problem { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; }
   /* The live address, whole and selectable, and the two things to do with it. */
   .publish-receipt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .publish-receipt-title { font-size: 13.5px; color: var(--text); }
-  .publish-receipt-url { user-select: text; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; color: var(--text); }
+  .publish-receipt-title + .publish-receipt-url { margin-top: 4px; }
+  .publish-receipt-url { user-select: text; overflow-wrap: anywhere; font-size: 12.5px; color: var(--text); }
+  /* What the check at the host found, in the warning card that already carries its mark: no second icon. */
+  .publish-receipt .publish-unverified { margin: 2px 0 8px; font-size: 12.5px; line-height: 1.45; color: var(--text); text-wrap: pretty; }
   .publish-receipt-line { font-size: 12px; color: var(--text-2); }
   .publish-receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
   .publish-receipt.is-quiet .publish-receipt-actions { margin-top: 4px; }

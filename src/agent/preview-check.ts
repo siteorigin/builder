@@ -114,6 +114,7 @@ const LOOK: Record<OperationType, Look> = {
   'instance.setProp': 'owner',
   'instance.resetProp': 'owner',
   'instance.setListSource': 'owner',
+  'instance.setChoiceSource': 'owner',
   'node.setRepeatSource': 'owner',
   'instance.listInsert': 'owner',
   'instance.listRemove': 'owner',

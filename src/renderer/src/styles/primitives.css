@@ -23,9 +23,9 @@
   .btn-lg svg { width: 17px; height: 17px; }
   /* Unavailable, natively or kept focusable with aria-disabled (so its reason can be read): one neutral face for
      every variant, with no lift and no hover, so it reads as off rather than as a faded action. Every variant but
-     ghost keeps a complete edge, so it still reads as a button where the fill is faint (dark). Ghost has no face at
-     rest, so it takes none when unavailable either: its words in --disabled-ink, like an unavailable icon button. A
-     fill there would be the face a pressed or hovered ghost button takes. Focus still shows the house outline. */
+     ghost keeps a complete edge, so it still reads as a button where the fill is faint (dark). Ghost has neither: its
+     words and glyph go to --disabled-ink on the surface, like an unavailable icon button, since a fill with no edge is
+     how a pressed or chosen control is drawn. Focus still shows the house outline. */
   .btn:is(:disabled, [aria-disabled='true']) { background: var(--disabled-fill); border-color: var(--border-strong); color: var(--disabled-ink); box-shadow: none; }
   .btn-ghost:is(:disabled, [aria-disabled='true']) { background: transparent; border-color: transparent; }
   .icon-btn {

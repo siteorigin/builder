@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { LinkValue, RichText, SourceListMapping, SourceMapping } from '@shared/types';
-import { readPath } from '@shared/source-paths';
+import { ITEM_PATH, readItemPath, readPath } from '@shared/source-paths';
 import { isListMapping } from '@shared/sources';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isCalendarDate } from '@shared/dates';
@@ -375,12 +375,14 @@ function listRows(item: unknown, field: string, m: SourceListMapping, kind: List
   if (!Array.isArray(raw)) throw new MappingError(`${at} at ${m.path.slice(0, 60)} is not a list of rows`);
   if (raw.length > kind.max) throw new MappingError(`${at} at ${m.path.slice(0, 60)} has more than ${kind.max} rows, the most the field holds`);
   const keys = new Set<string>();
+  const itemOnly = Object.values(m.fields).every((p) => p === ITEM_PATH) && (m.rowId === undefined || m.rowId === ITEM_PATH);
   const rows = raw.map((x, i) => {
     const rowAt = `${at} row ${i + 1}`;
-    if (!x || typeof x !== 'object' || Array.isArray(x)) throw new MappingError(`${rowAt} at ${m.path.slice(0, 60)} is not an object of cells`);
+    // An item read only as itself (a word or number in a list of them) need be no object; one read inside must be.
+    if (!itemOnly && (!x || typeof x !== 'object' || Array.isArray(x))) throw new MappingError(`${rowAt} at ${m.path.slice(0, 60)} is not an object of cells`);
     const row: Record<string, unknown> = {};
     if (m.rowId !== undefined) {
-      const key = text(readPath(x, m.rowId))?.trim();
+      const key = text(readItemPath(x, m.rowId))?.trim();
       if (!key) throw new MappingError(`${rowAt} has no key at ${m.rowId.slice(0, 60)}`);
       if (keys.has(key)) throw new MappingError(`${at} has two rows with the same key at ${m.rowId.slice(0, 60)}`);
       keys.add(key);
@@ -388,13 +390,14 @@ function listRows(item: unknown, field: string, m: SourceListMapping, kind: List
     }
     for (const [cell, path] of Object.entries(m.fields)) {
       const cellKind = kind.cells[cell];
-      const v = readPath(x, path);
+      const v = readItemPath(x, path);
       const value = fieldValue(v, cellKind, read);
       // A picture's address too long to be one is said here, never left for the engine to refuse unnamed.
       if (value !== undefined && (cellKind !== 'image' || isImageRef(value))) row[cell] = value;
       // Nothing there is the cell's default, and so, for a picture or a link, is the blank or `false` WordPress gives
       // one left empty. Anything else that is no value of its kind (a number left blank among them) is said.
-      else if (v !== undefined && v !== null && !((cellKind === 'image' || cellKind === 'link') && (v === false || (typeof v === 'string' && !v.trim()))))
+      // An item read as itself is the row's whole value: one that is nothing (a null in a list of words) is said too.
+      else if ((path === ITEM_PATH || (v !== undefined && v !== null)) && !((cellKind === 'image' || cellKind === 'link') && (v === false || (typeof v === 'string' && !v.trim()))))
         throw new MappingError(`${rowAt}’s ${cell.slice(0, 60)} at ${path.slice(0, 60)} is not ${KIND_WORDS[cellKind] ?? 'text'}`);
     }
     return row;
@@ -514,13 +517,22 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
       if (!Object.hasOwn(fields, k)) continue;
       const kind = fields[k];
       if (kind === 'image' && typeof v === 'string') values[k] = imageRef(v);
+      // A rich text field holds words only, as a mapping reads it: a section heading steps down, and pictures, code,
+      // tables and rules are left as words or out.
+      else if (kind === 'richtext' && Array.isArray(v)) values[k] = withoutArticleForms(v as RichText);
       else if (typeof kind === 'object' && kind.type === 'list' && Array.isArray(v))
         values[k] = withRowIds(
           k,
           v.map((row) => {
             if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
             const r = { ...(row as Record<string, unknown>) };
-            for (const [cell, cv] of Object.entries(r)) if (Object.hasOwn(kind.cells, cell) && kind.cells[cell] === 'image' && typeof cv === 'string') r[cell] = imageRef(cv);
+            for (const [cell, cv] of Object.entries(r)) {
+              if (!Object.hasOwn(kind.cells, cell)) continue;
+              // A cell the record has nothing for is left out, so the row gives it its default.
+              if (cv === null) delete r[cell];
+              else if (kind.cells[cell] === 'image' && typeof cv === 'string') r[cell] = imageRef(cv);
+              else if (kind.cells[cell] === 'richtext' && Array.isArray(cv)) r[cell] = withoutArticleForms(cv as RichText);
+            }
             return r;
           })
         );

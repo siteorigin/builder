@@ -1,0 +1,491 @@
+import './EntryList.css';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { AlertTriangle, ChevronRight, FileText, Newspaper, Plug, Plus, RefreshCw, Search, X } from 'lucide-react';
+import type { Collection } from '@shared/types';
+import { getState, useStore } from '../store';
+import { shellRole } from '../lib/remote-session';
+import { isCalendarDate } from '@shared/dates';
+import { SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncFailureCode } from '@shared/sources';
+import { Segmented, Spinner, rovingKeys } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
+import { Marked, found, fold, shortDate } from '../components/ListText';
+import { Picture } from '../components/AssetPicture';
+import { SyncTime } from './SourceSyncNote';
+import { isImeComposing } from '../lib/ime';
+import { POST_STATUSES, postSummaries, type PostRow, type PostStatus } from '../lib/posts';
+import { entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '../lib/content';
+import { emptyCollectionNote, emptyCollectionTitle, entryListAnnouncement, entryListCountLine, entryListNoMatch, entryListView, firstEntryLabel } from '../lib/entry-list';
+import { syncSourceNow } from '../lib/source-sync';
+import { askNewEntry } from '../lib/collection-jumps';
+import { openInContent } from '../lib/actions';
+import { entryPicture } from './PostsPanel';
+
+/** What a find matched besides the title, in the words of the field it matched ("Role: Director", "By Ana Lima"). */
+function matchLine(r: PostRow, words: string[]): { node: React.ReactNode; text: string } | null {
+  if (!words.length || !r.matched || r.matched === 'title' || !r.matchedText) return null;
+  const full = r.matchedText;
+  // From a word (or folder) boundary a little before the first hit, so the hit is on the line however long the text.
+  const chars = [...full];
+  const hit = Math.max(0, found(full, words).indexOf(true));
+  const LEAD = 16;
+  let from = 0;
+  if (hit > LEAD) {
+    const stop = r.matched === 'route' ? '/' : ' ';
+    const b = chars.slice(hit - LEAD, hit).indexOf(stop);
+    from = b >= 0 ? hit - LEAD + b + (r.matched === 'route' ? 0 : 1) : hit - LEAD;
+  }
+  const lead = r.matched === 'author' ? 'By ' : r.matchedLabel ? `${r.matchedLabel}: ` : r.matched === 'route' ? 'Address: ' : r.matched === 'excerpt' ? 'Excerpt: ' : r.matched === 'body' ? 'Text: ' : '';
+  return {
+    node: (
+      <>
+        {lead}
+        {from > 0 && '…'}
+        <Marked text={chars.slice(from).join('')} words={words} />
+      </>
+    ),
+    text: `${lead}${full}`
+  };
+}
+
+/**
+ * Where the list was when an entry was opened from it: its find, filter and that entry, so coming back to the
+ * collection (the breadcrumb, closing the entry) finds the list as it was left, with that entry's row in view. Taken
+ * by the next list shown, whichever collection it is; only the same collection in the same opening uses it.
+ */
+let left: { opening: string; collectionId: string; query: string; status: PostStatus; entryId: string } | null = null;
+
+/**
+ * A collection's entries in the Content workspace's main area while none is open: the sidebar's list made roomy, with
+ * each entry's picture, status and date, a find and a status filter, and New <entry> where the sidebar offers it.
+ * Choosing an entry opens it as the sidebar does (lib/actions openInContent); an empty collection says how to start.
+ * Keyed by the collection (PostWriter), so another collection starts unfiltered, as the sidebar's list does.
+ */
+export function EntryList({ collection, canAdd }: { collection: Collection; canAdd: boolean }) {
+  const state = useStore((s) => s.snapshot?.state);
+  // Pictures come from the local preview server, as the sidebar's do; until it runs, rows show their glyph.
+  const devUrl = useStore((s) => (s.runtime.state === 'ready' ? s.runtime.url : null));
+  const opening = useStore((s) => s.snapshot?.workspaceKey);
+  const id = collection.settings.id;
+  const [back] = useState(() => {
+    const b = left && left.opening === opening && left.collectionId === id ? left : null;
+    left = null;
+    return b;
+  });
+  const [query, setQuery] = useState(back?.query ?? '');
+  const [status, setStatus] = useState<PostStatus>(back?.status ?? 'all');
+  const uid = useId();
+  const findInput = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  /** The row keyboard focus last sat on, which keeps the list's one tab stop. */
+  const [focused, setFocused] = useState<string | null>(back?.entryId ?? null);
+  const collections = state?.collections;
+  const view = useMemo(() => entryListView(collection, query, status, collections), [collection, query, status, collections]);
+  const summaries = useMemo(() => (state ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map()), [state, collection]);
+  // Pictures and dates are the collection's, not the find's: the slots stay as they are however the list is narrowed.
+  const pictured = useMemo(() => !!state && Object.keys(collection.entries).some((e) => !!entryPicture(state, collection, e)), [state, collection]);
+  const datedRows = useMemo(() => Object.values(collection.entries).some((e) => isCalendarDate(isArticleCollection(collection) ? e.publishedAt : e.updatedAt)), [collection]);
+  /** The list is scrolled under its find and filter: a rule then says rows run on underneath, as the sidebar's does. */
+  const [scrolled, setScrolled] = useState(false);
+  /** A find or filter narrowed the list since it showed: its status region then says when the whole list is back. */
+  const narrowed = useRef(false);
+  if (view.filtered) narrowed.current = true;
+  /** The focused row's place, so a row taken away under keyboard focus (an Undo, a sync, a collaborator) hands it on. */
+  const focusAt = useRef<number | null>(null);
+  const role = useStore(shellRole);
+  const readOnlyProject = useStore((s) => !!s.snapshot?.readOnly);
+  const syncing = useStore((s) => s.sourceSyncing);
+  const syncStatus = useStore((s) => s.snapshot?.sourceSyncStatus);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  /** Where focus goes when nothing it was on is left: an empty collection's first action, else its heading. */
+  const emptyFocus = () => scrollRef.current?.querySelector<HTMLElement>('.entry-list-empty .btn') ?? headingRef.current;
+  // The find and filter may wrap to two or three lines in a narrow pane: a row moved to by keyboard keeps clear of all
+  // of them (WCAG 2.4.11), whatever their height.
+  useLayoutEffect(() => {
+    const tools = toolsRef.current;
+    const scroller = scrollRef.current;
+    if (!tools || !scroller) return;
+    const fit = () => (scroller.style.scrollPaddingTop = `${Math.ceil(tools.getBoundingClientRect().height) + 8}px`);
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(tools);
+    return () => watch.disconnect();
+  });
+  // A first sync asked for here brings the entries in: the Sync now it was on goes with the empty state, so focus
+  // moves on to the find over them. A collection emptied under a find or filter lets go of both, so its next entry
+  // is never hidden by one no longer on screen.
+  const hadNone = useRef(collection && Object.keys(collection.entries).length === 0);
+  useEffect(() => {
+    const none = Object.keys(collection.entries).length === 0;
+    if (none !== hadNone.current) narrowed.current = true;
+    if (none) {
+      setQuery('');
+      setStatus('all');
+    } else if (hadNone.current && (!document.activeElement || document.activeElement === document.body)) findInput.current?.focus();
+    hadNone.current = none;
+  }, [collection]);
+  // Back from an entry: its row in view and, where focus fell with the way back (the breadcrumb goes as the list
+  // comes), on it, so the keyboard carries on from there. Focus put by a click shows no ring; the find stands in for a
+  // row the find or filter no longer shows.
+  useLayoutEffect(() => {
+    if (!back) return;
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(back.entryId)}"]`);
+    row?.scrollIntoView({ block: 'nearest' });
+    const raf = requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      (row?.isConnected ? row : (findInput.current ?? emptyFocus()))?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [back]);
+  useEffect(() => {
+    const at = focusAt.current;
+    if (at === null || !focused || view.rows.some((r) => r.id === focused)) return;
+    // Only while focus fell with the row: never taken from wherever the author has since put it.
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const rows = listRef.current?.querySelectorAll<HTMLElement>('[role="option"]');
+    // The last row gone with it: the find, or once the collection is empty, its first action or its heading.
+    const next = rows?.length ? rows[Math.min(at, rows.length - 1)] : (findInput.current ?? emptyFocus());
+    focusAt.current = null;
+    next?.focus();
+  }, [view.rows, focused]);
+  if (!state) return null;
+
+  const language = state.site.language;
+  const dated = isArticleCollection(collection);
+  const noun = entryNounLower(collection);
+  const plural = pluralNoun(noun);
+  // Synced, or connected to a source whose first sync hasn't come in yet: its entries come from there, never added here.
+  const fromSource = isReadOnlyCollection(collection) || !!sourceOfCollection(state, id);
+  const canNew = canAdd && !fromSource;
+  const source = sourceOfCollection(state, id);
+  const synced = isReadOnlyCollection(collection);
+  const syncingHere = !!syncing && syncing.opening === opening && syncing.collectionId === id;
+  const failure = source && syncStatus && Object.hasOwn(syncStatus, source.id) ? syncStatus[source.id].lastFailure : undefined;
+  const canSync = !!source && !syncing && !readOnlyProject && role === null;
+  const lastSynced = source && syncStatus && Object.hasOwn(syncStatus, source.id) ? syncStatus[source.id].lastSuccessAt : undefined;
+  // Why there is no New: the entries come from a source, or this person can only look (a viewer, a project open read-only).
+  const lock = synced ? 'Read-only' : !canAdd ? (role !== null ? 'View only' : 'Read-only') : null;
+  const hasStatus = view.totals.drafts > 0;
+  const total = view.totals.all;
+  const needle = fold(query.trim());
+  const words = needle ? [needle] : [];
+  const Glyph = dated ? Newspaper : FileText;
+  const tabStop = view.rows.some((r) => r.id === focused) ? focused : view.rows[0]?.id;
+  /**
+   * Open an entry as the sidebar does. The list goes once it opens, taking the focused row or find with it: focus goes
+   * on to the entry's title, unless it was put somewhere else meanwhile.
+   */
+  const open = (entryId: string) => {
+    const from = document.activeElement;
+    void openInContent(id, entryId).then((opened) => {
+      if (!opened) return;
+      if (opening) left = { opening, collectionId: id, query, status, entryId };
+      requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && now !== from && now.isConnected) return;
+        const s = getState();
+        if (s.post?.entryId !== entryId) return;
+        // Its title, or where it can't be changed (a synced entry, a read-only project), the way back to this list.
+        const title = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('.post-writer:not([hidden]) .post-title-input');
+        (title && !title.matches(':disabled') ? title : document.querySelector<HTMLElement>('.post-writer:not([hidden]) .post-crumbs li:nth-child(2) button'))?.focus();
+      });
+    });
+  };
+  const noMatch = entryListNoMatch(collection, query, status, view.counts);
+  /** Clear the find; a filter that keeps nothing even unfound goes too, or it would only be a second no-match. */
+  const clearFind = () => {
+    setQuery('');
+    if (view.totals[status] === 0) setStatus('all');
+  };
+  const recover = () => {
+    if (noMatch.action.to === 'all') setStatus('all');
+    else clearFind();
+    findInput.current?.focus();
+  };
+  const onFindKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(e)) return;
+    // Unmodified only: Shift, Option or Cmd with an arrow still selects and moves within the find's words.
+    if ((e.key === 'ArrowDown' || (e.key === 'Enter' && needle)) && view.rows.length && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      // Into the list: the first entry found (Enter opens it straight away, as a find's first answer).
+      e.preventDefault();
+      if (e.key === 'Enter') return open(view.rows[0].id);
+      listRef.current?.querySelector<HTMLElement>('[role="option"]')?.focus();
+    } else if (e.key === 'Escape' && query) {
+      e.preventDefault();
+      e.stopPropagation();
+      clearFind();
+    }
+  };
+  const newButton = (label: string) =>
+    canNew && (
+      <button type="button" className="btn btn-primary entry-list-new" onClick={() => void askNewEntry(id)}>
+        <Plus aria-hidden="true" /> {label}
+      </button>
+    );
+  const sourceName = source?.name;
+  // A failure is old news while a sync is trying again.
+  const shownFailure = syncingHere ? undefined : failure;
+  const emptyNote = shownFailure
+    ? `${synced ? 'The last sync' : 'The first sync'} from ${sourceName ?? 'its source'} failed. ${SOURCE_SYNC_FAILURES[sourceSyncFailureCode(shownFailure.code)]}`
+    : synced && !source
+      ? `Synced from a source no longer in the project. Detach it in Collection settings to add ${plural} here.`
+      : synced && sourceName
+        ? `${sourceName} sent no ${plural} at its last sync; they are added and changed there.`
+        : emptyCollectionNote(collection, canAdd, fromSource, sourceName);
+  // Syncing stays a button through the sync, so focus on it is never dropped; it only says what it is doing. The
+  // first sync is an empty collection's one action; over a synced list it is a quiet one at the toolbar's end.
+  const syncButton = (primary: boolean) =>
+    source &&
+    (canSync || syncingHere) && (
+      <button
+        type="button"
+        className={`btn${syncingHere || !primary ? '' : ' btn-primary'}${primary ? '' : ' entry-list-new'}`}
+        aria-disabled={!canSync || undefined}
+        onClick={() => canSync && void syncSourceNow(id, source.id, source.name)}
+      >
+        {syncingHere ? <Spinner decorative /> : <RefreshCw aria-hidden="true" />} {syncingHere ? 'Syncing…' : shownFailure ? 'Try again' : 'Sync now'}
+      </button>
+    );
+
+  return (
+    <div ref={scrollRef} className={`post-scroll entry-list-scroll${scrolled ? ' scrolled' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
+      <section className="entry-list" aria-labelledby={`${uid}-title`}>
+        <header className="entry-list-head">
+          <div className="entry-list-heading">
+            <div className="entry-list-name">
+              <h2 id={`${uid}-title`} ref={headingRef} tabIndex={-1}>
+                {collection.settings.name}
+              </h2>
+              {lock && <span className="badge">{lock}</span>}
+            </div>
+            {total > 0 && (
+              <p className="entry-list-count">
+                {entryListCountLine(collection, view.totals)}
+                {fromSource && (
+                  <span className="entry-list-source">
+                    <span className="sr-only">. </span>
+                    {shownFailure ? <AlertTriangle aria-hidden="true" className="failed" /> : <Plug aria-hidden="true" />}
+                    <span>
+                      {!sourceName ? (
+                        'Synced from a source no longer in the project; detach it in Collection settings to edit here'
+                      ) : !synced && !shownFailure ? (
+                        `Connected to ${sourceName}; its first sync brings its ${plural} in`
+                      ) : shownFailure ? (
+                        <>
+                          {synced ? 'The last sync' : 'The first sync'} from {sourceName} failed on <SyncTime at={shownFailure.at} />. {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(shownFailure.code)]}
+                        </>
+                      ) : (
+                        <>
+                          Synced from {sourceName}
+                          {lastSynced && (
+                            <>
+                              {' '}
+                              on <SyncTime at={lastSynced} />
+                            </>
+                          )}
+                          ; change {total === 1 ? 'it' : 'them'} there
+                        </>
+                      )}
+                    </span>
+                  </span>
+                )}
+              </p>
+            )}
+          </div>
+        </header>
+        {/* Kept through the empty and listed states, so a change between them is said too. */}
+        <p className="sr-only" role="status">
+          {entryListAnnouncement(collection, query, status, view.counts, view.rows.length, total, narrowed.current)}
+        </p>
+        {total === 0 ? (
+          <div className="entry-list-empty">
+            <span className={`entry-list-empty-ico${shownFailure ? ' failed' : ''}`} aria-hidden="true">
+              {shownFailure ? <AlertTriangle /> : fromSource ? <Plug /> : <Glyph />}
+            </span>
+            <h3>{emptyCollectionTitle(collection)}</h3>
+            {emptyNote && <p>{emptyNote}</p>}
+            {newButton(firstEntryLabel(collection))}
+            {syncButton(true)}
+          </div>
+        ) : (
+          <>
+            <div className="entry-list-tools" ref={toolsRef}>
+              <div className={`search entry-list-find${query ? ' has-query' : ''}`}>
+                <Search aria-hidden="true" />
+                <input
+                  ref={findInput}
+                  className="input"
+                  type="text"
+                  placeholder={`Find ${plural}`}
+                  aria-label={`Find ${plural} by title, address or fields`}
+                  aria-controls={view.rows.length ? `${uid}-list` : undefined}
+                  value={query}
+                  spellCheck={false}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={onFindKey}
+                />
+                {query && (
+                  <Tooltip label="Clear">
+                    <button type="button" className="icon-btn sm search-clear" aria-label="Clear find" onClick={() => (clearFind(), findInput.current?.focus())}>
+                      <X />
+                    </button>
+                  </Tooltip>
+                )}
+              </div>
+              {needle && !view.showStatus && view.rows.length > 0 && (
+                <span className="entry-list-found" aria-hidden="true">
+                  {view.rows.length} {view.rows.length === 1 ? 'match' : 'matches'}
+                </span>
+              )}
+              {view.showStatus && (
+                <Segmented
+                  radio
+                  label={`Show ${plural}`}
+                  value={status}
+                  onChange={setStatus}
+                  options={POST_STATUSES.map((s) => ({
+                    value: s.id,
+                    name: `${s.label}, ${view.counts[s.id]}`,
+                    label: (
+                      <span className="entry-list-filter">
+                        <span className="seg-label" data-label={s.label}>
+                          {s.label}
+                        </span>
+                        <span className="entry-list-filter-count">{view.counts[s.id]}</span>
+                      </span>
+                    )
+                  }))}
+                />
+              )}
+              {newButton(`New ${noun}`)}
+              {fromSource && sourceName && <span className="entry-list-found entry-list-where">Edited in {sourceName}</span>}
+              {fromSource && syncButton(false)}
+            </div>
+            {view.rows.length === 0 ? (
+              <div className="entry-list-nomatch">
+                <Search aria-hidden="true" />
+                <p>{noMatch.text}</p>
+                <button type="button" className="btn btn-sm" onClick={recover}>
+                  {noMatch.action.label}
+                </button>
+              </div>
+            ) : (
+              <div
+                ref={listRef}
+                id={`${uid}-list`}
+                className={`entry-list-rows${pictured ? ' pictured' : ''}${hasStatus ? ' has-status' : ''}${datedRows ? ' has-dates' : ''}`}
+                role="listbox"
+                aria-label={collection.settings.name}
+                onKeyDown={(e) => {
+                  const t = e.target as HTMLElement;
+                  // Up from the first entry goes back to the find.
+                  if (e.key === 'ArrowUp' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && t === listRef.current?.querySelector('[role="option"]')) {
+                    e.preventDefault();
+                    return findInput.current?.focus();
+                  }
+                  rovingKeys(e, 'option', { follow: false });
+                }}
+              >
+                {view.rows.map((r) => {
+                  const entry = Object.hasOwn(collection.entries, r.id) ? collection.entries[r.id] : undefined;
+                  const pic = entryPicture(state, collection, r.id);
+                  const why = matchLine(r, words);
+                  const updated = isCalendarDate(entry?.updatedAt) ? entry.updatedAt : null;
+                  // An article is dated by its publication; a record by when it was last revised, where it says. Only a
+                  // real calendar day is shown: one written wrong by hand is left out, never a crash.
+                  const when =
+                    dated && isCalendarDate(r.date)
+                      ? { at: r.date, text: shortDate(r.date, language, { withYear: true }), label: '' }
+                      : updated
+                        ? { at: updated, text: shortDate(updated, language, { withYear: true }), label: 'Updated ' }
+                        : null;
+                  const excerpt = dated ? entry?.excerpt?.trim() : undefined;
+                  // A hit already in the row's own line is marked there, keeping its other facts ("Senior Architect ·
+                  // Civic"); one in a field the line leaves out is said with its field's name.
+                  const own = dated ? excerpt : summaries.get(r.id)?.text;
+                  const inOwn = !!why && !!own && found(own, words).includes(true);
+                  // Kept to a window round the hit when it sits late in a long line, so the ellipsis never hides it.
+                  const ownHit = inOwn ? found(own!, words).indexOf(true) : -1;
+                  const ownFrom = ownHit > 48 ? ownHit - 16 + Math.max(0, own!.slice(ownHit - 16, ownHit).indexOf(' ') + 1) : 0;
+                  const second = inOwn ? (
+                    <>
+                      {ownFrom > 0 && '…'}
+                      <Marked text={own!.slice(ownFrom)} words={words} />
+                    </>
+                  ) : (
+                    (why?.node ?? own)
+                  );
+                  const spoken = [r.draft ? 'draft' : 'published', when && `${when.label.toLowerCase()}${when.text}`].filter(Boolean).join(', ');
+                  return (
+                    <div
+                      key={r.id}
+                      className={`entry-list-row${r.draft ? ' draft' : ''}`}
+                      role="option"
+                      aria-selected={false}
+                      data-entry={r.id}
+                      aria-label={`${r.title}, ${spoken}`}
+                      aria-description={[(inOwn ? undefined : why?.text) ?? (dated ? excerpt : summaries.get(r.id)?.spoken), r.matched === 'route' ? undefined : r.route].filter(Boolean).join('. ') || undefined}
+                      tabIndex={r.id === tabStop ? 0 : -1}
+                      onFocus={() => (setFocused(r.id), (focusAt.current = view.rows.indexOf(r)))}
+                      onBlur={(e) => {
+                        // Focus put somewhere else on purpose lets go of the row; a row taken away has nowhere it went.
+                        if (e.relatedTarget && !listRef.current?.contains(e.relatedTarget)) focusAt.current = null;
+                      }}
+                      onClick={() => open(r.id)}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), open(r.id));
+                        // Escape leaves the find and keeps this row, now in its place in the whole list.
+                        else if (e.key === 'Escape' && query) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          clearFind();
+                          requestAnimationFrame(() => {
+                            const row = listRef.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(r.id)}"]`);
+                            // Rows put back above it would push it out of view: brought back into it.
+                            row?.scrollIntoView({ block: 'nearest' });
+                            row?.focus({ preventScroll: true });
+                          });
+                        }
+                      }}
+                    >
+                      <span className={`entry-list-thumb${pic ? ' pictured' : ''}`} aria-hidden="true">
+                        {pic && pictured ? <Picture a={pic} devUrl={devUrl} lazy fallback={<Glyph />} /> : <Glyph />}
+                      </span>
+                      <span className="entry-list-text">
+                        <span className="entry-list-title">
+                          <Marked text={r.title} words={words} />
+                        </span>
+                        {second && <span className={`entry-list-sub${why && !inOwn ? ' found' : ''}`}>{second}</span>}
+                        {!second && r.route && <span className="entry-list-sub route">{r.route}</span>}
+                      </span>
+                      {/* Draft is marked, published is not (as the sidebar has it); the row's name says both. Each sits in a
+                          column of its own, shared by every row, so drafts and dates read down the list. */}
+                      {(hasStatus || datedRows) && (
+                        <span className="entry-list-meta">
+                          {hasStatus && <span className="entry-list-status">{r.draft && <span className="badge amber">Draft</span>}</span>}
+                          {datedRows && (
+                            <span className="entry-list-when">
+                              {when && (
+                                <time className="entry-list-date" dateTime={when.at}>
+                                  {when.label}
+                                  {when.text}
+                                </time>
+                              )}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                      <ChevronRight className="entry-list-go" aria-hidden="true" />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

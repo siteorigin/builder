@@ -17,6 +17,7 @@ import { entryFieldLabel } from '@shared/entry-fields';
 import { listCellLabel, listCellText, listFieldRows } from '@shared/list-field';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { ENTRY_QUERY_PROPS, entryQuery, feedRows, listsEntries, pinState } from '@shared/entry-feed';
+import { withChoiceSources } from '@shared/form-choice-sources';
 import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder, websiteShellMarks } from '@engine/tree';
 import { englishLanguageName, shellLanguages, shellMarkFor } from '@shared/shell-languages';
 import { isCalendarDate } from '@shared/dates';
@@ -283,7 +284,10 @@ export function effectiveProps(
       }));
       continue;
     }
-    const value = own ? evaluate(n.props[name], scope) : schema.default;
+    // A form's questions connected to a collection offer its entries, as the generator writes them: only in a list of
+    // the placement's own, never one bound from the design around it, which the website hands over as it is.
+    const evaluated = own ? evaluate(n.props[name], scope) : schema.default;
+    const value = own && isBinding(n.props[name]) ? evaluated : withChoiceSources(state, def, n, name, evaluated);
     // A page list's own (or default) items show the linked pages' values, which the generator fills in where the list
     // is placed. A list bound from the design around this one arrives as that design was given it.
     const teaser = schema.type === 'list' && Array.isArray(value) ? schema.pageTeaser : undefined;
@@ -3892,8 +3896,9 @@ function linksOfSite(state: ProjectState): SiteLink[] {
     if (link.type === 'page') return published.some((p) => p.id === link.target) ? link.target : undefined;
     return link.type === 'url' ? targetAtAddress(live, link.target, addresses)?.pageId : undefined;
   };
-  // A link that goes nowhere renders as no link at all, as does an entry's term without an archive to go to.
-  const leads = (link: LinkValue) => link.type !== 'none' && typeof link.target === 'string' && !!link.target.trim() && (!link.term || !!resolveLink(link, { state: live }));
+  // A link that goes nowhere renders as no link at all, as does an entry's term without an archive to go to, or the
+  // site's feed while it has none.
+  const leads = (link: LinkValue) => link.type !== 'none' && typeof link.target === 'string' && !!link.target.trim() && ((!link.term && link.type !== 'feed') || !!resolveLink(link, { state: live }));
   const sources: Array<{ owner: SiteLink['owner']; tree: NodeTree; entryId?: string }> = [
     ...published.map((p) => ({ owner: { kind: 'page' as const, id: p.id }, tree: p as NodeTree })),
     ...SHELL_PARTS.filter((part) => entries.length > 0 || archived || published.some((p) => showsPart(p, part))).map((part) => ({ owner: { kind: 'shell' as const, id: part }, tree: live.site.shell[part] })),

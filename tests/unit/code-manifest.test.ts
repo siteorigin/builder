@@ -202,16 +202,22 @@ describe('saving a code component holds its code to its manifest', () => {
 });
 
 describe('declaring a code component’s properties from its code (#1527)', () => {
+  /** Where `text` first stands in `source`, as start and end offsets. */
+  const span = (source: string, text: string) => [source.indexOf(text), source.indexOf(text) + text.length];
   const PRICING = `<script>\n\tlet { heading = 'Simple pricing', monthly = 29, discount = 20, class: className = '', so_o } = $props();\n</script>\n<section class={className}><h2 class={so_o?.heading} data-so-part="heading">{heading}</h2><p>{monthly} less {discount}%</p></section>\n`;
 
   it('lists the props the code takes, with literal defaults, leaving out the editor’s own', async () => {
     const taken = await codePropsTaken(PRICING);
-    expect(taken).toEqual({ props: [{ name: 'heading', default: { value: 'Simple pricing' } }, { name: 'monthly', default: { value: 29 } }, { name: 'discount', default: { value: 20 } }], handed: false, axes: [] });
+    expect(taken).toEqual({ props: [{ name: 'heading', default: { value: 'Simple pricing', at: span(PRICING, "'Simple pricing'") } }, { name: 'monthly', default: { value: 29, at: span(PRICING, '29') } }, { name: 'discount', default: { value: 20, at: span(PRICING, '20') } }], handed: false, axes: [] });
   });
 
   it('reads a bindable default, flags one the code works out, and adds reads of the whole props', async () => {
     const source = `<script>\n\tlet { open = $bindable(false), total = price * 2, when = format(1), 'hero': title = 'Hi', slot_aside, plain, ...rest } = $props();\n\tconst price = 3;\n\tconst format = (n) => n;\n</script>\n<p>{open}{total}{when}{title}{plain}{rest.extra}{rest.so_o}</p>\n`;
-    expect((await codePropsTaken(source))!.props).toEqual([{ name: 'open', default: { value: false } }, { name: 'total', computed: true }, { name: 'when', computed: true }, { name: 'hero', default: { value: 'Hi' } }, { name: 'plain' }, { name: 'extra' }]);
+    // Where each default written as one plain literal stands in the code (#3152): a bindable one's inside $bindable().
+    expect((await codePropsTaken(source))!.props).toEqual([{ name: 'open', default: { value: false, at: span(source, 'false') } }, { name: 'total', computed: true }, { name: 'when', computed: true }, { name: 'hero', default: { value: 'Hi', at: span(source, "'Hi'") } }, { name: 'plain' }, { name: 'extra' }]);
+    // A list or object written out has a value but no place to write a property's default over.
+    const written = `<script>\n\tlet { tiers = [1], meta = { a: 1 }, n = -2, t = \`T\` } = $props();\n</script>\n<p>{tiers}{meta}{n}{t}</p>\n`;
+    expect((await codePropsTaken(written))!.props.map((p) => p.default)).toEqual([{ value: [1] }, { value: { a: 1 } }, { value: -2, at: span(written, '-2') }, { value: 'T', at: span(written, '`T`') }]);
     const whole = `<script>\n\tlet props = $props();\n</script>\n<p>{props.title}{props.tone}</p>\n`;
     const axes = { tone: { label: 'Tone', prop: 'tone', default: 'light', options: { light: { label: 'Light' }, dark: { label: 'Dark' } } } } as unknown as ComponentDefinition['variantAxes'];
     expect(await codePropsTaken(whole, { variantAxes: axes })).toEqual({ props: [{ name: 'title' }], handed: false, axes: ['tone'] });
@@ -233,7 +239,7 @@ describe('declaring a code component’s properties from its code (#1527)', () =
       { type: 'number', label: 'Monthly', default: 29 },
       { type: 'number', label: 'Discount', default: 20 }
     ]);
-    expect(sync.defaults).toEqual([{ name: 'heading', was: 'Hello', value: 'Simple pricing' }]);
+    expect(sync.defaults).toEqual([{ name: 'heading', was: 'Hello', value: 'Simple pricing', at: span(PRICING, "'Simple pricing'") }]);
     expect(sync.unread).toEqual(['text']);
     const drop = starter.filter((r) => sync.unread.includes(r.name) && starterUntouched(r));
     expect(drop.map((r) => r.name)).toEqual(['text']);

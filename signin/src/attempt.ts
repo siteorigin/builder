@@ -11,14 +11,19 @@ export interface AttemptRecord {
   codeChallenge: string;
   /** The exact provider callback URI the authorize URL named, which the token request must repeat. */
   redirectUri: string;
+  /**
+   * The Shopify store the attempt is for (`<handle>.myshopify.com`), null for other providers. Its callback must name
+   * the same store, and the code is exchanged at that store's token endpoint only.
+   */
+  shop: string | null;
   expiresAt: number;
   /** SHA-256 of the code the first callback carried, base64url; null until the callback arrives. */
   codeHash: string | null;
 }
 
-export type CallbackResult = { ok: true; port: number } | { ok: false; reason: 'unknown' | 'wrong_provider' | 'replayed' };
+export type CallbackResult = { ok: true; port: number } | { ok: false; reason: 'unknown' | 'wrong_provider' | 'wrong_shop' | 'replayed' };
 
-export type ExchangeResult = { ok: true; redirectUri: string } | { ok: false; reason: 'unknown' | 'wrong_provider' | 'no_callback' | 'wrong_code' | 'wrong_verifier' };
+export type ExchangeResult = { ok: true; redirectUri: string; shop: string | null } | { ok: false; reason: 'unknown' | 'wrong_provider' | 'no_callback' | 'wrong_code' | 'wrong_verifier' };
 
 const KEY = 'attempt';
 
@@ -42,41 +47,36 @@ export class SignInAttempt extends DurableObject<Env> {
   }
 
   /**
-   * The provider's callback. Only the first, for the attempt's own provider, is accepted; it pins the code it carried.
-   * A refused callback leaves the attempt as it was, so knowing `state` alone can't cancel someone's sign-in.
+   * The provider's callback. Only the first, for the attempt's own provider (and for Shopify its own store), is
+   * accepted; it pins the code it carried. A refused callback leaves the attempt as it was, so knowing `state` alone
+   * can't cancel someone's sign-in.
    */
-  async callback(provider: SignInProvider, codeHash: string): Promise<CallbackResult> {
-    const record = await this.live();
-    if (!record) return { ok: false, reason: 'unknown' };
-    if (record.provider !== provider) return { ok: false, reason: 'wrong_provider' };
-    if (record.codeHash !== null) return { ok: false, reason: 'replayed' };
-    await this.ctx.storage.put(KEY, { ...record, codeHash });
-    return { ok: true, port: record.port };
+  async callback(provider: SignInProvider, shop: string | null, codeHash: string): Promise<CallbackResult> {
+    const found = await this.awaiting(provider, shop);
+    if (!found.ok) return found;
+    await this.ctx.storage.put(KEY, { ...found.record, codeHash });
+    return { ok: true, port: found.record.port };
   }
 
   /**
-   * Whether `callback` would accept a code for this provider now, without changing anything. The Worker asks before
-   * claiming a code, so a callback for an unknown, expired or already answered attempt never claims one.
+   * Whether `callback` would accept a code for this provider and store now, without changing anything. The Worker
+   * asks before claiming a code, so a callback for an unknown, expired, already answered or other store's attempt
+   * never claims one.
    */
-  async awaitsCallback(provider: SignInProvider): Promise<CallbackResult> {
-    const record = await this.live();
-    if (!record) return { ok: false, reason: 'unknown' };
-    if (record.provider !== provider) return { ok: false, reason: 'wrong_provider' };
-    if (record.codeHash !== null) return { ok: false, reason: 'replayed' };
-    return { ok: true, port: record.port };
+  async awaitsCallback(provider: SignInProvider, shop: string | null): Promise<CallbackResult> {
+    const found = await this.awaiting(provider, shop);
+    return found.ok ? { ok: true, port: found.record.port } : found;
   }
 
   /**
    * The provider's callback when the user didn't authorize (or the provider failed). It counts as the first callback
    * and ends the attempt, since there is no code to exchange; the app is told on its listener.
    */
-  async deny(provider: SignInProvider): Promise<CallbackResult> {
-    const record = await this.live();
-    if (!record) return { ok: false, reason: 'unknown' };
-    if (record.provider !== provider) return { ok: false, reason: 'wrong_provider' };
-    if (record.codeHash !== null) return { ok: false, reason: 'replayed' };
+  async deny(provider: SignInProvider, shop: string | null): Promise<CallbackResult> {
+    const found = await this.awaiting(provider, shop);
+    if (!found.ok) return found;
     await this.forget();
-    return { ok: true, port: record.port };
+    return { ok: true, port: found.record.port };
   }
 
   /**
@@ -91,11 +91,21 @@ export class SignInAttempt extends DurableObject<Env> {
     if (!equal(record.codeHash, codeHash)) return { ok: false, reason: 'wrong_code' };
     if (!equal(record.codeChallenge, verifierDigest)) return { ok: false, reason: 'wrong_verifier' };
     await this.forget();
-    return { ok: true, redirectUri: record.redirectUri };
+    return { ok: true, redirectUri: record.redirectUri, shop: record.shop };
   }
 
   async alarm(): Promise<void> {
     await this.ctx.storage.deleteAll();
+  }
+
+  /** The attempt, when it is live, for this provider and store, and still waiting for its callback; else why not. */
+  private async awaiting(provider: SignInProvider, shop: string | null): Promise<{ ok: true; record: AttemptRecord } | Extract<CallbackResult, { ok: false }>> {
+    const record = await this.live();
+    if (!record) return { ok: false, reason: 'unknown' };
+    if (record.provider !== provider) return { ok: false, reason: 'wrong_provider' };
+    if (record.shop !== shop) return { ok: false, reason: 'wrong_shop' };
+    if (record.codeHash !== null) return { ok: false, reason: 'replayed' };
+    return { ok: true, record };
   }
 
   /** The attempt, or null when there is none or it has expired (and is then deleted). */
@@ -119,7 +129,7 @@ export class SignInAttempt extends DurableObject<Env> {
 export const CODE_CLAIM_MS = 30 * 60 * 1000;
 
 /**
- * One object per authorization code the callback has seen, named by the code's SHA-256. A code can be pinned to one
+ * One object per authorization code the callback has seen, named by its provider and the code's SHA-256. A code can be pinned to one
  * attempt only, the one whose callback brought it first, which is the browser that authorized it. So a code taken from
  * that browser or its loopback listener can't be pinned to an attempt someone else started and exchanged with their
  * verifier, whether or not the provider itself checks PKCE.

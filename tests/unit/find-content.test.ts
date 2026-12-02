@@ -935,7 +935,8 @@ describe('the release’s own sections (#1341)', () => {
           expect(schema?.type === 'object' && schema.fields[field]?.type, `${pack} ${path}`).toBe('string');
           const fields = schema.type === 'object' ? schema.fields : {};
           const link = Object.keys(fields).find((k) => fields[k].type === 'link' && labelKeyFor(k) === field);
-          const words = new RegExp(`>\\{${ref}\\??\\.${field}\\}<`);
+          // As written, or through the snippet that sets a clock range in it apart, which shows the same words (#3184).
+          const words = new RegExp(`>\\{(?:${ref}\\??\\.${field}|@render prose\\(${ref}\\??\\.${field}\\))\\}<`);
           expect(words.test(source), `${pack} ${path} shown as words`).toBe(true);
           if (link) expect(source, `${pack} ${path} a button's`).toMatch(new RegExp(`\\{#if has\\(${ref}\\??\\.${field}\\)\\}\\s*<SoLink link=\\{${ref}\\.${link}\\} appearance="(?:text|secondary|primary)"[^>]*>\\{${ref}\\.${field}\\}</SoLink>`));
         }

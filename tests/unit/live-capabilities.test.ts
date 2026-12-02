@@ -120,6 +120,9 @@ const HOST_ONLY_METHODS = [
   'project.syncSource',
   'project.sourceSecretNames',
   'project.setSourceSecret',
+  // Linking a source's secret to an endpoint variable, whose value is in the host's own .env (#3045).
+  'project.sourceSecretLinks',
+  'project.linkSourceSecret',
   // Publishing straight to a hosting provider, with the host's own tokens (#2492).
   'project.hostingStatus',
   'project.hostingConnect',
@@ -137,6 +140,7 @@ const HOST_ONLY_METHODS = [
   // A full site's variables on its host (#2522): names only, and a value that goes one way.
   'project.hostingEnv',
   'project.hostingSetEnv',
+  'project.hostingRemoveEnv',
   // Publishing to a Git repository over HTTPS, with the host's own credential (#2289).
   'project.gitRemoteStatus',
   'project.gitRemoteConnect',
@@ -154,6 +158,7 @@ const HOST_ONLY_METHODS = [
   'project.createEndpoint',
   'project.deleteEndpoint',
   'project.staticExportEndpoints',
+  'project.publicEnv',
   'project.sendEndpointRequest',
   'project.stopEndpointRequest',
   'project.endpointEnvironment',

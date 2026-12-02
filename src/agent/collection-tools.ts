@@ -14,7 +14,7 @@ import { GALLERY_CAPTION_MAX, galleryRows } from '@shared/gallery-field';
 import { listFieldRows } from '@shared/list-field';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
-import { ARCHIVE_PRESET_TEXT, COLLECTION_ARCHIVE_PRESET, COLLECTION_CARD_FIELDS, COLLECTION_STRUCTURED_DATA, ENTRY_STRUCTURED_TYPE, type EditOperation } from '@shared/ops';
+import { ARCHIVE_PRESET_TEXT, COLLECTION_ARCHIVE_PRESET, COLLECTION_ARCHIVE_SORT, COLLECTION_CARD_FIELDS, COLLECTION_STRUCTURED_DATA, ENTRY_STRUCTURED_TYPE, type EditOperation } from '@shared/ops';
 import { collectionEntryType, entryType } from '@shared/entry-structured-data';
 import { assignedTermIds, collectionHasBody, collectionKind, entryNounLower, entryRoute, hasArchivePages, hasDetailPages, hasTermArchives, inSiteFeed, isCollectionId, isSyncedCollection, isTermId, orderedEntries, termIdFor } from '@shared/collections';
 import { archivePages } from '@shared/archives';
@@ -84,7 +84,7 @@ const LIST_ROW = z
 type ListRowArg = z.infer<typeof LIST_ROW>;
 const FIELD_VALUE = z.union([z.string().max(MAX_ENTRY_CHARS), z.number(), z.boolean(), z.array(z.string().max(MAX_ENTRY_CHARS)).max(50), z.array(GALLERY_PHOTO).max(MAX_GALLERY_PHOTOS), z.array(LIST_ROW).max(MAX_LIST_FIELD_ROWS), LINK_OPTIONS, AUDIO_VALUE, z.null()]);
 const VALUE_FORMAT =
-  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" (a category\'s or tag\'s archive "collection:<ID>/<grouping>/<termId>") or "document:<assetId>", or { link, newTab? (not for a document), rel? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none); a list field every row in order, each { id?, cells?: [{ field, value }] } with each cell\'s value as its own type takes it (a row sent with its id keeps its place and every cell not sent; one without an id is new; null for a cell keeps it; [] for no rows); an audio field a library recording\'s assetId or a recording\'s "https://…" address ("" for none), or { assetId } or { url } as values shows it, which the RSS feed carries as the entry\'s enclosure. null goes back to the field\'s default.';
+  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" (a category\'s or tag\'s archive "collection:<ID>/<grouping>/<termId>"), "/rss.xml" (the site\'s RSS feed) or "document:<assetId>", or { link, newTab? (not for a document), rel? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none); a list field every row in order, each { id?, cells?: [{ field, value }] } with each cell\'s value as its own type takes it (a row sent with its id keeps its place and every cell not sent; one without an id is new; null for a cell keeps it; [] for no rows); an audio field a library recording\'s assetId or a recording\'s "https://…" address ("" for none), or { assetId } or { url } as values shows it, which the RSS feed carries as the entry\'s enclosure. null goes back to the field\'s default.';
 const entryId = z.string().min(1).max(40).describe('en_… from list_collection_entries.');
 const offset = z.number().int().min(0).optional().describe('Go on from the next a previous call returned.');
 
@@ -732,7 +732,7 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
     case 'link': {
       const plain = (s: string) => (s.trim().startsWith(ENTRY_LINK_PREFIX) ? { type: 'entry', ...entryTarget(s.trim().slice(ENTRY_LINK_PREFIX.length)) } : s.trim());
       if (typeof v === 'string') return plain(v);
-      if (!v || typeof v !== 'object' || Array.isArray(v)) return wrong('send an address: "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>", "collection:<ID>/<grouping>/<termId>" or "document:<assetId>", or { link, newTab?, rel? }');
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return wrong('send an address: "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>", "collection:<ID>/<grouping>/<termId>", "/rss.xml" or "document:<assetId>", or { link, newTab?, rel? }');
       return linkWithOptions(field, v as LinkOptions, plain, issues, at, state);
     }
     case 'image': {
@@ -1136,6 +1136,7 @@ export const DEFINE_COLLECTION_ARGS = z
       .describe('Category archive search descriptions ("" removes one); others keep theirs.'),
     structuredData: COLLECTION_STRUCTURED_DATA,
     cardFields: COLLECTION_CARD_FIELDS,
+    archiveSort: COLLECTION_ARCHIVE_SORT,
     archivePreset: COLLECTION_ARCHIVE_PRESET.describe(`${ARCHIVE_PRESET_TEXT} An index with a design of its own (read_project indexLayout "custom") refuses it: only the author can give that up, with Layout in the index settings in Pages.`),
     language: z.string().max(20).optional().describe('The language code its pages are in ("ar", "fr"). "" (the default) follows the translated Home its address is under (/ar/news/ under an Arabic Home at /ar/), else the site language.'),
     translationOf: z
@@ -1152,7 +1153,7 @@ export type DefineCollectionArgs = z.infer<typeof DEFINE_COLLECTION_ARGS>;
 export const DEFINE_COLLECTION_DESCRIPTION =
   'Create a collection (a Team, Projects or Events: entries kept apart from the pages), or change one. A blog is the ready-made collection "posts": create it with only collectionId "posts", which brings its index at /blog/, categories, tags and the RSS feed. A change sets its name, what one entry is called, its kind, pages and address, its custom fields and groupings, and its index settings. A list field is a repeatable group of rows each entry fills in (specifications, sessions, downloads, FAQs): type "list" with its cells (single values only), itemLabel, titleField, min and max; on update it only gains cells. fields and taxonomies only add and relabel: every field, option, grouping and term the collection has stays, with every entry\'s values, unless the update names it in removeFields, removeOptions or removeTaxonomies; fieldOrder reorders the fields. action "delete" deletes the collection and every entry in it. Then write its entries with upsert_collection_entry (custom fields as values), show them on a page with connect_collection_list, or in a section placed by upsert_page_with_sections. A collection synced from an external source (readOnly) keeps its entries as the source writes them and cannot be deleted until the author detaches it; its settings, fields and groupings can still be changed.';
 export const DEFINE_COLLECTION_BRIEF =
-  'Create a collection, update one, or delete one with its entries (only collectionId). A blog is the ready-made "posts" (create with only that collectionId). fields and taxonomies only add or relabel, keeping every one it has; removeFields, removeOptions and removeTaxonomies remove them, fieldOrder reorders fields. A "list" field is repeatable rows: cells [{name, type, ...}], itemLabel, titleField, min, max (update only adds cells). browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. cardFields: the facts on record index cards. archivePreset: the ready-made layout of its index (grid, text...). Then its entries with upsert_collection_entry. A readOnly one: its settings, fields and groupings only, never deleted.';
+  'Create a collection, update one, or delete one with its entries (only collectionId). A blog is the ready-made "posts" (create with only that collectionId). fields and taxonomies only add or relabel, keeping every one it has; removeFields, removeOptions and removeTaxonomies remove them, fieldOrder reorders fields. A "list" field is repeatable rows: cells [{name, type, ...}], itemLabel, titleField, min, max (update only adds cells). browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. cardFields: the facts on record index cards. archivePreset: the ready-made layout of its index (grid, text...). archiveSort: the field (title, publishedAt, field.<name>) and direction its index and archives list entries by; null: its own order. Then its entries with upsert_collection_entry. A readOnly one: its settings, fields and groupings only, never deleted.';
 
 /** An enum's choices with the new ones added after its own. */
 const withOptions = (have: Array<{ value: string; label: string }>, added: string[]) => {
@@ -1264,7 +1265,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
   const issues: FieldIssue[] = [];
   const cleanup = args.removeFields !== undefined || args.removeOptions !== undefined || args.removeTaxonomies !== undefined || args.fieldOrder !== undefined;
   if (!collection && cleanup) issues.push({ field: 'removeFields', message: 'a new collection has nothing to remove or reorder: list its fields in fields, in order' });
-  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, rssContent: args.rssContent, browse: args.browse, structuredData: args.structuredData, cardFields: args.cardFields, archivePreset: args.archivePreset, description: args.description, pageSize: args.pageSize, termArchives: args.termArchives, language: args.language?.trim(), linkTranslationTo: args.translationOf });
+  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, rssContent: args.rssContent, browse: args.browse, structuredData: args.structuredData, cardFields: args.cardFields, archivePreset: args.archivePreset, archiveSort: args.archiveSort, description: args.description, pageSize: args.pageSize, termArchives: args.termArchives, language: args.language?.trim(), linkTranslationTo: args.translationOf });
   if (args.singularName !== undefined) settings.singularName = args.singularName.trim() || (collection ? null : undefined);
   if (settings.singularName === undefined) delete settings.singularName;
   if (args.fields) {
@@ -1388,6 +1389,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
             ...(now.browse ? { browse: now.browse } : {}),
             ...(now.cardFields ? { cardFields: now.cardFields } : {}),
             ...(now.archivePreset ? { archivePreset: now.archivePreset } : {}),
+            ...(now.archiveSort ? { archiveSort: now.archiveSort } : {}),
             entryType: collectionEntryType(now),
             ...(now.structuredData ? { structuredData: now.structuredData } : {})
           }
@@ -1544,8 +1546,8 @@ export const REORDER_ENTRIES_ARGS = z
 export type ReorderEntriesArgs = z.infer<typeof REORDER_ENTRIES_ARGS>;
 
 export const REORDER_ENTRIES_DESCRIPTION =
-  "Set the editorial order of a collection's entries (drafts included; public views show eligible published entries in this order across the index, archive pages, browse Default order, on-page entry feeds, and lists sorted by entryOrder, while RSS stays chronological). entryIds go first, in the order given, and every other entry keeps its order after them, so \"put Mara first\" sends her ID alone. null goes back to newest first. A collection synced from an external source (readOnly) cannot be reordered.";
-export const REORDER_ENTRIES_BRIEF = 'entryIds go first, in order; the rest keep their order after them. null: newest first. Index, archives, on-page entry feeds and lists sorted by entryOrder follow it (RSS stays chronological). Never a readOnly one.';
+  "Set the editorial order of a collection's entries (drafts included; public views show eligible published entries in this order across the index, archive pages and browse Default order (unless the collection's archiveSort orders those by a field), on-page entry feeds, and lists sorted by entryOrder, while RSS stays chronological). entryIds go first, in the order given, and every other entry keeps its order after them, so \"put Mara first\" sends her ID alone. null goes back to newest first. A collection synced from an external source (readOnly) cannot be reordered.";
+export const REORDER_ENTRIES_BRIEF = 'entryIds go first, in order; the rest keep their order after them. null: newest first. Index and archives (unless archiveSort orders them by a field), on-page entry feeds and lists sorted by entryOrder follow it (RSS stays chronological). Never a readOnly one.';
 
 export const UPDATE_TERM_ARGS = z
   .object({

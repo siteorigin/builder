@@ -19,7 +19,7 @@
   .mode-band-done:hover:not(:disabled) { background: color-mix(in srgb, var(--plum) 16%, var(--raised)); border-color: var(--plum); box-shadow: inset 0 0 0 1px var(--plum); }
 
   /* Component Studio's preview choices: a full-width second row led by what they are, grouped by kind (sample content,
-     variants, UI states). Groups wrap whole, so a narrow window splits the row between kinds, not inside one. */
+     variants, a code component's properties, UI states). Groups wrap whole, so a narrow window splits the row between kinds, not inside one. */
   .studio-controls { flex: 0 0 calc(100% - 24px); margin-left: 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; min-width: 0; overflow: clip; overflow-clip-margin: 4px; }
   /* A quiet row heading: semibold is kept for a changed choice's name. */
   .studio-caption { font-size: 12px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
@@ -36,6 +36,12 @@
   .studio-control > label::after { content: attr(data-label); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
   .studio-control.changed > label { color: var(--text); font-weight: 600; }
   .studio-control .select { width: auto; max-width: 180px; }
+  /* A code component's number or text, tried in the preview: about as wide as a select. */
+  .studio-control .studio-prop-input { width: 140px; }
+  .studio-control .studio-prop-input[type='number'] { width: 80px; }
+  /* Text over several lines is one line high, as tall as a select, so the band never crowds the preview; its handle
+     makes it taller. */
+  .studio-control textarea.studio-prop-input { height: 26px; min-height: 26px; max-height: 120px; field-sizing: fixed; padding-top: 4px; padding-bottom: 4px; font-size: 12px; line-height: 16px; resize: vertical; }
   .studio-reset-slot { display: inline-flex; width: 16px; margin-left: -4px; }
   .studio-reset-slot .reset-dot { margin: -4px; }
   /* The shared dot's hover is the accent's tint; on the band it takes the mode's, like Done editing. */

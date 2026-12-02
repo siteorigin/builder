@@ -4,6 +4,9 @@
   .toolbar .share-btn { position: relative; height: 28px; padding: 0 10px 0 8px; gap: 5px; }
   .toolbar .share-btn.idle { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-2); }
   .toolbar .share-btn.idle:hover { background: var(--hover); color: var(--text); }
+  /* Its icon alone (a narrow window): square on the 28px rail, the glyph at the icon buttons' size beside it. */
+  .toolbar .share-btn.idle:not(:has(.share-text)) { width: 28px; padding: 0; }
+  .toolbar .share-btn.idle:not(:has(.share-text)) svg { width: 16px; height: 16px; }
   /* The pill's edge is what makes the pale tint a button: green or amber at --live-edge holds the 3:1 control edge on
      the toolbar (light 4.0 and 3.7:1 at 80%, dark 4.0 and 4.2:1 at 60%). The guest's pill (RemoteSession.css) takes the
      same edge. */
@@ -16,7 +19,9 @@
   .toolbar .share-btn.reconnecting .live-glyph { color: var(--amber); animation: share-turn 1.6s linear infinite; }
   .toolbar .share-btn.busy { color: var(--text-2); }
   /* Open: the quiet button takes an edge; the pill already has one, which goes to its full hue instead of doubling. */
-  .toolbar .share-btn:is(.idle, .busy)[aria-expanded='true'] { box-shadow: inset 0 0 0 1px var(--border-control); }
+  /* Open, the quiet button is drawn pressed in like the bar's other menu triggers (Toolbar.css): sunken, with the 3:1 ring. */
+  .toolbar .share-btn:is(.idle, .busy)[aria-expanded='true'] { background: var(--active); color: var(--text); border-color: transparent; box-shadow: inset 0 0 0 1px var(--border-control); }
+  :where(:root[data-appearance='dark']) .toolbar .share-btn:is(.idle, .busy)[aria-expanded='true'] { background: var(--bg); }
   .toolbar .share-btn.live[aria-expanded='true'] { border-color: var(--green); }
   .toolbar .share-btn.reconnecting[aria-expanded='true'] { border-color: var(--amber); }
   /* Pointed at, or open, the pill's tint deepens, as a button's face does. */
@@ -136,7 +141,7 @@
   /* The people are rows, not cards (tokens.css): no fill at rest, --hover under the pointer. */
   .share-popover .live-row { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: var(--r-sm); }
   /* An open row keeps the fill too (a fill, not an edge), so its settings stay with its name when the pointer leaves. */
-  .share-popover .live-row:is(:hover, .expanded) { background: var(--hover); }
+  .share-popover .live-row:is(:hover, .expanded) { background: var(--hover); --disabled-ink: var(--disabled-ink-tinted); }
   .share-popover .live-name { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
   /* Waiting: who, and the answer, on one line (two for a long name). */
   .share-popover .live-waiting .live-row { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; min-height: 38px; }

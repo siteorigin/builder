@@ -1978,7 +1978,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(failed).toMatchObject({
       ok: false,
       code: 'smoke-failed',
-      message: 'The new version is live at the host, but it does not answer as it should: the old address /venue/old/ answered HTTP 200 instead of a permanent redirect to where it leads now; the API endpoint at /venue/api/hello answered HTTP 404. Check the site at the host, then publish again.',
+      message: expect.stringMatching(/^The old address \/venue\/old\/ answered HTTP 200 instead of a permanent redirect to where it leads now; the API endpoint at \/venue\/api\/hello answered HTTP 404 during the check\. Open the live site\. If it still isn’t right, check it at .+, then publish again\.$/),
       receiptSaved: true,
       receipt: { deployId: 'dpl_2', mode: 'full', smoke: { status: 'failed' } }
     });
@@ -2054,7 +2054,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(c.hostingCancel('p')).toBe('too-late');
     await c.close();
     const r = await run;
-    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('closed before it could be checked'), receipt: { deployId: 'dpl_1', smoke: { status: 'interrupted', checks: [] } }, receiptSaved: true });
+    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('closed before the live site could be checked'), receipt: { deployId: 'dpl_1', smoke: { status: 'interrupted', checks: [] } }, receiptSaved: true });
     expect(host.servers).toHaveLength(1);
     // Opened again, the project knows what went live, kept as the host confirmed it, before it was checked.
     const again = await open(dir);
@@ -2144,7 +2144,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     const r = await publish(at.c, 's');
     expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receiptSaved: true, receipt: { smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', answer: 'a sign-in to the host' }] } } });
     if (r.ok || !('receipt' in r)) throw new Error('not checked');
-    expect(r.message).toMatch(/visitors can’t see it: Netlify asks them to sign in instead of showing the website/);
+    expect(r.message).toMatch(/Visitors can’t see it: Netlify asks them to sign in instead of showing the website/);
     expect(r.message).toMatch(/private to your Netlify team.*Make it public/);
     expect(r.message).not.toMatch(/is live/);
     // The same website again: nothing is sent, and visitors are asked again, still turned away.
@@ -2547,6 +2547,23 @@ describe('publishing a full site (#2522, #2524)', () => {
     }
   });
 
+  it('counts the deployment a Worker makes as a secret is removed as its own (#2868, #3202)', async () => {
+    const { c, dir, host, binding } = await boundAt('cloudflare');
+    writeFileSync(join(dir, 'src/env-names.json'), JSON.stringify(['SEARCH_KEY']));
+    const removeEnv = host.adapter.removeEnv!;
+    host.adapter.removeEnv = async (token, target, name, signal, owned) => {
+      const was = host.live.get(host.targetKey(target))?.deployId;
+      await removeEnv(token, target, name, signal);
+      const redeployed = host.deployElsewhere(target.siteId, 'removed_1', new Date().toISOString());
+      return was && owned?.includes(was) ? { redeployed } : undefined;
+    };
+    const first = await publish(c, 'p1', 'full');
+    if (!first.ok) throw new Error(first.message);
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 'SEARCH_KEY' })).toMatchObject({ ok: true });
+    expect(await readDeployBinding(dir, { projectId: c.snapshot()!.state.manifest.projectId, dir }, 'full')).toMatchObject({ receipt: { deployId: first.receipt.deployId, envDeployId: 'removed_1' } });
+    expect(await c.hostingCheckLive(binding.id)).toMatchObject({ ok: true, status: 'unchanged', live: { deployId: 'removed_1' } });
+  });
+
   it('counts the deployment a secret set before the first publish makes as what the author agreed to replace (#2868)', async () => {
     const at = await site({ node: true });
     const host = fakeHost({ provider: 'cloudflare' });
@@ -2830,6 +2847,66 @@ describe('a full site’s variables on its host (#2522)', () => {
     vi.spyOn(session, 'whileOwner').mockImplementation(async () => undefined);
     expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'local' })).toMatchObject({ ok: false, code: 'read-only' });
     expect(host.envSets.length).toBe(calls);
+  });
+
+  it('removes a declared variable from the host, leaving .env and every other variable as they are (#3202)', async () => {
+    const { c, dir, host, binding } = await withVariables();
+    const target = host.targetKey({ accountId: 'team_books', kind: 'site', siteId: 'site-1' });
+    host.variables.set(target, new Map([['HOST_ONLY', 'host-kept-5521'], ['SEARCH_KEY', 'on-host'], ['NOT_DECLARED', 'zzz']]));
+    const env = readFileSync(join(dir, '.env'), 'utf8');
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 'SEARCH_KEY' })).toEqual({ ok: true, variable: { name: 'SEARCH_KEY', host: false, local: true } });
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 'HOST_ONLY' })).toEqual({ ok: true, variable: { name: 'HOST_ONLY', host: false, local: false } });
+    expect(host.envRemoves).toEqual(['SEARCH_KEY', 'HOST_ONLY']);
+    expect(host.variables.get(target)).toEqual(new Map([['NOT_DECLARED', 'zzz']]));
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe(env);
+    expect(await c.hostingEnv(binding.id)).toMatchObject({ ok: true, variables: expect.arrayContaining([{ name: 'SEARCH_KEY', host: false, local: true }, { name: 'HOST_ONLY', host: false, local: false }]) });
+
+    // Refused before the host is asked: a name the endpoints do not read, one that is no name, another target.
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 'NOT_DECLARED' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 'PORT' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 7 })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingRemoveEnv({ bindingId: `hb_${'0'.repeat(24)}`, name: 'SEARCH_KEY' })).toMatchObject({ ok: false, code: 'not-bound' });
+    // An adapter that cannot remove one offers no variables at all.
+    c.hostingProviders = { netlify: { ...host.adapter, removeEnv: undefined } };
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 'SEARCH_KEY' })).toMatchObject({ ok: false, code: 'unsupported-target' });
+    expect(await c.hostingEnv(binding.id)).toMatchObject({ ok: false, code: 'unsupported-target' });
+    expect(host.envRemoves).toEqual(['SEARCH_KEY', 'HOST_ONLY']);
+  });
+
+  it('says a failed removal in its own words, and starts no publish while one is under way (#3202)', async () => {
+    const { c, host, binding } = await withVariables();
+    const said = async (error: unknown) => {
+      host.duringEnv = async (call) => {
+        if (call.name) throw error;
+      };
+      return c.hostingRemoveEnv({ bindingId: binding.id, name: 'SEARCH_KEY' });
+    };
+    expect(await said(new HostingError('unsupported-target', `shared ${TOKEN}`))).toEqual({ ok: false, code: 'unsupported-target', message: 'The host has SEARCH_KEY for the live site together with other environments, so removing it would take it from them too. Remove it in the host’s settings instead.' });
+    expect(await said(new HostingError('outcome-unknown', `lost ${TOKEN}`))).toEqual({ ok: false, code: 'outcome-unknown', message: 'The host stopped answering while SEARCH_KEY was removed, so it may or may not still have it. Check it at the host, or remove it again.' });
+    expect(await said(new Error('socket hang up'))).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    expect(await said(new HostingError('failed', `No ${TOKEN}`))).toEqual({ ok: false, code: 'failed', message: 'The host did not remove SEARCH_KEY. Try again.' });
+    expect(await said(new HostingError('invalid', 'scoped'))).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('so it is left as it is') });
+    expect(await said(new HostingError('cancelled', 'x'))).toEqual({ ok: false, code: 'cancelled', message: 'SEARCH_KEY was not removed from the host.' });
+    const remedy = 'Vercel provides this variable itself, so it cannot be removed. Rename it in the site’s endpoints.';
+    expect(await said(new HostingError('failed', remedy, { remedy: true }))).toEqual({ ok: false, code: 'failed', message: remedy });
+    expect(await said(new HostingError('failed', `Remove ${TOKEN} first.`, { remedy: true }))).toEqual({ ok: false, code: 'failed', message: 'The host did not remove SEARCH_KEY. Try again.' });
+
+    // Held at the host: no publish starts and no target is chosen until it answers.
+    let reached!: () => void;
+    const removing = new Promise<void>((r) => (reached = r));
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    host.duringEnv = async (call) => {
+      if (!call.name) return;
+      reached();
+      await held;
+    };
+    const run = c.hostingRemoveEnv({ bindingId: binding.id, name: 'SEARCH_KEY' });
+    await removing;
+    expect(await publish(c, 'p')).toMatchObject({ ok: false, code: 'busy' });
+    expect(await c.hostingSetBinding(netlifySite('site-9', 'other', 'full'))).toMatchObject({ ok: false, code: 'busy' });
+    release();
+    expect(await run).toMatchObject({ ok: true });
   });
 });
 
@@ -3195,7 +3272,7 @@ describe('whether the live site is up to date (#2649)', () => {
     const first = await publish(c, 'p1');
     if (!first.ok) throw new Error(first.message);
     expect(first.warnings.join(' ')).not.toContain('Saved versions');
-    expect(status(c)).toEqual({ state: 'live', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: first.receipt.url, hostTarget: { bindingId: expect.any(String), host: 'Netlify', site: expect.any(String), provider: 'netlify', state: 'live', publishedAt: first.receipt.publishedAt }, publishedAt: first.receipt.publishedAt });
+    expect(status(c)).toEqual({ state: 'live', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: first.receipt.url, hostTarget: { bindingId: expect.any(String), host: 'Netlify', site: expect.any(String), url: first.receipt.url, provider: 'netlify', state: 'live', publishedAt: first.receipt.publishedAt }, publishedAt: first.receipt.publishedAt });
     expect(published(c)).toEqual([ROW]);
     const original = c.snapshot()!.versions!.list.find((v) => v.name === ROW)!;
 
@@ -3691,7 +3768,7 @@ describe('publishing a Password protected site to a host that checks the passwor
   it('says a site the host serves to anyone may be open, keeping its receipt, and sends it again to check again', async () => {
     const at = await protectedAt('netlify', { answer: () => new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } }) });
     await at.protect();
-    expect(await at.go({ hostProtected: true })).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('it may be open to anyone'), receipt: { mode: 'static', smoke: { status: 'failed' } } });
+    expect(await at.go({ hostProtected: true })).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('It may be open to anyone'), receipt: { mode: 'static', smoke: { status: 'failed' } } });
     expect(await at.c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { hostProtected: true, smoke: { status: 'failed' } } } });
     expect(await at.go({ hostProtected: true })).toMatchObject({ ok: false, code: 'smoke-failed' });
     expect(at.sent()).toBe(2);

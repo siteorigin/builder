@@ -11,22 +11,25 @@
  * is seen wherever the form is scrolled to.
  */
 import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { Compartment, EditorState } from '@codemirror/state';
-import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
+import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder as placeholderText } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { HighlightStyle, bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { lintGutter, nextDiagnostic, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { javascript } from '@codemirror/lang-javascript';
+import { json as jsonCode } from '@codemirror/lang-json';
 import { tags as t } from '@lezer/highlight';
 import { Check, KeyRound, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { SourceSampleResult, SourceSettingsDraft } from '@shared/api';
-import type { CollectionFieldSchema, ListFieldSchema, SourceDoc } from '@shared/types';
-import { CONVERTER_FILE, SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, sourceFingerprint } from '@shared/sources';
-import { api, getState, shownAt, toast, useStore } from '../store';
+import type { CollectionDoc, CollectionFieldSchema, ListFieldSchema, SourceDoc } from '@shared/types';
+import { CONVERTER_FILE, SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, secretEnvName, sourceFingerprint } from '@shared/sources';
+import { api, confirmDialog, getState, shownAt, toast, useStore } from '../store';
+import { credentialsChanged, onCredentialsChanged } from '../lib/credentials';
 import { syncSavedAction } from '../lib/source-sync';
 import { ChoiceField, Disclosure, Field, Modal } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
-import { ADAPTER_IDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT, UNSYNCED_FIELDS, draftSecretNames, kindChange, possessive, sourceDraft, sourceForm, sourceOfCollection, type PairRow, type SourceForm } from '../lib/sources';
+import { graphqlLanguage, variablesProblem } from '../lib/code-languages';
+import { ADAPTER_IDS, FIELD_KIND_WORDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT, UNSYNCED_FIELDS, converterFields, converterGroupings, draftSecretNames, namesFetchAll, kindChange, possessive, sourceDraft, sourceForm, sourceOfCollection, type PairRow, type SourceForm } from '../lib/sources';
 // The app's code frame and syntax colours, as the Svelte editor draws them.
 import './SourceModal.css';
 import './SourceDialog.css';
@@ -86,26 +89,68 @@ function Pairs({ label, addLabel, hint, rows, onChange, namePlaceholder, valuePl
   );
 }
 
-/** A secret the source names: whether this computer keeps it, and a place to keep (or replace) its value. */
-function SecretRow({ id, name, saved, opening, onSaved }: { id: string; name: string; saved: boolean; opening: string; onSaved: () => void }) {
+/** A source secret linked to an endpoint variable (#3045): the variable, and why the source cannot sign in with it now, if it cannot. */
+type SecretLink = { env: string; problem: string | null };
+
+/**
+ * A secret the source names: whether this computer keeps it, and a place to keep (or replace) its value; or the
+ * endpoint variable it shares its value with (#3045), whose value a new one replaces, and a way to keep it apart again.
+ * `variables` are those it can be linked to, null when none can (Developer mode is off). Nothing is changed before
+ * what it shares is known (`known`), since a new value for a linked secret is the variable's. `onSaved` reads the
+ * secrets again, and the row waits for it, so nothing is done to a secret as it was before.
+ */
+function SecretRow({ id, name, saved, link, variables, known, opening, onSaved }: { id: string; name: string; saved: boolean; link: SecretLink | null; variables: string[] | null; known: boolean; opening: string; onSaved: () => Promise<void> }) {
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
-  const save = async () => {
-    if (!value || busy) return;
+  const [env, setEnv] = useState('');
+  const run = async (task: () => Promise<{ ok: boolean; message?: string }>, failed: string) => {
+    if (busy || !known) return false;
     setBusy(true);
-    const r = await api.project.setSourceSecret(name, value, opening);
+    const r = await task().catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
+    if (r.ok) await onSaved();
     setBusy(false);
-    if (!r.ok) return toast(r.message ?? 'The secret could not be saved.', 'error');
-    setValue('');
-    onSaved();
+    if (!r.ok) toast(r.message ?? failed, 'error');
+    return r.ok;
   };
+  const save = async () => {
+    if (!value) return;
+    if (await run(() => api.project.setSourceSecret(name, value, opening), 'The secret could not be saved.')) setValue('');
+  };
+  // The variable offered first: the one named as the secret is when the sources sync outside the app, if there is one.
+  const offered = variables ?? [];
+  const chosen = offered.includes(env) ? env : offered.includes(secretEnvName(name)) ? secretEnvName(name) : (offered[0] ?? '');
+  const linkTo = async () => {
+    if (!chosen) return;
+    if (saved) {
+      const ok = await confirmDialog({
+        title: `Use ${chosen} for ${name}?`,
+        body: `${name} then signs in with the value ${chosen} has in the project’s .env, and the value saved for it here is forgotten. Changing ${chosen} in the Endpoints panel changes what this source signs in with too.`,
+        subject: name,
+        confirmLabel: `Use ${chosen}`,
+        tone: 'caution'
+      });
+      if (ok !== true) return;
+    }
+    await run(() => api.project.linkSourceSecret(name, chosen, opening), 'The secret could not be linked.');
+  };
+  // A linked value is the variable's, changed in .env: with Developer mode, as the Endpoints panel changes it.
+  const changeable = !link || variables !== null;
   return (
     <div className="sd-secret">
       <label htmlFor={id} className="sd-secret-name">
         <KeyRound aria-hidden="true" />
         <span className="sd-secret-key">{name}</span>
-        <span className={`badge ${saved ? 'green' : 'amber'}`}>{saved ? 'Saved for this folder' : 'Not saved yet'}</span>
+        {link ? (
+          <span className={`badge ${link.problem ? 'amber' : 'green'}`}>{link.problem ? `${link.env} can’t be used` : `Shares ${link.env}’s value`}</span>
+        ) : (
+          <span className={`badge ${saved ? 'green' : 'amber'}`}>{saved ? 'Saved for this folder' : 'Not saved yet'}</span>
+        )}
       </label>
+      {link?.problem && (
+        <p className="sd-secret-note" role="note">
+          {link.problem}
+        </p>
+      )}
       <div className="sd-secret-entry">
         <input
           id={id}
@@ -113,7 +158,8 @@ function SecretRow({ id, name, saved, opening, onSaved }: { id: string; name: st
           type="password"
           autoComplete="off"
           aria-label={`Value of the secret ${name}`}
-          placeholder={saved ? 'A new value replaces the saved one' : 'Its value'}
+          placeholder={link ? `A new value changes ${link.env} for the endpoints too` : saved ? 'A new value replaces the saved one' : 'Its value'}
+          disabled={!changeable || !known || busy}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
@@ -123,10 +169,36 @@ function SecretRow({ id, name, saved, opening, onSaved }: { id: string; name: st
             }
           }}
         />
-        <button type="button" className="btn" disabled={!value || busy} onClick={() => void save()}>
-          Keep on this computer
+        <button type="button" className="btn" disabled={!value || busy || !changeable || !known} onClick={() => void save()}>
+          {link ? 'Change shared value' : 'Keep on this computer'}
         </button>
       </div>
+      {link ? (
+        <div className="sd-secret-link">
+          <span className="faint">{changeable ? `Kept once, in the project’s .env, where the endpoints read ${link.env} too.` : `${link.env}’s value is changed in the Endpoints panel, with Developer mode on.`}</span>
+          <button type="button" id={`${id}:copy`} className="btn btn-sm" disabled={busy || !known} onClick={() => void run(() => api.project.linkSourceSecret(name, null, opening), 'The secret could not be kept apart.')}>
+            Keep a separate copy
+          </button>
+        </div>
+      ) : (
+        offered.length > 0 && (
+          <div className="sd-secret-link">
+            <label className="faint" htmlFor={`${id}:env`}>
+              Or share the value of the endpoint variable
+            </label>
+            <select id={`${id}:env`} className="select" value={chosen} disabled={busy || !known} onChange={(e) => setEnv(e.target.value)}>
+              {offered.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="btn btn-sm" disabled={busy || !chosen || !known} onClick={() => void linkTo()}>
+              Use its value
+            </button>
+          </div>
+        )
+      )}
     </div>
   );
 }
@@ -143,9 +215,11 @@ function Part({ title, hint, children }: { title: string; hint?: ReactNode; chil
   );
 }
 
-/** A problem a failed Test found in the conversion script: its line when the message names one. */
+/** A problem found in code: a failed Test's in the conversion script, or one in what is typed. Its line when one is known. */
 interface ScriptProblem {
   line?: number;
+  /** Where in the text it is, when known closer than its line. */
+  at?: number;
   text: string;
   /** convert stopped on the records it was given: the records are what to read to fix it. */
   ran?: boolean;
@@ -183,13 +257,14 @@ const scriptHighlight = HighlightStyle.define([
   { tag: [t.number, t.bool, t.null], color: 'var(--cm-num)' },
   { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--cm-fn)' },
   { tag: [t.propertyName, t.definition(t.propertyName)], color: 'var(--cm-attr)' },
+  { tag: [t.typeName, t.special(t.variableName)], color: 'var(--cm-fn)' },
   { tag: [t.comment, t.lineComment, t.blockComment], color: 'var(--text-3)', fontStyle: 'italic' }
 ]);
 
 /** The script editor drawn as the app's code editor draws code: its frame, type, gutter and marks. */
 const scriptTheme = EditorView.theme({
   '&': { fontSize: '12.5px', backgroundColor: 'var(--code-bg)', color: 'var(--text)', maxHeight: 'min(440px, 52vh)' },
-  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.65', minHeight: 'calc(14 * 1.65em + 16px)', overflow: 'auto', scrollbarWidth: 'thin', scrollbarColor: 'var(--border-control) transparent' },
+  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.65', overflow: 'auto', scrollbarWidth: 'thin', scrollbarColor: 'var(--border-control) transparent' },
   '.cm-content': { padding: '8px 0', fontVariantLigatures: 'none' },
   '.cm-gutters': { backgroundColor: 'var(--code-bg)', color: 'var(--text-3)', border: 'none' },
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '30px', padding: '0 4px 0 10px', fontVariantNumeric: 'tabular-nums' },
@@ -210,6 +285,12 @@ const scriptTheme = EditorView.theme({
   '.cm-diagnostic, .cm-diagnostic-error': { borderLeft: 'none', marginLeft: 0, padding: '8px 12px', fontFamily: 'var(--font)', fontSize: '12px', lineHeight: '1.45' }
 });
 
+/** The code languages the dialog's editors take, made once: each editor reads its own when it is made. */
+const CODE_LANGUAGES = { javascript: javascript(), graphql: graphqlLanguage(), json: jsonCode() } as const;
+/** The least an editor of each shows, in lines: the script is written at length, a query and its variables are short. */
+const CODE_LINES = { javascript: 14, graphql: 6, json: 3 } as const;
+type CodeLanguage = keyof typeof CODE_LANGUAGES;
+
 /** Where the dialog puts the editor's caret: a line, with the lines around it in view. */
 interface ScriptHandle {
   goTo: (line: number) => void;
@@ -217,11 +298,12 @@ interface ScriptHandle {
 }
 
 /**
- * The conversion script, in a JavaScript code editor of its own: line numbers to match a failure's line, the app's
- * syntax colours, and the failing lines marked. Tab is left to the form, so the editor is never a place focus cannot
- * leave; Escape reaches the dialog.
+ * Code in an editor of its own (the conversion script, a GraphQL query and its variables): line numbers to match a
+ * problem's line, bracket matching, the app's syntax colours, and the problem lines marked. Tab is left to the form, so
+ * the editor is never a place focus cannot leave; Escape reaches the dialog. `id` is the editable text's, so a link to
+ * the field focuses it.
  */
-function ScriptEditor({ value, onChange, locked, labelledBy, describedBy, problems, handle }: { value: string; onChange: (v: string) => void; locked: boolean; labelledBy: string; describedBy: string; problems: ScriptProblem[]; handle: MutableRefObject<ScriptHandle | null> }) {
+function CodeEditor({ value, onChange, locked, labelledBy, describedBy, problems, handle, language, id, testId, placeholder }: { value: string; onChange: (v: string) => void; locked: boolean; labelledBy: string; describedBy: string; problems: ScriptProblem[]; handle: MutableRefObject<ScriptHandle | null>; language: CodeLanguage; id?: string; testId: string; placeholder?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const lockSlot = useRef(new Compartment());
@@ -231,7 +313,7 @@ function ScriptEditor({ value, onChange, locked, labelledBy, describedBy, proble
   const [focused, setFocused] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const invalid = problems.length > 0;
-  const attrs = () => EditorView.contentAttributes.of({ 'aria-labelledby': labelledBy, 'aria-describedby': describedBy, ...(invalid ? { 'aria-invalid': 'true' } : {}) });
+  const attrs = () => EditorView.contentAttributes.of({ ...(id ? { id } : {}), 'aria-labelledby': labelledBy, 'aria-describedby': describedBy, ...(invalid ? { 'aria-invalid': 'true' } : {}) });
   handle.current = {
     goTo: (n) => {
       const v = view.current;
@@ -259,9 +341,11 @@ function ScriptEditor({ value, onChange, locked, labelledBy, describedBy, proble
           history(),
           indentOnInput(),
           bracketMatching(),
-          javascript(),
+          CODE_LANGUAGES[language],
           syntaxHighlighting(scriptHighlight),
           scriptTheme,
+          EditorView.theme({ '.cm-scroller': { minHeight: `calc(${CODE_LINES[language]} * 1.65em + 16px)` }, '.cm-placeholder': { color: 'var(--text-3)' } }),
+          placeholder ? placeholderText(placeholder) : [],
           indentUnit.of('  '),
           // Every finding is reached from the keyboard; Tab is not taken, so it still moves through the form.
           // Escape leaves the editor (to its frame) rather than closing the dialog round a script being written; a
@@ -286,7 +370,7 @@ function ScriptEditor({ value, onChange, locked, labelledBy, describedBy, proble
   }, [value]);
   useEffect(() => {
     view.current?.dispatch({ effects: [lockSlot.current.reconfigure([EditorState.readOnly.of(locked), EditorView.editable.of(!locked)]), attrSlot.current.reconfigure(attrs())] });
-  }, [locked, labelledBy, describedBy, invalid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [locked, labelledBy, describedBy, invalid, id]); // eslint-disable-line react-hooks/exhaustive-deps
   // A failing line is marked across its text and in the gutter, with the problem as its tooltip.
   useEffect(() => {
     const v = view.current;
@@ -295,13 +379,18 @@ function ScriptEditor({ value, onChange, locked, labelledBy, describedBy, proble
     const marks = problems.flatMap((p): Diagnostic[] => {
       if (!p.line || p.line > doc.lines) return [];
       const line = doc.line(p.line);
-      const start = line.from + (/^\s*/.exec(line.text)?.[0].length ?? 0);
-      return [{ from: start, to: Math.max(start, line.to), severity: 'error', message: `Line ${p.line}: ${p.text}` }];
+      // A place within the line marks the character there (the last one, at the line's end); else the line's text.
+      const at = p.at !== undefined && p.at >= line.from && p.at <= line.to && line.to > line.from ? Math.min(p.at, line.to - 1) : undefined;
+      const start = at ?? line.from + (/^\s*/.exec(line.text)?.[0].length ?? 0);
+      return [{ from: start, to: at !== undefined ? at + 1 : Math.max(start, line.to), severity: 'error', message: `Line ${p.line}: ${p.text}` }];
     });
     v.dispatch(setDiagnostics(v.state, marks));
-  }, [JSON.stringify(problems)]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A problem placed in the text (`at`) is the text's as it is now, so it is marked again whenever the text changes:
+    // an edit over its mark drops the mark, though the problem it leaves may read the same. One from a Test is of the
+    // text then, and its marks move with the edits instead.
+  }, [JSON.stringify(problems), problems.some((p) => p.at !== undefined) ? value : '']); // eslint-disable-line react-hooks/exhaustive-deps
   // The frame takes focus on Escape, and is named by the field's label there too.
-  return <div ref={host} tabIndex={-1} role="group" aria-labelledby={labelledBy} className={`code-frame sd-script${invalid ? ' invalid' : ''}${focused ? ' focused' : ''}${selecting ? ' selecting' : ''}${locked ? ' locked' : ''}`} data-testid="source-script" />;
+  return <div ref={host} tabIndex={-1} role="group" aria-labelledby={labelledBy} className={`code-frame sd-script${invalid ? ' invalid' : ''}${focused ? ' focused' : ''}${selecting ? ' selecting' : ''}${locked ? ' locked' : ''}`} data-testid={testId} />;
 }
 
 const NO_PROBLEMS: ScriptProblem[] = [];
@@ -320,7 +409,7 @@ function shown(v: unknown, rows = false): string {
   if (v && typeof v === 'object' && '$image' in v) return String((v as { $image?: { url?: unknown } }).$image?.url ?? '');
   // A list field's rows: each by its cells' words and pictures.
   if (rows && Array.isArray(v) && v.length)
-    return `${v.map((r) => (r && typeof r === 'object' ? Object.entries(r).flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)])).join(', ') : shown(r))).join(' · ')} (${v.length} ${v.length === 1 ? 'row' : 'rows'})`;
+    return `${v.map((r) => (r && typeof r === 'object' ? Object.entries(r).flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)])).join(', ') || 'Empty' : shown(r))).join(' · ')} (${v.length} ${v.length === 1 ? 'row' : 'rows'})`;
   if (Array.isArray(v)) return v.length && typeof v[0] === 'object' ? `${richWords(v)} (formatted, ${v.length} ${v.length === 1 ? 'block' : 'blocks'})` : v.join(', ');
   return JSON.stringify(v);
 }
@@ -478,7 +567,7 @@ function ListMapping({ uid, name, field, mapping, onChange }: { uid: string; nam
         <input id={`${uid}-map-values-${name}`} className="input" placeholder="Not read" value={path} onChange={(e) => onChange({ ...mapping, [`values.${name}`]: e.target.value })} />
       </Field>
       {input(`rowId.${name}`, `Each ${field.itemLabel || 'row'}’s key`, 'Not read', 'Keeps a row’s ID when the source edits or moves it.')}
-      {cells.map(([cell, c]) => input(`cells.${name}.${cell}`, `${field.itemLabel || 'Row'} › ${c?.label || cell}`, 'Not read'))}
+      {cells.map(([cell, c], i) => input(`cells.${name}.${cell}`, `${field.itemLabel || 'Row'} › ${c?.label || cell}`, 'Not read', i === 0 ? 'Where it is in each item, such as name, or . for the item itself in a list of words or numbers.' : undefined))}
     </div>
   );
 }
@@ -540,6 +629,100 @@ const keptKey = (opening: string, collectionId: string) => JSON.stringify([openi
  * to start from in place of the saved ones, as the assistant drafted them (#1964) for the author to enter a secret they
  * name: nothing of them is saved until the author tests and saves them here.
  */
+/** The words of a kind of custom field, as the script reference names it. */
+const kindWords = (type: string) => FIELD_KIND_WORDS[type] ?? type;
+
+/**
+ * What a conversion script gives back, for `collection`: its entry details, its custom fields by the exact keys
+ * `values` names them by (with their labels and kinds, a list's cells, a choice's options), its groupings by the keys
+ * `terms` names them by (with their terms' IDs), and the helpers convert and fetchAll are given.
+ */
+function ScriptReference({ collection }: { collection: CollectionDoc }) {
+  const fields = converterFields(collection);
+  const groupings = converterGroupings(collection);
+  const details = ['externalId', 'title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt', 'featuredImage', 'seo', ...(collection.hasBody !== false ? ['body'] : [])];
+  return (
+    <Disclosure className="sd-script-ref" summary="Keys and helpers the script can use" testId="source-script-reference">
+      <div className="sd-script-ref-body">
+        <p className="sd-part-hint">
+          Each entry convert gives back may have {details.map((d, i) => (
+            <span key={d}>
+              {i ? ', ' : ''}
+              <code>{d}</code>
+            </span>
+          ))}
+          .{collection.hasBody === false ? ` ${possessive(collection.name)} entries have no text of their own, so they take no body.` : ''}
+        </p>
+        {fields.length > 0 && (
+          <>
+            <h4 className="sd-subhead">Fields, under values</h4>
+            <ul className="sd-script-ref-list" aria-label="Fields, under values">
+              {fields.map((f) => (
+                <li key={f.key}>
+                  <code>{f.key}</code> {f.label} ({kindWords(f.type)}
+                  {f.options?.length ? `: ${f.options.join(', ')}` : ''}){f.unsynced ? ` ${f.unsynced}` : ''}
+                  {f.cells && (
+                    <ul>
+                      {f.cells.map((c) => (
+                        <li key={c.key}>
+                          <code>{c.key}</code> {c.label} ({kindWords(c.type)})
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {groupings.length > 0 && (
+          <>
+            <h4 className="sd-subhead">Groupings, under terms (lists of term IDs)</h4>
+            <ul className="sd-script-ref-list" aria-label="Groupings, under terms">
+              {groupings.map((g) => (
+                <li key={g.key}>
+                  <code>{g.key}</code> {g.label}
+                  {g.termIds.length ? (
+                    <>
+                      {': '}
+                      {g.termIds.map((id, i) => (
+                        <span key={id}>
+                          {i ? ', ' : ''}
+                          <code>{id}</code>
+                        </span>
+                      ))}
+                    </>
+                  ) : (
+                    ': no terms yet'
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <h4 className="sd-subhead">Helpers</h4>
+        <ul className="sd-script-ref-list" aria-label="Helpers">
+          <li>
+            <code>helpers.get(value, &quot;a.b[0]&quot;)</code> reads a path in a record.
+          </li>
+          <li>
+            <code>helpers.image(url, {'{ alt }'})</code> makes a picture from its web address.
+          </li>
+          <li>
+            <code>helpers.date(value)</code> makes a date YYYY-MM-DD.
+          </li>
+          <li>
+            <code>helpers.richText.fromText</code>, <code>fromHtml</code>, <code>fromMarkdown</code>, <code>fromContentful</code>, <code>fromPortableText</code> and <code>fromStrapiBlocks</code> make rich text.
+          </li>
+          <li>
+            <code>export async function fetchAll(helpers)</code> reads the records itself, for several addresses joined or pages the settings above can’t follow: it returns the records convert gets, and its helpers add <code>helpers.fetchJson(url, {'{ method, headers, query, body }'})</code>, which asks the source’s own server.
+          </li>
+        </ul>
+      </div>
+    </Disclosure>
+  );
+}
+
 export function SourceDialog({ collectionId, onClose, opening: openedFor, draft: drafted }: { collectionId: string; onClose: () => void; opening?: string; draft?: SourceSettingsDraft }) {
   const snap = useStore((s) => s.snapshot);
   const [opening] = useState(() => openedFor ?? snap?.workspaceKey ?? '');
@@ -561,7 +744,14 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   });
   const [form, setForm] = useState<SourceForm | null>(() => kept ?? (snap && collection ? sourceForm(snap.state, collection.settings, startingFrom(drafted, collectionId, existing)) : null));
   const [saved, setSaved] = useState<string[]>([]);
+  /** The secrets linked to an endpoint variable, by name, and the variables one can be linked to (#3045). */
+  const [links, setLinks] = useState<{ links: Record<string, SecretLink>; variables: string[] | null; known: boolean }>({ links: {}, variables: null, known: false });
   const [secretsRead, setSecretsRead] = useState(0);
+  /** Why the secrets could not be read the last time: their rows wait, unchangeable, until a read succeeds. */
+  const [secretsError, setSecretsError] = useState<string | null>(null);
+  /** Rows waiting for the secrets to be read again after a change: each for a read begun after the change (`after`). */
+  const reread = useRef<Array<{ after: number; done: () => void }>>([]);
+  const changes = useRef(0);
   const [busy, setBusy] = useState<'test' | 'save' | null>(null);
   /** The last Test: what it read, and the paths each detail was read from as it ran (by mapping key). */
   const [sample, setSample] = useState<{ key: string; shape: SourceForm['shape']; where: string; asked: string; paths?: Record<string, string>; result: SourceSampleResult } | null>(null);
@@ -573,6 +763,9 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   const recordsHead = useRef<HTMLHeadingElement>(null);
   const replyHead = useRef<HTMLHeadingElement>(null);
   const scriptHandle = useRef<ScriptHandle | null>(null);
+  const variablesIssue = useMemo(() => variablesProblem(form?.variables ?? ''), [form?.variables]);
+  const queryHandle = useRef<ScriptHandle | null>(null);
+  const variablesHandle = useRef<ScriptHandle | null>(null);
   const sampleRef = useRef<HTMLElement>(null);
   const sampleHead = useRef<HTMLHeadingElement>(null);
   const testButton = useRef<HTMLButtonElement>(null);
@@ -581,11 +774,41 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   const uid = useId();
   useEffect(() => {
     let live = true;
-    void api.project.sourceSecretNames(opening).then((names) => live && setSaved(names));
+    // A read begun before a change says nothing of it: only those waiting on a change made before this read go on.
+    const read = changes.current;
+    // Not known until both are read: a new value for a linked secret is the variable's, so a row waits for its link.
+    void Promise.all([api.project.sourceSecretNames(opening), api.project.sourceSecretLinks(opening)])
+      .then(([names, linked]) => {
+        if (!live) return;
+        setSaved(names);
+        setLinks({ links: Object.fromEntries((linked?.links ?? []).map((l) => [l.name, { env: l.env, problem: l.problem }])), variables: linked?.variables ?? null, known: true });
+        setSecretsError(null);
+      })
+      .catch((e: unknown) => {
+        if (!live) return;
+        // What the rows show may be out of date now (a secret linked, its link gone): none is changed until read again.
+        setLinks((l) => ({ ...l, known: false }));
+        setSecretsError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!live) return;
+        const ready = reread.current.filter((w) => w.after <= read);
+        reread.current = reread.current.filter((w) => w.after > read);
+        ready.forEach((w) => w.done());
+      });
     return () => {
       live = false;
     };
   }, [opening, secretsRead]);
+  // A credential changed in the Endpoints panel: what each secret shares, and whether it can sign in, may have too.
+  useEffect(() => onCredentialsChanged((origin) => origin !== reread && setSecretsRead((n) => n + 1)), []);
+  /** Read the secrets again after one changed here, and say so to the Endpoints panel: done once they are shown. */
+  const secretChanged = () =>
+    new Promise<void>((done) => {
+      reread.current.push({ after: ++changes.current, done });
+      setSecretsRead((n) => n + 1);
+      credentialsChanged(reread);
+    });
   const draft = useMemo(() => (form && collection ? sourceDraft(form, collectionId) : null), [form, collection, collectionId]);
   // A passing Test brings its sample into view, so what it read is seen without hunting for it.
   useEffect(() => {
@@ -634,8 +857,9 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     ask(`${uid}-token`, 'Give the access token a name')
   ) : missingSecrets.length ? (
     <>
-      <button type="button" className="link-btn" onClick={() => goTo(`${uid}-secret-${missingSecrets[0]}`)}>
-        Keep the secret {missingSecrets[0]} on this computer
+      {/* A secret sharing a variable it cannot sign in with: its value is the variable's, or it keeps a copy of its own. */}
+      <button type="button" className="link-btn" onClick={() => goTo(`${uid}-secret-${missingSecrets[0]}${links.links[missingSecrets[0]] && links.variables === null ? ':copy' : ''}`)}>
+        {links.links[missingSecrets[0]] ? `Give the secret ${missingSecrets[0]} a value it can sign in with` : `Keep the secret ${missingSecrets[0]} on this computer`}
       </button>{' '}
       to test the settings.
     </>
@@ -653,6 +877,41 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
       <textarea id={`${uid}-${k}`} className="textarea sd-code" spellCheck={false} rows={rows} placeholder={placeholder} value={form[k] as string} onChange={(e) => set({ [k]: e.target.value } as Partial<SourceForm>)} />
     </Field>
   );
+  /**
+   * A field of code (a GraphQL query, its variables) in an editor of its own: named by its label, described by its hint
+   * and, while what is typed has one, by its problem, which is marked in the editor and links to its line.
+   */
+  const code = (k: 'graphql' | 'variables', label: string, language: 'graphql' | 'json', handle: MutableRefObject<ScriptHandle | null>, placeholder: string, hint?: ReactNode, problem?: ScriptProblem | null) => {
+    const describedBy = [problem ? `${uid}-${k}-error` : '', hint ? `${uid}-${k}-hint` : ''].filter(Boolean).join(' ');
+    return (
+      <div className="field sd-script-field">
+        <div className="field-label" id={`${uid}-${k}-label`} onClick={() => handle.current?.focus()}>
+          {label}
+        </div>
+        <CodeEditor language={language} testId={`source-${k}`} id={`${uid}-${k}`} value={form[k]} onChange={(v) => set({ [k]: v } as Partial<SourceForm>)} locked={busy !== null} labelledBy={`${uid}-${k}-label`} describedBy={describedBy} problems={problem ? [problem] : NO_PROBLEMS} handle={handle} placeholder={placeholder} />
+        {problem && (
+          <div className="field-error sd-script-error" id={`${uid}-${k}-error`}>
+            <span className="sd-script-problem">
+              {problem.line ? (
+                <>
+                  <button type="button" className="link-btn" onClick={() => handle.current?.goTo(problem.line!)}>
+                    Line {problem.line}
+                  </button>
+                  {': '}
+                </>
+              ) : null}
+              {problem.text}
+            </span>
+          </div>
+        )}
+        {hint && (
+          <div className="field-hint" id={`${uid}-${k}-hint`}>
+            {hint}
+          </div>
+        )}
+      </div>
+    );
+  };
   /** The paths each detail is read from as the form stands: the box's own, else the kind of source's default. */
   const pathsNow = (): Record<string, string> => {
     const out: Record<string, string> = {};
@@ -775,7 +1034,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     !!lastRaw &&
     (lastRaw.where !== whereOf(form, secretsRead) ||
       lastRaw.shape !== form.shape ||
-      (form.shape === 'converter' && lastRaw.converter !== form.converter && /\bfetchAll\b/.test(lastRaw.converter + form.converter)));
+      (form.shape === 'converter' && lastRaw.converter !== form.converter && (namesFetchAll(lastRaw.converter) || namesFetchAll(form.converter))));
   const showRecords = !!sample && !sample.result.ok && !!lastRaw?.raw.length && (freshRecords || (checkAgainst && form.shape === 'converter'));
   const recordsLink = freshRecords ? 'See the records the source sent' : lastRaw?.passed ? 'See records from the last passing test' : 'See records from an earlier test';
   const seeRecords = () => {
@@ -998,8 +1257,9 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
             <>
               {text('url', 'Address', 'https://api.example.com/graphql')}
               {headers}
-              {area('graphql', 'Query', 'query { people { id name } }', 6, 'The GraphQL query that asks for the records.')}
-              {area('variables', 'Variables (JSON)', '{ "first": 100 }', 3)}
+              {code('graphql', 'Query', 'graphql', queryHandle, 'query { people { id name } }', 'The GraphQL query that asks for the records.')}
+              {code('variables', 'Variables (JSON)', 'json', variablesHandle, '{ "first": 100 }', undefined, variablesIssue)}
+              {text('operationName', 'Operation to run', 'AllPeople', 'Leave empty when the query has one operation. With several, the name of the one that reads the records.')}
               {text('itemsPath', 'Where the records are in a reply', 'data.people', 'Leave empty to read the first list under data.')}
               <Field label="How it sends long lists" controlId={`${uid}-paging`}>
                 <select id={`${uid}-paging`} className="select" value={form.paging === 'cursor' ? 'cursor' : 'none'} onChange={(e) => set({ paging: e.target.value as SourceForm['paging'] })}>
@@ -1055,8 +1315,16 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
             {secretNames.length > 0 && (
               <div className="sd-secrets" role="group" aria-label="Secrets">
                 {secretNames.map((name) => (
-                  <SecretRow key={name} id={`${uid}-secret-${name}`} name={name} saved={saved.includes(name)} opening={opening} onSaved={() => setSecretsRead((n) => n + 1)} />
+                  <SecretRow key={name} id={`${uid}-secret-${name}`} name={name} saved={saved.includes(name)} link={links.links[name] ?? null} variables={links.variables} known={links.known} opening={opening} onSaved={secretChanged} />
                 ))}
+                {secretsError !== null && (
+                  <p className="sd-secret-note" role="alert">
+                    The saved secrets could not be read, so none can be changed here yet: {secretsError}{' '}
+                    <button type="button" className="btn btn-sm" onClick={() => setSecretsRead((n) => n + 1)}>
+                      Read them again
+                    </button>
+                  </p>
+                )}
               </div>
             )}
           </Part>
@@ -1183,7 +1451,9 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
               <div className="field-label" id={`${uid}-script-label`} onClick={() => scriptHandle.current?.focus()}>
                 Conversion script (JavaScript)
               </div>
-              <ScriptEditor
+              <CodeEditor
+                language="javascript"
+                testId="source-script"
                 value={form.converter}
                 onChange={(converter) => set({ converter })}
                 locked={busy !== null}
@@ -1217,6 +1487,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
               <div className="field-hint" id={`${uid}-script-hint`}>
                 Saved beside the project as converter.mjs. It receives the records the source sent and returns the entries to sync. Tab moves on to the next setting; {INDENT_KEYS} indent the lines the cursor is on.
               </div>
+              <ScriptReference collection={collection.settings} />
               {showRecords && !problems && (
                 <div className="field-hint">
                   <button type="button" className="link-btn" onClick={seeRecords}>

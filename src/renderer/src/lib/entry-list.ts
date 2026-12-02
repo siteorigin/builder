@@ -1,0 +1,111 @@
+/**
+ * The Content workspace's own list of a collection's entries, in the writer's place while none is open: what it shows
+ * for a find and a status filter, and what it says. Plain functions over the collection, tested without a renderer; the
+ * rows and counts are the Content sidebar's own (lib/posts postRows, postCounts), so both lists find the same entries.
+ */
+import type { Collection } from '@shared/types';
+import { POSTS_COLLECTION_ID } from '@shared/collections';
+import { postCounts, postRows, type PostRow, type PostSort, type PostStatus } from './posts';
+import { entriesCount, entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from './content';
+
+/** What the list shows for a find and a status filter. */
+export interface EntryListView {
+  /** The entries found and kept by the filter, in the list's order. */
+  rows: PostRow[];
+  /** Each status filter's count, of the entries the find leaves (so a filter never promises more than it shows). */
+  counts: Record<PostStatus, number>;
+  /** The whole collection's counts, whatever is found. */
+  totals: Record<PostStatus, number>;
+  /** Whether the status filter is offered: the collection has drafts, or one is chosen. */
+  showStatus: boolean;
+  /** Whether a find or a filter narrows the list. */
+  filtered: boolean;
+}
+
+/** The list's order: an article collection's newest first, as a blog reads; a record collection's own order. */
+export const entryListSort = (collection: Collection): PostSort => (isArticleCollection(collection) ? 'newest' : 'order');
+
+/**
+ * The collection's entries that match `query` (their title, address, byline, excerpt, text, groupings or fields, as the
+ * sidebar's find reads them) and `status`. `collections` are the project's, for the entries a reference field names.
+ */
+export function entryListView(collection: Collection, query: string, status: PostStatus, collections: Record<string, Collection> = {}): EntryListView {
+  const sort = entryListSort(collection);
+  const finding = !!query.trim();
+  const totals = postCounts(collection);
+  const kept = finding ? postRows(collection, query, sort, {}, collections) : null;
+  const counts = kept
+    ? (() => {
+        const drafts = kept.filter((r) => r.draft).length;
+        return { all: kept.length, published: kept.length - drafts, drafts };
+      })()
+    : totals;
+  const rows = kept && status === 'all' ? kept : postRows(collection, query, sort, { status }, collections);
+  return { rows, counts, totals, showStatus: totals.drafts > 0 || status !== 'all', filtered: finding || status !== 'all' };
+}
+
+/** The line under the list's heading: how many entries, and how many of them are drafts ("12 team members · 3 drafts"). */
+export function entryListCountLine(collection: Collection, totals: Record<PostStatus, number>): string {
+  const all = entriesCount(collection, totals.all);
+  if (!totals.drafts || !totals.all) return all;
+  return totals.drafts === totals.all ? `${all} · ${totals.all === 1 ? 'a draft' : 'all drafts'}` : `${all} · ${totals.drafts} ${totals.drafts === 1 ? 'draft' : 'drafts'}`;
+}
+
+/** The entries a status filter keeps, in the collection's own noun ("draft team members", "published posts"). */
+function statusKind(collection: Collection, status: PostStatus, n = 2): string {
+  const noun = entryNounLower(collection);
+  const kind = n === 1 ? noun : pluralNoun(noun);
+  return status === 'drafts' ? `draft ${kind}` : status === 'published' ? `published ${kind}` : kind;
+}
+
+/**
+ * What the list says when its find and filter leave nothing, and the one way back it offers: a find that matches
+ * nothing at all is cleared (the filter stays); a find with matches under another status shows them all (the find
+ * stays); a filter alone shows the whole collection. `counts` are each filter's, of what the find leaves.
+ */
+export function entryListNoMatch(collection: Collection, query: string, status: PostStatus, counts: Record<PostStatus, number>): { text: string; action: { label: string; to: 'all' | 'unfind' } } {
+  const plural = pluralNoun(entryNounLower(collection));
+  const q = query.trim();
+  // No drafts is not something still to come: only published entries are "yet".
+  if (!q) return { text: `No ${statusKind(collection, status)}${status === 'drafts' ? '' : ' yet'}.`, action: { label: `Show all ${plural}`, to: 'all' } };
+  if (status !== 'all' && counts.all > 0) {
+    // Said with where they are, so the find is never taken for one that failed.
+    const other: PostStatus = status === 'drafts' ? 'published' : 'drafts';
+    const n = counts[other];
+    return { text: `No ${statusKind(collection, status)} match “${q}”, but ${n} ${statusKind(collection, other, n)} ${n === 1 ? 'does' : 'do'}.`, action: { label: 'Show all matches', to: 'all' } };
+  }
+  return { text: `No ${plural} match “${q}”.`, action: { label: 'Clear find', to: 'unfind' } };
+}
+
+/**
+ * What the list's status region says as its find and filter change: what is shown, for what was asked ("3 draft team
+ * members match “arch”"), what the no-match block says (`counts`: each filter's, of what the find leaves), or the whole
+ * collection again once neither narrows it (`was`: one did before).
+ */
+export function entryListAnnouncement(collection: Collection, query: string, status: PostStatus, counts: Record<PostStatus, number>, shown: number, total: number, was: boolean): string {
+  const q = query.trim();
+  if (!total) return was ? emptyCollectionTitle(collection) : '';
+  if (!q && status === 'all') return was ? (total === 1 ? `The 1 ${entryNounLower(collection)} shown` : `All ${total} ${statusKind(collection, 'all', total)} shown`) : '';
+  if (!shown) return entryListNoMatch(collection, query, status, counts).text;
+  const kind = statusKind(collection, status, shown);
+  return q ? `${shown} ${kind} ${shown === 1 ? 'matches' : 'match'} “${q}”` : `${shown} ${kind}`;
+}
+
+/** The heading of an empty collection's list ("No team members yet"). */
+export const emptyCollectionTitle = (collection: Collection) => `No ${pluralNoun(entryNounLower(collection))} yet`;
+
+/** An empty collection's first-entry action, as the sidebar words it ("Add the first team member", "Write the first post"). */
+export const firstEntryLabel = (collection: Collection) => `${collection.settings.id === POSTS_COLLECTION_ID ? 'Write' : 'Add'} the first ${entryNounLower(collection)}`;
+
+/**
+ * What an empty collection's list says under its heading, or nothing where its first-entry action says it all: the
+ * blog's line about what a post is (the sidebar's); for a synced collection or one connected to a source (`fromSource`:
+ * before its first sync, too), that its entries come from there, by name (`source`); to a person who can't add one
+ * (`canAdd`: a live session's viewer, a project open read-only), that they show once added.
+ */
+export function emptyCollectionNote(collection: Collection, canAdd = true, fromSource = isReadOnlyCollection(collection), source?: string): string | null {
+  const plural = pluralNoun(entryNounLower(collection));
+  if (fromSource) return source ? `${plural.replace(/^./, (c) => c.toUpperCase())} come in from ${source} with its first sync.` : `These ${plural} come from an outside source, and show here once it syncs.`;
+  if (!canAdd) return `${plural.replace(/^./, (c) => c.toUpperCase())} show here once they are added.`;
+  return collection.settings.id === POSTS_COLLECTION_ID ? `Write articles, news and updates. Each ${entryNounLower(collection)} gets a page of its own on the site.` : null;
+}

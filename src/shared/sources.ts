@@ -7,7 +7,7 @@
 import { MAX_LIST_FIELD_CELLS, type ProjectState, type SourceConfig, type SourceDoc, type SourceListMapping, type SourceMapping, type SourcePagination, type SourceRemoval } from './types';
 import type { SourceDroppedLinks } from './api';
 import { isCollectionId, isTermId } from './collections';
-import { interpolatedSecretNames, isPath, secretTemplateProblem } from './source-paths';
+import { interpolatedSecretNames, isItemPath, isPath, ITEM_PATH, secretTemplateProblem } from './source-paths';
 
 /** A source's ID and folder name: a lowercase slug, like a collection's. */
 export const isSourceId = (id: unknown): id is string => isCollectionId(id);
@@ -52,6 +52,12 @@ export const isAdapterId = (id: unknown): id is string => typeof id === 'string'
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 export const isSecretName = (name: unknown): name is string => typeof name === 'string' && NAME_RE.test(name) && !(name in Object.prototype);
 
+/**
+ * The environment variable a secret is read from where the project's sources sync outside the app (`npm run sync`),
+ * and the name the Endpoints panel suggests for a variable given a secret's value (#3045): `cms-token` is CMS_TOKEN.
+ */
+export const secretEnvName = (name: string) => name.toUpperCase().replace(/-/g, '_');
+
 /** A setting that names a secret instead of holding its value: exactly `{ "$secret": "<name>" }`. */
 export function isSecretRef(v: unknown): v is { $secret: string } {
   return !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && isSecretName((v as { $secret?: unknown }).$secret);
@@ -87,6 +93,53 @@ export const MAX_CONVERTER = 60_000;
 /** The converter's file, beside its source's settings. */
 export const CONVERTER_FILE = 'converter.mjs';
 
+/** Names that reach out of the converter, as a name or a property, written in any way the tree can see. */
+export const CONVERTER_FORBIDDEN_NAMES: ReadonlySet<string> = new Set([
+  'require',
+  'process',
+  'module',
+  'exports',
+  'global',
+  'globalThis',
+  'Buffer',
+  '__dirname',
+  '__filename',
+  'eval',
+  'Function',
+  'AsyncFunction',
+  'GeneratorFunction',
+  'constructor',
+  '__proto__',
+  'prototype',
+  '__defineGetter__',
+  '__defineSetter__',
+  '__lookupGetter__',
+  '__lookupSetter__',
+  'Reflect',
+  'Proxy',
+  'WebAssembly',
+  'Atomics',
+  'SharedArrayBuffer',
+  'getPrototypeOf',
+  'setPrototypeOf',
+  'getOwnPropertyDescriptor',
+  'getOwnPropertyDescriptors',
+  'defineProperty',
+  'defineProperties',
+  'prepareStackTrace',
+  'captureStackTrace',
+  'setTimeout',
+  'setInterval',
+  'setImmediate',
+  'queueMicrotask',
+  'fetch',
+  'XMLHttpRequest',
+  'WebSocket',
+  'importScripts',
+  'fs',
+  'child_process'
+]);
+
 /** What each kind of source takes in its settings, which it needs, and the credential slots it signs in with. */
 export interface AdapterSpec {
   label: string;
@@ -100,7 +153,7 @@ export interface AdapterSpec {
 
 export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.freeze({
   rest: { label: 'REST / JSON API', keys: ['url', 'method', 'headers', 'query', 'body', 'itemsPath', 'pagination'], required: ['url'], credentials: {}, defaults: { externalId: 'id', title: 'title', slug: 'slug' } },
-  graphql: { label: 'GraphQL API', keys: ['url', 'headers', 'graphql', 'variables', 'itemsPath', 'pagination'], required: ['url', 'graphql'], credentials: {}, defaults: { externalId: 'id', title: 'title', slug: 'slug' } },
+  graphql: { label: 'GraphQL API', keys: ['url', 'headers', 'graphql', 'variables', 'operationName', 'itemsPath', 'pagination'], required: ['url', 'graphql'], credentials: {}, defaults: { externalId: 'id', title: 'title', slug: 'slug' } },
   contentful: {
     label: 'Contentful',
     keys: ['spaceId', 'environment', 'contentType'],
@@ -233,6 +286,9 @@ function sentMapProblem(v: unknown, what: string, header: boolean): string | nul
   return null;
 }
 
+/** A GraphQL name: an operation's, a variable's without its $. */
+const GRAPHQL_NAME = /^[_A-Za-z][_0-9A-Za-z]*$/;
+
 /** Why a GraphQL document is not one a source may send, or null: it only reads, with no mutation or subscription. */
 export function graphqlReadProblem(doc: unknown): string | null {
   if (typeof doc !== 'string' || !doc.trim() || doc.length > 20_000) return 'its GraphQL query is missing or too long.';
@@ -274,6 +330,50 @@ function graphqlCode(doc: string): string | null {
     }
   }
   return out;
+}
+
+/**
+ * The operation a GraphQL document (as graphqlCode leaves it) runs when asked by `name`: the one so named, else its only
+ * one; or why there is none. Fragments are no operation, and a nameless one is the shorthand `{ … }` or `query { … }`.
+ */
+function graphqlOperation(code: string, name: string | undefined): { ok: true; text: string } | { ok: false; problem: string } {
+  const ops: { name: string | null; text: string }[] = [];
+  for (let i = 0; i < code.length; ) {
+    if (/[\s,]/.test(code[i])) {
+      i++;
+      continue;
+    }
+    // A description (a string, which graphqlCode leaves as "") belongs to the definition after it.
+    if (code.startsWith('""', i)) {
+      i += 2;
+      continue;
+    }
+    // A definition runs to the brace that closes its selection set, after its variables (and their default objects).
+    const start = i;
+    let depth = 0;
+    let opened = false;
+    for (; i < code.length; i++) {
+      const c = code[i];
+      if (c === '{' || c === '(' || c === '[') {
+        if (c === '{' && depth === 0) opened = true;
+        depth++;
+      } else if (c === '}' || c === ')' || c === ']') {
+        depth--;
+        if (depth <= 0 && opened) {
+          i++;
+          break;
+        }
+      }
+    }
+    const text = code.slice(start, i);
+    const head = /^(query|mutation|subscription|fragment)(?![_0-9A-Za-z])[\s,]*([_A-Za-z][_0-9A-Za-z]*)?/.exec(text);
+    if (head?.[1] !== 'fragment') ops.push({ name: head?.[2] ?? null, text });
+  }
+  // A nameless operation must be a document's only one, as a server reads it.
+  if (ops.length > 1 && ops.some((o) => o.name === null)) return { ok: false, problem: 'its GraphQL query has a nameless operation beside others: name each one, and the one that reads the records (operationName).' };
+  if (name === undefined) return ops.length > 1 ? { ok: false, problem: 'its GraphQL query has several operations: name the one that reads the records (operationName).' } : { ok: true, text: ops[0]?.text ?? code };
+  const op = ops.find((o) => o.name === name);
+  return op ? { ok: true, text: op.text } : { ok: false, problem: `its GraphQL query has no operation named ${name.slice(0, 40)}.` };
 }
 
 function paginationProblem(p: unknown): string | null {
@@ -336,17 +436,22 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
   if (adapter === 'graphql' && config.pagination !== undefined) {
     const p = config.pagination as SourcePagination;
     if (p.type !== 'none' && p.type !== 'cursor') return 'its pages are not none or cursor: a GraphQL query is paged by the cursor each reply gives.';
-    if (p.type === 'cursor') {
-      if (!/^[_A-Za-z][_0-9A-Za-z]*$/.test(p.param)) return 'its cursor variable is not a GraphQL name, such as after.';
-      // A query that never declares the variable would be sent its cursor in vain, and read its first page again. Its
-      // comments and strings declare nothing, and its spaces and commas are nothing (`$ after , : String`).
-      const code = typeof config.graphql === 'string' ? graphqlCode(config.graphql) : null;
-      if (code !== null && !new RegExp(`\\$[\\s,]*${p.param}(?![_0-9A-Za-z])[\\s,]*:`).test(code)) return `its query never declares the cursor variable $${p.param}.`;
-    }
+    if (p.type === 'cursor' && !GRAPHQL_NAME.test(p.param)) return 'its cursor variable is not a GraphQL name, such as after.';
   }
   if (config.graphql !== undefined) {
     const g = graphqlReadProblem(config.graphql);
     if (g) return g;
+  }
+  if (config.operationName !== undefined && (typeof config.operationName !== 'string' || !GRAPHQL_NAME.test(config.operationName))) return 'its GraphQL operation name is not a GraphQL name, such as AllPosts.';
+  if (adapter === 'graphql' && typeof config.graphql === 'string') {
+    // The operation the server runs: the one named, else the document's only one. Its comments and strings say nothing.
+    const run = graphqlOperation(graphqlCode(config.graphql) ?? '', config.operationName as string | undefined);
+    if (!run.ok) return run.problem;
+    // A query that never declares the cursor variable would be sent its cursor in vain, and read its first page again:
+    // the operation run declares it, whatever another in the document does. Its spaces and commas are nothing
+    // (`$ after , : String`).
+    const p = config.pagination as SourcePagination | undefined;
+    if (p?.type === 'cursor' && !new RegExp(`\\$[\\s,]*${p.param}(?![_0-9A-Za-z])[\\s,]*:`).test(run.text)) return `its query never declares the cursor variable $${p.param}.`;
   }
   if (config.variables !== undefined) {
     if (!isPlain(config.variables) || JSON.stringify(config.variables).length > 20_000) return 'its GraphQL variables are damaged or too long.';
@@ -396,12 +501,14 @@ const LIST_MAPPING_KEYS = new Set(['path', 'rowId', 'fields']);
 function listMappingProblem(f: string, m: Record<string, unknown>): string | null {
   for (const k of Object.keys(m)) if (!LIST_MAPPING_KEYS.has(k)) return `where its ${f} field’s rows are read from names one no list has (${k.slice(0, 40)}).`;
   if (!isPath(m.path)) return `where its ${f} field’s rows are read from is not a path ("acf.team_members").`;
-  if (m.rowId !== undefined && !isPath(m.rowId)) return `where its ${f} field’s rows’ keys are read from is not a path ("id").`;
+  if (m.rowId !== undefined && !isItemPath(m.rowId)) return `where its ${f} field’s rows’ keys are read from is not a path ("id"), or . for the item itself.`;
   if (!isPlain(m.fields) || !Object.keys(m.fields).length || Object.keys(m.fields).length > MAX_LIST_FIELD_CELLS) return `where its ${f} field’s cells are read from is damaged: name one to ${MAX_LIST_FIELD_CELLS} cells.`;
   for (const [cell, path] of Object.entries(m.fields)) {
     if (!FIELD_NAME.test(cell) || cell in Object.prototype || cell === 'id') return `one of its ${f} field’s cells has a name no cell can have.`;
-    if (!isPath(path)) return `where its ${f} field’s ${cell} is read from is not a path ("name").`;
+    if (!isItemPath(path)) return `where its ${f} field’s ${cell} is read from is not a path ("name"), or . for the item itself.`;
   }
+  // An item that is its own key is a word or number, which has no cells to read inside it.
+  if (m.rowId === ITEM_PATH && Object.values(m.fields).some((p) => p !== ITEM_PATH)) return `its ${f} field’s rows are keyed by the item itself, so each cell is read at . too.`;
   return null;
 }
 
@@ -660,6 +767,7 @@ const REQUEST_PARTS: ReadonlyArray<[keyof SourceConfig | 'converter', string]> =
   ['itemsPath', 'where its records are in a reply'],
   ['graphql', 'its GraphQL query'],
   ['variables', 'its GraphQL variables'],
+  ['operationName', 'which GraphQL operation it runs'],
   ['spaceId', 'its space'],
   ['environment', 'its environment'],
   ['contentType', 'its content type'],

@@ -137,6 +137,27 @@ describe.skipIf(!browserInstalled)('the mapping of groupings, search settings an
     await page.close();
   });
 
+  it('starts a script from the collection’s own fields and groupings, and shows their keys and the helpers beside it (#3049)', async () => {
+    const { page, errors } = await open(project());
+    await page.getByRole('radio', { name: 'By a script you write' }).check();
+    const script = await page.locator('.sd-script .cm-content').innerText();
+    expect(script).toContain('client: item.client, // Client (text)');
+    expect(script).toContain('sector: item.sector, // Sector: a list of term IDs');
+    // A field a sync never fills is not offered.
+    expect(script).not.toContain('lead:');
+    const ref = page.getByTestId('source-script-reference');
+    await ref.locator('summary').click();
+    const fields = await ref.getByRole('list', { name: 'Fields, under values' }).innerText();
+    expect(fields).toContain('client Client (text)');
+    expect(fields).toContain('lead Lead (links to entries) A sync doesn’t fill in links to other entries.');
+    expect(await ref.getByRole('list', { name: 'Groupings, under terms' }).innerText()).toContain('sector Sector: civic, homes');
+    const helpers = await ref.getByRole('list', { name: 'Helpers' }).innerText();
+    expect(helpers).toContain('export async function fetchAll(helpers)');
+    expect(helpers).toContain('helpers.fetchJson(');
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   it('reads a list field’s rows from the list, key and cells typed for it, and shows them in a Test (#2942)', async () => {
     const s = project();
     s.collections.projects.settings.fields!.crew = { type: 'list', label: 'Crew', itemLabel: 'Member', fields: { name: { type: 'string', label: 'Name', default: '' }, role: { type: 'string', label: 'Role', default: '' }, type: { type: 'string', label: 'Kind', default: '' } }, default: [] } as never;

@@ -14,6 +14,7 @@
  */
 import { parse, type Node } from 'acorn';
 import vm from 'node:vm';
+import { CONVERTER_FORBIDDEN_NAMES } from '@shared/sources';
 
 export interface ConverterProblem {
   message: string;
@@ -21,52 +22,7 @@ export interface ConverterProblem {
   column?: number;
 }
 
-/** Names that reach out of the converter, as a name or a property, written in any way the tree can see. */
-const FORBIDDEN = new Set([
-  'require',
-  'process',
-  'module',
-  'exports',
-  'global',
-  'globalThis',
-  'Buffer',
-  '__dirname',
-  '__filename',
-  'eval',
-  'Function',
-  'AsyncFunction',
-  'GeneratorFunction',
-  'constructor',
-  '__proto__',
-  'prototype',
-  '__defineGetter__',
-  '__defineSetter__',
-  '__lookupGetter__',
-  '__lookupSetter__',
-  'Reflect',
-  'Proxy',
-  'WebAssembly',
-  'Atomics',
-  'SharedArrayBuffer',
-  'getPrototypeOf',
-  'setPrototypeOf',
-  'getOwnPropertyDescriptor',
-  'getOwnPropertyDescriptors',
-  'defineProperty',
-  'defineProperties',
-  'prepareStackTrace',
-  'captureStackTrace',
-  'setTimeout',
-  'setInterval',
-  'setImmediate',
-  'queueMicrotask',
-  'fetch',
-  'XMLHttpRequest',
-  'WebSocket',
-  'importScripts',
-  'fs',
-  'child_process'
-]);
+const FORBIDDEN = CONVERTER_FORBIDDEN_NAMES;
 
 const EXPORTS = new Set(['convert', 'fetchAll']);
 

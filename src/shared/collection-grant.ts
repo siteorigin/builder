@@ -270,6 +270,7 @@ const LAYOUT_OPERATIONS = new Set<EditOperation['type']>([
   'instance.setProp',
   'instance.resetProp',
   'instance.setListSource',
+  'instance.setChoiceSource',
   'node.setRepeatSource',
   'instance.listInsert',
   'instance.listRemove',

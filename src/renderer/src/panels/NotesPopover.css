@@ -1,44 +1,97 @@
 @layer components {
-  /* The Notes & tasks button (#770, #2890, #2962): a status bar item like Project health, quiet until something is open. */
+  /* The Notes & tasks button (#770, #2890, #2962): a status bar item like Project health, quiet until something is
+     open: the bar's own text button (StatusBar.css), held on its hover ground while its popover is open. */
   .status-bar > .notes-btn[aria-expanded='true'] { background: var(--hover); color: var(--text); }
-  .notes-popover { max-height: calc(100vh - var(--toolbar-bottom, 52px) - 44px); }
+  /* Capped so it never rides up to the toolbar on a tall window; the body scrolls past that. */
+  .notes-popover { max-height: min(calc(100vh - var(--toolbar-bottom, 52px) - 44px), 720px); }
 
-  /* The popover takes the Share popover's frame (SharePopover.css); only its checklist is its own. */
-  .notes-popover .notes-form { display: flex; flex-direction: column; gap: 6px; flex: none; }
-  .notes-popover .notes-form textarea { width: 100%; resize: vertical; min-height: 44px; max-height: 120px; font: inherit; font-size: 13px; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid var(--border-control); background: var(--field, var(--panel)); color: var(--text); }
-  .notes-popover .notes-form-foot { display: flex; align-items: center; gap: 8px; }
-  .notes-popover .notes-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .notes-popover .notes-count { font-variant-numeric: tabular-nums; }
-  .notes-popover .notes-count.over { color: var(--danger, var(--red)); font-weight: 600; }
+  /* The popover takes the Share popover's frame (SharePopover.css); only its lists are its own. */
+
+  /* The two composers are one shape (#2962): a field a line high at rest, in the app's own field styles, that grows
+     with its text up to five lines; then a foot of a steady height, so nothing moves as the first key lands: where it
+     goes on the left (the note's place, the task's link), and once there is something to add, its count near the
+     limit and its button on the right. Enter adds in both. */
+  .notes-popover :is(.notes-form, .task-composer) { display: flex; flex-direction: column; gap: 5px; flex: none; }
+  .notes-popover :is(.notes-form, .task-composer) .textarea { min-height: 30px; max-height: 120px; padding: 4px 9px; line-height: 20px; resize: none; font-size: 13px; scrollbar-width: thin; }
+  .notes-popover :is(.notes-form-foot, .task-composer-foot) { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: 26px; font-size: 12px; }
+  .notes-popover :is(.notes-form-foot, .task-composer-foot) > .btn { margin-left: auto; }
+  .notes-popover .notes-where { flex: 1 1 auto; min-width: 0; padding-left: 1px; line-height: 16px; overflow-wrap: anywhere; }
+  .notes-popover :is(.notes-count, .task-composer-count) { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-2); }
+  .notes-popover :is(.notes-count, .task-composer-count).over { color: var(--red); font-weight: 600; }
   .notes-popover .notes-scroll { min-height: 0; }
+
+  /* One row for a note and a task (#2962): the box, the text at the same start, a muted line under it, and the actions
+     at the right end, shown when the row is pointed at or reached by the keyboard. A task's title is a field whose
+     border shows only while it is edited; its text and a note's sit 9px into the column, the field's own inset. */
   .notes-popover .notes-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .notes-popover .notes-row { display: flex; align-items: flex-start; gap: 8px; padding: 4px 2px; border-radius: var(--r-sm); }
-  .notes-popover .notes-row:hover { background: var(--hover); }
-  .notes-popover .notes-row input[type='checkbox'] { margin: 4px 0 0; flex: none; }
-  .notes-popover .notes-jump { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
-  .notes-popover .notes-jump:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .notes-popover .notes-body { font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
-  .notes-popover .notes-meta { font-size: 11px; color: var(--text-2); overflow-wrap: anywhere; }
-  .notes-popover .notes-row.resolved .notes-body { text-decoration: line-through; color: var(--text-2); }
-  .notes-popover .notes-delete,
-  .notes-popover .notes-ai { flex: none; }
-  .notes-popover .notes-done summary { cursor: pointer; font-size: 12px; color: var(--text-2); padding: 6px 2px 2px; }
-  .notes-popover .notes-empty { padding: 4px 2px; }
+  .notes-popover .list-row { display: flex; align-items: flex-start; gap: 6px; padding: 2px 4px; border-radius: var(--r-sm); }
+  .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) { background: var(--hover); --disabled-ink: var(--disabled-ink-tinted); }
+  /* The house box (primitives.css), centred on the first line; pointing at the row strengthens its edge, which holds
+     3:1 on the hover ground in both themes. */
+  .notes-popover .list-row > input[type='checkbox'] { margin: 6px 2px 0; }
+  .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) > input[type='checkbox'] { --check-edge: var(--text-2); }
+  /* A row's actions come with the pointer or the keyboard. Where there is a pointer they lie over the end of the first
+     line on the row's own ground, so the text has the row's full width at rest; while a task's title is being edited,
+     and on touch, they take their own room at the right. */
+  .notes-popover .list-row .row-actions { flex: none; display: flex; justify-content: flex-end; gap: 2px; margin-top: 3px; opacity: 0; }
+  .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) .row-actions { opacity: 1; }
+  @media (hover: hover) {
+    /* Over the text, the actions take an opaque copy of the row's ground (the raised surface under the hover tint),
+       faded in over 16px, so the words beneath end cleanly rather than showing through the icons. */
+    .notes-popover .list-row { position: relative; }
+    .notes-popover .list-row:not(:has(textarea:focus)) .row-actions { position: absolute; top: 2px; right: 4px; isolation: isolate; margin: 0; padding: 1px 0 1px 18px; }
+    .notes-popover .list-row:not(:has(textarea:focus)) .row-actions::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 0 var(--r-sm) var(--r-sm) 0; background: linear-gradient(var(--hover), var(--hover)), var(--raised); -webkit-mask-image: linear-gradient(to right, transparent, #000 16px); mask-image: linear-gradient(to right, transparent, #000 16px); }
+  }
+  @media (hover: none) { .notes-popover .list-row .row-actions { opacity: 1; } }
+  .notes-popover .notes-jump { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 4px 8px 4px 9px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
+  .notes-popover .notes-body { font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+  .notes-popover .notes-meta { font-size: 12px; line-height: 18px; color: var(--text-2); overflow-wrap: anywhere; }
+  .notes-popover .notes-place { display: inline-flex; align-items: baseline; gap: 3px; color: var(--accent-text); }
+  .notes-popover .notes-place > svg { flex: none; width: 12px; height: 12px; align-self: center; }
+  .notes-popover .notes-jump:hover .notes-place { text-decoration: underline; text-underline-offset: 2px; }
+  /* Done, in both lists: struck through in the muted ink, the line itself softened. */
+  .notes-popover .notes-row.resolved .notes-body,
+  .notes-popover .task.done .task-title { color: var(--text-2); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); }
+  .notes-popover .notes-row.resolved .notes-place { color: var(--text-2); }
+  .notes-popover .notes-empty { margin: 0; padding: 0; }
+
+  /* What is done, in both lists: one fold, folded at first, a chevron and a count (a task ticked off hands the focus to
+     the fold's summary while it is folded); Clear completed sits at its right while it is open. */
+  .notes-popover :is(.notes-done, .tasks-done) { position: relative; }
+  .notes-popover :is(.notes-done, .tasks-done) > summary { display: flex; align-items: center; gap: 4px; width: fit-content; min-height: 26px; list-style: none; cursor: pointer; padding: 0 6px 0 4px; border-radius: var(--r-xs); font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .notes-popover :is(.notes-done, .tasks-done) > summary::-webkit-details-marker { display: none; }
+  .notes-popover :is(.notes-done, .tasks-done) > summary:hover { color: var(--text); }
+  .notes-popover :is(.notes-done-mark, .tasks-done-mark) { width: 13px; height: 13px; flex: none; transition: transform 120ms; }
+  .notes-popover :is(.notes-done, .tasks-done)[open] > summary > svg { transform: rotate(90deg); }
+  @media (prefers-reduced-motion: reduce) { .notes-popover :is(.notes-done-mark, .tasks-done-mark) { transition: none; } }
+  .notes-popover .tasks-done { margin: 0 -4px; }
+  .notes-popover .tasks-done > .tasks-clear { position: absolute; top: 0; right: 0; }
+  .notes-popover .tasks-done > .task-list { margin: 2px 0 0; }
 
   /* Two clearly labelled sections for the host's popover (#2890): Pinned notes and Project tasks in one scrollable body. */
   .notes-popover .notes-combined-body { flex: 1 1 auto; min-height: 0; }
-  /* 4px inset gives full room for 2px focus outlines with 2px offset on flush-right controls. */
-  .notes-popover .notes-combined-scroll { gap: 14px; margin: -4px; padding: 4px; }
+  /* The way down to Project tasks, in the head while they are below the fold: a quiet link-sized button beside the
+     title. */
+  .notes-popover .notes-tasks-jump { display: inline-flex; align-items: center; gap: 3px; height: 24px; margin-left: auto; padding: 0 6px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--accent-text); font: inherit; font-size: 12px; cursor: pointer; }
+  .notes-popover .notes-tasks-jump:hover { background: var(--hover); }
+  .notes-popover .notes-tasks-jump > svg { width: 12px; height: 12px; }
+  /* 4px inset gives full room for 2px focus outlines with 2px offset on flush-right controls. The scrollbar has a gutter
+     of its own in the frame's right padding, so the rows keep the same width whether the body scrolls or not. */
+  .notes-popover .notes-combined-scroll { gap: 14px; margin: -4px -13px -4px -4px; padding: 4px; scrollbar-gutter: stable; }
+  .notes-popover .notes-combined-scroll::-webkit-scrollbar { width: 9px; }
+  .notes-popover .notes-combined-scroll::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 99px; background: var(--border-control) content-box; }
   .notes-popover .notes-part { display: flex; flex-direction: column; gap: 8px; }
-  .notes-popover .notes-part-head { display: flex; align-items: center; gap: 6px; }
+  .notes-popover .notes-part-head { display: flex; align-items: center; gap: 6px; min-height: 18px; }
   .notes-popover .notes-part-head > svg { width: 14px; height: 14px; color: var(--text-2); flex: none; }
   .notes-popover .notes-part-head h3,
   .notes-popover .tasks-head h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-2); border-radius: var(--r-xs); }
   .notes-popover .tasks-head h3:focus { outline: none; }
   .notes-popover .tasks-head h3:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .notes-popover .notes-part-count { margin-left: auto; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .notes-popover .notes-part-list { display: flex; flex-direction: column; gap: 4px; }
+  .notes-popover :is(.notes-part-count, .tasks-count) { margin-left: auto; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .notes-popover .notes-part-list { display: flex; flex-direction: column; gap: 2px; margin: 0 -4px; }
   .notes-popover .tasks { padding: 12px 0 0; border-top: 1px solid var(--border); gap: 8px; }
-  .notes-popover .tasks-head { gap: 6px; }
+  .notes-popover .tasks-head { gap: 6px; min-height: 18px; }
   .notes-popover .tasks-head > svg { width: 14px; height: 14px; }
+  .notes-popover .task-list { margin: 0 -4px; gap: 2px; }
+  .notes-popover .tasks-empty { padding-left: 1px; }
 }

@@ -10,6 +10,7 @@ import {
   SIGNIN_PROVIDERS,
   SIGNIN_START_PATH,
   SIGNIN_STATE_RE,
+  shopifyShop,
   signInCallbackPath,
   type SignInError,
   type SignInExchangeResponse,
@@ -19,7 +20,7 @@ import {
 import { attemptTtlMs, isLoopbackName, MIN_STATS_TOKEN_LENGTH, signInOrigin, type Env } from './config';
 import type { CallbackResult } from './attempt';
 import { outcomeCounts } from './outcomes';
-import { authorizeUrl, exchangeCode, providerCredentials, readBounded } from './providers';
+import { authorizeUrl, exchangeCode, providerCredentials, readBounded, shopifyCallbackSigned } from './providers';
 
 export { CodeClaim, SignInAttempt } from './attempt';
 export { OutcomeCounts } from './outcomes';
@@ -126,15 +127,18 @@ async function start(body: Record<string, unknown>, env: Env, origin: string): P
   const { provider, port, codeChallenge, codeChallengeMethod } = body;
   if (!isSignInProvider(provider)) return refuse('start', 400, 'unsupported_provider');
   if (!isLoopbackPort(port) || codeChallengeMethod !== 'S256' || typeof codeChallenge !== 'string' || !PKCE_CHALLENGE_RE.test(codeChallenge)) return refuse('start', 400, 'invalid_request');
+  // A Shopify sign-in is for one store, named by its own myshopify.com host; no other provider takes one.
+  const shop = provider === 'shopify' ? shopifyShop(body.shop) : null;
+  if (provider === 'shopify' ? shop === null : 'shop' in body) return refuse('start', 400, 'invalid_request');
   const credentials = providerCredentials(provider, env);
   if (!credentials) return refuse('start', 503, 'provider_unavailable');
 
   const state = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   const redirectUri = `${origin}${signInCallbackPath(provider)}`;
   const expiresAt = Date.now() + attemptTtlMs(env);
-  const created = await attempt(env, state).create({ provider, port, codeChallenge, redirectUri, expiresAt, codeHash: null });
+  const created = await attempt(env, state).create({ provider, port, codeChallenge, redirectUri, shop, expiresAt, codeHash: null });
   if (!created) return refuse('start', 503, 'provider_unavailable');
-  const answer: SignInStartResponse = { state, authorizeUrl: authorizeUrl(provider, credentials.clientId, redirectUri, state, codeChallenge), expiresAt };
+  const answer: SignInStartResponse = { state, authorizeUrl: authorizeUrl(provider, shop, { clientId: credentials.clientId, redirectUri, state, codeChallenge }), expiresAt };
   return { response: json(200, answer), outcome: 'start:ok' };
 }
 
@@ -157,24 +161,39 @@ async function callback(request: Request, env: Env, url: URL, provider: SignInPr
   // Either a code or a denial, never both or neither, and never an empty denial.
   const malformed = error === null ? code === null || !AUTHORIZATION_CODE_RE.test(code) : code !== null || !/^[\x21-\x7e]{1,64}$/.test(error);
   if (malformed) return page(400, 'invalid_request', 'This sign-in link is malformed.');
+
+  // Shopify signs its callback with the client secret and names the store it came from. Every Shopify callback, a
+  // denial too, must carry a good signature and the attempt's own store before it reaches the attempt or claims a code.
+  let shop: string | null = null;
+  if (provider === 'shopify') {
+    const credentials = providerCredentials(provider, env);
+    if (!credentials) return page(503, 'provider_unavailable', 'Signing in to Shopify isn’t available right now. Try again later from SiteOrigin Builder.');
+    if (!(await shopifyCallbackSigned(params, credentials.clientSecret))) return page(400, 'invalid_signature', 'This sign-in link is malformed.');
+    shop = shopifyShop(params.get('shop'));
+    if (shop === null) return page(400, 'invalid_request', 'This sign-in link is malformed.');
+  }
+
   const stub = attempt(env, state);
   let result: CallbackResult;
   if (error === null) {
     const codeHash = await sha256(code!);
     // A code is pinned to the first attempt whose callback brings it, and never to another. It is claimed only for an
     // attempt still waiting for its callback, so a callback with a wrong or spent state can't burn a good code, and
-    // claims are bounded by attempts, which are rate-limited.
-    result = await stub.awaitsCallback(provider);
-    if (result.ok && !(await env.CODES.get(env.CODES.idFromName(codeHash)).claim())) result = { ok: false, reason: 'replayed' };
-    if (result.ok) result = await stub.callback(provider, codeHash);
+    // claims are bounded by attempts, which are rate-limited. Claims are per provider, so one provider's callback can't
+    // claim, and so burn, a code another provider issued.
+    result = await stub.awaitsCallback(provider, shop);
+    if (result.ok && !(await env.CODES.get(env.CODES.idFromName(`${provider}:${codeHash}`)).claim())) result = { ok: false, reason: 'replayed' };
+    if (result.ok) result = await stub.callback(provider, shop, codeHash);
   } else {
-    result = await stub.deny(provider);
+    result = await stub.deny(provider, shop);
   }
   if (!result.ok) {
     const message =
       result.reason === 'replayed'
         ? 'This sign-in link has already been used. Return to SiteOrigin Builder.'
-        : 'This sign-in link has expired or isn’t for this provider. Start signing in again from SiteOrigin Builder.';
+        : result.reason === 'wrong_shop'
+          ? 'Shopify sent this sign-in back from a different store address than the one it started with. Start signing in again from SiteOrigin Builder with the store’s original myshopify.com address.'
+          : 'This sign-in link has expired or isn’t for this provider. Start signing in again from SiteOrigin Builder.';
     return page(400, result.reason === 'unknown' ? 'invalid_state' : result.reason, message);
   }
   const target = new URL(loopbackCallbackUrl(provider, result.port));
@@ -193,9 +212,11 @@ async function exchange(body: Record<string, unknown>, env: Env): Promise<Routed
 
   const result = await attempt(env, state).exchange(provider, await sha256(code), await sha256(codeVerifier));
   if (!result.ok) return refuse('exchange', 400, result.reason === 'unknown' || result.reason === 'wrong_provider' ? 'invalid_state' : 'invalid_grant');
-  const token = await exchangeCode(provider, credentials, code, codeVerifier, result.redirectUri);
+  const token = await exchangeCode(provider, result.shop, credentials, code, codeVerifier, result.redirectUri);
   if (!token.ok) return refuse('exchange', 502, 'exchange_failed');
   const answer: SignInExchangeResponse = { provider, accessToken: token.accessToken, tokenType: token.tokenType };
+  if (token.scope !== undefined) answer.scope = token.scope;
+  if (token.expiresIn !== undefined) answer.expiresIn = token.expiresIn;
   return { response: json(200, answer), outcome: 'exchange:ok' };
 }
 
