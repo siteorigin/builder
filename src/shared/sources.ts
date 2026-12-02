@@ -52,6 +52,12 @@ export const isAdapterId = (id: unknown): id is string => typeof id === 'string'
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 export const isSecretName = (name: unknown): name is string => typeof name === 'string' && NAME_RE.test(name) && !(name in Object.prototype);
 
+/**
+ * The environment variable a secret is read from where the project's sources sync outside the app (`npm run sync`),
+ * and the name the Endpoints panel suggests for a variable given a secret's value (#3045): `cms-token` is CMS_TOKEN.
+ */
+export const secretEnvName = (name: string) => name.toUpperCase().replace(/-/g, '_');
+
 /** A setting that names a secret instead of holding its value: exactly `{ "$secret": "<name>" }`. */
 export function isSecretRef(v: unknown): v is { $secret: string } {
   return !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && isSecretName((v as { $secret?: unknown }).$secret);

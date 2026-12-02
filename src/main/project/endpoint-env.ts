@@ -94,6 +94,23 @@ export async function readLocalEnvValue(dir: string, name: string): Promise<stri
   return value.replace(/\\\$/g, '$');
 }
 
+/** The local environment files the preview reads after .env, in development, each value set in one taking the place of .env's. */
+export const LOCAL_ENV_OVERRIDES = ['.env.local', '.env.development', '.env.development.local'];
+
+/**
+ * The file among LOCAL_ENV_OVERRIDES that sets `name` too, so the preview's endpoints read its value in place of the
+ * one in .env, or null. One that is not a plain file, or too large to read, cannot be said not to.
+ */
+export async function localEnvOverride(dir: string, name: string): Promise<string | null> {
+  for (const f of LOCAL_ENV_OVERRIDES) {
+    const at = lookPlain(dir, f);
+    if (at.kind === 'missing') continue;
+    if (at.kind === 'other' || (await fs.stat(at.abs)).size > MAX_DOTENV_BYTES) return f;
+    if (dotenvNames(await fs.readFile(at.abs, 'utf8')).includes(name)) return f;
+  }
+  return null;
+}
+
 /** A .env value made from another variable (`${OTHER}`), which is not sent to a host as it is. */
 export class LocalEnvReferenceError extends Error {
   constructor() {

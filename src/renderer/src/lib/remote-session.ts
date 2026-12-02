@@ -626,7 +626,10 @@ export function remoteApi(joinId: string): RemoteApi {
       fontsourceFamilies: () => local().project.fontsourceFamilies(),
       photoMetadata: async () => null,
       webCopyPlan: async () => null,
-      sourceSecretNames: async () => []
+      sourceSecretNames: async () => [],
+      // The secrets a source signs in with are the host's, kept on the host's computer: none is linked from here.
+      sourceSecretLinks: async () => ({ links: [], variables: null }),
+      linkSourceSecret: async () => ({ ok: false, message: 'In a live session, the host keeps the secrets its sources sign in with.' })
     },
     projects: {
       // Closing the host's project is leaving the session; Keep editing stays in it.
