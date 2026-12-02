@@ -420,6 +420,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     await expect.poll(() => page.getByTestId('publish-worth-checking').innerText()).toContain('2 things worth checking');
     await bind(TARGET);
     await expect.poll(() => page.evaluate('window.__worth()')).toEqual(['samples']);
+    await expect.poll(() => page.getByTestId('publish-worth-checking').innerText()).not.toContain('2 things worth checking');
     expect(await page.evaluate('window.__publishes.length')).toBe(0);
     expect(await modal()).toBeNull();
   });

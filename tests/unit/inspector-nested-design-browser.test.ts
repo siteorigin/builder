@@ -180,3 +180,68 @@ describe.skipIf(!browserInstalled)('the design choices of a section made into a 
     expect(await design().count()).toBe(0);
   });
 });
+
+/** A contact form set to Netlify Forms on Home, made into "Enquiry card", edited everywhere with the form selected. */
+function formProject() {
+  const s: ProjectState = createStarterState('blank', 'Expo', false);
+  const home = { kind: 'page' as const, id: s.site.homePageId };
+  let r = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'contact.form', props: { provider: 'netlify', formName: 'enquiries' } }]);
+  const nodeId = r.results[0].nodeId as string;
+  r = applyOperations(r.state, [{ type: 'component.createFromNode', owner: home, nodeId, name: 'Enquiry card' }]);
+  const definitionId = r.results[0].definitionId as string;
+  const root = r.state.components[definitionId].tree!.rootIds[0];
+  return { s: r.state, definitionId, root, home: home.id };
+}
+
+describe.skipIf(!browserInstalled)('a form in a component’s design set to Netlify Forms on another host (#2989)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let page: Page;
+  let errors: string[];
+  const { s, definitionId, root, home } = formProject();
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  it('warns under its Form service menu, as on a page, and not on Netlify', async () => {
+    const context = await browser.newContext({ viewport: { width: 800, height: 900 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+    );
+    await page.goto(`${SITE}/`);
+    await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
+    const show = (provider: string) =>
+      page.evaluate(
+        ([state, p]) => (globalThis as unknown as { show: (s: unknown, p: unknown) => void }).show(state, p),
+        [
+          s,
+          {
+            leftTab: null,
+            pageId: home,
+            definitionMode: { definitionId, returnPageId: home },
+            selection: { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: root },
+            snapshot: { workspaceKey: 'w', revision: 1, state: s, publishStatus: { state: 'never', by: 'host', host: provider, site: 'expo', address: 'expo', hostTarget: { bindingId: 'b1', host: provider, site: 'expo', provider, state: 'never' } } }
+          }
+        ] as const
+      );
+    const menu = () => page.getByLabel('Form service', { exact: true });
+    await show('cloudflare');
+    await menu().waitFor();
+    const said = () => menu().evaluate((el) => (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' '));
+    await expect.poll(said).toContain('This site publishes to Cloudflare. Netlify Forms can’t receive messages here');
+    await show('netlify');
+    await expect.poll(said).not.toContain('This site publishes to');
+    await context.close();
+    expect(errors).toEqual([]);
+  });
+});

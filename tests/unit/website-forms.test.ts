@@ -47,9 +47,14 @@ describe('a form whose service can’t work on the bound host', () => {
     ]);
   });
 
-  it('names the author’s own web server as theirs', () => {
-    const { s } = lookbook(NETLIFY);
-    expect(hostFormNotes(s, 'web-server').map((n) => n.message)).toEqual([expect.stringMatching(/so visitors’ messages won’t reach you on your web server\. Choose another form service/)]);
+  it('names the author’s own web server as theirs, leading to its choice of service', () => {
+    const { s, node } = lookbook(NETLIFY);
+    expect(hostFormNotes(s, 'web-server')).toEqual([
+      {
+        message: 'Lookbook: the contact form “enquiries” sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on your web server. Choose another form service in its settings.',
+        destination: { kind: 'form', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, setting: 'service' }
+      }
+    ]);
   });
 
   it('is fine on Netlify, and says nothing without a target', () => {

@@ -279,16 +279,21 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     await show(s, node.id, false);
     const bind = (provider: string | null) => page.evaluate((p) => (globalThis as unknown as { bindHost: (p: string | null) => void }).bindHost(p), provider);
     const warning = () => page.locator('.field-warning', { hasText: 'This site publishes to' });
+    // Said under the menu, as its description.
+    const said = () => page.getByLabel('Form service').evaluate((el) => (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' '));
     // Still a choice, saying where it works.
     expect(await page.getByLabel('Form service').innerText()).toContain('Netlify Forms (Netlify hosting only)');
     // No host chosen yet: nothing is said of one.
     expect(await warning().count()).toBe(0);
     await bind('cloudflare');
     await expect.poll(() => warning().allInnerTexts()).toEqual(['This site publishes to Cloudflare. Netlify Forms can’t receive messages here, so visitors’ messages won’t reach you. Choose another form service.']);
+    expect(await said()).toContain('This site publishes to Cloudflare.');
     await bind('netlify');
     await expect.poll(() => warning().count()).toBe(0);
     await bind('web-server');
     await expect.poll(() => warning().allInnerTexts()).toEqual([expect.stringContaining('This site publishes to your web server.')]);
+    await bind('vercel');
+    await expect.poll(() => warning().allInnerTexts()).toEqual([expect.stringContaining('This site publishes to Vercel.')]);
     // Another service on the same host: nothing to warn of.
     const other = project('static');
     await show(other.s, other.node.id, false);

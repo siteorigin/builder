@@ -3191,6 +3191,9 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
   const reveal = useFieldReveal({ owner, instancePath: [], nodeId: node.id });
   // A refused edit that would empty a required value is said at its field, not in a toast.
   const { claim, refused } = useFieldRefusals(`${owner.kind}:${owner.id}:${node.id}`);
+  // A form in the design set to Netlify Forms, on a site published elsewhere: said under its menu, as on a page (#2989).
+  const host = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
+  const hostWarning = formServiceHostWarning({ def: placedDef, props: node.props }, host);
   // The settings that change nothing as the others stand are left out here too, as on a page (#2176).
   const hidden = contentHiddenProps(state, placedDef, node.props);
   const fields = groupFields(
@@ -3227,6 +3230,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
                 name={key}
                 schema={asCodeTakes(state, placedDef, key, schema)}
                 label={label}
+                hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : undefined}
                 value={raw ?? schema.default}
                 onChange={(v, edit) => void claim(key, {}, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}`))}
                 onField={(field, v, edit) => void claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}:${field}`))}
