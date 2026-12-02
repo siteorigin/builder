@@ -11,7 +11,7 @@ import { api, canvasTarget, getState, refreshProviders, saveLocal, saveSettings,
 import { afterSendMessage, afterSendTextFiles, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, moveTextFiles, textFilesFor, unsentDrafts, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
 import { importAnswerImage, importIntoChat, importPastedAnswerImage, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
-import { providerLabel, remoteServerHost, turnModelText, type TurnModel } from '@shared/turn-model';
+import { fullModelId, providerLabel, remoteServerHost, turnModelText, type TurnModel } from '@shared/turn-model';
 import { localServerKey } from '@shared/local';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import { newId } from '@shared/ids';
@@ -1394,7 +1394,7 @@ export function Chat() {
     </button>
   );
   const modelButton = next ? (
-    <Tooltip label="Change AI model" state={`Next message: ${recipientText(next)}`}>
+    <Tooltip label="Change AI model" state={`Next message: ${recipientText({ ...next, label: fullModelId(next) ?? next.label })}`}>
     <button
       type="button"
       className="btn btn-sm btn-ghost composer-model"
@@ -2272,10 +2272,12 @@ export function Chat() {
           {/* The model it went to, when shown, in the quiet line a turn's model takes under the turn, beside Stop. */}
           {inFlight &&
             (runModelShown ? (
-              <span className="run-model">
-                <span className="sr-only">Sent to </span>
-                <StripParts text={turnModelText(inFlight)} lead={<Cpu aria-hidden="true" />} />
-              </span>
+              <Tooltip label={fullModelId(inFlight)}>
+                <span className="run-model">
+                  <span className="sr-only">Sent to </span>
+                  <StripParts text={turnModelText(inFlight)} lead={<Cpu aria-hidden="true" />} />
+                </span>
+              </Tooltip>
             ) : (
               <span className="sr-only">Sent to {turnModelText(inFlight)}</span>
             ))}
@@ -3051,10 +3053,12 @@ function HandledBy({ recipient }: { recipient: TurnModel }) {
   return (
     <p className="turn-handled">
       <Cpu aria-hidden="true" />
-      <span>
-        {recipient.unanswered ? 'Sent to ' : 'Handled by '}
-        {turnModelText(recipient)}
-      </span>
+      <Tooltip label={fullModelId(recipient)}>
+        <span>
+          {recipient.unanswered ? 'Sent to ' : 'Handled by '}
+          {turnModelText(recipient)}
+        </span>
+      </Tooltip>
     </p>
   );
 }
@@ -3430,10 +3434,12 @@ const AssistantMessage = memo(function AssistantMessage({
       {modelLine && recipient && (
         <div className="turn-model">
           <Cpu aria-hidden="true" />
-          <span>
-            <span className="sr-only">{r && !recipient.unanswered ? 'Handled by ' : 'Sent to '}</span>
-            {turnModelText(recipient)}
-          </span>
+          <Tooltip label={fullModelId(recipient)}>
+            <span>
+              <span className="sr-only">{r && !recipient.unanswered ? 'Handled by ' : 'Sent to '}</span>
+              {turnModelText(recipient)}
+            </span>
+          </Tooltip>
         </div>
       )}
     </div>

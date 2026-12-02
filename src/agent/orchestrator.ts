@@ -2612,8 +2612,8 @@ export class Orchestrator {
     const server = ad.provider === 'local' ? (ad.localServer ?? null) : null;
     if (intended && (intended.provider !== ad.provider || (intended.model !== null && intended.model !== ad.model) || (intended.provider === 'local' && (intended.localServer ?? null) !== server))) {
       const [meant, now] = turnModelTexts([
-        { provider: intended.provider, label: intended.model === null ? "server's model" : modelInfo(intended.provider, intended.model).label, localServer: intended.localServer },
-        { provider: ad.provider, label, localServer: server }
+        { provider: intended.provider, id: intended.model, label: intended.model === null ? "server's model" : modelInfo(intended.provider, intended.model).label, localServer: intended.localServer },
+        { provider: ad.provider, id: ad.model, label, localServer: server }
       ]);
       const why = `Nothing was sent. This message was for ${meant}, but it would now go to ${now}. Check where your next message goes, then send it again.`;
       await finish('failed', why, { error: 'recipient changed' });
