@@ -120,8 +120,9 @@ export function offeredImages(q: Pick<ChatQuestion, 'images'>): ChatImageRef[] {
 }
 
 /**
- * What the hint under a waiting question says the author can do. `reviewing`: the form-routing review is open over the
- * chat (#1322), so the hint points at it rather than at an answer field the dialog covers.
+ * The footnote under a waiting question's answers: only what the answers and the answer box do not already say, so it
+ * is empty for most questions. `reviewing`: the form-routing review is open over the chat (#1322), so the note points at
+ * it rather than at an answer field the dialog covers.
  */
 export function questionHint(q: Pick<ChatQuestion, 'choices' | 'widen' | 'images' | 'formRouting'>, reviewing = false): string {
   if (q.formRouting) {
@@ -132,10 +133,8 @@ export function questionHint(q: Pick<ChatQuestion, 'choices' | 'widen' | 'images
     const kept = `your ${named} as ${forms || keptNames.length > 1 ? 'they are' : 'it is'}`;
     return reviewing ? `Allow the change or keep ${kept} in the review that is open.` : `Review the change to allow it or keep ${kept}. A typed “yes” allows it too.`;
   }
-  if (q.widen) return 'Choose an option, or type a reply below. A typed “yes” or “OK” allows it too.';
-  const images = offeredImages(q).length;
-  // Looking is said in its own verb, so it never sounds like answering: a picture opens larger, Choose answers.
-  // Another picture can answer it too (#1968): one from Assets, or one dropped, pasted or added from the computer.
-  if (images) return `Open a picture to see it larger. The Choose button under a picture answers with it. You can also ${q.choices.length ? 'pick an option, ' : ''}type your own answer below, or answer with another image from the image button.`;
-  return q.choices.length ? 'Choose an option, or type your own answer below.' : 'Type your answer below.';
+  // A typed reply can allow a wider change, which no answer on the card says, so that is said. Otherwise the answers
+  // say what they are (a choice, Choose under a picture) and the answer box says it takes words or an image.
+  if (q.widen) return 'A typed “yes” or “OK” allows the whole site too.';
+  return '';
 }

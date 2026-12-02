@@ -548,3 +548,32 @@ export function paletteSeed(tokens: readonly TokenDef[]): string | null {
   if (!page && tokens.some((t) => t.id === 'color.background')) return null;
   return toHex6(compositeOver(brand, page ? compositeOver(page, white) : white));
 }
+
+/**
+ * The nearest shade of a colour, in its own hue and chroma, that leaves every measurable pair it is part of readable
+ * (followers included) and spoils no pair that reads today: the one-step fix Site styles offers for an unreadable brand.
+ * Lighter or darker, whichever is nearer; null when the colour already reads everywhere, cannot be measured, or no
+ * shade of it works.
+ */
+export function readableShade(tokens: readonly TokenDef[], pairs: readonly ContrastPair[], tokenId: string, read: ColorReader = parseColor): { value: string; darker: boolean } | null {
+  const own = pairsOf(pairs, tokenId, tokens);
+  if (!own.length) return null;
+  const before = evaluatePairs([...tokens], pairs, read);
+  const ownIds = new Set(own.map((p) => p.id));
+  if (!before.some((r) => ownIds.has(r.pair.id) && isFailing(r))) return null;
+  const passed = new Set(before.filter((r) => r.status === 'pass').map((r) => r.pair.id));
+  const t = tokens.find((x) => x.id === tokenId);
+  const current = typeof t?.value === 'string' ? read(t.value) : null;
+  if (!current || current.a < 1) return null;
+  const seed = lchOf(toHex6(current));
+  const works = (hex: string) =>
+    evaluatePairs([...tokens], pairs, read, { [tokenId]: hex }).every((r) => (ownIds.has(r.pair.id) ? r.status !== 'fail' : !(passed.has(r.pair.id) && r.status === 'fail')));
+  for (let k = 1; k * 0.01 <= 1; k++) {
+    for (const L of [seed.L - k * 0.01, seed.L + k * 0.01]) {
+      if (L < 0 || L > 1) continue;
+      const hex = oklchHex(L, seed.C, seed.h);
+      if (works(hex)) return { value: hex, darker: L < seed.L };
+    }
+  }
+  return null;
+}

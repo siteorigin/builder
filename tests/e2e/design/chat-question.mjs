@@ -59,7 +59,7 @@ async function shot(state, check, { themes = THEMES, full = false, keep = false 
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `q-${state}--${theme}.png`);
     if (full) await win.screenshot({ path });
-    else await win.locator('.dock').screenshot({ path });
+    else await win.locator('.ai-column').screenshot({ path });
     written.push(path);
     console.log('wrote', path);
   }
@@ -77,7 +77,7 @@ const openAiTab = async () => {
 };
 
 async function setDockWidth(width) {
-  const box = await win.locator('.dock').boundingBox();
+  const box = await win.locator('.ai-column').boundingBox();
   const handle = await win.locator('.seam.right .resizer').boundingBox();
   const y = handle.y + handle.height / 2;
   await win.mouse.move(handle.x + handle.width / 2, y);
@@ -87,7 +87,7 @@ async function setDockWidth(width) {
   await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   await win.mouse.move(10, 10);
   await pause(250);
-  const now = (await win.locator('.dock').boundingBox()).width;
+  const now = (await win.locator('.ai-column').boundingBox()).width;
   if (Math.abs(now - width) > 2) throw new Error(`dock is ${now}px wide, expected ${width}`);
 }
 
@@ -238,6 +238,14 @@ await pause(300);
 await shot('preview', '[role="dialog"] img', { full: true, keep: true });
 await win.keyboard.press('Escape');
 await pause(300);
+
+// Every picture the library has, more than the card can show: scrolled to its end, the question stays at its top.
+const many = Object.values(snap.state.assets.assets).filter((a) => a.kind === 'image').slice(0, 8);
+await ask({ id: 'q_many', text: 'Which photo should lead the hero?', choices: ['Keep the current photo'], images: many.map(ref) });
+await win.waitForFunction((n) => [...document.querySelectorAll('.question-card img')].length >= n && [...document.querySelectorAll('.question-card img')].every((i) => i.complete && i.naturalWidth > 0), many.length, { timeout: 30000 });
+await win.evaluate(() => { const c = document.querySelector('.question-card'); if (c) c.scrollTop = c.scrollHeight; });
+await pause(300);
+await shot('images-many', '.question-card .image-choice');
 
 await app.close();
 rmSync(WORK, { recursive: true, force: true });

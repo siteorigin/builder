@@ -434,17 +434,17 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await page!.evaluate(`window.__store.setState({ runStatus: 'running', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c_1' })`);
     expect(await rail.getAttribute('aria-description')).toBe('Working');
     expect(await rail.getAttribute('data-run')).toBe('working');
-    expect(await rail.locator('.live:not(.asking)').count()).toBe(1);
+    expect(await rail.locator('.ai-run-mark').count()).toBe(1);
     await page!.evaluate(`window.__store.setState({ runStatus: 'awaiting-input' })`);
     // Nor does the bar grow one while a run works or waits.
     expect(await page!.locator('.toolbar').getByRole('button', { name: 'AI', exact: true }).count()).toBe(0);
     expect(await rail.getAttribute('aria-description')).toBe('Waiting for your answer');
-    expect(await rail.locator('.live-ask').count()).toBe(1);
+    expect(await rail.locator('svg.ai-run-ask').count()).toBe(1);
     expect(await rail.getAttribute('aria-label')).toBe('AI');
     expect(await rail.getAttribute('aria-pressed')).toBe('false');
     // The run ends: the mark goes.
     await page!.evaluate(`window.__store.setState({ runStatus: null, activeRunId: null })`);
-    expect(await rail.locator('.live, .live-ask').count()).toBe(0);
+    expect(await rail.locator('.ai-run-mark, .ai-run-ask').count()).toBe(0);
     expect(await rail.getAttribute('aria-description')).toBeNull();
   });
 

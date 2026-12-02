@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Expand, FileText, X } from 'lucide-react';
 import type { ChatImageRef, ChatTextFile } from '@shared/api';
 import { sizeLabel, textBytes, textFileKind } from '@shared/chat-text-files';
@@ -197,19 +197,71 @@ export function TextFileChips({ files, onRemove, label }: { files: readonly Chat
 /**
  * The pictures a waiting question offers. The picture itself opens a larger preview, and a labelled Choose button
  * answers with it in one click, so looking at a photo can never answer by accident; previewing (and closing the
- * preview, Escape included) never answers. The pictures come from the local preview: nothing is sent anywhere.
+ * preview, Escape included) never answers. The pictures come from the local preview: nothing is sent anywhere. One no
+ * longer in Assets cannot be chosen, so it takes no tile: `MissingImageChoices`, placed after every written answer,
+ * names it, so it never reads as a caption of the picture or the answer beside it.
  */
 export function ImageChoices({ images, onChoose, disabled = false }: { images: ChatImageRef[]; onChoose: (img: ChatImageRef) => void; disabled?: boolean }) {
   const [preview, setPreview] = useState<string | null>(null);
   const labelled = useLabelled(images);
-  const shown = labelled.find((i) => i.assetId === preview) ?? null;
+  const library = useStore((s) => s.snapshot?.state.assets.assets);
+  const live = labelled.filter((i) => inLibrary(library, i.assetId));
+  const shown = live.find((i) => i.assetId === preview) ?? null;
+  const list = useRef<HTMLUListElement>(null);
+  /** The card, kept past the list itself leaving with its last picture. */
+  const card = useRef<Element | null>(null);
+  /** The picture focus is on (its preview or Choose), which goes with its tile if it leaves Assets. */
+  const held = useRef<string | null>(null);
+  /** The pictures as last shown, in order, to find the one after a removed picture. */
+  const shownIds = useRef<string[]>([]);
+  const liveIds = live.map((i) => i.assetId).join(' ');
+  useEffect(() => {
+    const was = shownIds.current;
+    const now = (shownIds.current = live.map((i) => i.assetId));
+    // A picture removed from Assets while it is offered leaves the list. Its open preview closes for good (it never
+    // reopens if the picture comes back), and focus it held moves to the next picture's Choose, else the one before,
+    // else the card's first written answer, else the answer box.
+    const lostPreview = preview && !shown ? preview : null;
+    if (lostPreview) setPreview(null);
+    const gone = lostPreview ?? held.current;
+    if (!gone || now.includes(gone)) return;
+    held.current = null;
+    if (!lostPreview && document.activeElement && document.activeElement !== document.body) return;
+    const at = was.indexOf(gone);
+    const next = [...was.slice(at + 1), ...was.slice(0, Math.max(at, 0)).reverse()].find((id) => now.includes(id));
+    const pick = next ? card.current?.querySelector<HTMLElement>(`.image-choice[data-asset-id="${CSS.escape(next)}"] .image-choice-pick:not(:disabled)`) : null;
+    (pick ?? card.current?.querySelector<HTMLElement>('.choices button:not(:disabled)') ?? document.querySelector<HTMLElement>('.composer.answering textarea'))?.focus();
+  }, [liveIds]);
   return (
     <>
-      <ul className="image-choices" aria-label="Pictures to choose from">
-        {labelled.map((img) => (
-          <ImageChoice key={img.assetId} img={img} disabled={disabled} onChoose={() => onChoose(img)} onPreview={() => setPreview(img.assetId)} />
-        ))}
-      </ul>
+      {live.length > 0 && (
+        <ul
+          className="image-choices"
+          aria-label="Pictures to choose from"
+          ref={list}
+          onFocus={(e) => {
+            held.current = (e.target as Element).closest('.image-choice')?.getAttribute('data-asset-id') ?? null;
+            card.current = e.currentTarget.closest('.question-card');
+          }}
+          onBlur={(e) => {
+            // Focus leaving for somewhere else lets go; a tile removed under it, or the window losing focus, does not.
+            if (e.relatedTarget && !list.current?.contains(e.relatedTarget as Node)) held.current = null;
+          }}
+        >
+          {live.map((img) => (
+            <ImageChoice
+              key={img.assetId}
+              img={img}
+              disabled={disabled}
+              onChoose={() => onChoose(img)}
+              onPreview={() => {
+                card.current = list.current?.closest('.question-card') ?? card.current;
+                setPreview(img.assetId);
+              }}
+            />
+          ))}
+        </ul>
+      )}
       {shown && (
         <ImagePreview
           img={shown}
@@ -224,40 +276,69 @@ export function ImageChoices({ images, onChoose, disabled = false }: { images: C
   );
 }
 
+type Library = NonNullable<ReturnType<typeof useStore.getState>['snapshot']>['state']['assets']['assets'] | undefined;
+const inLibrary = (library: Library, id: string) => !!library && Object.hasOwn(library, id) && library[id]?.kind === 'image';
+
+/** The offered pictures no longer in Assets, as one plain line after the question's answers, or nothing. */
+export function MissingImageChoices({ images }: { images: ChatImageRef[] }) {
+  const labelled = useLabelled(images);
+  const library = useStore((s) => s.snapshot?.state.assets.assets);
+  const gone = labelled.filter((i) => !inLibrary(library, i.assetId));
+  if (!gone.length) return null;
+  return (
+    <p className="image-choices-gone" data-asset-ids={gone.map((i) => i.assetId).join(' ')}>
+      {gone.length > 1 ? `${countWord(gone.length)} offered pictures, ` : 'One offered picture, '}
+      {listNames(gone.map((i) => (i.sharedName ? i.label : i.name)))}, {gone.length > 1 ? 'are' : 'is'} no longer in Assets.
+    </p>
+  );
+}
+
+/** A small count in words, as a sentence starts with it. */
+const countWord = (n: number) => ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'][n - 2] ?? String(n);
+/** Names as a sentence lists them: "a", "a and b", "a, b and c". */
+const listNames = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? ''));
+
 function ImageChoice({ img, onChoose, onPreview, disabled }: { img: ChatImageRef & { label: string; sharedName: boolean }; onChoose: () => void; onPreview: () => void; disabled: boolean }) {
   const live = useLibraryImage(img.assetId);
   const devUrl = useDevUrl();
   const fileState = useFileState(img.assetId);
   const detail = [sizeOf(live), live?.description?.trim()].filter(Boolean).join(' · ');
+  const pick = (
+    <button
+      type="button"
+      className="btn btn-sm image-choice-pick"
+      disabled={!live || disabled}
+      aria-label={live ? `Choose ${img.label}${detail ? `, ${detail}` : ''}` : `${img.label} is no longer in Assets`}
+      onClick={(e) => e.detail <= 1 && onChoose()}
+    >
+      Choose
+    </button>
+  );
   return (
     <li className={`image-choice${live ? '' : ' missing'}`} data-asset-id={img.assetId}>
-      <Tooltip label="Preview larger" state={!live ? `${img.name} is no longer in Assets` : undefined}>
-        <button type="button" className="image-choice-preview" disabled={!live} aria-label={`Preview ${img.label}`} onClick={onPreview}>
-          <Thumb key={fileState} a={live} devUrl={devUrl} />
-          {live && (
-            <span className="image-choice-zoom" aria-hidden="true">
-              <Expand />
-            </span>
-          )}
-        </button>
-      </Tooltip>
+      {/* No tooltip: the expand badge and the zoom cursor say it opens larger, and a tip over the picture would cover the
+          question above it or the name and Choose below it. Its name says it for assistive technology. */}
+      <button type="button" className="image-choice-preview" disabled={!live} aria-label={live ? `Preview ${img.label}` : `${img.label} is no longer in Assets`} onClick={onPreview}>
+        <Thumb key={fileState} a={live} devUrl={devUrl} />
+        {live && (
+          <span className="image-choice-zoom" aria-hidden="true">
+            <Expand />
+          </span>
+        )}
+      </button>
       <span className="image-choice-name">
         {/* A missing picture is told apart by its full name alone, so it wraps rather than clip. */}
         <span className={live ? 'ellipsis' : 'image-chip-name'}>{img.name}</span>
         {img.sharedName && <span className="image-chip-id">{img.assetId}</span>}
         {!live && <span className="image-chip-id">Not in Assets</span>}
       </span>
-      <Tooltip state={live ? `Answer with ${img.name}` : `${img.name} is no longer in Assets`}>
-        <button
-          type="button"
-          className="btn btn-sm image-choice-pick"
-          disabled={!live || disabled}
-          aria-label={live ? `Choose ${img.label}${detail ? `, ${detail}` : ''}` : `${img.label} is no longer in Assets`}
-          onClick={(e) => e.detail <= 1 && onChoose()}
-        >
-          Choose
-        </button>
-      </Tooltip>
+      {/* Choose needs no tip: the name is right above it, and a tip would cover that name or the next picture. A picture
+          gone while the card is open says why it can no longer be chosen. */}
+      {live ? (
+        pick
+      ) : (
+        <Tooltip state={`${img.name} is no longer in Assets`}>{pick}</Tooltip>
+      )}
     </li>
   );
 }

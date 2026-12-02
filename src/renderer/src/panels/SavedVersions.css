@@ -1,6 +1,6 @@
 @layer components {
   /* Reviewing a saved version: its name under its glyph, when it was saved, then what restoring it changes. */
-  .version-review { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; }
+  .history-scroll.version-review { display: flex; flex-direction: column; gap: 8px; padding-top: 18px; }
   .version-review > * { margin: 0; }
   /* Project paths named in full (#1396) break anywhere rather than run past the dialog. */
   .version-review > p { overflow-wrap: anywhere; }
@@ -9,6 +9,7 @@
   .version-review h3 svg { width: 14px; height: 14px; flex: none; margin-top: 3px; color: var(--text-3); }
   .version-review-when { margin-top: -6px !important; padding-left: 22px; font-size: 12px; }
   .version-review-lead { margin-top: 6px !important; font-weight: 500; }
-  .version-review .storage-steps { margin: 0; }
+  /* What restoring changes, set apart in the panel face History uses for an AI turn's review, so it is read first. */
+  .version-review .storage-steps { margin: 0; padding: 10px 14px 10px 30px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
   .version-loading { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
 }

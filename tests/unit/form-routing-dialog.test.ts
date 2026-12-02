@@ -185,8 +185,8 @@ describe('the other prompts while the review is open (#1322)', () => {
     expect(questionHint(q, true)).toMatch(/review that is open/);
     expect(questionHint(q, false)).toMatch(/A typed “yes” allows it too/);
     // Only the review's own question points at the dialog: any other keeps its usual hint.
-    expect(questionHint({ choices: ['Yes', 'No'], widen: true }, true)).toBe('Choose an option, or type a reply below. A typed “yes” or “OK” allows it too.');
-    expect(questionHint({ choices: ['A'] }, true)).toBe('Choose an option, or type your own answer below.');
+    expect(questionHint({ choices: ['Yes', 'No'], widen: true }, true)).toBe('A typed “yes” or “OK” allows the whole site too.');
+    expect(questionHint({ choices: ['A'] }, true)).toBe('');
 
     // Taken back with the question still waiting (it moved threads, or the chat answered it): the prompts return.
     first.withdraw();

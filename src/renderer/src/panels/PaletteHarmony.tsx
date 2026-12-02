@@ -8,6 +8,7 @@ import { parseColor } from '@shared/color';
 import { PALETTE_MOODS, PALETTE_MOOD_INFO, darkPins, harmonizePalette, paletteChanges, paletteSeed, type PaletteMood, type PaletteRole } from '@shared/palette';
 import { commitOps, toast, undoAction } from '../store';
 import { ChoiceField } from '../components/ui';
+import { Disclosure } from '../components/Disclosure';
 import { Tooltip } from '../components/Tooltip';
 
 /** The colours the preview names, in the order an owner reads a page: grounds, text, the brand, dark sections. */
@@ -69,7 +70,8 @@ export function PaletteHarmony({
   // (a light-dark() one), not the site's, so a colour only it can read stays unknown and holds the palette back.
   const palette = useMemo(() => (seed && shown === 'light' ? harmonizePalette({ brand: seed, mood, tokens, pairs }) : null), [seed, shown, mood, tokens, pairs]);
   const label = (
-    <div className="ss-group-label" id={`${uid}-label`}>
+    // The fold it sits in shows these words; the group keeps them as its name.
+    <div className="sr-only" id={`${uid}-label`}>
       Palette from brand
     </div>
   );
@@ -134,27 +136,16 @@ export function PaletteHarmony({
               <span className="ss-harmony-btn" style={{ background: v['color.brand'], color: v['color.on-brand'] }}>
                 Button
               </span>
-              <span style={{ color: v['color.brand'] }}>Link</span>
+              <span style={{ color: v['color.brand'], textDecoration: 'underline' }}>Link</span>
             </span>
           </div>
-          <div className="ss-harmony-band" style={{ background: v['color.surface-alt'], color: v['color.brand'] }}>
-            Alternate section
+          <div className="ss-harmony-band" style={{ background: v['color.surface-alt'], color: v['color.text'] }}>
+            Alternate section <span style={{ color: v['color.brand'], textDecoration: 'underline' }}>Link</span>
           </div>
           <div className="ss-harmony-band" style={{ background: v['color.inverse'], color: v['color.on-inverse'] }}>
             Dark section <span style={{ color: v['color.accent'] }}>Accent</span>
           </div>
         </div>
-        <ul className="ss-harmony-chips" aria-label="Proposed colors">
-          {chips.map(([id, chip]) => (
-            <Tooltip key={id} state={v[id]}>
-              <li data-role={id} data-value={v[id]}>
-                <span className="ss-chip" style={{ background: v[id] }} aria-hidden="true" />
-                {chip}
-                <span className="sr-only"> {v[id]}</span>
-              </li>
-            </Tooltip>
-          ))}
-        </ul>
       </div>
       <ul className="ss-harmony-facts" aria-label="About this palette">
         {held ? (
@@ -202,16 +193,30 @@ export function PaletteHarmony({
       </ul>
       <div className="ss-harmony-apply">
         {/* Held or in use, it stays focusable (aria-disabled), so focus is not lost on use and its reason is read with it. */}
-        <button className="btn btn-sm btn-primary" aria-disabled={held || inUse || undefined} aria-describedby={held ? `${uid}-held` : `${uid}-apply-note`} onClick={apply}>
+        <button className="btn btn-sm" aria-disabled={held || inUse || undefined} aria-describedby={held ? `${uid}-held` : `${uid}-apply-note`} onClick={apply}>
           Use the {name.toLowerCase()} palette
         </button>
         {/* Held, the reason above describes the button; a promise to replace colors would contradict it. */}
         {!held && (
           <span className="ss-palette-note" id={`${uid}-apply-note`}>
-            {inUse ? (dark !== null ? 'Your light colors use this palette.' : 'Your site uses this palette.') : `Replaces your ${dark !== null ? 'light ' : ''}colors · you can undo it`}
+            {inUse ? (dark !== null ? 'Your light colors use this palette.' : 'Your site uses this palette.') : `Replaces your ${dark !== null ? 'light ' : ''}colors. You can undo this.`}
           </span>
         )}
       </div>
+      {/* The colour by colour list is for checking, after the decision: the preview, the verdict and the button come first. */}
+      <Disclosure className="ss-harmony-each" summary="Colors in this palette">
+          <ul className="ss-harmony-chips" aria-label="Proposed colors">
+            {chips.map(([id, chip]) => (
+              <Tooltip key={id} state={v[id]}>
+                <li data-role={id} data-value={v[id]}>
+                  <span className="ss-chip" style={{ background: v[id] }} aria-hidden="true" />
+                  {chip}
+                  <span className="sr-only"> {v[id]}</span>
+                </li>
+              </Tooltip>
+            ))}
+          </ul>
+      </Disclosure>
     </div>
   );
 }

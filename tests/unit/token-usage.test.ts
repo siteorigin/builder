@@ -138,8 +138,8 @@ describe('Site styles → Yours (#2308)', () => {
 
   it('marks a style written as a CSS variable as in use, and asks before removing it', async () => {
     const base = withTeal();
-    expect(badge(await list(base))).toBe('Not used');
-    // Not used: Trash removes it at once, and opens nothing.
+    // Not used: no count at all (only styles in use carry one), and Trash removes it at once, opening nothing.
+    expect(badge(await list(base))).toBeUndefined();
     expect(await list(base)).toContain('aria-label="Remove Teal"><svg');
     const written = colour(base, homeOwner(base), 'var(--so-color-custom-teal)');
     expect(badge(await list(written))).toBe('Used in CSS');

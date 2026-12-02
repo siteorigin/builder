@@ -469,7 +469,9 @@ const HOSTING_BRIDGE = `
         return { ok: true, binding: window.__binding };
       }
     // A full site's variables (#2526): window.__env as the host and .env have them. A read held by window.__envHold
-    // waits for window.__envReads.shift()(); a set held by window.__setHold for window.__settleSet(answer?).
+    // waits for window.__envReads.shift()(); a set held by window.__setHold for window.__settleSet(answer?). A value
+    // in .env that looks like one for development (#3203), window.__devValue[name] = { warning, confirm }, is asked
+    // about until it is sent with that confirmation.
     : key === 'hostingEnv' ? async (bindingId) => {
         window.__calls.push(['env', bindingId]);
         if (window.__envHold) await new Promise((r) => (window.__envReads = [...(window.__envReads ?? []), r]));
@@ -483,6 +485,8 @@ const HOSTING_BRIDGE = `
       }
     : key === 'hostingSetEnv' ? async (request) => {
         window.__calls.push(['setEnv', { ...request }]);
+        const dev = request.source === 'local' && window.__devValue?.[request.name];
+        if (dev && request.allow !== dev.confirm) return { ok: false, code: 'dev-value', warning: dev.warning, confirm: dev.confirm, message: request.name + ' in this project’s .env looks like a test key.' };
         const held = window.__setHold ? await new Promise((r) => (window.__settleSet = r)) : undefined;
         if (held) return held;
         const v = window.__env.find((x) => x.name === request.name);
@@ -3570,6 +3574,52 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       ]);
       expect(await page.getByTestId('publish-env-changed').innerText()).toBe('MISSING_A and LOCAL_KEY were set on Netlify from this dialog, and stay as set.');
       expect(await page.locator('body').innerText()).not.toContain('typed-secret-1');
+    });
+
+    it('asks before sending a .env value that looks like one for development, and sends it only when told to (#3203)', async () => {
+      const CONFIRM = 'Cf'.repeat(21) + 'x';
+      await open({ state: full(), setup: `${ENV} window.__devValue = { LOCAL_KEY: { warning: 'test-key', confirm: '${CONFIRM}' } };` });
+      await expect.poll(() => place('LOCAL_KEY')).toBe('local');
+      const send = () => row('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' });
+      const question = page.getByRole('dialog', { name: 'LOCAL_KEY looks like a test key' });
+      const field = row('LOCAL_KEY').getByLabel('Value for LOCAL_KEY on Netlify');
+
+      // Enter a different value: nothing sent, and the row's field opens for one, empty and focused.
+      await send().click();
+      await question.waitFor();
+      const said = await question.innerText();
+      expect(said).toContain('may be meant for development, not the live site');
+      expect(said).toContain('Payments and other calls the live site makes with a test key aren’t real');
+      expect(said).not.toContain(CONFIRM);
+      // Publish waits while the author is asked.
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      await question.getByRole('button', { name: 'Enter a different value' }).click();
+      await expect.poll(() => question.count()).toBe(0);
+      await expect.poll(() => page.evaluate(`document.activeElement?.getAttribute('placeholder')`)).toBe('Value for LOCAL_KEY');
+      expect(await field.inputValue()).toBe('');
+      expect(await place('LOCAL_KEY')).toBe('local');
+      expect(await row('LOCAL_KEY').getByTestId('publish-env-failure').count()).toBe(0);
+      expect(await page.getByTestId('publish-env-changed').count()).toBe(0);
+      await row('LOCAL_KEY').getByRole('button', { name: 'Cancel' }).click();
+
+      // Dismissed: nothing sent, and nothing opened.
+      await send().click();
+      await question.waitFor();
+      await page.keyboard.press('Escape');
+      await expect.poll(() => question.count()).toBe(0);
+      expect(await field.count()).toBe(0);
+      expect(await place('LOCAL_KEY')).toBe('local');
+      expect(await page.getByRole('dialog', { name: 'Publish your website' }).count()).toBe(1);
+
+      // Send anyway: sent again with the confirmation main gave, and set.
+      await send().click();
+      await question.waitFor();
+      await question.getByRole('button', { name: 'Send anyway' }).click();
+      await expect.poll(() => place('LOCAL_KEY')).toBe('host');
+      const local = { bindingId: 'hb_0123456789abcdef01234567', name: 'LOCAL_KEY', source: 'local' };
+      expect(await envCalls()).toEqual([['setEnv', local], ['setEnv', local], ['setEnv', local], ['setEnv', { ...local, allow: CONFIRM }]]);
+      expect(await page.getByTestId('publish-env-changed').innerText()).toBe('LOCAL_KEY was set on Netlify from this dialog, and stays as set.');
+      expect(await page.locator('body').innerText()).not.toContain(CONFIRM);
     });
 
     it('warns before publishing with a variable the host lacks, read again once the edits are saved, and goes ahead only when asked', async () => {

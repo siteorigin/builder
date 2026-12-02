@@ -118,7 +118,7 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     // A run's state is carried by the right rail's AI button, and the save state in the bar still says it in words.
     await set({ aiOpen: true, runStatus: 'running' });
     expect(await toolbar().getByRole('button', { name: 'AI', exact: true }).count()).toBe(0);
-    expect(await toolbar().locator('.live').count()).toBe(0);
+    expect(await toolbar().locator('.ai-run-mark').count()).toBe(0);
   });
 
   it('names the preview widths and the two modes, which have no key', async () => {

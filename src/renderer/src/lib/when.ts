@@ -25,6 +25,8 @@ export function dayName(iso: string, now: Date = new Date(), locale?: string): s
 
 /** The time of day, without a leading zero: 9:58 AM. */
 export const clock = (iso: string, locale?: string) => new Date(iso).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+/** The clock time to the second, for changes made in the same minute. */
+export const clockSeconds = (iso: string, locale?: string) => new Date(iso).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 
 /** A day and a time on one line: “Today, 2:34 PM”, “Nov 21, 10:34 AM”. */
 export function dayAndTime(iso: string, now: Date = new Date(), locale?: string): string {

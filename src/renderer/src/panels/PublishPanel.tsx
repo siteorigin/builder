@@ -1275,7 +1275,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           )}
           {!(changing && boundReady) && (
             <>
-              <PublishEnvSection env={env} disabled={locked || envDisabled} />
+              <PublishEnvSection env={env} disabled={locked || envDisabled || hosting.held} />
               <PublishDomainsSection hosting={hosting} {...domains} disabled={locked || hosting.held} />
             </>
           )}
