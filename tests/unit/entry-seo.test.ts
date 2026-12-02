@@ -411,7 +411,7 @@ describe('a page’s canonical URL, revision date and complete tags', () => {
     expect(refused(state, [{ type: 'page.update', pageId: services, updatedAt: '2027-02-30' }])).toMatch(/calendar date/);
     // A page is a website's page, revision date or not: dated content is a post (#2320).
     const head = headOf(generatePage(s, s.pages[services], {}));
-    expect(head).toContain('<meta property="og:type" content="website" />');
+    expect(head.filter((l) => l.includes('og:type'))).toEqual(['<meta property="og:type" content="website" />']);
     expect(head.some((l) => l.includes('article:'))).toBe(false);
   });
 

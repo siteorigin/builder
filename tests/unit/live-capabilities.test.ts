@@ -338,7 +338,11 @@ describe('checking a batch', () => {
     for (const role of ['collaborator'] as const)
       for (const field of [{ articleDate: '2026-01-01' }, { byline: 'By Ana Ruiz' }, { excerpt: 'Spring dates' }, { newsHidden: false }, { article: false }])
         for (const op of [{ type: 'page.create', title: 'News', ...field }, { type: 'page.update', pageId: 'pg_about', ...field }])
-          expect(checkEditBatch(role, { operations: [op] }), `${role} ${op.type} ${Object.keys(field)[0]}`).toMatchObject({ ok: false, error: { operationIndex: 0, message: expect.stringContaining(Object.keys(field)[0]) } });
+          // Refused as an operation this version does not have, wherever it sits in the batch.
+          expect(checkEditBatch(role, { operations: [{ type: 'page.update', pageId: 'pg_about', title: 'About' }, op] }), `${role} ${op.type} ${Object.keys(field)[0]}`).toMatchObject({
+            ok: false,
+            error: { code: 'INVALID_ARGUMENT', operationIndex: 1, message: expect.stringContaining(Object.keys(field)[0]) }
+          });
   });
 
   it('takes a copy editor’s text and property edits, and refuses every structural one before anything runs', () => {

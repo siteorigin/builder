@@ -343,11 +343,21 @@ describe('upsert_page_with_sections', () => {
 
   it('refuses a page call carrying article details, naming them (#2318, #2320)', async () => {
     const home = (s: ProjectState) => s.site.homePageId;
+    const ALONE: Array<[string, Record<string, unknown>]> = [
+      ['b1', { articleDate: '2027-03-02' }],
+      ['b2', { byline: 'Market team' }],
+      ['b3', { excerpt: 'Stalls open at nine.' }],
+      ['b4', { newsHidden: false }],
+      ['b5', { article: false }],
+      ['b6', { mood: 'festive' }]
+    ];
     const { session, adapter, run } = await setup(
       [
         () => [call('a1', 'upsert_page_with_sections', { slug: 'news/winter-hours', title: 'Winter opening hours', articleDate: '2026-11-14', excerpt: 'Shorter days.', sections: [{ componentId: 'content.text', props: { heading: '', body: 'From December we close at four.' } }] })],
         () => [call('a4', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.create', title: 'Spring fair', route: '/spring-fair/', articleDate: '2027-03-02' }] })],
         () => [call('a5', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: home(session.state), articleDate: '2027-03-02' }] })],
+        // Each retired field alone, and a field the tool never had, on an otherwise valid page.
+        ...ALONE.map(([id, extra]) => () => [call(id, 'upsert_page_with_sections', { slug: 'news/fair', title: 'Spring fair', ...extra, sections: [{ componentId: 'content.text', props: { heading: '', body: 'Stalls open at nine.' } }] })]),
         () => finish()
       ],
       {},
@@ -363,9 +373,13 @@ describe('upsert_page_with_sections', () => {
       expect(result(id).content, id).toMatch(/Unrecognized key.*articleDate/);
     }
     expect(result('a1').content).toMatch(/articleDate.*excerpt/);
+    for (const [id, extra] of ALONE) {
+      expect(result(id).isError, id).toBe(true);
+      expect(result(id).content, id).toMatch(new RegExp(`Unrecognized key.*${Object.keys(extra)[0]}`));
+    }
     // The page tool offers no article field.
     const schema = upsertToolSchema(session.state) as { properties: Record<string, unknown> };
-    for (const k of ['articleDate', 'byline', 'excerpt', 'newsHidden']) expect(schema.properties).not.toHaveProperty(k);
+    for (const k of ['articleDate', 'byline', 'excerpt', 'newsHidden', 'article']) expect(schema.properties).not.toHaveProperty(k);
     // Nor does apply_operations' page.create and page.update.
     const ops = JSON.stringify(adapter.requests[0].tools.find((t) => t.name === 'apply_operations')!.parameters);
     expect(ops).not.toMatch(/articleDate|newsHidden|"article"/);

@@ -512,6 +512,8 @@ describe('instance.swapComponent', () => {
     const withList = structuredClone(s);
     const news = applyOperations(withList, [{ type: 'node.insert', owner: owner(s), newNodeId: 'n_news', definitionId: addEntryList(withList) }]).state;
     expect(() => swap(news, 'n_news', { componentId: 'features.grid' })).toThrow(/would drop Posts \(the new design does not fill it from the site's published posts\)/);
+    // Another design filled from the posts takes them on.
+    expect(inst(swap(news, 'n_news', { componentId: 'blog.list' }).state, 'n_news').definitionId).toBe('foundation.blog.list');
   });
 
   it('gives form fields keys of their own when a list becomes a form’s fields', () => {

@@ -1220,7 +1220,7 @@ export function shownValue(state: ProjectState, ref: ElementRef, bound: unknown)
   const list = r.def ? listPropFor(r.def, ref.nodeId) : undefined;
   const schema = list ? r.def!.properties[list] : undefined;
   const itemId = ref.itemPath?.[ref.itemPath.length - 1];
-  // A computed list shows its page's row, where the placement sits directly on a page.
+  // A computed list shows the row of the entry the card is.
   if (schema?.type === 'list' && schema.feed) {
     const row = placedFeedRows(state, schema, ref.owner, r.def!.properties, props).find((x) => x.id === itemId);
     return row?.[bound.$item];

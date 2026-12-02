@@ -45,11 +45,11 @@ describe('page operations', () => {
   });
 
   it('makes a duplicate a draft on request, and otherwise keeps the original publication', () => {
-    const home = s.site.homePageId;
-    const copied = applyOperations(s, [{ type: 'page.duplicate', pageId: home, draft: true }]);
-    expect(copied.state.pages[copied.results[0].pageId as string].draft).toBe(true);
-    const kept = applyOperations(s, [{ type: 'page.duplicate', pageId: home }]);
-    expect(kept.state.pages[kept.results[0].pageId as string].draft).toBeUndefined();
+    const about = s.site.pageOrder.find((id) => id !== s.site.homePageId)!;
+    const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about, draft: true }, { type: 'page.duplicate', pageId: about }]);
+    expect(r.state.pages[r.results[0].pageId as string].draft).toBe(true);
+    expect(r.state.pages[r.results[1].pageId as string].draft).toBeFalsy();
+    expect(r.state.pages[about].draft).toBeFalsy();
   });
 });
 
@@ -63,6 +63,7 @@ describe('computed lists', () => {
     for (const feed of ['articles', 'currentPage', 'everything'])
       expect(() => normalizePropSchema({ type: 'list', label: 'News', fields, feed }, s, 'news')).toThrow(new RegExp(`feed must be "entries", not "${feed}"`));
     expect(() => normalizePropSchema({ type: 'list', label: 'News', fields: { ...fields, date: { type: 'number', label: 'Date' } }, feed: 'entries' }, s, 'news')).toThrow(/must be a string field/);
+    expect(() => normalizePropSchema({ type: 'list', label: 'News', fields: { ...fields, title: { type: 'number', label: 'Title' } }, feed: 'entries' }, s, 'news')).toThrow(/must be a string field/);
     expect(() => normalizePropSchema({ type: 'list', label: 'News', fields, feed: 'entries', min: 1 }, s, 'news')).toThrow(/minimum/);
     expect(() => normalizePropSchema({ type: 'list', label: 'News', fields: { note: { type: 'string', label: 'Note' } }, feed: 'entries' }, s, 'news')).toThrow(/at least one field it fills/);
   });
@@ -71,8 +72,15 @@ describe('computed lists', () => {
     const state = structuredClone(s);
     const id = addEntryList(state);
     expect(validateState(state).filter((d) => d.code === 'FEED_INVALID')).toEqual([]);
-    (state.components[id].properties.items as ListProp).feed = 'articles' as never;
-    expect(validateState(state).filter((d) => d.code === 'FEED_INVALID')).toEqual([expect.objectContaining({ owner: { kind: 'component', id }, message: expect.stringMatching(/feed must be "entries"/) })]);
+    const invalid = (change: (list: ListProp) => void) => {
+      const st = structuredClone(state);
+      change(st.components[id].properties.items as ListProp);
+      return validateState(st).filter((d) => d.code === 'FEED_INVALID');
+    };
+    for (const feed of ['articles', 'currentPage', 0])
+      expect(invalid((list) => (list.feed = feed as never)), String(feed)).toEqual([expect.objectContaining({ owner: { kind: 'component', id }, message: expect.stringMatching(/feed must be "entries"/) })]);
+    // Its limit too: a whole number, or none.
+    expect(invalid((list) => (list.max = 'twelve' as never))).toEqual([expect.objectContaining({ owner: { kind: 'component', id } })]);
   });
 
   it('treat a list becoming (or ceasing to be) computed as a different contract', () => {

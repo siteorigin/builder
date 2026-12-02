@@ -447,6 +447,7 @@ describe('loading a theme pack release', () => {
     ['a computed list of dated article pages (issue #2320)', (d) => editSampled(d, (props) => (props.posts = computedList('articles'))), /the list property "posts" fills itself from "articles", which this app does not have\. A computed list's feed is "entries"/],
     ['a computed list of the page it is on (issue #2320)', (d) => editSampled(d, (props) => (props.posts = computedList('currentPage'))), /the list property "posts" fills itself from "currentPage", which this app does not have/],
     ['a computed list whose feed is not a name (issue #2320)', (d) => editSampled(d, (props) => (props.posts = computedList(7 as never))), /the list property "posts" fills itself from 7, which this app does not have/],
+    ['a computed list whose feed is a falsy value (issue #2320)', (d) => editSampled(d, (props) => (props.posts = computedList(0 as never))), /the list property "posts" fills itself from 0, which this app does not have/],
     ['a sample-content mark on a link field of an object (issue #1639)', (d) => editSampled(d, (props) => {
       (props.sampleAction.fields as Record<string, Record<string, unknown>>).link.sampleDefault = true;
     }), /the field "link" of "sampleAction" is marked wrongly: only a text or rich text field/],

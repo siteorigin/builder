@@ -1464,8 +1464,8 @@ export function Canvas() {
               toast(copyEditing(s.snapshot) ? 'Only the host can change this text. What you can change here is in the Inspector.' : s.snapshot!.readOnly!.reason, 'info');
             // Words a section shows without marking them (a tab's label) are changed in the Inspector, when they may be.
             else if (copyGrant(s.snapshot) && (ref.instancePath.length || r.node?.kind === 'instance')) toast(copyEditing(s.snapshot) ? 'What you can change in this section is in the Inspector.' : s.snapshot!.readOnly!.reason, 'info');
-            // A News card or article header shows a page's article details, changed in that page's settings.
-            else if (computedAt(st, ref, bound)) toast('This comes from a dated article page. Change its title in that page’s settings.', 'info');
+            // A computed list's card shows an entry's own words, changed in that entry.
+            else if (computedAt(st, ref, bound)) toast('This comes from an entry the list shows. Change it in that entry, under Content.', 'info');
             else if (ref.owner.kind === 'template' && (r.node?.kind === 'text' || r.node?.kind === 'link'))
               toast('This shows each entry’s own words, so it is edited in the entry. Choose what it shows in the Inspector.', 'info');
             else if (r.node?.kind === 'text' || r.node?.kind === 'link')

@@ -14,8 +14,8 @@ import { addEntryList } from './fixtures/entry-list-design';
 
 describe('calendar dates', () => {
   it('reads only a real calendar day written YYYY-MM-DD', () => {
-    expect(['2026-11-14', '2024-02-29', '0004-02-29', '0099-03-02'].map(isCalendarDate)).toEqual([true, true, true, true]);
-    expect(['2026-02-30', '1900-02-29', '2026-13-01', '2026-1-01', '14 November', '', null, 20261114, '0000-01-01'].map(isCalendarDate)).toEqual([false, false, false, false, false, false, false, false, false]);
+    expect(['2026-11-14', '2024-02-29', '2000-02-29', '0004-02-29', '0099-03-02'].map(isCalendarDate)).toEqual([true, true, true, true, true]);
+    expect(['2026-02-30', '2026-04-31', '1900-02-29', '2026-13-01', '2026-1-01', '14 November', '', null, 20261114, '0000-01-01'].map(isCalendarDate)).toEqual([false, false, false, false, false, false, false, false, false, false]);
   });
 
   it('never moves a stored day with this computer’s time zone, and dates a new post by its local day', () => {

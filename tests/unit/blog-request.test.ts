@@ -250,7 +250,8 @@ describe('a request for news or announcements (#2318)', () => {
     const start = blank();
     const { session, adapter } = await run(start, NEWS, { scope: 'site' }, {
       turns: [
-        () => [call('a1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'We reopen', route: '/news/reopen/', articleDate: '2027-03-01' }] })],
+        // A valid edit first: the batch is refused whole, the edit before the refused operation included.
+        () => [call('a1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.update', pageId: start.site.homePageId, title: 'Welcome' }, { type: 'page.create', title: 'We reopen', route: '/news/reopen/', articleDate: '2027-03-01' }] })],
         () => [call('a2', 'upsert_page_with_sections', { slug: 'news/kiln', title: 'Our new kiln', articleDate: '2027-03-03', sections: [{ componentId: 'content.text', props: { heading: '', body: 'A bigger kiln.' } }] })],
         () => [{ type: 'done', stopReason: 'end', text: 'Could not add them.', toolCalls: [] }]
       ]
@@ -260,7 +261,8 @@ describe('a request for news or announcements (#2318)', () => {
       expect(r.isError, id).toBe(true);
       expect(r.content, id).toMatch(/Unrecognized key.*articleDate/);
     }
-    expect(Object.keys(session.state.pages)).toEqual(Object.keys(start.pages));
+    expect(session.state.pages).toEqual(start.pages);
+    expect(session.revision).toBe(0);
   });
 
   it.each([

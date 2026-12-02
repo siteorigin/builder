@@ -610,6 +610,8 @@ describe('Markdown copies', () => {
     expect(hidden).toContain('### Latest posts');
     expect(hidden).not.toContain(SECRET);
     expect(hidden).not.toContain('kiln-day');
+    // The other post stays listed.
+    expect(hidden).toContain(`[Spring pottery classes](https://example.com/studio${postRoute(s)})`);
     // The post keeps its own copy.
     expect(files(s).has(`static${postRoute(s)}index.html.md`)).toBe(true);
   });

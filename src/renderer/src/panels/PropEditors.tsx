@@ -3358,8 +3358,8 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
       </div>
     );
   }
-  // A feed this version does not have shows nothing.
-  return null;
+  // A feed this version does not have (a hand edit) fills nothing; Project health reports it (FEED_INVALID).
+  return <p className="faint insp-note">“{schema.label}” fills itself from a feed this version does not have, so it shows nothing. Project health says what to change.</p>;
 }
 
 /** Renders grouped fields: a group gets a heading and a quiet frame, a lone field renders as itself. */

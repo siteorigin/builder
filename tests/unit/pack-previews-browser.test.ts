@@ -56,8 +56,8 @@ describe('the pages theme thumbnails are drawn from', () => {
     expect(cases.find((c) => c.componentId === 'block.stat')?.block).toBe(true);
     const list = cases.find((c) => c.componentId === 'blog.list' && !c.axis)!;
     expect(list.block).toBe(false);
-    // The page a case is drawn on is an ordinary page: pages are never dated articles (#2320).
-    expect(state.pages[list.pageId]).not.toHaveProperty('article');
+    // The pages cases are drawn on are ordinary pages: pages are never dated articles (#2320).
+    for (const c of cases) expect(state.pages[c.pageId], c.componentId).not.toHaveProperty('article');
     expect(generateProject(state).get(pageFile(state.pages[list.pageId]))).toContain('How we plan a first visit');
   });
 });

@@ -2654,7 +2654,7 @@ describe('load validation (#205)', () => {
     expect(found.every((d) => d.severity === 'error')).toBe(true);
   });
 
-  it('leaves the stored items of a computed list alone: the site’s pages fill it', () => {
+  it('leaves the stored items of a computed list alone: a collection’s entries fill it', () => {
     const s = fresh();
     s.assets.assets.a_doc = { id: 'a_doc', name: 'guide.pdf', file: 'static/a_doc', mime: 'application/pdf', bytes: 10, hash: 'a_doc', kind: 'document', createdAt: '2026-01-01T00:00:00.000Z' };
     const grid = firstInstance(s, 'features.grid');
@@ -2663,7 +2663,8 @@ describe('load validation (#205)', () => {
     items.fields.image = { type: 'image', label: 'Image' };
     grid.props.items = [{ id: 'x', image: { assetId: 'a_doc', alt: '' } }];
     expect(codes(s, 'ASSET_NOT_IMAGE').map((d) => d.nodeId)).toEqual([grid.id]);
-    items.feed = 'articles';
+    items.feed = 'entries';
     expect(codes(s, 'ASSET_NOT_IMAGE')).toEqual([]);
+    expect(codes(s, 'FEED_INVALID')).toEqual([]);
   });
 });

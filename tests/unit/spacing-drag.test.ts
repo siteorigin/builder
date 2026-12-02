@@ -29,7 +29,7 @@ import { chosenReach, itemReachKey, reachByItem, showReach } from '../../src/ren
 import { spacingOf, spaceSizes } from '../../src/renderer/src/lib/payload';
 import { projectDesign } from './fixtures/packs';
 import { placeOnHome, splitHero } from './fixtures/inspector-workflows-designs';
-import { addEntryList } from './fixtures/entry-list-design';
+import { addEntryList, addPosts } from './fixtures/entry-list-design';
 
 // The foundation theme's spacing scale, as the page measures it at a desktop width.
 const SCALE: SpaceStop[] = [
@@ -243,7 +243,10 @@ describe('spacingTarget: the styles a drag writes', () => {
   });
 
   it('shows a post card\u2019s change on every post of a list of them, which it styles all at once', () => {
-    let s = fresh();
+    let s = addPosts(fresh(), [
+      { entryId: 'en_post', title: 'Kiln day', publishedAt: '2099-01-02' },
+      { entryId: 'en_other', title: 'Glaze night', publishedAt: '2099-01-01' }
+    ]);
     s = apply(s, [{ type: 'node.insert', owner: owner(s), definitionId: addEntryList(s) }]);
     const t = spacingTarget(s, part(s, 'test.entry-list', 'card', 'en_post'))!;
     expect(t).toMatchObject({ partId: 'card', everyItem: true });

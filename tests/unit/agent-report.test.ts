@@ -755,6 +755,10 @@ describe('check results', () => {
     // A copy changes only the page it lands on.
     expect(pagesTouched([{ type: 'node.copy', owner: page(home), nodeId: node, toOwner: page(about) }])).toEqual(new Set([about]));
     expect(pagesTouched([{ type: 'node.paste', clipboardId: 'c', toOwner: page(home) }])).toEqual(new Set([home]));
+    // A copy is a page of its own, and drafting a page changes that page alone: pages are never listed elsewhere (#2320).
+    expect(pagesTouched([{ type: 'page.duplicate', pageId: about }], state)).toEqual(new Set());
+    expect(pagesTouched([{ type: 'page.update', pageId: about, draft: true }], state)).toEqual(new Set([about]));
+    expect(pagesTouched([{ type: 'page.update', pageId: about, draft: true }])).toEqual(new Set([about]));
     // A new Home moves header and footer links on every page.
     expect(pagesTouched([{ type: 'page.setHome', pageId: home }])).toBe('all');
     expect(pagesTouched([{ type: 'page.update', pageId: about, seoTitle: 'x' }, { type: 'page.setHome', pageId: home }])).toBe('all');

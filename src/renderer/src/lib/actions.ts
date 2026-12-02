@@ -1086,9 +1086,9 @@ export async function commitText(ref: ElementRef, text: string | RichText, snaps
   if (showsCopyright(target.value)) text = keptCopyrightYear(current, text);
   // Nothing to store (an empty line added at the end, say): the page shows the text as stored again.
   if (sameValue(current, text)) return 'restore';
-  // A news card or article header shows a page's settings: typing over it would change nothing, so it goes back.
+  // A computed list's card shows an entry's own words: typing over it would change nothing, so it goes back.
   if (computedAt(snapshot.state, ref, target.value)) {
-    toast('This comes from a dated article page. Change its title in that page’s settings.', 'info');
+    toast('This comes from an entry the list shows. Change it in that entry, under Content.', 'info');
     return 'restore';
   }
   // Erasing a card's text that comes from its page leaves the card as it was (it has no text of its own to clear):
