@@ -10,13 +10,17 @@ import { targetAccountName, type HostingBinding, type HostingProviderId } from '
 import { hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
 import { settledDeployTarget } from '@shared/deploy-target';
 import { isPasswordHost, passwordProtected } from '@shared/site-visibility';
-import { api, getState, setState, type State } from '../store';
+import { api, dismissToast, getState, setState, toast, toastWithId, useStore, type State } from '../store';
 import { heldGone, hostingRunBusy, publishModeOf, startHostingRun, targetChanges, targetPublishable, type RunStop } from './hosting-run';
 import { firstBlocker, publishStopsNow, type PublishFocus } from './publish-readiness';
+import type { PublishStatus } from '@shared/api';
 import { isRemoteShell } from './remote-session';
 
 /** Whether the toolbar's main action publishes in one click now: the project publishes to a host, whatever it published to last. */
 export const publishesInOneClick = (s: Pick<State, 'snapshot'>): boolean => !!s.snapshot?.publishStatus?.hostTarget;
+
+/** The site the project publishes to in one click, as the toolbar names it (#3068): what Content says a change reaches. */
+export const boundSite = (s: Pick<State, 'snapshot'>): string | null => s.snapshot?.publishStatus?.hostTarget?.site || null;
 
 /**
  * Open the Publish dialog, at `focus` when there is something there to see to. Already open (from the shortcut while
@@ -155,3 +159,57 @@ export function publishChanges(): void {
     else if (!now.publishOpen && run !== undefined && now.hostingRun?.id === run && now.hostingRun.outcome) setState({ publishOpen: 'quiet' });
   });
 }
+
+/**
+ * The live site Content offers to update (#3068): the host the project publishes to in one click, over this computer's
+ * own project opened to write. Null with no host, in a read-only opening, and for a live session's guest, who never
+ * publishes the host's site.
+ */
+export const liveUpdateTarget = (s: Pick<State, 'snapshot' | 'remote'>): NonNullable<PublishStatus['hostTarget']> | null => {
+  const target = s.snapshot?.publishStatus?.hostTarget;
+  return target && !s.snapshot?.readOnly && !isRemoteShell(s) ? target : null;
+};
+
+/**
+ * Update live site, offered in `opening` for the site bound as `bindingId`: Publish changes, as the toolbar's, while
+ * that project is open and still publishes there; a publish under way is shown instead of starting another. Another
+ * project open since, or bound elsewhere, nothing.
+ */
+export function updateLiveSite(bindingId: string, opening: string): void {
+  const s = getState();
+  if (s.snapshot?.workspaceKey !== opening || liveUpdateTarget(s)?.bindingId !== bindingId) return;
+  publishChanges();
+}
+
+/** The notice offering Update live site now, if any: one at a time, and only while what it offers still applies. */
+let liveOffer: { toast: number; bindingId: string; opening: string } | null = null;
+
+/**
+ * Say that a change to the website was made (an entry published, or moved to drafts), offering to update the live
+ * site when the project publishes to a host in one click (#3068). The offer stays until it is used or dismissed, so it
+ * is never gone before it can be clicked, and is taken down once it no longer applies: another project open, the
+ * project bound elsewhere, read-only, or joined as a guest. Nothing is published until it is clicked.
+ */
+export function sayWebsiteChange(text: string): void {
+  if (liveOffer) {
+    const was = liveOffer.toast;
+    liveOffer = null;
+    dismissToast(was);
+  }
+  const s = getState();
+  const target = liveUpdateTarget(s);
+  const opening = s.snapshot?.workspaceKey;
+  if (!target || !opening) return toast(text, 'success');
+  const { bindingId } = target;
+  const id = toastWithId(text, 'info', { label: 'Update live site', opening, run: () => updateLiveSite(bindingId, opening) }, true);
+  liveOffer = { toast: id, bindingId, opening };
+}
+
+useStore.subscribe((s) => {
+  const offer = liveOffer;
+  if (!offer) return;
+  if (!s.toasts.some((t) => t.id === offer.toast)) return void (liveOffer = null);
+  if (s.snapshot?.workspaceKey === offer.opening && liveUpdateTarget(s)?.bindingId === offer.bindingId) return;
+  liveOffer = null;
+  dismissToast(offer.toast);
+});
