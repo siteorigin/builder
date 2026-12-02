@@ -1053,6 +1053,18 @@ describe('a source’s settings', () => {
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '# query Ghost\n{ a(note: "query Ghost") }', operationName: 'Ghost' }))).toMatch(/no operation named Ghost/);
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'two words' }))).toMatch(/not a GraphQL name/);
     expect(sourceDocProblem(doc('rest', { url: 'https://a.example', operationName: 'People' }))).toMatch(/does not take \(operationName\)/);
+    // Fields named query are no operation, and fragments are none to choose between.
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query Real { query Ghost }', operationName: 'Ghost' }))).toMatch(/no operation named Ghost/);
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ people { ...P } } fragment P on Person { id }' }))).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query($f: In = { a: [1] }) { people(f: $f) { ...P } }\nfragment P on Person { id }' }))).toBeNull();
+    // Several operations need the one run named: the server would refuse to choose.
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two }))).toMatch(/several operations/);
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a } query B { b }', operationName: 'B' }))).toBeNull();
+    // The operation run declares the cursor, whatever another declares.
+    const paged = { type: 'cursor', param: 'after', cursorPath: 'data.posts.pageInfo.endCursor' };
+    const mixed = 'query A($after: String) { posts(after: $after) { nodes { id } } }\nquery B { posts { nodes { id } } }';
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: mixed, operationName: 'A', pagination: paged }))).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: mixed, operationName: 'B', pagination: paged }))).toMatch(/never declares the cursor variable \$after/);
     // Credentials by the words a name is made of, in lists and as numbers too; an ordinary word that holds one is none.
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { keyword: 'garden', monkey: 'x' } }))).toBeNull();
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { password: ['hunter22'] } }))).toMatch(/must name a secret/);

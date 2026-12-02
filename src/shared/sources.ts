@@ -285,6 +285,43 @@ function graphqlCode(doc: string): string | null {
   return out;
 }
 
+/**
+ * The operation a GraphQL document (as graphqlCode leaves it) runs when asked by `name`: the one so named, else its only
+ * one; or why there is none. Fragments are no operation, and a nameless one is the shorthand `{ … }` or `query { … }`.
+ */
+function graphqlOperation(code: string, name: string | undefined): { text: string; problem?: undefined } | { text?: undefined; problem: string } {
+  const ops: { name: string | null; text: string }[] = [];
+  for (let i = 0; i < code.length; ) {
+    if (/[\s,]/.test(code[i])) {
+      i++;
+      continue;
+    }
+    // A definition runs to the brace that closes its selection set, after its variables (and their default objects).
+    const start = i;
+    let depth = 0;
+    let opened = false;
+    for (; i < code.length; i++) {
+      const c = code[i];
+      if (c === '{' || c === '(' || c === '[') {
+        if (c === '{' && depth === 0) opened = true;
+        depth++;
+      } else if (c === '}' || c === ')' || c === ']') {
+        depth--;
+        if (depth <= 0 && opened) {
+          i++;
+          break;
+        }
+      }
+    }
+    const text = code.slice(start, i);
+    const head = /^(query|mutation|subscription|fragment)(?![_0-9A-Za-z])[\s,]*([_A-Za-z][_0-9A-Za-z]*)?/.exec(text);
+    if (head?.[1] !== 'fragment') ops.push({ name: head?.[2] ?? null, text });
+  }
+  if (name === undefined) return ops.length > 1 ? { problem: 'its GraphQL query has several operations: name the one that reads the records (operationName).' } : { text: ops[0]?.text ?? code };
+  const op = ops.find((o) => o.name === name);
+  return op ? { text: op.text } : { problem: `its GraphQL query has no operation named ${name}.` };
+}
+
 function paginationProblem(p: unknown): string | null {
   if (p === undefined) return null;
   if (!isPlain(p)) return 'its pages are damaged.';
@@ -345,24 +382,22 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
   if (adapter === 'graphql' && config.pagination !== undefined) {
     const p = config.pagination as SourcePagination;
     if (p.type !== 'none' && p.type !== 'cursor') return 'its pages are not none or cursor: a GraphQL query is paged by the cursor each reply gives.';
-    if (p.type === 'cursor') {
-      if (!GRAPHQL_NAME.test(p.param)) return 'its cursor variable is not a GraphQL name, such as after.';
-      // A query that never declares the variable would be sent its cursor in vain, and read its first page again. Its
-      // comments and strings declare nothing, and its spaces and commas are nothing (`$ after , : String`).
-      const code = typeof config.graphql === 'string' ? graphqlCode(config.graphql) : null;
-      if (code !== null && !new RegExp(`\\$[\\s,]*${p.param}(?![_0-9A-Za-z])[\\s,]*:`).test(code)) return `its query never declares the cursor variable $${p.param}.`;
-    }
+    if (p.type === 'cursor' && !GRAPHQL_NAME.test(p.param)) return 'its cursor variable is not a GraphQL name, such as after.';
   }
   if (config.graphql !== undefined) {
     const g = graphqlReadProblem(config.graphql);
     if (g) return g;
   }
-  if (config.operationName !== undefined) {
-    const name = config.operationName;
-    if (typeof name !== 'string' || !GRAPHQL_NAME.test(name)) return 'its GraphQL operation name is not a GraphQL name, such as AllPosts.';
-    // The server runs the operation by that name, so the document must have one: else every read fails at the server.
-    const code = typeof config.graphql === 'string' ? graphqlCode(config.graphql) : null;
-    if (code !== null && !new RegExp(`(?:^|[^_0-9A-Za-z$])query[\\s,]+${name}(?![_0-9A-Za-z])`).test(code)) return `its GraphQL query has no operation named ${name}.`;
+  if (config.operationName !== undefined && (typeof config.operationName !== 'string' || !GRAPHQL_NAME.test(config.operationName))) return 'its GraphQL operation name is not a GraphQL name, such as AllPosts.';
+  if (adapter === 'graphql' && typeof config.graphql === 'string') {
+    // The operation the server runs: the one named, else the document's only one. Its comments and strings say nothing.
+    const run = graphqlOperation(graphqlCode(config.graphql) ?? '', config.operationName as string | undefined);
+    if (run.problem) return run.problem;
+    // A query that never declares the cursor variable would be sent its cursor in vain, and read its first page again:
+    // the operation run declares it, whatever another in the document does. Its spaces and commas are nothing
+    // (`$ after , : String`).
+    const p = config.pagination as SourcePagination | undefined;
+    if (p?.type === 'cursor' && !new RegExp(`\\$[\\s,]*${p.param}(?![_0-9A-Za-z])[\\s,]*:`).test(run.text)) return `its query never declares the cursor variable $${p.param}.`;
   }
   if (config.variables !== undefined) {
     if (!isPlain(config.variables) || JSON.stringify(config.variables).length > 20_000) return 'its GraphQL variables are damaged or too long.';
@@ -678,6 +713,7 @@ const REQUEST_PARTS: ReadonlyArray<[keyof SourceConfig | 'converter', string]> =
   ['itemsPath', 'where its records are in a reply'],
   ['graphql', 'its GraphQL query'],
   ['variables', 'its GraphQL variables'],
+  ['operationName', 'which GraphQL operation it runs'],
   ['spaceId', 'its space'],
   ['environment', 'its environment'],
   ['contentType', 'its content type'],
