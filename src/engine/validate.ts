@@ -58,6 +58,7 @@ import { emptyHeadingDiagnostics, pageAccessibilityDiagnostics, paletteContrastD
 import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } from '@shared/site-code';
 import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
 import { shopifyConnectionProblem } from '@shared/shopify/connection';
+import { definitionShopifyBindings, placeKey, treeShopifyBindings, unresolvedBindingMessage, unresolvedShopifyBindings } from './shopify-bindings';
 import { verificationProblems } from '@shared/site-verification';
 import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
 import { FORM_FIELDS_PROP, takesChoiceSources, withChoiceSources } from '@shared/form-choice-sources';
@@ -240,6 +241,17 @@ export function coreValidation(state: ProjectState, cache?: ValidationCache): Co
       // called and however many cards hold it: a second broken card is new, while a button losing its state action, or
       // one of several cards losing its link, is not.
       site: `card:${p.nodeId}`
+    });
+  // The products and collections components show that the site's Shopify connection cannot resolve (#3218): each tree's
+  // bindings are kept with the tree, and which are unresolved is asked of the connection the site has now.
+  const bindings = [...allTrees(state).flatMap((t) => keep.tree(t, 'shopifyBindings', () => treeShopifyBindings(t))), ...keep.shared('shopifyBindingDefaults', () => definitionShopifyBindings(state))];
+  for (const use of unresolvedShopifyBindings(state, bindings))
+    out.push({
+      severity: 'warning',
+      code: 'SHOPIFY_BINDING_UNRESOLVED',
+      message: unresolvedBindingMessage(state, use),
+      ...('definitionId' in use.place ? { owner: { kind: 'component', id: use.place.definitionId } } : { owner: use.place.owner, nodeId: use.place.nodeId }),
+      site: placeKey(use.place)
     });
   // The links to sections that do not exist go here (adviceValidation).
   const linksAt = out.length;

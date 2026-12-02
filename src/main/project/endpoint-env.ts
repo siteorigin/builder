@@ -155,9 +155,14 @@ export async function publicEnvAlias(dir: string, name: string): Promise<string 
  * Nothing is taken from this process's own environment.
  */
 export async function readLocalEnvValue(dir: string, name: string): Promise<string | null> {
+  return (await readLocalEnvValues(dir, [name]))[name];
+}
+
+/** The values the project's .env gives each of `names`, from one reading of it, as readLocalEnvValue reads one. */
+export async function readLocalEnvValues<N extends string>(dir: string, names: readonly N[]): Promise<Record<N, string | null>> {
   const text = await readLocalDotenv(dir);
-  if (text === null) return null;
-  return literalValue(text, parseEnv(text) as Record<string, string | undefined>, name);
+  const parsed = text === null ? null : (parseEnv(text) as Record<string, string | undefined>);
+  return Object.fromEntries(names.map((n) => [n, text === null ? null : literalValue(text, parsed!, n)])) as Record<N, string | null>;
 }
 
 /**

@@ -1127,6 +1127,17 @@ function registerIpc() {
   handle('project:endpointEnvironment', (opening: unknown) => controller.endpointEnvironment(opening));
   handle('project:changeEndpointVariable', (change: unknown, opening: unknown) => controller.changeEndpointVariable(change, opening));
   handle('project:reloadEndpointEnvironment', (opening: unknown) => controller.reloadEndpointEnvironment(opening));
+  // Site settings > Shopify (#3218): every argument is checked in the controller, which tests a store in this process.
+  handle('project:shopifyStatus', (opening: unknown) => controller.shopifyStatus(opening));
+  handle('project:shopifyTest', (request: unknown, opening: unknown) => controller.shopifyTest(request, opening));
+  handle('project:shopifyCancel', () => controller.shopifyCancel());
+  handle('project:shopifySave', (request: unknown, opening: unknown) => controller.shopifySave(request, opening));
+  handle('project:shopifyDisconnect', (request: unknown, opening: unknown) => controller.shopifyDisconnect(request, opening));
+  handle('project:shopifyInstallEndpoints', (request: unknown, opening: unknown) => controller.shopifyInstallEndpoints(request, opening));
+  handle('project:shopifySetPrivateToken', (request: unknown, opening: unknown) => controller.shopifySetPrivateToken(request, opening));
+  handle('project:shopifyAllowDemo', (allow: unknown, opening: unknown) => controller.shopifyAllowDemo(allow, opening));
+  handle('project:shopifyCatalogue', (request: unknown, opening: unknown) => controller.shopifyCatalogue(request, opening));
+  handle('project:shopifyRemap', (request: unknown, opening: unknown) => controller.shopifyRemap(request, opening));
   // What the Endpoints editor marks as an endpoint is typed (#3050): it reads only the text it is given, never the disk.
   handle('project:checkEndpoint', (text: unknown, language: unknown, declared: unknown) => {
     // Text larger than an endpoint may be is refused as it is saved: it is not parsed here.

@@ -573,7 +573,11 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'entry.remove': 'wider',
   // External sources are the editor's only: the session refuses them from an AI run.
   'source.upsert': 'wider',
-  'source.remove': 'wider'
+  'source.remove': 'wider',
+  // So is the Shopify connection (#3218): the session refuses it from an AI run.
+  'shopify.connect': 'wider',
+  'shopify.disconnect': 'wider',
+  'shopify.remapBinding': 'wider'
 };
 
 /**
