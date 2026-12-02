@@ -432,6 +432,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     // The Posts workspace opens on its list: a post or collection of the last project is never this one's.
     post: null,
     contentCollection: null,
+    contentIndex: false,
     postView: 'write',
     postPreviewAt: null,
     sitePreviewAt: null,

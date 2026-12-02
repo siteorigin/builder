@@ -308,7 +308,7 @@ await eventually(async () => assert.equal(await win.getByRole('radiogroup', { na
 await win.locator('.post-details:not(.post-seo, .post-translations) .section-head').click();
 const date = win.getByLabel('Publication date');
 
-step('a future-dated post asks before it is published (#1115)');
+step('a future-dated post asks before it is published (#1115), with what it is missing in the same question (#3032)');
 // The post's own Publish, in its bar: the toolbar's Publish opens the Publish dialog (#2497).
 const postPublish = win.locator('.post-bar-actions').getByRole('button', { name: 'Publish post', exact: true });
 // With a draft open, the two publish buttons read apart, on screen and by accessible name (#2782).
@@ -319,9 +319,12 @@ assert.equal(await win.getByRole('button', { name: 'Publish', exact: true }).cou
 assert.equal(await win.getByRole('button', { name: 'Publish post', exact: true }).count(), 1, 'one button publishes the post');
 // Typed and not yet committed: Publish saves it first, and asks about the date as saved.
 await date.fill('2099-01-01');
-const futureAsk = win.getByRole('dialog', { name: /^Publish this post dated .*1.*2099\?$/ });
+// With no excerpt yet, the date is one line of the review Publish asks for (#3032), not a question of its own.
+const futureAsk = win.getByRole('dialog', { name: 'Publish this post as it is?' });
 await postPublish.click();
-await eventually(async () => assert.equal(await futureAsk.isVisible(), true, 'Publish asks, naming the date'), 20000);
+await eventually(async () => assert.equal(await futureAsk.isVisible(), true, 'Publish asks, once'), 20000);
+assert.match(await futureAsk.innerText(), /dated .*1.*2099, which has not come yet/, 'naming the date');
+assert.match(await futureAsk.innerText(), /Optional: add an excerpt/, 'and what is missing, as optional');
 assert.equal(entryFile(entryId).publishedAt, '2099-01-01', 'the date was saved before the question');
 await futureAsk.getByRole('button', { name: 'Keep as draft' }).click();
 await eventually(async () => assert.equal(await futureAsk.count(), 0));
@@ -332,12 +335,12 @@ await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await futureAsk.count(), 0));
 assert.equal(entryFile(entryId).draft, true, 'dismissing the question leaves it a draft');
 await postPublish.click();
-await futureAsk.getByRole('button', { name: 'Publish now' }).click();
-await eventually(() => assert.equal(entryFile(entryId).draft, false, 'Publish now publishes it'), 20000);
+await futureAsk.getByRole('button', { name: 'Publish anyway' }).click();
+await eventually(() => assert.equal(entryFile(entryId).draft, false, 'Publish anyway publishes it'), 20000);
 await win.getByRole('button', { name: 'Move to drafts' }).click();
 await eventually(() => assert.equal(entryFile(entryId).draft, true, 'and it moves back to drafts'), 20000);
 
-step('backdated, it publishes without a question');
+step('backdated, it publishes without asking about the date');
 await date.fill('2025-06-01');
 await date.press('Enter');
 await eventually(() => assert.equal(entryFile(entryId).publishedAt, '2025-06-01', 'the post is backdated'), 20000);
@@ -397,6 +400,10 @@ await eventually(async () => assert.equal(await win.locator('.insp-image-pop').c
 assert.equal(featuredNow(), glazeId, 'the same photo stays the featured image');
 assert.equal((await snapshot()).history.entries.filter((e) => e.applied).length, stepsBefore, 'and no undo step is added');
 await postPublish.click();
+// Still without an excerpt, Publish asks first (#3032).
+const review = win.getByRole('dialog', { name: 'Publish this post as it is?' });
+await eventually(async () => assert.equal(await review.isVisible(), true, 'Publish reviews what is missing'), 20000);
+await review.getByRole('button', { name: 'Publish anyway' }).click();
 await eventually(() => assert.equal(entryFile(entryId).draft, false, 'the post is published'), 20000);
 // Published is the unmarked state: the row's Draft badge goes.
 await eventually(async () => assert.equal(await win.locator('.post-row .post-status').count(), 0, 'a published post carries no status badge'));

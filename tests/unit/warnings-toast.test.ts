@@ -12,7 +12,8 @@ interface Toast {
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load("../../src/renderer/src/store")) as {
-  warningsToast: (done: "Saved" | "Created", warnings: string[]) => void;
+  warningsToast: (done: "Saved" | "Created", warnings: string[], key?: string) => void;
+  clearWarningsToast: (key: string) => void;
   getState: () => { toasts: Toast[] };
   setState: (s: object) => void;
 };
@@ -49,6 +50,26 @@ describe("the same warnings said again", () => {
   it("replace the earlier notice instead of stacking", () => {
     store.warningsToast("Saved", ["a", "b"]);
     store.warningsToast("Saved", ["a", "b"]);
+    expect(store.getState().toasts).toHaveLength(1);
+  });
+});
+
+describe("a later clean save (#3186)", () => {
+  it("takes down the warnings notice the earlier save of that component left", () => {
+    store.warningsToast("Saved", ["a", "b"], "card");
+    store.clearWarningsToast("card");
+    expect(store.getState().toasts).toHaveLength(0);
+  });
+
+  it("leaves another component's notice, and is a no-op with nothing shown", () => {
+    store.warningsToast("Saved", ["a"], "hero");
+    store.clearWarningsToast("card");
+    expect(store.getState().toasts).toHaveLength(1);
+  });
+
+  it("replaces a component's earlier notice when it saves with different warnings", () => {
+    store.warningsToast("Saved", ["a"], "card");
+    store.warningsToast("Saved", ["b", "c"], "card");
     expect(store.getState().toasts).toHaveLength(1);
   });
 });

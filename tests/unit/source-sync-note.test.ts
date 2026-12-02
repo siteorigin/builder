@@ -3,6 +3,8 @@
  * then with why and when the last one succeeded, until a sync succeeds again, and a way to try again; before its first
  * sync, that it is only connected.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createElement, type FunctionComponent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -48,6 +50,12 @@ describe('a synced collection’s note', () => {
     expect(text(html({ status: { lastFailure: { at: FAILED, code: 'something-new' } } }))).toContain('The source could not be read. Its entries are from an earlier sync.');
     // Connected, its first sync failed: it has nothing from the source yet.
     expect(text(html({ attached: false, status: { lastFailure: { at: FAILED, code: 'unapproved' } } }))).toMatch(/^The first sync from Stock API failed on .+\. Its settings need saving again in Source settings before it signs in\. It has no entries from the source yet\.Try again$/);
+  });
+
+  it('stacks Try again below a failed sync’s message so the message keeps the note’s width (#3187)', () => {
+    const css = readFileSync(resolve('src/renderer/src/panels/PostsPanel.css'), 'utf8');
+    expect(css).toMatch(/\.posts-source-note\.is-failed\s*\{\s*flex-wrap:\s*wrap/);
+    expect(css).toMatch(/\.posts-source-note\.is-failed > \.posts-source-text\s*\{[^}]*flex:\s*1 1 calc\(100% -/);
   });
 
   it('asks for a first sync of a source only connected, and says so while one runs', () => {

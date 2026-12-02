@@ -325,6 +325,11 @@ export interface State {
    * list's head.
    */
   contentCollection: string | null;
+  /**
+   * Whether the Content sidebar shows its top level, the project's collections, rather than one collection's entries
+   * (lib/actions showContentIndex). An entry may stay open in the writer beside it.
+   */
+  contentIndex: boolean;
   /** Whether the Posts workspace shows its writer, or the post on the canvas as visitors see it. */
   postView: 'write' | 'preview';
   /**
@@ -696,6 +701,7 @@ const live = create<State>((set) => ({
   pageReveal: null,
   post: null,
   contentCollection: null,
+  contentIndex: false,
   postView: 'write',
   postPreviewAt: null,
   sitePreviewAt: null,
@@ -1594,10 +1600,24 @@ export function errorText(e: unknown): string {
 
 /** What a check's warnings say, every one of them: the notice stays until it is dismissed, since a warning cut to the
  *  first, or gone in four seconds, cannot be read or fixed. */
-export function warningsToast(done: 'Saved' | 'Created', warnings: string[]): void {
+export function warningsToast(done: 'Saved' | 'Created', warnings: string[], key?: string): void {
   const n = warnings.length;
+  if (key) clearWarningsToast(key);
   const head = `${done} with ${n} warning${n === 1 ? '' : 's'}.`;
-  toast(n === 1 ? `${head} ${warnings[0]}` : `${head}\n${warnings.map((w) => `• ${w}`).join('\n')}`, 'info', undefined, true);
+  const id = toastWithId(n === 1 ? `${head} ${warnings[0]}` : `${head}\n${warnings.map((w) => `• ${w}`).join('\n')}`, 'info', undefined, true);
+  if (key) warningToasts.set(key, id);
+}
+
+/** The warnings notice last shown for `key` (a component), so a later save of it can take it down. */
+const warningToasts = new Map<string, number>();
+
+/** A save of `key` that came back clean (or fixed) retires the warnings notice its earlier save left, which stays
+ *  until dismissed and would otherwise keep saying what has been fixed. */
+export function clearWarningsToast(key: string): void {
+  const id = warningToasts.get(key);
+  if (id === undefined) return;
+  warningToasts.delete(key);
+  dismissToast(id);
 }
 
 let toastId = 0;

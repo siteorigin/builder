@@ -1489,10 +1489,10 @@ export interface AiEvent {
 
 /**
  * The editor's views the assistant can open when the author asks it to, each needing nothing named (open_in_editor,
- * #1406, #1937): the sidebar's panels, Site styles, Site settings and its Redirects, and the dialogs. The code workspace only with
- * Developer mode on.
+ * #1406, #1937): the sidebar's panels, Site styles, Site settings and its Redirects, and the dialogs. The code workspace, and Site settings'
+ * API endpoints with their environment variables (#3062), only with Developer mode on.
  */
-export const EDITOR_VIEWS = ['site_styles', 'site_settings', 'seo', 'content', 'pages', 'layers', 'insert', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'client_review', 'share', 'redirects', 'code_workspace'] as const;
+export const EDITOR_VIEWS = ['site_styles', 'site_settings', 'seo', 'content', 'pages', 'layers', 'insert', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'client_review', 'share', 'redirects', 'api_endpoints', 'code_workspace'] as const;
 export type EditorView = (typeof EDITOR_VIEWS)[number];
 
 /**

@@ -398,6 +398,23 @@ describe('collection tools for every model', () => {
     expect((await tool(h, 'list_collection_entries', { collectionId: 'posts' })).ok).toBe(false);
   });
 
+  it('reads a link field to a category’s archive as it writes one, so sending it back keeps the archive (#3140)', async () => {
+    const start = applyOperations(blog(), [
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Soil' },
+      { type: 'collection.update', collectionId: 'posts', fields: { more: { type: 'link', label: 'More' } } }
+    ] as EditOperation[]).state;
+    const { h, now } = host(start);
+    const set = (value: unknown) => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', values: [{ field: 'more', value }] });
+    const soil = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil' } };
+    expect((await set('collection:posts/categories/soil')).ok).toBe(true);
+    expect(entry(now(), 'en_spring').values.more).toEqual(soil);
+    const read = (await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content as unknown as { values: Array<{ field: string; value: unknown }> };
+    const shown = read.values.find((v) => v.field === 'more')!.value;
+    expect(shown).toBe('collection:posts/categories/soil');
+    expect((await set({ link: shown, newTab: true })).ok).toBe(true);
+    expect(entry(now(), 'en_spring').values.more).toEqual({ ...soil, newTab: true });
+  });
+
   it('sets an audio field from an ID or an address, and takes back the value it reads (#2207)', async () => {
     const rec: AssetRecord = { id: 'a_rec', name: 'Episode', file: 'static/assets/episode-1a2b3c4d.mp3', mime: 'audio/mpeg', bytes: 10, hash: 'h', kind: 'audio', createdAt: '' };
     const s = blog();

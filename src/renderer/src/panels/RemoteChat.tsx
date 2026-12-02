@@ -21,7 +21,7 @@ import { Tooltip } from '../components/Tooltip';
 import { CopyText } from '../components/CopyText';
 import { ImageChoices } from '../components/ChatImages';
 import { QuestionChoice } from '../components/QuestionChoice';
-import { boundaryOf, FOLLOW_PX, selectsPart, GUEST_WIDEN_NOTE, Locations, Md, openChange, outcome, PHASE, sizeToFit, StripParts } from './Chat';
+import { boundaryOf, FOLLOW_PX, selectsPart, widenNoteFor, Locations, Md, openChange, outcome, PHASE, sizeToFit, StripParts } from './Chat';
 import './Chat.css';
 import './RemoteChat.css';
 
@@ -169,7 +169,7 @@ export function RemoteChat() {
       return;
     }
     lastRun.current = running.runId;
-    if (asking) say(`${running.runId}:q:${asking.question.id}`, `The AI needs your answer. ${asking.question.text}${asking.question.widen ? ` ${GUEST_WIDEN_NOTE}` : ''}`);
+    if (asking) say(`${running.runId}:q:${asking.question.id}`, `The AI needs your answer. ${asking.question.text}${asking.question.widen ? ` ${widenNoteFor(asking.question, true)}` : ''}`);
     else if (stoppingNow) say(`${running.runId}:stopping`, running.ask ? 'Stopping the question.' : 'Stopping. Its changes are being undone.');
     // Answered, it goes back to work, and says how far it may now reach when the answer widened it.
     else if (running.answers?.length) {
@@ -577,7 +577,7 @@ export function RemoteChat() {
           {/* What yes allows is said right under the question, before how to answer it and before it is given. */}
           {asking.question.widen && (
             <p className="question-scope" id="remote-question-scope">
-              <Globe aria-hidden="true" /> {GUEST_WIDEN_NOTE}
+              <Globe aria-hidden="true" /> {widenNoteFor(asking.question, true)}
             </p>
           )}
           <p className="question-hint" id="remote-question-hint">

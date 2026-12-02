@@ -383,6 +383,42 @@ describe('an AI run’s endpoint files', () => {
     expect(has(dir, '.siteorigin/sessions/active-run.json')).toBe(false);
   });
 
+  it('never bring back an endpoint the run deleted beside one made for its route since, when stopped or after a crash (#3062)', async () => {
+    const QUOTE_TS = 'src/routes/api/quote/+server.ts';
+    for (const how of ['stopped', 'crash'] as const) {
+      const { dir, s } = await make();
+      put(dir, QUOTE, 'v1');
+      await s.beginRun(`run_${how}`);
+      expect(await s.writeRunFiles(`run_${how}`, [{ path: QUOTE, expected: 'v1', next: null }])).toEqual({ ok: true });
+      expect(has(dir, QUOTE)).toBe(false);
+      // The author's editor makes the route again, in the other language, while the run is still going.
+      put(dir, QUOTE_TS, 'export const GET = () => new Response("mine");');
+      if (how === 'stopped') expect(await s.abortRun()).toEqual({ restored: false, kept: [QUOTE] });
+      else {
+        await s.releaseLock();
+        const again = await reopen(dir);
+        expect(again.recoveryNotes.join(' ')).toContain(QUOTE);
+      }
+      expect(has(dir, QUOTE)).toBe(false);
+      expect(text(dir, QUOTE_TS)).toBe('export const GET = () => new Response("mine");');
+    }
+    // The run's own remake of the route, in the other language, goes as the deleted one comes back.
+    for (const how of ['stopped', 'crash'] as const) {
+      const { dir, s } = await make();
+      put(dir, QUOTE, 'v1');
+      await s.beginRun(`run_own_${how}`);
+      expect(await s.writeRunFiles(`run_own_${how}`, [{ path: QUOTE, expected: 'v1', next: null }])).toEqual({ ok: true });
+      expect(await s.writeRunFiles(`run_own_${how}`, [{ path: QUOTE_TS, expected: null, next: 'export const GET = () => {};' }])).toEqual({ ok: true });
+      if (how === 'stopped') expect(await s.abortRun()).toEqual({ restored: true });
+      else {
+        await s.releaseLock();
+        await reopen(dir);
+      }
+      expect(text(dir, QUOTE)).toBe('v1');
+      expect(has(dir, QUOTE_TS)).toBe(false);
+    }
+  });
+
   it('keep a run that changed only endpoint files when a crash stops it after its step was decided', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_decided');

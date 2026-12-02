@@ -207,8 +207,20 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     const names = await items('courses');
     expect(names.some((t) => t.startsWith('Export as a spreadsheet') && t.includes('to read in a spreadsheet'))).toBe(true);
     expect(names.some((t) => /^Import/.test(t))).toBe(false);
-    expect(await page.getByText('Courses has no entries yet.').count()).toBe(1);
+    expect(await page.getByText('No courses yet.').count()).toBe(1);
     expect(await page.getByTestId('records-import-empty').count()).toBe(0);
+  });
+
+  it('a collection connected to a source, before its first sync, offers no manual Add or import in its empty state (#3187)', async () => {
+    const s = site();
+    delete s.collections.courses.entries.en_summer01;
+    s.sources = { feed: { id: 'feed', name: 'Course feed', collectionId: 'courses' } } as unknown as ProjectState['sources'];
+    await mount(s, 'courses');
+    await expect.poll(() => page.getByText('No courses yet.').count()).toBe(1);
+    expect(await page.getByRole('button', { name: /Add the first/ }).count()).toBe(0);
+    expect(await page.getByTestId('records-import-empty').count()).toBe(0);
+    expect(await page.getByRole('button', { name: /^Import/ }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Sync now' }).count()).toBe(1);
   });
 
   it('a synced collection of records with entries offers no import either', async () => {

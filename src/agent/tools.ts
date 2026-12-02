@@ -39,6 +39,9 @@ import {
   DECLARE_ENDPOINT_VARIABLES_ARGS,
   DECLARE_ENDPOINT_VARIABLES_BRIEF,
   DECLARE_ENDPOINT_VARIABLES_DESCRIPTION,
+  DELETE_ENDPOINT_ARGS,
+  DELETE_ENDPOINT_BRIEF,
+  DELETE_ENDPOINT_DESCRIPTION,
   LIST_ENDPOINTS_ARGS,
   LIST_ENDPOINTS_BRIEF,
   LIST_ENDPOINTS_DESCRIPTION,
@@ -47,6 +50,7 @@ import {
   READ_ENDPOINT_DESCRIPTION,
   runCreateEndpoint,
   runDeclareEndpointVariables,
+  runDeleteEndpoint,
   runListEndpoints,
   runReadEndpoint,
   runTestEndpoint,
@@ -128,9 +132,9 @@ const openViewText = (sources: boolean) =>
 const openCollectionText = (sources: boolean) =>
   `For entry, optional: the collection it is in, by ID or name. For entry_layout and archive_layout: the collection whose layout opens, by ID or name.${sources ? ' For source_settings: the collection whose Connect external source opens. For import_posts, optional: the collection of articles the posts go into (default Posts).' : ''}`;
 const openDescription = (sources: boolean) =>
-  `Open something in the editor for the author, as its own control does, when they ask to go to, open, show or select it: an entry of a collection in Content (view "entry", target its ID, address or title, collection to narrow it), a section on a page, selected and scrolled into view (view "section", target its node ID or name, page when they name another page), a page's outline of headings (view "outline", page when they name one; never layers for it), Find and replace (view "find_replace", query the words to look for when they named any), one of the project's own components in Component Studio (view "component_studio", target its ID or name), a collection's layout on the canvas (view "entry_layout" for the layout its entries' pages show, "archive_layout" for its index layout, collection its ID or name), a page's own settings in the Inspector (view "page_settings", page) or its Search & sharing settings (view "page_seo", page; the SEO view is "seo"), ${sources ? 'a collection\'s Connect external source, where its source and the secrets it signs in with are set (view "source_settings", collection), the import of posts (view "import_posts", importKind "wordpress" for a WordPress export file, "markdown" for a folder of Markdown posts, collection the collection of articles they go into when the author names one), ' : ''}or a view: site_styles, site_settings (Site settings: the site name, default search description, Public URL, language, favicon, sharing image and publisher, and the groups for search visibility, site search, redirects, integrations and code, deployment and API endpoints, and visitor text and the not-found page), seo (the SEO view), content, pages, layers, insert (the Insert panel), assets, settings, project_health, history, versions, project_brief (the project summary, AI working notes, handover note and design lock, in Site settings > Project), export (the Publish dialog, which holds Publish to web and Export files), client_review (Client review pages, in Publish › Export files), share (the Share menu), redirects (Redirects, in Site settings) or code_workspace (the code workspace, with Developer mode on). It changes nothing in the site. Publish, Client review pages and Share only open: the author chooses the folder, publishes, captures or starts sharing there. Find and replace only opens: it replaces nothing. ${sources ? 'import_posts only opens: the author chooses the file and confirms. ' : ''}When nothing is found, or several things fit, nothing opens: say so, or ask which one. Say it was opened only after this succeeds.`;
+  `Open something in the editor for the author, as its own control does, when they ask to go to, open, show or select it: an entry of a collection in Content (view "entry", target its ID, address or title, collection to narrow it), a section on a page, selected and scrolled into view (view "section", target its node ID or name, page when they name another page), a page's outline of headings (view "outline", page when they name one; never layers for it), Find and replace (view "find_replace", query the words to look for when they named any), one of the project's own components in Component Studio (view "component_studio", target its ID or name), a collection's layout on the canvas (view "entry_layout" for the layout its entries' pages show, "archive_layout" for its index layout, collection its ID or name), a page's own settings in the Inspector (view "page_settings", page) or its Search & sharing settings (view "page_seo", page; the SEO view is "seo"), ${sources ? 'a collection\'s Connect external source, where its source and the secrets it signs in with are set (view "source_settings", collection), the import of posts (view "import_posts", importKind "wordpress" for a WordPress export file, "markdown" for a folder of Markdown posts, collection the collection of articles they go into when the author names one), ' : ''}or a view: site_styles, site_settings (Site settings: the site name, default search description, Public URL, language, favicon, sharing image and publisher, and the groups for search visibility, site search, redirects, integrations and code, deployment and API endpoints, and visitor text and the not-found page), seo (the SEO view), content, pages, layers, insert (the Insert panel), assets, settings, project_health, history, versions, project_brief (the project summary, AI working notes, handover note and design lock, in Site settings > Project), export (the Publish dialog, which holds Publish to web and Export files), client_review (Client review pages, in Publish › Export files), share (the Share menu), redirects (Redirects, in Site settings), api_endpoints (API endpoints, in Site settings > Deployment and API endpoints, where the author types the local values of the endpoints' environment variables; with Developer mode on) or code_workspace (the code workspace, with Developer mode on). It changes nothing in the site. Publish, Client review pages and Share only open: the author chooses the folder, publishes, captures or starts sharing there. Find and replace only opens: it replaces nothing. ${sources ? 'import_posts only opens: the author chooses the file and confirms. ' : ''}When nothing is found, or several things fit, nothing opens: say so, or ask which one. Say it was opened only after this succeeds.`;
 const openBrief = (sources: boolean) =>
-  `Open an entry (view "entry", target, collection), a section (view "section", target, page), a page outline (view "outline", page), Find and replace (view "find_replace", query), a component (view "component_studio", target), a collection layout (view "entry_layout" or "archive_layout", collection), a page's settings (view "page_settings" or "page_seo", page)${sources ? ', a collection\'s source settings (view "source_settings", collection), the posts import (view "import_posts", importKind)' : ''} or an editor view (site_styles, site_settings, seo, content, pages, layers, insert, assets, settings, project_health, history, versions, project_brief, export, client_review, share, redirects, code_workspace) when the author asks; changes nothing. Not found or several fit: say so or ask.`;
+  `Open an entry (view "entry", target, collection), a section (view "section", target, page), a page outline (view "outline", page), Find and replace (view "find_replace", query), a component (view "component_studio", target), a collection layout (view "entry_layout" or "archive_layout", collection), a page's settings (view "page_settings" or "page_seo", page)${sources ? ', a collection\'s source settings (view "source_settings", collection), the posts import (view "import_posts", importKind)' : ''} or an editor view (site_styles, site_settings, seo, content, pages, layers, insert, assets, settings, project_health, history, versions, project_brief, export, client_review, share, redirects, api_endpoints, code_workspace) when the author asks; changes nothing. Not found or several fit: say so or ask.`;
 
 export const TOOL_ARGS = {
   read_project: z.object({
@@ -301,6 +305,7 @@ export const TOOL_ARGS = {
   read_endpoint: READ_ENDPOINT_ARGS,
   create_endpoint: CREATE_ENDPOINT_ARGS,
   update_endpoint: UPDATE_ENDPOINT_ARGS,
+  delete_endpoint: DELETE_ENDPOINT_ARGS,
   declare_endpoint_variables: DECLARE_ENDPOINT_VARIABLES_ARGS,
   test_endpoint: TEST_ENDPOINT_ARGS,
   update_project_brief: UPDATE_BRIEF_ARGS,
@@ -437,6 +442,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   read_endpoint: READ_ENDPOINT_DESCRIPTION,
   create_endpoint: CREATE_ENDPOINT_DESCRIPTION,
   update_endpoint: UPDATE_ENDPOINT_DESCRIPTION,
+  delete_endpoint: DELETE_ENDPOINT_DESCRIPTION,
   declare_endpoint_variables: DECLARE_ENDPOINT_VARIABLES_DESCRIPTION,
   test_endpoint: TEST_ENDPOINT_DESCRIPTION,
   update_project_brief: UPDATE_BRIEF_DESCRIPTION,
@@ -517,6 +523,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   read_endpoint: READ_ENDPOINT_BRIEF,
   create_endpoint: CREATE_ENDPOINT_BRIEF,
   update_endpoint: UPDATE_ENDPOINT_BRIEF,
+  delete_endpoint: DELETE_ENDPOINT_BRIEF,
   declare_endpoint_variables: DECLARE_ENDPOINT_VARIABLES_BRIEF,
   test_endpoint: TEST_ENDPOINT_BRIEF,
   update_project_brief: UPDATE_BRIEF_BRIEF,
@@ -818,7 +825,7 @@ const SOURCE_CHANGE_TOOLS: ToolName[] = ['connect_external_source', 'sync_extern
  * live-session guest) to a request about endpoints, the reads to a question too, never as part of the general set.
  */
 const ENDPOINT_READS: ToolName[] = ['list_endpoints', 'read_endpoint'];
-const ENDPOINT_TOOLS: ToolName[] = [...ENDPOINT_READS, 'create_endpoint', 'update_endpoint', 'declare_endpoint_variables', 'test_endpoint'];
+const ENDPOINT_TOOLS: ToolName[] = [...ENDPOINT_READS, 'create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'test_endpoint'];
 /** Offered by task mode (see toolsForRun), never as part of the general set. */
 /** The editor's own controls (#1405): offered by toolsForRun when the app can run them, never as part of the general set. */
 const EDITOR_TOOLS: ToolName[] = ['set_preview', 'step_history'];
@@ -851,7 +858,7 @@ const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT
 export const ASK_TOOLS: readonly ToolName[] = ['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'search_site_content', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification'];
 /** inspect_layout as a small model's question has it: the whole page at a width, never chosen elements. */
 const ASK_FOCUSED_INSPECT_BRIEF = 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots.';
-export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'restore_version', 'write_source_converter', ...SOURCE_CHANGE_TOOLS, 'create_endpoint', 'update_endpoint', 'declare_endpoint_variables', 'update_project_brief', 'update_project_tasks', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS, 'pin_note', 'resolve_notes']);
+export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'restore_version', 'write_source_converter', ...SOURCE_CHANGE_TOOLS, 'create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'update_project_brief', 'update_project_tasks', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS, 'pin_note', 'resolve_notes']);
 
 /** Below this window a model only gets the focused tools: the general operation schema alone would crowd it out. */
 export { FOCUSED_WINDOW_TOKENS };
@@ -1964,6 +1971,7 @@ const VIEW_LABELS: Record<EditorView, string> = {
   client_review: 'Client review pages, in Publish › Export files',
   share: 'the Share menu',
   redirects: 'Redirects, in Site settings',
+  api_endpoints: 'API endpoints, in Site settings > Deployment and API endpoints',
   code_workspace: 'the code workspace'
 };
 
@@ -2072,6 +2080,13 @@ function runOpenInEditor(a: z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state
   // Redirects, one of the site's own (#2896), does not open.
   if (view === 'site_settings' && contentModeOn(state)) return opened({ kind: 'view', view }, { view, label: VIEW_LABELS[view] }, `${asked} Content mode protects the site’s design, so only its Project group shows: the site’s own settings come back once the author unlocks design editing.`);
   if (view === 'redirects' && contentModeOn(state)) return toolError('INVALID_ARGUMENT', 'Redirects are closed while Content mode protects the site’s design. Nothing was opened: tell the author they can unlock design editing to change them.');
+  // The site's own server code and the values it reads (#3062): the project owner's, with Developer mode on, as the panel is.
+  if (view === 'api_endpoints') {
+    if (!developer) return toolError('INVALID_ARGUMENT', 'API endpoints show only with Developer mode on. Nothing was opened: tell the author they can turn it on in Settings > General (you cannot).');
+    if (host.delegated?.()) return toolError('INVALID_ARGUMENT', 'API endpoints and their variables belong to the project\'s own computer, not a live session. Nothing was opened.', { recoverable: false });
+    if (contentModeOn(state)) return toolError('INVALID_ARGUMENT', 'API endpoints are closed while Content mode protects the site’s design. Nothing was opened: tell the author they can unlock design editing to reach them.');
+    return opened({ kind: 'view', view }, { view, label: VIEW_LABELS[view] }, `${asked} Its API endpoints are open, with the environment variables: the author types each local value there. You never see values.`);
+  }
   if (view === 'code_workspace' && !developer) return toolError('INVALID_ARGUMENT', 'The code workspace opens only with Developer mode on. Nothing was opened: tell the author they can turn it on in Settings > General (you cannot).');
   const only = view === 'export' ? ' Nothing was exported: the author chooses where it goes and starts it there.' : view === 'client_review' ? ' Nothing was captured: the author makes the pages there.' : view === 'share' ? ' Nothing was shared: the author starts sharing there.' : '';
   return opened({ kind: 'view', view }, { view, label: VIEW_LABELS[view] }, `${asked}${only}`);
@@ -3055,6 +3070,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       return runCreateEndpoint(args as z.infer<typeof CREATE_ENDPOINT_ARGS>, host);
     case 'update_endpoint':
       return runUpdateEndpoint(args as z.infer<typeof UPDATE_ENDPOINT_ARGS>, host);
+    case 'delete_endpoint':
+      return runDeleteEndpoint(args as z.infer<typeof DELETE_ENDPOINT_ARGS>, host);
     case 'declare_endpoint_variables':
       return runDeclareEndpointVariables(args as z.infer<typeof DECLARE_ENDPOINT_VARIABLES_ARGS>, host);
     case 'test_endpoint':

@@ -277,6 +277,20 @@ export function pluralNoun(noun: string): string {
   return `${noun}s`;
 }
 
+/** "category", "tag", or "term" for any other grouping. */
+export const termNoun = (taxonomyId: string) => (taxonomyId === 'categories' ? 'category' : taxonomyId === 'tags' ? 'tag' : 'term');
+
+/** How many entries of a collection, by its own name for one ("1 post", "3 projects"). */
+export function entriesCount(collection: Pick<Collection, 'settings'> | undefined, n: number): string {
+  const noun = entryNounLower(collection);
+  return `${n} ${n === 1 ? noun : pluralNoun(noun)}`;
+}
+
+/** What a grouping's empty list in the terms manager says, naming the collection's own entries ("…while writing a project"). */
+export function termsEmptyNote(collection: Pick<Collection, 'settings'> | undefined, taxonomy: { id: string; label: string }): string {
+  return `No ${taxonomy.label.toLowerCase()} yet. Add the first one above, or type a new ${termNoun(taxonomy.id)} while writing ${withArticle(entryNounLower(collection))}.`;
+}
+
 /** Whether a collection holds dated articles (the blog, or another editorial one): drawn with a newspaper wherever it is shown, and anything else as a page of its own. */
 export const isArticleCollection = (collection: Pick<Collection, 'settings'> | undefined) => !!collection && (collection.settings.id === POSTS_COLLECTION_ID || collectionKind(collection.settings) === 'editorial');
 
@@ -294,14 +308,15 @@ export function previewShowingNote(collection: Pick<Collection, 'settings'> | un
 /**
  * What the Content workspace says while a collection is shown with no entry open, as the writer and the Inspector both
  * say it: its first entry (an empty collection, with the verb its own button uses), or one to choose. A synced
- * collection's entries are made at its source, so it never offers a new one.
+ * collection's entries are made at its source, so it never offers a new one, and nor does it to someone who can't add
+ * one (`canAdd`: a live session's viewer, a project open read-only).
  */
-export function nothingOpenNote(collection: Collection): string {
+export function nothingOpenNote(collection: Collection, canAdd = true): string {
   const noun = entryNounLower(collection);
   const name = collection.settings.name;
   if (!Object.keys(collection.entries).length)
-    return isReadOnlyCollection(collection) ? `Nothing in ${name} yet: its entries come from its source.` : `Nothing in ${name} yet. ${collection.settings.id === POSTS_COLLECTION_ID ? 'Write' : 'Add'} the first ${noun} from the sidebar.`;
-  return isReadOnlyCollection(collection) ? `Choose ${withArticle(noun)} in the list.` : `Choose ${withArticle(noun)} in the list, or start a new one.`;
+    return isReadOnlyCollection(collection) ? `Nothing in ${name} yet: its entries come from its source.` : canAdd ? `Nothing in ${name} yet. ${collection.settings.id === POSTS_COLLECTION_ID ? 'Write' : 'Add'} the first ${noun} from the sidebar.` : `Nothing in ${name} yet.`;
+  return isReadOnlyCollection(collection) || !canAdd ? `Choose ${withArticle(noun)} in the list.` : `Choose ${withArticle(noun)} in the list, or start a new one.`;
 }
 
 /**

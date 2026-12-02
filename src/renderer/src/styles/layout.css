@@ -174,6 +174,21 @@
   .list-peek { position: fixed; z-index: var(--z-peek); display: flex; flex-direction: column; gap: 1px; padding: 6px 9px; border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); color: var(--text); pointer-events: none; }
   .list-peek-title { font-weight: 500; overflow-wrap: anywhere; }
   .list-peek-route { font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
+  /* A preview card (Content's entries): the picture across its top, then the title, its status line and opening words. */
+  .list-peek.rich { gap: 4px; padding: 0 0 10px; overflow: hidden; }
+  .list-peek.rich > span:not(.list-peek-media) { padding-inline: 12px; }
+  .list-peek.rich > .list-peek-title:first-child { padding-top: 10px; }
+  .list-peek.rich .list-peek-title { font-size: 14px; line-height: 20px; font-weight: 600; }
+  .list-peek-media { display: block; aspect-ratio: 16 / 9; margin-bottom: 6px; background: var(--active); border-bottom: 1px solid var(--border); overflow: hidden; }
+  .list-peek-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .list-peek-media.tall { aspect-ratio: 4 / 3; }
+  .list-peek-media.tall img { object-position: 50% 18%; }
+  /* A preview card can be pointed at, to read it (the pointer crossing to it keeps it). */
+  .list-peek.reachable { pointer-events: auto; cursor: default; }
+  .list-peek-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12px; line-height: 18px; color: var(--text-2); }
+  .list-peek-meta .badge { height: 18px; padding: 0 6px; }
+  .list-peek-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; font-size: 12px; line-height: 17px; color: var(--text-2); overflow-wrap: anywhere; }
+  .list-peek.rich .list-peek-route { margin-top: 2px; color: var(--text-3); }
   .list-section { padding: 12px 14px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
   .list-section svg { width: 13px; height: 13px; color: var(--text-3); }
   .tree-toggle { width: 24px; height: 24px; margin: 0 -6px 0 -8px; display: grid; place-items: center; border: 0; border-radius: var(--r-xs); background: none; padding: 0; color: var(--text-3); flex: none; }

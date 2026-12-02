@@ -17,7 +17,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { createAgentEndpoints } from '../../src/main/project/agent-endpoints';
 import { Orchestrator } from '@agent/orchestrator';
 import { asksForEndpoint, toolsForRun } from '@agent/tools';
-import { CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_ARGS, saveQuestion, UPDATE_ENDPOINT_ARGS } from '@agent/endpoint-tools';
+import { CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_ARGS, deleteDetail, MAX_REVIEW_CHARS, saveQuestion, UPDATE_ENDPOINT_ARGS } from '@agent/endpoint-tools';
 import { endpointGuidance } from '@agent/orchestrator';
 import { endpointSyntax } from '../../src/main/project/agent-endpoints';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
@@ -176,7 +176,7 @@ describe('in an AI turn with Developer mode on', () => {
     const steps = s.historyInfo().entries.length;
     const runId = await send('Add a /api/solar-lead endpoint that sends each lead to our CRM');
     expect(adapter.requests).toHaveLength(5);
-    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(expect.arrayContaining(['list_endpoints', 'read_endpoint', 'create_endpoint', 'update_endpoint', 'declare_endpoint_variables', 'test_endpoint']));
+    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(expect.arrayContaining(['list_endpoints', 'read_endpoint', 'create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'test_endpoint']));
     expect(adapter.requests[0].system + JSON.stringify(adapter.requests[0].items)).toMatch(/\$app\/env\/private/);
     // The author was asked, in the app's words, before the save and before the request, and could save nothing of
     // their own while each waited: what they allow is exactly what they were shown.
@@ -253,6 +253,98 @@ describe('in an AI turn with Developer mode on', () => {
   });
 });
 
+describe('deleting an endpoint (#3062)', () => {
+  const NESTED = 'src/routes/api/leads/solar/+server.ts';
+  it('deletes one the author allows, shown its route, file and code, as one History step Undo takes back', async () => {
+    const { dir, s } = await project();
+    put(dir, NESTED, LEAD_CODE);
+    const adapter = new FakeAdapter([
+      () => [call('c1', 'read_endpoint', { file: NESTED })],
+      (req) => [call('c2', 'delete_endpoint', { file: NESTED, expectedHash: lastResult(req).hash })],
+      (req) => {
+        expect(lastResult(req)).toMatchObject({ ok: true, deleted: NESTED, route: '/api/leads/solar' });
+        return finish('Deleted /api/leads/solar.');
+      }
+    ]);
+    const { orch, send, questions, result } = orchestrator(s, adapter);
+    const steps = s.historyInfo().entries.length;
+    const runId = await send('Delete the /api/leads/solar endpoint, it is obsolete');
+    const [ask] = questions();
+    expect(ask.text).toContain('/api/leads/solar');
+    expect(ask.text).toContain(NESTED);
+    expect(ask.choices).toEqual(['Delete it', 'Keep it']);
+    expect(ask.answered).toBe('Delete it');
+    expect(ask.detail).toContain("- \tconst r = await fetch('https://api.crm.example/v1/leads'");
+    // The file goes, and the folders it leaves empty with it, never src/routes/api itself.
+    expect(existsSync(join(dir, NESTED))).toBe(false);
+    expect(existsSync(join(dir, 'src/routes/api/leads'))).toBe(false);
+    expect(existsSync(join(dir, 'src/routes/api'))).toBe(true);
+    expect(result()).toMatchObject({ status: 'completed', canUndo: true });
+    expect(result()!.changes.map((c) => c.label)).toEqual([`Deleted the /api/leads/solar endpoint (${NESTED})`]);
+    expect(s.historyInfo().entries.slice(steps).map((e) => e.runId)).toEqual([runId]);
+    expect(await orch.undoTurn(runId)).toEqual({ ok: true });
+    expect(readFileSync(join(dir, NESTED), 'utf8')).toBe(LEAD_CODE);
+  });
+
+  it('deletes nothing the author keeps, or that changed since it was read, before or while the author is asked', async () => {
+    const { dir, s } = await project();
+    put(dir, LEAD, LEAD_CODE);
+    // Kept: nothing goes, and the model is told not to ask again.
+    const kept = new FakeAdapter([
+      () => [call('c1', 'read_endpoint', { file: LEAD })],
+      (req) => [call('c2', 'delete_endpoint', { file: LEAD, expectedHash: lastResult(req).hash })],
+      (req) => {
+        expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', recoverable: false } });
+        return finish('Kept it.');
+      }
+    ]);
+    const first = orchestrator(s, kept, { answer: (c) => c[1] });
+    await first.send('Delete the /api/solar-lead endpoint');
+    expect(first.questions()[0].answered).toBe('Keep it');
+    expect(readFileSync(join(dir, LEAD), 'utf8')).toBe(LEAD_CODE);
+    expect(first.result()?.status).toBe('no-changes');
+
+    // Changed after it was read: refused before the author is asked.
+    const stale = new FakeAdapter([
+      () => [call('c1', 'read_endpoint', { file: LEAD })],
+      (req) => {
+        writeFileSync(join(dir, LEAD), LEAD_CODE + '// edited\n');
+        return [call('c2', 'delete_endpoint', { file: LEAD, expectedHash: lastResult(req).hash })];
+      },
+      (req) => {
+        expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+        return finish('It changed.');
+      }
+    ]);
+    const second = orchestrator(s, stale);
+    await second.send('Delete the /api/solar-lead endpoint');
+    expect(second.questions()).toEqual([]);
+    expect(readFileSync(join(dir, LEAD), 'utf8')).toBe(LEAD_CODE + '// edited\n');
+
+    // Changed while the author was being asked: their allowing it deletes nothing, and the new text stays.
+    const racing = new FakeAdapter([
+      () => [call('c1', 'read_endpoint', { file: LEAD })],
+      (req) => [call('c2', 'delete_endpoint', { file: LEAD, expectedHash: lastResult(req).hash })],
+      (req) => {
+        expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+        return finish('It changed.');
+      }
+    ]);
+    const third = orchestrator(s, racing, {
+      answer: (c) => {
+        writeFileSync(join(dir, LEAD), 'export const GET = () => new Response("new");\n');
+        return c[0];
+      }
+    });
+    const steps = s.historyInfo().entries.length;
+    await third.send('Delete the /api/solar-lead endpoint');
+    expect(third.questions()[0].answered).toBe('Delete it');
+    expect(readFileSync(join(dir, LEAD), 'utf8')).toBe('export const GET = () => new Response("new");\n');
+    expect(third.result()?.status).toBe('no-changes');
+    expect(s.historyInfo().entries.length).toBe(steps);
+  });
+});
+
 describe('code that does not parse', () => {
   it('is sent back to the model with where it fails, and the author is never asked about it', async () => {
     const { dir, s } = await project();
@@ -280,7 +372,7 @@ describe('what a model is offered', () => {
     const small = { toolCalling: 'constrained-json' as const, contextWindowTokens: 8000 };
     const names = (r: { tools: Array<{ name: string }> }) => r.tools.map((t) => t.name).filter((n) => n.includes('endpoint'));
     const base = { state: s.state, selection: null, capabilities: caps, codeEnabled: true, definitionOps: true, endpoints: true, endpointRequest: true };
-    expect(names(toolsForRun(base))).toEqual(['list_endpoints', 'read_endpoint', 'create_endpoint', 'update_endpoint', 'declare_endpoint_variables', 'test_endpoint']);
+    expect(names(toolsForRun(base))).toEqual(['list_endpoints', 'read_endpoint', 'create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'test_endpoint']);
     expect(names(toolsForRun({ ...base, ask: true }))).toEqual(['list_endpoints', 'read_endpoint']);
     // A question about one post, layout, selection or component reads that, never the server code.
     expect(names(toolsForRun({ ...base, ask: true, entry: { collectionId: 'posts', entryId: 'en_1' } }))).toEqual([]);
@@ -297,7 +389,7 @@ describe('what a model is offered', () => {
     expect(names(toolsForRun({ ...base, ask: true, endpointRequest: false }))).toEqual([]);
     expect(names(toolsForRun({ ...base, capabilities: small, endpointRequest: false }))).toEqual([]);
     const asked = toolsForRun({ ...base, capabilities: small });
-    expect(names(asked)).toHaveLength(6);
+    expect(names(asked)).toHaveLength(7);
     for (const t of asked.tools.filter((x) => x.name.includes('endpoint'))) {
       expect(findForbiddenShapes(toStrictSchema(t.parameters)), t.name).toEqual([]);
       expect(t.brief, t.name).toBeTruthy();
@@ -366,6 +458,39 @@ describe('the endpoint tools’ host', () => {
     expect(await h.save('src/routes/api/search/+server.js', 'export const GET = () => 1;', now.ok ? now.hash : '')).toMatchObject({ ok: true, endpoint: { route: '/api/search', methods: ['GET'] } });
     expect(readFileSync(join(dir, 'src/routes/api/search/+server.js'), 'utf8')).toBe('export const GET = () => 1;');
     expect(h.changes()).toEqual(['Changed the /api/search endpoint (src/routes/api/search/+server.js)']);
+  });
+
+  it('deletes from its own hash, and lists what the run did overall: nothing for one made then deleted (#3062)', async () => {
+    const { dir, h } = await host();
+    const SEARCH = 'src/routes/api/search/+server.js';
+    put(dir, SEARCH, 'export const GET = () => {};');
+    const read = await h.read(SEARCH);
+    expect(await h.remove(SEARCH, 'f'.repeat(64))).toMatchObject({ ok: false, conflict: true });
+    expect(await h.remove('src/routes/feed/+server.ts', read.ok ? read.hash : '')).toMatchObject({ ok: false });
+    expect(await h.remove(SEARCH, read.ok ? read.hash : '')).toEqual({ ok: true, file: SEARCH, route: '/api/search' });
+    expect(existsSync(join(dir, SEARCH))).toBe(false);
+    expect(h.changes()).toEqual([`Deleted the /api/search endpoint (${SEARCH})`]);
+    // Made again in the same run, then deleted again: the run started with it and ends without it.
+    const again = await h.create('/api/search', 'js', 'export const GET = () => 2;');
+    expect(again.ok).toBe(true);
+    expect(h.changes()).toEqual([`Changed the /api/search endpoint (${SEARCH})`]);
+    expect(await h.remove(SEARCH, again.ok ? again.hash : '')).toMatchObject({ ok: true });
+    expect(h.changes()).toEqual([`Deleted the /api/search endpoint (${SEARCH})`]);
+    // One the run made and deleted leaves nothing to list.
+    const made = await h.create('/api/quote', 'js', 'export const GET = () => {};');
+    expect(await h.remove('src/routes/api/quote/+server.js', made.ok ? made.hash : '')).toMatchObject({ ok: true });
+    expect(h.changes()).toEqual([`Deleted the /api/search endpoint (${SEARCH})`]);
+  });
+
+  it('shows the code of an endpoint about to be deleted, a very long line cut so the rest still shows (#3062)', () => {
+    const detail = deleteDetail(LEAD, `${'x'.repeat(70_000)}\nexport const GET = () => {};\n`);
+    expect(detail.length).toBeLessThan(MAX_REVIEW_CHARS);
+    expect(detail).toContain(`${LEAD}, 2 lines:`);
+    expect(detail).toContain('- export const GET = () => {};');
+    expect(detail).toContain('…');
+    // One that fits is shown whole, its long line too.
+    const fits = `${'y'.repeat(3000)}\nexport const GET = () => {};\n`;
+    expect(deleteDetail(LEAD, fits)).toBe(`${LEAD}, 2 lines:\n- ${'y'.repeat(3000)}\n- export const GET = () => {};`);
   });
 
   it('declares names once, restarting the preview, and leaves the developer’s own declarations', async () => {

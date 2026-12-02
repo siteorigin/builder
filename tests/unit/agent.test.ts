@@ -1061,6 +1061,24 @@ describe('opening entries, sections and editor views, and saving versions, from 
       expect(openings(on.events)).toEqual([{ kind: 'view', view: 'code_workspace' }]);
     });
 
+    it('opens API endpoints at their environment variables only with Developer mode on (#3062)', async () => {
+      expect(asksToOpenInEditor('Take me to the API endpoints')).toBe(true);
+      expect(asksToOpenInEditor('Open Deployment and API endpoints')).toBe(true);
+      expect(asksToOpenInEditor('Show me the environment variables')).toBe(true);
+      expect(asksToOpenInEditor('Add a /api/lead endpoint')).toBe(false);
+      expect(asksToOpenInEditor('Declare CRM_KEY as an environment variable, then take me there')).toBe(true);
+      expect(asksToOpenInEditor('Change the footer to display deployment')).toBe(false);
+      const off = await setup([() => [call('a', 'open_in_editor', { view: 'api_endpoints' })], () => finish('It needs Developer mode.')], { codeEnabled: false });
+      await off.run('Take me to the API endpoints', { mode: 'ask' });
+      expect(offered(off.adapter)).toContain('open_in_editor');
+      expect(lastResult(off.adapter, 1).error.message).toMatch(/only with Developer mode on/);
+      expect(openings(off.events)).toEqual([]);
+      const on = await setup([() => [call('a', 'open_in_editor', { view: 'api_endpoints' })], () => finish('Open.')], { codeEnabled: true });
+      await on.run('Take me to the API endpoints', { mode: 'ask' });
+      expect(openings(on.events)).toEqual([{ kind: 'view', view: 'api_endpoints' }]);
+      expect(JSON.stringify(on.adapter.requests[1].items)).toMatch(/environment variables: the author types each local value there/);
+    });
+
     it("opens a project component in Component Studio by name, and a code one only with Developer mode on", async () => {
       const { session, run, adapter, events } = await setup([() => [call('a', 'open_in_editor', { view: 'component_studio', target: 'the pricing table component' })], () => [call('b', 'open_in_editor', { view: 'component_studio', target: 'Greeting' })], () => finish('Done.')], { codeEnabled: false });
       await withComponents(session);

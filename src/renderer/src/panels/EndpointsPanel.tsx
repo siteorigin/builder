@@ -13,7 +13,7 @@ import { runsOnNode } from '@shared/deploy-target';
 import { api, confirmDialog, markDraft, setState, useStore } from '../store';
 import { CodeEditor } from '../components/CodeEditor';
 import { Field } from '../components/ui';
-import { openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
+import { ENDPOINTS_SHOWN, openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { ENDPOINT_CODE_DRAFT, trackApply } from '../lib/pending';
 
 /** An endpoint open in the editor: the text as saved (`saved`, `hash`) and as edited (`text`). */
@@ -111,7 +111,12 @@ export function EndpointsPanel() {
     // An endpoint added or removed in another editor shows when the author comes back to the app.
     const back = () => void refresh();
     window.addEventListener('focus', back);
-    return () => window.removeEventListener('focus', back);
+    // As Chat brings the author here, an endpoint the AI made or deleted since shows too (#3062).
+    window.addEventListener(ENDPOINTS_SHOWN, back);
+    return () => {
+      window.removeEventListener('focus', back);
+      window.removeEventListener(ENDPOINTS_SHOWN, back);
+    };
   }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openFile = async (ep: EndpointFile) => {
@@ -461,26 +466,55 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
   // Each read or change of the environment in turn: only the latest one's answer is shown, so a slow first read can
   // never take back a variable declared since, nor bring back the mark on an endpoint that imports it (#3050).
   const asked = useRef(0);
+  // A change or reload of the author's under way: Chat's read waits for it, then reads again, so neither answer is lost.
+  const writing = useRef(0);
+  const readLater = useRef(false);
+  const readNow = useRef<() => void>(() => undefined);
+  const wrote = () => {
+    if (--writing.current || !readLater.current) return;
+    readLater.current = false;
+    // Once the author's own answer has been shown, never before it.
+    setTimeout(() => {
+      // Another change of the author's started meanwhile: the read waits for that one too.
+      if (writing.current) readLater.current = true;
+      else readNow.current();
+    }, 0);
+  };
   useEffect(() => {
-    const at = opening;
-    const n = ++asked.current;
-    void api.project
-      .endpointEnvironment(at)
-      .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
-      .then((r) => {
-        if (current.current !== at || asked.current !== n) return;
-        if (r.ok) setEnv(r.environment);
-        else setError(r.message);
-      });
+    const read = () => {
+      const at = opening;
+      const n = ++asked.current;
+      void api.project
+        .endpointEnvironment(at)
+        .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
+        .then((r) => {
+          if (current.current !== at || asked.current !== n) return;
+          if (r.ok) setEnv(r.environment);
+          else setError(r.message);
+        });
+    };
+    readNow.current = read;
+    read();
+    // Read again as Chat brings the author here (#3062): a variable the AI declared since shows, to be given its value.
+    const shown = () => {
+      if (writing.current) readLater.current = true;
+      else read();
+    };
+    window.addEventListener(ENDPOINTS_SHOWN, shown);
+    return () => window.removeEventListener(ENDPOINTS_SHOWN, shown);
   }, [opening]);
   const reload = async () => {
     setBusy(true);
     const at = opening;
     const n = ++asked.current;
+    writing.current++;
     const r = await api.project
       .reloadEndpointEnvironment(at)
       .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        wrote();
+        setBusy(false);
+      });
     if (current.current !== at) return;
     if (r.ok) {
       if (asked.current === n) setEnv(r.environment);
@@ -491,10 +525,14 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
     setBusy(true);
     const at = opening;
     const n = ++asked.current;
+    writing.current++;
     const r = await api.project
       .changeEndpointVariable(c, at)
       .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        wrote();
+        setBusy(false);
+      });
     if (current.current !== at) return false;
     if (!r.ok) {
       setError(r.message);
@@ -515,7 +553,8 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
   };
   return (
     <div className="ep-env" role="group" aria-labelledby="ep-env-label">
-      <div className="ss-group-label" id="ep-env-label">
+      {/* Focusable for Chat's way here (#3062), so the author lands at the variables, not out of the tab order. */}
+      <div className="ss-group-label" id="ep-env-label" tabIndex={-1}>
         Environment variables
       </div>
       <p className="ep-intro">

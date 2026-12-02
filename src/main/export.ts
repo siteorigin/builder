@@ -2495,7 +2495,7 @@ const README_HOSTS: Record<RedirectHost, { notFound: string; redirects: string; 
     notFound: 'Apache and LiteSpeed (the usual cPanel hosting) show it through `.htaccess`, which sets it as the 404 error document,',
     redirects:
       'The rules are in `static/.htaccess`, written for Apache and LiteSpeed (the usual cPanel hosting), with the not-found page as its 404 error document. The build copies the file to `build/.htaccess`: upload it with the rest of `build/` into the folder the website is served from (usually `public_html`, or the sub-folder the site is in, since its addresses already include the sub-folder). Its name starts with a dot, so FTP programs and cPanel’s File Manager hide it unless you turn on hidden files. If the folder already has an `.htaccess`, keep the lines cPanel added to it (Directory Privacy, the PHP version) and replace the rest, such as an old WordPress site’s rewrite rules, with this one’s. Remove an old `index.php` there (left by a WordPress site, say): Apache serves it ahead of `index.html`. A rule `.htaccess` can’t hold (an escaped slash or a quote in its address) is left out, and the export names it. For rules written for another host, choose that host in SiteOrigin Builder (Site settings, under Redirects) and export again.',
-    caching: 'SiteOrigin Builder writes no caching rule for Apache and LiteSpeed: give `_app/immutable/` (with the sub-folder in front when the site is in one) that header with mod_headers, in the host’s own settings or a `.htaccess` of its own in that folder.'
+    caching: 'For Apache and LiteSpeed, `.htaccess` sets that header on `_app/immutable/` (with the sub-folder in front when the site is in one) with mod_headers, and the baseline security headers on every response.'
   }
 };
 

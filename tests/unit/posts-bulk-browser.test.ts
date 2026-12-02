@@ -365,7 +365,12 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
   });
 
   it('narrows the list to a tag, offering each grouping’s terms under its name, and finds posts by their text (#2224)', async () => {
-    const s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' });
+    // A sixth post: Find shows once a list has six.
+    const s = run(
+      blog(),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_six', title: 'Six', publishedAt: '2025-12-01' }
+    );
     s.collections.posts.entries.en_three.terms = { tags: ['kilns'] };
     await mount(s);
     const filter = page.getByRole('combobox', { name: 'Filter by categories and tags' });

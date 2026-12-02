@@ -1,7 +1,7 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, Download, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Square, Trash2, TriangleAlert } from 'lucide-react';
-import { answeredImage, choiceDescription, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
+import { answeredImage, choiceDescription, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ChatQuestion, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { entryLabel, inSentence, postEntryNoun } from '@shared/collections';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
@@ -409,12 +409,23 @@ function checkCounts(r: NonNullable<ChatMessage['result']>): string[] {
 
 /**
  * Said under a scope-widening question, and with it when it is announced: what allowing it does, and for how long
- * (#1412). A live-session guest's turn widens that turn alone: the host's own requests keep their scope.
+ * (#1412). A live-session guest's turn widens that turn alone: the host's own requests keep their scope. When the
+ * question also offers one page alone (`Just Workshop`, #2611, #2904), the note says what each choice allows (#3179):
+ * that page is allowed for this request only, and the conversation's scope stays as it was.
  */
-const widenNote = (conversation: { messages: ChatMessage[] } | null | undefined, messageId: string) =>
-  conversation?.messages.find((m) => m.id === messageId)?.guest ? GUEST_WIDEN_NOTE : 'Allowing it lets this request change the whole site, and later requests in this conversation start from Whole site until you choose something narrower.';
+const widenNote = (conversation: { messages: ChatMessage[] } | null | undefined, question: Pick<ChatQuestion, 'choices'>, messageId: string) =>
+  widenNoteFor(question, !!conversation?.messages.find((m) => m.id === messageId)?.guest);
 /** What allowing a guest's widening question does: that request alone reaches the whole site. */
-export const GUEST_WIDEN_NOTE = 'Allowing it lets this request change the whole site.';
+const GUEST_WIDEN_NOTE = 'Allowing it lets this request change the whole site.';
+/** The page alone a widening question also offers, as its middle choice (orchestrator: yes, that page, no), if any. */
+const singlePageOffered = (question: Pick<ChatQuestion, 'choices'>): string | null => (question.choices.length === 3 ? question.choices[1] : null);
+/** The note under a widening question, for the host's own request or a guest's. */
+export function widenNoteFor(question: Pick<ChatQuestion, 'choices'>, guest: boolean): string {
+  const single = singlePageOffered(question);
+  if (!single) return guest ? GUEST_WIDEN_NOTE : 'Allowing it lets this request change the whole site, and later requests in this conversation start from Whole site until you choose something narrower.';
+  const whole = guest ? 'Allowing the whole site lets this request change any part of it.' : 'Allowing the whole site lets this request change any part of it, and later requests in this conversation start from Whole site until you choose something narrower.';
+  return `${whole} ${single} allows that page alone, for this request only.`;
+}
 
 /** A record without one key, the same record when it has none. */
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -817,7 +828,7 @@ export function Chat() {
       trackedRun.current = activeRunId;
       if (runStatus === 'awaiting-input') {
         // Announced once per question, when it arrives; the composer is already where it is answered.
-        if (asking && askingKey) sayOnce(`${askingKey}:asked`, `The AI needs your answer to continue: ${asking.question.text}${asking.question.widen ? ` ${widenNote(conversation, asking.messageId)}` : ''}`);
+        if (asking && askingKey) sayOnce(`${askingKey}:asked`, `The AI needs your answer to continue: ${asking.question.text}${asking.question.widen ? ` ${widenNote(conversation, asking.question, asking.messageId)}` : ''}`);
       } else if (runStatus === 'stopping') sayOnce(`${activeRunId}:stopping`, runMode === 'ask' ? 'Stopping the question.' : capturing ? 'Stopping the review edition capture. The changes are kept.' : 'Stopping the AI. Its changes are being undone.');
       else {
         // The step the strip names, if one is under way: said once each, in the strip's words.
@@ -2416,7 +2427,7 @@ export function Chat() {
           {/* What yes allows is said right under the question, before how to answer it and before it is given. */}
           {asking.question.widen && (
             <p className="question-scope" id="ai-question-scope">
-              <Globe aria-hidden="true" /> {widenNote(conversation, asking.messageId)}
+              <Globe aria-hidden="true" /> {widenNote(conversation, asking.question, asking.messageId)}
             </p>
           )}
           {/* How to answer sits with the question, ahead of the options, so it is never scrolled out of sight. */}
