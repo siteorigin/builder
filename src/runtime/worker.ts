@@ -38,8 +38,22 @@ const step = (name: PreviewStartStep) => post({ type: 'step', step: name });
 
 type Ws = { send: (p: unknown) => void; on: (event: string, fn: (data: unknown) => void) => void; clients: Set<unknown> };
 let server: { close: () => Promise<void>; ws: Ws; httpServer: unknown } | null = null;
-/** A server a failed start is closing: a stop waits for it, as it would for a server that had started. */
+/** The server of a start that failed, closed once the failure has been said (closeFailedStart). */
+let unclosed: { close: () => Promise<void> } | null = null;
+/** That server closing: a stop waits for it, as it would for a server that had started. */
 let closing: Promise<void> | null = null;
+
+/** Close the server a failed start left listening, whatever its close does: nothing it throws stands for the cause. */
+function closeFailedStart() {
+  const s = unclosed;
+  unclosed = null;
+  if (!s) return;
+  try {
+    closing = s.close().catch(() => undefined);
+  } catch {
+    closing = null;
+  }
+}
 /** Holds the preview's hot updates while the editor publishes a batch of files (see publication-gate). */
 let gate: PublicationGate | null = null;
 /** Gives the server's memory back once it has gone quiet after some work (see idle-collect). */
@@ -228,9 +242,9 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
     // transformed from now, ahead of it, while the browser fetches and runs what it already has.
     warmHomeClient(s, dir, home.route, quiet);
   } catch (e) {
-    // Said before anything is waited for, the editor stopping this process once it hears the start failed (#3264);
-    // the stop waits for the close.
-    if (server) closing = server.close().catch(() => undefined);
+    // Closed only once the failure has been said (#3264): the editor stops this process when it hears it, and the stop
+    // waits for the close.
+    unclosed = server;
     server = null;
     gate = null;
     quiet.dispose();
@@ -315,8 +329,15 @@ port.on('message', async (ev) => {
       } catch (e) {
         // The start itself failed, unlike an error reported while it goes on (reportUncaught), which it may survive.
         // Read as the serializer reads it: whatever was thrown, even nothing, is the start's failure.
-        const failure = serializeBuildError(e);
-        post({ type: 'start-failed', message: failure.stack ?? failure.message });
+        let message = 'The preview could not start.';
+        try {
+          const failure = serializeBuildError(e);
+          message = failure.stack ?? failure.message;
+        } catch {
+          /* unreadable: the failure is said all the same */
+        }
+        post({ type: 'start-failed', message });
+        closeFailedStart();
       }
     }
     // The editor waits for this, so it never runs ahead of the batch's own update.

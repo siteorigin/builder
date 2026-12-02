@@ -37,6 +37,7 @@ vi.mock('../../src/main/runtime/manager', () => ({
     stopped = false;
     started = false;
     exited = Promise.resolve();
+    diagnosed: Promise<void> = Promise.resolve();
     private statusFns: Array<(s: unknown) => void> = [];
     constructor(readonly dir: string) {
       servers.push(this);
@@ -239,6 +240,24 @@ describe('an open project with no window', () => {
     await queued();
     expect(lastStatus()).toEqual({ state: 'error', message: 'The preview could not start.' });
     expect(servers).toHaveLength(1);
+  });
+
+  it('keeps a failed preview’s error for the window that comes back when its server is stopped while its details come in (#3264)', async () => {
+    behaviour.fail = true;
+    const c = await opened('error', true);
+    behaviour.fail = false;
+    let drained = () => {};
+    (servers[0] as unknown as { diagnosed: Promise<void> }).diagnosed = new Promise<void>((r) => (drained = r));
+    c.windowClosed();
+    await queued();
+    // Stopped meanwhile, as a lost lock stops it: it says it is idle.
+    await (servers[0] as unknown as { stop(): Promise<void> }).stop();
+    drained();
+    await queued();
+    c.windowOpened();
+    await queued();
+    expect(lastStatus()).toEqual({ state: 'error', message: 'The preview could not start.' });
+    expect(c.snapshot()?.runtime).toEqual({ state: 'error', message: 'The preview could not start.' });
   });
 
   it('tells a window a start after the rest ended with no server, never leaving it on starting', async () => {

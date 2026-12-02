@@ -3657,11 +3657,14 @@ export class Controller {
   private putAwayFailed(session: ProjectSession) {
     const failed = this.dev;
     if (!failed) return;
+    const said = this.runtimeStatus();
     void this.enqueue(async () => {
       // Kept as it is once its details are whole: what a process that has just exited still had to say comes after.
       await failed.diagnosed;
       if (this.session !== session || this.dev !== failed || !this.previewUnseen()) return;
-      const shown = this.runtimeStatus();
+      // Its failure with those details, or as it was said if the server has been stopped meanwhile (a lost lock).
+      const now = this.runtimeStatus();
+      const shown = now.state === 'error' ? now : said;
       await this.stopPreview();
       // Told to a window that has come up meanwhile too: the server's own word as it stopped was that it was idle.
       if (this.session === session && !this.dev && !this.pendingStatus) this.status(shown);
