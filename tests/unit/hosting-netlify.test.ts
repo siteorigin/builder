@@ -1437,69 +1437,84 @@ describe('Netlify: environment variables', () => {
   });
 
   it('makes a new variable as private as the account’s plan lets, each asked for only once the last was refused', async () => {
-    const made = async (plan: { scopes: boolean; secrets: boolean }) => {
-      const net = fakeNetlify();
-      net.envPlan = plan;
-      const { a } = adapter(net);
-      expect(await a.setEnv!(TOKEN, target, 'API_KEY', VALUE)).toBeUndefined();
-      // The published site's functions read it, whichever way it was made.
-      expect(await a.listEnv!(TOKEN, target, ['API_KEY'])).toEqual(['API_KEY']);
-      return { posts: net.requests.filter((r) => r.method === 'POST').map((r) => r.json), env: net.env };
-    };
-    const asked = (scopes: string[], secret: boolean) => [{ key: 'API_KEY', scopes, ...(secret ? { is_secret: true } : {}), values: [{ context: 'production', value: VALUE }] }];
+    const asked = (scopes: string[]) => [{ key: 'API_KEY', scopes, is_secret: true, values: [{ context: 'production', value: VALUE }] }];
+    const A = asked(['functions']);
+    const C = asked(['builds', 'functions', 'runtime']);
+    const posts = (net: ReturnType<typeof fakeNetlify>) => net.requests.filter((r) => r.method === 'POST').map((r) => r.json);
     // Free and Personal plans take no scopes of their own: a secret with every scope but post-processing.
-    const free = await made({ scopes: false, secrets: true });
-    expect(free.posts).toEqual([asked(['functions'], true), asked(['builds', 'functions', 'runtime'], true)]);
-    expect(free.env).toEqual(asked(['builds', 'functions', 'runtime'], true));
-    // A plan that refuses secrets still keeps it to functions.
-    const open = await made({ scopes: true, secrets: false });
-    expect(open.posts).toEqual([asked(['functions'], true), asked(['builds', 'functions', 'runtime'], true), asked(['functions'], false)]);
-    expect(open.env).toEqual(asked(['functions'], false));
-    // Never made for every scope and readable, as a variable without them would be.
-    const neither = fakeNetlify();
-    neither.envPlan = { scopes: false, secrets: false };
-    expect(await failing(adapter(neither).a.setEnv!(TOKEN, target, 'API_KEY', VALUE))).toMatchObject({ code: 'auth-rejected' });
-    expect(neither.requests.filter((r) => r.method === 'POST').map((r) => r.json)).toEqual([asked(['functions'], true), asked(['builds', 'functions', 'runtime'], true), asked(['functions'], false)]);
-    expect(neither.env).toEqual([]);
-    // Refused for anything but secrecy, as a token not let make variables is: never made readable instead.
+    const free = fakeNetlify();
+    free.envPlan = { scopes: false, secrets: true };
+    const { a } = adapter(free);
+    expect(await a.setEnv!(TOKEN, target, 'API_KEY', VALUE)).toBeUndefined();
+    expect(posts(free)).toEqual([A, C]);
+    expect(free.env).toEqual(C);
+    // The published site's functions read it all the same.
+    expect(await a.listEnv!(TOKEN, target, ['API_KEY'])).toEqual(['API_KEY']);
+    // A refusal said as a bad request is taken the same way.
+    let first = true;
+    const bad = fakeNetlify();
+    bad.intercept = (r) => (r.method === 'POST' && first ? ((first = false), { status: 400, json: { message: 'Invalid scopes' } }) : undefined);
+    await adapter(bad).a.setEnv!(TOKEN, target, 'API_KEY', VALUE);
+    expect(posts(bad)).toEqual([A, C]);
+    expect(bad.env).toEqual(C);
+    // A plan that refuses secrets: never made readable, and said as the plan or the token's access, not a token to replace.
     const refused = fakeNetlify();
-    refused.intercept = (r) => (r.method === 'POST' ? { status: 403, json: { message: 'Forbidden' } } : undefined);
-    expect(await failing(adapter(refused).a.setEnv!(TOKEN, target, 'API_KEY', VALUE))).toMatchObject({ code: 'auth-rejected' });
-    expect(refused.requests.filter((r) => r.method === 'POST').map((r) => r.json)).toEqual([asked(['functions'], true), asked(['builds', 'functions', 'runtime'], true)]);
-    // Nor when the value Netlify says back has the word in it.
+    refused.envPlan = { scopes: true, secrets: false };
+    const err = await failing(adapter(refused).a.setEnv!(TOKEN, target, 'API_KEY', VALUE));
+    expect(err).toMatchObject({ code: 'failed', remedy: true, message: expect.stringMatching(/^Netlify did not let API_KEY be made as a secret .*plan.*Set it in the site’s settings at Netlify\.$/) });
+    expect(err.message).not.toContain(VALUE);
+    expect(posts(refused)).toEqual([A, C]);
+    expect(refused.env).toEqual([]);
+    // Refused for something else, with the value said back: said as before, and never asked for without secrecy.
     const echoed = fakeNetlify();
-    echoed.intercept = (r) => (r.method === 'POST' ? { status: 422, json: { message: `Invalid value ${VALUE}` } } : undefined);
-    await failing(adapter(echoed).a.setEnv!(TOKEN, target, 'API_KEY', VALUE));
-    expect(echoed.requests.filter((r) => r.method === 'POST')).toHaveLength(2);
+    echoed.intercept = (r) => (r.method === 'POST' ? { status: 422, json: { message: 'Invalid value "my-secret-key"' } } : undefined);
+    expect(await failing(adapter(echoed).a.setEnv!(TOKEN, target, 'API_KEY', 'my-secret-key'))).toMatchObject({ code: 'failed', message: expect.stringMatching(/Netlify did not set API_KEY \(error 422\)/) });
+    expect(posts(echoed)).toHaveLength(2);
+    expect(posts(echoed).every((p) => (p as typeof A)[0]!.is_secret === true)).toBe(true);
   });
 
   it('asks for a new variable no other way once an answer is lost, limited, or not a refusal of what was asked', async () => {
+    const A = [{ key: 'API_KEY', scopes: ['functions'], is_secret: true, values: [{ context: 'production', value: VALUE }] }];
+    const C = [{ ...A[0]!, scopes: ['builds', 'functions', 'runtime'] }];
+    const posts = (net: ReturnType<typeof fakeNetlify>) => net.requests.filter((r) => r.method === 'POST').map((r) => r.json);
     for (const reply of ['lost', { status: 502 }, { status: 408 }] as const) {
       const net = fakeNetlify();
       net.envPlan = { scopes: false, secrets: true };
       net.intercept = (r) => (r.method === 'POST' ? reply : undefined);
       expect(await failing(adapter(net).a.setEnv!(TOKEN, target, 'API_KEY', VALUE))).toMatchObject({ code: 'outcome-unknown' });
-      expect(net.requests.filter((r) => r.method === 'POST')).toHaveLength(1);
+      expect(posts(net)).toEqual([A]);
     }
     // Refused for the plan, then the next one's answer lost: it may have been set.
     const second = fakeNetlify();
     second.envPlan = { scopes: false, secrets: true };
-    let posts = 0;
-    second.intercept = (r) => (r.method === 'POST' && ++posts === 2 ? 'lost' : undefined);
+    let sent = 0;
+    second.intercept = (r) => (r.method === 'POST' && ++sent === 2 ? 'lost' : undefined);
     expect(await failing(adapter(second).a.setEnv!(TOKEN, target, 'API_KEY', VALUE))).toMatchObject({ code: 'outcome-unknown' });
-    expect(posts).toBe(2);
+    expect(posts(second)).toEqual([A, C]);
+    expect(second.env).toEqual(C);
     // Stopped once the first was refused: nothing was set, and nothing more is sent.
     const stopped = fakeNetlify();
     stopped.envPlan = { scopes: false, secrets: true };
     const stop = new AbortController();
     stopped.intercept = (r) => (r.method === 'POST' ? (stop.abort(), undefined) : undefined);
     expect(await failing(adapter(stopped).a.setEnv!(TOKEN, target, 'API_KEY', VALUE, stop.signal))).toMatchObject({ code: 'cancelled', message: 'API_KEY was not set on Netlify.' });
-    expect(stopped.requests.filter((r) => r.method === 'POST')).toHaveLength(1);
+    expect(posts(stopped)).toEqual([A]);
+    expect(stopped.env).toEqual([]);
+    // Refused for anything but what was asked: said at once.
     for (const status of [401, 404, 409, 429]) {
       const net = fakeNetlify();
       net.intercept = (r) => (r.method === 'POST' ? { status, json: { message: 'No' } } : undefined);
       await failing(adapter(net).a.setEnv!(TOKEN, target, 'API_KEY', VALUE));
-      expect(net.requests.filter((r) => r.method === 'POST')).toHaveLength(status === 429 ? 2 : 1);
+      expect(posts(net)).toEqual(status === 429 ? [A, A] : [A]);
+    }
+    // The same once the plan's refusal led to the next: made meanwhile, or limited (asked for again as it was, once).
+    for (const status of [409, 429]) {
+      const net = fakeNetlify();
+      net.envPlan = { scopes: false, secrets: true };
+      net.intercept = (r) => (r.method === 'POST' && (r.json as typeof A)[0]!.scopes.length === 3 ? { status, headers: { 'Retry-After': '1' }, json: { message: 'No secret here' } } : undefined);
+      expect(await failing(adapter(net).a.setEnv!(TOKEN, target, 'API_KEY', VALUE))).toMatchObject({ code: 'failed', message: status === 409 ? expect.stringMatching(/error 409/) : expect.stringMatching(/limiting requests/) });
+      expect(posts(net)).toEqual(status === 429 ? [A, C, C] : [A, C]);
+      expect(net.env).toEqual([]);
     }
   });
 

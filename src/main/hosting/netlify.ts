@@ -361,13 +361,11 @@ const CALLED_OFF_STATES = new Set(['error', 'cancelled', 'canceled']);
 /**
  * How a new variable is asked for, most private first (#3201): secret, so its value is never shown again, and for
  * functions alone. A plan without scopes of its own (Free and Personal) takes a secret only with every scope a secret
- * may have, never post-processing. One that refuses secrets keeps it to functions, asked for only when Netlify said
- * secrecy was what it refused: a refusal for anything else never makes a readable variable.
+ * may have, never post-processing. It is never made readable, nor for every scope, as a variable without these is.
  */
-const NEW_VARIABLE: ReadonlyArray<{ scopes: string[]; is_secret?: true; after?: (refused: NetlifyHttpError) => boolean }> = [
+const NEW_VARIABLE: ReadonlyArray<{ scopes: string[]; is_secret: true }> = [
   { scopes: ['functions'], is_secret: true },
-  { scopes: ['builds', 'functions', 'runtime'], is_secret: true },
-  { scopes: ['functions'], after: (refused) => isRecord(refused.body) && typeof refused.body.message === 'string' && /\b(?:is_)?secrets?\b/i.test(refused.body.message) }
+  { scopes: ['builds', 'functions', 'runtime'], is_secret: true }
 ];
 /** Refusals of a new variable that may be the account's plan refusing what it asked for, not the variable itself. */
 const PLAN_REFUSED = new Set([400, 403, 422]);
@@ -792,12 +790,16 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           const values = [{ context: 'production', value }];
           for (let i = 0; ; i++) {
             try {
-              const { after: _after, ...asked } = NEW_VARIABLE[i]!;
-              await call(token, `/accounts/${account}/env?site_id=${site}`, { ...once, method: 'POST', json: [{ key: name, ...asked, values }] });
+              await call(token, `/accounts/${account}/env?site_id=${site}`, { ...once, method: 'POST', json: [{ key: name, ...NEW_VARIABLE[i]!, values }] });
               break;
             } catch (e) {
-              const next = NEW_VARIABLE[i + 1];
-              if (!(e instanceof NetlifyHttpError && PLAN_REFUSED.has(e.status) && track.refused && !track.ambiguous && next && (next.after?.(e) ?? true))) throw e;
+              // Asked for another way only after a refusal of every attempt: a lost answer may mean it was made.
+              const refused = e instanceof NetlifyHttpError && PLAN_REFUSED.has(e.status) && !track.ambiguous;
+              if (refused && i + 1 < NEW_VARIABLE.length) continue;
+              // The token read the site's variables, so a refusal to make one is the plan's, or this token's access to change them.
+              if (refused && e.status === 403)
+                throw new HostingError('failed', `Netlify did not let ${name} be made as a secret for the site’s functions (error 403): the account’s plan, or this token’s access to the site, may not allow it. Set it in the site’s settings at Netlify.`, { remedy: true });
+              throw e;
             }
           }
         }
