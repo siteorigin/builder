@@ -842,24 +842,30 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     return { deployId: confirmed, url: await addressOf() };
   }
 
-  /** A failure reading or setting a secret, told without anything Cloudflare said: its words could hold the value. */
-  function secretError(e: unknown, name: string | null, target: EnvTarget): HostingError {
+  /**
+   * A failure reading, setting or removing (`removing`) a secret, told without anything Cloudflare said: its words could
+   * hold the value.
+   */
+  function secretError(e: unknown, name: string | null, target: EnvTarget, removing = false): HostingError {
     if (e instanceof HostingError) return e;
     const setting = name !== null;
-    if (e instanceof Stopped) return setting ? new HostingError('outcome-unknown', `Setting ${name} was called off, so the Worker may or may not have the new value.`) : new HostingError('cancelled', 'Canceled.');
+    // What may have come of a write that got no definite answer.
+    const unsure = removing ? 'the Worker may or may not still have it' : 'the Worker may or may not have the new value';
+    const doing = removing ? 'remove' : 'set';
+    if (e instanceof Stopped) return setting ? new HostingError('outcome-unknown', `${removing ? 'Removing' : 'Setting'} ${name} was called off, so ${unsure}.`) : new HostingError('cancelled', 'Canceled.');
     if (e instanceof CloudflareUnreachable)
-      return setting ? new HostingError('outcome-unknown', `Cloudflare stopped answering while ${name} was set, so the Worker may or may not have the new value.`) : new HostingError('failed', 'Cloudflare could not be reached. Check the internet connection, then try again.');
-    if (!(e instanceof CloudflareRefused)) return new HostingError('failed', setting ? `${name} could not be set on the Worker. Try again.` : 'The Worker’s secrets could not be read. Try again.');
+      return setting ? new HostingError('outcome-unknown', `Cloudflare stopped answering while ${name} was ${removing ? 'removed' : 'set'}, so ${unsure}.`) : new HostingError('failed', 'Cloudflare could not be reached. Check the internet connection, then try again.');
+    if (!(e instanceof CloudflareRefused)) return new HostingError('failed', setting ? `${name} could not be ${removing ? 'removed from' : 'set on'} the Worker. Try again.` : 'The Worker’s secrets could not be read. Try again.');
     if (tokenRefused(e)) return new HostingError('auth-rejected', TOKEN_REFUSED);
-    // A timeout, or a refusal with none of Cloudflare's codes (something between), may have come after the value landed.
-    if (setting && (e.status === 408 || !e.codes.length)) return new HostingError('outcome-unknown', `Cloudflare could not say whether it set ${name}, so the Worker may or may not have the new value.`);
+    // A timeout, or a refusal with none of Cloudflare's codes (something between), may have come after the change landed.
+    if (setting && (e.status === 408 || !e.codes.length)) return new HostingError('outcome-unknown', `Cloudflare could not say whether it ${removing ? 'removed' : 'set'} ${name}, so ${unsure}.`);
     if (e.codes.some((c) => UNDEPLOYED_CODES.has(c)))
-      return new HostingError('failed', `Cloudflare could not set ${name ?? 'the secret'}: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then set the variable.`, { remedy: setting });
+      return new HostingError('failed', `Cloudflare could not ${doing} ${name ?? 'the secret'}: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then ${doing} the variable.`, { remedy: setting });
     if (e.status === 404 || e.codes.includes(SCRIPT_MISSING)) return new HostingError('not-found', goneMessage(target.siteId));
-    if (e.status === 403) return new HostingError('auth-rejected', NEEDS_WORKERS(setting ? 'set the Worker’s secrets' : 'read the Worker’s secrets'));
+    if (e.status === 403) return new HostingError('auth-rejected', NEEDS_WORKERS(setting ? (removing ? 'remove the Worker’s secrets' : 'set the Worker’s secrets') : 'read the Worker’s secrets'));
     if (e.status === 429) return new HostingError('failed', 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.');
-    if (e.status >= 500) return setting ? new HostingError('outcome-unknown', `Cloudflare could not say whether it set ${name}, so the Worker may or may not have the new value.`) : new HostingError('failed', `Cloudflare could not list the Worker’s secrets just now (it answered ${e.status}). Try again in a few minutes.`);
-    return new HostingError('failed', setting ? `Cloudflare refused to set ${name} on the Worker.` : 'Cloudflare refused to list the Worker’s secrets.');
+    if (e.status >= 500) return setting ? new HostingError('outcome-unknown', `Cloudflare could not say whether it ${removing ? 'removed' : 'set'} ${name}, so ${unsure}.`) : new HostingError('failed', `Cloudflare could not list the Worker’s secrets just now (it answered ${e.status}). Try again in a few minutes.`);
+    return new HostingError('failed', setting ? (removing ? `Cloudflare refused to remove ${name} from the Worker.` : `Cloudflare refused to set ${name} on the Worker.`) : 'Cloudflare refused to list the Worker’s secrets.');
   }
 
   const envPath = (target: EnvTarget) => {
@@ -881,15 +887,56 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
 
   async function setEnv(token: string, target: EnvTarget, name: string, value: string, signal?: AbortSignal, owned?: readonly string[]): Promise<{ redeployed: string } | void> {
     const path = envPath(target);
+    return redeploying(token, target, signal, owned, async () => {
+      try {
+        // Sent once: Cloudflare deploys the live version again with each secret it sets.
+        await call<unknown>(path, { auth: token, method: 'PUT', json: { name, text: value, type: 'secret_text' }, secrets: [value], signal });
+      } catch (e) {
+        throw secretError(e, name, target);
+      }
+    });
+  }
+
+  /**
+   * Remove secret `name` from the Worker (#3202): Cloudflare deploys the live version again without it, as it does to
+   * set one. One the Worker does not have is removed already.
+   */
+  async function removeEnv(token: string, target: EnvTarget, name: string, signal?: AbortSignal, owned?: readonly string[]): Promise<{ redeployed: string } | void> {
+    const path = envPath(target);
+    if (typeof name !== 'string' || !name) throw new HostingError('invalid', 'A variable needs a name.');
+    return redeploying(token, target, signal, owned, async () => {
+      try {
+        // Sent once, as a secret is set.
+        await call<unknown>(`${path}/${encodeURIComponent(name)}`, { auth: token, method: 'DELETE', signal });
+        return true;
+      } catch (e) {
+        // A 404 that is not of the Worker itself: the secret is gone already, when the Worker's own list says so.
+        if (!(e instanceof CloudflareRefused && e.status === 404 && !e.codes.includes(SCRIPT_MISSING))) throw secretError(e, name, target, true);
+      }
+      let listed: unknown;
+      try {
+        listed = (await retried<unknown>(path, { auth: token, signal })).result;
+      } catch (e) {
+        throw secretError(e, null, target);
+      }
+      // Only a list whose every entry is named says the secret is gone.
+      if (!Array.isArray(listed) || !listed.every((s) => isObject(s) && typeof s.name === 'string')) throw new HostingError('failed', 'Cloudflare’s list of the Worker’s secrets could not be read. Try again.');
+      if (listed.some((s) => isObject(s) && s.name === name)) throw new HostingError('failed', `Cloudflare did not remove ${name} from the Worker. Try again.`);
+      // Nothing was deployed for it.
+      return false;
+    });
+  }
+
+  /**
+   * Change the Worker's secrets with `send`, which Cloudflare does by deploying its live version again, and say which
+   * deployment that made (#2868): the project's own only when the Worker served the project's own (`owned`) just
+   * before, and it is the one deployment made since. `send` says false when it changed nothing.
+   */
+  async function redeploying(token: string, target: EnvTarget, signal: AbortSignal | undefined, owned: readonly string[] | undefined, send: () => Promise<boolean | void>): Promise<{ redeployed: string } | void> {
     const deployments = async () => deploymentsOf((await retried<unknown>(`${scriptPath(target.accountId, target.siteId)}/deployments`, { auth: token, signal })).result);
     // What the Worker served just before, when the project counts some deployment there as its own (#2868).
     const before = owned?.length ? await deployments().catch(() => null) : null;
-    try {
-      // Sent once: Cloudflare deploys the live version again with each secret it sets.
-      await call<unknown>(path, { auth: token, method: 'PUT', json: { name, text: value, type: 'secret_text' }, secrets: [value], signal });
-    } catch (e) {
-      throw secretError(e, name, target);
-    }
+    if ((await send()) === false) return;
     // The secret's own deployment is the project's only when the Worker served the project's own just before, and it is
     // the one deployment made since: a new version, wholly live, of none deployed before (a rollback is an earlier one).
     const was = before?.[0];
@@ -901,6 +948,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     if (before!.some((d) => d.versions.some((v) => v.id === made.versions[0].id))) return;
     return { redeployed: made.id };
   }
+
 
   /**
    * Where a Worker is served: a custom domain of it that answers over HTTPS (Cloudflare lists one as soon as it is added,
@@ -950,5 +998,5 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     }
   }
 
-  return { scriptsByAccount, siteOf, createWorker, liveDeployment, deployServer, productionAddress, listEnv, setEnv, checkWorker, addDomain: domains.addDomain, listDomains: domains.listDomains, getDomain: domains.getDomain, removeDomain: domains.removeDomain };
+  return { scriptsByAccount, siteOf, createWorker, liveDeployment, deployServer, productionAddress, listEnv, setEnv, removeEnv, checkWorker, addDomain: domains.addDomain, listDomains: domains.listDomains, getDomain: domains.getDomain, removeDomain: domains.removeDomain };
 }

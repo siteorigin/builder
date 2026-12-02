@@ -1,0 +1,98 @@
+{
+  "data": {
+    "cartDiscountCodesUpdate": {
+      "cart": {
+        "id": "gid://shopify/Cart/c1-fixture0001?key=fixturekey0001",
+        "checkoutUrl": "https://candles.hydrogen.mock.shop/checkout",
+        "totalQuantity": 1,
+        "cost": {
+          "subtotalAmount": {
+            "amount": "25.0",
+            "currencyCode": "USD"
+          },
+          "totalAmount": {
+            "amount": "25.0",
+            "currencyCode": "USD"
+          },
+          "subtotalAmountEstimated": false,
+          "totalAmountEstimated": false
+        },
+        "discountCodes": [
+          {
+            "code": "NOPE",
+            "applicable": false
+          }
+        ],
+        "buyerIdentity": {
+          "countryCode": "US"
+        },
+        "lines": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "fixture-cart-lines-end"
+          },
+          "nodes": [
+            {
+              "id": "gid://shopify/CartLine/251959",
+              "quantity": 1,
+              "merchandise": {
+                "id": "gid://shopify/ProductVariant/24460",
+                "title": "Sand / Matte",
+                "availableForSale": true,
+                "selectedOptions": [
+                  {
+                    "name": "Vessel Color",
+                    "value": "Sand"
+                  },
+                  {
+                    "name": "Wax Finish",
+                    "value": "Matte"
+                  }
+                ],
+                "price": {
+                  "amount": "25.0",
+                  "currencyCode": "USD"
+                },
+                "image": {
+                  "id": "gid://shopify/ProductImage/10948",
+                  "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227",
+                  "altText": "A product shot featuring a deep orange soy candle from Artisan Glow, perfectly centered on a minimalistic background. The...",
+                  "width": 768,
+                  "height": 1344
+                },
+                "product": {
+                  "id": "gid://shopify/Product/4444",
+                  "handle": "deep-orange-soy-candle",
+                  "title": "Deep Orange Soy Candle"
+                }
+              },
+              "cost": {
+                "totalAmount": {
+                  "amount": "25.0",
+                  "currencyCode": "USD"
+                },
+                "subtotalAmount": {
+                  "amount": "25.0",
+                  "currencyCode": "USD"
+                },
+                "amountPerQuantity": {
+                  "amount": "25.0",
+                  "currencyCode": "USD"
+                },
+                "compareAtAmountPerQuantity": null
+              }
+            }
+          ]
+        }
+      },
+      "userErrors": [],
+      "warnings": [
+        {
+          "code": "DISCOUNT_NOT_FOUND",
+          "message": "Enter a valid discount code",
+          "target": "gid://shopify/Cart/c1-fixture0001?key=fixturekey0001"
+        }
+      ]
+    }
+  }
+}

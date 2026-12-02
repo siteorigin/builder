@@ -31,6 +31,7 @@ import type { Collection, EntryDoc, NodeTree, ProjectState, ResponsiveStyles } f
 import { isCalendarDate } from '@shared/dates';
 import { compareSameDayEntries, entryTitleKey, inSiteFeed, siteEntries } from '@shared/collections';
 import { collectionLanguage, isLanguageCode, siteLanguage } from '@shared/languages';
+import { siteDescriptionIn, siteNameIn } from '@shared/site-text';
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import { audioAssetPath, audioUrlProblem, isAudioValue } from '@shared/audio';
@@ -46,7 +47,7 @@ import { perRun } from './structured-data';
 import { publishedState } from './index';
 import { RSS_FILE, collectionFeedFile } from '@shared/rss-files';
 
-export { COLLECTION_FEEDS_DIR, RSS_FILE, RSS_PATH, collectionFeedFile, collectionFeedPath, isRssPath } from '@shared/rss-files';
+export { COLLECTION_FEEDS_DIR, RSS_FILE, RSS_HREF, RSS_PATH, collectionFeedFile, collectionFeedPath, isRssPath } from '@shared/rss-files';
 
 /** One post as the feed lists it. */
 export interface FeedItem {
@@ -139,9 +140,12 @@ export function collectionFeed(state: ProjectState, collectionId: string): Feed 
 
 const feedTitle = (state: ProjectState, base: string) => oneLine(state.site.name) || new URL(base).host;
 
-/** What a collection's own feed is called: the site's feed's title and the collection's name. */
+/** The language a collection's own feed is in: the collection's. */
+const feedLanguage = (state: ProjectState, collectionId: string) => collectionLanguage(state, state.collections[collectionId]?.settings);
+
+/** What a collection's own feed is called: the site's name in the collection's language (shared/site-text.ts) and the collection's name. */
 function collectionFeedTitle(state: ProjectState, base: string, collectionId: string): string {
-  const site = feedTitle(state, base);
+  const site = oneLine(siteNameIn(state.site, feedLanguage(state, collectionId))) || feedTitle(state, base);
   const name = oneLine(state.collections[collectionId]?.settings.name) || collectionId;
   return `${site} – ${name}`;
 }
@@ -203,13 +207,13 @@ function siteChannel(state: ProjectState, base: string): Pick<Feed, 'url' | 'tit
 
 /**
  * A collection's own feed's channel: its address, its title, the collection's index (or the site's home, for a
- * collection without one) and the index's description, else the site's.
+ * collection without one) and the index's description, else the site's in the collection's language.
  */
 function collectionChannel(live: ProjectState, base: string, collectionId: string): Pick<Feed, 'url' | 'title' | 'link' | 'description'> {
   const title = collectionFeedTitle(live, base, collectionId);
   const indexes = collectionIndexRoutes(live);
   const link = Object.hasOwn(indexes, collectionId) ? base + routeUrl(indexes[collectionId]) : `${base}/`;
-  const description = oneLine(live.collections[collectionId]?.settings.description) || oneLine(live.site.description) || title;
+  const description = oneLine(live.collections[collectionId]?.settings.description) || oneLine(siteDescriptionIn(live.site, feedLanguage(live, collectionId))) || title;
   return { url: `${base}/${collectionFeedFile(collectionId)}`, title, link, description };
 }
 
@@ -414,4 +418,19 @@ function feedEntries(live: ProjectState) {
 /** Whether the website would have a feed once it has a public URL: it has a published entry the feed lists. */
 export function hasFeedEntries(state: ProjectState): boolean {
   return feedEntries(publishedState(state)).length > 0;
+}
+
+/**
+ * What the site's feed still waits for, a public URL and then a published entry it lists, or null when the website has
+ * it: a `feed` link goes to it only then, and the link picker says which (#3139).
+ */
+export function siteFeedGap(state: ProjectState): 'public-url' | 'entries' | null {
+  if (!publicUrl(state.site)) return 'public-url';
+  return hasFeedEntries(state) ? null : 'entries';
+}
+
+/** Whether the website has its feed, worked out once per state in a run, however many links go to it. */
+export function hasSiteFeed(state: ProjectState): boolean {
+  const has = (s: ProjectState) => siteFeedGap(s) === null;
+  return isTracked(state) ? derived(state, 'rss-has-feed', has) : perRun(state, 'rss-has-feed', has);
 }

@@ -202,8 +202,12 @@ describe('a duplicated project (#176)', () => {
     const siteBefore = readFileSync(join(original, 'siteorigin/site.json'), 'utf8');
     const briefBefore = readFileSync(join(original, 'siteorigin/brief.json'), 'utf8');
 
+    // The first client's site updates its live site from the writer (#3069): the new site's never does until asked.
+    expect(await c.setPublishPostsLive(c.openingKey!, true)).toEqual({ ok: true });
     expect(await c.duplicate({ mode: 'fresh', name: 'Harbor Bakery', parentDir: sites, opening: c.openingKey! })).toMatchObject({ ok: true, name: 'Harbor Bakery' });
     const copy = join(sites, 'harbor-bakery');
+    expect(read(copy, 'siteorigin.project.json')).not.toHaveProperty('publishPostsLive');
+    expect(read(original, 'siteorigin.project.json').publishPostsLive).toBe(true);
     const site = read(copy, 'siteorigin/site.json');
     expect(site.name).toBe('Harbor Bakery');
     for (const k of ['baseUrl', 'identity', 'verification', 'integrations', 'redirects']) expect(site[k], k).toBeUndefined();

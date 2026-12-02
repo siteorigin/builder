@@ -45,7 +45,7 @@ const { applyOperations } = await import('@engine/apply');
 const { generateEntry } = await import('@generator/index');
 const { generateArchive } = await import('../../src/generator/archive');
 const { queriedEntries } = await import('@generator/collection-query');
-const { CONVERTER_TEMPLATE, detachOps } = await import('../../src/renderer/src/lib/sources');
+const { converterTemplate, detachOps } = await import('../../src/renderer/src/lib/sources');
 import type { SyncHandle } from '../../src/main/sources/client';
 import type { SyncReply, SyncRequest } from '../../src/main/sources/protocol';
 import type { EditOperation } from '@shared/ops';
@@ -446,14 +446,14 @@ describe('connecting a collection to an external source', () => {
       { vendor_uuid: 'v-4', company_title: 'Umbrella' }
     ];
     const api = await server(() => ({ json: vendors }));
-    const { test } = await setup();
+    const { s, test } = await setup();
     const base: SourceSettingsDraft = { sourceId: 'vendors', name: 'Vendors', adapter: 'rest', collectionId: 'team', config: { url: api.origin } };
     const first = vendors.slice(0, 3);
     // Detail by detail, read with the defaults: no record has an id.
     const mapped = await test(base);
     expect(mapped).toMatchObject({ ok: false, code: 'invalid', raw: first });
     // The script a new source starts from: a record with no id has none, rather than one named "undefined".
-    const templated = await test({ ...base, converter: CONVERTER_TEMPLATE });
+    const templated = await test({ ...base, converter: converterTemplate(s.state.collections.team.settings) });
     expect(templated).toMatchObject({ ok: false, code: 'invalid', raw: first });
     expect(templated.ok === false && templated.message).toMatch(/has no ID/);
     expect(templated.ok === false && templated.message).not.toMatch(/undefined/);
@@ -499,10 +499,10 @@ describe('connecting a collection to an external source', () => {
   it('shows the reply a Test found no list of records in, with every secret taken out (#3048)', async () => {
     const departments = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, name: `Department ${i + 1}` }));
     const api = await server(() => ({ json: { clinic: { name: 'North', note: `echoed ${SECRET} as a value`, [SECRET]: 'echoed as a key', tokens: { [SECRET]: [{ id: 1 }] } }, departments } }));
-    const { test } = await setup();
+    const { s, test } = await setup();
     const base: SourceSettingsDraft = { sourceId: 'depts', name: 'Departments', adapter: 'rest', collectionId: 'team', config: { url: api.origin } };
     // Detail by detail, with no path or a wrong one, and by a script: the reply never reaches the script.
-    for (const draft of [base, { ...base, config: { ...base.config, itemsPath: 'clinic.departments' } }, { ...base, converter: CONVERTER_TEMPLATE }]) {
+    for (const draft of [base, { ...base, config: { ...base.config, itemsPath: 'clinic.departments' } }, { ...base, converter: converterTemplate(s.state.collections.team.settings) }]) {
       const failed = await test(draft);
       expect(failed).toMatchObject({ ok: false, code: 'invalid' });
       if (failed.ok) throw new Error('The Test passed');

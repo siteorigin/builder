@@ -1839,6 +1839,11 @@ document.addEventListener(
         // The preview downloads nothing; the editor says what visitors get instead.
         e.preventDefault();
         send('download', { name: String(a.getAttribute('download') || '').slice(0, 300) });
+      } else if (a && /^\/rss(?:\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*)?\.xml$/.test(a.pathname)) {
+        // One of the site's feeds (#3139, generator/rss.ts) is XML for a feed reader, not a page: loaded here it would
+        // leave the preview with no page to show, so it stays, and the editor says what visitors get instead.
+        e.preventDefault();
+        send('feed', { path: a.pathname });
       }
       return;
     }

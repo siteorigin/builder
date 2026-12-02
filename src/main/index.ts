@@ -1204,6 +1204,7 @@ function registerIpc() {
   // A full site's variables on its host (#2522): names and whether each is set, never a value, which goes one way only.
   handle('project:hostingEnv', (bindingId: unknown) => controller.hostingEnv(bindingId));
   handle('project:hostingSetEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetEnv(request)));
+  handle('project:hostingRemoveEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingRemoveEnv(request)));
   // The author's own domains on the target (#2645): listed by anyone, changed only by the editor holding the project. A
   // check is a change too: Netlify adds a domain waiting for its TXT record again when it is asked after it.
   handle('project:hostingDomains', (bindingId: unknown) => controller.hostingDomains(bindingId));
@@ -1262,6 +1263,7 @@ function registerIpc() {
   handle('project:restoreSavedCopy', (id: unknown) => (typeof id === 'string' ? controller.restoreSavedCopy(id) : { ok: false, message: 'That saved copy can’t be put back on the list.' }));
   handle('project:unlock', () => controller.unlock());
   handle('project:setEditingMode', (opening: unknown, mode: unknown) => controller.setEditingMode(opening, mode));
+  handle('project:setPublishPostsLive', (opening: unknown, on: unknown) => controller.setPublishPostsLive(opening, on));
   handle('project:saveLocalState', (s: LocalWorkspaceState, key: string) => controller.saveLocalState(s, String(key ?? '')));
   handle('project:validateSource', async (source: string, manifest?: unknown) => {
     // The slots and parts the code declares by itself, as saving it declares them, so a slot it shows is checked.

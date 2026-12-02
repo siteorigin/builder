@@ -65,6 +65,17 @@ export function openSourceCollection(collectionId: string, from: { section: Elem
   });
 }
 
+/**
+ * New <entry> from Content's own list of a collection (EntryList): the sidebar's new-entry form for it, ready and
+ * focused, as a section's Add asks for it. A way back from a jump, if Content has one, is kept.
+ */
+export function askNewEntry(collectionId: string): Promise<boolean> {
+  return openInContent(collectionId, undefined, () => {
+    const opening = getState().snapshot?.workspaceKey;
+    return { contentRequest: opening ? { opening, collectionId, kind: 'add', seq: ++requests } : null };
+  });
+}
+
 /** Open the entry an item on the page shows in Content's writer, from the section (and the item) it was asked from. */
 export function openEntryFrom(at: Pick<EntryAt, 'collection' | 'entry'>, from: { section: ElementRef; item?: ElementRef }): Promise<boolean> {
   const back = jumpOrigin(getState(), from);

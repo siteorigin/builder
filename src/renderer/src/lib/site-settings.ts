@@ -20,6 +20,8 @@ export const SITE_SETTINGS_GROUPS = SITE_SETTINGS_GROUP_LIST;
 export const SITE_DETAILS_CONTROLS: Record<SiteDetailsField, string> = {
   name: '#site-name',
   description: '#site-description',
+  // The first of the name fields for the site's other languages.
+  siteText: '[id^="site-name-"]',
   baseUrl: '#site-public-url',
   language: 'input.ss-lang',
   // The chosen direction: the radio group's one tab stop.
@@ -61,7 +63,8 @@ export const PROJECT_SETTINGS_CONTROLS: Record<ProjectSettingsField, string | st
   description: '#project-summary',
   notes: '#project-notes',
   handover: '#project-handover',
-  contentMode: ['#project-content-mode:not(:disabled)', '#project-content-mode-row']
+  contentMode: ['#project-content-mode:not(:disabled)', '#project-content-mode-row'],
+  publishPostsLive: ['#project-publish-posts-live:not(:disabled)', '#project-publish-posts-live-row']
 };
 
 /** The control Deployment is reached by: the chosen Site type's option, the radio group's one tab stop. */

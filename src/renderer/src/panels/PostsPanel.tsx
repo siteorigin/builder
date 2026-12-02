@@ -11,7 +11,7 @@ import { Picture } from '../components/AssetPicture';
 import { reviewPostImport } from './PostImportReview';
 import type { PostImportKind } from '@shared/api';
 import { isImeComposing } from '../lib/ime';
-import { POST_SORTS, POST_STATUSES, changeDatePlan, futureDateWarning, futureDraftNote, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, postSummaries, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostSummary, type PostStatus } from '../lib/posts';
+import { POST_SORTS, POST_STATUSES, changeDatePlan, futureDateWarning, websiteUpdate, futureDraftNote, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, postSummaries, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostSummary, type PostStatus } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { AddCollection } from './AddCollection';
@@ -19,6 +19,7 @@ import { SourceSyncNote } from './SourceSyncNote';
 import { exportCollectionCsv, reviewRecordFile } from './RecordImportDialog';
 import { detachOps, sourceOfCollection } from '../lib/sources';
 import { syncSourceNow } from '../lib/source-sync';
+import { boundSite } from '../lib/publish-changes';
 import { sourceFingerprint } from '@shared/sources';
 import { contentRows, entryNoun, entryNounLower, isReadOnlyCollection, previewShowingNote, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
 import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat, showContentIndex } from '../lib/actions';
@@ -75,7 +76,7 @@ function countsNeedStacking(row: HTMLElement): boolean {
  * The picture an entry is shown by in the list and its preview: its featured image, else the first image field it has
  * filled in (a team member's photo, a project's cover). Only a library image with a file; anything else shows none.
  */
-function entryPicture(state: ProjectState, collection: Collection, entryId: string): AssetRecord | null {
+export function entryPicture(state: ProjectState, collection: Collection, entryId: string): AssetRecord | null {
   const entry = Object.hasOwn(collection.entries, entryId) ? collection.entries[entryId] : undefined;
   if (!entry) return null;
   const image = (id: string | null | undefined) => {
@@ -237,7 +238,8 @@ function ChangeDateDialog({ target, onApply, onClose }: { target: { collectionId
   const noun = entryNounLower(c);
   const today = todayDate();
   const valid = isCalendarDate(value);
-  const warning = entry && valid ? futureDateWarning({ draft: entry.draft, publishedAt: value }, noun, snap?.state.site.language, today) : null;
+  const site = useStore(boundSite);
+  const warning = entry && valid ? futureDateWarning({ draft: entry.draft, publishedAt: value }, noun, snap?.state.site.language, today, site) : null;
   const draftNote = entry && valid ? futureDraftNote({ draft: entry.draft, publishedAt: value }, noun, today) : null;
   const apply = async () => {
     if (busy || !valid) return;
@@ -276,7 +278,7 @@ function ChangeDateDialog({ target, onApply, onClose }: { target: { collectionId
           hint={
             <>
               {warning && <span className="field-warning">{warning} </span>}
-              {draftNote ?? `A date in the past backdates the ${noun}.`} Static exports don’t schedule publishing, and changing the date does not publish a draft.
+              {draftNote ?? `A date in the past backdates the ${noun}.`} {site ? 'A future date doesn’t schedule publishing' : 'Static exports don’t schedule publishing'}, and changing the date does not publish a draft.
             </>
           }
         >
@@ -1206,9 +1208,10 @@ export function PostsPanel() {
       const n = plan.ops.length;
       if (plan.future.length) {
         const k = plan.future.length;
+        const { inNext } = websiteUpdate(boundSite(getState()));
         const ok = await confirmDialog({
           title: `Publish ${many(n)}?`,
-          body: `${k === 1 ? `“${plan.future[0].title}” is` : `${k} of them are`} dated after today. Nothing holds ${k === 1 ? 'it' : 'them'} back until then: published now, ${k === 1 ? 'it is' : 'they are'} included in the next export.`,
+          body: `${k === 1 ? `“${plan.future[0].title}” is` : `${k} of them are`} dated after today. Nothing holds ${k === 1 ? 'it' : 'them'} back until then: published now, ${k === 1 ? 'it is' : 'they are'} included ${inNext}.`,
           confirmLabel: 'Publish now',
           tone: 'neutral',
           icon: 'warning',
@@ -1225,7 +1228,9 @@ export function PostsPanel() {
       }
       const r = await commitOps(plan.ops, draft ? `Move ${many(n)} to drafts` : `Publish ${many(n)}`, undefined, s.revision);
       if (!r?.ok) return;
-      toast(draft ? `Moved ${many(n)} to drafts: they come off the website at the next export.` : `Published ${many(n)}: they are on the website from the next export.`, 'success', undoOf(r));
+      // Said of the host the project publishes to now, if any (#3068); the action stays Undo.
+      const when = websiteUpdate(boundSite(getState()));
+      toast(draft ? `Moved ${many(n)} to drafts: they come off the website ${when.at}.` : `Published ${many(n)}: they are on the website ${when.from}.`, 'success', undoOf(r));
     });
 
   /**
@@ -1259,7 +1264,8 @@ export function PostsPanel() {
         done = true;
         const fresh = postAt(getState().snapshot?.state ?? s.state, target);
         const ahead = fresh && fresh.draft === false && next > todayDate();
-        toast(ahead ? `Changed the date. It is still published, so it is in the next export, dated ${formatCalendarDate(next, language)}. Static exports don’t schedule publishing.` : `Changed the ${noun}’s date to ${formatCalendarDate(next, language)}.`, ahead ? 'info' : 'success', undoOf(r));
+        const when = websiteUpdate(boundSite(getState()));
+        toast(ahead ? `Changed the date. It is still published, so it is ${when.inNext}, dated ${formatCalendarDate(next, language)}. ${when.schedule}` : `Changed the ${noun}’s date to ${formatCalendarDate(next, language)}.`, ahead ? 'info' : 'success', undoOf(r));
         return;
       }
       toast(`The project changed meanwhile, so the date was not changed. Try again.`, 'error');
@@ -1705,16 +1711,11 @@ export function PostsPanel() {
   return (
     <div className="posts-panel">
       <div className="panel-head posts-head">
-        {/* Up to Content's collections, named, then the collection's options. */}
+        {/* Up to Content's collections, named, in the band the Content level's title sits in. */}
         <div className="posts-head-nav">
           <button className="btn btn-sm btn-ghost posts-back" aria-label="Back to Content" onClick={() => void showContentIndex(false)}>
             <ChevronLeft aria-hidden="true" /> Content
           </button>
-          <Tooltip label={`${heading} options`} state="Settings, layout, sort and import">
-            <button ref={headOptions} className="icon-btn sm posts-head-options" aria-label={`${heading} options`} {...menu.triggerProps('options')} data-testid={`collection-options-${collection.settings.id}`} onClick={(e) => openOptions(e.currentTarget)}>
-              <MoreHorizontal />
-            </button>
-          </Tooltip>
         </div>
         <div className="posts-head-main">
           <Tooltip label={heading} skip={untruncated}>
@@ -1736,6 +1737,12 @@ export function PostsPanel() {
               </button>
             </Tooltip>
           )}
+          {/* The collection's options, beside the name they act on. */}
+          <Tooltip label={`${heading} options`} state="Settings, layout, sort and import">
+            <button ref={headOptions} className="icon-btn sm posts-head-options" aria-label={`${heading} options`} {...menu.triggerProps('options')} data-testid={`collection-options-${collection.settings.id}`} onClick={(e) => openOptions(e.currentTarget)}>
+              <MoreHorizontal />
+            </button>
+          </Tooltip>
         </div>
         {menu.node}
       </div>
@@ -2103,7 +2110,7 @@ export function PostsPanel() {
                   </span>
                   {meta && (
                     <span className="post-meta">
-                      {r.draft && <span className="badge amber post-status">Draft</span>}
+                      {r.draft && <span className="badge post-status">Draft</span>}
                       {date && <time dateTime={r.date}>{date}</time>}
                       {summary && <span className="post-summary">{summary.text}</span>}
                       {actions}
@@ -2126,7 +2133,7 @@ export function PostsPanel() {
           const byline = [when, dated && entry?.author && `By ${entry.author}`].filter(Boolean).join(' · ');
           const meta = (
             <>
-              <span className={`badge ${r.draft ? 'amber' : 'green'}`}>{r.draft ? 'Draft' : 'Published'}</span>
+              <span className="badge">{r.draft ? 'Draft' : 'Published'}</span>
               {byline && <span>{byline}</span>}
             </>
           );

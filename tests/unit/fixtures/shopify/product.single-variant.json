@@ -1,0 +1,101 @@
+{
+  "data": {
+    "product": {
+      "id": "gid://shopify/Product/7983595290646",
+      "handle": "black-sunnies",
+      "title": "Black Sunnies",
+      "vendor": "Mock.shop",
+      "availableForSale": true,
+      "featuredImage": null,
+      "priceRange": {
+        "minVariantPrice": {
+          "amount": "50.0",
+          "currencyCode": "CAD"
+        },
+        "maxVariantPrice": {
+          "amount": "50.0",
+          "currencyCode": "CAD"
+        }
+      },
+      "compareAtPriceRange": {
+        "minVariantPrice": {
+          "amount": "0.0",
+          "currencyCode": "CAD"
+        },
+        "maxVariantPrice": {
+          "amount": "0.0",
+          "currencyCode": "CAD"
+        }
+      },
+      "description": "These modern black sunglasses provide 100% UV400 protection from harmful sunrays and feature mirrored lenses for a timeless and stylish look. With lightweight construction and comfortable fit, you can look cool and stay safe in any situation.",
+      "descriptionHtml": "<p>These modern black sunglasses provide 100% UV400 protection from harmful sunrays and feature mirrored lenses for a timeless and stylish look. With lightweight construction and comfortable fit, you can look cool and stay safe in any situation.</p>",
+      "productType": "",
+      "seo": {
+        "title": null,
+        "description": null
+      },
+      "images": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "eyJjIjoicG9zaXRpb24iLCJ2IjoxLCJpIjoxNTJ9"
+        },
+        "nodes": []
+      },
+      "options": [
+        {
+          "id": "gid://shopify/ProductOption/220",
+          "name": "Title",
+          "optionValues": [
+            {
+              "id": "gid://shopify/ProductOptionValue/22000",
+              "name": "Default Title",
+              "swatch": null
+            }
+          ]
+        }
+      ],
+      "selectedOrFirstAvailableVariant": {
+        "id": "gid://shopify/ProductVariant/43696940613654",
+        "title": "Default Title",
+        "availableForSale": true,
+        "selectedOptions": [
+          {
+            "name": "Title",
+            "value": "Default Title"
+          }
+        ],
+        "price": {
+          "amount": "50.0",
+          "currencyCode": "CAD"
+        },
+        "compareAtPrice": null,
+        "image": null
+      },
+      "variants": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "fixture-product.single-variant-end"
+        },
+        "nodes": [
+          {
+            "id": "gid://shopify/ProductVariant/43696940613654",
+            "title": "Default Title",
+            "availableForSale": true,
+            "selectedOptions": [
+              {
+                "name": "Title",
+                "value": "Default Title"
+              }
+            ],
+            "price": {
+              "amount": "50.0",
+              "currencyCode": "CAD"
+            },
+            "compareAtPrice": null,
+            "image": null
+          }
+        ]
+      }
+    }
+  }
+}

@@ -232,6 +232,12 @@ function fakeVercel() {
         if (b.target) e.target = b.target;
         return { status: 200, json: { ...e, value: '' } };
       }
+      if (envOne && req.method === 'DELETE') {
+        const i = list.findIndex((x) => x.id === decodeURIComponent(envOne[2]!));
+        if (i < 0) return { status: 404, json: { error: { code: 'not_found', message: 'Environment variable not found' } } };
+        const [gone] = list.splice(i, 1);
+        return { status: 200, json: { ...gone, value: '' } };
+      }
     }
     return { status: 404, json: { error: { code: 'not_found', message: `No route for ${req.method} ${p}` } } };
   }
@@ -1329,12 +1335,91 @@ describe('Vercel: production environment variables', () => {
     }
   });
 
+  it('removes production’s own variable by its record, leaving a preview’s or a branch’s record of the name', async () => {
+    const net = withEnvs();
+    net.envs.prj_books!.push({ id: 'env_p', key: 'API_KEY', value: 'preview-key', type: 'encrypted', target: ['preview'] }, { id: 'env_q', key: 'API_KEY', value: 'branch-key', type: 'encrypted', target: ['production'], gitBranch: 'staging' });
+    net.envPerPage = 2;
+    expect(await adapterFor(net).removeEnv!(TOKEN, TARGET, 'API_KEY')).toBeUndefined();
+    expect(mutations(net)).toEqual([expect.objectContaining({ method: 'DELETE', path: '/v9/projects/prj_books/env/env_a' })]);
+    expect(mutations(net)[0]!.query.get('teamId')).toBe('team_books');
+    expect(net.envs.prj_books!.filter((e) => e.key === 'API_KEY').map((e) => e.id)).toEqual(['env_p', 'env_q']);
+    expect(await adapterFor(net).listEnv!(TOKEN, TARGET, ['API_KEY'])).toEqual([]);
+  });
+
+  it('removes nothing that production does not have, and counts it as removed already', async () => {
+    for (const name of ['MISSING', 'PREVIEW_ONLY', 'BRANCH_ONLY']) {
+      const net = withEnvs();
+      expect(await adapterFor(net).removeEnv!(TOKEN, TARGET, name), name).toBeUndefined();
+      expect(mutations(net), name).toEqual([]);
+    }
+  });
+
+  it('removes nothing production shares with other environments, one Vercel provides, or one it cannot read', async () => {
+    for (const name of ['SHARED', 'WITH_CUSTOM']) {
+      const net = withEnvs();
+      const e = await rejection(adapterFor(net).removeEnv!(TOKEN, TARGET, name));
+      expect(e, name).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('removing it would take it from them too') });
+      expect(mutations(net), name).toEqual([]);
+    }
+    const twice = withEnvs();
+    twice.envs.prj_books!.push({ id: 'env_z', key: 'API_KEY', value: 'other', type: 'encrypted', target: ['production'] });
+    expect(await rejection(adapterFor(twice).removeEnv!(TOKEN, TARGET, 'API_KEY'))).toMatchObject({ code: 'unsupported-target' });
+    const system = withEnvs();
+    expect(await rejection(adapterFor(system).removeEnv!(TOKEN, TARGET, 'VERCEL_URL'))).toMatchObject({ code: 'failed', remedy: true, message: expect.stringContaining('provides this variable itself, so it cannot be removed') });
+    const odd = withEnvs();
+    odd.envs.prj_books!.push({ id: 'env_y', key: 'ODD', value: 'o', type: 'encrypted', target: [7] as unknown as string[] });
+    expect(await rejection(adapterFor(odd).removeEnv!(TOKEN, TARGET, 'ODD'))).toMatchObject({ code: 'failed' });
+    const unnamed = withEnvs();
+    unnamed.envs.prj_books!.push({ id: '', key: 'NO_ID', value: 'n', type: 'encrypted', target: ['production'] });
+    expect(await rejection(adapterFor(unnamed).removeEnv!(TOKEN, TARGET, 'NO_ID'))).toMatchObject({ code: 'failed' });
+    for (const net of [twice, system, odd, unnamed]) expect(mutations(net)).toEqual([]);
+  });
+
+  it('settles a record gone since it was read as removed, one made in its place as changed, and a lost answer as unknown', async () => {
+    // Deleted at Vercel between the read and the removal: nothing production reads is left, so it is done.
+    const gone = withEnvs();
+    gone.intercept = (r) => {
+      if (r.method !== 'DELETE') return undefined;
+      gone.envs.prj_books = gone.envs.prj_books!.filter((e) => e.id !== 'env_a');
+      return undefined;
+    };
+    expect(await adapterFor(gone).removeEnv!(TOKEN, TARGET, 'API_KEY')).toBeUndefined();
+    // Replaced at Vercel meanwhile by another record for production: that one is never removed unseen.
+    const replaced = withEnvs();
+    replaced.intercept = (r) => {
+      if (r.method !== 'DELETE') return undefined;
+      replaced.envs.prj_books = [...replaced.envs.prj_books!.filter((e) => e.id !== 'env_a'), { id: 'env_new', key: 'API_KEY', value: 'new', type: 'encrypted', target: ['production'] }];
+      return undefined;
+    };
+    expect(await rejection(adapterFor(replaced).removeEnv!(TOKEN, TARGET, 'API_KEY'))).toMatchObject({ code: 'failed', message: expect.stringContaining('changed at Vercel while it was being removed') });
+    expect(replaced.envs.prj_books!.some((e) => e.id === 'env_new')).toBe(true);
+    // An answer lost or a server error once it was sent: asked once, and said as unknown.
+    for (const reply of ['lost', { status: 503, json: { error: { code: 'internal' } } }] as const) {
+      const net = withEnvs();
+      net.intercept = (r) => (r.method === 'DELETE' ? reply : undefined);
+      expect(await rejection(adapterFor(net).removeEnv!(TOKEN, TARGET, 'API_KEY'))).toMatchObject({ code: 'outcome-unknown', message: expect.stringContaining('may or may not still have it') });
+      expect(mutations(net)).toHaveLength(1);
+    }
+    // A token that may read but not remove.
+    const role = withEnvs();
+    role.intercept = (r) => (r.method === 'DELETE' ? { status: 403, json: { error: { code: 'forbidden' } } } : undefined);
+    expect(await rejection(adapterFor(role).removeEnv!(TOKEN, TARGET, 'API_KEY'))).toMatchObject({ code: 'auth-rejected' });
+    // Called off before anything is sent.
+    const off = withEnvs();
+    const ctl = new AbortController();
+    ctl.abort();
+    expect(await rejection(adapterFor(off).removeEnv!(TOKEN, TARGET, 'API_KEY', ctl.signal))).toMatchObject({ code: 'cancelled' });
+    expect(mutations(off)).toEqual([]);
+  });
+
   it('reads and sets a project’s variables only', async () => {
     const net = withEnvs();
     expect(await rejection(adapterFor(net).listEnv!(TOKEN, { ...TARGET, kind: 'worker' }, ['API_KEY']))).toMatchObject({ code: 'unsupported-target' });
     expect(await rejection(adapterFor(net).listEnv!(TOKEN, { ...TARGET, siteId: 'prj_gone' }, ['API_KEY']))).toMatchObject({ code: 'not-found' });
     expect(await rejection(adapterFor(net).setEnv!(TOKEN, { ...TARGET, kind: 'worker' }, 'API_KEY', VALUE))).toMatchObject({ code: 'unsupported-target' });
     expect(await rejection(adapterFor(net).setEnv!(TOKEN, { ...TARGET, siteId: 'prj_gone' }, 'API_KEY', VALUE))).toMatchObject({ code: 'not-found' });
+    expect(await rejection(adapterFor(net).removeEnv!(TOKEN, { ...TARGET, kind: 'worker' }, 'API_KEY'))).toMatchObject({ code: 'unsupported-target' });
+    expect(await rejection(adapterFor(net).removeEnv!(TOKEN, { ...TARGET, siteId: 'prj_gone' }, 'API_KEY'))).toMatchObject({ code: 'not-found' });
     net.requests.length = 0;
     expect(await adapterFor(net).listEnv!(TOKEN, TARGET, [])).toEqual([]);
     expect(net.requests).toEqual([]);

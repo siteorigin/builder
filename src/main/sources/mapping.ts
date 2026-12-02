@@ -517,13 +517,22 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
       if (!Object.hasOwn(fields, k)) continue;
       const kind = fields[k];
       if (kind === 'image' && typeof v === 'string') values[k] = imageRef(v);
+      // A rich text field holds words only, as a mapping reads it: a section heading steps down, and pictures, code,
+      // tables and rules are left as words or out.
+      else if (kind === 'richtext' && Array.isArray(v)) values[k] = withoutArticleForms(v as RichText);
       else if (typeof kind === 'object' && kind.type === 'list' && Array.isArray(v))
         values[k] = withRowIds(
           k,
           v.map((row) => {
             if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
             const r = { ...(row as Record<string, unknown>) };
-            for (const [cell, cv] of Object.entries(r)) if (Object.hasOwn(kind.cells, cell) && kind.cells[cell] === 'image' && typeof cv === 'string') r[cell] = imageRef(cv);
+            for (const [cell, cv] of Object.entries(r)) {
+              if (!Object.hasOwn(kind.cells, cell)) continue;
+              // A cell the record has nothing for is left out, so the row gives it its default.
+              if (cv === null) delete r[cell];
+              else if (kind.cells[cell] === 'image' && typeof cv === 'string') r[cell] = imageRef(cv);
+              else if (kind.cells[cell] === 'richtext' && Array.isArray(cv)) r[cell] = withoutArticleForms(cv as RichText);
+            }
             return r;
           })
         );

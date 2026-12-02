@@ -26,6 +26,7 @@ import { archiveOwnDescription, seoDocuments, seoSubjectKey, type SeoViewSubject
 import type { ArchivePage } from '@shared/archives';
 import { auditOnce } from './seo-health';
 import { ownSettings } from './seo-preview';
+import { siteDescriptionIn } from '@shared/site-text';
 
 /** How a title or description measures up: none at all, shorter or longer than reads well, or within the range. */
 export type SeoTextStatus = 'missing' | 'short' | 'long' | 'good';
@@ -229,7 +230,7 @@ function archiveRow(project: ProjectState, state: ProjectState, subject: Extract
   const description: SeoOverviewText = {
     ...seoTextStatus(meta.description, 'description'),
     fallback: !ownDescription,
-    from: ownDescription ? undefined : !subject.term && seoText(state.site.description) ? 'site' : 'written',
+    from: ownDescription ? undefined : !subject.term && seoText(siteDescriptionIn(state.site, meta.language)) ? 'site' : 'written',
     duplicates: 0,
     peers: []
   };

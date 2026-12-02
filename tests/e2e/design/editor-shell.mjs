@@ -277,10 +277,10 @@ await openRail('Pages');
   const ev = (status) => ({ runId: 'r_shell', conversationId: 'shell', kind: 'status', status });
   await app.evaluate(({ BrowserWindow }, e) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', e), ev('running'));
   await pause(500);
-  await shot('rail-ai-busy', '.rail-right .rail-ai .live', { area: 'right-rail' });
+  await shot('rail-ai-busy', '.rail-right .rail-ai .ai-run-mark', { area: 'right-rail' });
   await app.evaluate(({ BrowserWindow }, e) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', e), ev('awaiting-input'));
   await pause(500);
-  await shot('rail-ai-waiting', '.rail-right .rail-ai .live.asking', { themes: ['light'], area: 'right-rail' });
+  await shot('rail-ai-waiting', '.rail-right .rail-ai svg.ai-run-ask', { themes: ['light'], area: 'right-rail' });
   await app.evaluate(({ BrowserWindow }, e) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', e), ev('cancelled'));
   await pause(800);
 }

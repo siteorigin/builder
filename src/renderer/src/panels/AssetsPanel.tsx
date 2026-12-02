@@ -1,6 +1,6 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, AudioLines, Check, ChevronRight, Component, Crop, FileDown, FilePlus, FileSearch, FileText, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, Library, MapPin, Newspaper, PanelTop, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Upload } from 'lucide-react';
+import { ArrowLeft, AudioLines, BookType, Check, ChevronRight, Component, Crop, FileDown, FileSearch, FileText, FileType, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, MapPin, Newspaper, PanelTop, Plus, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
 import { collectionAssetValues, isDocumentLink } from '@engine/apply';
 import { orderedEntries } from '@shared/collections';
@@ -269,13 +269,15 @@ const FILE_WORDS = {
  * the same kind. A file stays while anything uses it, so no link is ever left going nowhere and nothing is left playing
  * nothing.
  */
-function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onAdd, adding, devUrl = null }: { kind: 'document' | 'video' | 'audio'; state: ProjectState; docs: AssetRecord[]; usage: Record<string, number>; missingOf: Map<string, MissingAssetFiles>; reveal: string | null; onRevealed: () => void; onAdd: () => void; adding: boolean; devUrl?: string | null }) {
+function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onAdd, adding, over = false, devUrl = null }: { kind: 'document' | 'video' | 'audio'; state: ProjectState; docs: AssetRecord[]; usage: Record<string, number>; missingOf: Map<string, MissingAssetFiles>; reveal: string | null; onRevealed: () => void; onAdd: () => void; adding: boolean; over?: boolean; devUrl?: string | null }) {
   const words = FILE_WORDS[kind];
   const video = kind === 'video';
   const nameOf = video ? videoName : kind === 'audio' ? audioName : documentName;
   const labels = documentLabels(docs, nameOf);
   const facts = video ? videoFacts : kind === 'audio' ? audioFacts : documentFacts;
   const Icon = video ? FileVideo : kind === 'audio' ? AudioLines : FileDown;
+  // Each empty kind has its own file glyph, so the empty tabs are told apart at a glance.
+  const EmptyIcon = video ? FileVideo : kind === 'audio' ? AudioLines : FileText;
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Where each document's links would move to, chosen before Move links.
@@ -351,11 +353,11 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
   return (
     <section className="doc-list" aria-label={words.list}>
       {docs.length === 0 ? (
-        // As the empty Images tab: the way in is the tab's own, and the panel header has no Add until there is a list.
+        // As every empty kind: a drop target that is also the chooser, under the head's own Add.
         <div className="asset-empty doc-empty">
-          <button className="asset-drop" onClick={onAdd} disabled={adding}>
+          <button className={`asset-drop${over ? ' over' : ''}`} onClick={onAdd} disabled={adding}>
             <span className="asset-drop-icon">
-              <FilePlus aria-hidden="true" />
+              <EmptyIcon aria-hidden="true" />
             </span>
             <b>{words.add}</b>
             <span>Drop files here, or click to choose</span>
@@ -974,6 +976,26 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // Undone, a replacement has nothing to check; redone, the same uses are listed again. Each waits for the snapshot
   // that has its change: before, a new file's uses still match, but show nothing new yet.
   const altToCheck = useMemo(() => (snap && sel ? altNotes(snap, sel.id, altReviews) : []), [snap, sel, altReviews]);
+  // Counts on the tabs only while all five kinds keep a clear gap with them: measured, since the library's numbers
+  // decide the width. Otherwise the bar shows the names alone (each kind's count is in its own view).
+  const hostRef = useRef<HTMLDivElement>(null);
+  const counted = `${assets.length}/${videos.length}/${fonts.length}/${documents.length}/${recordings.length}`;
+  useLayoutEffect(() => {
+    const bar = hostRef.current?.querySelector<HTMLElement>(':scope > .asset-sections');
+    if (!bar) return;
+    const fit = () => {
+      bar.removeAttribute('data-counts');
+      const tabs = [...bar.querySelectorAll<HTMLElement>(':scope > [role="tab"]')];
+      const css = getComputedStyle(bar);
+      const room = bar.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+      const need = tabs.reduce((w, t) => w + t.getBoundingClientRect().width, 0) + (tabs.length - 1) * 8;
+      if (need > room) bar.setAttribute('data-counts', 'off');
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(bar);
+    return () => watch.disconnect();
+  }, [counted, !!snap, sel?.id, replacing]);
   if (!snap) return null;
   const usage = snap.assetUsage;
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
@@ -1114,8 +1136,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const run = ++importRun.current;
     const shownBefore = selectedNow.current;
     const opening = getState().snapshot?.workspaceKey;
-    // While choosing a replacement picture, only pictures come in.
-    const { ids, added, reviewed } = await importFiles(paths, replacing ? 'image' : undefined);
+    // The chooser offers pictures, as every kind's Add offers its own kind (and only pictures come in while choosing a
+    // replacement). Files dropped on the panel may be of any kind: each goes to its own tab.
+    const { ids, added, reviewed } = await importFiles(paths, replacing || !paths ? 'image' : undefined);
     if (replacing && replaceSession.current === session) {
       // A file that was already here is a candidate too: the search and series make way for the first file given.
       const next = ids.find((id) => id !== sel?.id);
@@ -1501,11 +1524,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     <div className="asset-nomatch">
       <p>
         {needle && mode === 'missing' && found.length ? (
-          <>No images with missing files match “{query.trim()}”.</>
+          <>No images {series.key ? `in ${series.label} ` : ''}with missing files match “{query.trim()}”.</>
         ) : series.key && mode === 'missing' ? (
           <>No images in {series.label} have missing files.</>
         ) : needle && mode === 'unused' && found.length ? (
-          <>No unused images match “{query.trim()}”.</>
+          <>No unused images {series.key ? `in ${series.label} ` : ''}match “{query.trim()}”.</>
         ) : needle ? (
           <>No images {series.key ? `in ${series.label} ` : ''}match “{query.trim()}”.</>
         ) : series.key && mode === 'unused' ? (
@@ -1557,11 +1580,28 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const browseTools = (
     <div className="asset-tools">
       <div className="asset-search-row">
-        <div className="search">
+        <div className={`search${query ? ' has-query' : ''}`}>
           <Search />
-          <input ref={searchRef} className="input" type="search" placeholder="Search images" value={query} onChange={(e) => (replacing ? setPickQ : setQ)(e.target.value)} aria-label="Search images by name or description" />
+          {/* The tab above already says Images: a narrow field keeps its one word whole. */}
+          <input ref={searchRef} className="input" type="search" placeholder={narrow ? 'Search' : 'Search images'} value={query} onChange={(e) => (replacing ? setPickQ : setQ)(e.target.value)} aria-label="Search images by name or description" />
+          {query && (
+            <Tooltip label="Clear">
+              <button
+                type="button"
+                className="icon-btn sm search-clear"
+                aria-label="Clear search"
+                onClick={() => {
+                  (replacing ? setPickQ : setQ)('');
+                  searchRef.current?.focus();
+                }}
+              >
+                <X />
+              </button>
+            </Tooltip>
+          )}
         </div>
-        <Tooltip side="right" label={compact ? 'Larger thumbnails' : 'Smaller thumbnails'}>
+        {/* A toggle keeps one name; whether it is on is its pressed state, drawn and spoken. */}
+        <Tooltip side="right" label="Smaller thumbnails">
           <button className="icon-btn asset-density" aria-pressed={compact} aria-label="Smaller thumbnails" onClick={toggleCompact}>
             <Grid3x3 />
           </button>
@@ -2202,13 +2242,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       <div className="asset-empty">
         <button className={`asset-drop${over ? ' over' : ''}`} onClick={() => void addImages()} disabled={importing}>
           <span className="asset-drop-icon">
-            <ImagePlus aria-hidden="true" />
+            <ImageIcon aria-hidden="true" />
           </span>
           <b>Add images</b>
           <span>Drop files here, or click to choose</span>
           <small>JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC</small>
         </button>
-        <p>Images you add are copied into this project, so the site keeps working wherever it goes. Fonts and documents have their own tabs above.</p>
+        <p>Images you add are copied into this project, so the site keeps working wherever it goes.</p>
       </div>
     );
   } else {
@@ -2231,40 +2271,45 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       {foot}
     </>
   );
+  // One Add in the head for every kind, empty or not, in the same place and form: the kind is in its words.
   const add =
     section === 'fonts'
-      ? { label: 'Add font files', icon: <FilePlus />, run: () => void addFonts(), title: 'Choose WOFF2, WOFF, TTF or OTF font files, or drop them anywhere on this panel' }
+      ? { label: 'Add fonts', run: () => void addFonts(), title: 'Choose WOFF2, WOFF, TTF or OTF font files' }
       : section === 'documents'
-        ? { label: 'Add documents', icon: <FilePlus />, run: () => void addDocuments(), title: 'Choose PDFs or other files for visitors to download' }
+        ? { label: 'Add documents', run: () => void addDocuments(), title: 'Choose PDFs or other files for visitors to download' }
         : section === 'videos'
-          ? { label: 'Add videos', icon: <FilePlus />, run: () => void addVideos(), title: 'Choose MP4 or WebM videos for the site to play' }
-        : section === 'audio'
-          ? { label: 'Add audio', icon: <AudioLines />, run: () => void addAudio(), title: 'Choose MP3, M4A, Ogg, Opus or WAV recordings for the site to play' }
-          : { label: 'Add images', icon: <ImagePlus />, run: () => void addImages(), title: 'Choose images to add, or drop files anywhere on this panel' };
-  // An empty kind needs no count: its tab says so when opened, and the row stays inside a narrow sidebar.
-  const tabCount = (n: number) => !narrow && n > 0 && <span className="asset-count">{n}</span>;
+          ? { label: 'Add videos', run: () => void addVideos(), title: 'Choose MP4 or WebM videos for the site to play' }
+          : section === 'audio'
+            ? { label: 'Add audio', run: () => void addAudio(), title: 'Choose MP3, M4A, Ogg, Opus or WAV recordings for the site to play' }
+            : { label: 'Add images', run: () => void addImages(), title: 'Choose images to add, or drop files anywhere on this panel' };
+  // An empty kind needs no count: its tab says so when opened. The bar shows counts only where all five fit (above).
+  // A long library reads "99+" so the counts stay bounded; the exact number is in the tab's panel.
+  const tabCount = (n: number) => n > 0 && <span className="asset-count">{n > 99 ? '99+' : n}</span>;
+  // Missing files: an alert mark in the tab's top corner; its words are the tab's tooltip and description (`hint`).
+  const tabWarn = <TriangleAlert className="asset-tab-warn" aria-hidden="true" />;
 
   return (
     <>
-      <div className="panel-head">
+      {/* Files can be dropped on the head too: it is part of the panel the drop overlay covers. */}
+      <div className="panel-head asset-head" {...dropProps}>
         <h3>Assets</h3>
         {browsing && section === 'fonts' && (
-          <Tooltip side="right" state="Font library: open-license fonts that come with SiteOrigin Builder, or any from Fontsource">
-            <button className="btn btn-sm asset-add asset-lib" onClick={() => setFontLibrary(true)} disabled={importing} aria-label="Font library">
-              <Library /> <span className="asset-lib-lbl">Font library</span>
+          <Tooltip side="right" label="Font library" state="Open-license fonts that come with SiteOrigin Builder, or any from Fontsource">
+            <button className="icon-btn asset-lib" onClick={() => setFontLibrary(true)} disabled={importing} aria-label="Font library">
+              <BookType />
             </button>
           </Tooltip>
         )}
-        {browsing && (section === 'fonts' || (section === 'images' ? assets.length : section === 'videos' ? videos.length : section === 'audio' ? recordings.length : documents.length) > 0) && (
+        {browsing && (
           <Tooltip side="right" state={add.title}>
-            <button className={`btn btn-sm${section === 'fonts' ? '' : ' asset-add'}`} onClick={add.run} disabled={importing}>
-              {add.icon} {add.label}
+            <button className="btn btn-sm asset-add" onClick={add.run} disabled={importing}>
+              <Plus aria-hidden="true" /> {add.label}
             </button>
           </Tooltip>
         )}
         {fontLibrary && <FontLibraryDialog onClose={() => setFontLibrary(false)} />}
       </div>
-      <div className="asset-host" {...dropProps} onKeyDown={sel ? onEscape(replacing ? closeReplace : back) : undefined}>
+      <div className="asset-host" ref={hostRef} {...dropProps} onKeyDown={sel ? onEscape(replacing ? closeReplace : back) : undefined}>
         {adding && (
           <p className="asset-importing" role="status">
             <Spinner decorative /> Adding files…
@@ -2283,45 +2328,48 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 value: 'images',
                 label: <>Images {tabCount(assets.length)}</>,
                 // Images with missing files are flagged on their tab too, seen from Fonts or Documents.
-                icon: damaged.length ? <TriangleAlert className="asset-tab-warn" role="img" aria-label={`${plural(damaged.length, 'image has', 'images have')} missing files:`} /> : undefined,
+                extra: damaged.length ? tabWarn : undefined,
+                hint: damaged.length ? `${plural(damaged.length, 'image has', 'images have')} missing files` : undefined,
                 panel: () => imagesView
               },
               {
                 value: 'videos',
                 label: <>Videos {tabCount(videos.length)}</>,
                 // A video whose file has gone is flagged on its tab, so it is found without opening the tab.
-                icon: missingVideos ? <TriangleAlert className="asset-tab-warn" role="img" aria-label={`${plural(missingVideos, 'video has', 'videos have')} a missing file:`} /> : undefined,
+                extra: missingVideos ? tabWarn : undefined,
+                hint: missingVideos ? `${plural(missingVideos, 'video has', 'videos have')} a missing file` : undefined,
                 panel: () => (
-                  <div className="panel-body">
-                    <FileList kind="video" state={snap.state} docs={videos} usage={usage} missingOf={missingOf} reveal={shownVideo} onRevealed={videoRevealed} onAdd={() => void addVideos()} adding={importing} />
+                  <div className={`panel-body${videos.length ? '' : ' asset-body-empty'}`}>
+                    <FileList kind="video" state={snap.state} docs={videos} usage={usage} missingOf={missingOf} reveal={shownVideo} onRevealed={videoRevealed} onAdd={() => void addVideos()} adding={importing} over={over} />
                   </div>
                 )
               },
               {
                 value: 'fonts',
                 label: <>Fonts {tabCount(fonts.length)}</>,
-                icon: lostFonts ? <TriangleAlert className="asset-tab-warn" role="img" aria-label={`${plural(lostFonts, 'font is', 'fonts are')} missing ${lostFonts === 1 ? 'its file' : 'their files'}:`} /> : undefined,
+                extra: lostFonts ? tabWarn : undefined,
+                hint: lostFonts ? `${plural(lostFonts, 'font is', 'fonts are')} missing ${lostFonts === 1 ? 'its file' : 'their files'}` : undefined,
                 panel: () => (
                   <div className={`panel-body${fonts.length ? '' : ' asset-body-empty'}`}>
                     {fonts.length > 0 ? (
                       <FontList fonts={fonts} usage={usage} missingOf={missingOf} reveal={shownFont} onRevealed={fontRevealed} />
                     ) : (
-                      // As the other empty tabs: the shared drop area for the author's own files, and beside it the
-                      // library, which is where most fonts come from.
-                      <div className="asset-empty font-empty">
-                        <button className={`btn font-empty-library`} onClick={() => setFontLibrary(true)} disabled={importing}>
-                          <Library aria-hidden="true" /> Browse the font library
-                        </button>
+                      // The empty kinds' one pattern: a drop target that is also the chooser, then where the fonts go next.
+                      <div className="asset-empty">
                         <button className={`asset-drop${over ? ' over' : ''}`} onClick={() => void addFonts()} disabled={importing}>
                           <span className="asset-drop-icon">
-                            <FilePlus aria-hidden="true" />
+                            <FileType aria-hidden="true" />
                           </span>
-                          <b>Add font files</b>
+                          <b>Add fonts</b>
                           <span>Drop files here, or click to choose</span>
                           <small>WOFF2, WOFF, TTF or OTF</small>
                         </button>
                         <p>
-                          Fonts you add are copied into this project, so your site serves them itself. Use them for headings or body text in{' '}
+                          Or add families from the{' '}
+                          <button className="link-btn" onClick={() => setFontLibrary(true)}>
+                            font library
+                          </button>
+                          . Then choose them for headings or body text in{' '}
                           <button className="link-btn" onClick={() => openSiteStyles()}>
                             Site styles
                           </button>
@@ -2334,20 +2382,20 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               },
               {
                 value: 'documents',
-                // Five tabs fit the default sidebar only with this one's shorter name (CSS swaps it by the bar's width); the
-                // short form is shown but not read.
+                // Five tabs fit the sidebar only with this one's shorter name (CSS swaps it by the bar's width). The form not
+                // drawn is display:none, so the tab's name is always the word on screen (WCAG 2.5.3).
                 label: (
                   <>
                     <span className="asset-tab-long">Documents</span>
-                    <span className="asset-tab-short" aria-hidden="true">Docs</span>
-                    <span className="sr-only asset-tab-short">Documents</span> {tabCount(documents.length)}
+                    <span className="asset-tab-short">Docs<span className="sr-only"> (Documents)</span></span> {tabCount(documents.length)}
                   </>
                 ),
                 // A document whose file has gone is flagged on its tab, so it is found without opening the tab.
-                icon: missingDocs ? <TriangleAlert className="asset-tab-warn" role="img" aria-label={`${plural(missingDocs, 'document has', 'documents have')} a missing file:`} /> : undefined,
+                extra: missingDocs ? tabWarn : undefined,
+                hint: missingDocs ? `${plural(missingDocs, 'document has', 'documents have')} a missing file` : undefined,
                 panel: () => (
-                  <div className="panel-body">
-                    <FileList kind="document" state={snap.state} docs={documents} usage={usage} missingOf={missingOf} reveal={shownDocument} onRevealed={revealed} onAdd={() => void addDocuments()} adding={importing} />
+                  <div className={`panel-body${documents.length ? '' : ' asset-body-empty'}`}>
+                    <FileList kind="document" state={snap.state} docs={documents} usage={usage} missingOf={missingOf} reveal={shownDocument} onRevealed={revealed} onAdd={() => void addDocuments()} adding={importing} over={over} />
                   </div>
                 )
               },
@@ -2355,10 +2403,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 value: 'audio',
                 label: <>Audio {tabCount(recordings.length)}</>,
                 // A recording whose file has gone is flagged on its tab, so it is found without opening the tab.
-                icon: missingAudio ? <TriangleAlert className="asset-tab-warn" role="img" aria-label={`${plural(missingAudio, 'recording has', 'recordings have')} a missing file:`} /> : undefined,
+                extra: missingAudio ? tabWarn : undefined,
+                hint: missingAudio ? `${plural(missingAudio, 'recording has', 'recordings have')} a missing file` : undefined,
                 panel: () => (
-                  <div className="panel-body">
-                    <FileList kind="audio" state={snap.state} docs={recordings} usage={usage} missingOf={missingOf} reveal={shownAudio} onRevealed={audioRevealed} onAdd={() => void addAudio()} adding={importing} devUrl={devUrl} />
+                  <div className={`panel-body${recordings.length ? '' : ' asset-body-empty'}`}>
+                    <FileList kind="audio" state={snap.state} docs={recordings} usage={usage} missingOf={missingOf} reveal={shownAudio} onRevealed={audioRevealed} onAdd={() => void addAudio()} adding={importing} over={over} devUrl={devUrl} />
                   </div>
                 )
               }

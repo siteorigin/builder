@@ -193,13 +193,15 @@ describe('questions that offer library images (#12)', () => {
     expect(offeredImages({ images: 'a_1' as never })).toEqual([]);
   });
 
-  it('says how a picture question is answered, and keeps the other hints', () => {
+  it('adds a footnote only where the answers and the answer box do not say it: a typed yes widening the request', () => {
     const img = [{ assetId: 'a_1', name: 'hero' }];
-    expect(questionHint({ choices: [], images: img })).toBe('Open a picture to see it larger. The Choose button under a picture answers with it. You can also type your own answer below, or answer with another image from the image button.');
-    expect(questionHint({ choices: ['Keep it'], images: img })).toBe('Open a picture to see it larger. The Choose button under a picture answers with it. You can also pick an option, type your own answer below, or answer with another image from the image button.');
-    expect(questionHint({ choices: ['A'] })).toBe('Choose an option, or type your own answer below.');
-    expect(questionHint({ choices: [] })).toBe('Type your answer below.');
-    expect(questionHint({ choices: ['Yes', 'No'], widen: true })).toBe('Choose an option, or type a reply below. A typed “yes” or “OK” allows it too.');
+    // The answers and the answer box say how to answer, so no line explains the card.
+    expect(questionHint({ choices: [], images: img })).toBe('');
+    expect(questionHint({ choices: ['Keep it'], images: img })).toBe('');
+    expect(questionHint({ choices: ['A'] })).toBe('');
+    expect(questionHint({ choices: [] })).toBe('');
+    // Typing can grant a wider change, which no answer on the card shows.
+    expect(questionHint({ choices: ['Yes', 'No'], widen: true })).toBe('A typed “yes” or “OK” allows the whole site too.');
   });
 
   it('finds the image that answered: one offered, or the author’s own (#1968), never a malformed one', () => {

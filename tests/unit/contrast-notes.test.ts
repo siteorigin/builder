@@ -45,22 +45,21 @@ describe('the Brand shortcut in Basics', () => {
     expect(t).toContain('10.92:1Readable');
   });
 
-  it('leads with the brand colour’s own fix, and says what else it fixes', () => {
-    const t = text(yellow());
-    expect(t).toContain('Darken the brand color until links and text buttons reach 4.5:1 on alternate sections, the hardest background (now 1.27:1). That fixes button text too.');
-  });
-
-  it('offers a readable button text as the other route, with its cost before the button', () => {
+  it('offers one fix, the nearest brand shade that makes every button and link readable', () => {
     const html = yellow();
     const t = text(html);
-    const trade = 'To keep the brand color as it is: dark text fixes button text, but makes button text on hover and light button text (at rest and on hover) hard to read. Links stay hard to read.';
-    expect(t).toContain(trade);
-    expect(t.indexOf(trade)).toBeLessThan(t.indexOf('Use dark button text'));
-    expect(t.indexOf('Darken the brand color')).toBeLessThan(t.indexOf(trade));
-    expect(t).toContain('Change Brand (strong) to fix what dark text breaks.');
-    // The value it sets is on the button, not only in a tooltip.
-    expect(html).toMatch(/<button type="button" class="btn btn-sm"[^>]*>.*Use dark button text.*#14181a<\/span><\/button>/);
-    expect(html).not.toMatch(/title="#14181a"/);
+    expect(t).toContain('A darker brand color makes buttons and links readable.');
+    // The value it sets is on the button, not only in a tooltip, and the button is neutral, not a second primary.
+    expect(html).toMatch(/<button type="button" class="btn btn-sm"[^>]*>.*Darken brand color.*#826a00<\/span><\/button>/);
+    expect(html).not.toMatch(/title="#826a00"/);
+    // While the brand can be fixed on its own, no second route trades button text for other pairs.
+    expect(t).not.toContain('Use dark button text');
+  });
+
+  it('keeps its word: the shade it offers leaves Basics readable', () => {
+    const t = text(renderToStaticMarkup(createElement(BrandContrast, { model: model({ 'color.brand': '#826a00' }), onUse: noop, onJump: noop })));
+    expect(t).toContain('Buttons and links are readable');
+    expect(t).not.toContain('Needs 4.5:1');
   });
 
   it('says when brand-coloured links sit on a background that cannot be measured', () => {
@@ -74,10 +73,10 @@ describe('the notes under a colour’s row', () => {
   it('flags the worst case in plain words and points a background’s row to the colour that has the fix', () => {
     const m = model({ 'color.text': '#8d8d8d' });
     // The page, cards and panels, alternate sections and callout boxes.
-    expect(text(flags(m, 'color.text'))).toContain('Text on alternate sections is hard to read: 2.89:1, needs 4.5:1. Also low in 3 other places.');
-    expect(text(flags(m, 'color.text'))).toContain('Dark text fixes text on all 4 backgrounds.');
-    expect(text(flags(m, 'color.text'))).toContain('Use dark text for Primary text');
-    expect(text(flags(m, 'color.surface-alt'))).toContain('A fix is offered on Primary text.');
+    // One summary line with the worst case, then the one fix, on the row of the colour it sets.
+    expect(text(flags(m, 'color.text'))).toContain('Hard to read in 4 places. Worst: text on alternate sections, 2.89:1.');
+    expect(text(flags(m, 'color.text'))).toContain('A darker shade of Primary text makes all of them readable.Darken Primary text#6d6d6d');
+    expect(text(flags(m, 'color.surface-alt'))).toContain('Text on alternate sections is hard to read. The fix is on Primary text.');
   });
 
   it('makes "Show all" a disclosure while the details are closed, and only a jump once they are open', () => {
@@ -92,7 +91,9 @@ describe('the notes under a colour’s row', () => {
   it('says only what the checker established when a background cannot be measured', () => {
     const m = model({ 'color.text': '#8d8d8d', 'color.surface': 'currentColor' });
     const t = text(flags(m, 'color.text'));
-    expect(t).toContain("No readable text color can be worked out while Cards and panels can't be checked. Give it a plain color first.");
+    // Only the places that could be measured are counted, and the fix promises only those.
+    expect(t).toContain('Hard to read in 2 places.');
+    expect(t).not.toContain('4 places');
     expect(t).not.toContain('No single');
   });
 

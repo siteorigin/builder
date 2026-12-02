@@ -2547,6 +2547,23 @@ describe('publishing a full site (#2522, #2524)', () => {
     }
   });
 
+  it('counts the deployment a Worker makes as a secret is removed as its own (#2868, #3202)', async () => {
+    const { c, dir, host, binding } = await boundAt('cloudflare');
+    writeFileSync(join(dir, 'src/env-names.json'), JSON.stringify(['SEARCH_KEY']));
+    const removeEnv = host.adapter.removeEnv!;
+    host.adapter.removeEnv = async (token, target, name, signal, owned) => {
+      const was = host.live.get(host.targetKey(target))?.deployId;
+      await removeEnv(token, target, name, signal);
+      const redeployed = host.deployElsewhere(target.siteId, 'removed_1', new Date().toISOString());
+      return was && owned?.includes(was) ? { redeployed } : undefined;
+    };
+    const first = await publish(c, 'p1', 'full');
+    if (!first.ok) throw new Error(first.message);
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 'SEARCH_KEY' })).toMatchObject({ ok: true });
+    expect(await readDeployBinding(dir, { projectId: c.snapshot()!.state.manifest.projectId, dir }, 'full')).toMatchObject({ receipt: { deployId: first.receipt.deployId, envDeployId: 'removed_1' } });
+    expect(await c.hostingCheckLive(binding.id)).toMatchObject({ ok: true, status: 'unchanged', live: { deployId: 'removed_1' } });
+  });
+
   it('counts the deployment a secret set before the first publish makes as what the author agreed to replace (#2868)', async () => {
     const at = await site({ node: true });
     const host = fakeHost({ provider: 'cloudflare' });
@@ -2694,6 +2711,83 @@ describe('a full site’s variables on its host (#2522)', () => {
     for (const value of [SEARCH_KEY, MAIL_KEY, entered, 'replaced-9', 'new-host-value-8', HOST_SECRET, TOKEN]) expect(said).not.toContain(value);
   });
 
+  it('asks before sending a .env value that looks like one for development, saying only its kind (#3203)', async () => {
+    const logged: unknown[] = [];
+    for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, level).mockImplementation((...args) => void logged.push(args));
+    const { c, dir, host, binding, sent } = await withVariables();
+    const target = host.targetKey({ accountId: 'team_books', kind: 'site', siteId: 'site-1' });
+    const TEST_KEY = 'sk_test_51Hq9Zx8Yw7';
+    const LOCAL_URL = 'postgres://shop:pw-6612@localhost:5432/shop';
+    const SANDBOX_URL = 'https://api-m.sandbox.paypal.com/v2';
+    writeFileSync(join(dir, 'src/env-names.json'), JSON.stringify(['SEARCH_KEY', 'MAIL_KEY', 'STRIPE_KEY', 'DATABASE_URL', 'PAYPAL_API']));
+    writeFileSync(join(dir, '.env'), `SEARCH_KEY=${SEARCH_KEY}\nMAIL_KEY='mail-\\$ecret-77'\nSTRIPE_KEY=${TEST_KEY}\nDATABASE_URL=${LOCAL_URL}\nPAYPAL_API=${SANDBOX_URL}\n`);
+    const results: unknown[] = [];
+    const set = async (request: Record<string, unknown>) => {
+      const r = await c.hostingSetEnv({ bindingId: binding.id, ...request });
+      results.push(r);
+      return r;
+    };
+
+    // Asked about, by kind and name alone, and nothing sent.
+    const confirm = expect.stringMatching(/^[A-Za-z0-9_-]{43}$/);
+    const stripe = (await set({ name: 'STRIPE_KEY', source: 'local' })) as { confirm: string };
+    expect(stripe).toEqual({ ok: false, code: 'dev-value', warning: 'test-key', confirm, message: 'STRIPE_KEY in this project’s .env looks like a test key.' });
+    const database = (await set({ name: 'DATABASE_URL', source: 'local' })) as { confirm: string };
+    expect(database).toEqual({ ok: false, code: 'dev-value', warning: 'local', confirm, message: 'DATABASE_URL in this project’s .env points to an address only this computer can reach.' });
+    expect(await set({ name: 'PAYPAL_API', source: 'local' })).toEqual({ ok: false, code: 'dev-value', warning: 'sandbox', confirm, message: 'PAYPAL_API in this project’s .env looks like a sandbox value.' });
+    // Asked the same way again for the same value; a confirmation for another variable's value, or a made-up one, is none.
+    expect(await set({ name: 'STRIPE_KEY', source: 'local' })).toEqual(stripe);
+    expect(await set({ name: 'STRIPE_KEY', source: 'local', allow: database.confirm })).toMatchObject({ ok: false, code: 'dev-value', warning: 'test-key' });
+    expect(await set({ name: 'STRIPE_KEY', source: 'local', allow: 'A'.repeat(43) })).toMatchObject({ ok: false, code: 'dev-value' });
+    for (const allow of ['test-key', true, 'A'.repeat(44)]) expect(await set({ name: 'STRIPE_KEY', source: 'local', allow })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(host.envSets.length).toBe(0);
+    expect(host.variables.get(target)?.has('STRIPE_KEY') ?? false).toBe(false);
+
+    // .env changed since the question, to another test key: asked about again, and the first answer doesn't send it.
+    const env = readFileSync(join(dir, '.env'), 'utf8');
+    writeFileSync(join(dir, '.env'), env.replace(TEST_KEY, 'sk_test_51Other0000'));
+    const again = (await set({ name: 'STRIPE_KEY', source: 'local', allow: stripe.confirm })) as { confirm: string };
+    expect(again).toMatchObject({ ok: false, code: 'dev-value', warning: 'test-key' });
+    expect(again.confirm).not.toBe(stripe.confirm);
+    // Changed to a value for the live site since the question: said so, and not sent until the author sends it again.
+    writeFileSync(join(dir, '.env'), env.replace(TEST_KEY, 'sk_live_51Other0000'));
+    expect(await set({ name: 'STRIPE_KEY', source: 'local', allow: stripe.confirm })).toEqual({ ok: false, code: 'invalid', message: 'STRIPE_KEY changed in this project’s .env since you were asked about it. Send it again to send the value it holds now.' });
+    writeFileSync(join(dir, '.env'), env);
+    expect(host.envSets.length).toBe(0);
+
+    // Sent once the author confirms that value.
+    expect(await set({ name: 'STRIPE_KEY', source: 'local', allow: stripe.confirm })).toEqual({ ok: true, variable: { name: 'STRIPE_KEY', host: true, local: true } });
+    // Using one confirmation retires those given before it: asked again, and sent with the new one.
+    const database2 = (await set({ name: 'DATABASE_URL', source: 'local', allow: database.confirm })) as { confirm: string };
+    expect(database2).toMatchObject({ ok: false, code: 'dev-value', warning: 'local' });
+    expect(await set({ name: 'DATABASE_URL', source: 'local', allow: database2.confirm })).toEqual({ ok: true, variable: { name: 'DATABASE_URL', host: true, local: true } });
+    expect(host.variables.get(target)!.get('STRIPE_KEY')).toBe(TEST_KEY);
+    expect(host.variables.get(target)!.get('DATABASE_URL')).toBe(LOCAL_URL);
+    // One left unused when the project closes is none once it is opened again.
+    const unused = (await set({ name: 'PAYPAL_API', source: 'local' })) as { confirm: string };
+    expect(unused).toMatchObject({ ok: false, code: 'dev-value', warning: 'sandbox' });
+    expect(await c.closeProject()).toMatchObject({ ok: true });
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
+    expect(await set({ name: 'PAYPAL_API', source: 'local', allow: unused.confirm })).toMatchObject({ ok: false, code: 'dev-value', warning: 'sandbox' });
+    expect(host.variables.get(target)?.has('PAYPAL_API') ?? false).toBe(false);
+    // A confirmation is used once: the same one again is asked about again, with a new one, and sends nothing.
+    const sets = host.envSets.length;
+    const replayed = (await set({ name: 'STRIPE_KEY', source: 'local', allow: stripe.confirm })) as { confirm: string };
+    expect(replayed).toMatchObject({ ok: false, code: 'dev-value', warning: 'test-key' });
+    expect(replayed.confirm).not.toBe(stripe.confirm);
+    expect(host.envSets.length).toBe(sets);
+    // A value for the live site goes without a question, with or without a confirmation; a typed value is never asked about.
+    writeFileSync(join(dir, '.env'), `SEARCH_KEY=${SEARCH_KEY}\nSTRIPE_KEY=sk_live_51Hq9Zx8Yw7\n`);
+    expect(await set({ name: 'SEARCH_KEY', source: 'local' })).toEqual({ ok: true, variable: { name: 'SEARCH_KEY', host: true, local: true } });
+    expect(await set({ name: 'STRIPE_KEY', source: 'local' })).toEqual({ ok: true, variable: { name: 'STRIPE_KEY', host: true, local: true } });
+    expect(await set({ name: 'PAYPAL_API', source: 'entered', value: SANDBOX_URL })).toEqual({ ok: true, variable: { name: 'PAYPAL_API', host: true, local: false } });
+
+    // No value, or any part of one, in anything returned, sent to the window, or logged.
+    const said = JSON.stringify([results, sent, logged]);
+    for (const value of [TEST_KEY, LOCAL_URL, SANDBOX_URL, SEARCH_KEY, 'sk_test_', '51Hq9Zx8Yw7', 'pw-6612', ':5432', 'paypal', '127.0.0.1', TOKEN]) expect(said).not.toContain(value);
+  });
+
   it('says a host’s failure in its own words, never with the value or the token the host echoed', async () => {
     const logged: unknown[] = [];
     for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, level).mockImplementation((...args) => void logged.push(args));
@@ -2830,6 +2924,66 @@ describe('a full site’s variables on its host (#2522)', () => {
     vi.spyOn(session, 'whileOwner').mockImplementation(async () => undefined);
     expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'local' })).toMatchObject({ ok: false, code: 'read-only' });
     expect(host.envSets.length).toBe(calls);
+  });
+
+  it('removes a declared variable from the host, leaving .env and every other variable as they are (#3202)', async () => {
+    const { c, dir, host, binding } = await withVariables();
+    const target = host.targetKey({ accountId: 'team_books', kind: 'site', siteId: 'site-1' });
+    host.variables.set(target, new Map([['HOST_ONLY', 'host-kept-5521'], ['SEARCH_KEY', 'on-host'], ['NOT_DECLARED', 'zzz']]));
+    const env = readFileSync(join(dir, '.env'), 'utf8');
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 'SEARCH_KEY' })).toEqual({ ok: true, variable: { name: 'SEARCH_KEY', host: false, local: true } });
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 'HOST_ONLY' })).toEqual({ ok: true, variable: { name: 'HOST_ONLY', host: false, local: false } });
+    expect(host.envRemoves).toEqual(['SEARCH_KEY', 'HOST_ONLY']);
+    expect(host.variables.get(target)).toEqual(new Map([['NOT_DECLARED', 'zzz']]));
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe(env);
+    expect(await c.hostingEnv(binding.id)).toMatchObject({ ok: true, variables: expect.arrayContaining([{ name: 'SEARCH_KEY', host: false, local: true }, { name: 'HOST_ONLY', host: false, local: false }]) });
+
+    // Refused before the host is asked: a name the endpoints do not read, one that is no name, another target.
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 'NOT_DECLARED' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 'PORT' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 7 })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingRemoveEnv({ bindingId: `hb_${'0'.repeat(24)}`, name: 'SEARCH_KEY' })).toMatchObject({ ok: false, code: 'not-bound' });
+    // An adapter that cannot remove one offers no variables at all.
+    c.hostingProviders = { netlify: { ...host.adapter, removeEnv: undefined } };
+    expect(await c.hostingRemoveEnv({ bindingId: binding.id, name: 'SEARCH_KEY' })).toMatchObject({ ok: false, code: 'unsupported-target' });
+    expect(await c.hostingEnv(binding.id)).toMatchObject({ ok: false, code: 'unsupported-target' });
+    expect(host.envRemoves).toEqual(['SEARCH_KEY', 'HOST_ONLY']);
+  });
+
+  it('says a failed removal in its own words, and starts no publish while one is under way (#3202)', async () => {
+    const { c, host, binding } = await withVariables();
+    const said = async (error: unknown) => {
+      host.duringEnv = async (call) => {
+        if (call.name) throw error;
+      };
+      return c.hostingRemoveEnv({ bindingId: binding.id, name: 'SEARCH_KEY' });
+    };
+    expect(await said(new HostingError('unsupported-target', `shared ${TOKEN}`))).toEqual({ ok: false, code: 'unsupported-target', message: 'The host has SEARCH_KEY for the live site together with other environments, so removing it would take it from them too. Remove it in the host’s settings instead.' });
+    expect(await said(new HostingError('outcome-unknown', `lost ${TOKEN}`))).toEqual({ ok: false, code: 'outcome-unknown', message: 'The host stopped answering while SEARCH_KEY was removed, so it may or may not still have it. Check it at the host, or remove it again.' });
+    expect(await said(new Error('socket hang up'))).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    expect(await said(new HostingError('failed', `No ${TOKEN}`))).toEqual({ ok: false, code: 'failed', message: 'The host did not remove SEARCH_KEY. Try again.' });
+    expect(await said(new HostingError('invalid', 'scoped'))).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('so it is left as it is') });
+    expect(await said(new HostingError('cancelled', 'x'))).toEqual({ ok: false, code: 'cancelled', message: 'SEARCH_KEY was not removed from the host.' });
+    const remedy = 'Vercel provides this variable itself, so it cannot be removed. Rename it in the site’s endpoints.';
+    expect(await said(new HostingError('failed', remedy, { remedy: true }))).toEqual({ ok: false, code: 'failed', message: remedy });
+    expect(await said(new HostingError('failed', `Remove ${TOKEN} first.`, { remedy: true }))).toEqual({ ok: false, code: 'failed', message: 'The host did not remove SEARCH_KEY. Try again.' });
+
+    // Held at the host: no publish starts and no target is chosen until it answers.
+    let reached!: () => void;
+    const removing = new Promise<void>((r) => (reached = r));
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    host.duringEnv = async (call) => {
+      if (!call.name) return;
+      reached();
+      await held;
+    };
+    const run = c.hostingRemoveEnv({ bindingId: binding.id, name: 'SEARCH_KEY' });
+    await removing;
+    expect(await publish(c, 'p')).toMatchObject({ ok: false, code: 'busy' });
+    expect(await c.hostingSetBinding(netlifySite('site-9', 'other', 'full'))).toMatchObject({ ok: false, code: 'busy' });
+    release();
+    expect(await run).toMatchObject({ ok: true });
   });
 });
 

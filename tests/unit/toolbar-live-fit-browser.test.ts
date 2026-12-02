@@ -290,10 +290,9 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     // With no panel buttons in the bar (#2966), the widest live pill still has the full toolbar at 1440px.
     expect((await fit(1440, host())).tier).toBe('full');
     expect((await fit(1640, host())).tier).toBe('full');
-    // A host's toolbar at the 1100px minimum keeps Zoom, Settings and
-    // Preview colors in its More menu.
+    // A host's toolbar at the 1100px minimum puts Preview colors into Zoom's menu, whose trigger still says the scale.
     expect((await fit(1100, host(), 'dual')).tier).toBe('overflow');
-    await page!.getByRole('button', { name: 'More', exact: true }).click();
+    await page!.getByRole('button', { name: /^Zoom: .*; preview colors: / }).click();
     expect(await page!.getByRole('menuitemradio', { name: 'Dark colors' }).count()).toBe(1);
   });
 
@@ -302,14 +301,15 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
       for (const width of widths(TOOLBAR_FULL_MIN.local)) await fitsAt(width, TOOLBAR_FULL_MIN.local, {}, palettes);
     }
     expect((await fit(1440)).tier).toBe('full');
-    // The Mode group reads Edit and Preview in full (#2887), and below it shows their icons alone, each as narrow as a
-    // device option.
+    // The Mode group reads Edit and Preview at every width: in full with their glyphs (#2887), and below it the words
+    // alone, since which mode the canvas is in is the first thing the bar answers.
     const preview = () => page!.getByRole('radiogroup', { name: 'Mode', exact: true }).getByRole('radio', { name: 'Preview', exact: true });
     expect(await preview().innerText()).toBe('Preview');
+    expect(await preview().locator('svg').count()).toBe(1);
     const compact = await fit(1100, {}, 'dual');
     expect(compact.tier).toBe('compact');
-    expect(await preview().innerText()).toBe('');
-    expect(Math.round((await preview().boundingBox())!.width)).toBe(28);
+    expect(await preview().innerText()).toBe('Preview');
+    expect(await preview().locator('svg').count()).toBe(0);
   });
 
   // A project and page named to about 20 characters each, in a website with a dark palette too.

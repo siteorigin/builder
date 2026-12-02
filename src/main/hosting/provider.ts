@@ -140,7 +140,7 @@ export type AdapterLiveDeployment = HostingLiveDeployment & { whole?: false };
 export interface HostingProviderAdapter {
   readonly id: HostingProviderId;
   /**
-   * What the adapter can do, by kind of target. A full site needs `deployServer`, and variables `listEnv` and `setEnv`:
+   * What the adapter can do, by kind of target. A full site needs `deployServer`, and variables `listEnv`, `setEnv` and `removeEnv`:
    * a capability claimed without them, or for a kind or way of publishing the provider has none of, is not offered.
    */
   readonly capabilities: HostingCapabilities;
@@ -187,6 +187,13 @@ export interface HostingProviderAdapter {
    * tell, so a deployment made at the host meanwhile is still asked about.
    */
   setEnv?(token: string, target: EnvTarget, name: string, value: string, signal?: AbortSignal, owned?: readonly string[]): Promise<{ redeployed: string } | void>;
+  /**
+   * Remove `name` from the target's production environment (#3202), with setEnv's care: never a value the host keeps
+   * for other environments too (`unsupported-target`, nothing removed), never one the host provides itself. Removing
+   * one the target does not have is done already. A host that deploys the live site again to remove it says which
+   * deployment that made, as setEnv does, from `owned`.
+   */
+  removeEnv?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, owned?: readonly string[]): Promise<{ redeployed: string } | void>;
   /*
    * The author's own domains (#2644): a target's kind claims `domains` only with all four. `name` is always one
    * hostingDomainName (shared/hosting.ts) returned, and a domain is reported by that same name. Whether a name is an apex

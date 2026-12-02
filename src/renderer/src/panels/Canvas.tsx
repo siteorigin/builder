@@ -582,6 +582,11 @@ export function Canvas() {
   }, []);
 
   const zoom = zoomSetting === 'fit' ? Math.min(1, (size.w - 56) / viewport) : zoomSetting;
+  // The scale Fit to window draws the page at, for the toolbar's Zoom to name: it depends on the canvas's width. Not before the
+  // canvas has measured itself, and nothing once it has gone (a workspace covering it takes Zoom away too).
+  const fitScale = size.w > 56 ? Math.round(Math.min(1, (size.w - 56) / viewport) * 100) : null;
+  useEffect(() => setState({ fitScale }), [fitScale]);
+  useEffect(() => () => setState({ fitScale: null }), []);
   // Forms in Preview: the panel stands at the top of the canvas's foot.
   const formsShown = mode === 'preview' && forms.length > 0;
   // A component previewed on its own (Component Studio) is no form of the website's: it is offered no real test.
@@ -718,15 +723,15 @@ export function Canvas() {
   });
 
   /** The width label's forms, measured off screen: the width; the width with its screen size and zoom (while the frame
-   *  is resized); what the toolbar does not say (a custom width's screen size, Fit's scale); and Fit's scale alone. */
+   *  is resized); and what the toolbar does not say (a custom width's screen size). */
   const labelMeasure = useRef<HTMLSpanElement>(null);
-  const [labelW, setLabelW] = useState({ short: 60, full: 200, note: 120, scale: 60 });
+  const [labelW, setLabelW] = useState({ short: 60, full: 200, note: 120 });
   /** What the strip shows on its left (a page opening, a section moving), and how wide it is. */
   const stripLeft = useRef<HTMLDivElement>(null);
   const [stripLeftW, setStripLeftW] = useState(0);
   useLayoutEffect(() => {
-    const [short, full, note, scale] = [...(labelMeasure.current?.children ?? [])].map((el) => (el as HTMLElement).offsetWidth);
-    if (short && full && (short !== labelW.short || full !== labelW.full || note !== labelW.note || scale !== labelW.scale)) setLabelW({ short, full, note: note ?? 0, scale: scale ?? 0 });
+    const [short, full, note] = [...(labelMeasure.current?.children ?? [])].map((el) => (el as HTMLElement).offsetWidth);
+    if (short && full && (short !== labelW.short || full !== labelW.full || note !== labelW.note)) setLabelW({ short, full, note: note ?? 0 });
     const left = stripLeft.current?.offsetWidth ?? 0;
     if (left !== stripLeftW) setStripLeftW(left);
   });
@@ -1620,6 +1625,12 @@ export function Canvas() {
           // Previewing: a link to one of the site's documents. Visitors download it; the preview does not.
           const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'the document';
           toast(`Visitors download ${name} from this link. The preview doesn’t download files; export the website to try it.`, 'info');
+          break;
+        }
+        case 'feed': {
+          // Previewing: a link to one of the site's RSS feeds (#3139), which feed readers read: the preview shows pages.
+          const path = typeof p.path === 'string' ? p.path.slice(0, 100) : '/rss.xml';
+          toast(`Visitors open the site’s RSS feed (${path}) from this link, or add it to their feed reader. The preview shows pages, so it stays here.`, 'info');
           break;
         }
         case 'componentLeave': {
@@ -3740,18 +3751,16 @@ export function Canvas() {
   );
   const device = viewport < 768 ? 'Phone' : viewport < 1024 ? 'Tablet' : 'Desktop';
   const scalePct = Math.round(z * 100);
-  // The toolbar already gives the width, the preset and the zoom (#2887): the label adds only what it does not, the
-  // screen size a width between the presets is laid out for and the scale Fit made, beside a parked chip if that fits,
-  // else Fit's scale alone. While the frame is being resized it always shows the live width in full. What the strip
-  // says on its left (a page opening, a section moving) never takes the room the label needs.
+  // The toolbar already gives the width, the preset and the zoom with the scale it draws at (#2887): the label adds
+  // only what it does not, the screen size a width between the presets is laid out for, beside a parked chip if that
+  // fits. While the frame is being resized it always shows the live width in full. What the strip says on its left (a
+  // page opening, a section moving) never takes the room the label needs.
   const chipView = scrollView;
   const chipEnd = chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel ? chipLeft(firstSel.left, chipW, frameW, chipView) + chipW + 12 : 0;
   const leftEnd = chipEnd || (stripLeftW ? stripLeftW + 12 : 0);
   const customWidth = viewport !== VIEWPORT_PRESETS.desktop && viewport !== VIEWPORT_PRESETS.tablet && viewport !== VIEWPORT_PRESETS.phone;
-  const fit = zoomSetting === 'fit';
-  const labelMode = resizing ? 'full' : (customWidth || fit) && leftEnd + labelW.note <= frameW ? 'note' : fit && leftEnd + labelW.scale <= frameW ? 'scale' : 'gone';
-  const stripRoom = Math.max(80, frameW - (resizing ? labelW.short : fit ? labelW.scale : customWidth ? labelW.note : 0) - 12);
-  const scaleLabel = <>{scalePct}% to fit</>;
+  const labelMode = resizing ? 'full' : customWidth && leftEnd + labelW.note <= frameW ? 'note' : 'gone';
+  const stripRoom = Math.max(80, frameW - (resizing ? labelW.short : customWidth ? labelW.note : 0) - 12);
   const fullLabel = (
     <>
       <b>{viewport}</b>&nbsp;px<span className="sep">·</span>
@@ -3764,13 +3773,7 @@ export function Canvas() {
       )}
     </>
   );
-  const noteLabel = (
-    <>
-      {customWidth && device}
-      {customWidth && fit && <span className="sep">·</span>}
-      {fit && scaleLabel}
-    </>
-  );
+  const noteLabel = <>{device}</>;
   // Where the card goes, in page pixels: at the top of the empty page's room, below a header that covers its start.
   // Where the room or the frame is too short for it (scrolled away, a low window), the strip says it instead.
   const emptyAt = emptyArea && emptyArea.key === pageId ? Math.max(emptyArea.top, emptyArea.headerBottom) : null;
@@ -4088,7 +4091,6 @@ export function Canvas() {
               <div className={`frame-width-label${labelMode === 'gone' ? ' gone' : ''}${resizing ? ' live' : ''}`}>
                 {labelMode === 'full' && fullLabel}
                 {labelMode === 'note' && noteLabel}
-                {labelMode === 'scale' && scaleLabel}
               </div>
             </Tooltip>
             <span className="frame-width-label measure" ref={labelMeasure} aria-hidden="true">
@@ -4097,7 +4099,6 @@ export function Canvas() {
               </span>
               <span>{fullLabel}</span>
               <span>{noteLabel}</span>
-              <span>{scaleLabel}</span>
             </span>
             {/* A chip parked in the strip (the shared header selected) takes the strip; Layers keeps its own Add sections. */}
             {stripStart && (

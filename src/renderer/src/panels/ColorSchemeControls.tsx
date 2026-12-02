@@ -5,7 +5,7 @@ import { colorSchemeMode, type PaletteScheme } from '@shared/color-scheme';
 import { isFailing } from '@shared/contrast';
 import { commitOps, toast, undoAction } from '../store';
 import { ChoiceField } from '../components/ui';
-import type { ContrastModel } from './ContrastNotes';
+import { shadeOwner, type ContrastModel } from './ContrastNotes';
 
 type DualMode = Exclude<ColorSchemeMode, 'single'>;
 
@@ -20,7 +20,8 @@ function verdict(model: ContrastModel): { icon: 'pass' | 'fail' | 'unknown'; tex
   const failing = model.results.filter(isFailing).length;
   const unknown = model.results.filter((r) => r.status === 'unknown').length;
   // Both counts when both apply, so a pair that can't be checked is not found only after the others are fixed.
-  if (failing) return { icon: 'fail', text: `${failing} ${failing === 1 ? 'pair is' : 'pairs are'} hard to read${unknown ? `, ${unknown} can’t be checked` : ''}` };
+  // Counted in places, as the rows below count them.
+  if (failing) return { icon: 'fail', text: `Hard to read in ${failing} ${failing === 1 ? 'place' : 'places'}${unknown ? `; ${unknown} can’t be checked` : ''}` };
   if (unknown) return { icon: 'unknown', text: `${unknown} ${unknown === 1 ? 'pair' : 'pairs'} can’t be checked` };
   return model.results.length ? { icon: 'pass', text: 'Readable' } : { icon: 'unknown', text: 'Nothing to check' };
 }
@@ -29,28 +30,38 @@ function verdict(model: ContrastModel): { icon: 'pass' | 'fail' | 'unknown'; tex
  * One palette's verdict. A problem in the palette not shown offers to show it; a pair hard to read in the palette
  * shown offers to go to its row, so either is one click away.
  */
-function Verdict({ model, name, onShow, onJump }: { model: ContrastModel; name: string; onShow?: () => void; onJump?: (tokenId: string) => void }) {
+function Verdict({ model, name, onShow, onJump }: { model: ContrastModel; name: string; onShow?: () => void; onJump?: (tokenId: string, fix?: boolean) => void }) {
   const v = verdict(model);
   const first = model.results.find(isFailing);
+  // To the row with the fix when one colour's shade makes it readable (Brand, not the text on it), else the text colour's.
+  const owner = first ? shadeOwner(model, first) : null;
   const Icon = v.icon === 'pass' ? CircleCheck : v.icon === 'fail' ? TriangleAlert : CircleHelp;
   return (
     <li className={`ss-verdict ${v.icon}`}>
       <Icon aria-hidden="true" />
+      {/* The way on stays with its verdict, in the same line of text, rather than wrapping under the icon. */}
       <span>
         <strong>{name}:</strong> {v.text}
+        {onShow && v.icon !== 'pass' ? (
+          <>
+            {' · '}
+            <button type="button" className="link-btn" onClick={onShow}>
+              Show {name.toLowerCase()} colors
+            </button>
+          </>
+        ) : (
+          onJump &&
+          first && (
+            <>
+              {' · '}
+              <button type="button" className="link-btn" onClick={() => onJump(owner ?? first.pair.fg, !!owner)}>
+                {owner ? 'Show the fix' : 'Show the first'}
+                <span className="sr-only"> {owner ? 'for the first pair' : 'pair'} that is hard to read</span>
+              </button>
+            </>
+          )
+        )}
       </span>
-      {onShow && v.icon !== 'pass' ? (
-        <button type="button" className="link-btn" onClick={onShow}>
-          Show {name.toLowerCase()} colors
-        </button>
-      ) : (
-        onJump &&
-        first && (
-          <button type="button" className="link-btn" onClick={() => onJump(first.pair.fg)}>
-            Show the first<span className="sr-only"> pair that is hard to read</span>
-          </button>
-        )
-      )}
     </li>
   );
 }
@@ -74,7 +85,8 @@ export function ColorSchemeControls({
   contrast: ContrastModel;
   otherContrast: ContrastModel | null;
   /** Open a colour's row in Colors at its contrast details, and put focus there. */
-  onJump: (tokenId: string) => void;
+  /** To a colour's row; with `fix`, to the fix offered there rather than its details. */
+  onJump: (tokenId: string, fix?: boolean) => void;
 }) {
   const uid = useId();
   const mode = colorSchemeMode(state.tokens);

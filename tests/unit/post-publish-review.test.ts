@@ -113,4 +113,12 @@ describe('reviewing a draft article before it is published (#3032)', () => {
     const s = site({ excerpt: undefined });
     expect(publishReview(s, s.collections.posts, entryOf(s), 'case study', 'en-GB', today)?.title).toBe('Publish this case study as it is?');
   });
+
+  it('says the bound site’s next update includes it when the project publishes to a host (#3068)', () => {
+    const s = site({ excerpt: undefined });
+    const q = publishReview(s, s.collections.posts, entryOf(s), 'post', 'en-GB', today, 'bookshop.netlify.app')!;
+    expect(q.body).toBe('Published now, it is included in the next update of bookshop.netlify.app. Check these first:');
+    const dated = site({ publishedAt: '2026-11-28' });
+    expect(publishReview(dated, dated.collections.posts, entryOf(dated), 'post', 'en-GB', today, 'bookshop.netlify.app')).toEqual(futurePublishQuestion('2026-11-28', 'post', 'en-GB', today, 'bookshop.netlify.app'));
+  });
 });

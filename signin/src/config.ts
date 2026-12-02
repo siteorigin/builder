@@ -21,6 +21,9 @@ export interface Env {
   /** Netlify's OAuth application (README.md). Secrets: never in wrangler.toml. */
   NETLIFY_CLIENT_ID?: string;
   NETLIFY_CLIENT_SECRET?: string;
+  /** Shopify's OAuth app (README.md): its client ID and secret, which also signs Shopify's callbacks. Secrets. */
+  SHOPIFY_CLIENT_ID?: string;
+  SHOPIFY_CLIENT_SECRET?: string;
   /** Reads the outcome counts (`GET /v1/outcomes`). A secret; unset, the counts can't be read over HTTP. */
   STATS_TOKEN?: string;
 }

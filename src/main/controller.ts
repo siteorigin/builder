@@ -10,7 +10,7 @@ import { constants as fsConstants, existsSync, mkdtempSync, promises as fs, read
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
@@ -106,6 +106,7 @@ import {
   type HostingEnvVariable,
   type HostingPublishMode,
   type HostingSetEnvResult,
+  type HostingRemoveEnvResult,
   type HostingTargetKind,
   CLOUDFLARE_TOKEN_TEMPLATE_URL,
   NETLIFY_AUTHORIZED_APPS_URL,
@@ -153,6 +154,7 @@ import {
   type HostingSitesResult,
   type HostingStage,
   type HostingStatusResult,
+  ENV_VALUE_WARNING_TEXT,
   WEB_SERVER_DEFAULT_PORTS,
   WEB_SERVER_BROWSE_MAX,
   WEB_SERVER_FINGERPRINT_RE,
@@ -246,6 +248,7 @@ import { fitNotePlace, NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type GuestNotes, type Live
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, endpointDigests, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
+import { envValueWarning } from './project/env-value-warning';
 import { changeEndpointVariable, LocalEnvReferenceError, localEnvOverride, publicEnvAlias, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, readPublicEnvValues, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
@@ -2475,6 +2478,15 @@ export class Controller {
     return r.ok ? { ok: true } : { ok: false, message: r.error?.message ?? 'Content mode could not be changed.' };
   }
 
+  /** Turn on or off updating the live site when publishing posts (#3069) for the project `opening` names, never another opened since. */
+  async setPublishPostsLive(opening: unknown, on: unknown): Promise<{ ok: boolean; message?: string }> {
+    const s = this.session;
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'The project was closed, so nothing was changed.' };
+    if (typeof on !== 'boolean') return { ok: false, message: 'That setting can only be on or off.' };
+    const r = await s.setPublishPostsLive(on);
+    return r.ok ? { ok: true } : { ok: false, message: r.error?.message ?? 'The setting could not be changed.' };
+  }
+
   /** Both versions of a file in conflict, for the author to compare before choosing. */
   async compareConflict(path: string): Promise<{ ok: boolean; builder?: FileText; disk?: FileText; attempted?: FileText; message?: string }> {
     const s = this.session;
@@ -4422,6 +4434,9 @@ export class Controller {
       manifest.projectId = projectId;
       manifest.name = name;
       manifest.workingCopyName = name;
+      // Whether the writer's Publish updates the live site (#3069) was the first client's choice: a fresh site's host,
+      // once one is connected, publishes from the writer only when its author turns that on.
+      if (opts.mode === 'fresh') delete manifest.publishPostsLive;
       manifest.createdAt = new Date().toISOString();
       await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
       await replaceEmptyFolder(tmp, dest, () => {
@@ -8814,6 +8829,15 @@ export class Controller {
    * project is not held up by one still under way.
    */
   private hostingEnvWrites = new Set<{ owner: DeployOwner }>();
+  /**
+   * What a .env value that looks like one for development is confirmed by (#3203): an HMAC under this key, known to
+   * this process alone, of the project, target, name and value. The editor gets it with the question and sends it back
+   * with Send anyway, so only the value asked about is sent: one changed in .env since is asked about again. It says
+   * nothing of the value to anything without the key, which is replaced once a confirmation is used, so none is used twice.
+   */
+  private envConfirmKey = randomBytes(32);
+  /** Each opening of a project's own part in those confirmations: one given before it was closed is none once reopened. */
+  private envConfirmOpenings = new WeakMap<object, string>();
   /** The domains being added, checked or removed at a host (#2645), held the same way. */
   private hostingDomainWrites = new Set<{ owner: DeployOwner }>();
   private settingEnv(s: ProjectSession | null): boolean {
@@ -8924,7 +8948,7 @@ export class Controller {
   /**
    * What the app can publish to at `provider`, by kind of target: what its adapter claims, less what the provider's
    * targets cannot take (a full site in a Pages project), a full site its adapter has no deployServer for or the app no
-   * builder for yet, variables it has no listEnv and setEnv for, and domains it has not all four domain methods for
+   * builder for yet, variables it has no listEnv, setEnv and removeEnv for, and domains it has not all four domain methods for
    * (#2644). Variables are a full site's alone; domains are any target's.
    */
   private hostingCapabilities(provider: HostingProviderId): HostingCapabilities {
@@ -8940,7 +8964,7 @@ export class Controller {
       if (!modes.length) continue;
       targets[kind] = {
         modes,
-        env: modes.includes('full') && c.env === true && typeof adapter.listEnv === 'function' && typeof adapter.setEnv === 'function',
+        env: modes.includes('full') && c.env === true && typeof adapter.listEnv === 'function' && typeof adapter.setEnv === 'function' && typeof adapter.removeEnv === 'function',
         domains: c.domains === true && DOMAIN_METHODS.every((m) => typeof adapter[m] === 'function')
       };
     }
@@ -10711,15 +10735,16 @@ export class Controller {
   }
 
   /**
-   * What went wrong reading or setting a variable on a host, in the app's own words: a host's message could carry the
-   * value it was sent, so none is passed on. Anything but the host's definite answer, while setting one, leaves it open
-   * whether the host took the value.
+   * What went wrong reading, setting or removing (`op`) a variable on a host, in the app's own words: a host's message
+   * could carry the value it was sent, so none is passed on. Anything but the host's definite answer, while setting or
+   * removing one, leaves it open whether the host took the change.
    */
-  private hostingEnvFailed(e: unknown, name: string | null, secrets: readonly string[] = []): HostingFailure {
+  private hostingEnvFailed(e: unknown, name: string | null, secrets: readonly string[] = [], op: 'set' | 'remove' = 'set'): HostingFailure {
     // An adapter's own remedy for a write the host refused, which names no value: said as it is (#2526), unless it holds
     // what it was sent all the same. Every other failure keeps the app's own words below.
     if (name && e instanceof HostingError && e.remedy && e.code === 'failed' && !holdsSecretValue(e.message, secrets)) return { ok: false, code: e.code, message: e.message };
     const code = e instanceof HostingError ? e.code : name ? 'outcome-unknown' : 'failed';
+    const removing = op === 'remove';
     switch (code) {
       case 'auth-rejected':
         // A sign-in the host no longer accepts says so in the app's own words (signedInAdapter).
@@ -10728,18 +10753,21 @@ export class Controller {
       case 'not-found':
         return { ok: false, code, message: 'The site this project publishes to is not at the host any more. Choose its site again.' };
       case 'unsupported-target':
-        // The host keeps the variable for the live site together with other environments: a new value would reach them.
+        // The host keeps the variable for the live site together with other environments: a change would reach them.
+        if (name && removing) return { ok: false, code, message: `The host has ${name} for the live site together with other environments, so removing it would take it from them too. Remove it in the host’s settings instead.` };
         return { ok: false, code, message: name ? `The host has ${name} for the live site together with other environments, so a new value would reach them too. Give the live site its own ${name} in the host’s settings, then set it here.` : 'The host could not say which variables are set on the site. Try again.' };
       case 'cancelled':
-        return { ok: false, code, message: name ? `${name} was not set on the host.` : 'The host was not asked.' };
+        return { ok: false, code, message: name ? `${name} was not ${removing ? 'removed from' : 'set on'} the host.` : 'The host was not asked.' };
       case 'invalid':
         // The host keeps the variable where the site's server code cannot read it: setting it again would change nothing.
+        if (name && removing) return { ok: false, code, message: `The host keeps ${name} where the site’s server code cannot read it, so it is left as it is. Remove it in the site’s settings at the host.` };
         if (name) return { ok: false, code, message: `The host keeps ${name} where the site’s server code cannot read it. Let its functions use it in the site’s settings at the host, then set it again.` };
         return { ok: false, code: 'failed', message: 'The host could not say which variables are set on the site. Try again.' };
       case 'outcome-unknown':
+        if (name && removing) return { ok: false, code, message: `The host stopped answering while ${name} was removed, so it may or may not still have it. Check it at the host, or remove it again.` };
         return { ok: false, code, message: name ? `The host stopped answering while ${name} was set, so it may or may not have the new value. Check it at the host, or set it again.` : 'The host could not say which variables are set on the site. Try again.' };
       default:
-        return { ok: false, code: 'failed', message: name ? `The host did not set ${name}. Try again.` : 'The host could not say which variables are set on the site. Try again.' };
+        return { ok: false, code: 'failed', message: name ? `The host did not ${removing ? 'remove' : 'set'} ${name}. Try again.` : 'The host could not say which variables are set on the site. Try again.' };
     }
   }
 
@@ -10788,6 +10816,7 @@ export class Controller {
     if (typeof r.name !== 'string' || envNameProblem(r.name)) return { ok: false, code: 'invalid', message: 'That is not a variable’s name.' };
     const name = r.name;
     if (r.source !== 'entered' && r.source !== 'local') return { ok: false, code: 'invalid', message: 'Say where the value comes from.' };
+    if (r.source === 'local' && r.allow !== undefined && !(typeof r.allow === 'string' && /^[A-Za-z0-9_-]{43}$/.test(r.allow))) return { ok: false, code: 'invalid', message: 'That is not a confirmation to send the value.' };
     if (r.source === 'entered') {
       if (typeof r.value !== 'string') return { ok: false, code: 'invalid', message: 'A value must be text.' };
       if (r.value === '') return { ok: false, code: 'invalid', message: `Enter a value for ${name}.` };
@@ -10810,52 +10839,110 @@ export class Controller {
         if (value === null) return { ok: false, code: 'invalid', message: `${name} has no value in this project’s .env.` };
         if (value === '') return { ok: false, code: 'invalid', message: `${name} is empty in this project’s .env. Enter a value for it instead.` };
         if (envValueProblem(value)) return { ok: false, code: 'invalid', message: `${name}’s value in this project’s .env cannot be sent. Enter a value for it instead.` };
+        // One for development rather than the live site goes only once the author confirms that kind (#3203): what the
+        // editor is told is the kind alone, never the value or any part of it.
+        const warning = envValueWarning(value);
+        if (warning) {
+          let opening = this.envConfirmOpenings.get(at.s);
+          if (!opening) this.envConfirmOpenings.set(at.s, (opening = randomUUID()));
+          const confirm = createHmac('sha256', this.envConfirmKey).update(JSON.stringify([opening, at.s.dir, at.binding.id, name, value])).digest('base64url');
+          if (r.allow !== confirm) return { ok: false, code: 'dev-value', warning, confirm, message: `${name} in this project’s .env ${ENV_VALUE_WARNING_TEXT[warning]}.` };
+          this.envConfirmKey = randomBytes(32);
+        } else if (r.allow !== undefined) {
+          // Sent anyway, but .env holds another value now: the author sends that one themselves, knowing it changed.
+          return { ok: false, code: 'invalid', message: `${name} changed in this project’s .env since you were asked about it. Send it again to send the value it holds now.` };
+        }
       } else value = r.value as string;
       const local = await readEndpointEnvironment(at.s.dir).then((e) => e.variables.some((v) => v.name === name && v.local), () => r.source === 'local');
-      // Counted from here until the host answers: no publish starts and no target is chosen meanwhile.
-      const writing = { owner: this.deployOwner(at.s) };
-      this.hostingEnvWrites.add(writing);
-      try {
-        // Looked at last under the project's write lock, so a target chosen meanwhile is seen, and the project is still
-        // this app's: the same project and target, and no publish begun.
-        let refused = null as HostingFailure | null;
-        const sameTarget = (now: HostingBinding | null): now is HostingBinding =>
-          !!now && now.id === at.binding.id && now.connectionId === at.binding.connectionId && now.provider === at.binding.provider && now.accountId === at.binding.accountId && now.kind === at.binding.kind && now.siteId === at.binding.siteId && now.mode === at.binding.mode;
-        // What the project counts as its own at the target now: a host that deploys it again to set the value says so.
-        let owned: string[] = [];
-        const fenced = await this.writeFence(at.s)(async () => {
-          if (this.hostingRun) return void (refused = { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then set the variable.' });
-          const now = await readDeployBinding(at.s.dir, this.deployOwner(at.s), at.binding.mode).catch(() => null);
-          if (!sameTarget(now)) refused = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
-          else owned = ownDeployIds(now);
-        }).catch(() => false);
-        if (refused) return refused;
-        if (!fenced || this.session !== at.s || this.closing) return this.session !== at.s || this.closing ? { ok: false, code: 'closed', message: 'No project open.' } : { ok: false, code: 'read-only', message: at.s.readOnly?.reason ?? READ_ONLY };
-        let said: unknown;
-        try {
-          said = await at.adapter.setEnv!(at.token, at.target, name, value, undefined, owned);
-        } catch (e) {
-          return this.hostingEnvFailed(e, name, [value, at.token]);
-        }
-        // The deployment the host made to set it is the project's own too (#2868), so the next publish and Check what's
-        // live don't ask about it. Kept only while the target and what it counts as its own are as they were.
-        const told = said && typeof said === 'object' ? (said as { redeployed?: unknown }).redeployed : null;
-        const redeployed = opaqueOk(told) && !holdsSecretValue(told, [value, at.token]) ? told : null;
-        if (redeployed && owned.length && !at.s.readOnly)
-          await this.writeFence(at.s)(async () => {
-            const owner = this.deployOwner(at.s);
-            const all = await readDeployBindingsToReplace(at.s.dir, owner);
-            const now = all[at.binding.mode];
-            if (!sameTarget(now) || ownDeployIds(now).join('\n') !== owned.join('\n')) return;
-            const next: HostingBinding = now.receipt ? { ...now, receipt: { ...now.receipt, envDeployId: redeployed } } : { ...now, replaces: redeployed };
-            await writeDeployBindings(at.s.dir, owner, { ...all, [at.binding.mode]: next });
-          }).catch(() => undefined);
-      } finally {
-        this.hostingEnvWrites.delete(writing);
-      }
+      const sent: string = value;
+      const refused = await this.hostingEnvWrite(at, 'set', (owned) => at.adapter.setEnv!(at.token, at.target, name, sent, undefined, owned), name, [sent, at.token]);
+      if (refused) return refused;
       return { ok: true, variable: { name, host: true, local } };
     } catch {
       return { ok: false, code: 'failed', message: `${name} could not be set on the host.` };
+    }
+  }
+
+  /**
+   * One variable's change on the target the author confirmed, made by `write` (#2522, #3202): counted from here until
+   * the host answers, so no publish starts and no target is chosen meanwhile, and sent only while the project and its
+   * target are still as they were. The deployment a host makes to change it is counted as the project's own (#2868).
+   * A failure in the app's own words, or null once the host took it.
+   */
+  private async hostingEnvWrite(
+    at: { s: ProjectSession; binding: HostingBinding; target: EnvTarget; adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string },
+    op: 'set' | 'remove',
+    write: (owned: string[]) => Promise<unknown>,
+    name: string,
+    secrets: readonly string[]
+  ): Promise<HostingFailure | null> {
+    // Counted from here until the host answers: no publish starts and no target is chosen meanwhile.
+    const writing = { owner: this.deployOwner(at.s) };
+    this.hostingEnvWrites.add(writing);
+    try {
+      // Looked at last under the project's write lock, so a target chosen meanwhile is seen, and the project is still
+      // this app's: the same project and target, and no publish begun.
+      let refused = null as HostingFailure | null;
+      const sameTarget = (now: HostingBinding | null): now is HostingBinding =>
+        !!now && now.id === at.binding.id && now.connectionId === at.binding.connectionId && now.provider === at.binding.provider && now.accountId === at.binding.accountId && now.kind === at.binding.kind && now.siteId === at.binding.siteId && now.mode === at.binding.mode;
+      // What the project counts as its own at the target now: a host that deploys it again to set the value says so.
+      let owned: string[] = [];
+      const fenced = await this.writeFence(at.s)(async () => {
+        if (this.hostingRun) return void (refused = { ok: false, code: 'busy', message: `Wait for the publish under way to finish, then ${op} the variable.` });
+        const now = await readDeployBinding(at.s.dir, this.deployOwner(at.s), at.binding.mode).catch(() => null);
+        if (!sameTarget(now)) refused = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+        else owned = ownDeployIds(now);
+      }).catch(() => false);
+      if (refused) return refused;
+      if (!fenced || this.session !== at.s || this.closing) return this.session !== at.s || this.closing ? { ok: false, code: 'closed', message: 'No project open.' } : { ok: false, code: 'read-only', message: at.s.readOnly?.reason ?? READ_ONLY };
+      let said: unknown;
+      try {
+        said = await write(owned);
+      } catch (e) {
+        return this.hostingEnvFailed(e, name, secrets, op);
+      }
+      // The deployment the host made to set it is the project's own too (#2868), so the next publish and Check what's
+      // live don't ask about it. Kept only while the target and what it counts as its own are as they were.
+      const told = said && typeof said === 'object' ? (said as { redeployed?: unknown }).redeployed : null;
+      const redeployed = opaqueOk(told) && !holdsSecretValue(told, secrets) ? told : null;
+      if (redeployed && owned.length && !at.s.readOnly)
+        await this.writeFence(at.s)(async () => {
+          const owner = this.deployOwner(at.s);
+          const all = await readDeployBindingsToReplace(at.s.dir, owner);
+          const now = all[at.binding.mode];
+          if (!sameTarget(now) || ownDeployIds(now).join('\n') !== owned.join('\n')) return;
+          const next: HostingBinding = now.receipt ? { ...now, receipt: { ...now.receipt, envDeployId: redeployed } } : { ...now, replaces: redeployed };
+          await writeDeployBindings(at.s.dir, owner, { ...all, [at.binding.mode]: next });
+        }).catch(() => undefined);
+    } finally {
+      this.hostingEnvWrites.delete(writing);
+    }
+    return null;
+  }
+
+  /**
+   * Remove one variable from the target the author confirmed (#3202), after they confirmed it in the dialog: only a name
+   * src/env-names.json declares, and not while a publish is under way. Whatever the project's .env holds stays as it is.
+   */
+  hostingRemoveEnv(request: unknown): Promise<HostingRemoveEnvResult> {
+    return timed('controller.hostingRemoveEnv', () => this.hostingRemoveEnvNow(request), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+  }
+
+  private async hostingRemoveEnvNow(request: unknown): Promise<HostingRemoveEnvResult> {
+    const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
+    if (typeof r.name !== 'string' || envNameProblem(r.name)) return { ok: false, code: 'invalid', message: 'That is not a variable’s name.' };
+    const name = r.name;
+    if (this.hostingRun) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then remove the variable.' };
+    try {
+      const at = await this.hostingEnvTarget(r.bindingId);
+      if ('ok' in at) return at;
+      if (!(await readDeclaredEnvNames(at.s.dir)).includes(name)) return { ok: false, code: 'invalid', message: `${name} is not a variable the site’s endpoints read.` };
+      const local = await readEndpointEnvironment(at.s.dir).then((e) => e.variables.some((v) => v.name === name && v.local), () => false);
+      const refused = await this.hostingEnvWrite(at, 'remove', (owned) => at.adapter.removeEnv!(at.token, at.target, name, undefined, owned), name, [at.token]);
+      if (refused) return refused;
+      return { ok: true, variable: { name, host: false, local } };
+    } catch {
+      return { ok: false, code: 'failed', message: `${name} could not be removed from the host.` };
     }
   }
 

@@ -108,13 +108,15 @@ describe.skipIf(!browserInstalled)('Site styles’ hover-colour notice (#2753)',
   const call = (fn: 'mount' | 'show', state: ProjectState) => page.evaluate(`window.${fn}(${JSON.stringify(state)})`);
   const note = () => page.locator('.ss-hover-note');
   const link = () => note().getByRole('button', { name: 'Brand (strong)' });
+  /** The note's sentence, without the offer beside it. */
+  const words = () => note().locator(':scope > span:not(.ss-chip)');
 
   it('says that a customized Brand (strong) kept another hue, and leads to it', async () => {
     await call('mount', colors(NAVY));
     expect(await note().count()).toBe(0);
     await call('show', colors({ ...NAVY, brand: TEAL }));
     await expect.poll(() => note().isVisible()).toBe(true);
-    expect(await note().textContent()).toBe('Buttons still hover to Brand (strong), a different hue');
+    expect(await words().textContent()).toBe('On hover, buttons turn Brand (strong), a different hue.');
     await link().click();
     await expect.poll(() => page.evaluate("!!document.activeElement?.closest('[data-token-id=\"color.brand-strong\"]')")).toBe(true);
   });
@@ -163,6 +165,6 @@ describe.skipIf(!browserInstalled)('Site styles’ hover-colour notice (#2753)',
 
   it('still names the theme’s Brand (strong) when it was never changed', async () => {
     await call('mount', colors({ brand: '#8f1d3f' }));
-    await expect.poll(() => note().textContent()).toBe('Buttons still hover to the theme’s Brand (strong)');
+    await expect.poll(() => words().textContent()).toBe('On hover, buttons turn the theme’s Brand (strong), a different hue.');
   });
 });

@@ -1,0 +1,47 @@
+{
+  "data": {
+    "cartLinesRemove": {
+      "cart": {
+        "id": "gid://shopify/Cart/c1-fixture0001?key=fixturekey0001",
+        "checkoutUrl": "https://candles.hydrogen.mock.shop/checkout",
+        "totalQuantity": 0,
+        "cost": {
+          "subtotalAmount": {
+            "amount": "0.0",
+            "currencyCode": "USD"
+          },
+          "totalAmount": {
+            "amount": "0.0",
+            "currencyCode": "USD"
+          },
+          "subtotalAmountEstimated": false,
+          "totalAmountEstimated": false
+        },
+        "discountCodes": [
+          {
+            "code": "NOPE",
+            "applicable": false
+          }
+        ],
+        "buyerIdentity": {
+          "countryCode": "CA"
+        },
+        "lines": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": []
+        }
+      },
+      "userErrors": [],
+      "warnings": [
+        {
+          "code": "DISCOUNT_NOT_FOUND",
+          "message": "Enter a valid discount code",
+          "target": "gid://shopify/Cart/c1-fixture0001?key=fixturekey0001"
+        }
+      ]
+    }
+  }
+}

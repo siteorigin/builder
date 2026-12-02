@@ -63,7 +63,7 @@ function fakeNetlify() {
     }
   >();
   /** The variables set on site_1 (team acc_books), as Netlify keeps them. */
-  const env: Array<{ key: string; scopes?: string[]; is_secret?: boolean; values: Array<{ context: string; value: string }> }> = [];
+  const env: Array<{ key: string; scopes?: string[]; is_secret?: boolean; values: Array<{ id?: string; context: string; value: string }> }> = [];
   const net = {
     requests,
     teams,
@@ -236,7 +236,8 @@ function fakeNetlify() {
     }
     const envList = /^\/accounts\/([^/]+)\/env\?site_id=([^&]+)$/.exec(p);
     const envKey = /^\/accounts\/([^/]+)\/env\/([^/?]+)\?site_id=([^&]+)$/.exec(p);
-    const envAt = envList ?? envKey;
+    const envValue = /^\/accounts\/([^/]+)\/env\/([^/?]+)\/value\/([^/?]+)\?site_id=([^&]+)$/.exec(p);
+    const envAt = envList ?? envKey ?? envValue;
     if (envAt && (envAt[1] !== 'acc_books' || envAt.at(-1) !== 'site_1')) return { status: 404, json: { message: 'Not Found' } };
     if (envList && req.method === 'GET') return { status: 200, json: env };
     if (envList && req.method === 'POST') {
@@ -262,6 +263,13 @@ function fakeNetlify() {
         env[at] = { ...env[at]!, values: [...env[at]!.values.filter((v) => v.context !== context), { context, value }] };
         return { status: 200, json: { context, value } };
       }
+    }
+    if (envValue && req.method === 'DELETE') {
+      const e = env.find((x) => x.key === decodeURIComponent(envValue[2]!));
+      const id = decodeURIComponent(envValue[3]!);
+      if (!e || !e.values.some((v) => v.id === id)) return { status: 404, json: { message: 'Not Found' } };
+      e.values = e.values.filter((v) => v.id !== id);
+      return { status: 204 };
     }
     const cancel = /^\/deploys\/([^/]+)\/cancel$/.exec(p);
     if (req.method === 'POST' && cancel) {
@@ -1434,6 +1442,92 @@ describe('Netlify: environment variables', () => {
     expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /accounts/acc_books/env/API_KEY?site_id=site_1', 'PATCH /accounts/acc_books/env/API_KEY?site_id=site_1']);
     expect(net.requests[1]!.json).toEqual({ context: 'production', value: `${VALUE}-2` });
     expect(net.env).toEqual([{ key: 'API_KEY', scopes: ['functions'], is_secret: true, values: [{ context: 'production', value: `${VALUE}-2` }] }]);
+  });
+
+  it('removes the published site’s value alone, by its ID, and leaves every other context’s (#3202)', async () => {
+    const net = fakeNetlify();
+    net.env.push(
+      { key: 'API_KEY', scopes: ['functions'], values: [{ id: 'v_prod', context: 'production', value: VALUE }, { id: 'v_prev', context: 'deploy-preview', value: 'preview' }] },
+      { key: 'MAIL_TO', values: [{ id: 'v_mail', context: 'production', value: 'a@b.example' }] }
+    );
+    const { a } = adapter(net);
+    expect(await a.removeEnv!(TOKEN, target, 'API_KEY')).toBeUndefined();
+    expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /accounts/acc_books/env/API_KEY?site_id=site_1', 'DELETE /accounts/acc_books/env/API_KEY/value/v_prod?site_id=site_1']);
+    expect(net.env[0]!.values).toEqual([{ id: 'v_prev', context: 'deploy-preview', value: 'preview' }]);
+    // Production its only context: still its value alone, so a preview's added since it was read stays.
+    net.requests.length = 0;
+    net.intercept = (r) => (r.method === 'DELETE' ? (net.env[1]!.values.push({ id: 'v_late', context: 'branch-deploy', value: 'late' }), undefined) : undefined);
+    expect(await a.removeEnv!(TOKEN, target, 'MAIL_TO')).toBeUndefined();
+    expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /accounts/acc_books/env/MAIL_TO?site_id=site_1', 'DELETE /accounts/acc_books/env/MAIL_TO/value/v_mail?site_id=site_1']);
+    expect(net.env[1]!.values).toEqual([{ id: 'v_late', context: 'branch-deploy', value: 'late' }]);
+    expect(await a.listEnv!(TOKEN, target, ['API_KEY', 'MAIL_TO'])).toEqual([]);
+  });
+
+  it('counts one the site does not have, or has only for other contexts, as removed already (#3202)', async () => {
+    const net = fakeNetlify();
+    net.env.push({ key: 'PREVIEW_ONLY', values: [{ id: 'v_p', context: 'deploy-preview', value: 'x' }] });
+    const { a } = adapter(net);
+    expect(await a.removeEnv!(TOKEN, target, 'MISSING')).toBeUndefined();
+    expect(await a.removeEnv!(TOKEN, target, 'PREVIEW_ONLY')).toBeUndefined();
+    expect(net.requests.filter((r) => r.method !== 'GET')).toEqual([]);
+    // The variable gone, but the site with it: no such site is not a variable removed.
+    expect(await failing(a.removeEnv!(TOKEN, { ...target, siteId: 'site_gone' }, 'MISSING'))).toMatchObject({ code: 'not-found' });
+    expect(await failing(a.removeEnv!(TOKEN, { ...target, kind: 'worker' as unknown as 'site' }, 'MISSING'))).toMatchObject({ code: 'unsupported-target' });
+  });
+
+  it('removes nothing every context shares, nothing kept from the site’s functions, and nothing it cannot read (#3202)', async () => {
+    const net = fakeNetlify();
+    net.env.push(
+      { key: 'ALL', values: [{ id: 'v_all', context: 'all', value: VALUE }] },
+      { key: 'ALL_AND_PROD', values: [{ id: 'v_all2', context: 'all', value: VALUE }, { id: 'v_p2', context: 'production', value: VALUE }] },
+      { key: 'BUILD_ONLY', scopes: ['builds'], values: [{ id: 'v_b', context: 'production', value: 'x' }] },
+      { key: 'NO_ID', values: [{ context: 'production', value: 'x' }] },
+      { key: 'TWICE', values: [{ id: 'v_t1', context: 'production', value: 'x' }, { id: 'v_t2', context: 'production', value: 'y' }] }
+    );
+    const { a } = adapter(net);
+    for (const name of ['ALL', 'ALL_AND_PROD']) expect(await failing(a.removeEnv!(TOKEN, target, name)), name).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('every deploy context') });
+    expect(await failing(a.removeEnv!(TOKEN, target, 'BUILD_ONLY'))).toMatchObject({ code: 'invalid', message: expect.stringContaining('other uses than the site’s functions') });
+    for (const name of ['NO_ID', 'TWICE']) expect(await failing(a.removeEnv!(TOKEN, target, name)), name).toMatchObject({ code: 'failed' });
+    // Not found by its name while the site's list still has it: no proof it is gone.
+    net.intercept = (r) => (r.method === 'GET' && r.path.startsWith('/accounts/acc_books/env/ALL?') ? { status: 404, json: { message: 'Not Found' } } : undefined);
+    expect(await failing(a.removeEnv!(TOKEN, target, 'ALL'))).toMatchObject({ code: 'failed' });
+    // A read that failed sent nothing: said as a failure, not as a removal that may have happened.
+    for (const status of [502, 408]) {
+      net.intercept = (r) => (r.method === 'GET' ? { status } : undefined);
+      expect(await failing(a.removeEnv!(TOKEN, target, 'ALL')), String(status)).toMatchObject({ code: 'failed' });
+    }
+    expect(net.requests.filter((r) => r.method !== 'GET')).toEqual([]);
+  });
+
+  it('settles a value gone meanwhile as removed, one made in its place as changed, and a lost answer as unknown (#3202)', async () => {
+    const fresh = () => {
+      const net = fakeNetlify();
+      net.env.push({ key: 'API_KEY', values: [{ id: 'v_prod', context: 'production', value: VALUE }] });
+      return net;
+    };
+    const gone = fresh();
+    gone.intercept = (r) => (r.method === 'DELETE' ? ((gone.env.length = 0), undefined) : undefined);
+    expect(await adapter(gone).a.removeEnv!(TOKEN, target, 'API_KEY')).toBeUndefined();
+    const replaced = fresh();
+    replaced.intercept = (r) => (r.method === 'DELETE' ? ((replaced.env[0]!.values = [{ id: 'v_new', context: 'production', value: 'new' }]), undefined) : undefined);
+    expect(await failing(adapter(replaced).a.removeEnv!(TOKEN, target, 'API_KEY'))).toMatchObject({ code: 'failed', message: expect.stringContaining('changed at Netlify while it was being removed') });
+    expect(replaced.env[0]!.values).toEqual([{ id: 'v_new', context: 'production', value: 'new' }]);
+    for (const reply of ['lost', { status: 502 }, { status: 408 }] as const) {
+      const net = fresh();
+      net.intercept = (r) => (r.method === 'DELETE' ? reply : undefined);
+      const err = await failing(adapter(net).a.removeEnv!(TOKEN, target, 'API_KEY'));
+      expect(err, JSON.stringify(reply)).toMatchObject({ code: 'outcome-unknown', message: expect.stringContaining('may or may not still have API_KEY') });
+      expect(err.message).not.toContain(VALUE);
+      expect(net.requests.filter((r) => r.method === 'DELETE'), JSON.stringify(reply)).toHaveLength(1);
+    }
+    const refused = fresh();
+    refused.intercept = (r) => (r.method === 'DELETE' ? { status: 422, json: { message: `No: ${VALUE}` } } : undefined);
+    const err = await failing(adapter(refused).a.removeEnv!(TOKEN, target, 'API_KEY'));
+    expect(err).toMatchObject({ code: 'failed', message: expect.stringContaining('Netlify did not remove API_KEY (error 422)') });
+    expect(err.message).not.toContain(VALUE);
+    const stop = new AbortController();
+    stop.abort();
+    expect(await failing(adapter(fresh()).a.removeEnv!(TOKEN, target, 'API_KEY', stop.signal))).toMatchObject({ code: 'cancelled', message: 'API_KEY was not removed from Netlify.' });
   });
 
   it('makes a new variable as private as the account’s plan lets, each asked for only once the last was refused', async () => {

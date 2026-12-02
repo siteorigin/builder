@@ -7,7 +7,7 @@
  */
 
 /** The providers the Worker signs in to. Each has its own callback path, so a code can't arrive for another (RFC 9207's mix-up). */
-export const SIGNIN_PROVIDERS = ['netlify'] as const;
+export const SIGNIN_PROVIDERS = ['netlify', 'shopify'] as const;
 export type SignInProvider = (typeof SIGNIN_PROVIDERS)[number];
 
 export const isSignInProvider = (value: unknown): value is SignInProvider => typeof value === 'string' && (SIGNIN_PROVIDERS as readonly string[]).includes(value);
@@ -46,13 +46,48 @@ export const PKCE_VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
 /** An authorization code as the Worker accepts one: bounded, printable, no spaces. */
 export const AUTHORIZATION_CODE_RE = /^[\x21-\x7e]{1,512}$/;
 
-/** POST SIGNIN_START_PATH. */
-export interface SignInStartRequest {
-  provider: SignInProvider;
+/**
+ * A Shopify store's own hostname, `<handle>.myshopify.com`, in lower case: one DNS label of letters, digits and inner
+ * hyphens before the fixed domain. No port, path, credentials, IP address, subdomain or other domain fits, so the
+ * Worker only ever sends the browser, and the client secret, to Shopify's own hosts.
+ */
+export const SHOPIFY_SHOP_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/;
+
+/**
+ * A store hostname as given, in any case, lower-cased; null when it isn't one (SHOPIFY_SHOP_RE). It must be the store's
+ * original myshopify.com host, the one Shopify names in its callback: a store that has since taken another
+ * myshopify.com name still signs in under its first, and a callback naming another host than the start is refused.
+ */
+export function shopifyShop(value: unknown): string | null {
+  // Checked as given, ASCII only, before lower-casing, so no other character can lower-case its way into a match.
+  if (typeof value !== 'string' || !new RegExp(SHOPIFY_SHOP_RE.source, 'i').test(value)) return null;
+  return value.toLowerCase();
+}
+
+/**
+ * The access a Shopify sign-in asks for: the Storefront API's catalogue (products, collections, availability and tags)
+ * and carts. Fixed here, not chosen per request, so the merchant always sees the same consent screen. The Admin token
+ * is for creating a Storefront access token, which can carry only the scopes granted here.
+ */
+export const SHOPIFY_SCOPES = [
+  'unauthenticated_read_product_listings',
+  'unauthenticated_read_product_inventory',
+  'unauthenticated_read_product_tags',
+  'unauthenticated_read_checkouts',
+  'unauthenticated_write_checkouts'
+] as const;
+
+interface SignInStartFields {
   port: number;
   codeChallenge: string;
   codeChallengeMethod: 'S256';
 }
+
+/**
+ * POST SIGNIN_START_PATH. A Shopify sign-in names the store by its original myshopify.com host (shopifyShop); its OAuth
+ * endpoints are on that host.
+ */
+export type SignInStartRequest = (SignInStartFields & { provider: 'netlify' }) | (SignInStartFields & { provider: 'shopify'; shop: string });
 
 export interface SignInStartResponse {
   /** The attempt's `state`; the app checks the one its listener receives against it. */
@@ -75,6 +110,10 @@ export interface SignInExchangeResponse {
   provider: SignInProvider;
   accessToken: string;
   tokenType: string;
+  /** The scopes the provider granted, as it lists them, when it says (Shopify does: comma-separated). */
+  scope?: string;
+  /** How long the token lasts from the exchange, in seconds, when the provider says (Shopify's expiring tokens). */
+  expiresIn?: number;
 }
 
 /** Why the Worker refused a request, in every refusal's JSON body (`{ error }`). */

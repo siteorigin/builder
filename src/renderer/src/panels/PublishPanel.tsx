@@ -1172,10 +1172,10 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 )}
               </>
             )}
-            {/* A publish that didn't go live leaves the variables set from this dialog as they were set (#2526). */}
-            {outcome.kind !== 'live' && env.changed.length > 0 && (
+            {/* A publish that didn't go live leaves the variables set or removed from this dialog as they are (#2526, #3202). */}
+            {outcome.kind !== 'live' && (env.changed.length > 0 || env.removed.length > 0) && (
               <span className="export-note-line" data-testid="publish-env-kept">
-                {keptText(env.changed, env.host)}
+                {keptText(env.changed, env.host, env.removed)}
               </span>
             )}
             {outcome.kind === 'failed' &&
@@ -1275,7 +1275,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           )}
           {!(changing && boundReady) && (
             <>
-              <PublishEnvSection env={env} disabled={locked || envDisabled} />
+              <PublishEnvSection env={env} disabled={locked || envDisabled || hosting.held} />
               <PublishDomainsSection hosting={hosting} {...domains} disabled={locked || hosting.held} />
             </>
           )}

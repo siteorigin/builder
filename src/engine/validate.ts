@@ -57,6 +57,7 @@ import { freshKeeper, type CheckedTree, type Keeper, type ValidationCache } from
 import { emptyHeadingDiagnostics, pageAccessibilityDiagnostics, paletteContrastDiagnostics } from './accessibility';
 import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } from '@shared/site-code';
 import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
+import { shopifyConnectionProblem } from '@shared/shopify/connection';
 import { verificationProblems } from '@shared/site-verification';
 import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
 import { FORM_FIELDS_PROP, takesChoiceSources, withChoiceSources } from '@shared/form-choice-sources';
@@ -341,9 +342,9 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
 }
 
 /**
- * The site's own code, integrations and verification codes as a hand edit can leave them: what the website cannot use,
- * it leaves out (shared/site-code.ts, shared/integrations.ts, shared/site-verification.ts), and says so here until the
- * author corrects or removes it.
+ * The site's own code, integrations, verification codes and Shopify connection as a hand edit can leave them: what the
+ * website cannot use, it leaves out (shared/site-code.ts, shared/integrations.ts, shared/site-verification.ts,
+ * shared/shopify/connection.ts), and says so here until the author corrects or removes it.
  */
 function siteCodeDiagnostics(site: ProjectState['site']): Diagnostic[] {
   const out: Diagnostic[] = [];
@@ -370,6 +371,11 @@ function siteCodeDiagnostics(site: ProjectState['site']): Diagnostic[] {
   if (site.privacyConsent !== undefined && typeof site.privacyConsent !== 'boolean')
     out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: 'The site’s consent setting is not on or off, so the website asks visitors for consent until it is set again in Site settings.', site: 'privacyConsent' });
   for (const { field, message } of verificationProblems(site)) out.push({ severity: 'warning', code: 'VERIFICATION_INVALID', message, site: field });
+  // A Shopify connection a hand edit broke sends nothing anywhere: the website is built without its Shopify library.
+  if (site.shopify !== undefined) {
+    const problem = shopifyConnectionProblem(site.shopify);
+    if (problem) out.push({ severity: 'warning', code: 'SHOPIFY_CONNECTION_INVALID', message: `The site’s Shopify connection cannot be used: ${problem} The website is built without its Shopify library until the connection is corrected.`, site: 'shopify' });
+  }
   return out;
 }
 
