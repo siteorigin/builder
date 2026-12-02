@@ -5,6 +5,7 @@
 import { posix } from 'node:path';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { defFile } from '@generator/index';
+import { svelteCompiler } from '../lazy-packages';
 
 type Node = { type: string; start?: number; end?: number; [k: string]: unknown };
 
@@ -97,7 +98,7 @@ export async function relocateSource(source: string, from: string, to: string, r
   };
   let ast: Node;
   try {
-    const { parse } = await import('svelte/compiler');
+    const { parse } = svelteCompiler();
     ast = parse(source, { modern: true }) as unknown as Node;
   } catch {
     return source;

@@ -16,7 +16,7 @@ import { guardProjectFolder } from './folder-guard';
 import { canonicalDir, frameAncestorsCsp, framePolicyPlugin, liveGuestPlugin, previewFsPolicy, unwatched } from './policy';
 import { collectGarbage, createIdleCollector, heapGrowth, IDLE_COLLECT, idleCollectPlugin, type IdleCollector } from './idle-collect';
 import { createPublicationGate, type GateServer, type PublicationGate } from './publication-gate';
-import { PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage } from './preview-ready';
+import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage } from './preview-ready';
 import { serveBuilt } from './serve-built';
 
 type Msg =
@@ -113,6 +113,21 @@ function clientManifestPlugin(dir: string): Plugin {
 }
 
 /**
+ * Start the browser's transforms of the home page's own modules (homeClientModules) and, through Vite's pre-transform of
+ * what each imports, the modules under them. Asked as a browser's request is (`transformRequest`, which keeps the
+ * server's file access rules, unlike Vite's warm-up), and kept by Vite until the file changes, as that request's would
+ * be. A module that fails is left for the browser's own request to report. It is work, so the server collects nothing
+ * while it runs (idle-collect).
+ */
+function warmHomeClient(s: unknown, dir: string, route: string, quiet: IdleCollector) {
+  const client = (s as { environments?: { client?: { transformRequest(url: string): Promise<unknown> } } }).environments?.client;
+  if (!client) return;
+  quiet.activity();
+  const urls = homeClientModules(join(dir, '.siteorigin', 'cache', 'dev', 'src', 'routes'), route);
+  void Promise.allSettled(urls.map((url) => client.transformRequest(url))).then(() => quiet.activity());
+}
+
+/**
  * Vite, SvelteKit and process.cwd() must all name the project the same way. They resolve links on their own, so a
  * project reached through one (macOS: /var is /private/var) would otherwise fail with paths that do not match.
  */
@@ -198,6 +213,9 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
     await waitForPreviewPage(url, home.route);
     post({ type: 'trace', message: `${home.route} answered` });
     post({ type: 'ready', url });
+    // The canvas loads the home page next, module by module, one import deep at a time: what it will ask for is
+    // transformed from now, ahead of it, while the browser fetches and runs what it already has.
+    warmHomeClient(s, dir, home.route, quiet);
   } catch (e) {
     if (server) await server.close().catch(() => undefined);
     server = null;

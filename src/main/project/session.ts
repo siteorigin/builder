@@ -74,6 +74,7 @@ import { endpointInventory } from './endpoints';
 import { endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, foreignDocument, foreignFormat, ProjectFormatError, readProject, shareUnchanged, sourceDocPath, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
 import { perf, timed } from '../perf';
+import { svelteCompiler } from '../lazy-packages';
 import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
 import { absent, handleStamp, hashFileAt, isMissing, lookAt, OPEN_READ, readFileAt, stampOf, statTrusted } from './stable-read';
 
@@ -1000,7 +1001,7 @@ const CHANGED_SINCE_COMPARED = 'The file changed since you compared the versions
  */
 async function compileDesigns(defs: ComponentDefinition[], files: Map<string, string>, what = "can't be imported"): Promise<string | null> {
   if (!defs.length) return null;
-  const { compile } = await import('svelte/compiler');
+  const { compile } = svelteCompiler();
   for (const def of defs) {
     const source = files.get(defFile(def));
     if (source === undefined) return `“${def.name}” ${what}: its design could not be generated.`;

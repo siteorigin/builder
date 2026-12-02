@@ -5,11 +5,10 @@
  * otherwise with a plain rename, after deleting the file it replaces when the server won't rename over one.
  */
 import { createHash } from 'node:crypto';
-import ssh2 from 'ssh2';
-import type { SFTPWrapper } from 'ssh2';
+import type { Client, SFTPWrapper } from 'ssh2';
+import { ssh2 } from '../lazy-packages';
 import { ConnectionLost, credentialSecrets, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector, type WebServerIdentity } from './web-server';
 
-const { Client } = ssh2;
 /** SFTP's status for a path that isn't there. */
 const NO_SUCH_FILE = 2;
 /** SFTP's status for a request the server doesn't take. */
@@ -22,7 +21,7 @@ export const sshFingerprint = (key: Buffer): string => `SHA256:${createHash('sha
 
 export const connectSftp: WebServerConnector = (target, signal) =>
   new Promise<RemoteFolder>((resolve, reject) => {
-    const conn = new Client();
+    const conn = new (ssh2().Client)();
     const port = target.port ?? 22;
     let identity: WebServerIdentity | null = null;
     let verified = false;
@@ -107,7 +106,7 @@ export const connectSftp: WebServerConnector = (target, signal) =>
     }
   });
 
-function sftpFolder(conn: InstanceType<typeof Client>, sftp: SFTPWrapper, gone: () => boolean, secrets: readonly (string | undefined)[]): RemoteFolder {
+function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secrets: readonly (string | undefined)[]): RemoteFolder {
   let closed = false;
   // ssh2 leaves some requests (a file being written) unanswered when the connection goes: every one still waiting
   // fails then, so nothing waits on a connection that is gone.

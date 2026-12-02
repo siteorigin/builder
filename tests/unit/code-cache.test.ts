@@ -4,10 +4,10 @@
  * scripts (a new dev server port each launch) are not stored every launch.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CODE_CACHE_NOTE, createEditorCodeCache } from '../../src/main/code-cache';
+import { CODE_CACHE_NOTE, createEditorCodeCache, keepsMainCode, MAIN_CODE_CACHE, mainCodeCacheDir, pruneMainCodeCache } from '../../src/main/code-cache';
 
 const dirs: string[] = [];
 const profile = () => {
@@ -59,3 +59,38 @@ describe('the editor window’s code cache policy', () => {
     expect(await createEditorCodeCache(() => dir, 'build A').policy()).toBe('bypassHeatCheck');
   });
 });
+
+describe('the main process’s compiled scripts (boot.ts)', () => {
+  it('are kept per build inside Chromium’s code cache folder, so a cleared cache takes them too', () => {
+    const dir = profile();
+    const a = mainCodeCacheDir(dir, '0.1.0 abc 2026-12-01');
+    expect(a.startsWith(join(dir, 'Code Cache', 'siteorigin-main'))).toBe(true);
+    expect(MAIN_CODE_CACHE.startsWith('Code Cache')).toBe(true);
+    expect(mainCodeCacheDir(dir, '0.1.0 abc 2026-12-01')).toBe(a);
+    expect(mainCodeCacheDir(dir, '0.1.0 def 2026-12-02')).not.toBe(a);
+  });
+
+  it('lose what other builds kept once the app has started, and keep this build’s', async () => {
+    const dir = profile();
+    const mine = mainCodeCacheDir(dir, 'this build');
+    const other = mainCodeCacheDir(dir, 'an older build');
+    for (const d of [mine, other]) {
+      mkdirSync(d, { recursive: true });
+      writeFileSync(join(d, 'entry'), 'compiled');
+    }
+    await pruneMainCodeCache(dir, mine);
+    expect(existsSync(join(mine, 'entry'))).toBe(true);
+    expect(existsSync(other)).toBe(false);
+    // Nothing kept (an AppImage): every build's go.
+    await pruneMainCodeCache(dir, '');
+    expect(existsSync(mine)).toBe(false);
+    // A profile with none at all is fine.
+    await expect(pruneMainCodeCache(profile(), '')).resolves.toBeUndefined();
+  });
+
+  it('are not kept from an AppImage, which Linux mounts somewhere new each launch', () => {
+    expect(keepsMainCode({})).toBe(true);
+    expect(keepsMainCode({ APPIMAGE: '/home/a/SiteOrigin Builder.AppImage' })).toBe(false);
+  });
+});
+
