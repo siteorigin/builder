@@ -1157,6 +1157,8 @@ export function inParallel<T, R>(items: readonly T[], limit: number, work: (item
         try {
           run = work(items[i], i);
         } catch (e) {
+          // Thrown before it could be awaited: nothing more starts, as for any failure.
+          failure ??= { error: e };
           run = Promise.reject(e);
         }
         void run

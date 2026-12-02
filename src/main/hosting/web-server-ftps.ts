@@ -247,6 +247,11 @@ function ftpsFolder(first: Client, secrets: readonly (string | undefined)[], ope
   /** Run one request with a connection to itself; the connection goes back for the next once it is done. */
   const using = async <T>(run: (client: Client) => Promise<T>): Promise<T> => {
     const client = await lease();
+    // Another connection may have been found gone while this one was handed over: nothing starts after that.
+    if (ending) {
+      release(client);
+      throw gone();
+    }
     try {
       const result = await run(client);
       release(client);

@@ -742,13 +742,17 @@ describe('the upload against a folder in memory', () => {
     const controller = new AbortController();
     const rename = m.remote.rename;
     let closed = 0;
+    let closedOnAbort = 0;
     let startedAfter = 0;
     const canceling: RemoteFolder = {
       ...m.remote,
       rename: async (from, to) => {
         if (controller.signal.aborted) startedAfter++;
         // Called off as the third page goes into place, with others under way beside it.
-        if (to.startsWith('blog/post-2/')) controller.abort();
+        if (to.startsWith('blog/post-2/')) {
+          controller.abort();
+          closedOnAbort = closed;
+        }
         return rename(from, to);
       },
       close: () => void closed++
@@ -756,7 +760,7 @@ describe('the upload against a folder in memory', () => {
     const e = (await uploadToWebServer({ target, files: blog(12, 'edited'), signal: controller.signal }, async () => canceling).catch((x: unknown) => x)) as WebServerError;
     expect(e.code).toBe('outcome-unknown');
     // The connection is closed at once, and nothing more is put in place after it.
-    expect(closed).toBeGreaterThan(0);
+    expect(closedOnAbort).toBeGreaterThan(0);
     expect(startedAfter).toBe(0);
     const before = m.requests.length;
     const result = await run(m.remote, blog(12, 'edited'));
@@ -807,17 +811,25 @@ describe('sending several files at a time (#3290)', () => {
   it('cuts a file back to its whole part when a piece of it is refused over SFTP, and the next publish finishes it', async () => {
     const host = Object.assign(await startSftpHost(), { protocol: 'sftp' as const });
     hosts.push(host);
-    const files = build({ 'media/clip.mp4': clip() });
+    const bytes = clip();
+    const files = build({ 'media/clip.mp4': bytes });
+    const media = join(host.root, 'site', 'media');
+    const part = () => join(media, readdirSync(media).find((n) => n.endsWith('.so-part'))!);
+    const piece = 31 * 1024;
     // The fourth piece is refused while the pieces after it, already sent, are written.
-    host.failWriteAt = { name: 'clip.mp4', offset: 3 * 31 * 1024 };
+    host.failWriteAt = { name: 'clip.mp4', offset: 3 * piece };
     const e = (await publish(host, 'sftp', files).catch((x: unknown) => x)) as WebServerError;
     expect(e).toBeInstanceOf(WebServerError);
     expect(e.step).toBe('upload');
-    const media = join(host.root, 'site', 'media');
-    const part = readdirSync(media).find((n) => n.endsWith('.so-part'))!;
-    // Never its full size with a gap in it: only the three pieces before the refused one.
-    expect(statSync(join(media, part)).size).toBe(3 * 31 * 1024);
+    // Never its full size with a gap in it: only the three pieces before the refused one, as sent.
+    expect(readFileSync(part()).equals(bytes.subarray(0, 3 * piece))).toBe(true);
+
+    // Picked up there, the third piece of the rest is refused: cut back at its place in the file, after which the
+    // file is sent whole.
+    host.failWriteAt = { name: 'clip.mp4', offset: 5 * piece };
     await publish(host, 'sftp', files);
+    const writes = host.requests.filter((r) => /^(OPEN|TRUNCATE) /.test(r) && r.includes('/.clip.mp4.')).map((r) => r.split(' ').slice(0, 2).join(' '));
+    expect(writes).toEqual(['OPEN w', `TRUNCATE ${3 * piece}`, 'OPEN r', 'OPEN r+', `TRUNCATE ${5 * piece}`, 'OPEN w']);
     await intact(host, files);
   });
 
@@ -986,6 +998,17 @@ describe('inParallel (#3290)', () => {
     await tick();
     gates[1].shut(new ConnectionLost('the connection was closed'));
     expect(await all).toBeInstanceOf(ConnectionLost);
+  });
+
+  it('starts nothing more after an item throws before it is awaited, and throws that', async () => {
+    const started: number[] = [];
+    const e = await inParallel([0, 1, 2], 2, (i) => {
+      started.push(i);
+      if (i === 0) throw new Error('at once');
+      return tick();
+    }).catch((x: unknown) => x);
+    expect((e as Error).message).toBe('at once');
+    expect(started).toEqual([0]);
   });
 
   it('runs nothing for no items, and one at a time for a limit below one', async () => {

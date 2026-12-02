@@ -49,7 +49,7 @@ export interface FtpsHost {
   /**
    * A drop ends only the connection it happens on, the others going on as they were. dropAfterBytes then lands while
    * another file is part way through: the first file to get that far waits there until a second gets as far and drops,
-   * and goes on a moment after, once the client has seen the drop.
+   * and goes on a moment after the drop has landed, once the client has seen it.
    */
   dropOneConnection: boolean;
   /** The most files being received at once, over every connection. */
@@ -308,15 +308,15 @@ export async function startFtpsHost(opts: { username?: string; password?: string
             dropped = true;
             const waited = [...held];
             held.clear();
-            setTimeout(() => {
-              for (const d of waited) d.resume();
-            }, 200);
             // What came before the drop is kept, as a server keeps a partly uploaded file.
             void store().then(() => {
               data.destroy();
               socket.destroy();
               raw.destroy();
               if (!host.dropOneConnection) outage();
+              setTimeout(() => {
+                for (const d of waited) d.resume();
+              }, 200);
             });
             return;
           }

@@ -159,14 +159,16 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
    * Write `bytes` into the file at `path` from `offset`, through a handle of its own opened with `flags`: its pieces all
    * under way together, then the handle closed, also after a failure (once every write has settled). After a failure
    * the file is cut back to where the first piece that failed began, so it holds only what was written whole, as
-   * writing the pieces in turn would leave it: never its full size with a gap in it.
+   * writing the pieces in turn would leave it: never its full size with a gap in it. A connection lost meanwhile is
+   * what is thrown, so the upload reconnects.
    */
   const writeThrough = async (path: string, flags: 'w' | 'r+', bytes: Buffer, offset: number) => {
     // Opened as writeFile opens one (mode 0666, less the server's umask); a file that is there keeps its own.
     const handle = await call<Buffer>((cb) => (flags === 'w' ? sftp.open(path, flags, 0o666, cb as never) : sftp.open(path, flags, cb as never)));
-    // Smaller still on a server that said its largest write is smaller (`limits@openssh.com`).
+    // Smaller still on a server that said its largest write is smaller (`limits@openssh.com`), down to 1 KiB: ssh2 splits
+    // a piece over a smaller limit itself, and the list of pieces stays short.
     const said = (sftp as unknown as { _maxWriteLen?: unknown })._maxWriteLen;
-    const piece = Number.isSafeInteger(said) && (said as number) > 0 ? Math.min(WRITE_CHUNK, said as number) : WRITE_CHUNK;
+    const piece = Number.isSafeInteger(said) && (said as number) > 0 ? Math.max(1024, Math.min(WRITE_CHUNK, said as number)) : WRITE_CHUNK;
     const pieces: number[] = [];
     for (let at = 0; at < bytes.length; at += piece) pieces.push(at);
     // Where the first piece that failed begins: every piece before it was written whole.
@@ -181,9 +183,14 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
         }
       });
     } catch (e) {
-      if (Number.isFinite(cut)) await call<void>((cb) => sftp.fsetstat(handle, { size: offset + cut }, cb as never)).catch(() => {});
-      await call<void>((cb) => sftp.close(handle, cb as never)).catch(() => {});
-      throw e;
+      let lost: unknown = e instanceof ConnectionLost ? e : null;
+      const tidy = (run: Promise<void>) =>
+        run.catch((x: unknown) => {
+          if (x instanceof ConnectionLost) lost ??= x;
+        });
+      if (Number.isFinite(cut)) await tidy(call<void>((cb) => sftp.fsetstat(handle, { size: offset + cut }, cb as never)));
+      await tidy(call<void>((cb) => sftp.close(handle, cb as never)));
+      throw lost ?? e;
     }
     // A server may report a write it couldn't finish only when the file is closed.
     await call<void>((cb) => sftp.close(handle, cb as never));

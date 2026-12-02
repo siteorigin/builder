@@ -247,7 +247,11 @@ export async function startSftpHost(opts: { username?: string; password?: string
                 reqid,
                 async () => {
                   // A size cuts the file to it (ftruncate); the rest is taken as said.
-                  if (typeof attrs.size === 'number') await fileOf(handle).fd.truncate(attrs.size);
+                  if (typeof attrs.size === 'number') {
+                    const h = fileOf(handle);
+                    host.requests.push(`TRUNCATE ${attrs.size} ${h.path}`);
+                    await h.fd.truncate(attrs.size);
+                  }
                   sftp.status(reqid, STATUS_CODE.OK);
                 },
                 'FSETSTAT'
