@@ -51,9 +51,26 @@ interface Props {
    * and only the way to connect another is shown here (#3080).
    */
   picker?: boolean;
+  /** The id of the heading said while another account is added: the host's token form below is named by it (#3082). */
+  headingId?: string;
+  /** A refused token is being replaced: that account's, so no other is added meanwhile, though another may be chosen. */
+  replacing?: boolean;
 }
 
-export function HostAccounts({ provider, host, boundId, disabled, onChoose, signIn = false, picker = true }: Props) {
+/** The heading said while another account is added to `provider` (#3082). */
+export const addAccountHeading = (provider: HostingProviderId): string => `Add another ${HOSTING_PROVIDER_LABELS[provider]} account`;
+
+/**
+ * Stop adding another account (#3082): the form closes, and focus goes back to what opened it, in the same host's card.
+ * With one account that is at the card's foot, with more under its head, so it is found once the card is drawn again.
+ */
+export function cancelAdding(host: HostAccount, from: Element | null | undefined): void {
+  const panel = from?.closest('.host-panel');
+  host.setAdding(false);
+  requestAnimationFrame(() => panel?.querySelector<HTMLElement>('[data-testid="host-account-add"]')?.focus());
+}
+
+export function HostAccounts({ provider, host, boundId, disabled, onChoose, signIn = false, picker = true, headingId, replacing = false }: Props) {
   const id = useId();
   const { accounts, account, adding } = host;
   if (!account) return null;
@@ -86,7 +103,7 @@ export function HostAccounts({ provider, host, boundId, disabled, onChoose, sign
           </select>
         </div>
       )}
-      {!adding ? (
+      {replacing ? null : !adding ? (
         <button
           type="button"
           className="link-btn host-accounts-add"
@@ -104,19 +121,16 @@ export function HostAccounts({ provider, host, boundId, disabled, onChoose, sign
           {signIn ? 'Add another account' : 'Paste a token for another account'}
         </button>
       ) : (
+        // One heading for adding another account: the steps under it say how, with Cancel beside their action (#3082).
         <div className="host-accounts-adding">
-          <span className="field-hint" id={`${id}-adding`}>
-            {signIn ? 'Sign in or paste a token for the other account below.' : 'Paste a token for the other account below.'} {accounts.length === 1 ? `${labels.get(account.id)} stays connected.` : 'The accounts connected now stay connected.'}
-          </span>
+          <p className="host-accounts-heading" id={headingId}>
+            {addAccountHeading(provider)}
+          </p>
           {signedIn && (
             <p className="field-hint host-accounts-signin" data-testid="host-account-signin">
               <Info size={12} aria-hidden /> {anotherAccountSignInNote(provider)}
             </p>
           )}
-          {/* Held while a change is under way: a sign-in waiting for the browser is called off with its own Cancel, whose answer the card still takes. */}
-          <button type="button" className="link-btn" aria-describedby={`${id}-adding`} aria-disabled={disabled || undefined} onClick={() => !disabled && (host.setAdding(false), requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="host-account-add"]')?.focus()))}>
-            Cancel
-          </button>
         </div>
       )}
     </div>

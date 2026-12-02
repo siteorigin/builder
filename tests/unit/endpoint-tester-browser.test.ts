@@ -368,6 +368,27 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     expect(await page.evaluate('window.__created')).toBe(1);
   });
 
+  it('makes an endpoint at an address with a parameter, and asks for a value in its place to test it (#3040)', async () => {
+    await openPanel();
+    await choose('/api/pricing-quote');
+    await page.locator('#ep-new-route').fill('appointments/[id]');
+    await page.getByRole('button', { name: 'Add endpoint' }).click();
+    await page.locator('.ep-editor-file', { hasText: 'src/routes/api/appointments/[id]/+server.ts' }).waitFor();
+    expect(await path().inputValue()).toBe('/api/appointments/[id]');
+    const hint = page.locator('.ep-path-hint');
+    expect(await hint.innerText()).toBe('Replace each part in brackets with a value to test, as /api/appointments/42.');
+    expect(await path().getAttribute('aria-describedby')).toBe(await hint.getAttribute('id'));
+    await path().fill('/api/appointments/42?full=[yes]');
+    expect(await hint.count()).toBe(0);
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect.poll(() => page.evaluate('window.__sent.at(-1)?.path')).toBe('/api/appointments/42?full=[yes]');
+    // Brackets that are not a parameter are refused before anything is made.
+    await page.locator('#ep-new-route').fill('/api/[id');
+    await page.getByRole('button', { name: 'Add endpoint' }).click();
+    expect(await page.locator('form.ep-new').innerText()).toContain('a parameter is a whole part in brackets');
+    expect(await page.evaluate('window.__created')).toBe(1);
+  });
+
   it('marks syntax errors and undeclared $app/env/private imports as the endpoint is typed, and clears them once fixed (#3050)', async () => {
     await openPanel();
     await choose('/api/pricing-quote');

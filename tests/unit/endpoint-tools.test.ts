@@ -17,7 +17,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { createAgentEndpoints } from '../../src/main/project/agent-endpoints';
 import { Orchestrator } from '@agent/orchestrator';
 import { asksForEndpoint, toolsForRun } from '@agent/tools';
-import { CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_ARGS, deleteDetail, MAX_REVIEW_CHARS, saveQuestion, UPDATE_ENDPOINT_ARGS } from '@agent/endpoint-tools';
+import { CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_ARGS, deleteDetail, fetchesElsewhere, MAX_REVIEW_CHARS, saveQuestion, UPDATE_ENDPOINT_ARGS } from '@agent/endpoint-tools';
 import { endpointGuidance } from '@agent/orchestrator';
 import { endpointSyntax } from '../../src/main/project/agent-endpoints';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
@@ -493,6 +493,19 @@ describe('the endpoint tools’ host', () => {
     expect(deleteDetail(LEAD, fits)).toBe(`${LEAD}, 2 lines:\n- ${'y'.repeat(3000)}\n- export const GET = () => {};`);
   });
 
+  it('refuses an address with parameters that SvelteKit could not tell from one the site has, or whose matcher it lacks (#3040)', async () => {
+    const { dir, h } = await host();
+    put(dir, 'src/routes/(shop)/api/cart/[item]/+server.ts', 'export const GET = () => {};');
+    // One by another parameter name is the same route, wherever it is.
+    expect(await h.create('/api/cart/[id]', 'js', 'export const GET = () => {};')).toMatchObject({ ok: false, message: expect.stringContaining('would conflict with /api/cart/[item] (src/routes/(shop)/api/cart/[item]/+server.ts)') });
+    // A matcher only once the site's params module defines it.
+    expect(await h.create('/api/posts/[id=integer]', 'js', 'export const GET = () => {};')).toMatchObject({ ok: false, message: expect.stringContaining('no params module') });
+    put(dir, 'src/params.ts', "import { defineParams } from '@sveltejs/kit/params';\nexport const params = defineParams({\n\tslug: (p: string) => (/^[a-z-]+$/.test(p) ? p : undefined)\n});\n");
+    expect(await h.create('/api/posts/[id=integer]', 'js', 'export const GET = () => {};')).toMatchObject({ ok: false, message: expect.stringContaining('src/params.ts does not define') });
+    expect(await h.create('/api/posts/[slug=slug]', 'js', 'export const GET = () => {};')).toMatchObject({ ok: true, endpoint: { file: 'src/routes/api/posts/[slug=slug]/+server.js' } });
+    expect(h.changes()).toEqual(['Made the /api/posts/[slug=slug] endpoint (src/routes/api/posts/[slug=slug]/+server.js)']);
+  });
+
   it('declares names once, restarting the preview, and leaves the developer’s own declarations', async () => {
     const { dir, h, restarts } = await host();
     expect(await h.declare(['CRM_URL', 'CRM_KEY'])).toMatchObject({ ok: true, declared: ['CRM_URL', 'CRM_KEY'], environment: { variables: [{ name: 'CRM_URL', local: false }, { name: 'CRM_KEY', local: true }] } });
@@ -607,9 +620,49 @@ describe('the endpoint tools’ host, its checks', () => {
     expect(existsSync(join(dir, 'src/routes/api/long/+server.js'))).toBe(true);
     expect(existsSync(join(dir, 'src/routes/api/huge'))).toBe(false);
   });
+
+  it('makes an endpoint at an address with a parameter, and none that SvelteKit could not tell from it (#3040)', async () => {
+    const { dir, s } = await project();
+    const adapter = new FakeAdapter([
+      () => [call('c1', 'create_endpoint', { route: '/api/appointments/[id]', language: 'ts' })],
+      (req) => {
+        expect(lastResult(req)).toMatchObject({ ok: true, saved: 'src/routes/api/appointments/[id]/+server.ts', route: '/api/appointments/[id]', methods: ['GET', 'POST'] });
+        return [call('c2', 'create_endpoint', { route: '/api/appointments/[appointment]', language: 'js' })];
+      },
+      (req) => {
+        expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('would conflict with /api/appointments/[id]') } });
+        return [call('c3', 'create_endpoint', { route: '/api/appointments/[id', language: 'js' })];
+      },
+      (req) => {
+        expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('a parameter is a whole part in brackets') } });
+        return finish('Made /api/appointments/[id].');
+      }
+    ]);
+    const { send, questions } = orchestrator(s, adapter);
+    await send('Add an endpoint for one appointment by its id');
+    expect(questions()).toHaveLength(2);
+    const made = readFileSync(join(dir, 'src/routes/api/appointments/[id]/+server.ts'), 'utf8');
+    expect(made).toContain('({ url, params })');
+    expect(made).toContain('GET /api/appointments/42?name=Ana');
+    expect(existsSync(join(dir, 'src/routes/api/appointments/[appointment]'))).toBe(false);
+  });
 });
 
 describe('what the author is shown before a save', () => {
+  it('leaves out template-literal hosts and words the save question without a repeated article', () => {
+    expect(endpointOrigins('fetch(`https://${domain}/api`); fetch(`https://api.${d}.com/x`)')).toEqual([]);
+    expect(endpointOrigins('fetch(`https://api.example.com/${id}`); fetch(`https://${h}/a`)')).toEqual(['https://api.example.com']);
+    expect(fetchesElsewhere('fetch(`https://${d}/a`)')).toBe(true);
+    expect(fetchesElsewhere('fetch(`https:////${d}/a`)')).toBe(true);
+    expect(fetchesElsewhere('fetch(`https://a.com/${d}`)')).toBe(false);
+    expect(endpointOrigins('fetch(`https:////a.com/${d}`)')).toEqual(['https://a.com']);
+    const code = 'export const GET = () => fetch(`https://${domain}/api`);';
+    const create = saveQuestion(LEAD, '/api/x', null, code, reads(code));
+    expect(create).toMatch(/^Save the AI's new endpoint /);
+    expect(create).toContain('It names no outside address.');
+    expect(saveQuestion(LEAD, '/api/x', code, code + '\n// x', reads(code))).toMatch(/^Save the AI's change to /);
+  });
+
   it('names each outside address, new ones marked, and the variables the code reads', () => {
     expect(endpointOrigins(LEAD_CODE)).toEqual(['https://api.crm.example']);
     const ask = (before: string | null, after: string) => saveQuestion(LEAD, '/api/solar-lead', before, after, reads(after));

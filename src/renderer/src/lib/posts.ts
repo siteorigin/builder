@@ -674,6 +674,25 @@ export function bulkStatusOps(state: ProjectState, collectionId: string, ids: re
   };
 }
 
+/** What changing one entry's Publication date from the list comes to: the change to send, or why none can be made. */
+export type DateChangePlan = { ok: true; ops: EditOperation[]; unchanged: boolean } | { ok: false; kind: 'invalid' | 'gone'; reason: string };
+
+/**
+ * Changing one entry's Publication date from the list (#3031), the date only. `openedWith` is the date the dialog
+ * showed: an entry deleted, in a collection that became read-only or synced, or dated otherwise meanwhile is refused
+ * (`gone`) rather than written over. A date that is not a real calendar day is `invalid`, and the dialog stays open.
+ */
+export function changeDatePlan(state: ProjectState, ref: PostRef, openedWith: string, next: unknown, noun: string): DateChangePlan {
+  if (!isCalendarDate(next)) return { ok: false, kind: 'invalid', reason: `Enter the date as a real day, such as 2026-12-31.` };
+  const c = Object.hasOwn(state.collections ?? {}, ref.collectionId) ? state.collections[ref.collectionId] : undefined;
+  if (!c) return { ok: false, kind: 'gone', reason: `The collection is no longer in the project, so the ${noun}’s date was not changed.` };
+  if (isSyncedCollection(c.settings)) return { ok: false, kind: 'gone', reason: `The ${noun} comes from a synced source, so its date was not changed.` };
+  const e = Object.hasOwn(c.entries, ref.entryId) ? c.entries[ref.entryId] : undefined;
+  if (!e) return { ok: false, kind: 'gone', reason: `The ${noun} was deleted meanwhile, so its date was not changed.` };
+  if (e.publishedAt !== openedWith) return { ok: false, kind: 'gone', reason: `The ${noun}’s date changed meanwhile, so it was not changed again. Open Change date… to see the new one.` };
+  return { ok: true, unchanged: next === e.publishedAt, ops: next === e.publishedAt ? [] : [{ type: 'entry.update', collectionId: ref.collectionId, entryId: ref.entryId, publishedAt: next }] };
+}
+
 /** The most terms of one grouping an entry can be filed under (the operation's limit). */
 export const MAX_ENTRY_TERMS = 50;
 

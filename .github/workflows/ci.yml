@@ -21,8 +21,11 @@ jobs:
   # graph from every changed file to the test files that import it, and runs the
   # whole suite when a force-rerun trigger changes (package.json, the lockfile,
   # the Vitest or Vite config, the setup file; see vitest.config.ts), or this
-  # workflow does. A test that reads a file through `fs` rather than importing
-  # it is not reached; the stabilize pass covers the whole suite.
+  # workflow does. The browser tests build the renderer from paths they name as
+  # strings, and some tests read its stylesheets through `fs`: no import links
+  # them to it, so scripts/renderer-tests.mjs adds every test whose named
+  # renderer files reach a changed file. The stabilize pass covers the whole
+  # suite.
   unit:
     name: Unit tests
     runs-on: ubuntu-latest
@@ -46,14 +49,20 @@ jobs:
         run: |
           set -euo pipefail
           base=$(git rev-parse HEAD^1)
-          if git diff --name-only "$base" HEAD | grep -qx '.github/workflows/ci.yml'; then base=''; fi
+          # By pathspec, not grep -q: grep closing the pipe early would make git's SIGPIPE fail the test under pipefail.
+          if [ -n "$(git diff --name-only "$base" HEAD -- .github/workflows/ci.yml)" ]; then base=''; fi
           # Vitest counts modified and untracked files as changed too.
           if [ -n "$(git status --porcelain)" ]; then echo "::warning::The working tree is not clean, and its changes widen the selection:"; git status --porcelain; fi
           selected="$RUNNER_TEMP/selected.txt"
           npx vitest list --filesOnly ${base:+--changed "$base"} > "$selected"
+          if [ -n "$base" ]; then
+            node scripts/renderer-tests.mjs "$base" >> "$selected"
+            sort -u -o "$selected" "$selected"
+          fi
           count=$(grep -c . "$selected" || true)
           total=$(npx vitest list --filesOnly | grep -c . || true)
           echo "base=${base}" >> "$GITHUB_OUTPUT"
+          echo "selected=${selected}" >> "$GITHUB_OUTPUT"
           echo "count=${count}" >> "$GITHUB_OUTPUT"
           {
             echo "### Unit tests: ${count} of ${total} files"
@@ -72,4 +81,10 @@ jobs:
         if: steps.select.outputs.count != '0'
         env:
           BASE: ${{ steps.select.outputs.base }}
-        run: npx vitest run --passWithNoTests ${BASE:+--changed "$BASE"}
+          SELECTED: ${{ steps.select.outputs.selected }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$BASE" ]; then npx vitest run; exit; fi
+          # The selected files by path: never an empty list, which would run the whole suite.
+          tr '\n' '\0' < "$SELECTED" | xargs -0 -r npx vitest run --passWithNoTests

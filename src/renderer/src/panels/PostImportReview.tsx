@@ -300,8 +300,10 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   }, []);
   const typesRef = useRef<HTMLSpanElement>(null);
   const frontRef = useRef<HTMLSpanElement>(null);
-  // Read again, the control that had focus is gone or was disabled: focus goes back to the choice made, once it can take it.
-  const refocus = useRef<'types' | 'front' | null>(null);
+  const startersRef = useRef<HTMLSpanElement>(null);
+  // Read again, the control that had focus is gone or was disabled: focus goes back to the choice made, once it can take
+  // it. A starter page's choice is named by its page's key (#3097).
+  const refocus = useRef<'types' | 'front' | `starter:${string}` | null>(null);
   // Downloaded, the button that had focus is gone: focus goes to what came of it.
   const downloadedRef = useRef<HTMLElement | null>(null);
   const refocusDownload = useRef(false);
@@ -315,6 +317,12 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     const was = refocus.current;
     refocus.current = null;
     if (was === 'front') return frontRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
+    if (was.startsWith('starter:')) {
+      const key = was.slice('starter:'.length);
+      const group = [...(startersRef.current?.querySelectorAll<HTMLElement>('[data-starter-key]') ?? [])].find((g) => g.dataset.starterKey === key);
+      // Its choice gone from the new review, focus goes to the first choice that is left.
+      return (group ?? startersRef.current)?.querySelector<HTMLInputElement>('input:checked')?.focus();
+    }
     const boxes = typesRef.current;
     (boxes?.querySelector<HTMLInputElement>('input:checked:enabled') ?? boxes?.querySelector<HTMLInputElement>('input:enabled'))?.focus();
   }, [preview.id, reading]);
@@ -401,16 +409,27 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
    * one's place, or this one stays. With `download`, the missing pictures this review offers for that way of importing
    * are downloaded first (#2131). `from` is the choice focus goes back to.
    */
-  const reread = async ({ download, intoHome = !!preview.frontPage?.into, from = 'types' }: { download?: PostImportExisting; intoHome?: boolean; from?: 'types' | 'front' } = {}) => {
+  const reread = async ({
+    download,
+    intoHome = !!preview.frontPage?.into,
+    replaceStarter = (preview.starterPages ?? []).filter((p) => p.into).map((p) => p.key),
+    from = 'types'
+  }: { download?: PostImportExisting; intoHome?: boolean; replaceStarter?: string[]; from?: 'types' | 'front' | `starter:${string}` } = {}) => {
     setReading(true);
     if (download) setDownloading(true);
     let r: PostImportReviewResult;
     try {
+      // The starter pages chosen to be replaced (#3097) stay chosen through every read again.
+      const replacing = replaceStarter.length > 0;
       r = download
-        ? await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, ...(intoHome ? [true] : []))
-        : intoHome
-          ? await api.project.refreshPostImport(preview.id, opening, types, undefined, true)
-          : await api.project.refreshPostImport(preview.id, opening, types);
+        ? replacing
+          ? await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, intoHome, replaceStarter)
+          : await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, ...(intoHome ? [true] : []))
+        : replacing
+          ? await api.project.refreshPostImport(preview.id, opening, types, undefined, intoHome, replaceStarter)
+          : intoHome
+            ? await api.project.refreshPostImport(preview.id, opening, types, undefined, true)
+            : await api.project.refreshPostImport(preview.id, opening, types);
     } catch {
       r = { ok: false, message: download ? 'The pictures could not be downloaded. Try again.' : 'The export could not be read again. Try again.' };
     } finally {
@@ -424,7 +443,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     }
     if (!r.ok) {
       // The front page's choice was disabled while the export was read: focus goes back to the choice that stands.
-      if (from === 'front') refocus.current = from;
+      if (from !== 'types') refocus.current = from;
       return void (r.message && toast(r.message, 'error'));
     }
     setPreview(r.preview);
@@ -796,6 +815,39 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
                       : 'Home takes its title, text and any search settings.'}
               </span>
             </>
+          ],
+          !!preview.starterPages?.length && [
+            preview.starterPages.length === 1 ? 'Starter page' : 'Starter pages',
+            <span className="post-import-starters" ref={startersRef} data-testid="post-import-starter-pages">
+              {preview.starterPages.map((sp) => (
+                <span key={sp.key} className="post-import-starter">
+                  <span className="post-import-existing" role="radiogroup" aria-label={`Where “${sp.title}” goes`} data-starter-key={sp.key}>
+                    {[false, true].map((into) => (
+                      <label key={String(into)}>
+                        <input
+                          type="radio"
+                          name={`post-import-starter-${preview.id}-${sp.key}`}
+                          checked={sp.into === into}
+                          disabled={busy || reading}
+                          onChange={() => {
+                            const others = (preview.starterPages ?? []).filter((o) => o.into && o.key !== sp.key).map((o) => o.key);
+                            void reread({ replaceStarter: into ? [...others, sp.key] : others, from: `starter:${sp.key}` });
+                          }}
+                        />{' '}
+                        {into ? `Replace the starter’s “${sp.starter}” (${sp.route})` : 'A page of its own'}
+                      </label>
+                    ))}
+                  </span>
+                  <span className="muted" role="status">
+                    {reading
+                      ? 'Reading the export again.'
+                      : sp.into
+                        ? `“${sp.title}” takes the place of the starter’s “${sp.starter}” page at ${sp.route}: its sections go, and every link to it leads here.`
+                        : `“${sp.title}” gets an address of its own, and the starter’s “${sp.starter}” page stays at ${sp.route}.`}
+                  </span>
+                </span>
+              ))}
+            </span>
           ],
           withPosts && ['Into', where],
           ['From', sourceOf(preview)],

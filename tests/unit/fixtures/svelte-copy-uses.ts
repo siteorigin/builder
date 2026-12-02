@@ -12,7 +12,9 @@
  *   and paragraphs, or an item's heading derived as shared/item-heading.ts reads it);
  * - the picture of the runtime's `<SoImage image={prop}>`, or the rich text of its `<SoRichText value={prop}>`, given
  *   nothing else that changes how they show it;
- * - `<SoLink link={…}>{prop}</SoLink>`, the words of the runtime's link, whose destination is another property.
+ * - `<SoLink link={…}>{prop}</SoLink>`, the words of the runtime's link, whose destination is another property;
+ * - `{@render snippet(prop)}` where `{prop}` could be, a snippet of the source's own that only lays the words out
+ *   (viaSnippet): it shows its parameter as words, whole or split where every character is kept, and only tests it.
  * Each shown outside any other link, button, control, list (`{#each}`), snippet or other component, and in no element that
  * acts (a role, a tab stop, an event handler) or that something else may name by its ID.
  *
@@ -57,6 +59,66 @@ function boundBy(pattern: unknown): string[] {
   if (p.type === 'AssignmentPattern') return boundBy(p.left);
   if (p.type === 'RestElement') return boundBy(p.argument);
   return [];
+}
+
+/** Whether anything under `value` binds `name`: a variable, a function or its parameter, a list's item or index, a snippet or its parameter, a `let:`. */
+function bindsIn(value: unknown, name: string): boolean {
+  if (!value || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some((v) => bindsIn(v, name));
+  const n = value as AstNode;
+  if (typeof n.type !== 'string') return false;
+  const names =
+    n.type === 'VariableDeclarator' || n.type === 'ClassDeclaration'
+      ? boundBy(n.id)
+      : /Function/.test(n.type)
+        ? [...boundBy(n.id), ...((n.params as unknown[] | undefined) ?? []).flatMap(boundBy)]
+        : n.type === 'EachBlock'
+          ? [...boundBy(n.context), ...(typeof n.index === 'string' ? [n.index] : [])]
+          : n.type === 'SnippetBlock'
+            ? [...boundBy(n.expression), ...(n.parameters as unknown[]).flatMap(boundBy)]
+            : n.type === 'CatchClause'
+              ? boundBy(n.param)
+              : n.type === 'LetDirective'
+                ? [String(n.name), ...boundBy(n.expression)]
+                : n.type === 'AwaitBlock'
+                  ? [...boundBy(n.value), ...boundBy(n.error)]
+                  : [];
+  return names.includes(name) || Object.entries(n).some(([k, v]) => !SKIP.has(k) && bindsIn(v, name));
+}
+
+/**
+ * Whether splitting words at a regular expression's `pattern` keeps every character of them: what it matches is all
+ * one capturing group, which a split keeps, between assertions that match nothing; or it matches nothing at all.
+ */
+export function keepsEveryCharacter(pattern: string): boolean {
+  let depth = 0;
+  let inClass = false;
+  let captures = 0;
+  let outer = 0;
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '\\') {
+      if (depth === 0) return false;
+      i++;
+    } else if (inClass) {
+      if (c === ']') inClass = false;
+    } else if (c === '[') {
+      if (depth === 0) return false;
+      inClass = true;
+    } else if (c === '(') {
+      const rest = pattern.slice(i + 1);
+      const assertion = /^\?(?:=|!|<=|<!)/.test(rest);
+      const capture = !rest.startsWith('?') || /^\?<[^=!]/.test(rest);
+      if (depth === 0 && !assertion && !capture) return false;
+      if (capture) {
+        captures++;
+        if (depth === 0) outer++;
+      }
+      depth++;
+    } else if (c === ')') depth--;
+    else if (depth === 0) return false;
+  }
+  return outer <= 1 && captures === outer;
 }
 
 /**
@@ -121,6 +183,8 @@ export function copyUses(source: string, prop: string, properties: Record<string
 
   // Every other name the source binds: a variable, a parameter, a list's item, a snippet's, a `let:` or `{@const}`.
   const rebound = new Set<string>();
+  /** Each `{#snippet}` of the source, by its name (the last, where one name is declared twice: binds says so). */
+  const snippets = new Map<string, AstNode>();
   // How many times something other than a list's row or a function's parameter binds each name: a row is followed
   // only where its name means nothing else, so the nearest block or function binding it is the one that does.
   const binds = new Map<string, number>();
@@ -142,6 +206,7 @@ export function copyUses(source: string, prop: string, properties: Record<string
     if (n.type === 'LetDirective') bind([String(n.name), ...boundBy(n.expression)]);
     if (n.type === 'AwaitBlock') bind([...boundBy(n.value), ...boundBy(n.error)]);
     if (n.type === 'ClassDeclaration') bind(boundBy(n.id));
+    if (n.type === 'SnippetBlock' && (n.expression as AstNode).type === 'Identifier') snippets.set(String((n.expression as AstNode).name), n);
     for (const [k, v] of Object.entries(n)) if (!SKIP.has(k)) collect(v);
   };
   collect(root);
@@ -219,6 +284,126 @@ export function copyUses(source: string, prop: string, properties: Record<string
     return derived && chain[i - 2]?.type === 'VariableDeclarator' && chain[i - 3]?.type === 'VariableDeclaration' && chain[i - 4] === root.instance?.content;
   };
 
+  /** The pattern of a regular expression the script declares once at its top as a `const`, and never assigns; null otherwise. */
+  const regexConst = (e: AstNode | undefined): string | null => {
+    if (e?.type !== 'Identifier' || binds.get(String(e.name)) !== 1 || assigned(String(e.name))) return null;
+    for (const s of body) {
+      if (s.type !== 'VariableDeclaration' || s.kind !== 'const') continue;
+      for (const d of s.declarations as AstNode[]) {
+        const init = d.init as AstNode | null;
+        if ((d.id as AstNode).type === 'Identifier' && (d.id as AstNode).name === e.name && init?.type === 'Literal' && init.regex) return String((init.regex as { pattern: string }).pattern);
+      }
+    }
+    return null;
+  };
+  /** Whether every node of `path` is a `{#if}` or a fragment, but for at most one `<bdo>` given only its direction when `bdo`. */
+  const laidOutOnly = (path: AstNode[], bdo: boolean): boolean => {
+    let isolated = 0;
+    return path.every((a) => {
+      if (a.type === 'Fragment' || a.type === 'IfBlock') return true;
+      const attrs = (a.attributes as AstNode[] | undefined) ?? [];
+      const dir = attrs.length === 1 && attrs[0].type === 'Attribute' && attrs[0].name === 'dir' && Array.isArray(attrs[0].value) && (attrs[0].value as AstNode[]).length === 1 && /^(ltr|rtl)$/.test(String((attrs[0].value as AstNode[])[0].data));
+      return bdo && a.type === 'RegularElement' && a.name === 'bdo' && dir && ++isolated === 1;
+    });
+  };
+  /**
+   * A property, or a row's field, handed to a snippet of the source's own to lay out (`{@render prose(item.text)}`),
+   * followed into it: true when the call is one to follow, its findings said. The snippet's parameter is shown when it
+   * is the words of where it is rendered, `{param}`, or as the pieces `{#each String(param).split(R) as part}` gives,
+   * each `{part}` alone or in a `<bdo>` given only its direction, where splitting at R (a regular expression the script
+   * declares) keeps every character; it may also be tested with `R.test(param)` in an `{#if}`, which only chooses how
+   * the same words are laid out. Only `{#if}`s stand between those words and the render; any other use is a problem.
+   */
+  const viaSnippet = (n: AstNode, chain: AstNode[]): boolean => {
+    const call = chain.at(-1)!;
+    const render = chain.at(-2)!;
+    const callee = call.callee as AstNode;
+    const args = call.arguments as AstNode[];
+    if (render.type !== 'RenderTag' || render.expression !== call || callee.type !== 'Identifier') return false;
+    const name = String(callee.name);
+    const block = snippets.get(name);
+    const params = (block?.parameters as AstNode[] | undefined) ?? [];
+    const param = params[args.indexOf(n)];
+    if (!block || binds.get(name) !== 1 || params.length !== args.length || args.some((a) => a.type === 'SpreadElement') || param?.type !== 'Identifier') return false;
+    const own = String(param.name);
+    const found: string[] = [];
+    let shows = false;
+    const refuse = (m: AstNode, why: string) => found.push(`“${what}” at line ${lineOf(n)} is ${why} in ${name}() at line ${lineOf(m)}.`);
+    /** Every reference to `target` under `value`, with the nodes above it from `value` down. */
+    const refs = (value: unknown, target: string, path: AstNode[], out: Array<[AstNode, AstNode[]]> = []) => {
+      if (!value || typeof value !== 'object') return out;
+      if (Array.isArray(value)) return (value.forEach((v) => refs(v, target, path, out)), out);
+      const m = value as AstNode;
+      if (typeof m.type !== 'string') return out;
+      const parent = path.at(-1);
+      const member = parent?.type === 'MemberExpression' && parent.property === m && !parent.computed;
+      const key = parent?.type === 'Property' && parent.key === m && !parent.computed && !parent.shorthand;
+      if (m.type === 'Identifier' && m.name === target && !member && !key) out.push([m, path]);
+      for (const [k, v] of Object.entries(m)) if (!SKIP.has(k)) refs(v, target, [...path, m], out);
+      return out;
+    };
+    // The parameter means what it is given everywhere in the snippet only when nothing in it binds the name again.
+    if (bindsIn(block.body, own)) {
+      refuse(block, `handed to a snippet that binds “${own}” again`);
+    } else {
+      for (const [m, path] of refs(block.body, own, [])) {
+        const parent = path.at(-1)!;
+        const holder = path.at(-2);
+        const fn = parent.callee as AstNode | undefined;
+        const only = parent.type === 'CallExpression' && (parent.arguments as AstNode[]).length === 1;
+        if (parent.type === 'ExpressionTag' && holder?.type === 'Fragment') {
+          if (laidOutOnly(path.slice(0, -1), false)) shows = true;
+          else refuse(m, `shown inside ${named(path.slice(0, -1).findLast((a) => a.type !== 'Fragment' && a.type !== 'IfBlock'))}`);
+          continue;
+        }
+        // `R.test(param)`, choosing in an `{#if}` how the words are laid out.
+        if (only && fn?.type === 'MemberExpression' && !fn.computed && (fn.property as AstNode).name === 'test' && regexConst(fn.object as AstNode) !== null && holder?.type === 'IfBlock' && holder.test === parent && laidOutOnly(path.slice(0, -2), false)) continue;
+        // `{#each String(param).split(R) as part}`, each part shown as words where the rest of the words are.
+        const split = path.at(-2);
+        const splitCall = path.at(-3);
+        const each = path.at(-4);
+        const pattern = splitCall?.type === 'CallExpression' && (splitCall.arguments as AstNode[]).length === 1 ? regexConst((splitCall.arguments as AstNode[])[0]) : null;
+        const piece = each?.type === 'EachBlock' && (each.context as AstNode | null)?.type === 'Identifier' ? String((each.context as AstNode).name) : null;
+        if (
+          only &&
+          fn?.type === 'Identifier' &&
+          fn.name === 'String' &&
+          !rebound.has('String') &&
+          split?.type === 'MemberExpression' &&
+          split.object === parent &&
+          !split.computed &&
+          (split.property as AstNode).name === 'split' &&
+          splitCall!.callee === split &&
+          pattern !== null &&
+          keepsEveryCharacter(pattern) &&
+          each!.expression === splitCall &&
+          piece !== null &&
+          piece !== own &&
+          laidOutOnly(path.slice(0, -4), false)
+        ) {
+          const pieces = refs(each!.body, piece, [each!]);
+          const plain = pieces.every(([, p]) => p.at(-1)!.type === 'ExpressionTag' && p.at(-2)?.type === 'Fragment' && laidOutOnly(p.slice(1, -1), true));
+          // Bound nowhere else in the list's body, so each reference is the piece.
+          if (plain && pieces.length && !bindsIn(each!.body, piece)) {
+            shows = true;
+            continue;
+          }
+          refuse(m, `split into pieces shown other than as words`);
+          continue;
+        }
+        refuse(m, `used in a ${parent.type}${holder ? ` inside a ${holder.type}` : ''}`);
+      }
+    }
+    problems.push(...found);
+    // The render itself: the words of a text element, placed as any words are.
+    const holder = chain.at(-3);
+    const el = chain.at(-4);
+    const text = holder?.type === 'Fragment' && ((el?.type === 'RegularElement' && TEXT_ELEMENTS.has(String(el.name))) || (el?.type === 'SvelteElement' && headingTag(el)) || isLink(el));
+    if (!text) problems.push(`“${what}” at line ${lineOf(n)} is the words of ${named(holder?.type === 'Fragment' ? el : holder)}.`);
+    else if (placedPlainly(chain, chain.length - 4, n) && shows) uses.push('text');
+    return true;
+  };
+
   const reference = (n: AstNode, chain: AstNode[]) => {
     const parent = chain.at(-1)!;
     const args = parent.arguments as AstNode[] | undefined;
@@ -226,6 +411,7 @@ export function copyUses(source: string, prop: string, properties: Record<string
       if (!settled(chain)) return void problems.push(`“${what}” at line ${lineOf(n)} is tested for being set where more than the test may run again.`);
       return void uses.push('presence');
     }
+    if (parent.type === 'CallExpression' && viaSnippet(n, chain)) return;
     if (parent.type === 'ExpressionTag' && parent.expression === n) {
       const holder = chain.at(-2);
       if (holder?.type === 'Fragment') {

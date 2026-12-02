@@ -120,6 +120,9 @@ const HOST_ONLY_METHODS = [
   'project.syncSource',
   'project.sourceSecretNames',
   'project.setSourceSecret',
+  // Linking a source's secret to an endpoint variable, whose value is in the host's own .env (#3045).
+  'project.sourceSecretLinks',
+  'project.linkSourceSecret',
   // Publishing straight to a hosting provider, with the host's own tokens (#2492).
   'project.hostingStatus',
   'project.hostingConnect',

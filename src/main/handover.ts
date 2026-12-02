@@ -7,7 +7,6 @@ import type { HandoverPublication, NodeTree, ProjectState } from '@shared/types'
 import { publicationSummary } from '@shared/handover-note';
 import { HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingTargetKind } from '@shared/hosting';
 import { walkRendered } from '@generator/checks';
-import { redirectHost } from '@generator/host-redirects';
 import { publicUrl, siteMount } from '@shared/public-url';
 import { runsOnNode } from '@shared/deploy-target';
 import { isFormContract } from '@shared/form-contract';
@@ -24,12 +23,6 @@ export const HANDOVER_HEADING = '## Handover: services and accounts';
 /** What the section's first paragraph starts with, which tells the app's section from one the owner wrote under the same heading. */
 export const HANDOVER_INTRO = 'To make routine edits without the terminal, open this folder';
 
-const HOSTS = {
-  cloudflare: 'Cloudflare Pages',
-  netlify: 'Netlify',
-  vercel: 'Vercel',
-  apache: 'Apache or LiteSpeed (cPanel hosting)'
-} as const;
 
 /** The host a project publishes to straight from SiteOrigin Builder (#2492): its provider, kind of target and, when known, name there. */
 export type HandoverHost = Pick<HostingBinding, 'provider' | 'kind'> & { siteName?: string };
@@ -161,7 +154,7 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
     const target = `${HOSTING_PROVIDER_LABELS[bound.provider]}${bound.siteName ? `, the ${TARGET_NAMES[bound.kind]} ${code(bound.siteName)}` : ''}`;
     lines.push(`- Published to: ${target}${runsOnNode(site) ? '' : ', with that host’s own redirect and caching rules'}`);
   }
-  if (!runsOnNode(site)) lines.push(`- ${redirectHost(site) === 'apache' ? 'Redirect rules and the not-found page' : 'Redirect and caching rules'}${bound ? ' in this folder, for a build of its own,' : ''} are written for ${HOSTS[redirectHost(site)]}`);
+  if (!runsOnNode(site)) lines.push(`- Redirect and caching rules${bound ? ' in this folder, for a build of its own,' : ''} are written for Cloudflare Pages, Netlify, Vercel and Apache or LiteSpeed (cPanel hosting)`);
   if (published) lines.push(`- Published at: ${publicationSummary(published)}. To publish to the same site rather than make a second one, connect that host in Publish and choose it there; the account that holds it may need to invite whoever takes over.`);
   lines.push('');
 

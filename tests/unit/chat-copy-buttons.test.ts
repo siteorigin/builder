@@ -41,7 +41,7 @@ describe('Md line breaks (#2849)', () => {
     expect(out).toContain('<td>Saturday by appointment.<br/>School visits need booking.</td>');
     expect(out).toContain('<td>en-hero.png<br/>“Studio banner.”<br/>Updated<br/>today</td>');
     expect(out).toContain('<td>First <br/> Second</td>');
-    expect(out).toContain('<td>Use <code>&lt;br&gt;</code> or &lt;br&gt;, never &lt;b&gt;raw&lt;/b&gt; or &lt;br title=&quot;A&lt;br&gt;B&quot;&gt; or &lt;img alt=&quot;&lt;br&gt;&quot;&gt; or &lt;!-- &lt;br&gt; --&gt;</td>');
+    expect(out).toContain('<td>Use <code class="whole">&lt;br&gt;</code> or &lt;br&gt;, never &lt;b&gt;raw&lt;/b&gt; or &lt;br title=&quot;A&lt;br&gt;B&quot;&gt; or &lt;img alt=&quot;&lt;br&gt;&quot;&gt; or &lt;!-- &lt;br&gt; --&gt;</td>');
     expect(out).not.toContain('<b>');
   });
 

@@ -46,8 +46,8 @@
   .ssv-group :is(.section-body, .ssv-card) .ss-group + .ss-group { padding-top: 14px; }
 
   /* A card's items are rows, not boxes: no fill, an even rule above each one, the actions on the row's own line. The
-     list starts under a rule of its own, so the setting above it (Published on, Ask visitors for consent) is not read
-     as its first item. */
+     list starts under a rule of its own, so a setting above it (Ask visitors for consent) is not read as its first
+     item. */
   .ssv-group :is(.so-redirects, .site-integrations) { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; }
   .ssv-group .so-redirect { align-items: center; padding: 10px 0; border-radius: 0; background: none; border-top: 1px solid var(--border); }
   .ssv-group .so-redirect:is(.has-warning, .has-error) { margin: 4px 0; padding: 10px; border-top: 0; border-radius: var(--r-sm); }
@@ -56,8 +56,8 @@
   .ssv-group .so-redirect-main { flex: 1 1 0; }
   .ssv-group .so-redirect-form { background: none; padding-left: 0; padding-right: 0; }
   .ssv-group .so-redirects-fields { display: flex; flex-direction: column; gap: 14px; }
-  /* The list's head, under a rule that sets the list apart from Published on: the rows below it need no rule of their own
-     at the top. */
+  /* The list's head, under a rule that sets the list apart from anything above it: the rows below it need no rule of
+     their own at the top. */
   .ssv-group .so-redirects-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding-top: 14px; border-top: 1px solid var(--border); }
   .ssv-group .so-redirects-fields > .so-redirects-head:first-child { padding-top: 0; border-top: 0; }
   .ssv-group .so-redirects-head + .so-redirects { margin-top: -6px; }
@@ -98,6 +98,7 @@
   /* The site's language: its code in a short field, with the language it names beside it. */
   .ss-lang { max-width: 140px; }
   .ssv-group .field:has(> .ss-lang) { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 5px; }
-  .ssv-group .field:has(> .ss-lang) > :not(.ss-lang, .field-hint) { grid-column: 1 / -1; }
+  /* The rest of the field (its label row and an error) spans both columns, named so the :has() restyles only those. */
+  .ssv-group .field:has(> .ss-lang) > :where(.field-head, .field-label, label, .field-error) { grid-column: 1 / -1; }
   .ssv-group .field:has(> .ss-lang) > .field-hint { grid-column: 2; grid-row: 2; font-size: 13px; color: var(--text-2); }
 }

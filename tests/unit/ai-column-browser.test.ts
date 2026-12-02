@@ -155,7 +155,8 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     it(`shows one right-side panel at a time at ${width}px, chosen on the rail, with one button pressed (#3008)`, async () => {
       await open(width);
       let l = await layout();
-      expect([l.sidebar > 0, l.dock, l.ai, l.pressed]).toEqual([true, 320, 0, ['Inspector']]);
+      // The right side's default 320px, narrowed to its 300px minimum at 1100px for a comfortable canvas (CANVAS_COMFORT).
+      expect([l.sidebar > 0, l.dock, l.ai, l.pressed]).toEqual([true, width === 1100 ? 300 : 320, 0, ['Inspector']]);
       await toggle().click();
       l = await layout();
       // The right rail (#2965) holds the window's right edge, the AI column beside it in the right panel's place.
@@ -217,8 +218,11 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       };
       const ai = () => page!.locator('.rail-right [data-rail="ai"]').click();
       const inspector = () => page!.locator('.rail-right [data-rail="inspect"]').click();
+      // The default 320px is drawn at its 300px minimum at 1100px, giving way for a comfortable canvas (CANVAS_COMFORT);
+      // the arrow keys and the width menus step from the width drawn, and a width set by hand keeps to CANVAS_MIN alone.
+      const drawn = width === 1100 ? 300 : 320;
       let at = await edges();
-      expect(at.right).toBe(320);
+      expect(at.right).toBe(drawn);
       // Switching sections, from the rail or with Cmd+J, never moves the canvas.
       await ai();
       expect(await layout()).toMatchObject({ dock: 0, pressed: ['AI'] });
@@ -227,7 +231,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       await page!.getByRole('separator', { name: 'Resize AI' }).focus();
       await page!.keyboard.press('ArrowLeft');
       at = await edges();
-      expect(at.right).toBe(336);
+      expect(at.right).toBe(drawn + 16);
       await inspector();
       expect(await layout()).toMatchObject({ ai: 0, pressed: ['Inspector'] });
       expect(await edges()).toEqual(at);
@@ -235,13 +239,13 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       await page!.getByRole('separator', { name: 'Resize right panel' }).focus();
       await page!.keyboard.press('ArrowLeft');
       at = await edges();
-      expect(at.right).toBe(352);
+      expect(at.right).toBe(drawn + 32);
       await page!.keyboard.press('Meta+j');
       expect(await layout()).toMatchObject({ dock: 0, pressed: ['AI'] });
       expect(await edges()).toEqual(at);
       // The width menus act on the one width too: the AI's Wider (as far as the window allows), the Inspector's Narrower,
       // and the AI's Default width, the right side's.
-      const wider = Math.min(352 + 40, width - 96 - 440 - 200);
+      const wider = Math.min(drawn + 32 + 40, width - 96 - 440 - 200);
       await page!.getByRole('button', { name: 'AI width' }).click();
       await page!.getByRole('menuitem', { name: /Wider/ }).click();
       at = await edges();
@@ -257,13 +261,13 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       await page!.getByRole('button', { name: 'AI width' }).click();
       await page!.getByRole('menuitem', { name: /Default width/ }).click();
       at = await edges();
-      expect(at.right).toBe(320);
+      expect(at.right).toBe(drawn);
       await inspector();
       expect(await edges()).toEqual(at);
       // One width is kept with the project, each change as it was made.
       expect(await state('[s.rightWidth, "aiWidth" in s]')).toEqual([320, false]);
       expect(await page!.evaluate(`window.__saved.filter((p) => 'aiWidth' in p).length`)).toBe(0);
-      expect(await page!.evaluate(`window.__saved.filter((p) => 'rightWidth' in p).map((p) => p.rightWidth)`)).toEqual([336, 352, wider, wider - 40, 320]);
+      expect(await page!.evaluate(`window.__saved.filter((p) => 'rightWidth' in p).map((p) => p.rightWidth)`)).toEqual([drawn + 16, drawn + 32, wider, wider - 40, 320]);
     });
 
   it('keeps the width a drag gave the right side when Cmd+J brings the AI forward mid-drag (#3021)', async () => {
@@ -428,19 +432,19 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     // The toolbar has no AI button to carry it (#2966).
     expect(await page!.locator('.toolbar').getByRole('button', { name: 'AI', exact: true }).count()).toBe(0);
     await page!.evaluate(`window.__store.setState({ runStatus: 'running', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c_1' })`);
-    expect(await rail.getAttribute('aria-description')).toBe('AI: Working');
+    expect(await rail.getAttribute('aria-description')).toBe('Working');
     expect(await rail.getAttribute('data-run')).toBe('working');
     expect(await rail.locator('.live:not(.asking)').count()).toBe(1);
     await page!.evaluate(`window.__store.setState({ runStatus: 'awaiting-input' })`);
     // Nor does the bar grow one while a run works or waits.
     expect(await page!.locator('.toolbar').getByRole('button', { name: 'AI', exact: true }).count()).toBe(0);
-    expect(await rail.getAttribute('aria-description')).toBe('AI: Waiting for your answer');
-    expect(await rail.locator('.live.asking').count()).toBe(1);
+    expect(await rail.getAttribute('aria-description')).toBe('Waiting for your answer');
+    expect(await rail.locator('.live-ask').count()).toBe(1);
     expect(await rail.getAttribute('aria-label')).toBe('AI');
     expect(await rail.getAttribute('aria-pressed')).toBe('false');
     // The run ends: the mark goes.
     await page!.evaluate(`window.__store.setState({ runStatus: null, activeRunId: null })`);
-    expect(await rail.locator('.live').count()).toBe(0);
+    expect(await rail.locator('.live, .live-ask').count()).toBe(0);
     expect(await rail.getAttribute('aria-description')).toBeNull();
   });
 

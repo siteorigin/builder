@@ -269,7 +269,7 @@ step('Redirects lists, adds, changes and removes old addresses, with the host ru
   // A group with one section shows it open.
   assert.equal(await section().locator('button.section-head').getAttribute('aria-expanded'), 'true');
   assert.match(await section().innerText(), /No redirects yet/, 'a new site keeps no old address');
-  assert.equal(await section().locator('#site-redirect-host').inputValue(), 'cloudflare', 'rules are written for Cloudflare Pages by default');
+  assert.equal(await section().locator('#site-redirect-host').count(), 0, 'there is no host to choose: every host’s rules are written (#3101)');
   await section().getByRole('button', { name: 'Add redirect' }).click();
   await section().getByRole('textbox', { name: 'Old address' }).fill('/old-services/');
   await section().getByRole('radio', { name: 'A page' }).check();
@@ -310,10 +310,9 @@ step('Redirects lists, adds, changes and removes old addresses, with the host ru
   await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Edit the redirect from /old-services/', 'focus returns to the row it was editing'));
   assert.deepEqual(site().redirects.map((r) => r.to), ['/about/', '/old-services/'], 'the refused loop and the empty address changed nothing');
 
-  step('the host choice writes Netlify’s forced rules, and removing a redirect undoes and redoes');
-  await section().locator('#site-redirect-host').selectOption('netlify');
+  step('the rules carry Netlify’s forced lines beside Cloudflare’s, and removing a redirect undoes and redoes');
   await eventually(() => assert.match(rules(), /^\/studio\/old-services\/ \/studio\/about\/ 301!$/m, 'Netlify’s rules are forced past the old address’s page'));
-  await eventually(async () => assert.equal(await section().locator('#site-redirect-host').inputValue(), 'netlify', 'the editor has the host'));
+  assert.match(rules(), /^\/studio\/old-services\/ \/studio\/about\/ 301$/m, 'Cloudflare Pages reads the plain one');
   await row('/promo/').getByRole('button', { name: 'Remove the redirect from /promo/' }).click();
   await eventually(() => assert.equal(site().redirects.length, 1));
   await eventually(async () => assert.equal(await row('/promo/').count(), 0, 'its row goes'));
@@ -326,8 +325,6 @@ step('Redirects lists, adds, changes and removes old addresses, with the host ru
   await row('/old-services/').getByRole('button', { name: 'Remove the redirect from /old-services/' }).click();
   await eventually(() => assert.equal(site().redirects, undefined));
   await eventually(() => assert.equal(hasRules(), false, 'with no redirect left, no rules are written'));
-  await section().locator('#site-redirect-host').selectOption('cloudflare');
-  await eventually(() => assert.equal(site().redirectHost, undefined));
   await leaveDetails();
 }
 

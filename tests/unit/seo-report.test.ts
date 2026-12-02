@@ -328,7 +328,7 @@ describe('projectSummary search settings', () => {
     expect(projectSummary(s, 3).site.seo).toEqual({ socialImageSet: false, faviconSet: false });
     s.site.redirects = [{ from: '/old/', pageId: home }, { from: '/older/', to: '/old/' }, ...(s.site.redirects as never[])];
     const summary = projectSummary(s, 3);
-    expect(summary.site.seo).toEqual({ socialImageSet: false, faviconSet: false, redirectCount: 2, redirectHost: 'cloudflare' });
+    expect(summary.site.seo).toEqual({ socialImageSet: false, faviconSet: false, redirectCount: 2 });
     expect((summary.pages.find((p) => p.id === home) as Record<string, unknown>).seo).toEqual({ noindex: true, searchHidden: true });
     expect(runSeoAudit(s).map((f) => f.code)).toContain('SEO_HOME_NOINDEX');
     s.site.redirects = 'two' as never;

@@ -25,6 +25,9 @@
     .export-dialog .export-choice .export-source-group > .export-card[aria-disabled='true'] { box-shadow: 0 0 0 1px var(--border); }
     .export-dialog .export-choice .export-source-group > .export-card.is-running[aria-disabled='true'] { box-shadow: 0 0 0 1px var(--border-strong); }
     .export-dialog .export-source-group > .export-source-options { grid-column: 1 / -1; padding: 2px 2px 0; border-top: 0; }
+    /* The website card's Cloudflare Pages switch (#3101) runs under both cards, after the project's options, so the two
+       cards keep their row. */
+    .export-dialog .export-choice > .export-pages-gate { grid-column: 1 / -1; order: 1; }
   }
   /* The body is the one strip that scrolls. Where
      the header, that strip and the footer don't all fit (zoomed in), the whole dialog scrolls too. */
@@ -117,6 +120,8 @@
   .export-private-notes { display: flex; align-items: flex-start; gap: 8px; padding: 0; font-size: 12px; line-height: 1.45; cursor: pointer; }
   .export-private-notes > input { flex: none; margin-top: 1px; }
   .export-private-notes-hint { color: var(--text-3); }
+  /* The password check for Cloudflare Pages (#3101), under the website card it applies to. */
+  .export-pages-gate { padding: 0 2px; }
   /* Content mode (#2403), beside the editable project it travels with. */
   .export-content-mode { display: flex; flex-direction: column; gap: 8px; padding: 0; }
   .export-choice-head { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
@@ -557,6 +562,8 @@
   .host-accounts-field { margin: 0; width: 100%; max-width: 320px; }
   .host-accounts-add { min-height: 24px; }
   .host-accounts-adding { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  /* Adding another account (#3082): one heading, with the steps under it. */
+  .host-accounts-heading { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--text); }
   .host-accounts-signin { display: flex; align-items: flex-start; gap: 6px; margin: 0; text-wrap: pretty; }
   .host-accounts-signin > svg { flex: none; margin-top: 2px; }
   .host-panel-list { display: flex; flex-direction: column; gap: 6px; }
@@ -619,14 +626,14 @@
   /* Nothing sent (#2651): why, then Publish anyway beneath it. */
   .publish-up-to-date { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 4px; padding-left: 0; text-indent: 0; }
   .publish-receipt-copied { font-size: 12px; }
-  /* What the publish says about the website and a first publish's next steps, folded under the receipt. */
+  /* What the publish says about the website and a first publish's next steps beside it, the notes folded under the receipt. */
   .publish-more { margin-top: 6px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--green) 22%, transparent); font-size: 12.5px; }
   .publish-more > :not(summary) { margin-top: 8px; }
   .publish-notes { display: flex; flex-direction: column; gap: 2px; }
   .publish-notes .export-note-line { position: relative; padding-left: 14px; text-indent: 0; }
   .publish-notes .export-note-line::before { content: ''; position: absolute; left: 3px; top: 0.62em; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
   .publish-next { display: flex; flex-direction: column; gap: 2px; color: var(--text-2); }
-  .publish-notes + .publish-next { padding-top: 8px; border-top: 1px solid var(--border); }
+  .publish-receipt ~ .publish-next, .publish-next + .publish-more { margin-top: 8px; }
   .publish-next > strong, .publish-next li strong { color: var(--text); }
   .publish-next ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; }
 }

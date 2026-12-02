@@ -1750,12 +1750,19 @@ function restoreDraft(el) {
   if (!d) return;
   drafts.delete(el);
   if (d.ours.parentNode !== el) return;
-  if (d.theirs) el.replaceChild(d.theirs, d.ours);
+  // The page's own node goes back only while the page has written nothing else there: content it rendered afresh in
+  // the meantime (a snippet that changes form, as a clock range set apart does) is what it shows now.
+  if (d.theirs && !freshContent(el, d).length) el.replaceChild(d.theirs, d.ours);
   else el.removeChild(d.ours);
+}
+/** What the page has put in an element showing typed text, beside it: its anchors and blank text aside. */
+function freshContent(el, d) {
+  return [...el.childNodes].filter((n) => n !== d.ours && n.nodeType !== Node.COMMENT_NODE && (n.nodeType !== Node.TEXT_NODE || /\S/.test(n.nodeValue)));
 }
 /** The page's own text for an element showing typed text. */
 function pageText(el, d) {
-  return d.theirs ? d.theirs.nodeValue : [...el.childNodes].filter((n) => n !== d.ours && n.nodeType !== Node.COMMENT_NODE).map((n) => n.textContent).join('');
+  const fresh = freshContent(el, d);
+  return d.theirs && !fresh.length ? d.theirs.nodeValue : fresh.map((n) => n.textContent).join('');
 }
 /**
  * Typed text no longer wanted goes once the page's own text says the same (the save arrived), so the old text never

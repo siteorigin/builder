@@ -326,6 +326,8 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
       // gave the right side, which the seam taking its place shows (#3021), with the project it was dragged in.
       const d = drag.current;
       drag.current = null;
+      // The right side's seam stays mounted as it changes sides (#3113): the drag it was lit for has ended.
+      if (d) setDragging(false);
       if (d?.changed && getState().snapshot?.workspaceKey === d.opening) saveWidth(panel);
     };
   }, [side, panel]);

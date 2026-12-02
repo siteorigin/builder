@@ -13,7 +13,9 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://focus-steps.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
-// The element's focus is saved through onSet, as the Inspector saves it, and each save makes a new revision.
+// The element's focus is saved through onSet, as the Inspector saves it, and each save makes a new revision. The
+// editor has a picture to place the point on: with none and no point set here, its fields wait for one.
+const PICTURE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="teal"/></svg>')}`;
 const ENTRY = [
   "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
@@ -23,7 +25,7 @@ const ENTRY = [
   'let revision = 0;',
   'function App() {',
   '  const [value, setValue] = useState(window.initial);',
-  "  return h(FocusEditor, { label: 'Focus point', value, under: window.under, scope: 'base', size: 'desktop', previewed: true, ratio: null, fit: undefined,",
+  `  return h(FocusEditor, { label: 'Focus point', value, under: window.under, scope: 'base', size: 'desktop', previewed: true, ratio: null, fit: undefined, image: { src: ${JSON.stringify(PICTURE)}, below: [] },`,
   '    onSet: (v) => { window.sets.push(v); setValue(v ?? undefined); return Promise.resolve({ revision: ++revision }); } });',
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"

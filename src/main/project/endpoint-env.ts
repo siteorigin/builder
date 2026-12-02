@@ -94,6 +94,57 @@ export async function readLocalEnvValue(dir: string, name: string): Promise<stri
   return value.replace(/\\\$/g, '$');
 }
 
+/** The local environment files the preview reads after .env, in development, each value set in one taking the place of .env's. */
+export const LOCAL_ENV_OVERRIDES = ['.env.local', '.env.development', '.env.development.local'];
+
+/**
+ * The file among LOCAL_ENV_OVERRIDES that sets `name` too, so the preview's endpoints read its value in place of the
+ * one in .env, or null. One that is not a plain file, or too large to read, cannot be said not to.
+ */
+export async function localEnvOverride(dir: string, name: string): Promise<string | null> {
+  for (const f of LOCAL_ENV_OVERRIDES) {
+    const at = lookPlain(dir, f);
+    if (at.kind === 'missing') continue;
+    if (at.kind === 'other' || (await fs.stat(at.abs)).size > MAX_DOTENV_BYTES) return f;
+    const text = await fs.readFile(at.abs, 'utf8');
+    // As the panel reads a dotenv file, or as the preview does: either one finding it set is enough.
+    if (dotenvNames(text).includes(name) || Object.prototype.hasOwnProperty.call(parseEnv(text), name)) return f;
+  }
+  return null;
+}
+
+/**
+ * A public variable (`PUBLIC_…`, `VITE_…`) in .env or a file read after it whose value could be made from `name` as
+ * the preview expands it, directly or through other variables: it would send `name`'s value to browsers; or null.
+ * Read wider than the preview reads, never narrower: every assignment, every name a `$` could refer to (`${A}`,
+ * `${A:-x}`, `${A:+x}`, `$A`, `${A B}`), escaped too, since `\$A` becomes a reference that a variable made from it
+ * expands, and every word in a value, which a `$` from elsewhere (`${UNSET:-$}A`) can make one.
+ * Throws for a file it cannot read, which cannot be said not to hold one.
+ */
+export async function publicEnvAlias(dir: string, name: string): Promise<string | null> {
+  const usedBy = new Map<string, Set<string>>();
+  const uses = (key: string, value: string) => {
+    const refs = [...value.matchAll(/\$\{?([^${}+\-]*)/g)].flatMap(([, ref]) => [ref, ref.replace(/:$/, '')]).concat(value.match(/[A-Za-z_]\w*/g) ?? []);
+    for (const n of refs) usedBy.set(n, (usedBy.get(n) ?? new Set()).add(key));
+  };
+  for (const f of [LOCAL_ENV_FILE, ...LOCAL_ENV_OVERRIDES]) {
+    const at = lookPlain(dir, f);
+    if (at.kind === 'missing') continue;
+    if (at.kind === 'other' || (await fs.stat(at.abs)).size > MAX_DOTENV_BYTES) throw new Error(`${f} is not a plain file in the project, or is too large to read here.`);
+    const text = await fs.readFile(at.abs, 'utf8');
+    for (const [k, v] of Object.entries(parseEnv(text))) if (typeof v === 'string') uses(k, v);
+    for (const [, k, v] of text.matchAll(/^[ \t]*(?:export[ \t]+)?([\w.-]+)[ \t]*[=:](.*)$/gm)) uses(k, v);
+  }
+  const from = new Set([name]);
+  for (const next = [name]; next.length; )
+    for (const k of usedBy.get(next.pop()!) ?? [])
+      if (!from.has(k)) {
+        from.add(k);
+        next.push(k);
+      }
+  return [...from].find((k) => k !== name && /^(PUBLIC_|VITE_)/i.test(k)) ?? null;
+}
+
 /** A .env value made from another variable (`${OTHER}`), which is not sent to a host as it is. */
 export class LocalEnvReferenceError extends Error {
   constructor() {
@@ -139,9 +190,15 @@ async function writeDotenv(dir: string, text: string): Promise<void> {
  * Make `change` in the project at `dir`, inside `fence` (the controller's writeFence). Declaring a name adds it to
  * src/env-names.json and, while src/env.js is the panel's own (or there is none), writes the declarations that read
  * it; the last name undeclared takes both away. The developer's own src/env.js is never replaced. Says whether
- * anything changed, which the caller restarts the preview for.
+ * anything changed, which the caller restarts the preview for. With `ifUnset`, refused with that message when .env
+ * already sets the name, checked inside the fence, so two changes made at once cannot both pass it.
  */
-export async function changeEndpointVariable(dir: string, change: EnvChange, fence: (write: () => Promise<void>) => Promise<boolean>): Promise<{ ok: true; changed: boolean; environment: EndpointEnvironment } | { ok: false; message: string }> {
+export async function changeEndpointVariable(
+  dir: string,
+  change: EnvChange,
+  fence: (write: () => Promise<void>) => Promise<boolean>,
+  opts: { ifUnset?: string } = {}
+): Promise<{ ok: true; changed: boolean; environment: EndpointEnvironment } | { ok: false; message: string }> {
   const problem = envChangeProblem(change);
   if (problem) return { ok: false, message: problem };
   let changed = false;
@@ -153,6 +210,10 @@ export async function changeEndpointVariable(dir: string, change: EnvChange, fen
       // Refused whole before anything is written: a .env that cannot be read, or has no room for the value, changes
       // no declaration either.
       const dotenvNow = change.value !== undefined ? ((await readPlain(dir, LOCAL_ENV_FILE, MAX_DOTENV_BYTES)) ?? '') : '';
+      if (opts.ifUnset !== undefined && dotenvNames(dotenvNow).includes(change.name)) {
+        refused = opts.ifUnset;
+        return;
+      }
       if (typeof change.value === 'string' && Buffer.byteLength(setDotenv(dotenvNow, change.name, change.value)) > MAX_DOTENV_BYTES) {
         refused = `.env would be larger than ${MAX_DOTENV_BYTES / 1024 / 1024} MB: remove a variable you no longer need first.`;
         return;

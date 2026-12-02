@@ -21,7 +21,6 @@ import { openEditorDestination } from '../lib/open-destination';
 import { openSiteSettings, siteSectionShown, siteSettingsGroups, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { Segmented } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
-import { announceHostingTarget } from '../lib/hosting-target-event';
 import { BuildDetails } from './BuildDetails';
 import { CloudflarePanel } from './CloudflarePanel';
 import { HostMark } from '../components/HostMark';
@@ -425,7 +424,6 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       const release = hold();
       try {
         const r = options ? await api.project.hostingSetBinding(target, options) : await api.project.hostingSetBinding(target);
-        if (r.ok) announceHostingTarget();
         if (live.current !== at) return r;
         // A site serving what this project did not put there waits on the author, named with what it serves (#2656).
         if (!r.ok && r.code === 'live-elsewhere' && target) setPendingTarget({ target, live: r.live, message: r.message });
@@ -620,18 +618,24 @@ function OpenLive({ url, describedBy }: { url: string; describedBy: string }) {
  */
 export const liveTitle = (live: { host: string; unverified?: string }) => (live.unverified ? `Published to ${live.host}, but its check there didn’t pass.` : `Your website is live on ${live.host}.`);
 
-/** The address a publish went live at, with the two things to do with it: open it, and copy it. */
-export function LiveReceipt({ receipt, title, line, openLabel = 'Open live site' }: { receipt: HostingReceipt; /** With none, the address alone, under the target that already names it. */ title?: string; line?: string; /** What its first button says: the toolbar's popover has View website (#2898). */ openLabel?: string }) {
-  const urlId = useId();
+/** Copying an address to the clipboard: how it went, and the copy. */
+function useCopyAddress(url: string): [copied: 'copied' | 'failed' | null, copy: () => Promise<void>] {
   const [copied, setCopied] = useState<'copied' | 'failed' | null>(null);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(receipt.url);
+      await navigator.clipboard.writeText(url);
       setCopied('copied');
     } catch {
       setCopied('failed');
     }
   };
+  return [copied, copy];
+}
+
+/** The address a publish went live at, with the two things to do with it: open it, and copy it. */
+export function LiveReceipt({ receipt, title, line, openLabel = 'Open live site' }: { receipt: HostingReceipt; /** With none, the address alone, under the target that already names it. */ title?: string; line?: string; /** What its first button says: the toolbar's popover has View website (#2898). */ openLabel?: string }) {
+  const urlId = useId();
+  const [copied, copy] = useCopyAddress(receipt.url);
   return (
     <div className={`publish-receipt${title ? '' : ' is-quiet'}`} data-testid="publish-receipt">
       {title && <strong className="publish-receipt-title">{title}</strong>}
@@ -670,9 +674,11 @@ function ReceiptNotes({ notes, disabled, onLeave }: { notes: ExportNote[]; disab
 }
 
 /** What to do after a website's first publish, under its receipt, whose buttons open the site and copy its address. */
-function FirstPublishSteps({ host, form, formTests, disabled, onLeave, publicUrlNoted }: { host: string; form: 'contact' | 'signup' | null; /** The pages of the forms that can send there (#2657). */ formTests: readonly string[]; disabled: boolean; onLeave: () => void; /** A note above already leads to the Public URL. */ publicUrlNoted: boolean }) {
+function FirstPublishSteps({ url, host, form, formTests, disabled, onLeave, shareable }: { /** The address the website went live at, which the last step shares. */ url: string; host: string; form: 'contact' | 'signup' | null; /** The pages of the forms that can send there (#2657). */ formTests: readonly string[]; disabled: boolean; onLeave: () => void; /** Its check at the host passed, so its address is worth sharing. */ shareable: boolean }) {
   const titleId = useId();
   const domainId = useId();
+  const shareId = useId();
+  const [copied, copy] = useCopyAddress(url);
   return (
     <div className="publish-next" data-testid="publish-next">
       <strong id={titleId}>Next steps</strong>
@@ -690,7 +696,7 @@ function FirstPublishSteps({ host, form, formTests, disabled, onLeave, publicUrl
           <span id={domainId}>
             <strong>Use your own domain</strong>: add it under Use your own domain below, or in {host}’s dashboard. Once it is live, SiteOrigin Builder offers to make it your website’s address.
           </span>
-          {!publicUrlNoted && (
+          {(
             <>
               {' '}
               <button
@@ -703,11 +709,24 @@ function FirstPublishSteps({ host, form, formTests, disabled, onLeave, publicUrl
                   openEditorDestination({ kind: 'site', field: 'baseUrl' });
                 }}
               >
-                Go to the website’s address
+                Set the website’s address in Site settings
               </button>
             </>
           )}
         </li>
+        {shareable && (
+          <li>
+          <span id={shareId}>
+            <strong>Share your website’s address</strong> with the people it is for.
+          </span>{' '}
+          <button type="button" className="link-btn export-note-go" aria-describedby={shareId} onClick={() => void copy()}>
+            Copy address
+          </button>{' '}
+          <span className="faint" role="status">
+            {copied === 'copied' ? 'Copied to the clipboard.' : copied === 'failed' ? 'Could not copy. Select the address and copy it.' : ''}
+          </span>
+          </li>
+        )}
       </ul>
     </div>
   );
@@ -1150,10 +1169,11 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 </span>
               ))}
             {(outcome.kind === 'live' || outcome.kind === 'failed' || outcome.kind === 'trust' || outcome.kind === 'existing-site') && outcome.backup && <BackupLine backup={outcome.backup} />}
-            {live && (live.notes.length > 0 || live.firstPublish) && (
-              <Disclosure className="publish-more" summary={live.firstPublish ? `Next steps${live.notes.length ? ` and ${live.notes.length === 1 ? '1 note' : `${live.notes.length} notes`}` : ''}` : live.notes.length === 1 ? '1 note about this publish' : `${live.notes.length} notes about this publish`} testId="publish-more">
-                {live.notes.length > 0 && <ReceiptNotes notes={live.notes} disabled={locked} onLeave={hosting.keep} />}
-                {live.firstPublish && <FirstPublishSteps host={live.host} form={live.form} formTests={live.formTests} disabled={locked} onLeave={hosting.keep} publicUrlNoted={live.notes.some((n) => n.destination?.kind === 'site' && n.destination.field === 'baseUrl')} />}
+            {/* A first publish's steps show open, under the receipt: they show once, and the notes fold. */}
+            {live?.firstPublish && <FirstPublishSteps url={live.receipt.url} host={live.host} form={live.form} formTests={live.formTests} disabled={locked} onLeave={hosting.keep} shareable={!live.unverified} />}
+            {live && live.notes.length > 0 && (
+              <Disclosure className="publish-more" summary={live.notes.length === 1 ? '1 note about this publish' : `${live.notes.length} notes about this publish`} testId="publish-more">
+                <ReceiptNotes notes={live.notes} disabled={locked} onLeave={hosting.keep} />
               </Disclosure>
             )}
           </div>

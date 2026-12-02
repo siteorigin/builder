@@ -6,7 +6,8 @@
  */
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import type { RedirectHost } from '@shared/types';
+import type { StaticHost } from '@shared/types';
+import type { HostingProviderId } from '@shared/hosting';
 import { cacheValueStatus, type CachePolicy } from '@shared/performance';
 
 /** Where the hashed files are, under the website's root. */
@@ -113,7 +114,10 @@ export async function immutableFiles(out: string): Promise<string[]> {
 const RANK: Record<CachePolicy['status'], number> = { none: 0, short: 1, unknown: 2, long: 3 };
 
 /** How the website built in `out` has its host cache its hashed `files` (see immutableFiles): the poorest of them. */
-export async function exportCachePolicies(out: string, host: RedirectHost, base: string, files: readonly string[]): Promise<CachePolicy> {
+/** The host whose caching a website published straight to `provider` gets: a web server is Apache's (#2659). */
+export const staticHostOf = (provider: HostingProviderId): StaticHost => (provider === 'web-server' ? 'apache' : provider);
+
+export async function exportCachePolicies(out: string, host: StaticHost, base: string, files: readonly string[]): Promise<CachePolicy> {
   if (!files.length) return exportCachePolicy(out, host, base, null);
   const all = await Promise.all(files.map((f) => exportCachePolicy(out, host, base, f)));
   return all.reduce((worst, p) => (RANK[p.status] < RANK[worst.status] ? p : worst));
@@ -124,7 +128,7 @@ export async function exportCachePolicies(out: string, host: RedirectHost, base:
  * address is under `base` ('' at the root). A rule is matched to the file's address with the base path and without it,
  * since a host serving the folder at its own root reads it without.
  */
-export async function exportCachePolicy(out: string, host: RedirectHost, base: string, file: string | null): Promise<CachePolicy> {
+export async function exportCachePolicy(out: string, host: StaticHost, base: string, file: string | null): Promise<CachePolicy> {
   const name = host === 'vercel' ? 'vercel.json' : '_headers';
   const path = file ? `${base}/${file}` : null;
   const none: CachePolicy = { host, file: null, path, value: null, status: 'none' };

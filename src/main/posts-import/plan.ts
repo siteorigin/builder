@@ -27,6 +27,8 @@ import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shar
 import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
 import { NOT_IN_FOLDER } from '@shared/api';
+import { isUntouchedStarterPage } from '@catalogue/starters';
+import { pageLinkUses } from '@engine/page-links';
 
 /** Groupings an import fills, with the labels a new one gets. */
 const TAXONOMIES = { categories: 'Categories', tags: 'Tags' } as const;
@@ -148,6 +150,13 @@ export interface PlannedPage {
    * introduction a new page would, with these props.
    */
   intoHome?: { importedFrom: string; intro?: Record<string, string> };
+  /**
+   * A page the starter made, untouched since, at this page's old address, which this page takes the place of (#3097):
+   * `pageId` is the starter page's, so every link to it goes here. `importedFrom` is the ID it would otherwise have had,
+   * which the page remembers; `rootIds` are the starter's sections it replaces, and `intro` the introduction it takes
+   * in their place, as a new page's.
+   */
+  replaces?: { importedFrom: string; title: string; rootIds: string[]; intro?: Record<string, string> };
   draft: boolean;
   draftReason?: string;
   /**
@@ -213,6 +222,12 @@ export interface PostImportPlan {
    * sections Home has already, which stay.
    */
   frontPage?: { title: string; into: boolean; sections: number };
+  /**
+   * The imported pages that can take the place of a page the starter made, untouched since, at their old address
+   * (#3097): each by `key` (the ID the page is imported as), its `title`, that `route`, the starter page's title and
+   * whether this plan puts it there (`into`).
+   */
+  starterPages?: Array<{ key: string; title: string; route: string; starter: string; into: boolean }>;
   /** The words of the text section each page's text goes in, left empty (see pageTextProps). */
   pageText: Record<string, unknown>;
   /**
@@ -608,7 +623,7 @@ function termLinksFor(plan: PostImportPlan, posts: PlannedPost[], pages: Planned
  * read's posts and their plan are never both held whole. With `check: false`, what the engine would refuse is left
  * for checkPlan to find, against the same state.
  */
-export function planPostImport(state: ProjectState, source: ParsedSource, today = todayDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string | null; frontPage?: 'home' } = {}): PostImportPlan {
+export function planPostImport(state: ProjectState, source: ParsedSource, today = todayDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string | null; frontPage?: 'home'; replaceStarter?: readonly string[] } = {}): PostImportPlan {
   const problems: string[] = [];
   const collectionId = opts.collectionId ?? POSTS_COLLECTION_ID;
   const existing = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
@@ -731,13 +746,40 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       : undefined;
   const intoHome = opts.frontPage === 'home' ? front : undefined;
   if (intoHome) pageIds.set(intoHome.key, homePage!.id);
+  // A new page whose old address is that of a page the starter made, untouched since, can take its place (#3097): its
+  // ID, so the menus and buttons linking to it lead to the import, at the same address. Only a page that is published
+  // there and the only one of the export with that address, and never over Home or a page anyone has changed.
+  const claims = new Map<string, number>();
+  for (const p of sourcePages) {
+    const at = !pagesHere.has(p.key) && p !== intoHome && p.oldPath ? onWebsite(mount, p.oldPath) : null;
+    if (at) claims.set(lower(at), (claims.get(lower(at)) ?? 0) + 1);
+  }
+  // Exported before as a page of its own (and since undone), it keeps its own ID, so the addresses it had come back.
+  const exported = new Set(state.published?.pages && typeof state.published.pages === 'object' ? Object.values(state.published.pages) : []);
+  const starterOffers = sourcePages.flatMap((p) => {
+    const id = wordpressId(p);
+    if (!id || pagesHere.has(p.key) || p === intoHome || p.draft || p.unread || !p.oldPath || exported.has(id)) return [];
+    const at = onWebsite(mount, p.oldPath);
+    const held = at ? taken.get(lower(at)) : undefined;
+    // Spelled as the starter page's address is, so the address the old site had is the one the website keeps.
+    if (!at || at === '/' || claims.get(lower(at)) !== 1 || held?.kind !== 'page' || held.route !== at || [...pageIds.values()].includes(held.pageId) || !isUntouchedStarterPage(state, held.pageId)) return [];
+    // A link to one of its sections would lose its place once they go.
+    if (pageLinkUses(state, held.pageId).some((u) => !!u.link.anchor)) return [];
+    // Its text cut short would make it a draft, which can't stand where a published page did.
+    if (planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], ...gallerySection } : null, false, widgetPlacer(state, p, media, [])).cut) return [];
+    // Known by the imported page and the starter page both: a choice made for one starter page never falls to another.
+    return [{ p, id, key: `${id}>${held.pageId}`, starter: state.pages[held.pageId] }];
+  });
+  const chosenStarters = new Set(opts.replaceStarter ?? []);
+  const replacing = new Map(starterOffers.filter((o) => chosenStarters.has(o.key)).map((o) => [o.p.key, o.starter]));
+  for (const [k, starter] of replacing) pageIds.set(k, starter.id);
   // A page imported before and undone takes its ID back, and with it the addresses an export delivered for it, which
   // the website keeps working for it again (see addressesLeft): they are held as the page's own old addresses.
   const recorded = state.published?.pages;
   if (recorded && typeof recorded === 'object')
     for (const p of sourcePages) {
       const id = pageIds.get(p.key)!;
-      if (pagesHere.has(p.key) || p === intoHome) continue;
+      if (pagesHere.has(p.key) || p === intoHome || replacing.has(p.key)) continue;
       for (const [from, owner] of Object.entries(recorded)) {
         // Only one the website would keep again: an address it can have, that the author has not let go of.
         if (owner !== id || taken.has(lower(from)) || from === '/' || validateRoute(from) || isDroppedAddress(state, from, { pageId: id })) continue;
@@ -783,6 +825,13 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     if (p === intoHome) continue;
     if (pagesHere.has(p.key)) {
       pageRoute.set(p.key, state.pages[pageIds.get(p.key)!].route);
+      continue;
+    }
+    // In the starter page's place, at its address.
+    const starter = replacing.get(p.key);
+    if (starter) {
+      pageRoutes.set(lower(starter.route), p.key);
+      pageRoute.set(p.key, starter.route);
       continue;
     }
     const at = oldAt(p);
@@ -1150,6 +1199,8 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const at = oldAt(p);
     // WordPress's static front page, kept at the website's own address: Home answers there, as it did on the old site.
     const frontPage = at === '/' && !!p.frontPage;
+    const starter = replacing.get(p.key);
+    if (starter) notes.push(`It takes the place of the starter’s page “${clip(starter.title, 200).text}” at ${starter.route}, whose sections it replaces. Every link to that page leads here.`);
     if (p === intoHome) {
       const n = homePage!.rootIds.length;
       notes.push(`It was the old website’s front page, so it goes into the Home page.${n ? ` Its text is added below the ${n === 1 ? 'section' : `${n} sections`} Home has already.` : ''}`);
@@ -1213,6 +1264,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       ...(liveAddress ? { liveAddress: true as const } : {}),
       ...(frontPage ? { frontPage: true as const } : {}),
       ...(p === intoHome ? { intoHome: { importedFrom: wordpressId(p)!, ...(!homePage!.rootIds.length ? pageIntro(state, title.text) : {}) } } : {}),
+      ...(starter ? { replaces: { importedFrom: wordpressId(p)!, title: starter.title, rootIds: [...starter.rootIds], ...pageIntro(state, title.text) } } : {}),
       draft,
       ...(draftReason ? { draftReason } : {}),
       sections,
@@ -1497,6 +1549,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   }
   const plan: PostImportPlan = {
     ...(front ? { frontPage: { title: clip(front.title || 'Untitled page', PAGE_TITLE_MAX).text, into: !!intoHome, sections: homePage!.rootIds.length } } : {}),
+    ...(starterOffers.length ? { starterPages: starterOffers.map((o) => ({ key: o.key, title: clip(o.p.title || 'Untitled page', PAGE_TITLE_MAX).text, route: o.starter.route, starter: o.starter.title, into: replacing.has(o.p.key) })) } : {}),
     source: { kind: source.kind, label: source.label, ...(source.site ? { site: source.site } : {}), ...(source.siteKey ? { siteKey: source.siteKey } : {}), ...(source.postTypes ? { postTypes: source.postTypes } : {}) },
     collection: { id: collectionId, name, route, create: !existing && withPosts },
     taxonomies: taxChanged ? taxonomies : null,
@@ -1900,16 +1953,17 @@ function pageIntro(state: ProjectState, title: string): { intro?: Record<string,
  * above its address (#2693): a page inside one already here goes at the end of that page's section.
  */
 function inMenuOrder(state: ProjectState, source: SourcePage[], planned: PlannedPage[]): PlannedPage[] {
-  const made = planned.filter((p) => !p.existing && !p.intoHome);
-  const byOrder = source.flatMap((p, i) => (planned[i].existing || planned[i].intoHome ? [] : [{ p, page: planned[i] }])).sort((a, b) => (a.p.menuOrder ?? 0) - (b.p.menuOrder ?? 0));
+  const made = planned.filter((p) => !p.existing && !p.intoHome && !p.replaces);
+  const byOrder = source.flatMap((p, i) => (planned[i].existing || planned[i].intoHome || planned[i].replaces ? [] : [{ p, page: planned[i] }])).sort((a, b) => (a.p.menuOrder ?? 0) - (b.p.menuOrder ?? 0));
   const routes = new Map(byOrder.map((x) => [x.page.pageId, x.page.route]));
   const ids = [...state.site.pageOrder, ...byOrder.map((x) => x.page.pageId)];
   const order = parentFirstOrder(ids, (id) => routes.get(id) ?? (Object.hasOwn(state.pages, id) ? state.pages[id].route : undefined)) ?? ids;
   const rank = new Map(order.map((id, i) => [id, i]));
   const out = [...made].sort((a, b) => (rank.get(a.pageId) ?? 0) - (rank.get(b.pageId) ?? 0));
-  // Those already here (skipped or updated, never made) and the Home page's keep their places in the export's order.
+  // Those already here (skipped or updated, never made), the Home page's and a starter page's keep their places in the
+  // export's order.
   let next = 0;
-  return planned.map((p) => (p.existing || p.intoHome ? p : out[next++]));
+  return planned.map((p) => (p.existing || p.intoHome || p.replaces ? p : out[next++]));
 }
 
 /**
@@ -2493,13 +2547,19 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   // once the entries it may link to are made too (#2278), each section named so a later update finds it (#2276).
   const pages = plan.pages.filter((p) => !p.existing);
   for (const p of pages) {
-    if (!p.intoHome) ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, starter: 'intro', ...(p.draft ? { draft: true } : {}), ...(p.liveAddress ? { liveAddress: true } : {}) } as EditOperation);
+    if (!p.intoHome && !p.replaces) ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, starter: 'intro', ...(p.draft ? { draft: true } : {}), ...(p.liveAddress ? { liveAddress: true } : {}) } as EditOperation);
     const socialImage = p.socialImage ? assetIds.get(p.socialImage) : undefined;
     // Home has settings of its own already, so what the source resets is reset there too.
-    const seo = { ...seoFields(p.seo, !!p.intoHome), ...(socialImage ? { socialImage } : {}) };
+    const seo = { ...seoFields(p.seo, !!p.intoHome || !!p.replaces), ...(socialImage ? { socialImage } : {}) };
     if (p.intoHome) {
       ops.push({ type: 'page.update', pageId: p.pageId, title: p.title, importedFrom: p.intoHome.importedFrom, ...seo } as EditOperation);
       if (p.intoHome.intro) ops.push({ type: 'node.insert', owner: { kind: 'page', id: p.pageId }, componentId: PAGE_INTRO_SECTION, props: p.intoHome.intro } as EditOperation);
+    } else if (p.replaces) {
+      // The starter page becomes the import: its sections and the starter's description go, the page and its address stay.
+      const owner = { kind: 'page', id: p.pageId };
+      ops.push({ type: 'page.update', pageId: p.pageId, title: p.title, importedFrom: p.replaces.importedFrom, description: '', ...seo, ...(p.liveAddress ? { liveAddress: true } : {}) } as EditOperation);
+      for (const nodeId of p.replaces.rootIds) ops.push({ type: 'node.remove', owner, nodeId } as EditOperation);
+      if (p.replaces.intro) ops.push({ type: 'node.insert', owner, componentId: PAGE_INTRO_SECTION, props: p.replaces.intro } as EditOperation);
     } else if (Object.keys(seo).length) ops.push({ type: 'page.update', pageId: p.pageId, ...seo } as EditOperation);
   }
   // The pages already here, in a plan that updates them: their title, status and search settings the source's. Their

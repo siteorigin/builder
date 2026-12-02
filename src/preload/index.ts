@@ -100,6 +100,8 @@ const api: BuilderApi = {
     syncSource: invoke('project:syncSource'),
     sourceSecretNames: invoke('project:sourceSecretNames'),
     setSourceSecret: invoke('project:setSourceSecret'),
+    sourceSecretLinks: invoke('project:sourceSecretLinks'),
+    linkSourceSecret: invoke('project:linkSourceSecret'),
     webCopyPlan: invoke('project:webCopyPlan'),
     makeWebCopy: invoke('project:makeWebCopy'),
     editImage: invoke('project:editImage'),

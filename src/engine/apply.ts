@@ -95,7 +95,8 @@ import { NO_SHELL_IDS, labelKeyFor, pageIds, type CheckParts } from '@generator/
 import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, dropPageHeaderLinks, pageHeaderMenu, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
-import { collectionSourceProblems, instanceSetListSource, loopMembers, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
+import { collectionSourceProblems, instanceSetChoiceSource, instanceSetListSource, loopMembers, loopNode, nodeSetRepeatSource, pruneChoiceSources, showsCollection } from './collection-sources';
+import { takesChoiceSources } from '@shared/form-choice-sources';
 import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
 import { lockableOwner, lockedAt, lockedViews, refuseLocked, refuseLockedDrift } from './locks';
 import { definitionRole } from './insert-role';
@@ -391,6 +392,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return instanceResetProp(state, op);
     case 'instance.setListSource':
       return instanceSetListSource(state, editableTree(state, op.owner), op);
+    case 'instance.setChoiceSource':
+      return instanceSetChoiceSource(state, editableTree(state, op.owner), op);
     case 'node.setRepeatSource':
       return nodeSetRepeatSource(state, editableTree(state, op.owner), op);
     case 'instance.listInsert':
@@ -1716,6 +1719,8 @@ function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: ApplyContex
   // A draft published takes over an old address kept where it is now (one it moved to has been taken over already).
   if (wasDraft && !isDraftPage(state, page)) claimRoute(state, page.route);
   if (op.importedFrom !== undefined) page.importedFrom = op.importedFrom;
+  // An imported page's address, live on the website it came from (#3092), as a new one's is on page.create (#3097).
+  if (op.liveAddress) page.liveAddress = page.route.toLowerCase();
   if (op.navLabel !== undefined) page.navLabel = op.navLabel || undefined;
   // A page whose search settings were written by hand as something else starts them afresh before any is set, so what
   // this edit saves there (its structured data, and a search setting beside it) keeps.
@@ -1968,6 +1973,7 @@ function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state: Projec
         n.props = freshListIds(def.properties, n.props);
         remapItemStyles(n, before);
         remapDetailKeeps(n, before);
+        remapChoiceSources(n, before);
       }
     }
     to.nodes[nid] = n;
@@ -1994,6 +2000,22 @@ function remapItemStyles(n: InstanceNode, before: Record<string, unknown>) {
     entry.items = Object.fromEntries(Object.entries(entry.items ?? {}).flatMap(([id, rs]) => (ids.has(id) ? [[ids.get(id)!, rs]] : [])));
   }
   pruneEmptyItemStyles(n);
+}
+
+/** A copy's form questions get new IDs; the collections their choices come from follow them to the new IDs. */
+function remapChoiceSources(n: InstanceNode, before: Record<string, unknown>) {
+  if (!n.choiceSources) return;
+  const from = before.fields;
+  const to = n.props.fields;
+  if (!Array.isArray(from) || !Array.isArray(to) || from === to) return;
+  const ids = new Map<string, string>();
+  from.forEach((it, i) => {
+    const old = (it as ListItem | undefined)?.id;
+    const next = (to[i] as ListItem | undefined)?.id;
+    if (typeof old === 'string' && typeof next === 'string' && !ids.has(old)) ids.set(old, next);
+  });
+  n.choiceSources = Object.fromEntries(Object.entries(n.choiceSources).flatMap(([id, c]) => (ids.has(id) ? [[ids.get(id)!, c]] : [])));
+  if (!Object.keys(n.choiceSources).length) delete n.choiceSources;
 }
 
 /** Item styles in a subtree about to become part of a component definition, where every placement shares its items. */
@@ -2159,6 +2181,12 @@ function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult {
   // Its translations stay linked to each other; they are never handed to the replacement page.
   delete state.pages[page.id];
   leaveTranslations(state, page);
+  // Its starter mark goes with it (#3097): a removed page leaves no reference behind.
+  const marks = state.manifest.starterPages;
+  if (marks && typeof marks === 'object' && Object.hasOwn(marks, page.id)) {
+    delete marks[page.id];
+    if (!Object.keys(marks).length) delete state.manifest.starterPages;
+  }
   // The blank Home stands where the removed Home stood in the list.
   state.site.pageOrder = state.site.pageOrder.flatMap((id) => (id !== page.id ? [id] : blank ? [blank.id] : []));
   // Where each removed card was, for the change summary: what this removal did, not what the batch started with.
@@ -2480,6 +2508,10 @@ function instanceSwap(state: ProjectState, op: Op<'instance.swapComponent'>): Op
   if (!plan.keepAppear) delete node.appear;
   // A form's tool name and description stay with it when it becomes another form, and go when it becomes something else.
   if (!isWebMcpForm(target)) delete node.webmcp;
+  // So do the questions that take their choices from a collection: those the new form still asks, as dropdowns or
+  // single choices, keep where their choices come from; the rest go with the old design.
+  if (!takesChoiceSources(target) || isBinding(node.props.fields)) delete node.choiceSources;
+  else pruneChoiceSources(node, Array.isArray(node.props.fields) ? (node.props.fields as ListItem[]) : []);
   // Text kept through a site rename or a change of its details names the old design's fields: the new one follows.
   delete node.keepsText;
   return { nodeId: node.id, from: node.name ?? def.name, definitionId: target.id, kept: plan.kept.map((k) => k.to), dropped: plan.dropped.map((d) => d.label), restyled: plan.restyled };
@@ -3718,7 +3750,13 @@ function instanceResetProp(state: ProjectState, op: Op<'instance.resetProp'>): O
  */
 function keepingFormKeys(state: ProjectState, op: Op<'instance.setProp' | 'instance.listInsert' | 'instance.listRemove' | 'instance.listMove'>, run: () => OpResult): OpResult {
   const { node, def } = instanceTarget(state, op.owner, op.nodeId);
-  if (op.prop !== 'fields' || !namesFormFields(def)) return run();
+  if (op.prop !== 'fields') return run();
+  if (!namesFormFields(def)) {
+    const result = run();
+    // A copy of the form (made unique) names its own keys, but its questions still let go of their collections.
+    if (node.choiceSources) pruneChoiceSources(node, Array.isArray(node.props.fields) ? (node.props.fields as ListItem[]) : []);
+    return result;
+  }
   const stored = node.props.fields;
   // An instance without its own list shows the definition's; a list bound from outside has no keys to keep.
   const before = clone(stored === undefined ? def.properties.fields.default : Array.isArray(stored) ? stored : []) as FormField[];
@@ -3728,6 +3766,8 @@ function keepingFormKeys(state: ProjectState, op: Op<'instance.setProp' | 'insta
     const at = op.type === 'instance.setProp' && op.itemId && op.field === 'name' ? placedItemIndex(after as ListItem[], op.owner, node.id, op.itemId) : -1;
     const cleared = at >= 0 ? [(after as ListItem[])[at].id] : [];
     node.props.fields = settleFormKeys(before, after as ListItem[], new Set(cleared), formDefaults(def));
+    // A question removed, or no longer a dropdown or single choice, takes its collection connection with it.
+    pruneChoiceSources(node, node.props.fields as ListItem[]);
   }
   return result;
 }
@@ -4373,11 +4413,6 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   if (op.headerMenuOrder !== undefined) {
     if (op.headerMenuOrder === 'follow') s.headerMenuOrder = 'follow';
     else delete s.headerMenuOrder;
-  }
-  // The host redirect rules are written for (generator/host-redirects.ts), stored only while it is not the default.
-  if (op.redirectHost !== undefined) {
-    if (op.redirectHost === 'cloudflare') delete s.redirectHost;
-    else s.redirectHost = op.redirectHost;
   }
   // How the website is built (shared/deploy-target.ts): null puts back the default, picked when it is published (#2798).
   if (op.deployTarget !== undefined) {
