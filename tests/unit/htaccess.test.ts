@@ -3,6 +3,9 @@
  * page as the 404 error document and an anchored RedirectMatch for each old address, under its sub-path, written for
  * no other host.
  */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ProjectState, SiteRedirect } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
@@ -43,6 +46,25 @@ describe('.htaccess for Apache and LiteSpeed', () => {
         '# Addresses the website does not have show its not-found page, with HTTP 404.',
         'ErrorDocument 404 /404.html',
         '',
+        "# A parent folder's rewrite rules (an old WordPress site's, sending every missing address to its index.php) are not inherited here, so the line above answers.",
+        '<IfModule mod_rewrite.c>',
+        '  RewriteEngine On',
+        '</IfModule>',
+        '',
+        '# Baseline browser security and privacy headers for every response, the not-found page too.',
+        '<IfModule mod_headers.c>',
+        '  Header always set X-Content-Type-Options "nosniff"',
+        '  Header always set Referrer-Policy "strict-origin-when-cross-origin"',
+        '  Header always set X-Frame-Options "SAMEORIGIN"',
+        '  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"',
+        '',
+        '  # Files the build names by their contents, which browsers may keep for a year without asking again (set, not always set: a missing file is never kept).',
+        '  <IfModule mod_setenvif.c>',
+        '    SetEnvIf Request_URI "^/_app/immutable/" siteorigin_immutable',
+        '  </IfModule>',
+        '  Header set Cache-Control "public, max-age=31536000, immutable" env=siteorigin_immutable',
+        '</IfModule>',
+        '',
         '# Old addresses of this website, each sent on to where it is now with a permanent (HTTP 301) or temporary (HTTP 302) redirect.',
         '<IfModule mod_alias.c>',
         '  RedirectMatch 301 "^/team/?$" "/about/"',
@@ -70,6 +92,20 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     expect(text).toContain('DirectoryIndex index.html index.php\n');
     expect(text).toContain('  RedirectMatch 301 "^/studio[.]v2/team/?$" "/studio.v2/about/"\n');
     expect(text).toContain('  RedirectMatch 302 "^/studio[.]v2/old-kiln/?$" "/studio.v2/お知らせ/"\n');
+  });
+
+  it('turns off inherited rewrite rules and sets the security and caching headers, under the sub-path too', () => {
+    const root = generateHtaccess(apache(site()))!;
+    expect(root).toMatch(/<IfModule mod_rewrite\.c>\n  RewriteEngine On\n<\/IfModule>/);
+    expect(root).not.toContain('RewriteRule');
+    expect(root).not.toContain('RewriteOptions Inherit');
+    expect(root).toContain('Header always set X-Frame-Options "SAMEORIGIN"');
+    expect(root).not.toMatch(/Header set (X-|Referrer|Permissions)/);
+    expect(root).toContain('Header set Cache-Control "public, max-age=31536000, immutable" env=siteorigin_immutable');
+    const sub = generateHtaccess(run(apache(site()), { type: 'site.update', baseUrl: 'https://example.com/studio.v2' }))!;
+    expect(sub).toContain('SetEnvIf Request_URI "^/studio[.]v2/_app/immutable/" siteorigin_immutable');
+    expect(sub).toContain('Header always set X-Content-Type-Options "nosniff"');
+    expect(sub).not.toContain('<If ');
   });
 
   it('writes only the not-found page while the site keeps no old address', () => {
@@ -153,12 +189,23 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     const readme = projectReadme('Riverside Studio', false, undefined, false, 'apache');
     expect(readme).toContain('The rules are in `static/.htaccess`, written for Apache and LiteSpeed');
     expect(readme).not.toContain('static/_headers');
-    expect(readme).toContain('SiteOrigin Builder writes no caching rule for Apache and LiteSpeed');
+    expect(readme).toContain('`.htaccess` sets that header on `_app/immutable/`');
   });
 
-  it('reports no caching rule for Apache, which reads no _headers', async () => {
-    const cache = await exportCachePolicy('/nowhere', 'apache', '', '_app/immutable/entry.js');
-    expect(cache.status).toBe('none');
-    expect(cacheFinding(cache)!.message).toContain('Apache and LiteSpeed take it from a mod_headers rule');
+  it('reports the caching rule .htaccess sets for Apache, and none when the file is missing or has none', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'htaccess-cache-'));
+    try {
+      expect((await exportCachePolicy(dir, 'apache', '', '_app/immutable/entry.js')).status).toBe('none');
+      writeFileSync(join(dir, '.htaccess'), generateHtaccess(apache(site()))!);
+      const cache = await exportCachePolicy(dir, 'apache', '', '_app/immutable/entry.js');
+      expect(cache.value).toBe('public, max-age=31536000, immutable');
+      expect(cache.status).not.toBe('none');
+      expect(cache.file).toBe('.htaccess');
+      writeFileSync(join(dir, '.htaccess'), 'ErrorDocument 404 /404.html\n');
+      expect((await exportCachePolicy(dir, 'apache', '', '_app/immutable/entry.js')).status).toBe('none');
+      expect(cacheFinding(cache)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

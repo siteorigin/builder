@@ -265,7 +265,23 @@ export function generateHtaccess(state: ProjectState): string | null {
     'DirectoryIndex index.html index.php',
     '',
     '# Addresses the website does not have show its not-found page, with HTTP 404.',
-    `ErrorDocument 404 ${notFoundPath(mount)}`
+    `ErrorDocument 404 ${notFoundPath(mount)}`,
+    '',
+    "# A parent folder's rewrite rules (an old WordPress site's, sending every missing address to its index.php) are not inherited here, so the line above answers.",
+    '<IfModule mod_rewrite.c>',
+    '  RewriteEngine On',
+    '</IfModule>',
+    '',
+    siteNoindex(state.site) ? '# Baseline browser security and privacy headers for every response, the not-found page too, and the site hidden from search engines.' : '# Baseline browser security and privacy headers for every response, the not-found page too.',
+    '<IfModule mod_headers.c>',
+    ...routeHeaders(state.site).map(([key, value]) => `  Header always set ${key} "${value}"`),
+    '',
+    '  # Files the build names by their contents, which browsers may keep for a year without asking again (set, not always set: a missing file is never kept).',
+    '  <IfModule mod_setenvif.c>',
+    `    SetEnvIf Request_URI "^${regexLiteral(mount + IMMUTABLE_DIR)}" siteorigin_immutable`,
+    '  </IfModule>',
+    `  Header set Cache-Control "${IMMUTABLE_CACHE_CONTROL}" env=siteorigin_immutable`,
+    '</IfModule>'
   ];
   const rules = redirectRules(state);
   const written = rules.flatMap((r) => apacheRule(mount, r) ?? []);
