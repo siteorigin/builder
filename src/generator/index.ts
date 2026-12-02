@@ -6051,10 +6051,7 @@ function entryNavIds(collection: { settings: { template?: unknown } }, neighbour
  * column's width), its section headings with room above them and close to what they introduce, and its pictures with
  * a caption. The rules reach the entry's own text alone (ARTICLE_BODY_CLASS), not a text section of its layout.
  */
-export const ARTICLE_RULES = `	:global(.so-rich.so-article-body) {
-		min-inline-size: 0;
-	}
-	:global(.so-rich.so-article-body > :is(p, h2, h3, h4, blockquote, ul, ol)) {
+export const ARTICLE_RULES = `	:global(.so-rich.so-article-body > :is(p, h2, h3, h4, blockquote, ul, ol)) {
 		max-inline-size: 56ch;
 	}
 	:global(.so-rich.so-article-body > :is(h3, h4)) {
@@ -6111,6 +6108,9 @@ export const ARTICLE_RULES = `	:global(.so-rich.so-article-body) {
 		margin-block: var(--so-space-md, 1rem);
 		max-inline-size: 100%;
 		overflow-x: auto;
+		/* The box takes its column's width and never asks for its table's: a table of whole words wider than the column
+		   scrolls here, and can't widen a row or grid the entry's text sits in. */
+		contain: inline-size;
 	}
 	:global(.so-article-body .so-rich__table table) {
 		border-collapse: collapse;

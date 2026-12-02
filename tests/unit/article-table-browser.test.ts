@@ -18,9 +18,10 @@ const table = (rows: string[][]) =>
     .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`)
     .join('')}</tbody></table></div>`;
 
-/** The entry's text in a column with 16px gutters; `row` lays the column out as a flex row's only item. */
-const page = (body: string, row = false) =>
-  `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>${getTheme('foundation').baseCss}\n${rules}\nbody{margin:0;font:16px/1.5 Arial,sans-serif}.so-container{padding-inline:16px}</style></head><body><div class="so-container"${row ? ' style="display:flex"' : ''}><div class="so-rich so-article-body"><p>Before the table.</p>${body}</div></div></body></html>`;
+/** The entry's text in a column with 16px gutters; `row` lays the column out as a flex row, with the text its item or
+ * (`nested`) inside a plain block that is. */
+const page = (body: string, row: false | 'item' | 'nested' = false) =>
+  `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>${getTheme('foundation').baseCss}\n${rules}\nbody{margin:0;font:16px/1.5 Arial,sans-serif}.so-container{padding-inline:16px}</style></head><body><div class="so-container"${row ? ' style="display:flex"' : ''}>${row === 'nested' ? '<div>' : ''}<div class="so-rich so-article-body"><p>Before the table.</p>${body}</div>${row === 'nested' ? '</div>' : ''}</div></body></html>`;
 
 const STEPS = [
   ['Step', 'What to do', 'Why it matters'],
@@ -104,14 +105,17 @@ describe.skipIf(!existsSync(chromium.executablePath()))('a Markdown table in an 
     await p.close();
   });
 
-  it('scrolls a wide table inside its box when the entry sits in a row', async () => {
-    const p = await open(page(table(WIDE), true));
-    expect(await splitWords(p)).toEqual([]);
-    const s = await sizes(p);
-    expect(s.page).toBeLessThanOrEqual(s.viewport);
-    expect(s.content).toBeGreaterThan(s.box);
-    await p.close();
-  });
+  for (const row of ['item', 'nested'] as const) {
+    it(`scrolls a wide table inside its box when the entry sits in a row (${row})`, async () => {
+      const p = await open(page(table(WIDE), row));
+      expect(await splitWords(p)).toEqual([]);
+      const s = await sizes(p);
+      expect(s.page).toBeLessThanOrEqual(s.viewport);
+      expect(s.content).toBeGreaterThan(s.box);
+      expect(s.overflow).toBe('auto');
+      await p.close();
+    });
+  }
 
   it('lets a narrow table fill the column without scrolling', async () => {
     const p = await open(page(table([['Plan', 'Price'], ['Starter', '£20'], ['Studio', '£60']])));
