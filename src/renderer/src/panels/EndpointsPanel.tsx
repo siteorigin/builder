@@ -474,7 +474,11 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
     if (--writing.current || !readLater.current) return;
     readLater.current = false;
     // Once the author's own answer has been shown, never before it.
-    setTimeout(() => readNow.current(), 0);
+    setTimeout(() => {
+      // Another change of the author's started meanwhile: the read waits for that one too.
+      if (writing.current) readLater.current = true;
+      else readNow.current();
+    }, 0);
   };
   useEffect(() => {
     const read = () => {
