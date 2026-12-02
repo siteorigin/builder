@@ -259,7 +259,9 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     try {
       const r = await api.project.hostingListSites('cloudflare', token);
       // What the token reaches is kept even when the panel has moved on to another token meanwhile: the picker lists it.
-      if (token && latest() && (!r.ok || (r.connectionId ?? token) === token)) setReach((x) => ({ ...x, [token]: r.ok ? r.accounts : 'failed' }));
+      // Asked with none named (a token just connected, before the dialog reads it again): the token the answer names.
+      const of = token ?? (r.ok ? r.connectionId : undefined);
+      if (of && (token ? latest() && (!r.ok || (r.connectionId ?? token) === token) : (readReach(of), true))) setReach((x) => ({ ...x, [of]: r.ok ? r.accounts : 'failed' }));
       if (n !== lists.current) return;
       // Forgotten meanwhile (by another window, say): the panel no longer counts the token it accepted.
       if (!r.ok && r.code === 'not-connected') setAccepted(false);
@@ -288,6 +290,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       // Both kinds are kept: the way the website goes out picks which are shown.
       setSites(r.sites.filter((s) => s.kind === 'pages' || s.kind === 'worker'));
     } catch {
+      if (token && latest()) setReach((x) => ({ ...x, [token]: 'failed' }));
       if (n === lists.current) {
         listFailed.current = true;
         setProblem('Cloudflare’s sites could not be read.');

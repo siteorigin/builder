@@ -9018,8 +9018,10 @@ export class Controller {
       recents.map(async (r) => {
         if (typeof r.dir !== 'string' || typeof r.name !== 'string' || !r.name) return false;
         const dir = await fs.realpath(r.dir).catch(() => null);
-        // Only a folder that answers, and has a deployment file, is read further: that read checks the path synchronously.
-        if (!dir || !(await fs.lstat(join(dir, DEPLOY_STATE_FILE)).then(() => true, () => false))) return false;
+        // Only a folder that answers, with its deployment file in it and not a link elsewhere (a link to a share that
+        // stopped answering would be followed), is read further: that read checks the path synchronously.
+        const local = async (path: string, dirOk: boolean) => fs.lstat(path).then((st) => (dirOk ? st.isDirectory() : st.isFile()), () => false);
+        if (!dir || !(await local(join(dir, dirname(DEPLOY_STATE_FILE)), true)) || !(await local(join(dir, DEPLOY_STATE_FILE), false))) return false;
         return publishesWith(dir, provider, connectionId, typeof r.projectId === 'string' ? r.projectId : undefined);
       })
     );
