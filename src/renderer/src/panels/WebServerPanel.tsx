@@ -1,8 +1,10 @@
 /**
  * The author's own web server on the Publish to web tab (#2659, #2660): a folder reached over SFTP or FTPS, chosen with
  * its server, user name, password or private key, the folder (picked from the server's own folders, starting at the
- * account's home, with public_html suggested), and the Public URL visitors reach it at. Browsing is the first
- * connection, so it is where the server's identity is asked about: the identity accepted there is kept with the target. The password or key
+ * account's home, with public_html suggested), and the Public URL visitors reach it at. The server's identity is asked
+ * about at its first connection, browsing or Test and connect, and the identity accepted is kept with the target. Test
+ * and connect (#3161) signs in and checks the folder takes files before anything is saved, so a refused password or a
+ * folder that isn't there is said under the button rather than at the first publish. The password or key
  * goes to the main process once, as the target is saved, and is never shown again or sent back: the panel keeps it
  * only while it is being typed. Once the target is saved, Site details › Public URL is set to the address given, as an
  * edit that can be undone, so the website is built for where it is served; a save that is refused changes neither. Publishing, the server's identity to accept, a website
@@ -90,8 +92,15 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
   const [problem, setProblem] = useState('');
   const [note, setNote] = useState('');
   const [browse, setBrowse] = useState<Browse | null>(null);
-  /** The identity the author accepted while browsing, for the server it was shown by: sent with the save to be kept. */
+  /** The identity the author accepted, browsing or testing, for the server it was shown by: sent with the save to be kept. */
   const [accepted, setAccepted] = useState<{ endpoint: string; fingerprint: string } | null>(null);
+  /** The identity Test and connect was shown, for the author's word before it signs in (#3161). */
+  const [challenge, setChallenge] = useState<{ endpoint: string; identity: WebServerIdentityShown; message: string } | null>(null);
+  /**
+   * The folder a subfolder is asked for in, beside a website already there (#2659): a new folder in it is made by Test
+   * and connect (#3161). Any other folder that isn't on the server is refused, as a typing slip.
+   */
+  const [newIn, setNewIn] = useState<string | null>(null);
   /** Counts each browse, and each change that makes one under way stale: only the latest one's answer is shown. */
   const browseGen = useRef(0);
   const mounted = useRef(true);
@@ -106,6 +115,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
   useEffect(() => {
     closeBrowse();
     setAccepted(null);
+    setNewIn(null);
     if (!server) return setEditing(true);
     setEditing(false);
     setDraft(fresh());
@@ -118,16 +128,18 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
     subfolderTaken?.();
     closeBrowse();
     setDraft({ ...fresh(), ...subfolderOf(server.folder, server.publicUrl) });
+    setNewIn(server.folder);
     setEditing(true);
     setProblem('');
-    setNote('Choose a subfolder the old site doesn’t use, and the address it is reached at. Then publish to try the new site there.');
+    setNote('Choose a subfolder the old site doesn’t use, and the address it is reached at. Save changes makes the subfolder on the server. Then publish to try the new site there.');
     requestAnimationFrame(() => folderRef.current?.focus());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subfolder]);
 
   const off = disabled || saving || readOnly;
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
-    // Another server or sign-in: what was being browsed is of the one before.
+    // Another server or sign-in: what was being browsed is of the one before. The identity Test and connect was shown is
+    // the server's, so it stays asked while the password is corrected, and goes once another server is typed.
     if (CONNECTION_FIELDS.includes(key)) closeBrowse();
     setDraft((d) => ({ ...d, [key]: value, ...(key === 'protocol' && value === 'ftps' ? { auth: 'password' as const } : {}) }));
   };
@@ -141,6 +153,8 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
   /** List `directory` on the server as the form says how to reach it, with the identity the author accepted there. */
   const openFolder = async (directory: string, fingerprint = acceptedNow) => {
     if (off) return;
+    // Browsing asks about the server's identity itself: one question at a time.
+    setChallenge(null);
     const gen = ++browseGen.current;
     const opening = getState().snapshot?.workspaceKey;
     const d = draft;
@@ -176,10 +190,12 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
   };
   const keepsCredential = !!server && draft.auth === server.auth && draft.protocol === server.protocol && draft.host.trim().toLowerCase() === server.host && (draft.port.trim() || String(WEB_SERVER_DEFAULT_PORTS[draft.protocol])) === String(server.port) && draft.username === server.username;
 
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
+  /** Test and connect, then save: with `trusted`, the identity the author just accepted for the server it showed. */
+  const save = async (e?: FormEvent, trusted?: string) => {
+    e?.preventDefault();
     // A browse on its way may be the one that signs in with the identity just accepted: saved once it answers.
     if (off || browse?.status === 'loading') return;
+    setChallenge(null);
     if (!server && !draft.folder.trim()) {
       setProblem('Choose the folder the website goes in. Browse… lists the folders in your account.');
       requestAnimationFrame(() => folderRef.current?.focus());
@@ -190,6 +206,9 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
     const url = checkPublicUrl(draft.publicUrl);
     if (!url.ok || !url.url) return setProblem(url.ok ? 'Enter the address visitors reach the folder at, starting with https://.' : url.message);
     const port = draft.port.trim() ? Number(draft.port.trim()) : undefined;
+    const fingerprint = trusted ?? acceptedNow;
+    // A new subfolder of the folder a subfolder was asked for in, on the same server: made when it isn't there.
+    const makeFolder = !!server && newIn !== null && endpointOf(draft) === endpointOf(fresh()) && draft.username.trim() === server.username && parentFolder(draft.folder.trim().replace(/\/+$/, '')) === newIn;
     const request: WebServerBindingRequest = {
       protocol: draft.protocol,
       host: draft.host,
@@ -199,8 +218,10 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
       publicUrl: url.url,
       auth: draft.auth,
       ...(draft.auth === 'password' ? (draft.password ? { password: draft.password } : {}) : draft.privateKey ? { privateKey: draft.privateKey, ...(draft.passphrase ? { passphrase: draft.passphrase } : {}) } : {}),
-      ...(acceptedNow ? { trustedFingerprint: acceptedNow } : {})
+      ...(fingerprint ? { trustedFingerprint: fingerprint } : {}),
+      ...(makeFolder ? { makeFolder: true as const } : {})
     };
+    const endpoint = endpointOf(draft);
     closeBrowse();
     const release = hold();
     // Web server stays the host shown until the save lands, so what it comes to (or why it failed) is said.
@@ -210,13 +231,22 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
     setNote('');
     try {
       const r = await api.project.hostingSetWebServer(request);
-      if (!r.ok) return void (mounted.current && setProblem(r.message));
+      if (!r.ok) {
+        if (!mounted.current) return;
+        // A server whose identity the author hasn't accepted: nothing was sent to it, and nothing saved.
+        if (r.code === 'untrusted-server' && 'identity' in r) return void setChallenge({ endpoint, identity: r.identity, message: r.message });
+        return void setProblem(r.message);
+      }
       // Saved: the password or key is the main process's alone now.
       if (mounted.current) {
         setDraft((d) => ({ ...d, password: '', privateKey: '', passphrase: '' }));
         setEditing(false);
+        setNewIn(null);
         closeBrowse();
       }
+      // A website already in the folder is the first publish's to ask about, with what it would replace.
+      const existing = r.existingSite ? ' The folder already holds a website: publishing asks before replacing it, and can try the new site in a subfolder instead.' : '';
+      if (existing && mounted.current) setNote(`Connected.${existing}`);
       // The website is built for where it is served: Site details › Public URL follows the address the target was saved
       // with, as an edit. One that can't be made is said; the publish then stops until they match.
       const own = checkSiteUrl(siteUrl);
@@ -224,11 +254,11 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
         const done = await applyOps([{ type: 'site.update', baseUrl: url.url }], 'Set the Public URL');
         if (mounted.current)
           setNote(
-            !done
+            (!done
               ? `The web server was saved, but the website’s address could not be set to ${url.url}. Set it under Site details › Public URL before publishing.`
               : own.ok && own.url
                 ? `Search and sharing links now use ${url.url} (they used ${own.url}). Undo puts it back.`
-                : `Search and sharing links now use ${url.url}.`
+                : `Search and sharing links now use ${url.url}.`) + existing
           );
       }
       await refresh();
@@ -263,7 +293,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
             <span>{`${WEB_SERVER_PROTOCOL_LABELS[server.protocol]} to ${server.username}@${server.host}${server.port === WEB_SERVER_DEFAULT_PORTS[server.protocol] ? '' : `:${server.port}`}, folder ${server.folder}`}</span>
           </span>
           {server && !editing && (
-            <button type="button" className="btn" aria-disabled={off || undefined} onClick={() => !off && (closeBrowse(), setAccepted(null), setDraft(fresh()), setEditing(true), setNote(''), requestAnimationFrame(() => hostRef.current?.focus()))}>
+            <button type="button" className="btn" aria-disabled={off || undefined} onClick={() => !off && (closeBrowse(), setAccepted(null), setChallenge(null), setNewIn(null), setDraft(fresh()), setEditing(true), setNote(''), requestAnimationFrame(() => hostRef.current?.focus()))}>
               Change
             </button>
           )}
@@ -360,24 +390,61 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
           </div>
           <div className="web-server-actions">
             <button type="submit" className="btn btn-primary" aria-disabled={off || browse?.status === 'loading' || undefined} aria-describedby={problem ? `${ids}-problem` : undefined}>
-              <Server size={13} aria-hidden /> {server ? 'Save changes' : 'Use this server'}
+              {saving ? <Spinner decorative /> : <Server size={13} aria-hidden />} {saving ? 'Connecting…' : server ? 'Save changes' : 'Test and connect'}
             </button>
             {server && (
-              <button type="button" className="btn" aria-disabled={saving || undefined} onClick={() => !saving && (setEditing(false), closeBrowse(), setAccepted(null), setDraft(fresh()), setProblem(''), setNote(''))}>
+              <button type="button" className="btn" aria-disabled={saving || undefined} onClick={() => !saving && (setEditing(false), closeBrowse(), setAccepted(null), setChallenge(null), setNewIn(null), setDraft(fresh()), setProblem(''), setNote(''))}>
                 Cancel
               </button>
             )}
           </div>
+          {challenge && challenge.endpoint === endpointOf(draft) && (
+            <TrustPrompt
+              identity={challenge.identity}
+              message={challenge.message}
+              off={off}
+              trust={() => {
+                if (browse?.status === 'loading') return;
+                setAccepted({ endpoint: challenge.endpoint, fingerprint: challenge.identity.fingerprint });
+                void save(undefined, challenge.identity.fingerprint);
+              }}
+              close={() => setChallenge(null)}
+            />
+          )}
         </form>
       )}
       {shownProblem}
       <span className="web-server-status" role="status">
         {saving && (
           <>
-            <Spinner decorative /> Saving the web server…
+            <Spinner decorative /> Signing in and checking the folder…
           </>
         )}
       </span>
+    </div>
+  );
+}
+
+/**
+ * A server whose identity Builder hasn't seen (or that shows another one), met browsing or by Test and connect: the
+ * fingerprint to check, and the author's word before the password is sent.
+ */
+function TrustPrompt({ identity, message, off, trust, close }: { identity: WebServerIdentityShown; message: string; off: boolean; trust(): void; close(): void }) {
+  return (
+    <div className="web-server-trust" role="alert" data-testid="web-server-trust">
+      <strong>{identity.changed ? 'The server’s identity has changed.' : 'Check the server’s identity before signing in.'}</strong>
+      <span>{message}</span>
+      <span>
+        {identity.kind === 'host-key' ? 'Host key fingerprint' : 'Certificate fingerprint'}: <code data-testid="web-server-fingerprint">{identity.fingerprint}</code>
+      </span>
+      <div className="web-server-actions">
+        <button type="button" className="btn btn-primary" aria-disabled={off || undefined} onClick={() => !off && trust()}>
+          <ShieldCheck size={13} aria-hidden /> Trust this server
+        </button>
+        <button type="button" className="btn" onClick={close}>
+          Close
+        </button>
+      </div>
     </div>
   );
 }
@@ -395,21 +462,7 @@ function FolderBrowser({ id, browse, off, open, trust, choose, close }: { id: st
   return (
     <div className="web-server-browser" id={id} role="group" aria-label="Folders on the server" data-testid="web-server-browser" aria-busy={browse.status === 'loading' || undefined}>
       {browse.status === 'trust' ? (
-        <div className="web-server-trust" role="alert" data-testid="web-server-trust">
-          <strong>{browse.identity.changed ? 'The server’s identity has changed.' : 'Check the server’s identity before signing in.'}</strong>
-          <span>{browse.message}</span>
-          <span>
-            {browse.identity.kind === 'host-key' ? 'Host key fingerprint' : 'Certificate fingerprint'}: <code data-testid="web-server-fingerprint">{browse.identity.fingerprint}</code>
-          </span>
-          <div className="web-server-actions">
-            <button type="button" className="btn btn-primary" aria-disabled={off || undefined} onClick={() => !off && trust(browse.identity.fingerprint)}>
-              <ShieldCheck size={13} aria-hidden /> Trust this server
-            </button>
-            <button type="button" className="btn" onClick={close}>
-              Close
-            </button>
-          </div>
-        </div>
+        <TrustPrompt identity={browse.identity} message={browse.message} off={off} trust={() => trust(browse.identity.fingerprint)} close={close} />
       ) : (
         <>
           <div className="web-server-browser-head">

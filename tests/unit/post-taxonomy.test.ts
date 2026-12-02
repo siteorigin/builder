@@ -220,10 +220,10 @@ describe('renaming a term', () => {
 
   it('rewrites the key code converted from a design reads its posts by, and refuses for code that is not the project’s', () => {
     const s = structuredClone(blog());
-    const key = JSON.stringify(JSON.stringify(['', 'news', '', 3, 24]));
+    const key = JSON.stringify(JSON.stringify(['', 'news', '', '', 3, 24]));
     s.components['project.code'] = codeDesign('project.code', 'Latest news', `<script>\n\tlet { so_pages } = $props();\n\tconst rows = so_pages?.entries?.[${key}] ?? [];\n\tconst again = so_pages?.entries?.[${key}];\n</script>\n`);
     const after = run(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio updates' });
-    const renamedKey = JSON.stringify(JSON.stringify(['', 'studio-updates', '', 3, 24]));
+    const renamedKey = JSON.stringify(JSON.stringify(['', 'studio-updates', '', '', 3, 24]));
     expect(after.components['project.code'].source).toBe(`<script>\n\tlet { so_pages } = $props();\n\tconst rows = so_pages?.entries?.[${renamedKey}] ?? [];\n\tconst again = so_pages?.entries?.[${renamedKey}];\n</script>\n`);
     // What the site hands the code under its new key is what it listed.
     expect(codeEntryQueries(after.components['project.code'].source!).map((q) => entryRows(after, q.query).map((r) => r.id))).toEqual([['en_kiln', 'en_glaze'], ['en_kiln', 'en_glaze']]);
@@ -484,7 +484,7 @@ describe('lists of posts wherever they render', () => {
     let s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Updates', termId: 'bulletin' });
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_wheel', terms: { categories: ['craft', 'bulletin'] } });
     s = structuredClone(s);
-    const key = (category: string) => JSON.stringify(JSON.stringify(['', category, '', 3, 24]));
+    const key = (category: string) => JSON.stringify(JSON.stringify(['', category, '', '', 3, 24]));
     s.components['project.code'] = codeDesign('project.code', 'Two lists', `<script>\n\tlet { so_pages } = $props();\n\tconst a = so_pages?.entries?.[${key('news')}];\n\tconst b = so_pages?.entries?.[${key('updates')}];\n\tconst c = [...so_pages?.entries?.[${key('news')}] ?? []];\n</script>\n`);
     const before = codeEntryQueries(s.components['project.code'].source!).map((q) => entryRows(s, q.query).map((r) => r.id));
     expect(before).toEqual([['en_kiln', 'en_glaze'], ['en_wheel'], ['en_kiln', 'en_glaze']]);

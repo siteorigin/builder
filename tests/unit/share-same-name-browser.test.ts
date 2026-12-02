@@ -125,7 +125,11 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
   it('names each guest in the session apart, in what it shows and in its controls', async () => {
     const p = await open([admitted('g1', 'Clara Copy'), admitted('g2', 'Clara Copy')]);
     expect(await names(p, '.live-roster')).toEqual(['Clara Copy', 'Clara Copy (2)']);
-    expect(await labels(p, '.live-roster button.live-remove')).toEqual(['Remove Clara Copy', 'Remove Clara Copy (2)']);
+    // Access, AI and Remove sit behind each row's More (#3071), which is named apart too.
+    expect(await labels(p, '.live-roster button.live-more')).toEqual(['More for Clara Copy', 'More for Clara Copy (2)']);
+    await p.getByRole('button', { name: 'More for Clara Copy', exact: true }).click();
+    await p.getByRole('button', { name: 'More for Clara Copy (2)', exact: true }).click();
+    expect(await labels(p, '.live-roster button.live-remove')).toEqual(['Remove from session, Clara Copy', 'Remove from session, Clara Copy (2)']);
     expect(await labels(p, '.live-roster select')).toEqual([
       'Role for Clara Copy',
       'Access for Clara Copy',

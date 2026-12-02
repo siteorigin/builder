@@ -1117,8 +1117,8 @@ function registerIpc() {
   handle('project:createEndpoint', (route: unknown, language: unknown, opening: unknown) => controller.createEndpoint(route, language, opening));
   handle('project:deleteEndpoint', (file: unknown, hash: unknown, opening: unknown) => controller.deleteEndpoint(file, hash, opening));
   handle('project:staticExportEndpoints', (opening: unknown) => controller.staticExportEndpoints(opening));
-  handle('project:sendEndpointRequest', (req: unknown, opening: unknown) => controller.sendEndpointRequest(req, opening));
-  handle('project:stopEndpointRequest', () => controller.stopEndpointRequest());
+  handle('project:sendEndpointRequest', (req: unknown, opening: unknown, id: unknown) => controller.sendEndpointRequest(req, opening, id));
+  handle('project:stopEndpointRequest', (id: unknown) => controller.stopEndpointRequest(id));
   handle('project:endpointEnvironment', (opening: unknown) => controller.endpointEnvironment(opening));
   handle('project:changeEndpointVariable', (change: unknown, opening: unknown) => controller.changeEndpointVariable(change, opening));
   handle('project:reloadEndpointEnvironment', (opening: unknown) => controller.reloadEndpointEnvironment(opening));
@@ -1175,6 +1175,7 @@ function registerIpc() {
   handle('project:hostingStatus', () => controller.hostingStatus());
   handle('project:hostingConnect', (provider: unknown, token: unknown, replace?: unknown) => controller.hostingConnect(provider, token, replace));
   handle('project:hostingDisconnect', (provider: unknown, connectionId?: unknown) => controller.hostingDisconnect(provider, connectionId));
+  handle('project:hostingConnectionUsers', (provider: unknown, connectionId: unknown) => controller.hostingConnectionUsers(provider, connectionId));
   handle('project:hostingSignIn', (provider: unknown) => controller.hostingSignIn(provider));
   handle('project:hostingSignInCancel', () => controller.hostingSignInCancel());
   handle('project:hostingListSites', (provider: unknown, connectionId?: unknown) => controller.hostingListSites(provider, connectionId));

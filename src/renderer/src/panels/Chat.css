@@ -545,9 +545,10 @@
   .chip:not(:has(button)) { padding-right: 8px; }
   .composer textarea:focus-visible { box-shadow: none; }
   /* Inline code keeps a short name whole (`.whole`, set where the span is drawn): it moves to the next line as one
-     piece with the punctuation touching it. A token wider than the column breaks, its padded ends repeated per line. */
+     piece with the punctuation touching it, its spaces kept as written (`pre`, not `nowrap`, which would collapse them).
+     A token wider than the column breaks, its padded ends repeated per line. */
   .md code { font-family: var(--mono); font-size: 12px; padding: 1px 4px; border-radius: var(--r-xs); background: var(--active); white-space: pre-wrap; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-  .md code.whole { white-space: nowrap; }
+  .md code.whole { white-space: pre; }
   .md pre code { padding: 0; border-radius: 0; background: none; white-space: inherit; }
   /* The `@` menu (#1999) opens over the composer, as wide as it, with the cursor still in the message. */
   .composer { position: relative; }

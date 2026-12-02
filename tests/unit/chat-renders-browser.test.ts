@@ -273,9 +273,11 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(aligned.lineDrop).toBeGreaterThan(0);
     expect(await cells.nth(5).innerText()).toBe('First\nSecond');
     expect(await cells.nth(7).innerText()).toBe('First\nSecond');
-    // Inline code inside a table cell keeps significant spaces even with table white-space: normal.
+    // Inline code inside a table cell keeps significant spaces even with table white-space: normal. Short code is kept
+    // whole on one line (`.whole`), and that must still preserve its spaces: `pre`, never `nowrap`.
     expect(await cells.nth(9).locator('code').innerText()).toBe("grep -F 'A  B' roster.txt");
-    expect(await page.evaluate<string>(`getComputedStyle(document.querySelectorAll('[data-message-id="m_live"] tbody td')[9].querySelector('code')).whiteSpace`)).toBe('pre-wrap');
+    expect(await cells.nth(9).locator('code').getAttribute('class')).toBe('whole');
+    expect(await page.evaluate<string>(`getComputedStyle(document.querySelectorAll('[data-message-id="m_live"] tbody td')[9].querySelector('code')).whiteSpace`)).toBe('pre');
     expect(await cells.nth(11).locator('br').count()).toBe(0);
     expect(await cells.nth(11).locator('code').innerText()).toBe('<br>');
     expect(await cells.nth(11).locator('b').count()).toBe(0);
@@ -303,7 +305,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // Chunk 3: closing backtick reparses the whole cell into exact inline code with zero breaks and no stray backticks.
     await stream('` |', c1.length + c2.length);
     expect(await cell.locator('br').count()).toBe(0);
-    expect(await cell.innerHTML()).toBe('<code>&lt;br&gt;</code>');
+    // Short inline code is drawn kept whole (`class="whole"`, #3077).
+    expect(await cell.innerHTML()).toBe('<code class="whole">&lt;br&gt;</code>');
   });
 
   it('says Stop stops only the capture while one is captured, and offers the captured edition’s review sheet on the card (#1984)', async () => {

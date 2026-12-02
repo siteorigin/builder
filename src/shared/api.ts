@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, WebServerBindingRequest, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -2449,10 +2449,10 @@ export interface BuilderApi {
      * Developer mode off too (#2141). `hook`: the project's own server hook, when it has one (#2798).
      */
     staticExportEndpoints(opening: string): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }>;
-    /** Send one test request to the project's preview server, calling off any still under way. */
-    sendEndpointRequest(req: EndpointRequest, opening: string): Promise<EndpointResponse>;
-    /** Call off the test request under way. */
-    stopEndpointRequest(): Promise<void>;
+    /** Send one test request to the project's preview server, calling off any still under way; `id` names it to stop. */
+    sendEndpointRequest(req: EndpointRequest, opening: string, id?: string): Promise<EndpointResponse>;
+    /** Call off the test request under way: only the one sent with `id`, when given (#3056). */
+    stopEndpointRequest(id?: string): Promise<void>;
     /** The endpoints' environment variables: their names and whether each has a local value in .env, never a value. */
     endpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Declare a variable or take it away, and set or remove its local value; the preview starts again after a change. */
@@ -2512,6 +2512,8 @@ export interface BuilderApi {
     hostingConnect(provider: HostingProviderId, token: string, replace?: string): Promise<HostingConnectResult>;
     /** Forget the connection `connectionId` names at `provider` (left out: its latest); its other accounts stay. Projects keep the sites they publish to. */
     hostingDisconnect(provider: HostingProviderId, connectionId?: string): Promise<HostingConnectResult>;
+    /** The recent projects that publish with the connection `connectionId` names at `provider` (#3080), by name: what Disconnect names before it forgets it. */
+    hostingConnectionUsers(provider: HostingProviderId, connectionId: string): Promise<string[]>;
     /**
      * Sign in to `provider` through the system browser (#2632), and keep the sign-in once the host's account is listed,
      * as hostingConnect keeps a token. One sign-in at a time; it ends when the browser comes back, it is called off
@@ -2547,10 +2549,10 @@ export interface BuilderApi {
     hostingVisitorAccess(mode: HostingPublishMode, bindingId: string): Promise<HostingVisitorAccessResult>;
     /**
      * Choose a folder on the author's own web server for the open project's static site (#2659), with the password or
-     * private key to sign in with: kept by the main process for that target alone, and never sent back. Nothing is
-     * sent to the server until the first publish.
+     * private key to sign in with: kept by the main process for that target alone, and never sent back. Test and
+     * connect (#3161): it signs in, and checks the folder is there and takes a file, before anything is saved.
      */
-    hostingSetWebServer(request: WebServerBindingRequest): Promise<HostingBindingResult>;
+    hostingSetWebServer(request: WebServerBindingRequest): Promise<WebServerBindingResult>;
     /**
      * The folders in a folder on the author's own web server (#2660), the account's home when none is named, to choose
      * where the website goes: signed in with the password or key given, or the one kept for the open project's target

@@ -939,7 +939,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'layers',
     intent: 'Group elements in a Stack, Row or Grid, and ungroup them',
     start: 'Blank site, a section holding a heading, two buttons and a paragraph',
-    routes: ['key:g', 'item:WrapItems:Wrap* in *', 'item:WrapItems:Ungroup*', 'item:WrapItems:Ungroup'],
+    routes: ['key:g', 'item:Layers:Wrap in…', 'item:WrapItems:Wrap* in *', 'item:WrapItems:Ungroup*', 'item:WrapItems:Ungroup'],
     outcome: 'Two buttons are wrapped in a Row from their Layers menu as one change that one Undo takes back; the Row’s menu ungroups it as one change; Cmd/Ctrl+G and Shift+Cmd/Ctrl+G wrap and ungroup the heading once each',
     scenario: 'Blank starter · none',
     proof: [
@@ -1387,7 +1387,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Make a reusable component, blank or from a section on the page',
     start: 'Blank site, a section or heading selected in Layers',
-    routes: ['item:Layers:Create component…', 'item:Canvas:Create component…', 'item:Inspector:Create component…', 'command:newcomponent', 'panel:Insert › Create component'],
+    routes: ['item:Layers:Create component…', 'item:Canvas:Create component…', 'item:Inspector:Create component…', 'command:newcomponent', 'panel:Insert › Create component', 'item:Insert:Create component'],
     outcome: 'A blank component is made without Developer mode and opens its design, one Undo taking it back; a Section holding content becomes a component from its Layers row and a copy shows that content',
     scenario: 'Blank starter · none',
     proof: [
@@ -1513,7 +1513,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Use a component I made in another project, or send it as a file',
     start: 'Project A with a component, then project B',
-    routes: ['item:Insert:Save to personal library', 'item:Inspector:Save to personal library', 'item:Canvas:Save to personal library', 'item:Layers:Save to personal library', 'panel:Insert › Saved across projects', 'item:Insert:Insert here', 'item:Insert:Remove from library', 'item:Insert:Update in library', 'item:Insert:Export component…', 'item:Inspector:Export component…', 'item:Canvas:Export component…', 'item:Layers:Export component…', 'panel:Insert › Import component…'],
+    routes: ['item:Insert:Save to personal library', 'item:Inspector:Save to personal library', 'item:Canvas:Save to personal library', 'item:Layers:Save to personal library', 'panel:Insert › Saved across projects', 'item:Insert:Insert here', 'item:Insert:Remove from library', 'item:Insert:Update in library', 'item:Insert:Export component…', 'item:Inspector:Export component…', 'item:Canvas:Export component…', 'item:Layers:Export component…', 'panel:Insert › Import component…', 'item:Insert:Import component…'],
     outcome: 'Saved from project A, it shows under Saved across projects in B, where one click imports and places it as one change; saved code shows only in Developer mode and asks first; each saved row shows the picture taken when it was saved, can be renamed, exported as a file, or updated from the project it came from without inserting it; Remove from library leaves the copies; Export component… writes a file through the save chooser and Import component… brings one in without placing it',
     scenario: 'Blank starter · none',
     proof: [
@@ -1622,7 +1622,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'code',
     intent: 'Write a component in code',
     start: 'Blank site, Developer mode on, Insert showing',
-    routes: ['panel:Insert › New code component', 'dialog:Code component › Properties', 'dialog:Code component › Save'],
+    routes: ['panel:Insert › New code component', 'item:Insert:New code component', 'dialog:Code component › Properties', 'dialog:Code component › Save'],
     outcome: 'The properties tab edits the schema before creating; saved, the component is inserted and rendered; a keyboard author keeps the undo history; Undo removes the placement, then the component and its file',
     scenario: 'Blank starter · none',
     proof: [
@@ -2286,14 +2286,15 @@ export const INTERACTIONS: Interaction[] = [
     area: 'export',
     intent: 'Publish the website to a folder on hosting the author already has (cPanel and the like), reached over SFTP or FTPS',
     start: 'Blank site publishing nowhere yet; an account on a local SFTP server whose public_html holds an old website, and a local FTPS server',
-    routes: ['dialog:Publish › Publish to web › Web server', 'dialog:Publish › Web server › Browse…', 'dialog:Publish › Web server › Trust this server', 'dialog:Publish › Web server › Use this server', 'dialog:Publish › Back up and replace the site'],
-    outcome: 'The Your own web server card offers FTPS first, with the cPanel FTP account named; Browse… asks to accept the host key or certificate before any password is sent, then lists the account’s home with public_html suggested, which is chosen; the target is saved with the identity accepted, so the first publish asks only about the old website in the folder, which is backed up and replaced; a publish after one edit sends only the files whose bytes changed',
+    routes: ['dialog:Publish › Publish to web › Web server', 'dialog:Publish › Web server › Browse…', 'dialog:Publish › Web server › Trust this server', 'dialog:Publish › Web server › Test and connect', 'dialog:Publish › Back up and replace the site'],
+    outcome: 'The Your own web server card offers FTPS first, with the cPanel FTP account named; Browse… asks to accept the host key or certificate before any password is sent, then lists the account’s home with public_html suggested, which is chosen; Test and connect says a wrong password under the button, then signs in and puts a file in the folder and deletes it before the target is saved with the identity accepted, so the first publish asks only about the old website in the folder, which is backed up and replaced; a publish after one edit sends only the files whose bytes changed',
     scenario: 'Blank starter · local SFTP and FTPS servers (tests/unit/sftp-test-server.ts, ftps-test-server.ts)',
     proof: [
       { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'the card is Your own web server, offering FTPS first as cPanel hosting does' },
       { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'Browse connects over SFTP, and asks to accept the host key before the password is sent' },
       { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'accepted, the account’s home is listed with public_html suggested, which is chosen' },
-      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'saved with the site’s address: the target keeps the host key accepted, and the password stays in the main process' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'Test and connect says a wrong password under the button, and saves nothing' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'saved with the site’s address once it signs in and puts a file in the folder: the target keeps the host key accepted, and the password stays in the main process' },
       { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'the first publish stops at the website already in public_html, before anything is written there' },
       { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'replaced at the author’s word, the old files backed up first, and live at the address given' },
       { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'after one edit, publishing again sends only the files that changed' },
@@ -2895,7 +2896,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Keep a collection of my own (team members, projects, products) with its own fields',
     start: 'A project open',
-    routes: ['tab:posts', 'item:Posts:<data>', 'item:Posts:Add a collection…', 'item:Posts:Collection settings…', 'item:CollectionSchemaDialog:<data>'],
+    routes: ['tab:posts', 'item:Posts:<data>', 'item:Posts:Collection settings…', 'item:CollectionSchemaDialog:<data>'],
     outcome: 'The engine creates a custom collection beside the blog with readable settings, refuses clashing IDs and addresses, and keeps pages off entry addresses',
     scenario: 'unit fixtures · none',
     proof: [

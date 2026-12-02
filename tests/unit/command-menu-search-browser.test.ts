@@ -209,7 +209,11 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(seen.group).toBe(group);
     // Its own section, with focus in it (on its control, or its heading where it has no control to name).
     await expect.poll(async () => ((await page.evaluate('window.__store()')) as Seen).section).toBe(section);
-    expect(await page.locator(`[data-section="${section}"] .section-head`).getAttribute('aria-expanded')).toBe('true');
+    const box = page.locator(`[data-section="${section}"]`);
+    // A group's one section (Site search) has no fold of its own: it is shown whole, as one card.
+    if (section === 'site-search') expect(await box.locator('.section-head').count()).toBe(0);
+    else expect(await box.locator('.section-head').getAttribute('aria-expanded')).toBe('true');
+    await expect.poll(() => page.evaluate(`!!document.activeElement?.closest('[data-section="${section}"]')`)).toBe(true);
     expect(errors).toEqual([]);
   });
 

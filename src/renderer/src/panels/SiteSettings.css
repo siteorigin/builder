@@ -98,6 +98,7 @@
   /* The site's language: its code in a short field, with the language it names beside it. */
   .ss-lang { max-width: 140px; }
   .ssv-group .field:has(> .ss-lang) { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 5px; }
-  .ssv-group .field:has(> .ss-lang) > :not(.ss-lang, .field-hint) { grid-column: 1 / -1; }
+  /* The rest of the field (its label row and an error) spans both columns, named so the :has() restyles only those. */
+  .ssv-group .field:has(> .ss-lang) > :where(.field-head, .field-label, label, .field-error) { grid-column: 1 / -1; }
   .ssv-group .field:has(> .ss-lang) > .field-hint { grid-column: 2; grid-row: 2; font-size: 13px; color: var(--text-2); }
 }

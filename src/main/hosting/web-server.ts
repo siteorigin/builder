@@ -321,27 +321,7 @@ export async function inspectWebServer(target: WebServerTarget, connect: WebServ
   const onAbort = () => remote.close();
   signal.addEventListener('abort', onAbort, { once: true });
   try {
-    const root = await remote.list(folder);
-    // The folder's own .htaccess, in whatever case the server spells it: publishing replaces it.
-    const htaccess = [...(root ?? [])].find(([name, e]) => e.type === 'file' && name.toLowerCase() === '.htaccess');
-    // Builder's record in place: the folder is Builder's (the upload reads it, and stops on one it can't), unless
-    // another project wrote it. A record only being written (a temporary name) proves nothing, so the folder is looked
-    // at as it is.
-    if (root?.get(PUBLISH_RECORD)?.type !== 'file') return { found: [...existingSiteFound(root), ...(htaccess ? [htaccess[0]] : [])] };
-    if (owner === undefined) return { found: [] };
-    const bytes = await remote.read(remoteOf(folder, PUBLISH_RECORD));
-    const record = bytes ? parsePublishRecord(bytes) : null;
-    if (!record || typeof record === 'string') return { found: [] };
-    if (recordOfAnother(record, owner)) return { found: [PUBLISH_RECORD] };
-    // Builder's folder: its .htaccess changed on the server since Builder put it there (by size, else by its bytes).
-    if (!htaccess) return { found: [] };
-    const [name, entry] = htaccess;
-    // Builder's as recorded, or as an interrupted upload put it in place (which the upload picks up as its own).
-    const ours = [Object.hasOwn(record.files, name) ? record.files[name] : null, record.pending?.phase === 'applying' && Object.hasOwn(record.pending.puts, name) ? record.pending.puts[name] : null].filter((r): r is RecordedFile => !!r && r.size === entry.size);
-    if (!ours.length) return { found: [name] };
-    // One the server won't hand over is left to the upload, which asks only when it would replace it.
-    const live = await remote.read(remoteOf(folder, name)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
-    return { found: !live || ours.some((r) => sha256(live) === r.sha256) ? [] : [name] };
+    return { found: await siteFoundIn(remote, folder, await remote.list(folder), owner) };
   } catch (e) {
     if (signal.aborted) throw new WebServerError('cancelled', HOSTING_CANCELLED, 'folder');
     if (e instanceof WebServerError) throw e;
@@ -351,6 +331,111 @@ export async function inspectWebServer(target: WebServerTarget, connect: WebServ
     remote.close();
   }
 }
+
+/**
+ * What shows a website Builder didn't put in `folder`, whose listing is `root` (null: no such folder, which holds
+ * nothing): inspectWebServer's answer, read over a connection already signed in. `owner` is the project publishing.
+ */
+async function siteFoundIn(remote: RemoteFolder, folder: string, root: Map<string, RemoteEntry> | null, owner?: string): Promise<string[]> {
+  // The folder's own .htaccess, in whatever case the server spells it: publishing replaces it.
+  const htaccess = [...(root ?? [])].find(([name, e]) => e.type === 'file' && name.toLowerCase() === '.htaccess');
+  // Builder's record in place: the folder is Builder's (the upload reads it, and stops on one it can't), unless
+  // another project wrote it. A record only being written (a temporary name) proves nothing, so the folder is looked
+  // at as it is.
+  if (root?.get(PUBLISH_RECORD)?.type !== 'file') return [...existingSiteFound(root), ...(htaccess ? [htaccess[0]] : [])];
+  if (owner === undefined) return [];
+  const bytes = await remote.read(remoteOf(folder, PUBLISH_RECORD));
+  const record = bytes ? parsePublishRecord(bytes) : null;
+  if (!record || typeof record === 'string') return [];
+  if (recordOfAnother(record, owner)) return [PUBLISH_RECORD];
+  // Builder's folder: its .htaccess changed on the server since Builder put it there (by size, else by its bytes).
+  if (!htaccess) return [];
+  const [name, entry] = htaccess;
+  // Builder's as recorded, or as an interrupted upload put it in place (which the upload picks up as its own).
+  const ours = [Object.hasOwn(record.files, name) ? record.files[name] : null, record.pending?.phase === 'applying' && Object.hasOwn(record.pending.puts, name) ? record.pending.puts[name] : null].filter((r): r is RecordedFile => !!r && r.size === entry.size);
+  if (!ours.length) return [name];
+  // One the server won't hand over is left to the upload, which asks only when it would replace it.
+  const live = await remote.read(remoteOf(folder, name)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
+  return !live || ours.some((r) => sha256(live) === r.sha256) ? [] : [name];
+}
+
+/** The file Test and connect writes in the target folder and deletes again, to show the folder takes files (#3161). */
+export const WRITE_TEST_PREFIX = '.siteorigin-write-test-';
+
+/** How long Test and connect waits on the server, once signed in, before giving up. */
+const TEST_TIMEOUT_MS = 30_000;
+
+/**
+ * Test and connect (#3161): sign in as the target says, check its folder is there, and put a small file in it and
+ * delete it again, so a refused password, a folder that isn't there or one that takes no files is said before the
+ * target is saved rather than at the first publish. One connection, closed whatever happens. Throws WebServerError at
+ * the step that fails: an identity to accept, a refused password, no answer, `not-found` for a missing folder. Says
+ * what shows a website already in the folder that Builder didn't put there (inspectWebServer), which publishing asks
+ * about. With `makeFolder`, a missing folder whose parent is there is made first, as the first publish would make it.
+ */
+export async function testWebServer(target: WebServerTarget, connect: WebServerConnector, signal: AbortSignal, opts: { owner?: string; makeFolder?: boolean; timeoutMs?: number } = {}): Promise<{ found: string[] }> {
+  const secrets = credentialSecrets(target);
+  const folder = normalizeFolder(target.folder);
+  const where = folder === '.' ? 'your account’s home folder' : `the folder ${folder}`;
+  const Where = `${where[0].toUpperCase()}${where.slice(1)}`;
+  const remote = await connect(target, signal);
+  let timedOut = false;
+  const onAbort = () => remote.close();
+  const timer = setTimeout(() => ((timedOut = true), remote.close()), opts.timeoutMs ?? TEST_TIMEOUT_MS);
+  signal.addEventListener('abort', onAbort, { once: true });
+  /** What failing at the step under way is said as. */
+  let failing = (reason: string) => `${Where} could not be read on the server: ${reason}.`;
+  /** The test file, once it may be on the server, and whether its deletion's own message names it. */
+  let probe: string | null = null;
+  let removing = false;
+  try {
+    if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
+    let root = await remote.list(folder);
+    if (!root) {
+      const parent = folder === '/' ? null : posix.dirname(folder);
+      if (!opts.makeFolder || parent === null || (await remote.list(parent)) === null) throw new WebServerError('not-found', `The server has no folder ${folder}, or won’t list it. Check its name, or choose it with Browse….`, 'folder');
+      failing = (reason) => `The folder ${folder} could not be made on the server: ${reason}.`;
+      await remote.mkdir(folder);
+      root = await remote.list(folder);
+      if (!root) throw new WebServerError('failed', `The folder ${folder} was made on the server, but can’t be opened.`, 'folder');
+    }
+    let name: string;
+    do name = `${WRITE_TEST_PREFIX}${randomBytes(8).toString('hex')}`;
+    while (root.has(name));
+    const at = remoteOf(folder, name);
+    failing = (reason) => `SiteOrigin Builder can’t put files in ${where} on the server: ${reason}. Check the folder’s permissions, or choose another folder.`;
+    probe = name;
+    try {
+      await remote.write(at, Buffer.from('SiteOrigin Builder checked it can publish to this folder. It deletes this file at once.\n'));
+    } catch (e) {
+      // A write refused part way may have left the file: taken away when the connection still allows it.
+      if (!(e instanceof ConnectionLost)) await remote.remove(at).then(() => (probe = null), () => undefined);
+      throw e;
+    }
+    failing = (reason) => `SiteOrigin Builder could put a file in ${where} on the server but not delete it (${name}): ${reason}. Publishing deletes old files, so check the folder’s permissions.`;
+    removing = true;
+    await remote.remove(at);
+    probe = null;
+    failing = (reason) => `${Where} could not be read on the server: ${reason}.`;
+    const found = await siteFoundIn(remote, folder, root, opts.owner);
+    if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
+    return { found };
+  } catch (e) {
+    if (e instanceof WebServerError) throw e;
+    if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
+    // Named once: a deletion refused says it in its own message, one that never answered doesn't.
+    const left = probe && (timedOut || !removing) ? ` A test file, ${probe}, may be left in ${where}: it can be deleted.` : '';
+    if (timedOut) throw new WebServerError('failed', `The server at ${target.host} did not answer in time.${left}`, 'folder');
+    throw new WebServerError('failed', `${failing(reasonOf(e, secrets))}${left}`, 'folder');
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', onAbort);
+    remote.close();
+  }
+}
+
+/** What a Test and connect called off says: nothing was saved. */
+export const WEB_SERVER_TEST_CANCELLED = 'Testing the connection was canceled, so the web server wasn’t saved.';
 
 /** The target folder as the server is asked for it: `.` for the home folder, without a trailing slash. */
 /** How long a browse waits for the server to list a folder before giving up. */

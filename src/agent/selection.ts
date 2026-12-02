@@ -491,7 +491,7 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
         [
           {
             field: 'prop',
-            message: `"${a.prop}" fills itself from a collection's published entries; choose which with the collection, category, tag and count properties instead`
+            message: `"${a.prop}" fills itself from a collection's published entries; choose which with the collection, category, tag and count properties (or the entry property that pins one entry) instead`
           }
         ],
         note

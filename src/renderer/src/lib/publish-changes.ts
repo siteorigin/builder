@@ -6,7 +6,7 @@
  * with it, counted in the popover (#2898).
  */
 import { publicationIds, publicationPlan } from '@generator/checks';
-import { namedAccount, type HostingBinding, type HostingProviderId } from '@shared/hosting';
+import { targetAccountName, type HostingBinding, type HostingProviderId } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
 import { settledDeployTarget } from '@shared/deploy-target';
 import { isPasswordHost, passwordProtected } from '@shared/site-visibility';
@@ -43,7 +43,7 @@ async function readTarget(bindingId: string, mode: NonNullable<ReturnType<typeof
   // account is no longer connected, where the dialog asks for one (#2653).
   // Nor one a publish found its host no longer has (#3073): the dialog says what a list of its sites finds.
   if (!binding || binding.id !== bindingId || !targetPublishable(binding, connection, mode) || heldGone(binding.id)) return { stop: 'target' };
-  return { ...binding, env: !!connection?.capabilities.targets[binding.kind]?.env, accountName: namedAccount(connection, binding.connectionId) };
+  return { ...binding, env: !!connection?.capabilities.targets[binding.kind]?.env, accountName: targetAccountName(connection, binding) };
 }
 
 /**

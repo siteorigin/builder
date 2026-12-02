@@ -119,7 +119,7 @@ try {
   await netlify.getByRole('button', { name: 'Create site' }).click();
   await eventually(async () => assert.equal((await hosting('hostingBinding', 'static')).binding?.siteId, 'site-2', 'creating a site chooses it'));
   assert.equal((await fake()).deploys, 0, 'creating the destination sends nothing live');
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Sam Example’s Netlify/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Netlify \(Sam Example\)/));
   assert.match(await target.innerText(), /Ready\. Nothing is live until you publish\./);
   // The headless window is not focused, so the page's clipboard would refuse; record what the dialog copies instead.
   await win.evaluate(() => {
@@ -148,7 +148,7 @@ try {
   await go.click();
   const banner = dialog.locator('.export-progress');
   await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), 300000, 500), 310000, 'The first publish');
-  await eventually(async () => assert.match(await banner.innerText(), /Uploading to Sam Example’s Netlify…/));
+  await eventually(async () => assert.match(await banner.innerText(), /Uploading to Netlify \(Sam Example\)…/));
   // Set before the website was built (#2641): the host's address, said in the readiness checks.
   assert.equal(await publicUrl(), LIVE.replace(/\/$/, ''), 'the Public URL is the site’s address');
   const files = (await fake()).files;
@@ -175,7 +175,7 @@ try {
   await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), 300000, 500), 310000, 'The second publish');
   await app.evaluate(() => globalThis.__fakeNetlify.release());
   await eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), 60000);
-  assert.match(await outcome.innerText(), /Your website is live on Sam Example’s Netlify\./);
+  assert.match(await outcome.innerText(), /Your website is live on Netlify \(Sam Example\)\./);
   assert.equal(await outcome.getByTestId('publish-receipt-url').innerText(), LIVE);
   const kept = (await hosting('hostingBinding')).binding.receipt;
   assert.equal(kept?.url, LIVE, 'the receipt is kept with the target');
@@ -183,7 +183,7 @@ try {
   const mark = await desktopCursor(app);
   await outcome.getByRole('button', { name: 'Open live site' }).click();
   await eventually(async () => assert.deepEqual((await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external').map((x) => x.target), [LIVE], 'the live site opens in the browser'));
-  await outcome.getByRole('button', { name: 'Copy address' }).click();
+  await outcome.getByTestId('publish-receipt').getByRole('button', { name: 'Copy address' }).click();
   await eventually(async () => assert.deepEqual(await win.evaluate(() => window.__copied), [LIVE], 'the address is copied'));
 
   step('opened again with the shortcut, the dialog shows the last publish');
@@ -198,6 +198,8 @@ try {
   await eventually(async () => assert.equal(await account.innerText(), 'Connected as Sam Example'));
   await openPublishDestinations(dialog);
   await netlify.getByRole('button', { name: 'Disconnect' }).click();
+  // Asked first (#3080).
+  await win.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
   await eventually(async () => assert.equal(await account.innerText(), 'Not connected'));
   await eventually(async () => assert.match(await target.innerText(), /Connect Netlify below to publish to this site\./));
   assert.equal(await go.getAttribute('aria-disabled'), 'true');
@@ -307,7 +309,7 @@ try {
   // Chosen with Netlify's own controls, for the full site (#2526): a Netlify site takes either way.
   await eventually(async () => assert.match(await sites.textContent(), /studio-archive/));
   await chooseExistingSite(sites, 'studio-archive');
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to studio-archive on Sam Example’s Netlify/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to studio-archive on Netlify \(Sam Example\)/));
   const fullBound = (await hosting('hostingBinding')).binding;
   assert.deepEqual([fullBound?.siteId, fullBound?.mode], ['site-1', 'full'], 'the project publishes its full site there');
   await eventually(async () => assert.match(await target.innerText(), /Ready\. Nothing is live until you publish\./, 'the full site’s target is a new one'));

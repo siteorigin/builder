@@ -385,8 +385,20 @@ export function accountLabels(accounts: readonly HostingConnectedAccount[]): Map
 export const namedAccount = (connection: Pick<HostingConnection, 'accounts'> | null | undefined, connectionId: string | undefined): string | undefined =>
   connectedAccount(connection, connectionId) ? accountLabels(connection!.accounts).get(connectionId!) : undefined;
 
-/** A host as a target names it, with the account it publishes with when that is known: “Client Co’s Cloudflare”. */
-export const hostWithAccount = (provider: HostingProviderId, accountName?: string): string => (accountName ? `${accountName}’s ${HOSTING_PROVIDER_LABELS[provider]}` : HOSTING_PROVIDER_LABELS[provider]);
+/**
+ * The account a target publishes with, as its card and its publish name it (#2653, #3080): at Cloudflare the account the
+ * target is in, since a token is named after only one of the accounts it reaches; at another host the account
+ * connected. Undefined while the target's connection is not connected.
+ */
+export const targetAccountName = (connection: Pick<HostingConnection, 'accounts'> | null | undefined, binding: { provider: HostingProviderId; accountName?: string; connectionId: string }): string | undefined =>
+  !connectedAccount(connection, binding.connectionId) ? undefined : binding.provider === 'cloudflare' && binding.accountName ? binding.accountName : namedAccount(connection, binding.connectionId);
+
+/**
+ * A host as a target names it, with the account it publishes with when that is known: “Cloudflare (Client Co)”. The
+ * account goes in brackets rather than before the host, since hosts name accounts “<email>’s Account” and a possessive
+ * on top of that reads “…’s Account’s Cloudflare” (#3080).
+ */
+export const hostWithAccount = (provider: HostingProviderId, accountName?: string): string => (accountName ? `${HOSTING_PROVIDER_LABELS[provider]} (${accountName})` : HOSTING_PROVIDER_LABELS[provider]);
 
 /**
  * Said where another account is connected to a host the browser is already signed in to (#2653, #2636): a browser
@@ -770,11 +782,25 @@ export interface WebServerBindingRequest {
   privateKey?: string;
   passphrase?: string;
   /**
-   * The identity the author accepted while browsing the server's folders (#2660), kept with the target so the first
-   * publish doesn't ask again. Taken only when a browse of this very server, from this project, signed in with it.
+   * The identity the author accepted (#2660, #3161): one this very server showed a browse of its folders, or the save
+   * before this one, from this project. Saving signs in with it, and keeps it with the target once that sign-in works,
+   * so the first publish doesn't ask again. Any other fingerprint is not signed in with: the server is asked again.
    */
   trustedFingerprint?: string;
+  /**
+   * Make the folder when it isn't there and its parent is (#3161): set only for a subfolder the author was asked to
+   * choose beside a website already in the folder. Otherwise a folder that isn't there is refused (`not-found`).
+   */
+  makeFolder?: true;
 }
+
+/**
+ * Saving a web server folder (#3161), which first signs in, checks the folder is there and puts a file in it and
+ * deletes it again. `existingSite`: the folder holds a website Builder didn't put there, which the first publish asks
+ * about. `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it, and
+ * nothing was saved; saving again with its fingerprint accepts it.
+ */
+export type WebServerBindingResult = { ok: true; binding: HostingBinding; existingSite: boolean } | HostingFailure | WebServerTrustFailure;
 
 /**
  * Look at the folders on the author's own web server before choosing one (#2660): the connection as the form holds it

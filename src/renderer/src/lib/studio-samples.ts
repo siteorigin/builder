@@ -170,9 +170,9 @@ export function studioSampleProps(def: ComponentDefinition, sample: StudioSample
   // A form's fields are sent under their names: those stay, so no two fields share one.
   const formKey = namesFormFields(def) ? 'name' : undefined;
   // Settings read as data however they are written: what a form service needs (a Netlify form name, an access key),
-  // and the collection, category and tag an entry feed lists.
+  // and the collection, category, tag and pinned entry an entry feed lists.
   const dataProps = new Set<string>(readsFormServices(def) ? Object.values(FORM_SERVICES).map((s) => s.prop) : []);
-  if (Object.values(def.properties).some((s) => s.type === 'list' && s.feed === 'entries')) for (const p of ['collection', 'category', 'tag']) dataProps.add(p);
+  if (Object.values(def.properties).some((s) => s.type === 'list' && s.feed === 'entries')) for (const p of ['collection', 'category', 'tag', 'entry']) dataProps.add(p);
   for (const [name, schema] of Object.entries(def.properties) as Array<[string, PropSchema]>) {
     let v: unknown;
     if (schema.type === 'list') {

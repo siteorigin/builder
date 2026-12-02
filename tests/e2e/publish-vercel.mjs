@@ -90,7 +90,7 @@ try {
   await card.getByLabel('Account or team').selectOption('team_harbour');
   await chooseExistingSite(card.getByTestId('vercel-projects'), 'harbour-lane');
   const target = dialog.getByTestId('publish-target');
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on ada’s Vercel/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Vercel \(ada\)/));
 
   step('a taken name is said, and a new project is made and chosen');
   await openPublishDestinations(dialog);
@@ -99,7 +99,7 @@ try {
   await eventually(async () => assert.match(await card.getByRole('alert').innerText(), /already has a project named harbour-lane/));
   await card.getByRole('textbox', { name: 'Your website’s address', exact: true }).fill('harbour-lane-two');
   await card.getByRole('button', { name: 'Create site' }).click();
-  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane-two on ada’s Vercel/));
+  await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane-two on Vercel \(ada\)/));
   assert.deepEqual((await fake()).created, [{ accountId: 'team_harbour', name: 'harbour-lane-two' }]);
   await shoot('projects');
 
@@ -107,18 +107,18 @@ try {
   step('publishing says its progress and ends at a live .vercel.app receipt');
   await target.getByRole('button', { name: /^Publish(?: again)?$/ }).click();
   await withTimeout(eventually(async () => assert.equal((await fake()).held, true), 300000, 500), 310000, 'The publish');
-  await eventually(async () => assert.match(await dialog.locator('.export-progress').innerText(), /Uploading to ada’s Vercel…[\s\S]*1 of \d+ files sent/));
+  await eventually(async () => assert.match(await dialog.locator('.export-progress').innerText(), /Uploading to Vercel \(ada\)…[\s\S]*1 of \d+ files sent/));
   assert.equal(await card.isVisible(), false, 'destination settings are out of the way while it publishes');
   await app.evaluate(() => globalThis.__fakeVercel.release());
   const outcome = dialog.getByTestId('publish-outcome');
   await eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), 60000);
-  assert.match(await outcome.innerText(), /Your website is live on ada’s Vercel\./);
+  assert.match(await outcome.innerText(), /Your website is live on Vercel \(ada\)\./);
   // The new site had no Public URL: set to the target's address before it was built (#2641).
   assert.equal((await win.evaluate(() => window.builder.project.snapshot())).state.site.baseUrl, LIVE.replace(/\/$/, ''));
   assert.equal(await outcome.getByTestId('publish-receipt-url').innerText(), LIVE);
   assert.equal((await fake()).deployedTo, 'prj_harbour-lane-two');
   assert.equal(await outcome.getByRole('button', { name: 'Open live site' }).count(), 1);
-  assert.equal(await outcome.getByRole('button', { name: 'Copy address' }).count(), 1);
+  assert.equal(await outcome.getByTestId('publish-receipt').getByRole('button', { name: 'Copy address' }).count(), 1);
   await eventually(async () => assert.match(await target.innerText(), /Last published .*, revision \d+\./));
   assert.equal((await hosting('hostingBinding')).binding.receipt.deployId, 'dpl_e2e');
   await shoot('published');
@@ -127,6 +127,8 @@ try {
   step('disconnecting forgets the token and keeps the project and its last publish');
   await openPublishDestinations(dialog);
   await card.getByRole('button', { name: 'Disconnect' }).click();
+  // Asked first (#3080).
+  await win.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
   await eventually(async () => assert.match(await card.innerText(), /Not connected/));
   await eventually(async () => assert.match(await target.innerText(), /Connect Vercel below to publish to this site\./));
   assert.equal(await target.getByRole('button', { name: /^Publish(?: again)?$/ }).getAttribute('aria-disabled'), 'true');

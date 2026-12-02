@@ -128,6 +128,22 @@ export function treeOid(files: ReadonlyArray<{ path: string; oid: Oid; executabl
 // ---------------------------------------------------------------------------
 
 /**
+ * The publication's state as its generated files are made from it: its own documents, each entry given back where it
+ * came from (`source`, as `live` has it). The documents carry no source, but a page that shows a synced entry's ID in
+ * its source (`externalId`) is the published site's as the website export makes it, with the IDs (#3054).
+ */
+export function generatedWithSources(projected: ProjectState, live: ProjectState): ProjectState {
+  const collections = Object.fromEntries(
+    Object.entries(projected.collections ?? {}).map(([id, c]) => {
+      const was = Object.hasOwn(live.collections ?? {}, id) ? live.collections[id].entries : {};
+      const entries = Object.fromEntries(Object.entries(c.entries).map(([eid, e]) => [eid, Object.hasOwn(was, eid) && was[eid].source ? { ...e, source: was[eid].source } : e]));
+      return [id, { ...c, entries }];
+    })
+  );
+  return { ...projected, collections };
+}
+
+/**
  * The project as it is published: the published pages and entries alone (publishedState), every collection detached
  * from its external source as Detach does it (no `sourceId`, no entry's `source`), so its entries read as the site's
  * own and nothing names a connector the publication does not carry; no sources, no brief; and the library without the
@@ -371,7 +387,7 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
   const cleaned = await withoutEditorMarkers(state.manifest.editingMode ? { ...shown, manifest: { ...shown.manifest, editingMode: state.manifest.editingMode } } : shown);
   if (cleaned.marked) return stop(`The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then export again.`);
   let projected = cleaned.state;
-  await leaveOutDrafts(dir, live, projected);
+  await leaveOutDrafts(dir, live, generatedWithSources(projected, live));
   await settleServerHook(dir);
   await settlePageModules(dir);
   const atDraft = await draftAddressFileStop(dir, state, live, 'the published content would still carry it', 'export again');
@@ -522,7 +538,7 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   const cleaned = await withoutEditorMarkers(withoutComponents(projected, dropped));
   if (cleaned.marked) return stop(`The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then prepare the publication again.`);
   projected = cleaned.state;
-  await leaveOutDrafts(dir, live, projected);
+  await leaveOutDrafts(dir, live, generatedWithSources(projected, live));
   await settleServerHook(dir);
   await settlePageModules(dir);
   const atDraft = await draftAddressFileStop(dir, state, live, 'publishing the website would publish it there', 'prepare the publication again');

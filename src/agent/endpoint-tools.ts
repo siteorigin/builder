@@ -87,7 +87,7 @@ export const LIST_ENDPOINTS_ARGS = z.object({}).strict();
 export const READ_ENDPOINT_ARGS = z.object({ file, offset: z.number().int().min(0).optional().describe('Where to go on reading a long file: the nextOffset a read gave.') }).strict();
 export const CREATE_ENDPOINT_ARGS = z
   .object({
-    route: z.string().min(1).max(200).describe('Its address under /api/, as /api/solar-lead: lower-case letters, numbers, hyphens and underscores.'),
+    route: z.string().min(1).max(200).describe('Its address under /api/, as /api/solar-lead: lower-case letters, numbers, hyphens and underscores, with any SvelteKit parameter as a whole part, as /api/appointments/[id], [[lang]] (optional) or [...path] (the rest); a matcher, as [id=integer], only once the site\'s params module defines it.'),
     language: z.enum(['ts', 'js']).describe('ts for +server.ts, js for +server.js.'),
     text: z.string().min(1).max(MAX_ENDPOINT_BYTES).optional().describe(`The whole file. Leave out for a starter GET and POST. ${SOURCE_NOTE}`)
   })
@@ -140,7 +140,7 @@ export const LIST_ENDPOINTS_BRIEF = 'The API endpoints under /api/, the deployme
 export const READ_ENDPOINT_DESCRIPTION = 'Read one API endpoint\'s code, with the hash update_endpoint names. A long file comes a part at a time: read on from nextOffset.';
 export const READ_ENDPOINT_BRIEF = 'Read an endpoint\'s code and its hash; long files a part at a time from nextOffset.';
 const SAVE_NOTE = 'The author is asked to allow each save first, in the app\'s words: it names the outside addresses the code writes and the variables it reads. When they keep it as it is, nothing is saved; do not ask again unless they say so.';
-export const CREATE_ENDPOINT_DESCRIPTION = `Make a new API endpoint at an address under /api/ (src/routes/api/<route>/+server.ts or .js), with its whole code, or a starter GET and POST. ${SOURCE_NOTE} ${SAVE_NOTE} It is part of this request's change: Undo takes it back. ${NODE_NOTE}`;
+export const CREATE_ENDPOINT_DESCRIPTION = `Make a new API endpoint at an address under /api/ (src/routes/api/<route>/+server.ts or .js), with its whole code, or a starter GET and POST. Its address can have SvelteKit parameters, as /api/appointments/[id], read from the handler's params; test it at a real address, as /api/appointments/42. ${SOURCE_NOTE} ${SAVE_NOTE} It is part of this request's change: Undo takes it back. ${NODE_NOTE}`;
 export const CREATE_ENDPOINT_BRIEF = `A new endpoint under /api/ with its whole code (or a starter). ${SOURCE_NOTE} The author allows each save.`;
 export const UPDATE_ENDPOINT_DESCRIPTION = `Change an API endpoint's code: exact edits, or its whole new text, from the hash read_endpoint returned (changed since: read it again). ${SAVE_NOTE} It is part of this request's change: Undo takes it back.`;
 export const UPDATE_ENDPOINT_BRIEF = 'Change an endpoint: edits (each find once) or its whole text, from read_endpoint\'s hash. The author allows each save.';

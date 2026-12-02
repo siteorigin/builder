@@ -314,7 +314,7 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     await expect.poll(() => page!.getByRole('list', { name: 'What changed' }).getByRole('button').count()).toBe(0);
   });
 
-  it('offers Open in inspector for each field an answer located that the guest reaches (#2029)', async () => {
+  it('offers Open in Inspector for each field an answer located that the guest reaches (#2029)', async () => {
     await open();
     const { home, node } = await nodes();
     await page!.evaluate(`window.__store.setState({ selection: null, aiOpen: true, rightTab: 'styles' })`);
@@ -343,8 +343,8 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     const list = page!.getByRole('list', { name: 'Where to change it' });
     await list.waitFor();
     expect(await list.locator('.location-path').allTextContents()).toEqual(['Home → Split hero → Heading', 'Site details → Name']);
-    expect(await list.getByRole('button').allTextContents()).toEqual([expect.stringContaining('Open in inspector'), expect.stringContaining('Open in Site settings')]);
-    await list.getByRole('button', { name: /Open in inspector/ }).click();
+    expect(await list.getByRole('button').allTextContents()).toEqual([expect.stringContaining('Open in Inspector'), expect.stringContaining('Open in Site settings')]);
+    await list.getByRole('button', { name: /Open in Inspector/ }).click();
     await expect.poll(picked).toEqual({ pageId: home, selection: { owner: { kind: 'page', id: home }, nodeId: node }, rightTab: 'inspect' });
     expect(await page!.evaluate(`window.__store.getState().inspectorFocus?.prop`)).toBe('heading');
   });

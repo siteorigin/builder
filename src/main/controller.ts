@@ -73,7 +73,7 @@ import { gitConfigAuthor } from './git-config-author';
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HostingCredentialError, HOSTING_CREDENTIALS_FILE, type HostingAuth, type HostingConnectionInfo, type HostingCredentialStore } from './hosting/credentials';
 import { shownDomain } from './hosting/shown-domain';
-import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, readDeployBindings, readDeployBindingsToReplace, readFormerDeployBindings, writeDeployBindings, type DeployOwner } from './hosting/binding';
+import { DEPLOY_BINDING_ID_RE, DEPLOY_STATE_FILE, publicHttpsUrl, publishesWith, readDeployBinding, readDeployBindings, readDeployBindingsToReplace, readFormerDeployBindings, writeDeployBindings, type DeployOwner } from './hosting/binding';
 import type { HandoverHost } from './handover';
 import { LOOPBACK_TIMEOUT_MS, LoopbackError, startLoopback, type Loopback } from './hosting/loopback';
 import { HostingError, HostingSignInRefused, signedInAdapter, UnconfirmedAddressError, type EnvTarget, type HostingProviderAdapter, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
@@ -86,7 +86,7 @@ import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFi
 import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import { connectWebServer } from './hosting/web-server-connect';
 import { publicUrl, siteMount } from '@shared/public-url';
-import { credentialSecrets, listWebServerFolders, reasonOf, WebServerError, type WebServerConnector } from './hosting/web-server';
+import { credentialSecrets, listWebServerFolders, reasonOf, testWebServer, WebServerError, type WebServerConnector } from './hosting/web-server';
 import { WEB_SERVER_BACKUPS_DIR } from './hosting/web-server-backup';
 import { createWebServerCredentialStore, WEB_SERVER_CREDENTIALS_FILE, webServerCredentialOk, type WebServerCredential, type WebServerCredentialOwner, type WebServerCredentialStore } from './hosting/web-server-credentials';
 import { createWebServerHost, WEB_SERVER_CAPABILITIES, WEB_SERVER_OUTCOME_UNKNOWN, webServerTarget, type WebServerHostAdapter } from './hosting/web-server-host';
@@ -164,6 +164,7 @@ import {
   webServerUsernameOk,
   type WebServerBackup,
   type WebServerBindingRequest,
+  type WebServerBindingResult,
   type WebServerBrowseRequest,
   type WebServerBrowseResult,
   type WebServerFolder,
@@ -246,7 +247,7 @@ import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, endpointDigests, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
 import { changeEndpointVariable, LocalEnvReferenceError, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
-import { endpointAnswers, endpointFileFor, type EndpointFile } from '@shared/endpoints';
+import { endpointAnswers, endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, type EndpointEnvironment } from '@shared/endpoint-env';
 import { defaultAssetName } from '@shared/asset-name';
 import { newId } from '@shared/ids';
@@ -4181,6 +4182,8 @@ export class Controller {
   private async closeNow() {
     // A publish to a Git repository goes no further once the close begins: nothing is sent for a project going away.
     this.gitPublishRun?.abort();
+    // Nor does a web server's Test and connect (#3161): nothing more is made or written on the server.
+    for (const b of this.webServerSaves) b.abort();
     // The opening a picture of its page under way belongs to (#1766), until the close lets it go below.
     this.keptClosing = this.workspaceKey;
     for (const w of this.watchers) w.close();
@@ -6415,8 +6418,13 @@ export class Controller {
   // editor asked in.
   // -------------------------------------------------------------------------
 
-  /** The test request under way, called off by the next, by stopEndpointRequest, and when the project closes. */
+  /**
+   * The test request under way, called off by the next, by stopEndpointRequest, and when the project closes; and each
+   * request sent with an id, by that id, from the moment it is sent (its project still being checked) until it is
+   * answered, so stopping it by its id stops it before it starts as well as under way (#3056).
+   */
   private endpointRequest: AbortController | null = null;
+  private endpointRequestsNamed = new Map<string, AbortController>();
 
   /** The open project, when the Endpoints panel may use it in the opening `opening`; else why not. */
   private async endpointsSession(opening: unknown, opts: { write?: boolean } = {}): Promise<{ s: ProjectSession } | { message: string }> {
@@ -6482,7 +6490,8 @@ export class Controller {
     const at = await this.endpointsSession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
     if (typeof route !== 'string' || (language !== 'ts' && language !== 'js')) return { ok: false, message: 'Give the endpoint an address and a language.' };
-    return this.landEndpoint(at.s, [endpointFileFor(route, language)], (fence) => createEndpoint(at.s.dir, route, language, fence), route);
+    const probe = newEndpointParams(route).length ? endpointProbe(route, await listEndpoints(at.s.dir).catch(() => null)) : route;
+    return this.landEndpoint(at.s, [endpointFileFor(route, language)], (fence) => createEndpoint(at.s.dir, route, language, fence), probe);
   }
 
   /**
@@ -6544,25 +6553,37 @@ export class Controller {
    * Send one test request to the project's preview server, calling off any still under way. Its answer is given only
    * while the project is still the one it was sent in.
    */
-  async sendEndpointRequest(req: unknown, opening: unknown): Promise<EndpointResponse> {
-    const at = await this.endpointsSession(opening);
-    if ('message' in at) return { ok: false, message: at.message };
-    const preview = loopbackPreview(this.dev?.url);
-    if (!preview) return { ok: false, message: 'The preview is not running yet. Wait for it to start, then send the request again.' };
-    this.endpointRequest?.abort();
+  async sendEndpointRequest(req: unknown, opening: unknown, id?: unknown): Promise<EndpointResponse> {
+    const named = typeof id === 'string' && id ? id : null;
     const job = new AbortController();
-    this.endpointRequest = job;
+    if (named) this.endpointRequestsNamed.set(named, job);
     try {
-      const answer = await sendEndpointRequest(`http://127.0.0.1:${preview.port}`, req as EndpointRequest, { signal: job.signal });
-      return this.session === at.s && opening === this.workspaceKey ? answer : { ok: false, message: 'The project was closed before the answer came.' };
+      const at = await this.endpointsSession(opening);
+      if ('message' in at) return { ok: false, message: at.message };
+      if (job.signal.aborted) return { ok: false, message: 'The request was stopped.' };
+      const preview = loopbackPreview(this.dev?.url);
+      if (!preview) return { ok: false, message: 'The preview is not running yet. Wait for it to start, then send the request again.' };
+      this.endpointRequest?.abort();
+      this.endpointRequest = job;
+      try {
+        const answer = await sendEndpointRequest(`http://127.0.0.1:${preview.port}`, req as EndpointRequest, { signal: job.signal });
+        return this.session === at.s && opening === this.workspaceKey ? answer : { ok: false, message: 'The project was closed before the answer came.' };
+      } finally {
+        if (this.endpointRequest === job) this.endpointRequest = null;
+      }
     } finally {
-      if (this.endpointRequest === job) this.endpointRequest = null;
+      if (named && this.endpointRequestsNamed.get(named) === job) this.endpointRequestsNamed.delete(named);
     }
   }
 
-  /** Call off the test request under way, if any. */
-  stopEndpointRequest() {
-    this.endpointRequest?.abort();
+  /**
+   * Call off the test request under way: the one sent with `id` only, when given, so a tester never stops another's
+   * request; one not under way yet is stopped before it starts.
+   */
+  stopEndpointRequest(id?: unknown) {
+    const named = typeof id === 'string' && id ? id : null;
+    if (named) this.endpointRequestsNamed.get(named)?.abort();
+    else this.endpointRequest?.abort();
   }
 
   /** The endpoints' environment variables: names, and whether each has a local value. Never a value. */
@@ -7392,6 +7413,7 @@ export class Controller {
     this.hostingRun?.closed.abort();
     this.gitPublishRun?.abort();
     for (const b of this.webServerBrowses) b.abort();
+    for (const b of this.webServerSaves) b.abort();
     // What browsing was shown and accepted belongs to the project going away: nothing of it is kept, nor its session.
     this.webServerBrowseShown.clear();
     this.webServerBrowseTrust.clear();
@@ -8597,6 +8619,8 @@ export class Controller {
   private webServerBrowseShown = new Map<string, { s: ProjectSession; fingerprint: string }>();
   /** The browses of a web server's folders under way: called off when their project closes. */
   private webServerBrowses = new Set<AbortController>();
+  /** The web server saves waiting or testing the connection (#3161): called off when their project closes. */
+  private webServerSaves = new Set<AbortController>();
 
   /** The server a target's identity belongs to: its protocol, host and port. */
   private static webServerEndpoint(f: Pick<WebServerFolder, 'protocol' | 'host' | 'port'>): string {
@@ -9006,6 +9030,31 @@ export class Controller {
     });
   }
 
+  /**
+   * The recent projects that publish, either way, with the connection `connectionId` names at `provider` (#3080), by
+   * name, for Disconnect to name before it forgets the connection. Only what the recent projects list knows: a project
+   * not opened lately is not looked for. Never a token, and never more than their names.
+   */
+  async hostingConnectionUsers(provider: unknown, connectionId: unknown): Promise<string[]> {
+    if (!isHostingProvider(provider) || typeof connectionId !== 'string' || !HOSTING_CONNECTION_ID_RE.test(connectionId)) return [];
+    const recents = await loadSettings().then((s) => s.recents, () => []);
+    // Each folder resolved without blocking the main process (a recent project may be on a share that stopped
+    // answering), as deployOwner resolves the open project's.
+    const found = await Promise.all(
+      recents.map(async (r) => {
+        if (typeof r.dir !== 'string' || typeof r.name !== 'string' || !r.name) return false;
+        const dir = await fs.realpath(r.dir).catch(() => null);
+        // Only a folder that answers, with its deployment file in it and not a link elsewhere (a link to a share that
+        // stopped answering would be followed), is read further: that read checks the path synchronously.
+        const local = async (path: string, dirOk: boolean) => fs.lstat(path).then((st) => (dirOk ? st.isDirectory() : st.isFile()), () => false);
+        if (!dir || !(await local(join(dir, dirname(DEPLOY_STATE_FILE)), true)) || !(await local(join(dir, DEPLOY_STATE_FILE), false))) return false;
+        return publishesWith(dir, provider, connectionId, typeof r.projectId === 'string' ? r.projectId : undefined);
+      })
+    );
+    // In the recent list's order, each name once.
+    return [...new Set(recents.filter((_, i) => found[i]).map((r) => r.name))];
+  }
+
   /** Ask `provider` to revoke the sign-in `auth`, waiting no longer than hostingRevokeTimeoutMs: whether it did. */
   private async hostingRevoke(provider: HostingProviderId, auth: HostingAuth): Promise<boolean> {
     const revoke = this.hostingProviders[provider]?.revoke;
@@ -9398,17 +9447,23 @@ export class Controller {
    * sign in with. The credential is kept for this target alone, in the user's own file, and never sent back. The same
    * server, user, folder and address again keeps the target as it is, receipt and accepted identity, and takes a new
    * password only when one is given. Another folder on the same server keeps the identity the author accepted for it,
-   * and, given no password, the one kept for the target it replaces. Nothing is sent to the server here: the first
-   * publish signs in, and asks for its identity and about a website already in the folder.
+   * and, given no password, the one kept for the target it replaces. Test and connect (#3161): nothing is saved until
+   * it signs in, finds the folder (made only when `makeFolder` says so) and puts a file there and deletes it again
+   * (testWebServer). A server whose identity the author hasn't accepted answers `untrusted-server` first, before the
+   * password is sent: saving again with that very fingerprint accepts it. A website already in the folder is saved
+   * with, and asked about at the first publish.
    */
-  hostingSetWebServer(request: unknown): Promise<HostingBindingResult> {
+  hostingSetWebServer(request: unknown): Promise<WebServerBindingResult> {
     // One save at a time, so a save that fails puts back only the password it replaced, never a later save's. For the
     // project open as it was asked: one opened while it waited is never given another project's server.
     const asked = this.session;
-    return this.hostingOne(() => (this.session === asked ? this.hostingSetWebServerNow(request) : Promise.resolve<HostingBindingResult>({ ok: false, code: 'closed', message: 'No project open.' })));
+    const abort = new AbortController();
+    this.webServerSaves.add(abort);
+    const closed: HostingFailure = { ok: false, code: 'closed', message: 'No project open.' };
+    return this.hostingOne(() => (this.session === asked && !abort.signal.aborted ? this.hostingSetWebServerNow(request, abort.signal) : Promise.resolve<WebServerBindingResult>(closed))).finally(() => this.webServerSaves.delete(abort));
   }
 
-  private async hostingSetWebServerNow(request: unknown): Promise<HostingBindingResult> {
+  private async hostingSetWebServerNow(request: unknown, signal: AbortSignal): Promise<WebServerBindingResult> {
     const s = this.session;
     const blocked = await this.remoteBlocked(s);
     if (blocked || !s) return blocked as HostingFailure;
@@ -9445,10 +9500,37 @@ export class Controller {
     let credential = given;
     if (!credential && was && was.accountId === target.accountId && was.server!.auth === server.auth) credential = await this.webServerCredentials.resolve(was.id, this.webServerOwner(s, was.server!)).catch(() => null);
     if (!credential) return invalid(r.auth === 'key' ? 'Paste the private key to sign in with.' : 'Enter the password to sign in with.');
-    // The identity the author accepted while browsing this very server's folders, from this project (#2660).
+    // The identity to sign in with: one this very server showed a browse or a save from this project, which the author
+    // then accepted (#2660, #3161), else the one accepted for the target on the same server. Any other fingerprint is
+    // not taken: the server is asked again, and what it shows is what the author accepts.
     const endpoint = Controller.webServerEndpoint(server);
-    const accepted = this.webServerBrowseTrust.get(endpoint);
-    const browsed = typeof r.trustedFingerprint === 'string' && accepted?.s === s && accepted.fingerprint === r.trustedFingerprint ? accepted.fingerprint : null;
+    const pinned = sameServer ? was!.server!.trustedFingerprint : null;
+    const asked = typeof r.trustedFingerprint === 'string' && WEB_SERVER_FINGERPRINT_RE.test(r.trustedFingerprint) ? r.trustedFingerprint : null;
+    const shownHere = [this.webServerBrowseShown.get(endpoint), this.webServerBrowseTrust.get(endpoint)].some((x) => x?.s === s && x.fingerprint === asked);
+    const browsed = asked && asked !== pinned && shownHere ? asked : null;
+    const fingerprint = browsed ?? pinned;
+    // Test and connect (#3161): signed in, the folder found and a file put there and taken away, before anything is kept.
+    const tested = webServerTarget({ ...server, trustedFingerprint: fingerprint }, credential);
+    const testSecrets = [...secrets, ...credentialSecrets(tested)];
+    const closed: HostingFailure = { ok: false, code: 'closed', message: 'No project open.' };
+    if (signal.aborted || this.closing || this.session !== s) return closed;
+    let found: string[];
+    try {
+      ({ found } = await testWebServer(tested, this.webServerConnect, signal, { owner: s.state.manifest.projectId, makeFolder: r.makeFolder === true }));
+    } catch (e) {
+      if (signal.aborted || this.closing || this.session !== s) return closed;
+      if (e instanceof WebServerError && e.code === 'untrusted-server' && e.identity) {
+        const identity: WebServerIdentityShown = { kind: e.identity.kind, fingerprint: e.identity.fingerprint, changed: e.identity.changed, ...(e.identity.reason ? { reason: e.identity.reason.slice(0, 80) } : {}) };
+        // What the server shows now is what may be accepted; an identity accepted before for it no longer holds.
+        this.webServerBrowseShown.set(endpoint, { s, fingerprint: identity.fingerprint });
+        if (this.webServerBrowseTrust.get(endpoint)?.fingerprint !== identity.fingerprint) this.webServerBrowseTrust.delete(endpoint);
+        return { ok: false, code: 'untrusted-server', message: reasonOf(e, testSecrets), identity };
+      }
+      if (e instanceof HostingError) return { ok: false, code: e.code, message: reasonOf(e, testSecrets) };
+      return { ok: false, code: 'failed', message: 'The web server could not be reached.' };
+    }
+    if (signal.aborted || this.closing || this.session !== s) return closed;
+    if (this.hostingRun || this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
     const next: HostingBinding = {
       id,
       ...target,
@@ -9457,7 +9539,8 @@ export class Controller {
       connectionId: same ? was!.connectionId : `hc_${randomBytes(12).toString('hex')}`,
       replaces: null,
       receipt: same ? was!.receipt : null,
-      server: { ...server, trustedFingerprint: browsed ?? (sameServer ? was!.server!.trustedFingerprint : null) }
+      // The identity it just signed in with.
+      server: { ...server, trustedFingerprint: fingerprint }
     };
     // The credential first, so the target is never kept without one; taken back when the target can't be, or put back
     // as it was when the same target was saved with a new password.
@@ -9472,19 +9555,28 @@ export class Controller {
     }
     let busy = false;
     let failed = false;
+    let calledOff = false;
+    /** What is written: `next`, with the receipt of a publish that finished while the server was tested. */
+    let written = next;
     const wrote = await this.writeFence(s)(async () => {
       if (this.hostingRun || this.settingEnv(s)) return void (busy = true);
       const all = await readDeployBindingsToReplace(s.dir, owner);
-      // Changed meanwhile: chosen again from what it is now.
+      // Called off (the project closing, its editor gone) while the credential was kept or the target read: nothing is saved.
+      if (signal.aborted || this.closing || this.session !== s) return void (calledOff = true);
+      // Changed meanwhile: chosen again from what it is now. So is an identity accepted for it at a publish while the
+      // server was tested: the save signed in with the one before.
       if ((all.static?.id ?? null) !== (before.static?.id ?? null)) return void (busy = true);
-      await writeDeployBindings(s.dir, owner, { ...all, static: next });
+      if ((all.static?.server?.trustedFingerprint ?? null) !== (before.static?.server?.trustedFingerprint ?? null)) return void (busy = true);
+      if (same && all.static) written = { ...next, receipt: all.static.receipt };
+      await writeDeployBindings(s.dir, owner, { ...all, static: written });
     }).catch(() => ((failed = true), false));
-    if (!wrote || busy) {
+    if (!wrote || busy || calledOff) {
       if (!same) {
         // Only when the target written is not this one: a write that landed but could not be confirmed keeps its credential.
         const landed = await readDeployBinding(s.dir, owner, 'static').catch(() => undefined);
         if (landed !== undefined && landed?.id !== id) await this.webServerCredentials.forget(id, owner).catch(() => undefined);
       } else if (given) await (previous ? this.webServerCredentials.set(id, credOwner, previous) : this.webServerCredentials.forget(id, owner)).catch(() => undefined);
+      if (calledOff || signal.aborted || this.closing) return closed;
       if (busy) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
       return failed ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };
     }
@@ -9493,7 +9585,7 @@ export class Controller {
     this.webServerSeen.delete(id);
     if (browsed) this.webServerBrowseTrust.delete(endpoint);
     await this.refreshPublishing(s);
-    return { ok: true, binding: next };
+    return { ok: true, binding: written, existingSite: found.length > 0 };
   }
 
   /**
@@ -12159,6 +12251,7 @@ export class Controller {
     this.publishingTimer = null;
     // A test request to the project's endpoints is the project's too.
     this.endpointRequest?.abort();
+    for (const job of this.endpointRequestsNamed.values()) job.abort();
   }
 
   /** A file the author saved from the app outside the project (a generated chat file, #1926): it can be revealed. */

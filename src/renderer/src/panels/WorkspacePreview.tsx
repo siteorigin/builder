@@ -9,7 +9,7 @@
  * load that fails in it is never taken for the canvas's (index.ts names the frame that failed). It shows the page as
  * visitors see it.
  */
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Globe, RefreshCw, TriangleAlert } from 'lucide-react';
 import { api, useStore } from '../store';
 import { Tooltip, untruncated } from '../components/Tooltip';
@@ -42,7 +42,19 @@ export function sitePath(typed: string): string | null {
   }
 }
 
-export function WorkspacePreview({ file, saves, onIssues }: { file: WorkspaceFile | null; saves: number; onIssues: (issues: PreviewIssue[]) => void }) {
+/**
+ * An endpoint's tools (#3056), shown above the page preview in the same pane with tabs of their own (`node`), and
+ * whether the page preview is the tab shown (`page`; `pageId` names its panel, `pageTabId` its tab). The page preview
+ * keeps its place in the pane as they come and go, so its frame is never loaded again for them.
+ */
+export interface PreviewTools {
+  node: ReactNode;
+  page: boolean;
+  pageId: string;
+  pageTabId: string;
+}
+
+export function WorkspacePreview({ file, saves, onIssues, tools }: { file: WorkspaceFile | null; saves: number; onIssues: (issues: PreviewIssue[]) => void; tools?: PreviewTools }) {
   const runtime = useStore((s) => s.runtime);
   const def = useStore((s) => (file?.kind === 'component' ? s.snapshot?.state.components[file.definitionId] : undefined));
   // What the canvas shows (a page, or a collection's entry or index layout), where the page preview starts.
@@ -192,58 +204,61 @@ export function WorkspacePreview({ file, saves, onIssues }: { file: WorkspaceFil
   const where = shownPath ?? pageRoute ?? '/';
   const heading = component ? `${component.name}, on its own` : where;
   return (
-    <section className="cw-preview" aria-label="Preview">
-      <div className="cw-preview-head">
-        {component ? (
-          <Tooltip label={heading} skip={untruncated}>
-            <span className="cw-preview-what grow">{heading}</span>
+    <section className="cw-preview" aria-label={tools ? 'Preview and endpoint tools' : 'Preview'}>
+      {tools ? tools.node : null}
+      <div className="cw-preview-page" id={tools?.pageId} role={tools ? 'tabpanel' : undefined} tabIndex={tools ? 0 : undefined} aria-labelledby={tools?.pageTabId} hidden={!!tools && !tools.page}>
+        <div className="cw-preview-head">
+          {component ? (
+            <Tooltip label={heading} skip={untruncated}>
+              <span className="cw-preview-what grow">{heading}</span>
+            </Tooltip>
+          ) : (
+            <form className="cw-preview-address grow" onSubmit={go}>
+              <Globe aria-hidden="true" />
+              <input
+                className="input input-sm mono"
+                aria-label="Preview address"
+                placeholder="/about"
+                aria-description="An address of the site, such as /about. Press Enter to show it."
+                value={typed ?? where}
+                onFocus={() => setTyped(where)}
+                onChange={(e) => setTyped(e.target.value)}
+                onBlur={() => setTyped(null)}
+                onKeyDown={escape}
+                spellCheck={false}
+                aria-invalid={typed !== null && typed.trim() !== '' && !sitePath(typed) ? 'true' : undefined}
+              />
+            </form>
+          )}
+          <Tooltip label="Reload">
+            <button type="button" className="icon-btn" onClick={reload} disabled={!ready || (!src && !component)} aria-label="Reload the preview">
+              <RefreshCw aria-hidden="true" />
+            </button>
           </Tooltip>
-        ) : (
-          <form className="cw-preview-address grow" onSubmit={go}>
-            <Globe aria-hidden="true" />
-            <input
-              className="input input-sm mono"
-              aria-label="Preview address"
-              placeholder="/about"
-              aria-description="An address of the site, such as /about. Press Enter to show it."
-              value={typed ?? where}
-              onFocus={() => setTyped(where)}
-              onChange={(e) => setTyped(e.target.value)}
-              onBlur={() => setTyped(null)}
-              onKeyDown={escape}
-              spellCheck={false}
-              aria-invalid={typed !== null && typed.trim() !== '' && !sitePath(typed) ? 'true' : undefined}
-            />
-          </form>
-        )}
-        <Tooltip label="Reload">
-          <button type="button" className="icon-btn" onClick={reload} disabled={!ready || (!src && !component)} aria-label="Reload the preview">
-            <RefreshCw aria-hidden="true" />
-          </button>
-        </Tooltip>
-      </div>
-      <div className="cw-preview-frame">
-        {runtime.state !== 'ready' ? (
-          <PreviewState runtime={runtime} />
-        ) : problem ? (
-          <p className="cw-preview-note" role="alert">
-            <TriangleAlert aria-hidden="true" /> {problem}
-          </p>
-        ) : !src ? (
-          <p className="cw-preview-note">
-            <Spinner decorative /> Preparing the preview…
-          </p>
-        ) : (
-          <>
-            {/* Named before it loads, so its page knows from its first moment that it does not speak for the canvas. */}
-            <iframe key={load} ref={frame} name={session} title={component ? `${component.name} preview` : 'Page preview'} src={src} sandbox="allow-scripts allow-same-origin allow-forms" />
-            {loadFailed && (
-              <p className="cw-preview-note over" role="alert">
-                <TriangleAlert aria-hidden="true" /> This address did not load. Check the preview log below, then reload.
-              </p>
-            )}
-          </>
-        )}
+        </div>
+        <div className="cw-preview-frame">
+          {runtime.state !== 'ready' ? (
+            <PreviewState runtime={runtime} />
+          ) : problem ? (
+            <p className="cw-preview-note" role="alert">
+              <TriangleAlert aria-hidden="true" /> {problem}
+            </p>
+          ) : !src ? (
+            <p className="cw-preview-note">
+              <Spinner decorative /> Preparing the preview…
+            </p>
+          ) : (
+            <>
+              {/* Named before it loads, so its page knows from its first moment that it does not speak for the canvas. */}
+              <iframe key={load} ref={frame} name={session} title={component ? `${component.name} preview` : 'Page preview'} src={src} sandbox="allow-scripts allow-same-origin allow-forms" />
+              {loadFailed && (
+                <p className="cw-preview-note over" role="alert">
+                  <TriangleAlert aria-hidden="true" /> This address did not load. Check the preview log below, then reload.
+                </p>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </section>
   );

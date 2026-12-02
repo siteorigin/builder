@@ -7,3 +7,9 @@ export { frameTextFocus, inlineEdit, stepVisitor } from './panels/Canvas';
 export { cancelComponentPreviews, runComponentPreviews, runInspection } from './lib/inspect';
 export { forgetCopy } from './lib/clipboard';
 export { runPreviewControl } from './lib/preview-control';
+
+import { applyOperations } from '@engine/apply';
+import { provideEditing } from './store';
+
+// The engine's editing, for what the store reads back of a save once a project is open: never part of Welcome's launch.
+provideEditing(applyOperations);

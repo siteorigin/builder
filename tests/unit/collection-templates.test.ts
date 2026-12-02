@@ -15,7 +15,9 @@ import { GenerationCache } from '@generator/cache';
 import { missingSectionLinks, publicationPlan } from '@generator/checks';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import { entryMetadata } from '@generator/seo-metadata';
-import { entryFieldSchemas, entryFieldValue, readingMinutes } from '@shared/entry-fields';
+import { entryFieldSchema, entryFieldSchemas, entryFieldValue, readingMinutes } from '@shared/entry-fields';
+import { rowFieldSchemas, rowFieldValue } from '@shared/collection-rows';
+import { generatedWithSources, publicationState } from '../../src/main/publication';
 import { keepTemplateValid, sampleEntries, shownView, viewAt } from '../../src/renderer/src/lib/template-view';
 import { keepViewValid, parseCtx, treeFor } from '../../src/renderer/src/lib/model';
 import { removeRendered, serverHtml } from './generated-site';
@@ -116,6 +118,30 @@ describe('a collection layout', () => {
     expect(page).not.toContain('{"winter-workshop"}');
   });
 
+  it('#3054: shows a synced entry’s ID in its source where a text is bound to it, empty for a local entry, on every website made', () => {
+    let s = blog();
+    const shown = bound(s, 'excerpt');
+    // A binding a local collection does not offer, but reads: it outlives a detach.
+    s = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: shown.id, field: 'text', binding: { $entry: 'externalId' } });
+    expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
+    const local = pageOf(generateProject(publishedState(s)), 'winter-workshop');
+    // Synced, as a sync leaves it: the winter post came from the source, the spring one did not.
+    s = structuredClone(s);
+    s.collections.posts.settings.sourceId = 'shop';
+    s.collections.posts.entries.en_winter.source = { sourceId: 'shop', externalId: ' gid://shop/Product/42 ', syncedAt: '2026-01-14T00:00:00Z', contentHash: 'abc' };
+    // (The source's own settings are left out here: only the binding is in question.)
+    expect(validateState(s).filter((d) => d.severity === 'error' && d.code !== 'SOURCE_ATTACHMENT')).toEqual([]);
+    const live = publishedState(s);
+    for (const files of [generateProject(live), generateProject(generatedWithSources(publicationState(s), live))]) {
+      // As the source gives it, never trimmed.
+      expect(pageOf(files, 'winter-workshop')).toContain('{" gid://shop/Product/42 "}');
+      expect(pageOf(files, 'spring-open-studio')).not.toContain('gid://shop');
+    }
+    // The publication's documents keep no source, but its pages were made with the IDs.
+    expect(JSON.stringify(publicationState(s))).not.toContain('gid://shop');
+    expect(local).not.toContain('gid://shop');
+  });
+
   it('writes the editor’s identity for the layout’s elements in the preview, and nothing of it in the website', () => {
     const s = blog();
     const dev = pageOf(generateProject(s, { instrument: true }), 'winter-workshop');
@@ -141,6 +167,18 @@ describe('entry fields', () => {
     expect(fields.slug.required).toBe(true);
     expect(Object.keys(fields).indexOf('slug')).toBe(Object.keys(fields).indexOf('title') + 1);
     expect(entryFieldValue({ ...read('en_winter'), entry: { ...c.entries.en_winter, slug: 'renamed' } }, 'slug')).toBe('renamed');
+    // #3054: a local collection reads a synced entry's ID as empty, and does not offer it; a synced one offers it, read-only text.
+    expect(entryFieldValue(read('en_winter'), 'externalId')).toBe('');
+    expect(Object.hasOwn(fields, 'externalId')).toBe(false);
+    expect(Object.hasOwn(rowFieldSchemas(c), 'externalId')).toBe(false);
+    expect(entryFieldSchema(c, 'externalId')).toMatchObject({ type: 'string', label: 'External ID' });
+    const synced = { ...c, settings: { ...c.settings, sourceId: 'shop' }, entries: { ...c.entries, en_winter: { ...c.entries.en_winter, source: { sourceId: 'shop', externalId: ' prod_42 ', syncedAt: '2026-01-14T00:00:00Z', contentHash: 'abc' } } } };
+    expect(Object.keys(entryFieldSchemas(synced)).indexOf('externalId')).toBe(Object.keys(entryFieldSchemas(synced)).indexOf('slug') + 1);
+    expect(entryFieldSchemas(synced).externalId.required).toBeUndefined();
+    expect(rowFieldSchemas(synced).externalId).toMatchObject({ type: 'string' });
+    expect(entryFieldValue({ ...read('en_winter'), collection: synced, entry: synced.entries.en_winter }, 'externalId')).toBe(' prod_42 ');
+    expect(rowFieldValue(s, synced, synced.entries.en_winter, 'externalId')).toBe(' prod_42 ');
+    expect(rowFieldValue(s, synced, c.entries.en_spring, 'externalId')).toBe('');
     expect(entryFieldValue(read('en_winter'), 'field.price')).toBe('Free');
     expect(entryFieldValue(read('en_spring'), 'field.price')).toBe('£10');
     expect(entryFieldValue(read('en_spring'), 'featuredImage')).toEqual({ assetId: null, alt: '' });

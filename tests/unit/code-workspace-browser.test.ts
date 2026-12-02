@@ -11,13 +11,16 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations, sourceHash } from '@engine/apply';
+// Bundled through vite below; imported too, so a change to the endpoint tools selects this test (`vitest --changed`).
+import '../../src/renderer/src/panels/WorkspaceEndpoint.tsx?raw';
+import '../../src/renderer/src/panels/EndpointTools.tsx?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://workspace.test';
 const PREVIEW = 'http://127.0.0.1:47123';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 /** The app's own stylesheets, in its cascade order, for the tests that measure the layout. */
-const CSS = ['@layer tokens, reset, base, primitives, layout, components;', ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/SourceModal.css', 'panels/PropSchemaEditor.css', 'panels/CodeWorkspace.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))].join('\n');
+const CSS = ['@layer tokens, reset, base, primitives, layout, components;', ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/SiteStyles.css', 'panels/SourceModal.css', 'panels/PropSchemaEditor.css', 'panels/CodeWorkspace.css', 'panels/EndpointsPanel.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))].join('\n');
 
 const ENTRY = [
   "import { createElement as h, Fragment } from 'react';",
@@ -91,8 +94,24 @@ const BRIDGE = `
     openInEditor: async (opening, target) => (window.__calls.push(['editor', target, opening]), { ok: true }),
     checks: async () => [],
     runCheck: async (opening, task) => (window.__calls.push(['run', task]), { ok: true, run: { runId: 'r1', task, opening, status: 'running', lines: [], problems: [], startedAt: 1 } }),
-    previewLog: async () => []
+    previewLog: async () => [],
+    sendEndpointRequest: async (request, opening, id) => {
+      window.__calls.push(['send', request, opening]);
+      window.__sentIds = [...(window.__sentIds || []), id];
+      if (window.__holdSend) await new Promise((done) => { window.__holdSend = false; window.__releaseSend = done; });
+      return { ok: true, status: 201, statusText: 'Created', ms: 3, headers: [['content-type', 'application/json']], body: '{"hello":"world"}', truncated: false };
+    },
+    stopEndpointRequest: async (id) => void window.__calls.push(['stop', id]),
+    endpointEnvironment: async () => ({ ok: true, environment: { variables: window.__vars, declarations: 'managed' } }),
+    changeEndpointVariable: async (change, opening) => {
+      window.__calls.push(['env', change, opening]);
+      const was = window.__vars.find((v) => v.name === change.name);
+      const next = { name: change.name, declared: change.declare ?? was?.declared ?? false, local: change.value === undefined ? (was?.local ?? false) : change.value !== null };
+      window.__vars = [...window.__vars.filter((v) => v.name !== change.name), next];
+      return { ok: true, environment: { variables: window.__vars, declarations: 'managed' } };
+    }
   };
+  window.__vars = [{ name: 'SEARCH_API_KEY', declared: true, local: false }];
   const project = new Proxy({}, { get: (_, key) => answers[key] ?? any('project.' + String(key)) });
   const on = (channel, cb) => ((window.__listeners[channel] = [...(window.__listeners[channel] || []), cb]), () => (window.__listeners[channel] = window.__listeners[channel].filter((c) => c !== cb)));
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'on' ? on : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any(String(key))) });
@@ -375,6 +394,167 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await openFile('+server.js');
     expect(await page.getByRole('tab', { name: 'Tests' }).getAttribute('aria-selected')).toBe('true');
     expect(await page.locator('.cw-preview iframe').getAttribute('data-kept')).toBe('yes');
+  });
+
+  it('tests the endpoint open, and sets the variables it reads, beside its code (#3056)', async () => {
+    const files = {
+      'src/lib/util.js': { text: 'export const a = 1;\n', hash: 'h-util' },
+      'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' },
+      'src/routes/api/(forms)/book/+server.ts': { text: 'export async function POST() {}\n', hash: 'h-book' }
+    };
+    await open({ files, styles: true });
+    // A file that is not an endpoint keeps the page preview alone.
+    await openFile('util.js');
+    expect(await page.getByRole('tablist', { name: 'Endpoint tools' }).count()).toBe(0);
+    await page.evaluate(`document.querySelector('.cw-preview iframe').dataset.kept = 'yes'`);
+    await openFile('+server.js');
+    const tools = page.getByRole('tablist', { name: 'Endpoint tools' });
+    expect(await tools.getByRole('tab', { name: 'Request' }).getAttribute('aria-selected')).toBe('true');
+    const pane = page.locator('.cw-preview');
+    const address = pane.getByRole('textbox', { name: 'Address and query' });
+    expect(await address.inputValue()).toBe('/api/hello');
+    expect(await pane.getByRole('combobox', { name: 'Method' }).inputValue()).toBe('GET');
+    // The page preview is a tab of its own now, its frame kept, not loaded again.
+    expect(await pane.locator('iframe').isVisible()).toBe(false);
+    expect(await pane.locator('iframe').getAttribute('data-kept')).toBe('yes');
+    await address.fill('/api/hello?name=Ada');
+    await pane.getByRole('button', { name: 'Send' }).click();
+    await pane.locator('.ep-code', { hasText: '201 Created' }).waitFor();
+    // JSON laid out to read.
+    expect(await pane.getByLabel('Response body').textContent()).toBe('{\n  "hello": "world"\n}');
+    expect((await calls()).filter((c) => c[0] === 'send')).toEqual([['send', { method: 'GET', path: '/api/hello?name=Ada', headers: [['content-type', 'application/json']] }, 'w1']]);
+
+    // Another endpoint (in a group, left out of its address): the tester moves to it and the method it answers; nothing
+    // was under way, so nothing is called off.
+    await openFile('+server.ts');
+    await expect.poll(() => address.inputValue()).toBe('/api/book');
+    await expect.poll(() => pane.getByRole('combobox', { name: 'Method' }).inputValue()).toBe('POST');
+    expect((await calls()).some((c) => c[0] === 'stop')).toBe(false);
+    // Back again: what was typed for it is still there.
+    await openFile('+server.js');
+    await expect.poll(() => address.inputValue()).toBe('/api/hello?name=Ada');
+    // Its handlers follow the code as saved: GET made POST, the method follows.
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+    await page.keyboard.type('export function POST() {}');
+    await save(page);
+    await page.getByText('Saved to the file. The preview shows it.').waitFor();
+    await expect.poll(() => pane.getByRole('combobox', { name: 'Method' }).inputValue()).toBe('POST');
+    // Changed on disk by another editor while edited here: the tester follows the code on disk, which the preview runs.
+    await page.locator('.cm-content').click();
+    await page.keyboard.type(' // mine');
+    await page.evaluate(`window.__files['src/routes/api/hello/+server.js'] = { text: 'export function PUT() {}\\n', hash: 'h-theirs' }; window.dispatchEvent(new Event('focus'))`);
+    await page.getByRole('alert').filter({ hasText: 'This file changed on disk since you started editing it.' }).waitFor();
+    await expect.poll(() => pane.getByRole('combobox', { name: 'Method' }).inputValue()).toBe('PUT');
+    await page.getByRole('button', { name: 'Use the newer version' }).click();
+    await page.locator('.code-chip.unsaved').waitFor({ state: 'detached' });
+    // A save loads the page preview again (its frame new), as for any file: marked again to see the tabs keep it.
+    await pane.locator('iframe').waitFor({ state: 'attached' });
+    await page.evaluate(`document.querySelector('.cw-preview iframe').dataset.kept = 'yes'`);
+
+    // The variables: names and whether each has a value here, a value typed but never shown.
+    await tools.getByRole('tab', { name: 'Variables' }).click();
+    const vars = pane.getByRole('list', { name: 'Environment variables' });
+    const state = () => vars.locator('.ep-var', { hasText: 'SEARCH_API_KEY' }).locator('.ep-var-state').textContent();
+    expect(await state()).toBe('Not set on this computer');
+    await vars.getByRole('button', { name: 'Set value' }).click();
+    const value = pane.getByLabel('Value of SEARCH_API_KEY');
+    expect(await value.getAttribute('type')).toBe('password');
+    await value.fill('sk-secret');
+    await pane.getByRole('button', { name: 'Save value' }).click();
+    await expect.poll(state).toBe('Set on this computer');
+    // The value is gone from the screen once saved: the form closes, and opens again empty.
+    expect(await value.count()).toBe(0);
+    expect(await page.evaluate(`[...document.querySelectorAll('.cw-preview input')].some((i) => i.value === 'sk-secret')`)).toBe(false);
+    await vars.getByRole('button', { name: 'Change value' }).click();
+    expect(await value.inputValue()).toBe('');
+    await vars.getByRole('button', { name: 'Change value' }).click();
+    await vars.getByRole('button', { name: 'Clear value' }).click();
+    await expect.poll(state).toBe('Not set on this computer');
+    // Every other copy of the variables (Site settings, behind the workspace) is told to read them again.
+    await page.evaluate(`window.__envChanged = 0; window.addEventListener('siteorigin:endpoint-env-changed', () => window.__envChanged++)`);
+    await pane.getByLabel('Variable name').fill('MAIL_TOKEN');
+    await pane.getByRole('button', { name: 'Add variable' }).click();
+    await vars.getByText('MAIL_TOKEN').waitFor();
+    expect(await page.evaluate('window.__envChanged')).toBe(1);
+    expect((await calls()).filter((c) => c[0] === 'env')).toEqual([
+      ['env', { name: 'SEARCH_API_KEY', value: 'sk-secret' }, 'w1'],
+      ['env', { name: 'SEARCH_API_KEY', value: null }, 'w1'],
+      ['env', { name: 'MAIL_TOKEN', declare: true }, 'w1']
+    ]);
+    // Publish to web is named, not a way out of the workspace and its unsaved work.
+    expect(await pane.getByTestId('ep-env-publish').count()).toBe(0);
+    // The tools fit the pane: nothing reaches past its sides.
+    const box = (await pane.boundingBox())!;
+    for (const el of await pane.locator('.cw-side-panel:not([hidden]) .ep-var, .cw-side-tabs').all()) {
+      const b = (await el.boundingBox())!;
+      expect(b.x).toBeGreaterThanOrEqual(box.x - 0.5);
+      expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
+    }
+
+    // The page tab shows the same frame.
+    await tools.getByRole('tab', { name: 'Page' }).click();
+    await pane.locator('iframe').waitFor({ state: 'visible' });
+    expect(await pane.locator('iframe').getAttribute('data-kept')).toBe('yes');
+    // A variable declared meanwhile elsewhere (the assistant) is there on coming back to the variables.
+    await page.evaluate(`window.__vars = [...window.__vars, { name: 'DECLARED_ELSEWHERE', declared: true, local: false }]`);
+    await tools.getByRole('tab', { name: 'Variables' }).click();
+    await vars.getByText('DECLARED_ELSEWHERE').waitFor();
+    // Read only (another window took the project over): the variables can no longer be changed.
+    await page.evaluate(`window.__readOnly('Another window has this project open.')`);
+    await expect.poll(() => pane.getByRole('button', { name: 'Add variable' }).count()).toBe(0);
+    expect(await vars.getByRole('button', { name: 'Set value' }).count()).toBe(0);
+  });
+
+  it('calls off only its own request still under way when the endpoint or the workspace goes (#3056)', async () => {
+    await open();
+    await openFile('+server.js');
+    const pane = page.locator('.cw-preview');
+    await page.evaluate('window.__holdSend = true');
+    await pane.getByRole('button', { name: 'Send' }).click();
+    await pane.getByRole('button', { name: 'Stop' }).waitFor();
+    // Another file opened: the endpoint's tools go, and its request with them.
+    await openFile('util.js');
+    await expect.poll(async () => (await calls()).filter((c) => c[0] === 'stop').length).toBe(1);
+    // By the id it was sent with, so a request another tester sent is never the one stopped.
+    const [sentId] = (await page.evaluate('window.__sentIds')) as string[];
+    expect(sentId).toBeTruthy();
+    expect((await calls()).find((c) => c[0] === 'stop')).toEqual(['stop', sentId]);
+    await page.evaluate('window.__releaseSend()');
+    await openFile('+server.js');
+    await pane.getByRole('button', { name: 'Send' }).waitFor();
+    expect(await pane.locator('.ep-answer').count()).toBe(0);
+    await openFile('util.js');
+    await page.waitForTimeout(200);
+    expect((await calls()).filter((c) => c[0] === 'stop').length).toBe(1);
+  });
+
+  it('calls off its request still under way when another endpoint is opened, and drops its answer (#3056)', async () => {
+    await open({ files: { 'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-hello' }, 'src/routes/api/book/+server.ts': { text: 'export function POST() {}\n', hash: 'h-book' } } });
+    await openFile('+server.js');
+    const pane = page.locator('.cw-preview');
+    await page.evaluate('window.__holdSend = true');
+    await pane.getByRole('button', { name: 'Send' }).click();
+    await pane.getByRole('button', { name: 'Stop' }).waitFor();
+    await openFile('+server.ts');
+    await expect.poll(() => pane.getByRole('textbox', { name: 'Address and query' }).inputValue()).toBe('/api/book');
+    const [sentId] = (await page.evaluate('window.__sentIds')) as string[];
+    await expect.poll(async () => (await calls()).filter((c) => c[0] === 'stop')).toEqual([['stop', sentId]]);
+    // The answer to the request left behind never shows for this one.
+    await page.evaluate('window.__releaseSend()');
+    await page.waitForTimeout(200);
+    expect(await pane.locator('.ep-answer').count()).toBe(0);
+    await pane.getByRole('button', { name: 'Send' }).waitFor();
+    // Stop drops a late answer too, and says it was stopped.
+    await page.evaluate('window.__holdSend = true');
+    await pane.getByRole('button', { name: 'Send' }).click();
+    await pane.getByRole('button', { name: 'Stop' }).click();
+    await page.evaluate('window.__releaseSend()');
+    await pane.getByText('The request was stopped.').waitFor();
+    await page.waitForTimeout(200);
+    expect(await pane.locator('.ep-answer').count()).toBe(0);
+    const ids = (await page.evaluate('window.__sentIds')) as string[];
+    expect(new Set(ids).size).toBe(2);
   });
 
   it('keeps a removed component’s code on screen to copy, and asks before it goes', async () => {
