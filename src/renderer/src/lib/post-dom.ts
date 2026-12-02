@@ -15,6 +15,7 @@ import { entryRoute } from '@shared/collections';
 import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS } from '@engine/values';
 import { pastedMarkdownHtml } from '@shared/markdown-html';
 import { articleLinks, KEPT_LINK } from './article-links';
+import { wordCount } from '@shared/entry-fields';
 import { assetUrl } from './model';
 
 /** The class a check list carries, as the site's own lists do. */
@@ -241,6 +242,14 @@ function toDom(n: Node): RichDomNode | null {
  */
 export function readArticle(root: HTMLElement, state: ProjectState): RichText {
   return readText(root, () => articleDom(root), state);
+}
+
+/**
+ * The words the writer's text holds, counted as the site counts them for its reading time. Unlike readArticle, it
+ * changes nothing: links made in the writer are left to take their destinations when the text is next read to save.
+ */
+export function articleWords(root: HTMLElement, state: ProjectState): number {
+  return wordCount(blocksFromDom(articleDom(root), state.pages, articleLinks(state)).blocks);
 }
 
 /** One block of the writer's root (see readArticle), as the blocks the text stores for it. */

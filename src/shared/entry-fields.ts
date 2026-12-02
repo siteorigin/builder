@@ -259,17 +259,21 @@ export interface EntryReadContext {
 /** How a value is wanted: as stored (`raw`: a date as YYYY-MM-DD, for conditions and `datetime`), or as shown. */
 export type EntryValueForm = 'raw' | 'shown';
 
-/** The words in a rich text value, for its reading time. */
-function wordCount(body: unknown): number {
+/** The words in a rich text value, for its reading time (and the writer's count of them). */
+export function wordCount(body: unknown): number {
   if (!Array.isArray(body) || !body.every(isRichBlock)) return 0;
   const plain = richTextToPlain(body as RichText);
   return plain.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 }
 
+/** Minutes to read `words` words at 200 words a minute, rounded up; 0 for none. */
+export function minutesForWords(words: number): number {
+  return words > 0 ? Math.max(1, Math.ceil(words / 200)) : 0;
+}
+
 /** Minutes to read `body` at 200 words a minute, rounded up; 0 for text with no words. */
 export function readingMinutes(body: unknown): number {
-  const words = wordCount(body);
-  return words ? Math.max(1, Math.ceil(words / 200)) : 0;
+  return minutesForWords(wordCount(body));
 }
 
 /** A library picture as an image value, with the library's suggested alt text; an empty image without one. */
