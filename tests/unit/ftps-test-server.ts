@@ -3,7 +3,7 @@
  * Node's own sockets, serving one folder on disk as `/`, with a certificate made for the run (self-signed, so the
  * client must be told to accept it). It records each command it was sent, and can be told to offer only plain FTP
  * (refusing AUTH TLS), to drop the connection once a number of files have been renamed into place, to refuse a rename
- * over an existing file, or to serve a new certificate. Like a single-threaded server, it takes one command at a time,
+ * over an existing file, to list a missing folder as an empty one (as Pure-FTPd does), or to serve a new certificate. Like a single-threaded server, it takes one command at a time,
  * in the order they came, across all its connections; a drop is the network going, which ends every connection open
  * then (#3290).
  */
@@ -34,6 +34,18 @@ export interface FtpsHost {
   /** Drop the connection as soon as this many more files have been renamed into place. */
   dropAfterRenames: number | null;
   renameOverwrites: boolean;
+  /** Refuse MLSD of a folder that isn't there but answer its LIST with nothing, as Pure-FTPd (cPanel's FTP server) does, and LIST a file as itself. */
+  listsMissingAsEmpty: boolean;
+  /** Folders (absolute) that refuse to be listed; their LIST is empty with listsMissingAsEmpty. */
+  unlistable: string[];
+  /** The folder (absolute) an account signs in to. */
+  home: string;
+  /** Refuse PWD. */
+  refusePwd: boolean;
+  /** Have no MLSD, as vsftpd doesn't: only LIST. */
+  noMlsd: boolean;
+  /** Refuse to change to this folder (absolute). */
+  refuseCwdTo: string | null;
   /** Refuse the next rename to this path (as sent, `folder/file`), once. */
   failRenameTo: string | null;
   /** Drop the connection once this many more bytes of uploaded (`.so-part`) files have been received, keeping them. */
@@ -101,6 +113,12 @@ export async function startFtpsHost(opts: { username?: string; password?: string
     refuseProtP: false,
     dropAfterRenames: null,
     renameOverwrites: true,
+    listsMissingAsEmpty: false,
+    unlistable: [],
+    home: '/',
+    refusePwd: false,
+    noMlsd: false,
+    refuseCwdTo: null,
     failRenameTo: null,
     dropAfterBytes: null,
     received: new Map(),
@@ -156,7 +174,7 @@ export async function startFtpsHost(opts: { username?: string; password?: string
     let prot = false;
     let renameFrom: string | null = null;
     let dropped = false;
-    const cwd = '/';
+    let cwd = host.home;
     const cut = () => {
       cuts.delete(cut);
       dropped = true;
@@ -239,7 +257,8 @@ export async function startFtpsHost(opts: { username?: string; password?: string
         reply('221 Bye');
         return void socket.end();
       }
-      if (cmd === 'FEAT') return reply('211-Features:\r\n MLST type*;size*;\r\n UTF8\r\n211 End');
+      if (cmd === 'FEAT') return reply(`211-Features:\r\n${host.noMlsd ? '' : ' MLST type*;size*;\r\n'} UTF8\r\n211 End`);
+      if (cmd === 'MLSD' && host.noMlsd) return reply('500 Unknown command');
       if (cmd === 'OPTS' || cmd === 'TYPE' || cmd === 'STRU') return reply('200 OK');
       if (cmd === 'PBSZ') return reply(tls ? '200 PBSZ=0' : '503 AUTH first');
       if (cmd === 'PROT') {
@@ -248,7 +267,14 @@ export async function startFtpsHost(opts: { username?: string; password?: string
         return reply('200 Protection level set');
       }
       if (!authed) return reply('530 Please sign in');
-      if (cmd === 'PWD') return reply(`257 "${cwd}"`);
+      if (cmd === 'PWD') return reply(host.refusePwd ? '550 Refused' : `257 "${cwd}"`);
+      if (cmd === 'CWD') {
+        const to = posix.resolve(cwd, arg);
+        const st = await fs.stat(onDisk('/', to)).catch(() => null);
+        if (!st?.isDirectory() || host.refuseCwdTo === to) return reply(`550 Can't change directory to ${arg}: No such file or directory`);
+        cwd = to;
+        return reply(`250 OK. Current directory is ${cwd}`);
+      }
       if (cmd === 'EPSV') return reply(`229 Entering Extended Passive Mode (|||${await openPassive()}|)`);
       if (cmd === 'PASV') {
         const port = await openPassive();
@@ -256,14 +282,15 @@ export async function startFtpsHost(opts: { username?: string; password?: string
       }
       if (cmd === 'MLSD' || cmd === 'LIST') {
         const path = onDisk(cwd, arg.replace(/^-a\s*/, '') || '.');
-        const st = await fs.stat(path).catch(() => null);
-        if (!st?.isDirectory()) return reply('550 No such folder');
+        const hidden = host.unlistable.some((dir) => onDisk('/', dir) === path);
+        const st = hidden ? null : await fs.stat(path).catch(() => null);
+        if (!st?.isDirectory() && !(host.listsMissingAsEmpty && cmd === 'LIST')) return reply('550 No such folder');
         const data = await takeData();
         if (!data) return;
         reply('150 Listing');
         const lines: string[] = [];
-        for (const name of await fs.readdir(path)) {
-          const s = await fs.lstat(join(path, name));
+        for (const name of st?.isDirectory() ? await fs.readdir(path) : st ? [posix.basename(arg)] : []) {
+          const s = await fs.lstat(st?.isDirectory() ? join(path, name) : path);
           lines.push(`type=${s.isDirectory() ? 'dir' : 'file'};size=${s.size}; ${name}`);
         }
         data.end(lines.map((l) => `${l}\r\n`).join(''));

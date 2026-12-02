@@ -38,7 +38,7 @@ function digests(dir) {
 }
 
 /** The file Test and connect puts in the folder and deletes again (#3161). */
-const WRITE_TEST = '.siteorigin-write-test-';
+const WRITE_TEST = 'siteorigin-write-test-';
 
 /** The files sent to public_html in the requests from `from` on, by the path each was for, the record and Test and connect's file left out. */
 const sentFrom = (from) =>
@@ -197,6 +197,21 @@ try {
       const b = (await hosting('hostingBinding', 'static')).binding;
       assert.deepEqual([b.server.protocol, b.server.port, b.siteId, b.server.trustedFingerprint], ['ftps', ftps.port, 'public_html', ftps.fingerprint]);
     });
+
+    step('FTPS: a folder typed that isn’t there is offered to be made, and is made and saved at the author’s word');
+    ftps.listsMissingAsEmpty = true;
+    // The save before folds the destinations once it is done with.
+    await dialog.getByRole('button', { name: 'Change where it publishes' }).waitFor({ state: 'visible', timeout: 30000 });
+    await openPublishDestinations(dialog);
+    await panel.getByRole('button', { name: 'Change', exact: true }).click();
+    await panel.getByLabel('Folder', { exact: true }).fill('public_html/ftps-test');
+    await panel.getByRole('button', { name: 'Save changes' }).click();
+    const offer = panel.getByTestId('web-server-make-folder');
+    await eventually(async () => assert.match(await offer.innerText(), /public_html\/ftps-test isn’t on the server yet\./), 30000);
+    assert.equal(existsSync(join(ftps.root, 'public_html', 'ftps-test')), false, 'nothing is made before the author says so');
+    await offer.getByRole('button', { name: 'Make it and connect' }).click();
+    await eventually(async () => assert.equal((await hosting('hostingBinding', 'static')).binding.siteId, 'public_html/ftps-test'), 30000);
+    assert.equal(existsSync(join(ftps.root, 'public_html', 'ftps-test')), true);
   } else console.log('FTPS skipped: openssl is not available to make a certificate');
 
   assert.deepEqual(errors, [], 'no page errors');

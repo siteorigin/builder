@@ -87,7 +87,7 @@ import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFi
 import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import { connectWebServer } from './hosting/web-server-connect';
 import { publicUrl, siteMount } from '@shared/public-url';
-import { credentialSecrets, listWebServerFolders, reasonOf, testWebServer, WebServerError, type WebServerConnector } from './hosting/web-server';
+import { credentialSecrets, listWebServerFolders, MissingFolderError, reasonOf, testWebServer, WebServerError, type WebServerConnector } from './hosting/web-server';
 import { WEB_SERVER_BACKUPS_DIR } from './hosting/web-server-backup';
 import { createWebServerCredentialStore, WEB_SERVER_CREDENTIALS_FILE, webServerCredentialOk, type WebServerCredential, type WebServerCredentialOwner, type WebServerCredentialStore } from './hosting/web-server-credentials';
 import { createWebServerHost, WEB_SERVER_CAPABILITIES, WEB_SERVER_OUTCOME_UNKNOWN, webServerTarget, type WebServerHostAdapter } from './hosting/web-server-host';
@@ -10239,7 +10239,10 @@ export class Controller {
         if (this.webServerBrowseTrust.get(endpoint)?.fingerprint !== identity.fingerprint) this.webServerBrowseTrust.delete(endpoint);
         return { ok: false, code: 'untrusted-server', message: reasonOf(e, testSecrets), identity };
       }
-      if (e instanceof HostingError) return { ok: false, code: e.code, message: reasonOf(e, testSecrets) };
+      // A message of the app's own, with the server's reply last and already cut short: room for a long folder's name too.
+      const message = reasonOf(e, testSecrets, 2500);
+      if (e instanceof MissingFolderError) return { ok: false, code: 'not-found', message, canMakeFolder: true };
+      if (e instanceof HostingError) return { ok: false, code: e.code, message };
       return { ok: false, code: 'failed', message: 'The web server could not be reached.' };
     }
     if (signal.aborted || this.closing || this.session !== s) return closed;

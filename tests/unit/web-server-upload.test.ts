@@ -4,7 +4,7 @@
  * the host key and certificate checks, and plain FTP refused.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -62,8 +62,15 @@ function tree(dir: string, rel = ''): string[] {
 }
 
 const protocols = [
-  { protocol: 'sftp' as const, start: async () => Object.assign(await startSftpHost(), { protocol: 'sftp' as const }) },
-  ...(FTPS_HOST_AVAILABLE ? [{ protocol: 'ftps' as const, start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const }) }] : [])
+  { server: 'SFTP', protocol: 'sftp' as const, start: async () => Object.assign(await startSftpHost(), { protocol: 'sftp' as const }) },
+  ...(FTPS_HOST_AVAILABLE
+    ? [
+        { server: 'FTPS', protocol: 'ftps' as const, start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const }) },
+        // As cPanel's FTP server answers (#3293): a folder that isn't there is listed as an empty one.
+        { server: 'FTPS on Pure-FTPd', protocol: 'ftps' as const, start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const, listsMissingAsEmpty: true }) },
+        { server: 'FTPS with only LIST', protocol: 'ftps' as const, start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const, listsMissingAsEmpty: true, noMlsd: true }) }
+      ]
+    : [])
 ];
 
 let hosts: Host[] = [];
@@ -72,7 +79,7 @@ afterEach(async () => {
   hosts = [];
 });
 
-describe.each(protocols)('uploading a site over $protocol', ({ protocol, start }) => {
+describe.each(protocols)('uploading a site over $server', ({ protocol, start }) => {
   const open = async () => {
     const host = (await start()) as Host;
     hosts.push(host);
@@ -341,6 +348,39 @@ describe.each(protocols)('uploading a site over $protocol', ({ protocol, start }
     const host = await open();
     const e = await failure(upload(host, build(v1), { target: { port } }));
     expect(e.step).toBe('connect');
+  });
+});
+
+describe.runIf(FTPS_HOST_AVAILABLE)('a first publish into folders that aren’t there, over FTPS (#3293)', () => {
+  it('makes each one, below a folder that is there and can’t be listed', async () => {
+    const host = await startFtpsHost();
+    hosts.push(Object.assign(host, { protocol: 'ftps' as const, listsMissingAsEmpty: true, unlistable: ['/account'] }));
+    mkdirSync(join(host.root, 'account'));
+    const target: WebServerTarget = { protocol: 'ftps', host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: '/account/clients/site', trustedFingerprint: host.fingerprint };
+    const result = await uploadToWebServer({ target, files: build({ 'index.html': '<h1>Home</h1>' }), signal: new AbortController().signal }, connectWebServer);
+    expect(result.uploaded).toBe(1);
+    expect(readFileSync(join(host.root, 'account/clients/site/index.html'), 'utf8')).toBe('<h1>Home</h1>');
+  });
+
+  it('stops before it replaces a site in a folder that takes files and won’t list them', async () => {
+    const host = await startFtpsHost();
+    hosts.push(Object.assign(host, { protocol: 'ftps' as const, listsMissingAsEmpty: true, noMlsd: true, unlistable: ['/public_html'] }));
+    mkdirSync(join(host.root, 'public_html'));
+    writeFileSync(join(host.root, 'public_html/index.html'), 'old');
+    const target: WebServerTarget = { protocol: 'ftps', host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'public_html', trustedFingerprint: host.fingerprint };
+    const publish = () => uploadToWebServer({ target, files: build({ 'index.html': '<h1>Home</h1>' }), signal: new AbortController().signal, existingSite: { replace: false, backup: async () => {} } }, connectWebServer);
+    await expect(publish()).rejects.toThrow('takes files, but the server doesn’t list them');
+    expect(readdirSync(join(host.root, 'public_html'))).toEqual(['index.html']);
+    expect(readFileSync(join(host.root, 'public_html/index.html'), 'utf8')).toBe('old');
+    // One that is empty and lists what it takes is published to.
+    host.unlistable = [];
+    rmSync(join(host.root, 'public_html/index.html'));
+    expect((await publish()).uploaded).toBe(1);
+    expect(readdirSync(join(host.root, 'public_html')).filter((n) => n.startsWith('siteorigin-write-test-'))).toEqual([]);
+    // A test file a dropped connection left there goes with the next publish.
+    writeFileSync(join(host.root, 'public_html/siteorigin-write-test-0123456789abcdef'), 'left');
+    await publish();
+    expect(readdirSync(join(host.root, 'public_html')).sort()).toEqual([PUBLISH_RECORD, 'index.html']);
   });
 });
 

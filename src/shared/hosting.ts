@@ -761,6 +761,17 @@ export interface WebServerTrustFailure {
 }
 
 /**
+ * A web server folder that isn't there, in a folder that is (#3293): Test and connect makes it when it is asked again
+ * with `makeFolder`. Nothing was changed.
+ */
+export interface WebServerMissingFolderFailure {
+  ok: false;
+  code: 'not-found';
+  message: string;
+  canMakeFolder: true;
+}
+
+/**
  * A web server folder that already holds a website Builder didn't put there (#2659), found before its first upload:
  * `found`, what showed it (`index.php`, `wp-config.php`, `index.html`). Nothing was changed. The author publishes into
  * a subfolder instead, or confirms replacing it (HostingPublishRequest.replaceSite), which first backs up the files it
@@ -803,8 +814,9 @@ export interface WebServerBindingRequest {
    */
   trustedFingerprint?: string;
   /**
-   * Make the folder when it isn't there and its parent is (#3161): set only for a subfolder the author was asked to
-   * choose beside a website already in the folder. Otherwise a folder that isn't there is refused (`not-found`).
+   * Make the folder when it isn't there and its parent is (#3161): set for a subfolder the author was asked to choose
+   * beside a website already in the folder, and when the author says to make one that was refused as missing (#3293).
+   * Otherwise a folder that isn't there is refused (`not-found`, with `canMakeFolder` when it can be made).
    */
   makeFolder?: true;
 }
@@ -815,7 +827,7 @@ export interface WebServerBindingRequest {
  * about. `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it, and
  * nothing was saved; saving again with its fingerprint accepts it.
  */
-export type WebServerBindingResult = { ok: true; binding: HostingBinding; existingSite: boolean } | HostingFailure | WebServerTrustFailure;
+export type WebServerBindingResult = { ok: true; binding: HostingBinding; existingSite: boolean } | HostingFailure | WebServerTrustFailure | WebServerMissingFolderFailure;
 
 /**
  * Look at the folders on the author's own web server before choosing one (#2660): the connection as the form holds it

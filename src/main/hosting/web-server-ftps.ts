@@ -11,9 +11,10 @@
  */
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
+import { posix } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import type { ConnectionOptions, PeerCertificate, TLSSocket } from 'node:tls';
-import type { Client } from 'basic-ftp';
+import type { Client, FileInfo } from 'basic-ftp';
 import { basicFtp } from '../lazy-packages';
 import { ConnectionLost, credentialSecrets, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector, type WebServerTarget } from './web-server';
 
@@ -25,6 +26,9 @@ const FTPS_CONNECTIONS = 4;
 const DROPPED = new Set([421, 425, 426]);
 /** Certificate checks the author can't accept away: a certificate past its dates is refused whatever its fingerprint. */
 const OUT_OF_DATE = new Set(['CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID']);
+
+/** Replies that mean the server doesn't take a command, or not as it was written, rather than refuse what it asks. */
+const NOT_TAKEN = new Set([500, 501, 502, 504]);
 
 /** A certificate's fingerprint, written as a host key's is: `SHA256:` and the unpadded base64 digest of its DER bytes. */
 export const certificateFingerprint = (der: Buffer): string => `SHA256:${createHash('sha256').update(der).digest('base64').replace(/=+$/, '')}`;
@@ -278,11 +282,84 @@ export function ftpsFolder(first: Client, secrets: readonly (string | undefined)
   };
   const refused = (e: unknown) => e instanceof basicFtp().FTPError && e.code >= 400;
 
+  /** The folder the account signs in to, which every relative path is read from: null when the server won't say. */
+  let home: string | null | undefined;
+  const homeFolder = async (client: Client): Promise<string | null> => {
+    if (home !== undefined) return home;
+    try {
+      const m = /"((?:[^"]|"")+)"/.exec((await call(client, () => client.send('PWD'))).message);
+      home = m ? m[1].replace(/""/g, '"') : null;
+    } catch (e) {
+      if (!refused(e)) throw e;
+      home = null;
+    }
+    return home;
+  };
+  const goBack = async (client: Client, back: string): Promise<void> => {
+    try {
+      await call(client, () => client.send(`CWD ${back}`));
+    } catch (e) {
+      client.close();
+      throw e instanceof ConnectionLost ? e : new ConnectionLost(reasonOf(e, secrets));
+    }
+  };
+  /**
+   * Run `run` from inside folder `dir`, or null when the server won't change to it. The connection is back in its home
+   * folder (`back`) afterwards, or it is closed, as every relative path would then name another place.
+   */
+  const inside = async <T>(client: Client, dir: string, back: string, run: () => Promise<T>): Promise<T | null> => {
+    try {
+      // Whole, so that no server reads a name starting with ~ as an account's home.
+      await call(client, () => client.send(`CWD ${posix.resolve('/', back, dir)}`));
+    } catch (e) {
+      if (refused(e)) return null;
+      throw e;
+    }
+    const value = await run().catch(async (e: unknown) => {
+      // The connection is gone with it, or the server refused: then it still goes back, and the refusal is the answer.
+      if (!(e instanceof ConnectionLost)) await goBack(client, back);
+      throw e;
+    });
+    await goBack(client, back);
+    return value;
+  };
+  /** Whether the server has MLSD, told by what the first connection found; each connection is set to one way of listing. */
+  let mlsd = first.availableListCommands?.includes('MLSD') ?? false;
+  /**
+   * The entries of folder `dir`, or null when it isn't there (#3293). MLSD, where the server has it, is the only listing
+   * asked for: it takes the path as it is and refuses a folder that isn't there or can't be read, where basic-ftp would
+   * then ask LIST, which Pure-FTPd (as cPanel runs) answers with an empty listing. LIST, on a server without MLSD, is
+   * asked from inside the folder, as it may read a path as a pattern, and lists a file or a folder that isn't there. The
+   * connection is this request's alone throughout, so no other one runs while it is in another folder.
+   */
+  const entriesOf = async (client: Client, dir: string): Promise<FileInfo[] | null> => {
+    const named = dir !== '.' && dir !== '/';
+    if (mlsd) {
+      client.availableListCommands = ['MLSD'];
+      try {
+        const entries = await call(client, () => client.list(dir));
+        if (entries.length || !named) return entries;
+        const back = await homeFolder(client);
+        return back === null ? entries : await inside(client, dir, back, async () => entries);
+      } catch (e) {
+        if (!(e instanceof basicFtp().FTPError && NOT_TAKEN.has(e.code))) throw e;
+        mlsd = false;
+      }
+    }
+    if (client.availableListCommands?.includes('MLSD')) client.availableListCommands = ['LIST -a', 'LIST'];
+    if (!named) return call(client, () => client.list(dir));
+    const back = await homeFolder(client);
+    // Never guessed at by LIST's own argument: what it left out could be a site there.
+    if (back === null) throw new Error('it does not say which folder the account is in');
+    return inside(client, dir, back, () => call(client, () => client.list()));
+  };
+
   return {
     parallel: FTPS_CONNECTIONS,
     async list(dir) {
       try {
-        const entries = await using((client) => call(client, () => client.list(dir)));
+        const entries = await using((client) => entriesOf(client, dir));
+        if (!entries) return null;
         const out = new Map<string, RemoteEntry>();
         for (const e of entries) {
           if (e.name === '.' || e.name === '..') continue;
