@@ -4,9 +4,11 @@ import { describe, expect, it } from 'vitest';
 describe('Posts empty state styles', () => {
   const css = readFileSync('src/renderer/src/panels/PostsPanel.css', 'utf8');
 
-  it('styles only the direct newspaper icon, not the icon inside the primary button', () => {
-    expect(css).toMatch(/^\s*\.posts-empty > svg \{[^}]*width: 20px;[^}]*color: var\(--text-3\);[^}]*\}$/m);
-    expect(css).not.toMatch(/^\s*\.posts-empty svg\b/m);
+  it('wraps its add button’s words inside the button, and leaves the icon inside that button alone', () => {
+    // The empty state is its words and its buttons, with no icon of its own: nothing restyles the button's own icon.
+    expect(css).toMatch(/^\s*\.posts-empty p \{[^}]*margin: 0 0 2px;[^}]*overflow-wrap: anywhere;[^}]*\}$/m);
+    expect(css).toMatch(/^\s*:is\(\.posts-empty, \.posts-none\) \.btn \{[^}]*max-width: 100%;[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;[^}]*\}$/m);
+    expect(css).not.toMatch(/\.posts-empty[^{,]*\bsvg\b/);
   });
 });
 
