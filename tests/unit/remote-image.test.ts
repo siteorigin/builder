@@ -1,12 +1,13 @@
 /** A picture the assistant imports from the web (#3272): what is downloaded, from where, and how it lands in the project. */
-import { afterEach, describe, expect, it } from 'vitest';
+import os from 'node:os';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { createFetchImage } from '../../src/main/sources/fetch-image';
 import { isLocalAddress } from '../../src/main/sources/protocol';
 import { MAX_IMAGE_BYTES } from '../../src/main/project/assets';
-import { createGuardedFetch, downloadRemoteImage, remoteImageAddressProblem } from '../../src/main/remote-image';
+import { createGuardedFetch, createRemoteFetch, downloadRemoteImage, remoteImageAddressProblem } from '../../src/main/remote-image';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="M0 0h24v24H0z"/></svg>';
@@ -54,6 +55,7 @@ describe('downloading a picture', () => {
   it('refuses what is not a picture the library takes, whatever its address says', async () => {
     const { fetchImage } = web({
       'https://kiln.example/a.png': reply('<!doctype html><p>Sign in</p>', 'text/html'),
+      'https://kiln.example/page.png': reply(PNG, 'text/html'),
       'https://kiln.example/b.png': reply('<!doctype html><p>Sign in</p>', 'image/png'),
       'https://kiln.example/c.pdf': reply('%PDF-1.7', 'application/pdf'),
       'https://kiln.example/d.tiff': reply(Buffer.from('49492a0008000000', 'hex'), 'image/tiff'),
@@ -61,7 +63,7 @@ describe('downloading a picture', () => {
       'https://kiln.example/f.png': () => new Response('gone', { status: 404 })
     });
     const why = async (name: string) => ((await downloadRemoteImage(`https://kiln.example/${name}`, { signal: live(), fetchImage })) as { message: string }).message;
-    for (const name of ['a.png', 'b.png', 'c.pdf', 'd.tiff']) expect(await why(name), name).toBe('it is not a JPEG, PNG, WebP, GIF, AVIF or SVG picture');
+    for (const name of ['a.png', 'page.png', 'b.png', 'c.pdf', 'd.tiff']) expect(await why(name), name).toBe('it is not a JPEG, PNG, WebP, GIF, AVIF or SVG picture');
     expect(await why('e.png')).toBe('it arrived empty');
     expect(await why('f.png')).toBe('kiln.example answered 404');
   });
@@ -121,10 +123,27 @@ describe('the connection it is downloaded over', () => {
     let asked = 0;
     // Public when the fetcher checks it, this computer when the connection is made.
     const rebinding = async () => [{ address: asked++ ? '127.0.0.1' : PUBLIC }];
-    const fetchImage = createFetchImage(rebinding, createGuardedFetch(rebinding));
+    const fetchImage = createRemoteFetch(rebinding);
     expect(await downloadRemoteImage(`http://rebind.example:${port}/a.png`, { signal: live(), fetchImage })).toMatchObject({ ok: false });
     expect(asked).toBe(2);
     expect(hits).toBe(0);
+  });
+
+  it('connects to no address written as numbers that is this computer’s, its public one included', async () => {
+    let hits = 0;
+    const port = await serve((_req, res) => void (hits++, res.end(PNG)));
+    await expect(createGuardedFetch()(`http://127.0.0.1:${port}/a.png`)).rejects.toThrow(/not one to connect to/);
+    const own = vi.spyOn(os, 'networkInterfaces').mockReturnValue({ en0: [{ address: PUBLIC }] } as never);
+    const named = createGuardedFetch(async () => [{ address: PUBLIC }]);
+    await expect(createGuardedFetch()(`http://${PUBLIC}:${port}/a.png`)).rejects.toThrow(/not one to connect to/);
+    await expect(named(`http://kiln.example:${port}/a.png`)).rejects.toThrow(/not one to connect to/);
+    own.mockRestore();
+    expect(hits).toBe(0);
+  });
+
+  it('gives up on a server that changes the protocol instead of answering', async () => {
+    const port = await serve((_req, res) => void res.socket!.end('HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\nUpgrade: x\r\n\r\n'));
+    await expect(createGuardedFetch(async () => [{ address: '127.0.0.1' }], () => true)(`http://kiln.example:${port}/a.png`)).rejects.toThrow(/upgraded/);
   });
 
   it('reads a reply whole, compressed or not, sending nothing of the app’s', async () => {

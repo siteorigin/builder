@@ -1,6 +1,6 @@
 /** An image the assistant imports from the web (#3272), landing in the open project as one of its run's own changes. */
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -43,7 +43,7 @@ vi.mock('electron', () => ({
   utilityProcess: { fork: (path: string) => (path.endsWith('media-worker.js') ? new InlineMediaWorker() : new FakeRuntime()) }
 }));
 
-const { stopMediaWorker } = await import('../../src/main/project/assets');
+const { importImageBytes, stopMediaWorker } = await import('../../src/main/project/assets');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { createStarterState } = await import('@catalogue/starters');
@@ -119,6 +119,26 @@ describe('an image the assistant imports', () => {
     const cut = await images.add('run_1', { url: 'https://kiln.example/cut.png' }, live());
     expect(cut).toMatchObject({ ok: false, message: expect.not.stringMatching(/was not imported/) });
     expect(s.revision).toBe(revision);
+  });
+
+  it('never takes the place of another image that shares the start of its hash', async () => {
+    const dir = temp('names');
+    const bytes = await png(32, 32);
+    const first = await importImageBytes(dir, 'oven.png', bytes, []);
+    const other = { ...first.record, hash: `${first.record.hash.slice(0, 8)}${'0'.repeat(56)}` };
+    unlinkSync(join(dir, first.record.file));
+    await expect(importImageBytes(dir, 'oven.png', bytes, [other])).rejects.toThrow(/take the place of another image/);
+    expect(existsSync(join(dir, first.record.file))).toBe(false);
+  });
+
+  it('writes nothing when the run is stopped as its turn to write comes', async () => {
+    const { s, dir, images } = await openRun({ 'https://kiln.example/oven.png': { bytes: await png(64, 64), mime: 'image/png' } });
+    const stop = new AbortController();
+    const whileOwner = s.whileOwner.bind(s);
+    s.whileOwner = (async (fn: () => Promise<void>) => (stop.abort(), whileOwner(fn))) as typeof s.whileOwner;
+    expect(await images.add('run_1', { url: 'https://kiln.example/oven.png' }, stop.signal)).toEqual({ ok: false, message: 'Canceled' });
+    expect(existsSync(join(dir, 'static', 'assets')) ? readdirSync(join(dir, 'static', 'assets')).filter((f) => f.startsWith('oven')) : []).toEqual([]);
+    expect(s.state.assets.assets).toEqual({});
   });
 
   it('adds nothing for a run that was stopped, or one that no longer holds the project', async () => {

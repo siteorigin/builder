@@ -615,7 +615,6 @@ const REVIEW_YES = 'Capture';
 const LIBRARY_YES = 'Save to library';
 const WRITE_NO = 'Cancel';
 const IMAGE_YES = 'Download this image';
-const imageHostChoice = (host: string) => `Allow images from ${host}`;
 
 /** What importing a picture came to (#3272), as the tool is answered. */
 type ImageImport = Awaited<ReturnType<NonNullable<ToolHost['importImage']>>>;
@@ -3627,13 +3626,14 @@ export class Orchestrator {
       return { ok: true, family: r.family, stack: r.stack, ops: r.ops ?? [], revision: readRevision() };
     };
     /** The addresses the author wrote whole: asking for one sends nowhere anything they did not. */
-    const authorAddresses = new Set(authorTexts.flatMap((t) => addressesIn(t)));
-    /** The sites the author allowed every image of, and those they refused, in this request. */
-    const imageHosts = new Map<string, boolean>();
+    const allowedAddresses = new Set(authorTexts.flatMap((t) => addressesIn(maskMentions(t))));
+    /** The sites the author refused an image of in this request: none of theirs is asked about again. */
+    const refusedHosts = new Set<string>();
     /**
      * Import a picture from the web (#3272) as one of this run's changes. An address the author did not write is shown to
-     * them before anything is asked of it: an address can carry the project's own words to whoever answers it. The
-     * library is the whole site's, so it needs a run that may change the whole site.
+     * them before anything is asked of it, each one by itself: an address can carry the project's own words to whoever
+     * answers it, a site the author trusts included. The library is the whole site's, so it needs a run that may change
+     * the whole site.
      */
     const landImage = async (image: RemoteImageRequest): Promise<ImageImport> => {
       if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
@@ -3647,29 +3647,29 @@ export class Orchestrator {
       if (problem) return failed(problem, 'The image’s address is not one the app reads.');
       const url = withoutFragment(image.url);
       const host = new URL(url).host;
-      if (!authorAddresses.has(url) && imageHosts.get(host) !== true) {
+      if (!allowedAddresses.has(url)) {
         const declined = () => failed(`the author did not allow images from ${host}. Go on without them, and do not ask for another`, 'You did not allow this image to be downloaded.');
-        if (imageHosts.get(host) === false) return declined();
-        const every = imageHostChoice(host);
-        const answer = await askUser(`Download an image from ${host} into Assets?`, [IMAGE_YES, every, WRITE_NO], false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, { detail: url });
+        if (refusedHosts.has(host)) return declined();
+        const answer = await askUser(`Download an image from ${host} into Assets?`, [IMAGE_YES, WRITE_NO], false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, { detail: url });
         if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
-        if (answer === every) imageHosts.set(host, true);
-        else if (answer !== IMAGE_YES && !TYPED_YES.test(answer)) {
-          imageHosts.set(host, false);
+        if (answer !== IMAGE_YES && !TYPED_YES.test(answer)) {
+          refusedHosts.add(host);
           return declined();
         }
+        allowedAddresses.add(url);
       }
       const r = await imageLibrary!.add(runId, { ...image, url }, signal);
       // One that landed as the run was stopped is told as it is, for the run to record it before it is rolled back.
       if (r.ok) return { ...r, revision: readRevision() };
-      return signal.aborted ? refused('CANCELLED', 'Canceled', false) : failed(r.message, 'The image could not be imported.');
+      return signal.aborted ? refused('CANCELLED', 'Canceled', false) : failed(r.message, `The image was not imported: ${r.message.replace(/\.$/, '')}.`);
     };
     /** Each import by its call: a call delivered again is answered as it was, never downloaded twice. */
     const imagesByCall = new Map<string, { args: string; result: Promise<ImageImport> }>();
     const importImage = (image: RemoteImageRequest, key: string): Promise<ImageImport> => {
       const args = JSON.stringify(image);
       const prior = imagesByCall.get(key);
-      if (prior) return prior.args === args ? prior.result : Promise.resolve(refused('INVALID_ARGUMENT', 'That tool call ID was already used for a different request.', true));
+      // The change was recorded the first time: again, it is an image the library has.
+      if (prior) return prior.args === args ? prior.result.then((r) => (r.ok ? { ...r, existing: true, ops: [], revision: readRevision() } : r)) : Promise.resolve(refused('INVALID_ARGUMENT', 'That tool call ID was already used for a different request.', true));
       const result = landImage(image);
       imagesByCall.set(key, { args, result });
       return result;

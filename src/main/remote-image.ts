@@ -6,6 +6,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import { isIP, type LookupFunction } from 'node:net';
+import os from 'node:os';
 import { pipeline, Readable } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { AdapterError } from './sources/registry';
@@ -72,6 +73,12 @@ function stemOf(name: string): string {
   return stem.trim();
 }
 
+/** Whether a connection may go to `address`: never to the local network, nor to this computer by its own public address. */
+const isElsewhere = (address: string): boolean => {
+  const own = address.toLowerCase();
+  return !isLocalAddress(own) && !Object.values(os.networkInterfaces()).some((list) => list?.some((i) => i.address.toLowerCase() === own));
+};
+
 const DECODERS: Readonly<Record<string, () => NodeJS.ReadWriteStream>> = { gzip: createGunzip, 'x-gzip': createGunzip, deflate: createInflate, br: createBrotliDecompress };
 
 /**
@@ -80,10 +87,13 @@ const DECODERS: Readonly<Record<string, () => NodeJS.ReadWriteStream>> = { gzip:
  * later: what is connected to here is what was checked. Nothing of the app's is sent: no cookies, no credentials.
  */
 export const createGuardedFetch =
-  (resolve: Lookup = systemLookup, allowed: (address: string) => boolean = (a) => !isLocalAddress(a)): typeof fetch =>
+  (resolve: Lookup = systemLookup, allowed: (address: string) => boolean = isElsewhere): typeof fetch =>
   (input, init) =>
     new Promise<Response>((done, fail) => {
       const url = new URL(String(input));
+      // An address written as numbers is connected to without a lookup.
+      const literal = url.hostname.replace(/^\[|\]$/g, '');
+      if (isIP(literal) && !allowed(literal)) return fail(new Error('its address is not one to connect to'));
       const lookup: LookupFunction = (host, opts, cb) => {
         resolve(host).then(
           (found) => {
@@ -103,6 +113,11 @@ export const createGuardedFetch =
         headers: { accept: 'image/avif,image/webp,image/svg+xml,image/*;q=0.9,*/*;q=0.5', 'accept-encoding': 'identity', 'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)' }
       });
       req.on('error', fail);
+      // A server that answers by changing the protocol sends no picture, and no reply either.
+      req.on('upgrade', (_res, socket) => {
+        socket.destroy();
+        fail(new Error('the connection was upgraded'));
+      });
       req.on('response', (res) => {
         const headers = new Headers();
         for (const [k, v] of Object.entries(res.headers)) if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(', ') : v);
@@ -123,7 +138,10 @@ export const createGuardedFetch =
       req.end();
     });
 
-const platformFetchImage: ImageFetcher = createFetchImage(systemLookup, createGuardedFetch());
+/** The fetcher a picture is downloaded with: its names checked before they are asked for, and again as each connection is made. */
+export const createRemoteFetch = (resolve: Lookup = systemLookup): ImageFetcher => createFetchImage(resolve, createGuardedFetch(resolve));
+
+const platformFetchImage = createRemoteFetch();
 
 /** Why `url` could not be downloaded, from what the fetcher said. */
 function failure(url: string, e: unknown): string {
@@ -163,9 +181,9 @@ export async function downloadRemoteImage(url: string, opts: { signal: AbortSign
     const check = (address: string): string | null => {
       const wrong = remoteImageAddressProblem(address);
       if (wrong) return wrong;
-      const https = new URL(address).protocol === 'https:';
-      if (secure && !https) return 'its secure address redirects to one that is not';
-      secure = https;
+      const now = new URL(address).protocol === 'https:';
+      if (secure && !now) return 'its secure address redirects to one that is not';
+      secure = now;
       return null;
     };
     const got = await Promise.race([fetchImage(url, MAX_IMAGE_BYTES, signal, check), ended]);

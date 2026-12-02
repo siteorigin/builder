@@ -1151,6 +1151,8 @@ export async function importImageBytes(projectDir: string, fileName: string, byt
   if (bytes.length > MAX_BYTES) throw new Error(`${fileName} is larger than 25 MB.`);
   const p = await prepareBytes(fileName, bytes, mime, ext, refuse);
   const dup = sameFile(existing, p);
+  // A picture is named by the first of its hash alone: one made to share it never takes another's place.
+  if (!dup && existing.some((a) => a.hash?.slice(0, 8) === p.hash.slice(0, 8) && a.hash !== p.hash)) throw refuse('it would take the place of another image in the library.');
   if (!dup) return storePrepared(projectDir, fileName, p, existing, fence, {}, refuse);
   if (await isFile(safeJoin(projectDir, dup.file))) return { record: dup, existing: true };
   const { written } = await restoreAssetFiles(projectDir, dup, p.buf, fence);

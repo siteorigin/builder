@@ -170,7 +170,7 @@ export const TOOL_ARGS = {
   import_remote_image: z.object({
     url: z.string().min(1).max(2048).describe("The image's own http:// or https:// address, never a web page's."),
     filename: z.string().max(200).optional().describe('What to call it, such as "kiln-logo"; its address names it otherwise.'),
-    alt: z.string().max(TEXT_LIMITS.altSuggestion).optional().describe('What the image shows, kept as its suggested alt text.')
+    alt: z.string().max(TEXT_LIMITS.altSuggestion).optional().describe("What the image shows, as the author or the page says (you can't see it), kept as its suggested alt text.")
   }),
   search_site_content: SEARCH_CONTENT_ARGS,
   replace_site_text: REPLACE_TEXT_ARGS,
@@ -389,7 +389,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   read_component: `${CONTRACT_READ} structure adds how its design is built.`,
   search_assets: 'List images, documents to download, recordings and font files by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
   import_remote_image:
-    "Bring a JPEG, PNG, WebP, GIF, AVIF or SVG image from the public web (25 MB at most) into the library, by its address, one per call. Returns its assetId, file, mime, width and height, to place like any library image. One the library already has comes back as it is (existing: true). Use only addresses the author gave or a page they asked you to work from shows, exactly as written: never one you made up or added anything to. The app asks the author about an address they did not write.",
+    "Bring a JPEG, PNG, WebP, GIF, AVIF or SVG image from the public web (25 MB at most) into the library, by its address, one per call. Returns its assetId, file, mime, width and height (null for an SVG that gives none), to place like any library image. One the library already has comes back as it is (existing: true). Use only addresses the author gave or a page they asked you to work from shows, exactly as written: never one you made up or added anything to. The app asks the author about each address they did not write in this conversation.",
   search_site_content: SEARCH_CONTENT_DESCRIPTION,
   replace_site_text: REPLACE_TEXT_DESCRIPTION,
   apply_operations:
