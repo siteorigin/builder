@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject, type SyntheticEvent } from 'react';
 import type { ComponentThumb as Thumb } from '@shared/component-thumbs';
 import { api, useStore } from '../store';
 
@@ -129,16 +129,96 @@ function useComponentThumb(definitionId: string, active: boolean): { url: string
   return { url: picture?.url ?? null, failed: broken };
 }
 
+/** Where a picture has content, in pixels of the picture, by URL: a component is drawn on a page much larger than itself. */
+type Box = { w: number; h: number; x0: number; y0: number; x1: number; y1: number };
+const boxes = new Map<string, Box | null>();
+/** The most measured pictures kept: far more than Insert shows at once. */
+const BOXES_KEPT = 200;
+
+/** The bounds of what differs clearly from the page behind it (the colour at the picture's bottom-left corner). */
+function contentBox(img: HTMLImageElement): Box | null {
+  try {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const g = canvas.getContext('2d', { willReadFrequently: true });
+    if (!g || !w || !h) return null;
+    g.drawImage(img, 0, 0);
+    const px = g.getImageData(0, 0, w, h).data;
+    const b = (h - 1) * w * 4;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y += 2)
+      for (let x = 0; x < w; x += 2) {
+        const i = (y * w + x) * 4;
+        // A clear difference from the background, not compression noise.
+        if (Math.abs(px[i] - px[b]) + Math.abs(px[i + 1] - px[b + 1]) + Math.abs(px[i + 2] - px[b + 2]) <= 36) continue;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    return x1 < 0 ? null : { w, h, x0, y0, x1: x1 + 2, y1: y1 + 2 };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The part of a picture its tile shows: the component's content with a margin around it, widened or deepened to the
+ * tile's shape (kept to the top when it is deepened), so a small component fills its tile instead of sitting as a
+ * speck in the corner of a page. A picture whose content already fills it is shown whole.
+ */
+function frameOf(box: Box | null | undefined, aspect: number): CSSProperties | undefined {
+  if (!box || !aspect) return undefined;
+  const { w, h } = box;
+  const pad = Math.max(12, Math.round((box.x1 - box.x0) * 0.06));
+  let x0 = Math.max(0, box.x0 - pad), x1 = Math.min(w, box.x1 + pad), y0 = Math.max(0, box.y0 - pad), y1 = Math.min(h, box.y1 + pad);
+  // Never closer than a quarter of the page's width: a tiny mark would otherwise fill the tile as a blur.
+  if (x1 - x0 < w / 4) {
+    const c = (x0 + x1) / 2;
+    x0 = Math.max(0, Math.min(w - w / 4, c - w / 8));
+    x1 = x0 + w / 4;
+  }
+  // A wide, short component (a strip of logos, a row of columns) shows its start, large enough to read, rather than
+  // the whole strip as a line of marks across the top of its tile: its content fills at least two fifths of the height.
+  const widest = (y1 - y0) * 2.5 * aspect;
+  if (x1 - x0 > widest) x1 = x0 + Math.max(widest, w / 4);
+  if ((x1 - x0) / (y1 - y0) < aspect) {
+    const want = Math.min(w, (y1 - y0) * aspect);
+    const c = (x0 + x1) / 2;
+    x0 = Math.max(0, Math.min(w - want, c - want / 2));
+    x1 = x0 + want;
+  } else {
+    y1 = Math.min(h, y0 + (x1 - x0) / aspect);
+    if (y1 - y0 < (x1 - x0) / aspect) y0 = Math.max(0, y1 - (x1 - x0) / aspect);
+  }
+  if (x1 - x0 > w * 0.9 && y1 - y0 > h * 0.9) return undefined;
+  const pc = (n: number, of: number) => `${((n / of) * 100).toFixed(2)}%`;
+  return { objectViewBox: `inset(${pc(y0, h)} ${pc(w - x1, w)} ${pc(h - y1, h)} ${pc(x0, w)})` } as CSSProperties;
+}
+
 /** A project component's thumbnail in Insert. Its design sketch stands in while it draws. */
 export function ComponentThumb({ definitionId, active, fallback }: { definitionId: string; active: boolean; fallback: ReactNode }) {
   const tile = useRef<HTMLSpanElement>(null);
   const seen = useInView(tile);
   const { url, failed } = useComponentThumb(definitionId, active && seen);
   const [broken, setBroken] = useState<string | null>(null);
+  const [aspect, setAspect] = useState(0);
+  const [, redraw] = useState(0);
   const shot = url && url !== broken ? url : null;
+  const onLoad = (e: SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (img.clientWidth && img.clientHeight) setAspect(img.clientWidth / img.clientHeight);
+    if (!shot || boxes.has(shot)) return;
+    if (boxes.size >= BOXES_KEPT) boxes.delete(boxes.keys().next().value!);
+    boxes.set(shot, contentBox(img));
+    redraw((n) => n + 1);
+  };
   return (
     <span ref={tile} className="insert-lib-thumb component-thumb" aria-hidden="true" data-definition-id={definitionId} data-thumb={shot ? 'ready' : failed ? 'failed' : 'pending'}>
-      {shot ? <img className="insert-shot" src={shot} alt="" draggable={false} onError={() => setBroken(shot)} /> : fallback}
+      {shot ? <img className="insert-shot" src={shot} alt="" draggable={false} style={frameOf(boxes.get(shot), aspect)} onLoad={onLoad} onError={() => setBroken(shot)} /> : fallback}
     </span>
   );
 }

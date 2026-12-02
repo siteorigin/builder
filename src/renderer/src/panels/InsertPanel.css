@@ -18,32 +18,41 @@
   .insert-panel .panel-head .insert-jump svg { width: 13px; height: 13px; }
   .insert-panel .panel-head .insert-variants { flex: none; color: var(--text-2); }
   .insert-panel .panel-head .insert-variants svg { width: 13px; height: 13px; }
-  /* A narrow sidebar keeps both header actions whole as icons (named by aria-label and title). */
-  .insert-panel.narrow .panel-head .insert-variants .lbl { display: none; }
-  .insert-panel.narrow .panel-head .insert-variants { width: 28px; padding: 0; }
+  /* A narrow sidebar keeps both header actions whole as icons (named by aria-label and tooltip). */
+  .insert-panel.narrow .panel-head :is(.insert-variants, .insert-jump) .lbl { display: none; }
+  /* The quiet ink is for rest: pointed at, pressed or open, an action takes the full ink (above the primitive's layer). */
+  :is(.insert-jump, .insert-variants, .insert-lib-new, .insert-more):is(:hover, [aria-pressed='true'], [aria-expanded='true']) { color: var(--text); }
+  .insert-panel.narrow .panel-head :is(.insert-variants, .insert-jump) { width: 28px; padding: 0; }
   /* A section's thumbnail, drawn from its real implementation when the theme pack was built: the top of the section at desktop width. */
   .insert-shot { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: 0 0 0 1px var(--border-strong); }
   .insert-thumb .insert-shot { width: 56px; height: 36px; aspect-ratio: auto; border-radius: var(--r-xs); }
   /* A sketch shown in place of near-empty artwork sits in the frame as any sketch does. */
   .insert-panel .sparse { display: contents; }
   /* While a thumbnail loads, or when there is none, its sketch takes the same frame, so rows never shift. */
-  .insert-tile.section .sketch { height: auto; aspect-ratio: 16 / 10; }
+  .insert-tile.section .sketch { height: auto; aspect-ratio: 16 / 10; box-shadow: 0 0 0 1px var(--border-strong); }
   /* The destination strip: a fixed height, so the list never moves when its wording changes. Normally one line of up
      to two rows (what goes where); after an insert, the confirmation with its Undo above the next destination. */
   .insert-where { display: flex; flex-direction: column; justify-content: center; gap: 2px; height: 54px; margin: 0 21px 8px 10px; padding: 4px 6px 4px 10px; border-radius: var(--r-sm); background: var(--panel-2); font-size: 12px; line-height: 16px; color: var(--text-2); }
   .insert-where-done, .insert-where-next { display: flex; align-items: center; gap: 7px; min-width: 0; }
   .insert-where .txt { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .insert-where svg { width: 13px; height: 13px; flex: none; color: var(--accent-text); }
+  .insert-where-next.refused svg { color: var(--text-2); }
   .insert-where b { color: var(--text); font-weight: 600; }
   .insert-where .kbd { flex: none; color: var(--text-2); }
+  /* A narrow strip spends its width on the place: Enter is still named by the highlighted row's tooltip. */
+  .insert-panel.narrow .insert-where .kbd { display: none; }
   .insert-where.added { background: var(--accent-soft); }
+  /* Nothing to say (a search with no results): the strip keeps its height and drops its fill, so the list never moves
+     and the card below speaks alone. */
+  .insert-where.blank { background: transparent; }
   .insert-where.added .txt { -webkit-line-clamp: 1; }
   /* An item's line: the item on one row, its placement on the other. A placement row keeps its relation whole and
      shortens the place's name if it must; the full sentence is in the title and the tile's description. */
   .insert-where .txt.split { display: flex; flex-direction: column; }
   .insert-where .nm, .insert-where .rl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .insert-where .rl { display: flex; gap: 0.3em; }
-  .insert-where .rl .rel { flex: 0 0 auto; max-width: 75%; overflow: hidden; text-overflow: ellipsis; }
+  .insert-where .rl:has(.tgt) .rel { max-width: 75%; }
+  .insert-where .rl .rel { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .insert-where .rl .tgt { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .insert-where-done { color: var(--text); animation: insert-added 200ms ease-out; }
   .insert-where .insert-where-done .txt { display: block; white-space: nowrap; text-overflow: ellipsis; }
@@ -59,15 +68,23 @@
   .insert-body.panel-body :is(button) { scroll-margin-top: 10px; scroll-margin-bottom: 10px; }
   /* Full row width, so the grid's Up and Down keys reach it from the rows above. */
   .insert-more { justify-self: stretch; justify-content: flex-start; gap: 5px; color: var(--text-2); }
-  .insert-more svg { width: 13px; height: 13px; transition: transform 120ms; }
+  .insert-more svg { width: 13px; height: 13px; transition: transform 120ms ease-out; }
+  @media (prefers-reduced-motion: reduce) { .insert-more svg { transition: none; } }
   .insert-more[aria-expanded='true'] svg { transform: rotate(180deg); }
   .insert-group { padding: 0 0 4px; }
   .insert-head { display: flex; align-items: center; gap: 6px; margin: 0; padding: 12px 14px 6px; font-size: 12px; font-weight: 600; color: var(--text-2); }
   .insert-head .count { font-weight: 500; color: var(--text-3); }
+  /* A group head with its own action (Your components' New menu), the action on the tiles' right edge. */
+  .insert-head-row { display: flex; align-items: center; gap: 6px; padding-right: 10px; }
+  .insert-head-row .insert-head { flex: 1; min-width: 0; }
+  .insert-head-row .insert-lib-new { flex: none; height: 24px; margin-top: 6px; padding: 0 7px; gap: 4px; color: var(--text-2); }
+  .insert-head-row .insert-lib-new svg { width: 13px; height: 13px; }
+  .insert-panel.narrow .insert-head-row .insert-lib-new { width: 24px; padding: 0; }
+  .insert-panel.narrow .insert-head-row .insert-lib-new .lbl { display: none; }
 
   .insert-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 0 10px 8px; }
   .insert-row, .insert-cell { display: contents; }
-  .insert-tile { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 7px; min-width: 0; padding: 6px 6px 8px; border: 0; border-radius: var(--r-md); background: var(--raised); text-align: left; color: var(--text); box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-sm); transition: box-shadow 120ms, transform 120ms; }
+  .insert-tile { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 7px; min-width: 0; padding: 6px 6px 8px; border: 0; border-radius: var(--r-md); background: var(--raised); text-align: left; color: var(--text); box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-sm); transition: box-shadow 120ms ease-out, transform 120ms ease-out; }
   .insert-tile strong { padding: 0 4px; font-size: 12px; font-weight: 600; line-height: 16px; overflow-wrap: break-word; }
   .insert-tile:hover { box-shadow: 0 0 0 1px var(--accent), var(--shadow-md); }
   .insert-tile:active { transform: scale(0.98); }
@@ -78,26 +95,41 @@
   @media (prefers-reduced-motion: reduce) { .insert-tile:active { transform: none; } }
   .insert-tile .ico { width: 26px; height: 26px; flex: none; border-radius: var(--r-sm); display: grid; place-items: center; background: var(--active); color: var(--text-2); }
   .insert-tile .ico svg { width: 15px; height: 15px; }
-  .insert-tile:is(:hover, :focus-visible) .ico, .insert-tile .ico.done { color: var(--accent-text); background: var(--accent-soft); }
+  .insert-tile:not([data-refused]):is(:hover, :focus-visible) .ico, .insert-tile .ico.done { color: var(--accent-text); background: var(--accent-soft); }
   .insert-label { display: flex; min-width: 0; }
   .insert-label strong { flex: 1; min-width: 0; }
+  /* A pictured tile reserves two lines for its name (12/16), so every row of a group steps by the same height; a
+     longer name is cut at two lines and its tooltip gives it whole. In Variants a second line names the theme default. */
+  .insert-tile.section .insert-label { flex-direction: column; min-height: 32px; }
+  .insert-tile.section .insert-label strong { flex: none; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .insert-tile.section .insert-label .insert-defaults { margin-top: 0; }
+  .insert-tile.section .insert-label:has(.insert-defaults) strong { -webkit-line-clamp: 1; }
   /* The add badge shows on the tile under the pointer or keyboard (clicking adds it), and turns to a check on the tile
      just added while its confirmation shows. It sits on the tile's corner, clear of the thumbnail and the name. */
-  .insert-add { position: absolute; top: -5px; right: -5px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-fill); color: var(--on-accent); box-shadow: 0 0 0 2px var(--panel); opacity: 0; transform: scale(0.85); transition: opacity 120ms, transform 120ms; pointer-events: none; }
+  .insert-add { position: absolute; top: -5px; right: -5px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-fill); color: var(--on-accent); box-shadow: 0 0 0 2px var(--panel); opacity: 0; transform: scale(0.85); transition: opacity 120ms ease-out, transform 120ms ease-out; pointer-events: none; }
+  @media (prefers-reduced-motion: reduce) { .insert-add { transition: opacity 120ms ease-out; transform: none; } }
   .insert-add svg { width: 11px; height: 11px; stroke-width: 2.75; }
   .insert-tile:is(:hover, :focus-visible, .just-added) .insert-add { opacity: 1; transform: none; }
   .insert-tile.just-added:not(:hover, :focus-visible) { box-shadow: 0 0 0 1px var(--accent), var(--shadow-sm); }
+  /* An element tile already turns its own icon to a check when just added, so its corner badge waits for the pointer. */
+  .insert-tile.basic.just-added .insert-add { opacity: 0; }
+  /* A refused item is still dragged, never clicked in: no add cue, and its edge stays quiet under the pointer. */
+  .insert-tile[data-refused] .insert-add { display: none; }
+  .insert-tile[data-refused]:hover { box-shadow: 0 0 0 1px var(--border-control), var(--shadow-sm); }
+  :is(.insert-tile, .insert-result)[data-refused] > .sparse > * { opacity: 0.55; }
   /* A narrow sidebar gives a section's name the tile's full width, and breaks a word only when it cannot fit at all. */
   .insert-panel.narrow .insert-tile.section { padding: 5px 4px 7px; }
-  .insert-panel.narrow .insert-grid:not(.compact) { padding: 0 8px 8px; gap: 5px; }
-  .insert-panel.narrow .insert-tile.section strong { padding: 0; line-height: 16px; hyphens: auto; }
+  .insert-panel.narrow .insert-grid:not(.compact) { gap: 5px; }
+  .insert-panel.narrow .insert-tile.section strong { padding: 0 2px; line-height: 16px; hyphens: auto; }
   /* In Variants, the theme's own look names its defaults under "Theme default". */
   .insert-defaults { margin-top: -6px; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--text-3); }
   /* Variants: each section's options start a row under the section's name. */
   /* Quieter than the category heading above it: the category groups, the section names a band. */
-  .insert-band { grid-column: 1 / -1; padding: 10px 4px 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-3); }
-  .insert-grid.banded > .insert-row:first-child .insert-band { padding-top: 0; }
+  .insert-band { grid-column: 1 / -1; margin-top: 6px; padding: 8px 4px 0; border-top: 1px solid var(--border); font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-2); }
+  .insert-grid.banded > .insert-row:first-child .insert-band { margin-top: 0; padding-top: 2px; border-top: 0; }
   .insert-grid.compact .insert-tile { flex-direction: row; align-items: center; gap: 8px; min-height: 40px; padding: 6px 8px; }
+  /* Two-up element tiles share one height whether a name takes one line or two ("Bulleted list"). */
+  .insert-grid.compact:not(.list):not(.managed) .insert-tile { min-height: 44px; }
   .insert-grid.compact .insert-tile strong { padding: 0; flex: 1; min-width: 0; }
   /* Basic elements: a column never narrows past its longest label word ("Numbered"), so a label wraps between words
      and never inside one. A narrow sidebar switches to one column (.list), and the library keeps its own wrapping. */
@@ -106,10 +138,21 @@
   .insert-grid.list { grid-template-columns: 1fr; }
   /* The library: each component's tile, then its manage button in the same row. */
   /* The button takes the row's full height, so it lines up with its tile for the grid's Home, End and arrow keys. */
-  .insert-grid.managed { grid-template-columns: minmax(0, 1fr) auto; column-gap: 2px; }
+  /* Each row is one card, split: the component's tile, then its manage button, which shares the card's fill, edge
+     and corners, behind the tile's own edge. Two buttons still, so the grid's arrow keys reach both. */
+  .insert-grid.managed { grid-template-columns: minmax(0, 1fr) auto; column-gap: 0; }
   .insert-grid.managed :is(.insert-tile.new, .insert-more) { grid-column: 1 / -1; }
-  .insert-manage { width: 28px; height: auto; color: var(--text-3); }
-  .insert-manage:is(:hover, :focus-visible, [aria-expanded='true']) { color: var(--text); }
+  .insert-manage { width: 30px; height: auto; color: var(--text-2); }
+  .insert-grid.managed .insert-manage { border-radius: 0 var(--r-md) var(--r-md) 0; background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-sm); clip-path: inset(-4px -4px -4px 0); }
+  .insert-grid.managed .insert-manage:is(:hover, [aria-expanded='true']) { color: var(--text); background: color-mix(in srgb, var(--text) 6%, var(--raised)); }
+  .insert-grid.managed .insert-manage:focus-visible { outline-offset: -3px; }
+  .insert-grid.managed .insert-tile.project:not(.option) { z-index: 1; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .insert-grid.managed .insert-tile.project:active { transform: none; }
+  .insert-grid.managed .insert-manage:focus-visible { z-index: 2; }
+  /* An option row has no manage button of its own: it runs to the card edge like its component above. */
+  .insert-grid.managed .insert-tile.project.option { grid-column: 1 / -1; }
+  /* A component's row is pointed at as a whole: the add badge on its corner would sit on the manage button. */
+  .insert-grid.managed .insert-add { display: none; }
   .insert-tile.project .txt { display: flex; flex-direction: column; flex: 1; min-width: 0; }
   .insert-tile.project strong { font-size: 13px; line-height: 20px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .insert-tile.project small { font-size: 12px; line-height: 16px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -172,14 +215,25 @@
   .insert-lib-opt svg { width: 13px; height: 13px; }
   .insert-lib-opt.done { background: var(--accent-fill); color: var(--on-accent); }
   .insert-tile.project.option strong { -webkit-line-clamp: 1; }
-  .insert-panel.narrow .insert-lib-pic { width: 36px; height: 26px; }
+  /* The kind mark on a component's caption line, shown only where its picture is not (the narrowest width). */
+  .insert-lib-kind { display: none; flex: none; align-self: center; margin-right: 4px; color: var(--plum); }
+  .insert-lib-kind svg { width: 12px; height: 12px; display: block; }
+  /* At the narrowest width a component's picture is too small to tell one from another: the name starts at the row's
+     inset and gets the room, and the plum mark moves onto the caption line. Search results keep their picture. */
+  .insert-panel.narrow .insert-grid .insert-tile.project:not(.saved) .insert-lib-pic { display: none; }
+  .insert-panel.narrow .insert-grid .insert-tile.project:not(.saved) { padding-left: 10px; }
+  .insert-panel.narrow .insert-grid .insert-lib-kind { display: block; }
+  .insert-panel.narrow .insert-grid .insert-tile.project.just-added .insert-lib-kind { color: var(--accent-text); }
+  .insert-panel.narrow .insert-grid .insert-tile.saved .insert-lib-pic { width: 24px; height: 24px; }
+  .insert-panel.narrow .insert-grid .insert-tile.saved .insert-lib-thumb { display: none; }
+  .insert-panel.narrow .insert-grid .insert-tile.saved .insert-lib-mark { position: static; width: 24px; height: 24px; border-radius: var(--r-sm); box-shadow: none; }
+  .insert-panel.narrow .insert-grid .insert-tile.saved .insert-lib-mark:not(.done) { background: var(--plum-soft); }
+  .insert-panel.narrow .insert-grid .insert-tile.saved .insert-lib-mark svg { width: 13px; height: 13px; }
   .insert-panel.narrow .insert-grid.managed .insert-tile.project { gap: 8px; }
+  .insert-result .insert-lib-kind { display: none !important; }
   .insert-panel.narrow .insert-lib-meta .at { display: none; }
   .insert-panel.narrow .insert-lib-meta .use { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .insert-more-note { margin-left: auto; padding-left: 8px; font-weight: 400; color: var(--text-3); }
-  /* In the narrow sidebar the count goes under the action, on the text's column, rather than behind the scrollbar. */
-  .insert-panel.narrow .insert-more { flex-wrap: wrap; height: auto; min-height: 26px; padding-block: 4px; row-gap: 0; line-height: 16px; }
-  .insert-panel.narrow .insert-more-note { flex-basis: 100%; margin-left: 18px; padding-left: 0; text-align: left; }
+  .insert-more .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .insert-lib-empty { display: flex; align-items: flex-start; gap: 10px; margin: 0 10px 10px; padding: 10px 12px; border-radius: var(--r-md); background: var(--panel-2); font-size: 12px; line-height: 18px; color: var(--text-2); }
   .insert-lib-empty .ico { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--plum-soft); color: var(--plum); }
   .insert-lib-empty .ico svg { width: 15px; height: 15px; }
@@ -194,16 +248,24 @@
   .insert-results { display: flex; flex-direction: column; gap: 2px; padding: 2px 10px 10px; }
   .insert-result { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 5px 8px 5px 5px; border-radius: var(--r-sm); color: var(--text); }
   .insert-result .txt { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-  .insert-result strong { font-size: 13px; font-weight: 600; line-height: 20px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .insert-result strong { font-size: 13px; font-weight: 600; line-height: 20px; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .insert-result small { font-size: 12px; line-height: 16px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .insert-result .ico { width: 56px; height: 36px; flex: none; border-radius: var(--r-xs); display: grid; place-items: center; background: var(--panel-2); color: var(--text-2); }
+  .insert-result .ico { width: 56px; height: 36px; flex: none; border-radius: var(--r-xs); display: grid; place-items: center; background: var(--panel-2); color: var(--text-2); box-shadow: 0 0 0 1px var(--border-strong); }
   .insert-result .ico svg { width: 15px; height: 15px; }
   .insert-result.active { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
   .insert-result.active .ico { color: var(--accent-text); background: var(--raised); }
   .insert-result.active small { color: var(--text-2); }
+  /* A refused result highlighted by the keyboard is marked as the current one, without the add colour. */
+  .insert-result.active[data-refused] { background: var(--disabled-fill); box-shadow: inset 0 0 0 1px var(--border-control); }
+  .insert-result.active[data-refused] .ico { color: var(--text-3); }
+  .insert-result.active[data-refused] small { color: var(--text-3); }
   /* The same sketch drawn small at its real size (never scaled), so every edge stays a whole pixel. */
   /* The hairline is on the frame, which clips the image's own. */
-  .insert-thumb { width: 56px; height: 36px; flex: none; overflow: hidden; border-radius: var(--r-xs); box-shadow: 0 0 0 1px var(--border-strong); }
+  .insert-thumb { position: relative; width: 56px; height: 36px; flex: none; overflow: hidden; border-radius: var(--r-xs); box-shadow: 0 0 0 1px var(--border-strong); }
+  /* A section just added from search keeps its check on its result, as its tile does in the palette. */
+  .insert-thumb.done { box-shadow: 0 0 0 1px var(--accent); }
+  .insert-thumb-done { position: absolute; right: 3px; bottom: 3px; z-index: 1; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-fill); color: var(--on-accent); }
+  .insert-thumb-done svg { width: 11px; height: 11px; }
   .insert-thumb .insert-shot { box-shadow: none; }
   .insert-thumb .sketch { height: 100%; padding: 4px 5px; gap: 2px; border-radius: var(--r-xs); }
   .insert-thumb .sketch .col-s { gap: 2px; }
@@ -213,7 +275,7 @@
   .insert-thumb .sketch.grid3 { gap: 2px; padding: 4px; }
   .insert-thumb .sketch.open { padding: 4px; }
   /* A project component's thumbnail: its picture, or a card sketch while it is drawn or when it cannot be. */
-  .insert-tile.project:is(:hover, :focus-visible) .component-thumb { box-shadow: 0 0 0 1px var(--accent); }
+  .insert-tile.project:not([data-refused]):is(:hover, :focus-visible) .component-thumb { box-shadow: 0 0 0 1px var(--accent); }
 
   /* The larger look beside the panel, over the canvas: the thumbnail at its own size, what the section is for, and where
      it lands among the sections around it. The pointer can rest on it to read it; it adds nothing when clicked. */
@@ -242,6 +304,11 @@
   .insert-peek-kind svg { width: 12px; height: 12px; flex: none; margin-top: 2px; color: var(--plum); }
   .insert-peek-kind span { min-width: 0; }
   .insert-peek-usage { padding: 0 4px; line-height: 16px; color: var(--text-2); }
+  /* Where a wrapped item lands, said as the strip says it, in the place the map takes for a section. */
+  .insert-peek-where { display: flex; align-items: flex-start; gap: 6px; margin-top: 2px; padding: 6px 8px; border-radius: var(--r-sm); background: var(--panel-2); font-size: 12px; line-height: 16px; color: var(--text-2); }
+  .insert-peek-where svg { width: 13px; height: 13px; flex: none; margin-top: 1px; color: var(--accent-text); }
+  .insert-peek-where b { font-weight: 600; color: var(--text); }
+  .insert-peek-where.refused svg { color: var(--text-2); }
   .insert-peek.lib .insert-peek-desc { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
   .insert-peek-usage b { font-weight: 600; color: var(--text); }
   .insert-peek-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 2px 4px 0; }
