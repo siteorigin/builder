@@ -41,10 +41,11 @@ const layoutOf = async (dir: string) => (await settings.recents()).find((r) => r
 describe('Recent projects saved layout', () => {
   it('reads the panels and page from the workspace file, and nothing else in it', async () => {
     const dir = await listed('florist', (p) =>
-      writeFileSync(p, JSON.stringify({ pageId: 'home', leftTab: 'layers', leftWidth: 300, rightWidth: 400, aiOpen: false, viewport: 768, zoom: 0.5, rightTab: 'inspect', chatDrafts: { c1: 'An unsent message' } }))
+      writeFileSync(p, JSON.stringify({ pageId: 'home', leftTab: 'layers', leftWidth: 300, rightWidth: 400, aiWidth: 380, aiOpen: true, viewport: 768, zoom: 0.5, rightTab: 'inspect', chatDrafts: { c1: 'An unsent message' } }))
     );
-    // Whether the AI column showed too (#2895), and the right side's one width, whichever section shows (#3021).
-    expect(await layoutOf(dir)).toEqual({ leftTab: 'layers', leftWidth: 300, rightWidth: 400, aiOpen: false, viewport: 768, zoom: 0.5 });
+    // Whether the AI column showed too (#2895), and the right side's one width, whichever section shows (#3021): a width
+    // of the AI's own is no part of the layout.
+    expect(await layoutOf(dir)).toEqual({ leftTab: 'layers', leftWidth: 300, rightWidth: 400, aiOpen: true, viewport: 768, zoom: 0.5 });
   });
 
   it('keeps Fit as the zoom, and the fields there are when only some were saved', async () => {

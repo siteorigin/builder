@@ -239,23 +239,31 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       await page!.keyboard.press('Meta+j');
       expect(await layout()).toMatchObject({ dock: 0, pressed: ['AI'] });
       expect(await edges()).toEqual(at);
-      // The AI's width menu acts on the one width too: Narrower, then its Default width, the right side's.
+      // The width menus act on the one width too: the AI's Wider (as far as the window allows), the Inspector's Narrower,
+      // and the AI's Default width, the right side's.
+      const wider = Math.min(352 + 40, width - 96 - 440 - 200);
       await page!.getByRole('button', { name: 'AI width' }).click();
-      await page!.getByRole('menuitem', { name: /Narrower/ }).click();
+      await page!.getByRole('menuitem', { name: /Wider/ }).click();
       at = await edges();
-      expect(at.right).toBe(312);
+      expect(at.right).toBe(wider);
       await inspector();
       expect(await edges()).toEqual(at);
       await page!.getByRole('button', { name: 'Right panel width' }).click();
+      await page!.getByRole('menuitem', { name: /Narrower/ }).click();
+      at = await edges();
+      expect(at.right).toBe(wider - 40);
+      await ai();
+      expect(await edges()).toEqual(at);
+      await page!.getByRole('button', { name: 'AI width' }).click();
       await page!.getByRole('menuitem', { name: /Default width/ }).click();
       at = await edges();
       expect(at.right).toBe(320);
-      await ai();
+      await inspector();
       expect(await edges()).toEqual(at);
       // One width is kept with the project, each change as it was made.
       expect(await state('[s.rightWidth, "aiWidth" in s]')).toEqual([320, false]);
       expect(await page!.evaluate(`window.__saved.filter((p) => 'aiWidth' in p).length`)).toBe(0);
-      expect(await page!.evaluate(`window.__saved.filter((p) => 'rightWidth' in p).map((p) => p.rightWidth)`)).toEqual([336, 352, 312, 320]);
+      expect(await page!.evaluate(`window.__saved.filter((p) => 'rightWidth' in p).map((p) => p.rightWidth)`)).toEqual([336, 352, wider, wider - 40, 320]);
     });
 
   it('keeps the width a drag gave the right side when Cmd+J brings the AI forward mid-drag (#3021)', async () => {
@@ -269,14 +277,48 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await page!.mouse.move(x - 20, y, { steps: 4 });
     await page!.mouse.move(x - 40, y, { steps: 4 });
     expect((await layout()).dock).toBe(360);
+    const saved = () => page!.evaluate(`window.__saved.filter((p) => 'rightWidth' in p).map((p) => p.rightWidth)`);
     await page!.keyboard.press('Meta+j');
+    // Kept with the project as the Inspector's seam goes, with the drag still under way.
+    expect(await saved()).toEqual([360]);
     await page!.mouse.move(x - 60, y, { steps: 4 });
     await page!.mouse.up();
-    const l = await layout();
+    let l = await layout();
     expect([l.dock, l.ai, l.pressed]).toEqual([0, 360, ['AI']]);
-    // Kept with the project, though the Inspector's seam went with the drag still under way.
-    expect(await page!.evaluate(`window.__saved.filter((p) => 'rightWidth' in p).map((p) => p.rightWidth)`)).toEqual([360]);
+    expect(await saved()).toEqual([360]);
     expect(await page!.evaluate(`document.body.className`)).not.toMatch(/splitting-/);
+    // A drag on the AI's own seam sets the same width, which the Inspector then shows.
+    const aiBox = (await page!.getByRole('separator', { name: 'Resize AI' }).boundingBox())!;
+    const ax = aiBox.x + aiBox.width / 2;
+    await page!.mouse.move(ax, y);
+    await page!.mouse.down();
+    await page!.mouse.move(ax - 10, y, { steps: 4 });
+    await page!.mouse.move(ax - 20, y, { steps: 4 });
+    await page!.mouse.up();
+    expect((await layout()).ai).toBe(380);
+    expect(await saved()).toEqual([360, 380]);
+    await page!.locator('.rail-right [data-rail="inspect"]').click();
+    l = await layout();
+    expect([l.dock, l.ai]).toEqual([380, 0]);
+  });
+
+  it('fits the right side the same in a one-panel window whichever section shows, and gives its width back (#3021)', async () => {
+    await open(900);
+    await page!.evaluate(`window.__set({ rightWidth: 420 })`);
+    let l = await layout();
+    // 900 - 96 - 440 = 364 for the right side's one panel.
+    expect([l.sidebar, l.dock, l.ai]).toEqual([0, 364, 0]);
+    const canvas = l.canvas;
+    await toggle().click();
+    l = await layout();
+    expect([l.sidebar, l.dock, l.ai, l.canvas]).toEqual([0, 0, 364, canvas]);
+    await page!.setViewportSize({ width: 1728, height: 860 });
+    await expect.poll(async () => (await layout()).ai).toBe(420);
+    await page!.locator('.rail-right [data-rail="inspect"]').click();
+    l = await layout();
+    expect([l.dock, l.ai]).toEqual([420, 0]);
+    // The fitted width was never kept as the author's.
+    expect(await state('s.rightWidth')).toBe(420);
   });
 
   it('opens the canvas wider at 1440px with the sidebar and the Inspector than the old 340px default left it (#2964)', async () => {

@@ -279,8 +279,13 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     expect(await so('layout')).toMatchObject({ rightWidth: 400 });
     await expect.poll(opens).toHaveLength(1);
     await answerOpen({ ok: true });
+    // The snapshot is what sets the editor's layout: from another width, with the right panel showing, it lands where the
+    // click drew, the AI at the saved width.
+    await so('set', { rightWidth: 560, aiOpen: false, dockOpen: true });
     await so('openSnapshot', { leftTab: 'pages', leftWidth: 260, rightWidth: 400, aiOpen: true });
     await page.clock.runFor(FRAME_MS);
+    expect(await so('layout')).toMatchObject({ rightWidth: 400 });
+    expect(await visible('.editor-skeleton .sk-ai')).toBe(true);
     expect(await outlineSizes()).toEqual(clicked);
   });
 

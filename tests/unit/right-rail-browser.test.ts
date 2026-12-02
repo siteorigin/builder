@@ -340,6 +340,7 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
       })()`);
     // Resized in Site styles.
     await item('Site styles').click();
+    await expectShown({ dock: 'Site styles', ai: false });
     await page!.getByRole('separator', { name: 'Resize right panel' }).focus();
     for (let i = 0; i < 3; i++) await page!.keyboard.press('ArrowLeft');
     const at = await edges();
@@ -352,7 +353,9 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
       ['the View menu’s AI', () => route(`runViewMenuAction('ai', 'w1')`), { dock: null, ai: true }],
       ['Inspect', () => route(`inspectElement(${json(ref)})`), { dock: 'Inspector', ai: false }],
       ['Ask AI about a selection', () => route(`askAiAbout(${json(ref)})`), { dock: null, ai: true }],
-      ['a link to an element', () => route(`openEditorDestination(${json({ kind: 'element', owner: ref.owner, nodeId })})`), { dock: 'Inspector', ai: false }]
+      ['a link to an element', () => route(`openEditorDestination(${json({ kind: 'element', owner: ref.owner, nodeId })})`), { dock: 'Inspector', ai: false }],
+      ['the View menu’s AI again', () => route(`runViewMenuAction('ai', 'w1')`), { dock: null, ai: true }],
+      ['the View menu’s right panel', () => route(`runViewMenuAction('right-panel', 'w1')`), { dock: 'Inspector', ai: false }]
     ];
     for (const [way, go, want] of ways) {
       await go();

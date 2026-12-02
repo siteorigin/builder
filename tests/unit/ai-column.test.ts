@@ -225,7 +225,8 @@ describe('a project opening', () => {
       expect('aiWidth' in restored).toBe(false);
     }
     expect(restoreLayout({ aiOpen: 'yes', rightWidth: 9999 })).toMatchObject({ aiOpen: false, rightWidth: 560 });
-    // A new project opens at one default width.
+    // A new project opens at one default width, on the Inspector; so does one left with the AI and no width saved.
+    expect(restoreLayout({})).toMatchObject({ aiOpen: false, rightWidth: 320 });
     expect(restoreLayout({ aiOpen: true })).toMatchObject({ aiOpen: true, rightWidth: 320 });
   });
 });
