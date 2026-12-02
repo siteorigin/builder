@@ -4,7 +4,7 @@
  * and its variables set without leaving the code. The page preview stays in the pane as the third tab.
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { endpointRoute } from '@shared/endpoints';
+import { endpointMethods, endpointRoute } from '@shared/endpoints';
 import { api, useStore } from '../store';
 import { EndpointTester, EndpointVariables } from './EndpointTools';
 
@@ -21,8 +21,10 @@ const TABS: Array<{ value: EndpointTab; label: string }> = [
 ];
 
 /**
- * The handlers the endpoint at `file` exports, as the main process reads them from its file: read again when it opens,
- * after each save (`saves`) and on coming back to the app, so the tester's Method follows the code. Empty until read.
+ * The handlers the endpoint at `file` exports, read from its file as the API endpoints panel reads them: read again when
+ * it opens, after each save (`saves`) and on coming back to the app, so the tester's Method follows the code. Read from
+ * the file itself rather than the project's list of endpoints, which stops at a depth the workspace's files go past.
+ * Empty until read.
  */
 function useEndpointMethods(opening: string, file: string, saves: number): string[] {
   const [methods, setMethods] = useState<{ file: string; methods: string[] } | null>(null);
@@ -32,11 +34,11 @@ function useEndpointMethods(opening: string, file: string, saves: number): strin
     const read = () => {
       const n = ++asked.current;
       void api.project
-        .listEndpoints(opening)
+        .readCodeFile(opening, file)
         .then((r) => {
           // Only the latest read counts, so a slow one never shows another file's handlers.
-          if (!alive || n !== asked.current || !r?.ok) return;
-          setMethods({ file, methods: r.endpoints.find((e) => e.file === file)?.methods ?? [] });
+          if (!alive || n !== asked.current || r?.ok !== true || typeof r.text !== 'string') return;
+          setMethods({ file, methods: endpointMethods(r.text) });
         })
         .catch(() => undefined);
     };
@@ -55,6 +57,13 @@ export function WorkspaceEndpointTools({ opening, file, saves, tab, onTab }: { o
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const previewReady = useStore((s) => s.runtime.state === 'ready');
   const methods = useEndpointMethods(opening, file, saves);
+  // The variables are read again each time their tab is chosen: the assistant, or another window, may have declared one
+  // while another tab was shown.
+  const [varsShown, setVarsShown] = useState(0);
+  const choose = (t: EndpointTab) => {
+    if (t === 'variables' && tab !== 'variables') setVarsShown((n) => n + 1);
+    onTab(t);
+  };
   const bar = useRef<HTMLDivElement>(null);
   const move = (e: KeyboardEvent) => {
     const i = TABS.findIndex((t) => t.value === tab);
@@ -62,14 +71,14 @@ export function WorkspaceEndpointTools({ opening, file, saves, tab, onTab }: { o
     if (n === null) return;
     e.preventDefault();
     const next = TABS[(n + TABS.length) % TABS.length].value;
-    onTab(next);
+    choose(next);
     requestAnimationFrame(() => bar.current?.querySelector<HTMLElement>(`#${CSS.escape(`${idBase}-tab-${next}`)}`)?.focus());
   };
   return (
     <>
       <div ref={bar} className="tabs cw-side-tabs" role="tablist" aria-label="Endpoint tools" onKeyDown={move}>
         {TABS.map((t) => (
-          <button key={t.value} id={`${idBase}-tab-${t.value}`} type="button" role="tab" className="tab" aria-selected={tab === t.value} aria-controls={`${idBase}-panel-${t.value}`} tabIndex={tab === t.value ? 0 : -1} onClick={() => onTab(t.value)}>
+          <button key={t.value} id={`${idBase}-tab-${t.value}`} type="button" role="tab" className="tab" aria-selected={tab === t.value} aria-controls={`${idBase}-panel-${t.value}`} tabIndex={tab === t.value ? 0 : -1} onClick={() => choose(t.value)}>
             {t.label}
           </button>
         ))}
@@ -79,7 +88,7 @@ export function WorkspaceEndpointTools({ opening, file, saves, tab, onTab }: { o
         <EndpointTester key={opening} opening={opening} route={endpointRoute(file)} methods={methods} previewReady={previewReady} />
       </div>
       <div role="tabpanel" id={`${idBase}-panel-variables`} aria-labelledby={`${idBase}-tab-variables`} className="cw-side-panel" hidden={tab !== 'variables'}>
-        <EndpointVariables key={opening} opening={opening} readOnly={readOnly} publishLink={false} />
+        <EndpointVariables key={opening} opening={opening} readOnly={readOnly} publishLink={false} readAgain={varsShown} />
       </div>
     </>
   );

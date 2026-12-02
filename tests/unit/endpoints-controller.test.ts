@@ -290,4 +290,38 @@ describe('the Endpoints panel', () => {
       held.dev = null;
     }
   });
+
+  it('stops only the test request sent with the id given, one not under way yet included (#3056)', async () => {
+    await updateSettings({ developerMode: true });
+    const { c, opening } = await opened();
+    // Answers once released, so a request stays under way.
+    const waiting: Array<() => void> = [];
+    const server = createServer((req, res) => waiting.push(() => res.end(req.url)));
+    servers.push(server);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const held = c as unknown as { dev: unknown };
+    held.dev = { url, stop: async () => undefined, status: { state: 'ready', url } };
+    try {
+      const b = c.sendEndpointRequest({ method: 'GET', path: '/api/b' }, opening, 'tester-b');
+      await vi.waitFor(() => expect(waiting.length).toBe(1));
+      // Another tester's id: B carries on.
+      c.stopEndpointRequest('tester-a');
+      waiting[0]();
+      expect(await b).toMatchObject({ ok: true, status: 200, body: '/api/b' });
+      // Stopped by its own id while its project is still being checked: it never starts.
+      const d = c.sendEndpointRequest({ method: 'GET', path: '/api/d' }, opening, 'tester-d');
+      c.stopEndpointRequest('tester-d');
+      expect(await d).toEqual({ ok: false, message: 'The request was stopped.' });
+      expect(waiting.length).toBe(1);
+      // Under way, its own id stops it.
+      const e = c.sendEndpointRequest({ method: 'GET', path: '/api/e' }, opening, 'tester-e');
+      await vi.waitFor(() => expect(waiting.length).toBe(2));
+      c.stopEndpointRequest('tester-e');
+      expect(await e).toEqual({ ok: false, message: 'The request was stopped.' });
+    } finally {
+      waiting.forEach((done) => done());
+      held.dev = null;
+    }
+  });
 });

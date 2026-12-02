@@ -95,19 +95,13 @@ const BRIDGE = `
     checks: async () => [],
     runCheck: async (opening, task) => (window.__calls.push(['run', task]), { ok: true, run: { runId: 'r1', task, opening, status: 'running', lines: [], problems: [], startedAt: 1 } }),
     previewLog: async () => [],
-    // The project's endpoints as the main process reads them from window.__files, their handlers from their text.
-    listEndpoints: async () => ({
-      ok: true,
-      endpoints: Object.keys(window.__files)
-        .filter((f) => /^src[/]routes[/].*[/][+]server[.](js|ts)$/.test(f))
-        .map((file) => ({ file, route: '/' + file.split('/').slice(2, -1).filter((p) => !p.startsWith('(')).join('/'), language: file.endsWith('.ts') ? 'ts' : 'js', methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].filter((m) => window.__files[file].text.includes('function ' + m + '(')) }))
-    }),
-    sendEndpointRequest: async (request, opening) => {
+    sendEndpointRequest: async (request, opening, id) => {
       window.__calls.push(['send', request, opening]);
+      window.__sentIds = [...(window.__sentIds || []), id];
       if (window.__holdSend) await new Promise((done) => { window.__holdSend = false; window.__releaseSend = done; });
       return { ok: true, status: 201, statusText: 'Created', ms: 3, headers: [['content-type', 'application/json']], body: '{"hello":"world"}', truncated: false };
     },
-    stopEndpointRequest: async () => void window.__calls.push(['stop']),
+    stopEndpointRequest: async (id) => void window.__calls.push(['stop', id]),
     endpointEnvironment: async () => ({ ok: true, environment: { variables: window.__vars, declarations: 'managed' } }),
     changeEndpointVariable: async (change, opening) => {
       window.__calls.push(['env', change, opening]);
@@ -476,8 +470,11 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await tools.getByRole('tab', { name: 'Page' }).click();
     await pane.locator('iframe').waitFor({ state: 'visible' });
     expect(await pane.locator('iframe').getAttribute('data-kept')).toBe('yes');
-    // Read only (another window took the project over): the variables can no longer be changed.
+    // A variable declared meanwhile elsewhere (the assistant) is there on coming back to the variables.
+    await page.evaluate(`window.__vars = [...window.__vars, { name: 'DECLARED_ELSEWHERE', declared: true, local: false }]`);
     await tools.getByRole('tab', { name: 'Variables' }).click();
+    await vars.getByText('DECLARED_ELSEWHERE').waitFor();
+    // Read only (another window took the project over): the variables can no longer be changed.
     await page.evaluate(`window.__readOnly('Another window has this project open.')`);
     await expect.poll(() => pane.getByRole('button', { name: 'Add variable' }).count()).toBe(0);
     expect(await vars.getByRole('button', { name: 'Set value' }).count()).toBe(0);
@@ -493,6 +490,10 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     // Another file opened: the endpoint's tools go, and its request with them.
     await openFile('util.js');
     await expect.poll(async () => (await calls()).filter((c) => c[0] === 'stop').length).toBe(1);
+    // By the id it was sent with, so a request another tester sent is never the one stopped.
+    const [sentId] = (await page.evaluate('window.__sentIds')) as string[];
+    expect(sentId).toBeTruthy();
+    expect((await calls()).find((c) => c[0] === 'stop')).toEqual(['stop', sentId]);
     await page.evaluate('window.__releaseSend()');
     await openFile('+server.js');
     await pane.getByRole('button', { name: 'Send' }).waitFor();

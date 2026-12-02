@@ -2443,10 +2443,10 @@ export interface BuilderApi {
      * Developer mode off too (#2141). `hook`: the project's own server hook, when it has one (#2798).
      */
     staticExportEndpoints(opening: string): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }>;
-    /** Send one test request to the project's preview server, calling off any still under way. */
-    sendEndpointRequest(req: EndpointRequest, opening: string): Promise<EndpointResponse>;
-    /** Call off the test request under way. */
-    stopEndpointRequest(): Promise<void>;
+    /** Send one test request to the project's preview server, calling off any still under way; `id` names it to stop. */
+    sendEndpointRequest(req: EndpointRequest, opening: string, id?: string): Promise<EndpointResponse>;
+    /** Call off the test request under way: only the one sent with `id`, when given (#3056). */
+    stopEndpointRequest(id?: string): Promise<void>;
     /** The endpoints' environment variables: their names and whether each has a local value in .env, never a value. */
     endpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Declare a variable or take it away, and set or remove its local value; the preview starts again after a change. */

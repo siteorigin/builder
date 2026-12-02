@@ -63,13 +63,15 @@ export function EndpointTester({ opening, route, methods, previewReady, labelId:
   current.current = opening;
   // Each request's number: an answer to one sent before another endpoint was chosen, or another request, is dropped.
   const sent = useRef(0);
-  // The number of this tester's own request still under way, or 0: only that one is ever called off from here, so
-  // moving between endpoints, or closing, never stops a request another tester sent (#3056).
+  // The number of this tester's own request still under way, or 0: only that one is ever called off from here, by the
+  // id it was sent with, so moving between endpoints, or closing, never stops a request another tester sent (#3056).
   const waiting = useRef(0);
+  const requestId = (n: number) => `${labelId}-${n}`;
   const callOff = () => {
     if (!waiting.current) return;
+    const id = requestId(waiting.current);
     waiting.current = 0;
-    void api.project.stopEndpointRequest().catch(() => undefined);
+    void api.project.stopEndpointRequest(id).catch(() => undefined);
   };
   // Another endpoint chosen: its route is what is tested next.
   useEffect(() => {
@@ -89,7 +91,7 @@ export function EndpointTester({ opening, route, methods, previewReady, labelId:
     const asked = ++sent.current;
     waiting.current = asked;
     const r = await api.project
-      .sendEndpointRequest({ method, path: path.trim(), headers: parseHeaderLines(headers), ...(hasBody && body ? { body } : {}) }, at)
+      .sendEndpointRequest({ method, path: path.trim(), headers: parseHeaderLines(headers), ...(hasBody && body ? { body } : {}) }, at, requestId(asked))
       .catch((e: unknown): EndpointResponse => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
     if (waiting.current === asked) waiting.current = 0;
     if (current.current !== at || sent.current !== asked) return;
@@ -170,7 +172,7 @@ export function EndpointTester({ opening, route, methods, previewReady, labelId:
  * unsaved work in it (the code workspace), where it is named only. `labelId`: its heading's id, fixed where a link
  * lands on it (Site settings, #3062); its own otherwise.
  */
-export function EndpointVariables({ opening, readOnly, onDeclared, publishLink = true, labelId: fixedId }: { opening: string; readOnly: boolean; onDeclared?: (names: string[] | null) => void; publishLink?: boolean; labelId?: string }) {
+export function EndpointVariables({ opening, readOnly, onDeclared, publishLink = true, labelId: fixedId, readAgain = 0 }: { opening: string; readOnly: boolean; onDeclared?: (names: string[] | null) => void; publishLink?: boolean; labelId?: string; /** Read again each time it changes (the code workspace's tab chosen, #3056), as for Chat's way here. */ readAgain?: number }) {
   const ownId = useId();
   const labelId = fixedId ?? ownId;
   const [env, setEnv] = useState<EndpointEnvironment | null>(null);
@@ -227,6 +229,12 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
     window.addEventListener(ENDPOINTS_SHOWN, shown);
     return () => window.removeEventListener(ENDPOINTS_SHOWN, shown);
   }, [opening]);
+  // Asked to read again: after a change of the author's under way, never in its place (its answer would be dropped).
+  useEffect(() => {
+    if (!readAgain) return;
+    if (writing.current) readLater.current = true;
+    else readNow.current();
+  }, [readAgain]);
   const reload = async () => {
     setBusy(true);
     const at = opening;
