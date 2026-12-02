@@ -4,10 +4,10 @@
  * whose browsing is on.
  */
 import './PagesPanel.css';
-import { useRef, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import type { CollectionBrowse, CollectionDoc } from '@shared/types';
 import { MAX_BROWSE_KEYS, browseChoices, storedBrowse, type BrowseFilterKind } from '@shared/collection-browse';
-import { commitOps, getState, shownAt, toast } from '../store';
+import { commitOps, getState, shownAt, toast, useStore } from '../store';
 import { trackApply } from '../lib/pending';
 import { SwitchRow } from '../components/ui';
 
@@ -16,11 +16,24 @@ const FILTER_KIND_HINT: Record<BrowseFilterKind, string> = { choice: 'Pick any',
 
 /** One run of changes to a collection's browsing, saved one at a time: `wanted` is the newest of its choices. */
 interface Burst {
-  collectionId: string;
+  /** The project opening it was made in. */
+  opening: string;
   wanted: CollectionBrowse;
   /** The labels of the choices not yet sent. */
   labels: string[];
 }
+
+/**
+ * The burst being saved for each collection, whichever panel it was made in: every Visitor browsing panel of that
+ * collection (Index settings, a list's) shows its choices and adds to it, and it outlives the panel.
+ */
+const bursts = new Map<string, Burst>();
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+const changed = () => listeners.forEach((l) => l());
 
 const same = (a: CollectionBrowse | undefined, b: CollectionBrowse | undefined) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 
@@ -35,9 +48,8 @@ function savedSettings(collectionId: string): CollectionDoc | null {
  * refused, or when the setting changes elsewhere meanwhile (an Undo, the AI, a collaborator), rather than overwrite it,
  * and says so when that leaves choices unsaved. It runs on when the panel closes, so no choice is lost by leaving it.
  */
-async function saveBurst(burst: Burst, name: string, done: () => void): Promise<void> {
-  const { collectionId } = burst;
-  const opening = getState().snapshot?.workspaceKey;
+async function saveBurst(collectionId: string, burst: Burst, name: string): Promise<void> {
+  const { opening } = burst;
   // Saving and leaving the project wait for the whole burst, gaps between its saves included.
   let landed!: () => void;
   trackApply(new Promise((resolve) => (landed = () => resolve({ ok: true }))));
@@ -65,8 +77,9 @@ async function saveBurst(burst: Burst, name: string, done: () => void): Promise<
       if (!(await shownAt(r.revision, r.workspaceKey))) return unsaved('the project did not show the change before them.');
     }
   } finally {
+    if (bursts.get(collectionId) === burst) bursts.delete(collectionId);
+    changed();
     landed();
-    done();
   }
 }
 
@@ -80,27 +93,28 @@ export function CollectionBrowsing(props: { collectionId: string; name: string; 
   const { filters, sorts } = browseChoices(settings);
   // Each click shows at once and is never dropped (#3057): a change made while one is being saved waits for it, and goes
   // with every other choice made meanwhile (saveBurst). Until the burst ends, the controls show its newest choices.
-  const burst = useRef<Burst | null>(null);
-  const [shown, setShown] = useState<{ burst: Burst; wanted: CollectionBrowse } | null>(null);
-  const mine = shown && shown.burst.collectionId === collectionId ? shown : null;
-  const now = mine?.wanted ?? storedBrowse(settings) ?? {};
+  const opening = useStore((st) => st.snapshot?.workspaceKey ?? '');
+  // Each click replaces `wanted`, so the panels showing it draw again.
+  const wanted = useSyncExternalStore(subscribe, () => bursts.get(collectionId)?.wanted);
+  const live = () => {
+    const b = bursts.get(collectionId);
+    return b && b.opening === opening ? b : null;
+  };
+  const now = (wanted && live()?.wanted) || (storedBrowse(settings) ?? {});
   const commit = (change: (was: CollectionBrowse) => CollectionBrowse, label: string) => {
-    const wanted = storedBrowse({ ...settings, browse: change(now) }) ?? {};
-    if (same(wanted, now)) return;
-    const running = burst.current?.collectionId === collectionId ? burst.current : null;
-    if (running) {
-      running.wanted = wanted;
-      running.labels.push(label);
-      setShown({ burst: running, wanted });
-      return;
+    const burst = live();
+    const was = burst?.wanted ?? storedBrowse(settings) ?? {};
+    const next = storedBrowse({ ...settings, browse: change(was) }) ?? {};
+    if (same(next, was)) return;
+    if (burst) {
+      burst.wanted = next;
+      burst.labels.push(label);
+    } else {
+      const b: Burst = { opening, wanted: next, labels: [label] };
+      bursts.set(collectionId, b);
+      void saveBurst(collectionId, b, name);
     }
-    const b: Burst = { collectionId, wanted, labels: [label] };
-    burst.current = b;
-    setShown({ burst: b, wanted });
-    void saveBurst(b, name, () => {
-      if (burst.current === b) burst.current = null;
-      setShown((was) => (was?.burst === b ? null : was));
-    });
+    changed();
   };
   // Each list keeps the order the fields are offered in.
   const toggle = (list: 'filters' | 'sort', offered: Array<{ key: string }>, key: string, on: boolean, label: string) =>
@@ -108,7 +122,7 @@ export function CollectionBrowsing(props: { collectionId: string; name: string; 
   // At the most a list takes, the fields not chosen wait until one is unticked.
   const full = (list: 'filters' | 'sort', key: string) => (now[list] ?? []).length >= MAX_BROWSE_KEYS && !(now[list] ?? []).includes(key);
   return (
-    <fieldset className="pages-collection-browse" aria-busy={mine ? true : undefined}>
+    <fieldset className="pages-collection-browse" aria-busy={wanted && live() ? true : undefined}>
       <legend>{legend}</legend>
       <p className="pages-collection-note">{note}</p>
       <SwitchRow

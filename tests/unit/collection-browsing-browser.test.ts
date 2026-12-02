@@ -24,8 +24,9 @@ const ENTRY = [
   `import { useStore } from ${renderer('store')};`,
   "const snapshot = (state) => ({ state, dir: '/sites/one', revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] });",
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', snapshot: snapshot(window.__project) }));",
-  "function Panel() { const settings = useStore((s) => s.snapshot.state.collections.posts.settings); return h(CollectionBrowsing, { collectionId: 'posts', name: 'Posts', settings, note: 'On every page of its index.' }); }",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(Panel)));",
+  // The Index settings' panel, and a list's beside it: both set the one collection's browsing.
+  "function Panel(props) { const settings = useStore((s) => s.snapshot.state.collections.posts.settings); return h(CollectionBrowsing, { collectionId: 'posts', name: 'Posts', settings, note: 'On every page of its index.', legend: props.legend }); }",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(Panel, { legend: 'Visitor browsing' }), h(Panel, { legend: 'List browsing' }))));",
   'window.store = useStore;'
 ].join('\n');
 
@@ -123,7 +124,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Visitor browsing while 
     );
     try {
       await page.goto(`${SITE}/`);
-      await page.getByRole('group', { name: 'Visitor browsing' }).waitFor();
+      await page.getByRole('group', { name: 'Visitor browsing', exact: true }).waitFor();
       await run(page);
       expect(pageErrors).toEqual([]);
     } finally {
@@ -131,9 +132,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Visitor browsing while 
     }
   }
 
-  const search = (page: Page) => page.getByRole('switch', { name: 'Search' });
-  const filter = (page: Page) => page.getByRole('group', { name: 'Filters' }).getByRole('checkbox').first();
-  const sort = (page: Page, name: string) => page.getByRole('group', { name: 'Sorting' }).getByRole('checkbox', { name });
+  const panel = (page: Page, legend = 'Visitor browsing') => page.getByRole('group', { name: legend, exact: true });
+  const search = (page: Page, legend?: string) => panel(page, legend).getByRole('switch', { name: 'Search' });
+  const filter = (page: Page) => panel(page).getByRole('group', { name: 'Filters' }).getByRole('checkbox').first();
+  const sort = (page: Page, name: string, legend?: string) => panel(page, legend).getByRole('group', { name: 'Sorting' }).getByRole('checkbox', { name });
 
   it('saves every click made while the first is on its way, after it and together', () =>
     withPanel(async (page) => {
@@ -199,5 +201,20 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Visitor browsing while 
       expect(await calls(page)).toHaveLength(1);
       expect(await saved(page)).toEqual({ search: true, sort: ['title'] });
       expect((await errors(page)).some((t) => t.includes('changed meanwhile'))).toBe(true);
+    }));
+
+  it('adds a click in another panel of the same collection to the change on its way, never a rival one', () =>
+    withPanel(async (page) => {
+      await page.evaluate('window.hold = true');
+      await sort(page, 'Title').check();
+      // The list's panel shows the choice on its way, and its own click waits behind it.
+      expect(await sort(page, 'Title', 'List browsing').isChecked()).toBe(true);
+      await search(page, 'List browsing').click();
+      expect(await search(page).getAttribute('aria-checked')).toBe('true');
+      expect(await calls(page)).toHaveLength(1);
+      await page.evaluate('window.hold = false; window.release()');
+      await expect.poll(() => browses(page)).toEqual([{ sort: ['title'] }, { search: true, sort: ['title'] }]);
+      expect((await calls(page))[1].label).toBe('Let visitors search the Posts index');
+      await expect.poll(() => saved(page)).toEqual({ search: true, sort: ['title'] });
     }));
 });
