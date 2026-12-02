@@ -1,5 +1,5 @@
 # The SiteOrigin Builder sign-in Worker: completes OAuth sign-in for hosts whose token exchange needs a client secret
-# (Netlify first). See README.md. Separate from the live session relay (relay/), with its own domain, secrets and
+# (Netlify and Shopify). See README.md. Separate from the live session relay (relay/), with its own domain, secrets and
 # deploy. `npm run signin:dev` from the repository root runs it locally on http://127.0.0.1:8788.
 name = "siteorigin-signin"
 main = "src/index.ts"
@@ -47,8 +47,9 @@ simple = { limit = 20, period = 60 }
 [observability]
 enabled = false
 
-# NETLIFY_CLIENT_ID, NETLIFY_CLIENT_SECRET and STATS_TOKEN are secrets: signin/.dev.vars locally (see
-# .dev.vars.example), `wrangler secret put … --env production` for the deployed Worker (README.md).
+# NETLIFY_CLIENT_ID, NETLIFY_CLIENT_SECRET, SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET and STATS_TOKEN are secrets:
+# signin/.dev.vars locally (see .dev.vars.example), `wrangler secret put … --env production` for the deployed Worker
+# (README.md).
 # SIGNIN_ORIGIN (the Worker's public origin, e.g. "https://signin.example.com") belongs in production only.
 # `npm run signin:dev` (scripts/signin-dev.mjs) also turns off Wrangler's local request traces and debug log files,
 # which would otherwise hold callback addresses on disk.

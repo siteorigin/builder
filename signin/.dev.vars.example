@@ -6,6 +6,12 @@
 NETLIFY_CLIENT_ID=
 NETLIFY_CLIENT_SECRET=
 
+# SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET are a Shopify app's (the Dev Dashboard, https://dev.shopify.com) whose
+# allowed redirection URL is this Worker's callback, http://127.0.0.1:8788/callback/shopify locally. The secret also
+# signs Shopify's callbacks. Use a separate app for local runs. Without both, starting a Shopify sign-in answers 503.
+SHOPIFY_CLIENT_ID=
+SHOPIFY_CLIENT_SECRET=
+
 # Reads the outcome counts at GET /v1/outcomes (`Authorization: Bearer <token>`); at least 32 characters. Unset, the
 # route doesn't exist. The value below is for your own machine only.
 STATS_TOKEN=local-development-stats-token-not-for-production
