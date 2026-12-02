@@ -6,7 +6,7 @@
  */
 import type { EditorDestination, ProjectSettingsField, SiteDetailsField, SiteSettingsGroup, SiteSettingsSection } from '@shared/api';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
-import { runsOnNode } from '@shared/deploy-target';
+import { choosesDeployTarget, runsOnNode } from '@shared/deploy-target';
 import { SITE_SETTINGS_GROUP_LIST, SITE_SETTINGS_SECTION_NAMES, siteSettingsGroupOf } from '@shared/site-settings';
 import { getState, setState, toast, useStore, type State } from '../store';
 import { openSection } from './open-section';
@@ -88,14 +88,14 @@ function refusal(s: Pick<State, 'snapshot' | 'remote'>, group: SiteSettingsGroup
 }
 
 /**
- * Whether Site settings shows `section` now: API endpoints with Developer mode on, Deployment then or for a site built as
- * a Node.js server, neither for a guest in someone else's project (the host's own); every other section always.
+ * Whether Site settings shows `section` now: API endpoints with Developer mode on, Deployment then, for a site built as
+ * a Node.js server or for one connected to a Shopify store, neither for a guest in someone else's project (the host's own); every other section always.
  */
 export function siteSectionShown(section: SiteSettingsSection, s: Pick<State, 'remote' | 'settings' | 'snapshot'> = getState()): boolean {
   if (section !== 'site-deployment' && section !== 'site-endpoints') return true;
   if (s.remote.phase === 'admitted') return false;
   if (s.settings?.developerMode) return true;
-  return section === 'site-deployment' && !!s.snapshot && runsOnNode(s.snapshot.state.site);
+  return section === 'site-deployment' && !!s.snapshot && (runsOnNode(s.snapshot.state.site) || choosesDeployTarget(s.snapshot.state.site, false));
 }
 
 /**

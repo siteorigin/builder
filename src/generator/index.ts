@@ -143,7 +143,7 @@ import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEm
 import { SHOPIFY_LIBRARY } from './shopify-files.generated';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { storefrontPath } from '@shared/storefront/routes';
-import { withStorefrontTemplates } from '@engine/storefront-templates';
+import { customTemplate, TEMPLATE_KINDS, withStorefrontTemplates } from '@engine/storefront-templates';
 import { addStorefront, listsStorefront, STOREFRONT_SITEMAP, STOREFRONT_TEXT_PREFIX, storefrontPaths } from './storefront';
 import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
@@ -6241,6 +6241,11 @@ export function draftOnlyComponents(state: ProjectState): ComponentDefinition[] 
     for (const id of s.site.pageOrder) if (s.pages[id]) walk(s.pages[id]);
     walk(s.site.shell.header);
     walk(s.site.shell.footer);
+    // The storefront's templates are pages of the website too (#3219).
+    for (const kind of TEMPLATE_KINDS) {
+      const def = isShopifyConnection(s.site.shopify) ? customTemplate(s, kind) : null;
+      if (def) seen.add(def.id), walk(def.tree!);
+    }
     // A collection's layout is part of the site while it has an entry the site shows.
     for (const c of Object.values(s.collections ?? {})) if (c?.settings?.template?.nodes && Object.keys(c.entries ?? {}).length) walk(c.settings.template);
     for (const c of Object.values(s.collections ?? {})) if (c?.settings?.archiveTemplate?.nodes) walk(c.settings.archiveTemplate);

@@ -287,7 +287,11 @@ export async function page(kind, event) {
 	}
 	const load = { product: () => loadProduct(client(event), handle), collection: () => loadCollection(client(event), handle, { after }), shop: () => loadShop(client(event), { after }) }[kind];
 	const storefront = await answer(event, () => kept.read(scope(kind, kind === 'product' ? { handle } : { handle, after }), load));
-	if (!storefront) error(404, 'Not found');
+	if (!storefront) {
+		// Never kept on the way: the product may be published a moment later.
+		event.setHeaders({ 'cache-control': 'private, no-store' });
+		error(404, 'Not found');
+	}
 	// The server keeps the answer: a browser asks again, so a price it shows is at most that old.
 	event.setHeaders({ 'cache-control': 'private, no-cache' });
 	return { storefront };
