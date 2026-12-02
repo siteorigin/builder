@@ -20,6 +20,7 @@ import type { EditorViewMenuSnapshot, ViewMenuAction } from './view-menu';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
 import type { PreviewControlRequest, PreviewControlResult } from './preview-control';
+import type { PreviewStartMark } from './preview-start';
 import type { ComponentThumb } from './component-thumbs';
 import type { ProjectChange } from './project-feed';
 import type { ThemePack } from '@catalogue/pack';
@@ -411,7 +412,11 @@ export interface RestoreVersionResult {
 export type RuntimeState =
   | { state: 'idle' }
   | { state: 'preparing'; message: string }
-  | { state: 'starting' }
+  /**
+   * `attempt` numbers a start its process speaks for (Restart names it, so a click never ends a newer one); `steps`,
+   * the steps it has begun, the last one under way (#3264). Neither is there while no process speaks for it yet.
+   */
+  | { state: 'starting'; attempt?: number; steps?: PreviewStartMark[] }
   | { state: 'ready'; url: string }
   | { state: 'error'; message: string; detail?: string }
   /** No preview can run for this project here (a newer format); nothing to retry. */
@@ -2714,7 +2719,11 @@ export interface BuilderApi {
     exportReviewSheet(editionId: string): Promise<ReviewSheetResult>;
     /** Delete review edition `editionId` from the project for good, if the project open is still the opening the author was asked in (`opening`, the snapshot's workspaceKey). */
     deleteReviewEdition(editionId: string, opening: string): Promise<ReviewDeleteResult>;
-    retryPreview(): Promise<void>;
+    /**
+     * Start the preview again (Try again). With `attempt`, restart the start under way that it numbers at once (a slow
+     * start's Restart, #3264), rather than after it; a click meant for a start since replaced changes nothing.
+     */
+    retryPreview(attempt?: number): Promise<void>;
     /**
      * Prepare an isolated preview of one component (a definition of the project, or a component of the theme's
      * catalogue) with chosen variants and sample property values, for the preview server running now. `path` is the

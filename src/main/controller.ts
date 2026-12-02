@@ -2798,6 +2798,37 @@ export class Controller {
     return this.enqueue(() => this.startRuntimeNow());
   }
 
+  /**
+   * Start the preview again (Try again), or, given the `attempt` a start under way reported, restart that start now
+   * (a slow start's Restart, #3264): it is ended at once rather than waited for, its replacement queued first so nothing
+   * runs between them, and the canvas is told the preview is starting throughout, never paused in between. A click
+   * meant for a start since ended or replaced, or one being restarted already, changes nothing.
+   */
+  retryPreview(attempt?: unknown): Promise<void> {
+    if (attempt === undefined) return this.startRuntime();
+    const dev = this.dev;
+    const session = this.session;
+    const s = dev?.status;
+    if (!dev || !session || s?.state !== 'starting' || s.attempt === undefined || s.attempt !== attempt || dev === this.stoppingDev) return Promise.resolve();
+    trace('preview', `restarting start ${s.attempt} at the author's request`);
+    this.resuming++;
+    this.stoppingDev = dev;
+    // The card leaves the start being ended at once: its steps, and its Restart.
+    this.send('runtime:status', this.runtimeStatus());
+    // Preview work queued before the click (a reinstall, say) runs first; one that has replaced the server already
+    // leaves that server be.
+    const next = this.enqueue(async () => {
+      if (this.session !== session || (this.dev && this.dev !== dev)) return;
+      await this.startRuntimeNow();
+    });
+    void dev.stop();
+    return next.finally(() => {
+      if (this.stoppingDev === dev && this.dev !== dev) this.stoppingDev = null;
+      // A restart that ended without a server (another project opened, nobody to see it) says where the preview is.
+      if (--this.resuming === 0 && !this.dev && this.session === session) this.send('runtime:status', this.runtimeStatus());
+    });
+  }
+
   /** Preview work runs one task at a time; closing waits for the task under way. */
   private enqueue(fn: () => Promise<void>): Promise<void> {
     const run = this.runtimeQueue.then(fn);
@@ -3626,9 +3657,14 @@ export class Controller {
   private putAwayFailed(session: ProjectSession) {
     const failed = this.dev;
     if (!failed) return;
-    const shown = this.runtimeStatus();
+    const said = this.runtimeStatus();
     void this.enqueue(async () => {
+      // Kept as it is once its details are whole: what a process that has just exited still had to say comes after.
+      await failed.diagnosed;
       if (this.session !== session || this.dev !== failed || !this.previewUnseen()) return;
+      // Its failure with those details, or as it was said if the server has been stopped meanwhile (a lost lock).
+      const now = this.runtimeStatus();
+      const shown = now.state === 'error' ? now : said;
       await this.stopPreview();
       // Told to a window that has come up meanwhile too: the server's own word as it stopped was that it was idle.
       if (this.session === session && !this.dev && !this.pendingStatus) this.status(shown);

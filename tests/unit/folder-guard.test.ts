@@ -143,7 +143,9 @@ describe('the preview worker', () => {
       await import('../../src/runtime/worker');
       // This folder has no Vite to load: the start fails after the guard is in place, as a server that started would.
       deliver({ data: { type: 'start', dir: root } });
-      await expect.poll(() => posted.find((m) => m.type === 'error')).toBeTruthy();
+      await expect.poll(() => posted.find((m) => m.type === 'start-failed')).toBeTruthy();
+      // What the start threw is what the editor hears.
+      expect(posted.find((m) => m.type === 'start-failed')?.message).toMatch(/vite/i);
       // Out of the folder first: Windows will not remove the folder a process is working in.
       process.chdir(cwd);
       rmSync(root, { recursive: true, force: true });

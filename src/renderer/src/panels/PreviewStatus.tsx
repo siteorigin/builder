@@ -1,8 +1,9 @@
 import './PreviewStatus.css';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Check, Copy, Layers, Play, RefreshCcw } from 'lucide-react';
+import { Check, Circle, Copy, Layers, Play, RefreshCcw } from 'lucide-react';
 import { REPORT_URL } from '@shared/links';
 import type { RuntimeState } from '@shared/api';
+import { PREVIEW_START_LABELS, PREVIEW_START_STEPS, formatStepTime, type PreviewStartMark } from '@shared/preview-start';
 import { api, setState, useStore } from '../store';
 import { AppMark } from '../components/AppMark';
 import { Disclosure, Spinner } from '../components/ui';
@@ -19,12 +20,10 @@ const SLOW_START_MS = 15000;
 const SLOW_SETUP_MS = 90000;
 
 /** The messages that only restate the title; the card says nothing more than its title for them. */
-const RESTATES_TITLE = /^The preview (server failed to start|process stopped unexpectedly)\.$/;
-/** What a stopped preview says it was, in plain words: the manager's own wording where it has one of ours. */
+const RESTATES_TITLE = /^The preview process stopped unexpectedly\.$/;
+/** What a stopped preview says it was, in plain words: why it stopped, as the manager says it (#3264). */
 function stoppedText(message: string): string | null {
-  if (RESTATES_TITLE.test(message)) return null;
-  if (message === 'The preview server did not start in time.') return 'It didn’t start within a minute.';
-  return message;
+  return RESTATES_TITLE.test(message) ? null : message;
 }
 
 /** The reassurance for the project open now: a read-only one can be looked through, not edited. */
@@ -34,7 +33,8 @@ function useSafeLine(): string {
 
 /** What a stopped preview is called: one that ran and then stopped, or one that never got going. */
 export function stoppedTitle(message: string): string {
-  return /stopped unexpectedly/.test(message) ? 'The preview stopped' : 'The preview couldn’t start';
+  // The manager's own words for a preview that ran and then stopped, never a cause that happens to say the same.
+  return RESTATES_TITLE.test(message) ? 'The preview stopped' : 'The preview couldn’t start';
 }
 
 /** What screen readers hear, at once, when the preview stops. Said beside the canvas's other announcements. */
@@ -214,19 +214,70 @@ function Stopped({ message, detail }: { message: string; detail?: string }) {
 export function useSlowWait(runtime: RuntimeState): boolean {
   // A preview not started yet and one starting are one wait, timed as one: one that never gets going hands back to its
   // card in time. Setting up the website tools is timed on its own.
-  const waiting = runtime.state === 'preparing' ? 'preparing' : runtime.state === 'starting' || runtime.state === 'idle' ? 'starting' : null;
+  const kind = runtime.state === 'preparing' ? 'preparing' : runtime.state === 'starting' || runtime.state === 'idle' ? 'starting' : null;
+  // A start that replaces another (a restart) is a wait of its own, timed afresh: its process numbers it (`attempt`).
+  // One that takes over from a start no process spoke for yet is the same wait.
+  const attempt = runtime.state === 'starting' ? runtime.attempt : undefined;
+  const timed = useRef<{ attempt?: number; wait: number }>({ wait: 0 });
+  if (attempt !== undefined && attempt !== timed.current.attempt) timed.current = { attempt, wait: timed.current.attempt === undefined ? timed.current.wait : timed.current.wait + 1 };
+  const waiting = kind && `${kind}:${timed.current.wait}`;
   const [slowFor, setSlowFor] = useState<typeof waiting>(null);
   useEffect(() => {
     setSlowFor(null);
     if (!waiting) return;
-    const t = setTimeout(() => setSlowFor(waiting), waiting === 'preparing' ? SLOW_SETUP_MS : SLOW_START_MS);
+    const t = setTimeout(() => setSlowFor(waiting), kind === 'preparing' ? SLOW_SETUP_MS : SLOW_START_MS);
     return () => clearTimeout(t);
-  }, [waiting]);
+  }, [waiting, kind]);
   return waiting !== null && slowFor === waiting;
 }
 
+/** The time now, each second while `on`, so a running time moves. */
+function useNow(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+  return now;
+}
+
+/**
+ * The steps of a start under way (#3264): those done with how long each took, the one under way with its running
+ * time, and those still to come, so a slow start reads as moving rather than stuck. The time is not announced as it
+ * runs: the card is no live region.
+ */
+function StartSteps({ steps }: { steps: PreviewStartMark[] }) {
+  const now = useNow(true);
+  const current = PREVIEW_START_STEPS.indexOf(steps[steps.length - 1].step);
+  return (
+    <ol className="start-steps" aria-label="Steps">
+      {PREVIEW_START_STEPS.map((step, i) => {
+        const mark = steps.findIndex((s) => s.step === step);
+        const state = i < current ? 'done' : i === current ? 'current' : 'next';
+        // A step's time runs to the next one begun, or to now for the one under way; a step passed over has none.
+        const time = mark < 0 ? null : formatStepTime((steps[mark + 1]?.at ?? now) - steps[mark].at);
+        return (
+          <li key={step} className={`start-step ${state}`} aria-current={state === 'current' ? 'step' : undefined}>
+            <span className="start-step-icon" aria-hidden="true">
+              {state === 'done' ? <Check /> : state === 'current' ? <span className="spinner" /> : <Circle />}
+            </span>
+            <span className="start-step-label">
+              {PREVIEW_START_LABELS[step]}
+              <span className="sr-only">{state === 'done' ? ', done' : state === 'current' ? ', under way' : ''}</span>
+            </span>
+            {state !== 'next' && time && <span className="start-step-time">{time}</span>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /** On its way: setting up the tools, then starting. A wait that runs past what it usually takes says so, once. While a
- *  project's first page is outlined on the canvas (Canvas), a start that has not run long shows nothing of its own. */
+ *  project's first page is outlined on the canvas (Canvas), a start that has not run long shows nothing of its own. A
+ *  start its process speaks for lists its steps, and once it runs long can be restarted at once (#3264). */
 function Waiting({ runtime, slow, outlined }: { runtime: Extract<RuntimeState, { state: 'preparing' | 'starting' }>; slow: boolean; outlined: boolean }) {
   const preparing = runtime.state === 'preparing';
   const safe = useSafeLine();
@@ -235,21 +286,31 @@ function Waiting({ runtime, slow, outlined }: { runtime: Extract<RuntimeState, {
   const copying = preparing && /^Copying/.test(runtime.message);
   // Under the outline a start that has not run long shows nothing; its slow word is said by PreviewStatus.
   if (outlined && !preparing && !slow) return null;
+  const attempt = runtime.state === 'starting' ? runtime.attempt : undefined;
+  const steps = runtime.state === 'starting' && runtime.steps?.length ? runtime.steps : null;
   return (
       <StatusCard
       testId={preparing ? 'preview-preparing' : 'preview-starting'}
       mark={<Working />}
       title={copying ? 'Preparing the preview' : preparing ? 'Setting up website tools' : 'Starting preview'}
       actions={
-        slow && (
+        slow &&
+        (preparing ? (
           <button className="btn btn-sm" onClick={() => setState({ modal: { kind: 'health' } })}>
             Project health
           </button>
-        )
+        ) : (
+          attempt !== undefined && (
+            <button className="btn btn-sm" onClick={() => void api.project.retryPreview(attempt)}>
+              <RefreshCcw aria-hidden="true" /> Restart preview
+            </button>
+          )
+        ))
       }
     >
       <p>{preparing ? runtime.message : slow ? later : 'Opening your site. This usually takes a few seconds.'}</p>
       {preparing && slow && <p>{later}</p>}
+      {steps && <StartSteps steps={steps} />}
       {slow && <p className="status-card-safe">{safe}</p>}
       </StatusCard>
   );
