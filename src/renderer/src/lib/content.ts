@@ -48,7 +48,10 @@ export interface StarterCollection {
   label: string;
   name: string;
   singularName: string;
+  /** What it is for and where it shows on the site, said under its label. */
   description: string;
+  /** What each entry comes with, said at the foot of its card, so starters can be compared at a glance. */
+  includes: string;
   kind: CollectionKind;
   hasBody: boolean;
   /** Entry pages and an archive at `route`; none, the collection is data only. */
@@ -73,7 +76,8 @@ export const STARTER_COLLECTIONS: readonly StarterCollection[] = [
     label: 'Blog posts',
     name: 'Posts',
     singularName: 'Post',
-    description: 'Articles, news and updates, each on a page of its own under /blog/, with categories and tags.',
+    description: 'Articles, news and updates, with a page for each post and one listing them all.',
+    includes: 'Excerpt, author, categories and tags',
     kind: 'editorial',
     hasBody: true,
     pages: { detail: true, archive: true },
@@ -86,7 +90,8 @@ export const STARTER_COLLECTIONS: readonly StarterCollection[] = [
     label: 'Team members',
     name: 'Team',
     singularName: 'Team member',
-    description: 'The people behind the business, with a role and a photo, for a team section on any page.',
+    description: 'The people behind the business, for a team section you add to any page.',
+    includes: 'Role, department and photo',
     kind: 'structured',
     hasBody: false,
     pages: { detail: false, archive: false },
@@ -105,7 +110,8 @@ export const STARTER_COLLECTIONS: readonly StarterCollection[] = [
     label: 'Projects',
     name: 'Projects',
     singularName: 'Project',
-    description: 'Work to show off, each with a page of its own and a list of them all.',
+    description: 'Work to show off, with a page for each project and one listing them all.',
+    includes: 'Client, completion date, image, website and categories',
     kind: 'structured',
     hasBody: true,
     pages: { detail: true, archive: true },
@@ -128,7 +134,8 @@ export const STARTER_COLLECTIONS: readonly StarterCollection[] = [
     label: 'Testimonials',
     name: 'Testimonials',
     singularName: 'Testimonial',
-    description: 'What clients say, with who said it, for a testimonials section on any page.',
+    description: 'What clients say, for a testimonials section you add to any page.',
+    includes: 'Quote, person, company and photo',
     kind: 'structured',
     hasBody: false,
     pages: { detail: false, archive: false },

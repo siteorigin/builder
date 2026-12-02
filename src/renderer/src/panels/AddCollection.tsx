@@ -9,6 +9,10 @@ import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigati
 import { Field, Segmented } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { STARTER_COLLECTIONS, customCollectionOps, starterCollectionOps } from '../lib/content';
+import { Briefcase, Library, Newspaper, Plus, Quote, Users, type LucideIcon } from 'lucide-react';
+
+/** Each starter's glyph, so the four read apart before their words do. */
+const STARTER_GLYPHS: Record<string, LucideIcon> = { [POSTS_COLLECTION_ID]: Newspaper, team: Users, projects: Briefcase, testimonials: Quote };
 
 export interface CollectionMadeContext {
   workspaceKey: string | undefined;
@@ -87,6 +91,11 @@ export function AddCollection({
     if (!plan || id !== POSTS_COLLECTION_ID || !offersBlog || !toMenu) return plan;
     return { ...plan, ops: plan.ops.map((o) => (o.type === 'collection.create' ? { ...o, addToNavigation: true } : o)) };
   };
+  // Articles always have their pages: the box is ticked and locked while Articles is chosen, and keeps the author's own
+  // choice for when they go back to a set of fields.
+  const withPages = kind === 'editorial' || pages;
+  // The centre's form has the room for full-size buttons; the sidebar's (which can be cancelled) keeps them small.
+  const btnSize = onCancel ? ' btn-sm' : '';
   if (custom)
     return (
       <form
@@ -95,67 +104,114 @@ export function AddCollection({
         onSubmit={(e) => {
           e.preventDefault();
           const now = getState().snapshot?.state;
-          if (now && name.trim()) void make(customCollectionOps(now, { name, singularName: singular, kind, pages }), `Add the ${name.trim()} collection`);
+          if (now && name.trim()) void make(customCollectionOps(now, { name, singularName: singular, kind, pages: withPages }), `Add the ${name.trim()} collection`);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), setCustom(false));
         }}
       >
-        <Field label="Name" controlId={`${uid}-name`}>
-          <input id={`${uid}-name`} className="input" autoFocus maxLength={80} placeholder="Events" value={name} readOnly={busy} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <Field label="One entry is called" controlId={`${uid}-one`}>
-          <input id={`${uid}-one`} className="input" maxLength={80} placeholder="Event" value={singular} readOnly={busy} onChange={(e) => setSingular(e.target.value)} />
-        </Field>
-        <Segmented<CollectionKind>
-          radio
-          full
-          label="Kind"
-          value={kind}
-          onChange={(k) => (setKind(k), k === 'editorial' && setPages(true))}
-          options={[
-            { value: 'structured', label: 'Records', title: 'Entries made of fields, such as people, products or events' },
-            { value: 'editorial', label: 'Articles', title: 'Dated pieces written in a distraction-free editor' }
-          ]}
-        />
+        <div className="content-custom-head">
+          <h3>Custom collection</h3>
+          <p>Name it and say what its entries are.</p>
+        </div>
+        <div className="content-custom-names">
+          <Field label="Name" controlId={`${uid}-name`}>
+            <input id={`${uid}-name`} className="input" autoFocus maxLength={80} placeholder="Events" value={name} readOnly={busy} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <Field label="One entry is called" controlId={`${uid}-one`}>
+            <input id={`${uid}-one`} className="input" maxLength={80} placeholder="Event" value={singular} readOnly={busy} onChange={(e) => setSingular(e.target.value)} />
+          </Field>
+        </div>
+        <div className="field">
+          <div className="field-label" id={`${uid}-kind`}>
+            Each entry is
+          </div>
+          <Segmented<CollectionKind>
+            radio
+            cards
+            labelledBy={`${uid}-kind`}
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: 'structured', label: 'A set of fields', detail: 'Fields you add once it’s made, such as a name, a date and a photo.' },
+              { value: 'editorial', label: 'An article', detail: 'Dated text, written in the distraction-free editor.' }
+            ]}
+          />
+        </div>
         <label className="content-check">
-          <input type="checkbox" checked={pages} disabled={kind === 'editorial'} onChange={(e) => setPages(e.target.checked)} /> A page for each entry, and one listing them all
+          <input type="checkbox" checked={withPages} disabled={kind === 'editorial' || busy} onChange={(e) => setPages(e.target.checked)} />
+          <span>{kind === 'editorial' ? 'Each article has a page of its own, and one lists them all. Articles always have these.' : 'Give each entry a page of its own, and one listing them all'}</span>
         </label>
         <div className="posts-add-actions">
-          <button type="submit" className="btn btn-sm btn-primary" disabled={!name.trim() || busy}>
+          <button type="submit" className={`btn${btnSize} btn-primary`} disabled={!name.trim() || busy}>
             Create collection
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => setCustom(false)}>
+          <button type="button" className={`btn${btnSize}`} onClick={() => setCustom(false)}>
             Back
           </button>
         </div>
       </form>
     );
   return (
-    <div ref={groupRef} className="content-add" role="group" aria-label="Add a collection">
+    <div
+      ref={groupRef}
+      className="content-add"
+      role="group"
+      aria-label="Add a collection"
+      onKeyDown={(e) => {
+        // Escape leaves the sidebar's chooser, as it leaves the custom form.
+        if (onCancel && !busy && e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), onCancel());
+      }}
+    >
       <ul className="content-starters">
-        {starters.map((c) => (
-          <li key={c.id}>
-            <button className="content-starter" disabled={busy} data-starter={c.id} onClick={() => void make(starterPlan(c.id), `Add the ${c.name} collection`, c.id)}>
-              <strong>{c.label}</strong>
-              <span>{c.description}</span>
-            </button>
-            {c.id === POSTS_COLLECTION_ID && offersBlog && (
-              <label className="content-check content-starter-option">
-                <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} /> {blogMenuLabel(menus)}
-              </label>
-            )}
-          </li>
-        ))}
-        <li>
-          <button ref={customBtn} className="content-starter" disabled={busy} onClick={() => setCustom(true)}>
-            <strong>Custom collection…</strong>
-            <span>Name it, then add the fields each entry fills in.</span>
-          </button>
-        </li>
+        {starters.map((c) => {
+          const Glyph = STARTER_GLYPHS[c.id] ?? Library;
+          const option = c.id === POSTS_COLLECTION_ID && offersBlog;
+          return (
+            <li key={c.id} className="content-starter-card">
+              <button
+                className="content-starter"
+                disabled={busy}
+                data-starter={c.id}
+                aria-labelledby={`${uid}-${c.id}`}
+                aria-describedby={`${uid}-${c.id}-about${option && toMenu ? ` ${uid}-${c.id}-menu` : ''}`}
+                onClick={() => void make(starterPlan(c.id), `Add the ${c.name} collection`, c.id)}
+              >
+                <span className="content-starter-ico" aria-hidden="true">
+                  <Glyph />
+                </span>
+                <span className="content-starter-text">
+                  <strong id={`${uid}-${c.id}`}>{c.label}</strong>
+                  <span id={`${uid}-${c.id}-about`} className="content-starter-about">
+                    <span className="content-starter-desc">{c.description}</span> <span className="content-starter-includes">{c.includes}</span>
+                  </span>
+                  {option && toMenu && (
+                    <span id={`${uid}-${c.id}-menu`} className="sr-only">
+                      {blogMenuLabel(menus).replace(/^Add/, 'Also adds')}.
+                    </span>
+                  )}
+                </span>
+              </button>
+              {option && (
+                <label className="content-check content-starter-option">
+                  <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} /> <span>{blogMenuLabel(menus)}</span>
+                </label>
+              )}
+            </li>
+          );
+        })}
       </ul>
+      <button ref={customBtn} className="content-starter-custom" disabled={busy} onClick={() => setCustom(true)}>
+        <span className="content-starter-ico" aria-hidden="true">
+          <Plus />
+        </span>
+        <span className="content-starter-text">
+          <strong>Custom collection…</strong>
+          <span className="content-starter-desc">Events, services or anything else, with fields of your own or written as articles.</span>
+        </span>
+      </button>
       {onCancel && (
-        <button className="btn btn-sm btn-ghost" onClick={onCancel}>
+        <button className="btn btn-sm btn-ghost content-add-cancel" onClick={onCancel}>
           Cancel
         </button>
       )}
