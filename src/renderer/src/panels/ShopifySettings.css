@@ -1,105 +1,107 @@
 /* Site settings > Shopify (#3218). */
-.shopify-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.shopify-connect {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.shopify-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.shopify-actions .input {
-  flex: 1 1 160px;
-  min-width: 0;
-}
-.shopify-summary {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.shopify-check {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-}
-.shopify-state {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.shopify-state-ok strong {
-  color: var(--green);
-}
-.shopify-state-warn strong {
-  color: var(--amber);
-}
-.shopify-state-bad strong {
-  color: var(--red);
-}
-.shopify-state-quiet {
-  color: var(--text-2);
-}
-.shopify-error {
-  color: var(--red);
-}
-.shopify-remedies,
-.shopify-files,
-.shopify-choices,
-.shopify-unresolved-list {
-  margin: 0;
-  padding-left: 18px;
-}
-.shopify-sample {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.shopify-sample li {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.shopify-sample img,
-.shopify-sample-blank {
-  width: 100%;
-  aspect-ratio: 1;
-  object-fit: cover;
-  border-radius: var(--r-sm);
-  background: var(--panel-2);
-}
-.shopify-sample-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.shopify-sample-price {
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-.shopify-unresolved {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 4px 0;
-  overflow-wrap: anywhere;
-}
-.shopify-remap {
-  flex: 1 1 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+@layer components {
+  .shopify-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .shopify-connect {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .shopify-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .shopify-actions .input {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+  .shopify-summary {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .shopify-check {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+  }
+  .shopify-state {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .shopify-state-ok strong {
+    color: var(--green);
+  }
+  .shopify-state-warn strong {
+    color: var(--amber);
+  }
+  .shopify-state-bad strong {
+    color: var(--red);
+  }
+  .shopify-state-quiet {
+    color: var(--text-2);
+  }
+  .shopify-error {
+    color: var(--red);
+  }
+  .shopify-remedies,
+  .shopify-files,
+  .shopify-choices,
+  .shopify-unresolved-list {
+    margin: 0;
+    padding-left: 18px;
+  }
+  .shopify-sample {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .shopify-sample li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .shopify-sample img,
+  .shopify-sample-blank {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+  }
+  .shopify-sample-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .shopify-sample-price {
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .shopify-unresolved {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 0;
+    overflow-wrap: anywhere;
+  }
+  .shopify-remap {
+    flex: 1 1 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
 }
