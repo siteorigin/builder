@@ -22,7 +22,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
-  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { useStore, confirmDialog, withdrawConfirm } from ${src('renderer/src/store')};`,
   'function Editor() {',
   '  const leftTab = useStore((s) => s.leftTab);',
   '  return h("div", { id: "writer" }, h(PostWriter, { hidden: leftTab !== "posts" }));',
@@ -40,7 +40,10 @@ const ENTRY = [
   '  change: (state) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, state, assetUsage: { ...s.assetUsage }, revision: s.revision + 1 } }); }),',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   '  assets: () => useStore.getState().snapshot.state.assets.assets,',
-  '  modal: () => useStore.getState().modal?.kind ?? null',
+  '  modal: () => useStore.getState().modal?.kind ?? null,',
+  // A question asked by another part of the app, and taken back unanswered.
+  "  ask: () => void confirmDialog({ title: 'Delete this post?', message: 'It goes for good.', confirmLabel: 'Delete', key: 'other' }),",
+  "  unask: () => withdrawConfirm('other')",
   '};'
 ].join('\n');
 
@@ -105,6 +108,11 @@ const BRIDGE = `
       await window.t.frames(2);
       return { accepted: over.defaultPrevented, taken: e.defaultPrevented };
     },
+    rows: () => [...document.querySelectorAll('[aria-label="Pictures to add"] > li')].map((i) => i.getAttribute('aria-label')),
+    figures: () => [...text().querySelectorAll('figure.post-figure')].map((f) => ({ id: f.dataset.assetId, alt: f.dataset.alt, caption: f.dataset.caption ?? null, decorative: f.dataset.decorative === 'true' })),
+    // Whether the focus is in the description of the picture named \`name\` in the Add pictures dialog.
+    focusedIn: (name) => { const r = document.querySelector('[aria-label="Pictures to add"] > li[aria-label="' + name + '"]'); return !!r && r.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA'; },
+    focusedLabel: () => document.activeElement?.getAttribute('aria-label') ?? null,
     blocks: () => [...text().children].map((b) => (b.matches('figure') ? 'figure:' + b.dataset.assetId : b.textContent.trim())),
     figure: () => { const f = text().querySelector('figure.post-figure'); return f && { alt: f.dataset.alt, caption: f.dataset.caption ?? null, figcaption: !!f.querySelector('figcaption') }; },
     // The caret put across the words of block \`from\` to block \`to\`, made backwards (its anchor after its focus).
@@ -342,9 +350,9 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
     withAll.assets.assets[glaze.id] = glaze;
     const many = () => page.getByRole('dialog', { name: 'Add pictures' });
     const row = (name: string) => many().getByRole('listitem', { name });
-    const rows = () => many().getByRole('listitem').evaluateAll((items) => items.map((i) => i.getAttribute('aria-label')));
-    const figures = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#writer .post-body figure.post-figure')].map((f) => ({ id: f.dataset.assetId, alt: f.dataset.alt, caption: f.dataset.caption ?? null, decorative: f.dataset.decorative === 'true' })));
-    const focusedIn = (name: string) => row(name).evaluate((r) => r.contains(document.activeElement) && document.activeElement?.tagName === 'TEXTAREA');
+    const rows = () => t<string[]>('rows');
+    const figures = () => t('figures');
+    const focusedIn = (name: string) => t<boolean>('focusedIn', name);
     const saves = async () => (await heard()).applies;
 
     it('offers every photo together, in the order dropped, and puts them in after the block dropped on as one change', async () => {
@@ -387,6 +395,10 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
       await expect.poll(() => many().getByText('Describe what the picture shows, or turn on Decorative image.').count()).toBe(2);
       await expect.poll(() => focusedIn('kiln.jpg')).toBe(true);
       expect(await blocks()).toEqual(TEXT);
+      // Add again with nothing changed: back to the same description.
+      await row('glaze.jpg').getByLabel('Caption').focus();
+      await many().getByRole('button', { name: 'Add 3 pictures' }).click();
+      await expect.poll(() => focusedIn('kiln.jpg')).toBe(true);
       await row('kiln.jpg').getByLabel('Description').fill('The kiln, cooling');
       await many().getByRole('button', { name: 'Add 3 pictures' }).click();
       await expect.poll(() => focusedIn('wheel.jpg')).toBe(true);
@@ -394,6 +406,8 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
       await row('wheel.jpg').getByRole('switch', { name: 'Decorative image' }).click();
       await row('glaze.jpg').getByRole('button', { name: 'Leave out glaze.jpg' }).click();
       expect(await rows()).toEqual(['kiln.jpg', 'wheel.jpg']);
+      // The focus stays in the list: on the picture before the last one left out.
+      await expect.poll(() => t('focusedLabel')).toBe('Leave out wheel.jpg');
       await many().getByRole('button', { name: 'Add 2 pictures' }).click();
       await expect.poll(blocks).toEqual(['figure:img_kiln', 'figure:img_wheel', ...TEXT]);
       expect(await figures()).toEqual([
@@ -484,24 +498,44 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
       expect(await blocks()).toEqual(TEXT);
     });
 
+    it('opens nothing for photos that finish importing after another part of the app asked a question meanwhile', async () => {
+      await drop(['kiln.jpg', 'wheel.jpg'], 1);
+      await expect.poll(imports).toBe(1);
+      await so('ask', null);
+      await so('unask', null);
+      const both = structuredClone(withKiln);
+      both.assets.assets[wheel.id] = wheel;
+      await land(0, [kiln.id, wheel.id], both);
+      await expect.poll(toasts).toContain('2 pictures were added to Assets.');
+      expect(await many().count()).toBe(0);
+    });
+
     it('says the one picture that arrived of several stays in Assets when its dialog is cancelled', async () => {
       await drop(['kiln.jpg', 'notes.txt'], 1);
       await expect.poll(imports).toBe(1);
       await t('release', 0, [kiln.id], 'notes.txt is not an image.');
       await so('change', withKiln);
-      await dialog().getByRole('button', { name: 'Cancel' }).click();
+      await dialog().waitFor();
+      // Escape ends it as Cancel does.
+      await page.keyboard.press('Escape');
+      await expect.poll(() => dialog().count()).toBe(0);
       await expect.poll(toasts).toContain('“kiln.jpg” was added to Assets, not to the text.');
       expect(await blocks()).toEqual(TEXT);
     });
 
-    it('leaves out a picture taken out of the library while the dialog is open, and counts only what is left in Assets', async () => {
+    it('says when a picture is taken out of the library while the dialog is open, adds nothing until it is left out, and counts only what is left in Assets', async () => {
       await drop(['kiln.jpg', 'wheel.jpg', 'glaze.jpg'], 1);
       await land(0, [kiln.id, wheel.id, glaze.id], withAll);
       await many().waitFor();
+      await row('glaze.jpg').getByLabel('Caption').fill('Ready for the second firing.');
       const gone = structuredClone(withAll);
       delete gone.assets.assets[glaze.id];
       await so('change', gone);
-      await expect.poll(rows).toEqual(['kiln.jpg', 'wheel.jpg']);
+      await row('glaze.jpg').getByText('This picture is no longer in Assets. Leave it out to add the rest.').waitFor();
+      expect(await rows()).toEqual(['kiln.jpg', 'wheel.jpg', 'glaze.jpg']);
+      expect(await many().getByRole('button', { name: 'Add 2 pictures' }).isDisabled()).toBe(true);
+      await row('glaze.jpg').getByRole('button', { name: 'Leave out glaze.jpg' }).click();
+      expect(await many().getByRole('button', { name: 'Add 2 pictures' }).isDisabled()).toBe(false);
       await many().getByRole('button', { name: 'Cancel' }).click();
       await expect.poll(toasts).toContain('The 2 pictures were added to Assets, not to the text.');
       expect(await blocks()).toEqual(TEXT);

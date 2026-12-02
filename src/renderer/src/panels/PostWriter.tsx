@@ -17,7 +17,7 @@ import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
 import { backFromContent, backLabel } from '../lib/collection-jumps';
-import { api, applyOps, applyWith, claimRefusals, commitIfUnchanged, commitOps, confirmDialog, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
+import { api, applyOps, applyWith, claimRefusals, commitIfUnchanged, commitOps, confirmDialog, getConfirm, onConfirmChange, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow } from '../components/ui';
 import { guestHeld, shellRole } from '../lib/remote-session';
@@ -443,18 +443,24 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * The drop whose files are being copied into Assets, and whether the author has moved on meanwhile (#3033): the writer
    * put away, or a dialog opened over it, even one closed again before the copying finished.
    */
-  const copying = useRef<{ run: number; interrupted: boolean } | null>(null);
+  const copying = useRef<{ run: number; interrupted: boolean; modal: unknown } | null>(null);
   const awayNow = !!hidden || dialog !== null || shownRef.current.reviewing;
   useEffect(() => {
     if (awayNow && copying.current) copying.current.interrupted = true;
   }, [awayNow]);
-  useEffect(
-    () =>
-      useStore.subscribe((s) => {
-        if (copying.current && (s.leaving || (s.modal && s.modal.kind !== 'import-review'))) copying.current.interrupted = true;
-      }),
-    []
-  );
+  useEffect(() => {
+    // Any dialog of the app's opened meanwhile (one already up as the copying began aside), and any question asked.
+    const offStore = useStore.subscribe((s) => {
+      if (copying.current && (s.leaving || (s.modal && s.modal !== copying.current.modal))) copying.current.interrupted = true;
+    });
+    const offConfirm = onConfirmChange(() => {
+      if (copying.current && getConfirm()) copying.current.interrupted = true;
+    });
+    return () => {
+      offStore();
+      offConfirm();
+    };
+  }, []);
   /** Where a picture being dragged in from the desktop would go: the line drawn there, from the top of the text. */
   const [dropLine, setDropLine] = useState<{ top: number; left: number; width: number } | null>(null);
   /**
@@ -1036,7 +1042,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const plan = await reviewImport(paths, 'image', wanted).catch((e: Error) => (toast(`The image couldn’t be added: ${e.message}`, 'error'), null));
     if (!plan) return;
     // From here on, the author moving away is remembered, even when they are back before the copying finishes.
-    const watch = { run, interrupted: false };
+    const away = () => !!shownRef.current.hidden || shownRef.current.dialog !== null || shownRef.current.reviewing || !!getConfirm() || getState().leaving;
+    const watch = { run, interrupted: away(), modal: getState().modal };
     copying.current = watch;
     // The copying counts as a save in flight: closing the project waits for it, and the bar never says Saved before it.
     let landed!: (o: ApplyOutcome) => void;
@@ -1073,7 +1080,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // One picture is offered in the picture dialog; several are described together, then go in together (#3033).
     // The one picture that arrived of several dropped says, if it is not put in, that it stays in Assets.
     if (pictures.length === 1) setDialog({ kind: 'image', fig: null, ...place, value: { assetId: pictures[0].id, alt: pictures[0].altSuggestion ?? '' }, caption: '', ...(paths.length > 1 ? { dropped: [pictures[0].id] } : {}) });
-    else setDialog({ kind: 'images', ...place, dropped: ids.filter((id) => pictures.some((a) => a.id === id)), pictures: pictures.map((a) => ({ assetId: a.id, alt: a.altSuggestion ?? '', caption: '' })) });
+    else setDialog({ kind: 'images', ...place, dropped: ids.filter((id) => pictures.some((a) => a.id === id)), pictures: pictures.map((a) => ({ assetId: a.id, name: a.name, alt: a.altSuggestion ?? '', caption: '' })) });
   };
   /** What a drop added to Assets, said when it goes no further. */
   const addedNote = (pictures: Array<{ name: string }>) => (pictures.length === 1 ? `“${pictures[0].name}” was added to Assets.` : `${pictures.length} pictures were added to Assets.`);
@@ -1087,13 +1094,18 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (!el || !picturesOn()) return;
     const snap = getState().snapshot;
     const pictures = placeablePictures(d.pictures, snap?.state ?? state, snap?.missingAssets ?? []);
-    if (!pictures.length) return;
+    // A picture no longer in the library, or missing its file, is left out by the author first, never silently.
+    if (!pictures.length || pictures.length !== d.pictures.length) return;
     const unsaid = unsaidPictures(pictures);
     if (unsaid.length) return setDialog({ ...d, unsaid, tried: (d.tried ?? 0) + 1 });
     afterDialog(null, () => {
-      const now = getState().snapshot?.state ?? state;
+      // A picture taken away in the frame since Add is not put in: a figure of nothing would refuse the whole save.
+      const fresh = getState().snapshot;
+      const now = fresh?.state ?? state;
+      const placed = placeablePictures(pictures, now, fresh?.missingAssets ?? []);
+      if (placed.length !== pictures.length) toast(placed.length ? 'A picture was taken out of Assets meanwhile, so it was left out.' : 'The pictures were taken out of Assets meanwhile, so none were added.', 'error');
       let last: HTMLElement | null = null;
-      for (const p of pictures) {
+      for (const p of placed) {
         const data = { type: 'image' as const, assetId: p.assetId, alt: p.alt, ...(p.caption.trim() ? { caption: p.caption.trim() } : {}), ...(p.decorative ? { decorative: true as const } : {}) };
         const fig = figureElement(data, now, devUrl);
         // The first by the block dropped on, each of the rest after the one before it.
