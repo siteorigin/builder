@@ -71,7 +71,7 @@ import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type FrameSide } from '
 import { formSendOf, formsOf, practiceSentNote, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../lib/form-practice';
 import { FormPractice } from './FormPractice';
 import { editWithAiOffered, isRemoteShell, loadedRevision, shellRole, structureOffered } from '../lib/remote-session';
-import { canvasPickPanel } from '../lib/right-rail';
+import { canvasPickPanel, PICK_PANEL_DELAY, rightSideKey } from '../lib/right-rail';
 import { elementMenu } from '../lib/element-menu';
 import { SpacingHandles } from './SpacingHandles';
 import { QuickInsert } from './QuickInsert';
@@ -510,6 +510,14 @@ export function Canvas() {
   const pageBehind = () => gate.current!.behind();
   /** The latest render's handling of a message from the page, for a click the gate held to be taken with. */
   const pageMessage = useRef<((m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => void) | null>(null);
+  // The Inspector a pick brings forward in the AI column's place, waiting out a double-click (lib/right-rail).
+  const pickPanel = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (pickPanel.current) clearTimeout(pickPanel.current);
+    },
+    []
+  );
   useEffect(() => () => gate.current?.drop(), []);
   /** The navigation and revision the frame of `session` last reported showing; reports about any other are stale. */
   const frameView = useRef<{ session: string; view: FrameView | null }>({ session: '', view: null });
@@ -1104,7 +1112,7 @@ export function Canvas() {
       if (gated && pageBehind()) {
         if (gated === 'hold' && st && s.frameReady && !leavingForPage() && !canvasCovered(activeWorkspace(s))) {
           // When the click was made is kept through every wait, for the Inspector focus it may set aside (#1476).
-          const at: HeldPick = { session, scene: sceneKey(s), selection: selectionKey(s), madeAt: held?.madeAt ?? performance.now() };
+          const at: HeldPick = { session, scene: sceneKey(s), selection: selectionKey(s), right: held?.right ?? rightSideKey(s), madeAt: held?.madeAt ?? performance.now() };
           // Taken after whatever opened the gate (a page's `ready`) has finished with the frame.
           gate.current!.hold(() => setTimeout(() => pageMessage.current?.(m, false, at)));
         }
@@ -1417,15 +1425,32 @@ export function Canvas() {
           // A pick the pointer made on the page leaves no focus ring in the Inspector (#1476). Compared whole, as the
           // Inspector keys its content (a part named in Component Studio is a new panel).
           if (p.pointer === true) pointerPickOnPage({ changed: JSON.stringify(getState().selection ?? null) !== before, madeAt: held?.madeAt });
-          // The element picked shows in the Inspector, in the AI column's place where the AI shows (lib/right-rail).
-          const panel = next ? canvasPickPanel(getState()) : null;
-          if (panel) setState(panel);
+          // The element picked shows in the Inspector, in the AI column's place where the AI shows (lib/right-rail), unless
+          // the right side has changed since the click was made (one held for the page to catch up). The AI gives way only
+          // once a double-click's second press has passed, and only while nothing has changed the right side or the
+          // selection meanwhile.
+          const now = getState();
+          const panel = next && (!held || held.right === rightSideKey(now)) ? canvasPickPanel(now) : null;
+          if (pickPanel.current) clearTimeout(pickPanel.current);
+          pickPanel.current = null;
+          if (panel?.dockOpen) {
+            const right = rightSideKey(now);
+            const picked = selectionKey(now);
+            pickPanel.current = setTimeout(() => {
+              pickPanel.current = null;
+              const later = getState();
+              if (rightSideKey(later) === right && selectionKey(later) === picked && later.snapshot?.workspaceKey === now.snapshot?.workspaceKey) setState(panel);
+            }, PICK_PANEL_DELAY);
+          } else if (panel) setState(panel);
           // A press of the pointer on the page makes the selection the keyboard's target (lib/clip-keys, #1361). Blurred
           // rather than moved, as pagePick does: the window's last input was a key, so a moved focus would draw a ring.
           if (keyboardLeavesPage(keyboardAt(s), { pointer: p.pointer, picked: !!next, held: !!held })) frameRef.current?.blur();
           break;
         }
         case 'dblclick': {
+          // The second press of a double-click: the AI stays where it is (the select case above).
+          if (pickPanel.current) clearTimeout(pickPanel.current);
+          pickPanel.current = null;
           if (!st || !s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s))) return;
           const chain = chainOf(p.chain);
           const ref = pick(chain, true);
@@ -4453,7 +4478,8 @@ function kindIcon(state: ProjectState, ref: ElementRef) {
 
 /** What a step of the selection chip is taken from: the selection, the project, and what the page shows. */
 /** Where a click the page gate held was made: the frame, the view and way of editing it, and what was selected then. */
-type HeldPick = { session: string; scene: string; selection: string | null; madeAt: number };
+/** A click held for the page to catch up, with what the editor showed when it was made (`right`: lib/right-rail rightSideKey). */
+type HeldPick = { session: string; scene: string; selection: string | null; right: string; madeAt: number };
 const selectionKey = (s: ReturnType<typeof getState>): string | null => (s.selection ? refKey(s.selection) : null);
 const sceneKey = (s: ReturnType<typeof getState>): string => JSON.stringify([viewKey(s), s.mode, s.definitionMode?.definitionId ?? null, !!s.definitionMode?.studio]);
 

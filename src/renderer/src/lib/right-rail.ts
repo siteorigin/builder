@@ -54,6 +54,15 @@ export function rightRailPress(s: RailState, id: RightRailId): Partial<State> | 
   return id === 'styles' ? 'styles' : { rightTab: id, dockOpen: true };
 }
 
+/** What the right side shows, as one key: a pick made while it showed something else asks nothing of it. */
+export const rightSideKey = (s: Pick<State, 'aiOpen' | 'dockOpen' | 'rightTab'>): string => `${s.aiOpen}|${s.dockOpen}|${s.rightTab}`;
+
+/**
+ * How long a pick that brings the Inspector forward in the AI column's place waits: past a double-click's second press,
+ * which the swap would otherwise move the page under (the two panels' widths differ), and which cancels it.
+ */
+export const PICK_PANEL_DELAY = 400;
+
 /**
  * What an element picked on the canvas asks of the right side: the Inspector, brought forward in the AI column's place
  * where the AI shows (#3008), or in place of Site styles. A hidden right side stays hidden. Null when nothing changes.

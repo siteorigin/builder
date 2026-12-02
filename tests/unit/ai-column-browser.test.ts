@@ -283,6 +283,19 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       expect(await state('s.leftTab')).toBe('pages');
     });
 
+  it('brings back no sidebar over a list the author opened and closed during a one-panel zoom (#3008)', async () => {
+    await open(1728);
+    await page!.setViewportSize({ width: 900, height: 860 });
+    await expect.poll(async () => (await layout()).sidebar).toBe(0);
+    await page!.locator('.rail [data-rail="layers"]').click();
+    expect(await state('[s.leftTab, s.dockOpen]')).toEqual(['layers', false]);
+    await page!.locator('.rail [data-rail="layers"]').click();
+    expect(await state('s.leftTab')).toBe(null);
+    await page!.setViewportSize({ width: 1728, height: 860 });
+    await page!.waitForTimeout(100);
+    expect(await state('[s.leftTab, s.dockOpen, s.aiOpen]')).toEqual([null, false, false]);
+  });
+
   it('is the right side’s one panel in the compact layout, sharing the window’s one slot with the sidebar', async () => {
     await open(900);
     // One panel shows at a time: the right panel, the sidebar giving way as the editor opened.

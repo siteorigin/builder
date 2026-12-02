@@ -562,7 +562,7 @@ export function Editor() {
   // When high View zoom leaves room for one panel and the editing area (#2153), the right side's one panel (the dock or
   // the AI column) stays, and the sidebar gives way: resizing never shows or hides a right-side panel by itself (#3008).
   // Widening brings the sidebar back on the list it showed, in the same workspace of the same project, if the author has
-  // not opened one meanwhile.
+  // not opened one meanwhile (below).
   useLayoutEffect(() => {
     const s = getState();
     if (!onePanel) {
@@ -576,6 +576,14 @@ export function Editor() {
     beforeZoom.current = { opening, leftTab: s.leftTab, workspace: s.workspace };
     setState({ leftTab: null });
   }, [onePanel, opening]);
+  // A list the author opens meanwhile is their choice: widening brings back nothing over it, or after they close it.
+  useEffect(
+    () =>
+      useStore.subscribe((s, prev) => {
+        if (beforeZoom.current && s.leftTab && s.leftTab !== prev.leftTab) beforeZoom.current = null;
+      }),
+    []
+  );
   // The panels are drawn at their preferred widths while the canvas keeps its minimum; in a smaller window
   // they give way, and get the room back when it grows.
   const aiShown = aiOpen && aiOffered;
