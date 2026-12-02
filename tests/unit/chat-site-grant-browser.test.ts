@@ -28,7 +28,7 @@ const ENTRY = [
   // A conversation whose request on Home waits on the AI's scope question.
   'const asking = (id, opts = {}) => ({ id, title: "Site", createdAt: time, messages: [',
   "  { id: id + '_u', role: 'user', text: 'Build the site', time, context: { pageId: window.home, pageTitle: 'Home', selection: null, selectionLabel: null, scope: 'page', viewport: 1280 }, ...(opts.guest ? { guest: { name: 'Sam', id: 'g_1' } } : {}) },",
-  "  { id: id + '_a', role: 'assistant', text: '', time, runId: 'run_' + id, activities: [], ...(opts.guest ? { guest: { name: 'Sam', id: 'g_1' } } : {}), questions: [opts.plain ? { id: 'q_1', text: 'Should the hero say “Welcome”?', choices: ['Yes', 'No'] } : { id: 'q_1', text: 'May I add the other pages?', choices: ['Yes, allow changes across the whole site', 'No, only change Home'], widen: true }] }",
+  "  { id: id + '_a', role: 'assistant', text: '', time, runId: 'run_' + id, activities: [], ...(opts.guest ? { guest: { name: 'Sam', id: 'g_1' } } : {}), questions: [opts.plain ? { id: 'q_1', text: 'Should the hero say “Welcome”?', choices: ['Yes', 'No'] } : { id: 'q_1', text: 'May I add the other pages?', choices: ['Yes, allow changes across the whole site', ...(opts.single ? ['Just Workshop'] : []), 'No, only change Home'], widen: true }] }",
   '] });',
   'window.mount = (state, opts) => {',
   '  window.home = state.site.homePageId;',
@@ -469,6 +469,22 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     await narrowToPage();
     await page.evaluate('bridge.release()');
     await expect.poll(async () => (await page.evaluate('so.grants()')) as object).toEqual({ c_1: true });
+  });
+
+  it('says what each choice allows when the question also offers one page alone (#3179)', async () => {
+    await mount({ single: true });
+    const note = page.locator('#ai-question-scope');
+    await note.waitFor();
+    expect(await note.textContent()).toBe(
+      ' Allowing the whole site lets this request change any part of it, and later requests in this conversation start from Whole site until you choose something narrower. Just Workshop allows that page alone, for this request only.'
+    );
+  });
+
+  it('names the page alone in a live-session guest’s note too, without later requests (#3179)', async () => {
+    await mount({ single: true, guest: true });
+    const note = page.locator('#ai-question-scope');
+    await note.waitFor();
+    expect(await note.textContent()).toBe(' Allowing the whole site lets this request change any part of it. Just Workshop allows that page alone, for this request only.');
   });
 
   it('widens a live-session guest’s turn alone: the host’s later requests keep their scope', async () => {
