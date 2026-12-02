@@ -15,7 +15,7 @@ import { deployTarget, pickedDeployTarget, publishDeployTarget, runsOnNode, sett
 import { validateOperation } from '@shared/ops';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
-import { cleanBuiltSite, explainBuildFailure, isGeneratedReadme, nodeServerReadme, nodeUncleanedMessage, projectReadme, writeNodeServerFiles } from '../../src/main/export';
+import { cleanBuiltSite, explainBuildFailure, isGeneratedReadme, nodeServerHostNote, nodeServerReadme, nodeUncleanedMessage, projectReadme, writeNodeServerFiles } from '../../src/main/export';
 import { geotaggedJpeg } from './fixtures/photos';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -248,6 +248,54 @@ describe('what a Node.js server goes out with', () => {
     writeFileSync(join(both, 'package.json'), JSON.stringify({ name: 'x', dependencies: { nanoid: '^5.0.0' }, devDependencies: { tools: 'file:../tools.tgz' } }));
     await writeNodeServerFiles(join(both, 'build'), starter(), both);
     expect(JSON.parse(readFileSync(join(both, 'build', 'package.json'), 'utf8')).devDependencies).toBeUndefined();
+  });
+
+  it('names the variables its endpoints declare in its README and a .env.example, never a value (#3055)', async () => {
+    const project = temp();
+    const out = join(project, 'build');
+    mkdirSync(join(project, 'src'), { recursive: true });
+    mkdirSync(out);
+    writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'harbour' }));
+    // Only valid names are written: one SvelteKit or the server keeps for itself is dropped as the panel drops it.
+    writeFileSync(join(project, 'src', 'env-names.json'), JSON.stringify(['SEARCH_API_KEY', 'MAIL_TOKEN', 'PORT', 'not a name']));
+    writeFileSync(join(project, '.env'), 'SEARCH_API_KEY=sk-live-secret\nMAIL_TOKEN=tok-secret\nLOCAL_ONLY=x\n');
+    expect(await writeNodeServerFiles(out, starter(), project)).toBeNull();
+    const readme = readFileSync(join(out, 'README.md'), 'utf8');
+    const environment = readme.slice(readme.indexOf('## Environment'), readme.indexOf('See [adapter-node'));
+    expect(environment).toContain('- `SEARCH_API_KEY`');
+    expect(environment).toContain('- `MAIL_TOKEN`');
+    expect(environment).toContain('`.env.example`');
+    expect(environment).not.toContain('PORT`');
+    const example = readFileSync(join(out, '.env.example'), 'utf8');
+    expect(example.split('\n').filter((l) => l && !l.startsWith('#'))).toEqual(['SEARCH_API_KEY=', 'MAIL_TOKEN=']);
+    for (const text of [readme, example]) {
+      expect(text).not.toContain('secret');
+      expect(text).not.toContain('LOCAL_ONLY');
+    }
+    expect(existsSync(join(out, '.env'))).toBe(false);
+    const note = nodeServerHostNote(false, ['SEARCH_API_KEY', 'MAIL_TOKEN']);
+    expect(note).toContain('SEARCH_API_KEY and MAIL_TOKEN');
+    expect(note).toContain('.env.example');
+    expect(nodeServerHostNote(true, ['SEARCH_API_KEY'])).toMatch(/environment variable its API endpoints read: SEARCH_API_KEY \(.*password/);
+  });
+
+  it('goes without a .env.example when its endpoints declare no variables (#3055)', async () => {
+    for (const names of [null, '[]', 'not json']) {
+      const project = temp();
+      const out = join(project, 'build');
+      mkdirSync(join(project, 'src'), { recursive: true });
+      mkdirSync(out);
+      writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'harbour' }));
+      if (names !== null) writeFileSync(join(project, 'src', 'env-names.json'), names);
+      writeFileSync(join(project, '.env'), 'STRAY=value\n');
+      expect(await writeNodeServerFiles(out, starter(), project)).toBeNull();
+      expect(existsSync(join(out, '.env.example'))).toBe(false);
+      const readme = readFileSync(join(out, 'README.md'), 'utf8');
+      expect(readme).toContain('such as API keys its endpoints read');
+      expect(readme).not.toContain('.env.example');
+      expect(readme).not.toContain('STRAY');
+    }
+    expect(nodeServerHostNote()).not.toContain('.env.example');
   });
 
   it('carries project-local runtime tarballs at the paths npm installs them from (#1772)', async () => {
