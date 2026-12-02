@@ -231,16 +231,30 @@
   /* Website changes the last export left out (#2137): a quiet mark on Export, not a warning. Saved still says the save. */
   .toolbar .export-btn { position: relative; }
   .toolbar .export-unexported-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 1.5px var(--accent); }
-  /* Whether the live site is up to date (#2649): two quiet lines on the 28px rail, or the state's icon alone. */
-  .toolbar .publish-state { flex: none; display: flex; align-items: center; gap: 6px; height: 28px; margin: 0; padding: 0 6px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-2); text-align: left; cursor: pointer; }
-  .toolbar .publish-state:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
-  .toolbar .publish-state[data-compact] { width: 28px; padding: 0; justify-content: center; }
+  /* Where the live site stands (#2649): a quiet outlined control, its icon and word, and when and where where there is
+     room. With a host it opens the popover on the site as it stands, so it carries a chevron. */
+  .toolbar .publish-state { flex: none; display: flex; align-items: center; gap: 6px; height: 28px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2); text-align: left; cursor: pointer; }
+  .toolbar .publish-state[data-menu] { padding: 0 6px 0 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-control); }
+  /* Live with a failed check: the warning's tint, so it stands apart from an all-clear Live at a glance. */
+  .toolbar .publish-state[data-menu][data-check-failed] { background: var(--amber-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 55%, var(--border-control)); }
+  :where(:root[data-appearance='dark']) .toolbar .publish-state[data-menu][data-check-failed] { background: color-mix(in srgb, var(--amber) 14%, var(--raised)); }
+  .toolbar .publish-state:hover { background: var(--hover); color: var(--text); }
+  .toolbar .publish-state[data-menu]:hover { background: color-mix(in srgb, var(--text) 5%, var(--raised)); }
+  .toolbar .publish-state[data-menu][data-check-failed]:hover { background: color-mix(in srgb, var(--amber) 20%, var(--raised)); }
+  .toolbar .publish-state[data-menu][aria-expanded='true'] { background: color-mix(in srgb, var(--accent) 10%, var(--raised)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, var(--border-control)); }
+  .toolbar .publish-state[aria-expanded='true'] .publish-state-more { transform: rotate(180deg); color: var(--text); }
   .toolbar .publish-state svg { flex: none; width: 14px; height: 14px; }
-  .toolbar .publish-state[data-state='live'] svg { color: var(--green); }
-  .publish-state-words { display: grid; max-width: 140px; line-height: 13px; white-space: nowrap; }
+  .toolbar .publish-state .is-live { color: var(--green); }
+  .toolbar .publish-state .is-warn { color: var(--amber); }
+  .toolbar .publish-state[data-state='changes'] > svg:first-child:not(.is-warn) { color: var(--accent); }
+  .toolbar .publish-state[data-state='never'] > svg:first-child { color: var(--text-3); }
+  .toolbar .publish-state .publish-state-more { width: 12px; height: 12px; color: var(--text-3); }
+  .publish-state-words { display: grid; max-width: 150px; line-height: 12px; white-space: nowrap; }
   .publish-state-words > * { overflow: hidden; text-overflow: ellipsis; }
   .publish-state-words strong { font-size: 11px; font-weight: 600; color: var(--text); }
-  .publish-state-words small { font-size: 11px; color: var(--text-3); }
+  .publish-state-words small { font-size: 11px; color: var(--text-2); }
+  .toolbar .publish-state[data-compact] .publish-state-words { line-height: 16px; }
+  .toolbar .publish-state[data-compact] .publish-state-words strong { font-size: 12px; font-weight: 500; }
   /* On the bar's centre line wherever a row is taller than the tray (a wrapped row of the overflow toolbar). */
   .toolbar .segmented { align-self: center; }
 

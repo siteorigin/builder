@@ -742,11 +742,12 @@ describe('the toolbar’s main button (#2898)', () => {
     ['a Git repository alone', { state: 'live', by: 'git' }, false, 'Publish'],
     ['no host, a publish running', null, true, 'Publishing…'],
     ['a host with changes', { state: 'changes', by: 'host', hostTarget: target('changes') }, false, 'Publish changes'],
-    ['a host never published to', { state: 'never', by: 'host', hostTarget: target('never') }, false, 'Publish changes'],
-    ['a host with nothing to send', { state: 'live', by: 'host', hostTarget: target('live') }, false, 'Published'],
+    ['a host never published to', { state: 'never', by: 'host', hostTarget: target('never') }, false, 'Publish'],
+    // Nothing to send: no button, the state beside it is the control.
+    ['a host with nothing to send', { state: 'live', by: 'host', hostTarget: target('live') }, false, null],
     // The host's own state, whatever a Git repository published to since says (both ways).
     ['a host with changes, Git live since', { state: 'live', by: 'git', hostTarget: target('changes') }, false, 'Publish changes'],
-    ['a host up to date, Git published since with changes', { state: 'changes', by: 'git', hostTarget: target('live') }, false, 'Published'],
+    ['a host up to date, Git published since with changes', { state: 'changes', by: 'git', hostTarget: target('live') }, false, null],
     ['a host up to date, a publish running', { state: 'live', by: 'host', hostTarget: target('live') }, true, 'Publishing…'],
     ['a host with changes, a publish running', { state: 'changes', by: 'host', hostTarget: target('changes') }, true, 'Publishing…']
   ])('says what it does next for %s', (_, status, running, expected) => {
