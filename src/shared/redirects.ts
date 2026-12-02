@@ -225,12 +225,12 @@ export function redirectRecord(item: unknown): SiteRedirect | null {
 
 /**
  * The redirects the site keeps: as the documents keep them, damaged ones left out, in their order, then each address an
- * export delivered for a page that has left it since (keptPublishedAddresses, #1382).
+ * export delivered for a page that has left it since, or an imported page was live at (keptPublishedAddresses, #1382, #3092).
  */
 export function redirectRecords(state: Pick<ProjectState, 'site'> & Partial<ProjectState>): SiteRedirect[] {
   const list: unknown = state.site?.redirects;
   const stored = Array.isArray(list) ? list.flatMap((r) => redirectRecord(r) ?? []) : [];
-  return state.published && state.pages ? [...stored, ...keptPublishedAddresses(state as ProjectState)] : stored;
+  return state.pages ? [...stored, ...keptPublishedAddresses(state as ProjectState)] : stored;
 }
 
 /**

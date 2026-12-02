@@ -4088,7 +4088,25 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     // Making it Home keeps it too, and a copy was never live anywhere.
     expect(kept(step(first, { type: 'page.setHome', pageId: id, keepOldAddress: true }))).toEqual([['/about-us/', id]]);
     const copy = step(first, { type: 'page.duplicate', pageId: id });
-    expect(Object.values(copy.pages).filter((p) => p.liveAddress)).toHaveLength(1);
+    const copyId = Object.keys(copy.pages).find((k) => !Object.hasOwn(first.pages, k))!;
+    expect([copy.pages[id].liveAddress, copy.pages[copyId].liveAddress]).toEqual(['/about-us/', undefined]);
+  });
+
+  it('keeps an imported page’s WordPress address working after another page held it for a while (#3092)', async () => {
+    const s = site();
+    const about = page(31, { title: 'About us', 'wp:post_name': 'about-us', link: 'https://old.example/about-us/', 'wp:status': 'publish' }, '<p>Words.</p>');
+    // Its address taken here already, it lands elsewhere and was never live where it is.
+    const clash = page(33, { title: 'Clash', 'wp:post_name': 'about', link: 'https://old.example/about/', 'wp:status': 'publish' }, '<p>Words.</p>');
+    const first = commit(s, await read(wxr([about, clash]), s)).after;
+    const id = importedPageId('https://old.example', '31');
+    expect(first.pages[importedPageId('https://old.example', '33')].liveAddress).toBeUndefined();
+    const step = (state: ProjectState, op: object) => applyOperations(state, [op] as EditOperation[]).state;
+    const kept = (state: ProjectState) => redirectRecords(state).flatMap((r) => (r.pageId === id ? [r.from] : []));
+    const moved = step(first, { type: 'page.update', pageId: id, route: '/our-story/' });
+    // A new page takes the old address, which drops the stored redirect, then moves on: the address leads back again.
+    const held = step(moved, { type: 'page.create', pageId: 'pg_interim', title: 'Interim', route: '/about-us/' });
+    expect(kept(held)).toEqual([]);
+    expect(kept(step(held, { type: 'page.update', pageId: 'pg_interim', route: '/interim/' }))).toEqual(['/about-us/']);
   });
 
   it('gives an old category address a post already here now has to the category’s archive, skipping or updating it', async () => {

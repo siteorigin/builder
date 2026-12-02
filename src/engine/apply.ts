@@ -1425,9 +1425,9 @@ function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, entriesA
   const temporary = (op.temporary ?? was.temporary) ? { temporary: true as const } : {};
   state.site.redirects![i] = { from: was.from, ...(was.custom ? { custom: true } : {}), ...target, ...temporary, ...archiveOf } as SiteRedirect;
   // Sent somewhere else, it never goes back to the page an export delivered it for, should this redirect go later.
-  const recorded = keptOwnerAt(state, was.from);
+  const recorded = keptOwnerAt(state, was.from, was.pageId !== undefined ? { pageId: was.pageId } : was.entryId !== undefined ? { entryId: was.entryId } : undefined);
   const same = recorded && ('pageId' in recorded ? target.pageId === recorded.pageId : target.entryId === recorded.entryId);
-  if (!same) dropAddress(state, was.from);
+  if (!same) dropAddress(state, was.from, recorded);
   // For the rest of the batch it is an old address of the entry it now sends visitors to, or of none.
   if (target.entryId === undefined) forgetEntryAddress(entriesAtStart, was.from);
   else entriesAtStart?.set(was.from.toLowerCase(), { entryId: target.entryId, old: true });
@@ -1456,7 +1456,7 @@ function redirectRemove(state: ProjectState, input: string, entriesAtStart?: Map
   const i = namedRedirect(state, input);
   const [gone] = state.site.redirects!.splice(i, 1);
   if (!state.site.redirects!.length) delete state.site.redirects;
-  dropAddress(state, gone.from);
+  dropAddress(state, gone.from, keptOwnerAt(state, gone.from, gone.pageId !== undefined ? { pageId: gone.pageId } : gone.entryId !== undefined ? { entryId: gone.entryId } : undefined));
   forgetEntryAddress(entriesAtStart, gone.from);
   return { from: gone.from };
 }

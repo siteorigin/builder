@@ -44,6 +44,8 @@ export function startFreshSite(state: ProjectState, name: string): string | null
   delete site.droppedAddresses;
   // The addresses the first client's website was exported with: the new site has never been exported.
   delete state.published;
+  // Nor was any page of it live on the website the first client's pages were imported from.
+  for (const page of Object.values(state.pages)) delete page.liveAddress;
   delete state.brief;
   delete state.tasks;
   clearFormDestinations(state);
