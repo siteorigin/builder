@@ -164,9 +164,16 @@ describe('the code workspace in the controller', () => {
     writeFileSync(join(dir, 'src/lib/run.js'), 'x\n');
     const scripts = { opened: [] as string[], revealed: [] as string[] };
     setEditorHandOff({ openPath: async (p) => (scripts.opened.push(p), ''), reveal: (p) => void scripts.revealed.push(p), launch: async () => undefined });
-    expect(await c.openInEditor(opening, { kind: 'file', path: 'src/lib/run.js' })).toEqual({ ok: true });
+    const script = await c.openInEditor(opening, { kind: 'file', path: 'src/lib/run.js' });
     const run = [join(dir, 'src/lib/run.js')];
-    expect(scripts).toEqual(process.platform === 'win32' ? { opened: [], revealed: run } : { opened: run, revealed: [] });
+    if (process.platform === 'win32') {
+      // Shown, and the author asked to choose an editor that opens it.
+      expect(script).toMatchObject({ ok: false, chooseAgain: true, message: expect.stringContaining('File Explorer') });
+      expect(scripts).toEqual({ opened: [], revealed: run });
+    } else {
+      expect(script).toEqual({ ok: true });
+      expect(scripts).toEqual({ opened: run, revealed: [] });
+    }
     setEditorHandOff({ openPath: async (p) => (handed.push(p), ''), reveal: () => undefined, launch: async () => undefined });
     for (const target of [{ kind: 'file', path: '../outside.js' }, { kind: 'file', path: 'src/routes/+page.svelte' }, { kind: 'component', definitionId: 'nope' }, { kind: 'shell', command: 'rm' }, null])
       expect(await c.openInEditor(opening, target), JSON.stringify(target)).toMatchObject({ ok: false });
