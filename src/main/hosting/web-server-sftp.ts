@@ -20,8 +20,11 @@ const CONNECT_TIMEOUT_MS = 20_000;
  * once the first part is answered.
  */
 const WRITE_CHUNK = 31 * 1024;
-/** Writes of one file under way at once (#3290), as ssh2's own fastPut keeps: a far server's round trip is paid once, not per piece. */
-const WRITES_PER_FILE = 64;
+/**
+ * Writes of one file under way at once (#3290), so a far server's round trip is paid once for a few pieces rather than
+ * for each: with every file's under way, the channel holds at most 128 writes, about 4 MiB.
+ */
+const WRITES_PER_FILE = 8;
 /** Requests under way at once over the channel (#3290): files sent, renamed or read together, each holding at most one handle. */
 const SFTP_PARALLEL = 16;
 

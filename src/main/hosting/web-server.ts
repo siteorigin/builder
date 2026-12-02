@@ -613,6 +613,26 @@ async function uploadOnce(
   // Requests sent together, as many as the connection takes (#3290).
   const parallel = remote.parallel ?? 1;
   const together = <T, R>(items: readonly T[], work: (item: T) => Promise<R>, weight?: (item: T) => number) => inParallel(items, parallel, work, weight ? { weight, max: BYTES_UNDER_WAY } : undefined);
+  /**
+   * The same, but items whose paths differ only in case go one after another, in order, as every item did before
+   * (#3290): on a server that ignores case they are one file, and their temporary names one file too.
+   */
+  const togetherByCase = async <T>(items: readonly T[], path: (item: T) => string, work: (item: T) => Promise<void>, weight?: (item: T) => number) => {
+    const groups = new Map<string, T[]>();
+    for (const item of items) {
+      const key = path(item).toLowerCase();
+      const group = groups.get(key);
+      if (group) group.push(item);
+      else groups.set(key, [item]);
+    }
+    await together(
+      [...groups.values()],
+      async (group) => {
+        for (const item of group) await work(item);
+      },
+      weight && ((group) => Math.max(...group.map(weight)))
+    );
+  };
 
   // The folder: made when it isn't there, and its record read.
   say('folder');
@@ -635,7 +655,10 @@ async function uploadOnce(
     return answer;
   };
   try {
-    if ((await remote.list(folder)) === null) {
+    const root = await remote.list(folder);
+    // Kept, so the folder is listed once.
+    if (root) listings.set('.', root);
+    else {
       const parts = folder === '.' ? [] : folder.split('/');
       for (let i = 1; i <= parts.length; i++) {
         const dir = parts.slice(0, i).join('/') || '/';
@@ -720,7 +743,22 @@ async function uploadOnce(
     return dir?.get(posix.basename(path)) ?? null;
   };
   try {
-    await together([...dirs], listing);
+    // Parent first, a level at a time: a folder its parent doesn't name, in any case, isn't there, so it is never asked
+    // for, which on a first publish leaves only the target folder itself to list.
+    const levels: string[][] = [];
+    for (const dir of dirs) (levels[dir === '.' ? 0 : dir.split('/').length] ??= []).push(dir);
+    for (const level of levels) {
+      if (!level) continue;
+      await together(level, async (dir) => {
+        const parent = dir === '.' ? undefined : listings.get(posix.dirname(dir));
+        const name = posix.basename(dir).toLowerCase();
+        if (parent === null || (parent && ![...parent.keys()].some((n) => n.toLowerCase() === name))) {
+          if (!listings.has(dir)) listings.set(dir, null);
+          return;
+        }
+        await listing(dir);
+      });
+    }
   } catch (e) {
     fail('folder', `The folder ${folder} could not be read on the server`, e);
   }
@@ -960,11 +998,13 @@ async function uploadOnce(
     }
     return making;
   };
-  await together(
+  await togetherByCase(
     toSend,
+    ({ file }) => file.path,
     async ({ file: f, resumeFrom }) => {
       await step(`${f.path} could not be uploaded`, async () => {
         await ensureDir(posix.dirname(f.path));
+        if (signal.aborted) throw new ConnectionLost('canceled');
         const bytes = await f.read();
         if (signal.aborted) throw new ConnectionLost('canceled');
         const temp = at(puts[f.path].temp);
@@ -974,22 +1014,27 @@ async function uploadOnce(
       progress.done++;
       say('upload');
     },
-    ({ file }) => file.size
+    // A file picked up where it stopped holds what reached the server too, while the two are compared.
+    ({ file, resumeFrom }) => file.size + resumeFrom
   );
 
   // 3. Put them in place, then delete what the build no longer has, saying first that this has begun. A file that is
   // gone from the record's list since, or changed on the server since Builder put it there, is not Builder's to delete.
   await step('The record of the upload could not be written to the server', () => writeRecord({ version: 1, files: owned, pending: { phase: 'applying', puts } }));
   state.live = true;
-  await together(Object.entries(puts), async ([path, put]) => {
-    // Counted before the rename is asked for: a rename that lands with its reply lost is found in place next attempt.
-    state.placed.add(path);
-    // Any file there, in any case: a server that ignores case refuses to rename over it under another spelling too.
-    const dir = await listing(posix.dirname(path));
-    const folded = posix.basename(path).toLowerCase();
-    const existed = [...(dir?.entries() ?? [])].some(([name, e]) => e.type === 'file' && name.toLowerCase() === folded);
-    await step(`${path} could not be put in place`, () => replace(put.temp, path, asideOf(put.temp), existed));
-  });
+  await togetherByCase(
+    Object.entries(puts),
+    ([path]) => path,
+    async ([path, put]) => {
+      // Counted before the rename is asked for: a rename that lands with its reply lost is found in place next attempt.
+      state.placed.add(path);
+      // Any file there, in any case: a server that ignores case refuses to rename over it under another spelling too.
+      const dir = await listing(posix.dirname(path));
+      const folded = posix.basename(path).toLowerCase();
+      const existed = [...(dir?.entries() ?? [])].some(([name, e]) => e.type === 'file' && name.toLowerCase() === folded);
+      await step(`${path} could not be put in place`, () => replace(put.temp, path, asideOf(put.temp), existed));
+    }
+  );
   const wantedFolded = new Map([...wanted].map((p) => [p.toLowerCase(), p]));
   /**
    * Whether `path` and `spelling`, the same but for case, are two files on this server: at the first part where they
