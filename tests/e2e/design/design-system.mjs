@@ -91,7 +91,7 @@ await win.evaluate(() => {
     ),
     group(
       'Badges',
-      row(`<span class="badge">Undone</span><span class="badge accent">Selected</span><span class="badge green">${check} Shared</span><span class="badge amber">Draft</span><span class="badge plum">${box} Component</span><span class="badge red">${alert} Broken</span>`) +
+      row(`<span class="badge">Undone</span><span class="badge accent">Selected</span><span class="badge green">${check} Shared</span><span class="badge amber">Site-wide</span><span class="badge">Draft</span><span class="badge plum">${box} Component</span><span class="badge red">${alert} Broken</span>`) +
         row('<span class="switch" role="switch" aria-checked="false" style="display:inline-block"></span><span class="switch" role="switch" aria-checked="true" style="display:inline-block"></span>')
     ),
     group(

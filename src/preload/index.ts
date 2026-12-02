@@ -156,6 +156,7 @@ const api: BuilderApi = {
     publishingAdopt: invoke('project:publishingAdopt'),
     hostingEnv: invoke('project:hostingEnv'),
     hostingSetEnv: invoke('project:hostingSetEnv'),
+    hostingRemoveEnv: invoke('project:hostingRemoveEnv'),
     hostingDomains: invoke('project:hostingDomains'),
     hostingAddDomain: invoke('project:hostingAddDomain'),
     hostingCheckDomain: invoke('project:hostingCheckDomain'),

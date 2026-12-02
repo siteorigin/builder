@@ -5,7 +5,7 @@
 import type { SiteDetailsField, SiteSettingsGroup, SiteSettingsSection } from './api';
 
 /** The site settings in the Site details group. */
-export const SITE_DETAILS_FIELDS: readonly SiteDetailsField[] = ['name', 'description', 'baseUrl', 'language', 'direction', 'languageSwitcher', 'languageSelector', 'favicon', 'socialImage', 'identity', 'publisherUrl', 'logo', 'sameAs'];
+export const SITE_DETAILS_FIELDS: readonly SiteDetailsField[] = ['name', 'description', 'siteText', 'baseUrl', 'language', 'direction', 'languageSwitcher', 'languageSelector', 'favicon', 'socialImage', 'identity', 'publisherUrl', 'logo', 'sameAs'];
 
 const DETAILS: ReadonlySet<string> = new Set(SITE_DETAILS_FIELDS);
 /** Whether a site field is one of Site details'. */

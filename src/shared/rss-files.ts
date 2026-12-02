@@ -3,10 +3,12 @@
  * `/rss/<collection ID>.xml`. Kept apart from the generator so the main process can tell a feed's file by its path alone.
  */
 
-import { isCollectionId } from './collections';
+import { hasDetailPages, inSiteFeed, isCollectionId } from './collections';
 
 /** The site's feed's file name, at the root of the website. */
 export const RSS_FILE = 'rss.xml';
+/** Its address on the website, which a `feed` link holds as its target and the link picker offers (#3139). */
+export const RSS_HREF = `/${RSS_FILE}`;
 /** Where the generator writes it in the project. */
 export const RSS_PATH = `static/${RSS_FILE}`;
 /** The folder of each collection's own feed, at the root of the website. */
@@ -22,3 +24,6 @@ export function isRssPath(path: string): boolean {
   const m = /^static\/rss\/([^/]+)\.xml$/.exec(path);
   return !!m && isCollectionId(m[1]);
 }
+
+/** Whether a collection's entries go in the site's feed: they have pages of their own, and it lists them. */
+export const listedInFeed = (settings: { pages?: unknown; kind?: unknown; rss?: unknown } | undefined): boolean => hasDetailPages(settings) && inSiteFeed(settings);

@@ -98,7 +98,7 @@ export type StyleProps = Record<string, StyleValue>;
  */
 export type ResponsiveStyles = Partial<Record<StyleScopeKey, StyleProps>>;
 
-export type LinkType = 'none' | 'page' | 'url' | 'email' | 'tel' | 'anchor' | 'document' | 'entry' | 'collection';
+export type LinkType = 'none' | 'page' | 'url' | 'email' | 'tel' | 'anchor' | 'document' | 'entry' | 'collection' | 'feed';
 /** The relationships an author can declare on a link to another site, in the order they are stored and written. */
 export const LINK_RELS = ['nofollow', 'sponsored', 'ugc'] as const;
 export type LinkRel = (typeof LINK_RELS)[number];
@@ -106,7 +106,7 @@ export interface LinkValue {
   type: LinkType;
   /**
    * Page ID, URL, email address, telephone number, anchor ID, a document's asset ID, a collection entry's ID or (for
-   * a link to a collection's index, the first page of its list) the collection's ID, depending on `type`. Entry IDs are
+   * a link to a collection's index, the first page of its list) the collection's ID, depending on `type`. A `feed` link's target is the site's RSS feed's address, `/rss.xml`. Entry IDs are
    * unique across the project, so an entry link names no collection.
    */
   target: string;
@@ -1314,6 +1314,12 @@ export interface SiteDoc {
    */
   visitorText?: Record<string, Record<string, string>>;
   /**
+   * The site's name and default search description in its other languages, by lower-case language code
+   * (src/shared/site-text.ts): a page in one of them ends its default title with that name and falls back to that
+   * description. The site's own language uses `name` and `description`; a language left out uses them too.
+   */
+  siteText?: Record<string, SiteTextFields>;
+  /**
    * What the website offers AI agents beside its pages (src/shared/llms.ts): the llms.txt index of its pages and entries,
    * on unless this is false (off unless it is true while `crawlerPolicy` keeps AI search and AI assistants out); llms-full.txt, every one of them in one file, while true; a Markdown copy beside each one
    * (`/about/index.html.md`), while true; and the short summary the index opens with, else the site's description.
@@ -1393,6 +1399,12 @@ export interface SiteDoc {
    * published website writes each one's <meta> tag. Kept only while one is set.
    */
   verification?: SiteVerification;
+}
+
+/** The site's name and default search description in one of its other languages; a piece left out is the site's own. */
+export interface SiteTextFields {
+  name?: string;
+  description?: string;
 }
 
 /** A site's search engine verification codes, each the bare code its service gave. */
@@ -1895,6 +1907,8 @@ export interface SourceConfig {
   graphql?: string;
   /** GraphQL: its variables. */
   variables?: Record<string, unknown>;
+  /** GraphQL: which operation of a document with several is run, by its name. Absent: the server runs the only one. */
+  operationName?: string;
   /** Contentful. */
   spaceId?: string;
   /** Contentful. Absent: master. */

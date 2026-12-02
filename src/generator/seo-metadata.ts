@@ -18,6 +18,7 @@ import { publicUrl } from '@shared/public-url';
 import { crawlerPathClosed, crawlerRules } from '@shared/crawler-policy';
 import { routeUrl } from '@shared/routes';
 import { collectionLanguage, pageLanguage } from '@shared/languages';
+import { siteDescriptionIn, siteNameIn } from '@shared/site-text';
 import { isCalendarDate } from '@shared/dates';
 import { entryRoute, isDraftEntry, siteEntries } from '@shared/collections';
 import { entryTermLabels } from '@shared/entry-fields';
@@ -144,6 +145,7 @@ export function entryMetadata(state: ProjectState, collectionId: string, entryId
   const url = urlOf(base, at);
   const title = text(entry.title);
   const ownTitle = set(seo.title);
+  const language = collectionLanguage(state, collection.settings);
   const tags = [...new Set(entryTermLabels(collection, entry, TAG_TAXONOMY))];
   return {
     subject: { kind: 'entry', collectionId, entryId },
@@ -151,10 +153,11 @@ export function entryMetadata(state: ProjectState, collectionId: string, entryId
     url,
     canonical: storedCanonical(seo.canonical) ?? url,
     // The author's SEO title is the whole title, as a page's is: no site name is added to it.
-    title: ownTitle || `${title} · ${text(site.name)}`,
+    // The site's name and description are the ones for the entry's language (shared/site-text.ts).
+    title: ownTitle || `${title} · ${siteNameIn(site, language)}`,
     socialTitle: ownTitle || title,
-    description: set(seo.description) || text(entry.excerpt) || text(site.description),
-    language: collectionLanguage(state, collection.settings),
+    description: set(seo.description) || text(entry.excerpt) || siteDescriptionIn(site, language),
+    language,
     imageId,
     image,
     imageSource,

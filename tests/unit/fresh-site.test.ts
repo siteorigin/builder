@@ -35,6 +35,8 @@ function clientSite() {
     return r.results;
   };
   step([{ type: 'site.update', identity: FLORIST } as EditOperation]);
+  // The client's name and description in another language (#3127).
+  step([{ type: 'site.update', siteText: { language: 'fr', name: 'Fougère et Champ', description: 'Fleuriste.' } }]);
   // A form for Sales, and one through Web3Forms whose key mails the client.
   const sales = step([{ type: 'node.insert', owner, parentId: null, componentId: 'contact.form', props: { provider: 'endpoint', endpoint: SALES } }])[0].nodeId as string;
   const web3 = step([{ type: 'node.insert', owner, parentId: null, componentId: 'contact.form', props: { provider: 'web3forms', accessKey: KEY, formName: 'enquiries' } }])[0].nodeId as string;
@@ -74,7 +76,8 @@ describe('a new site from a project (#2133)', () => {
 
     expect(s.site.name).toBe('Harbor Bakery');
     expect(header(s).props.siteName).toBe('Harbor Bakery');
-    for (const k of ['baseUrl', 'identity', 'twitterSite', 'integrations', 'verification', 'redirects', 'droppedAddresses'] as const) expect(s.site[k], k).toBeUndefined();
+    expect(original.site.siteText).toBeDefined();
+    for (const k of ['baseUrl', 'identity', 'twitterSite', 'integrations', 'verification', 'redirects', 'droppedAddresses', 'siteText'] as const) expect(s.site[k], k).toBeUndefined();
     expect(s.published).toBeUndefined();
     expect(s.brief).toBeUndefined();
     expect(s.tasks).toBeUndefined();

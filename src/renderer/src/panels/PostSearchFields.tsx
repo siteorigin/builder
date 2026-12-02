@@ -1,5 +1,7 @@
 import { useId } from 'react';
 import type { Collection, EntryDoc, EntrySeo, EntryStructuredType, ProjectState } from '@shared/types';
+import { collectionLanguage } from '@shared/languages';
+import { siteDescriptionIn, siteNameIn } from '@shared/site-text';
 import { ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, ENTRY_TYPE_FACTS, collectionEntryType, isEntryStructuredType } from '@shared/entry-structured-data';
 import { hasDetailPages } from '@shared/collections';
 import { entryRoute } from '@shared/collections';
@@ -63,7 +65,10 @@ export function PostSearchFields({
   };
   // The post's search and sharing settings, and what it falls back to without each.
   const seo: EntrySeo = entry.seo && typeof entry.seo === 'object' ? entry.seo : {};
-  const defaultTitle = `${entry.title} · ${state.site.name}`;
+  // The site's name and description in the post's language (shared/site-text.ts), as its page uses them.
+  const language = collectionLanguage(state, collection.settings);
+  const defaultTitle = `${entry.title} · ${siteNameIn(state.site, language)}`;
+  const siteDescription = siteDescriptionIn(state.site, language);
   const base = publicUrl(state.site);
   // An entry with no page of its own (see pagesPrefix) has no address of its own either.
   const route = entryRoute(collection, entry);
@@ -129,7 +134,7 @@ export function PostSearchFields({
             </>
           }
         >
-          <DraftInput id={ids && `${ids}-description`} keep={`${home}:seoDescription`} keepWhile={alive} multiline rows={3} quietCount value={seo.description ?? ''} limit={TEXT_LIMITS.pageDescription} placeholder={entry.excerpt || state.site.description || `Describe this ${noun}`} onDirty={on.description} onCommit={(v) => change({ kind: 'description', text: v })} />
+          <DraftInput id={ids && `${ids}-description`} keep={`${home}:seoDescription`} keepWhile={alive} multiline rows={3} quietCount value={seo.description ?? ''} limit={TEXT_LIMITS.pageDescription} placeholder={entry.excerpt || siteDescription || `Describe this ${noun}`} onDirty={on.description} onCommit={(v) => change({ kind: 'description', text: v })} />
         </Field>
       </div>
       {/* The post's own choice, or what it follows while it has none: the picker shows both, as a page's does. */}

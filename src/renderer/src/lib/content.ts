@@ -3,7 +3,9 @@
  * record) made from a starter or from scratch, what each one's entries are called, and the schema settings its dialog
  * edits, turned into the operations the engine takes. Plain functions over the project, tested without a renderer.
  */
-import type { Collection, CollectionFieldSchema, CollectionKind, ListFieldCellSchema, ListFieldSchema, CollectionStructuredData, CollectionTaxonomy, EntryStructuredFact, EntryStructuredType, ProjectState, RssContent } from '@shared/types';
+import { publicUrl } from '@shared/public-url';
+import { RSS_HREF } from '@shared/rss-files';
+import type { Collection, CollectionFieldSchema, CollectionKind, ListFieldCellSchema, ListFieldSchema, CollectionStructuredData, CollectionTaxonomy, EntryStructuredFact, EntryStructuredType, ProjectState, RssContent, SiteDoc } from '@shared/types';
 import { ENTRY_TYPE_FACTS, MAPPED_TYPES, PRICED_TYPES, PUBLISHER_ROLES, defaultEntryType, fieldStatesFact, isEntryStructuredType, type MappedType } from '@shared/entry-structured-data';
 import { COLLECTION_FIELD_TYPES, LIST_FIELD_CELL_TYPES, MAX_LIST_FIELD_CELLS } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
@@ -306,20 +308,6 @@ export function previewShowingNote(collection: Pick<Collection, 'settings'> | un
 }
 
 /**
- * What the Content workspace says while a collection is shown with no entry open, as the writer and the Inspector both
- * say it: its first entry (an empty collection, with the verb its own button uses), or one to choose. A synced
- * collection's entries are made at its source, so it never offers a new one, and nor does it to someone who can't add
- * one (`canAdd`: a live session's viewer, a project open read-only).
- */
-export function nothingOpenNote(collection: Collection, canAdd = true): string {
-  const noun = entryNounLower(collection);
-  const name = collection.settings.name;
-  if (!Object.keys(collection.entries).length)
-    return isReadOnlyCollection(collection) ? `Nothing in ${name} yet: its entries come from its source.` : canAdd ? `Nothing in ${name} yet. ${collection.settings.id === POSTS_COLLECTION_ID ? 'Write' : 'Add'} the first ${noun} from the sidebar.` : `Nothing in ${name} yet.`;
-  return isReadOnlyCollection(collection) || !canAdd ? `Choose ${withArticle(noun)} in the list.` : `Choose ${withArticle(noun)} in the list, or start a new one.`;
-}
-
-/**
  * What to do first, with nothing open, to ask the AI for a change: open an entry of the collection shown, or write or
  * add its first one when it has none. A synced collection's entries are changed at its source, never here. Each names
  * the collection, so two with the same noun never read alike. Starts in lower case unless it starts with that name, to
@@ -482,6 +470,12 @@ export const draftFactFields = (draft: SchemaDraft, fact: EntryStructuredFact): 
 
 /** Whether the draft's entries would be in the site's RSS feed: its own choice, or its kind's as the draft has it. */
 export const draftInFeed = (draft: SchemaDraft): boolean => inSiteFeed({ kind: draft.kind, rss: draft.rss });
+/**
+ * What Collection settings say of a feed the collection is listed in but the site does not make yet (#3139): the feed
+ * needs a Public URL to give its entries full addresses. Null while there is nothing to say.
+ */
+export const draftFeedNote = (draft: SchemaDraft, site: Pick<SiteDoc, 'baseUrl'>): string | null =>
+  draft.detail && draftInFeed(draft) && !publicUrl(site) ? `The site has no RSS feed at ${RSS_HREF} yet: set a Public URL in Site details, and it is made with each published entry listed.` : null;
 
 /**
  * The draft's choice once the feed switch is set: the collection's own, kept whatever its kind becomes, until the

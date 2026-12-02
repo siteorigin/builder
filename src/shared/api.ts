@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -1183,7 +1183,7 @@ export type SiteSettingsSection =
 export type ProjectSettingsField = 'description' | 'notes' | 'handover' | 'contentMode';
 
 /** The site settings in Site settings' Site details group, each reached by its own control there. */
-export type SiteDetailsField = 'name' | 'description' | 'baseUrl' | 'language' | 'direction' | 'languageSwitcher' | 'languageSelector' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs';
+export type SiteDetailsField = 'name' | 'description' | 'siteText' | 'baseUrl' | 'language' | 'direction' | 'languageSwitcher' | 'languageSelector' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs';
 
 /**
  * Where a site-level change is seen. Site styles opens at `section`, or at the style `tokenId` (in the `scheme`
@@ -2627,6 +2627,8 @@ export interface BuilderApi {
     hostingEnv(bindingId: string): Promise<HostingEnvResult>;
     /** Set or replace one variable on the full site's target, to a value entered or the one in .env. Never sent back. */
     hostingSetEnv(request: HostingSetEnvRequest): Promise<HostingSetEnvResult>;
+    /** Remove one variable from the full site's target, once the author confirmed it (#3202). */
+    hostingRemoveEnv(request: HostingRemoveEnvRequest): Promise<HostingRemoveEnvResult>;
     /** The author's own domains on the target (`bindingId`) for the way the website goes out now, as its host has them (#2645). */
     hostingDomains(bindingId: string): Promise<HostingDomainsResult>;
     /** Attach a domain to the target, or report it again when it has it: the records the author adds come back. */

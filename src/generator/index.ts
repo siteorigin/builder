@@ -100,6 +100,7 @@ import { dialString } from '@shared/contact-links';
 import { collectionDirection, collectionLanguage, directionIn, homeSections, HTML_ATTR, HTML_START, languageDirection, languageKey, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationGroup, translationMembers, type TextDirection } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
 import { resolveVisitorText, siteVisitorText, visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
+import { localizedSiteNames } from '@shared/site-text';
 import { stableHash } from '@shared/ids';
 import { FONT_LICENSES_FILE, fontFaceCss, fontLicenseNotice, fontsInUse, fontUnicodeRange, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -161,7 +162,7 @@ import { verificationHead } from '@shared/site-verification';
 import { adaptedForm, declaresFormTool, formTool, pageToolNames, shellToolNames, showsSiteSearch, WEBMCP_SEARCH_FILE, webMcpSearchJs } from './webmcp';
 import { BREADCRUMB_CONTEXT, documentTrail, graphScript, inGenerationRun, perRun, searchPageRoute, searchPageRoutes, treeShowsBreadcrumb } from './structured-data';
 import type { TrailStep } from './seo-graph';
-import { RSS_PATH, collectionFeedLink, collectionFeedPath, feedCollectionIds, feedLink, generateCollectionRssFeed, generateRssFeed } from './rss';
+import { RSS_HREF, RSS_PATH, collectionFeedLink, collectionFeedPath, feedCollectionIds, feedLink, hasSiteFeed, generateCollectionRssFeed, generateRssFeed } from './rss';
 import { siteTwitterHandle } from '@shared/site-identity';
 
 export interface GenerateOptions {
@@ -417,6 +418,13 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
       href = routes[link.target];
       break;
     }
+    case 'feed':
+      // The site's RSS feed, at its address on this site so Preview opens the one it builds (#3139), while the site has
+      // one: without a Public URL, or with no published entry listed in it, there is no feed, and the link shows its
+      // words alone.
+      if (link.target !== RSS_HREF || !hasSiteFeed(ctx.state)) return null;
+      href = RSS_HREF;
+      break;
   }
   const rels = linkRels(link);
   const out: { href: string; newTab?: boolean; rel?: string } = link.newTab ? { href, newTab: true } : { href };
@@ -5222,6 +5230,10 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
     const shown = state.site.pageOrder.some((id) => Object.hasOwn(state.pages, id) && showsPart(state.pages[id], part));
     return (shown ? hidden : hidden.concat(routeId(NOT_FOUND_ROUTE), '')).sort();
   };
+  // A page in another language names the site as that language does (shared/site-text.ts): the layout looks the name up
+  // by the language of the page it is on, or of the language section a missing address is in.
+  const siteNames = multilingual ? localizedSiteNames(state.site, [...languagesByRoute(state).map(([, language]) => language), ...languageSections(state).map((s) => s.language)]) : {};
+  const siteNameJs = Object.keys(siteNames).length ? `Object.hasOwn(SITE_NAMES, language) ? SITE_NAMES[language] : ${js(state.site.name)}` : js(state.site.name);
   const favicon = state.site.favicon && state.assets.assets[state.site.favicon];
   const iconHref = favicon ? favicon.file.replace(/^static\//, '') : DEFAULT_FAVICON;
   const iconType = favicon ? favicon.mime : 'image/svg+xml';
@@ -5231,7 +5243,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // never loads it again, so the canvas takes a new language or direction from this layout instead, in place.
   const shellLanguagesJs = [shellSetsJs(headerSets, 'shellHeaderLanguage'), shellSetsJs(footerSets, 'shellFooterLanguage'), shellLanguageJs(state, headerSets, 'header'), shellLanguageJs(state, footerSets, 'footer'), switcher && hctx.menuSwitch ? switcherJs(switcher) : ''].join('');
   const languages = multilingual
-    ? `\n\tconst pageLanguages = ${routeLanguagesJs(state, '\t')};\n\tconst pageDirections = ${routeDirectionsJs(state, '\t')};\n\t// The not-found page, at a missing address under a translated Home, says which language section it is in.\n\tlet missing = $state(null);\n\thearMissing((section) => (missing = section));\n\tconst language = $derived(missing ? missing.language : page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : ${js(siteLanguage(state.site))});\n\tspeak(() => language);\n\tconst updateLanguage = () => {\n\t\tconst id = page.route.id;\n\t\tdocument.documentElement.lang = language;\n\t\tdocument.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : ${js(siteDirection(state.site))};\n\t};\n\t$effect(updateLanguage);\n\tafterNavigate(updateLanguage);${shellLanguagesJs}`
+    ? `\n\tconst pageLanguages = ${routeLanguagesJs(state, '\t')};\n\tconst pageDirections = ${routeDirectionsJs(state, '\t')};\n\t// The not-found page, at a missing address under a translated Home, says which language section it is in.\n\tlet missing = $state(null);\n\thearMissing((section) => (missing = section));\n\tconst language = $derived(missing ? missing.language : page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : ${js(siteLanguage(state.site))});\n\tspeak(() => language);\n\tconst updateLanguage = () => {\n\t\tconst id = page.route.id;\n\t\tdocument.documentElement.lang = language;\n\t\tdocument.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : ${js(siteDirection(state.site))};\n\t};\n\t$effect(updateLanguage);\n\tafterNavigate(updateLanguage);${Object.keys(siteNames).length ? `\n\t// The site's name in each language that names it otherwise than the site's own.\n\tconst SITE_NAMES = ${js(siteNames)};` : ''}${shellLanguagesJs}`
     : opts.instrument
       ? `\n\t// The site's language and direction, as the author last chose them: app.html names them only on the first load.\n\t$effect.pre(() => {\n\t\tdocument.documentElement.lang = ${js(siteLanguage(state.site))};\n\t\tdocument.documentElement.dir = ${js(siteDirection(state.site))};\n\t});`
       : '';
@@ -5330,7 +5342,7 @@ ${editing}</script>
 	<link rel="icon" href={${HEAD_ASSET}(${js(iconHref)})} type=${js(iconType)} />
 	${siteIconLinks()}
 	${themeColorMeta(state, toggle ? 'chosenScheme' : undefined)}
-	<meta property="og:site_name" content={${js(state.site.name)}} />${feedTag}${noAi}${publishedTags}
+	<meta property="og:site_name" content={${siteNameJs}} />${feedTag}${noAi}${publishedTags}
 </svelte:head>
 
 <a class="so-skip-link" href="#main" lang={textLang('skipLink')} data-search-ignore>{text().skipLink}</a>
@@ -6658,6 +6670,9 @@ export function generateNotFound(state: ProjectState): string {
   const { links, languages } = derived(state, 'notFoundRecoveryLinks', notFoundRecoveryLinks, { opaque: true });
   // The sections the header and footer link to "on this page": the build sends those links to the page that has
   // each (see generateSiteHandle), and these targets keep the page buildable for a project with a hook of its own.
+  // The languages that name the site otherwise (shared/site-text.ts), by the lower-case code visitorLanguage() gives: a
+  // missing address's language section, or the page whose own load said it was not found.
+  const sectionNames = localizedSiteNames(state.site, [...languagesByRoute(state).map(([, language]) => language), ...languageSections(state).map((s) => s.language)].map(visitorTextLanguage));
   const targets = Object.keys(notFoundSections(state))
     .map((id) => `\n\t\t<span id=${attrJs(id)}></span>`)
     .join('');
@@ -6669,7 +6684,13 @@ export function generateNotFound(state: ProjectState): string {
 	import { missingSection, tellMissing, visitorLanguage${search ? ', visitorSearch' : ''}, visitorText${search ? ', visitorTextLang' : ''} } from './${VISITOR_TEXT_FILE}';
 
 	/** The site's name, after the heading in the browser's tab. */
-	const SITE_NAME = ${js(typeof state.site.name === 'string' ? state.site.name : '')};
+	const SITE_NAME = ${js(typeof state.site.name === 'string' ? state.site.name : '')};${
+    Object.keys(sectionNames).length
+      ? `
+	/** The site's name in each language section that names it otherwise, by lower-case code. */
+	const SITE_NAMES = ${js(sectionNames)};`
+      : ''
+  }
 
 	/** The pieces of the page in built-in English, by the language whose page shows them in English. */
 	const ENGLISH = ${JSON.stringify(english)};
@@ -6713,7 +6734,7 @@ export function generateNotFound(state: ProjectState): string {
 </script>
 
 <svelte:head>
-	<title>{text().notFoundHeading + ' · ' + SITE_NAME}</title>
+	<title>{text().notFoundHeading + ' · ' + ${Object.keys(sectionNames).length ? '(Object.hasOwn(SITE_NAMES, language()) ? SITE_NAMES[language()] : SITE_NAME)' : 'SITE_NAME'}}</title>
 	<meta name="robots" content="noindex" />
 	${SEARCH_NOINDEX_META}
 </svelte:head>

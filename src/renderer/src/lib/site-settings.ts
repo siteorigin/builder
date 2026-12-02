@@ -20,6 +20,8 @@ export const SITE_SETTINGS_GROUPS = SITE_SETTINGS_GROUP_LIST;
 export const SITE_DETAILS_CONTROLS: Record<SiteDetailsField, string> = {
   name: '#site-name',
   description: '#site-description',
+  // The first of the name fields for the site's other languages.
+  siteText: '[id^="site-name-"]',
   baseUrl: '#site-public-url',
   language: 'input.ss-lang',
   // The chosen direction: the radio group's one tab stop.

@@ -11,7 +11,7 @@
   .conversation-days .history-list { border: 0; border-radius: 0; overflow: visible; }
   .conversation-list li { flex-shrink: 0; align-items: flex-start; min-height: 56px; padding: 8px 8px 8px 12px; }
   /* The open conversation: a fill and a Current badge, as History marks where it stands. */
-  .conversation-list li[aria-current='true'] { background: var(--accent-soft); }
+  .conversation-list li[aria-current='true'] { background: var(--accent-soft); --disabled-ink: var(--disabled-ink-tinted); }
   .conversation-list li[aria-current='true'] .conversation-meta { color: var(--text-2); }
   .conversation-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .conversation-title { font-weight: 500; }
@@ -26,7 +26,7 @@
   /* Open, then Rename and Delete together. Delete warns in red when pointed at or focused, and only then. */
   .conversation-actions { display: flex; flex: none; align-items: center; gap: 8px; margin-top: 2px; }
   .conversation-tools { display: flex; gap: 2px; }
-  .conversation-tools .icon-btn { color: var(--text-2); }
+  .conversation-tools .icon-btn:not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
   .conversation-tools .conversation-delete:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) { background: var(--red-soft); color: var(--red); }
   .conversation-actions :is(.btn, .icon-btn)[aria-disabled='true'] { cursor: not-allowed; }
   .conversation-actions .icon-btn[aria-disabled='true'] { color: var(--disabled-ink); }

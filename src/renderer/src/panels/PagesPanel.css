@@ -100,9 +100,9 @@
   .pages-list.finding .page-meta { flex-wrap: wrap; align-items: flex-start; height: auto; }
   .pages-list.finding .page-route { display: block; white-space: normal; overflow-wrap: anywhere; }
   .pages-list.finding :is(.page-route-dir, .page-route-leaf) { display: inline; overflow: visible; max-width: none; direction: ltr; }
-  /* The badge size (11px, 600) on the meta line's 16px. Its amber sits on an opaque ground, so a hovered row's tint
-     cannot thin it. */
-  .page-draft.badge,
+  /* The badge size (11px, 600) on the meta line's 16px. Draft is the neutral badge, on the ink tint, so it sits on any
+     row's ground; Needs review's amber sits on an opaque ground, so a hovered row's tint cannot thin it. */
+  .page-draft.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; }
   .page-review.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; border-radius: var(--r-sm); background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel); }
   .pages-list .page-review.compact svg { width: 11px; height: 11px; color: inherit; }
   /* What matched is set semibold, as the command menu marks it: no underline, so a match never reads as a link. In the

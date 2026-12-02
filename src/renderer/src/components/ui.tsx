@@ -2520,7 +2520,13 @@ export function Toasts() {
   const [aboveIds, setAboveIds] = useState('');
   // A kept notice is shown only once no dialog holds it back, and only while its action still applies; it then
   // returns as a new status message, so its Undo is announced again.
-  const actionable = ({ action: a }: ToastItem) => !!a && (!a.undoes || undoAvailable(a.undoes, snapshot)) && (!a.stops || aiRunId === a.stops) && (!a.opening || snapshot?.workspaceKey === a.opening);
+  // An Update live site (#3068) applies only while the store still offers it: it takes one down once it no longer
+  // applies, or a newer one takes its place, and one a dialog or the pointer keeps on screen says what is no longer so.
+  const liveHolds = (t: ToastItem) => !t.action?.live || toasts.some((n) => n.id === t.id);
+  const actionable = (t: ToastItem) => {
+    const a = t.action;
+    return !!a && (!a.undoes || undoAvailable(a.undoes, snapshot)) && (!a.stops || aiRunId === a.stops) && (!a.opening || snapshot?.workspaceKey === a.opening) && liveHolds(t);
+  };
   // A notice the store has retired stays while a dialog's hold or the author's pointer or focus keeps it.
   const kept = times.kept.filter((t) => (!dialogOpen || times.held(t.id)) && (!t.action || actionable(t)));
   // In the order they arrived (a kept notice stays where it was), and at most a few, so the band at the bottom
