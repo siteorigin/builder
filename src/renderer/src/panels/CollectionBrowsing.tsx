@@ -108,10 +108,11 @@ async function saveBurst(collectionId: string, burst: Burst, name: string): Prom
 /**
  * What visitors can do with a collection's entries, in their own browser: search their titles, excerpts and card facts,
  * filter by its groupings and its choice, reference, yes/no and number fields, and sort by its title, date and text, number and date
- * fields. `note` says where they can (every page of its index, a list), and `legend` names it.
+ * fields. `note` says where they can (every page of its index, a list), and `legend` names it (as a heading, with
+ * `heading`, where it is one of a form's headed groups).
  */
-export function CollectionBrowsing(props: { collectionId: string; name: string; settings: CollectionDoc; note: string; legend?: string }) {
-  const { collectionId, name, settings, note, legend = 'Visitor browsing' } = props;
+export function CollectionBrowsing(props: { collectionId: string; name: string; settings: CollectionDoc; note: string; legend?: string; heading?: boolean }) {
+  const { collectionId, name, settings, note, legend = 'Visitor browsing', heading } = props;
   const { filters, sorts } = browseChoices(settings);
   // Each click shows at once and is never dropped (#3057): a change made while one is being saved waits for it, and goes
   // with every other choice made meanwhile (saveBurst). Until the burst ends, the controls show its newest choices.
@@ -143,37 +144,43 @@ export function CollectionBrowsing(props: { collectionId: string; name: string; 
     commit((was) => ({ ...was, [list]: offered.map((c) => c.key).filter((k) => (k === key ? on : (was[list] ?? []).includes(k))) }), label);
   // At the most a list takes, the fields not chosen wait until one is unticked.
   const full = (list: 'filters' | 'sort', key: string) => (now[list] ?? []).length >= MAX_BROWSE_KEYS && !(now[list] ?? []).includes(key);
+  // Said when it holds back a field, so a field that cannot be ticked is explained.
+  const capped = (list: 'filters' | 'sort', offered: number) => offered > MAX_BROWSE_KEYS && (now[list] ?? []).length >= MAX_BROWSE_KEYS;
+  const cap = <p className="pages-collection-note">Up to {MAX_BROWSE_KEYS} at once: untick one to choose another.</p>;
   return (
     <fieldset className="pages-collection-browse" aria-busy={wanted && live() ? true : undefined}>
-      <legend>{legend}</legend>
+      <legend>{heading ? <h5 className="pages-index-head">{legend}</h5> : legend}</legend>
       <p className="pages-collection-note">{note}</p>
       <SwitchRow
         checked={!!now.search}
         label="Search"
-        hint="Visitors search the entries’ titles, excerpts and categories, the facts the index’s ready-made cards show, and the options they can filter by."
+        info="A search box over every published entry: their titles, excerpts and categories, the facts ready-made cards show, and the options visitors can filter by. Not their full text."
         onChange={(on) => commit((was) => ({ ...was, search: on }), on ? `Let visitors search the ${name} index` : `Stop letting visitors search the ${name} index`)}
       />
       <fieldset className="pages-collection-checks">
         <legend>Filters</legend>
         {filters.length ? (
-          <ul>
-            {filters.map((f) => (
-              <li key={f.key}>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={(now.filters ?? []).includes(f.key)}
-                    disabled={full('filters', f.key)}
-                    onChange={(e) => toggle('filters', filters, f.key, e.target.checked, e.target.checked ? `Let visitors filter ${name} by ${f.label}` : `Stop letting visitors filter ${name} by ${f.label}`)}
-                  />
-                  <span className="grow">{f.label}</span>
-                  <span className="pages-collection-kind">{FILTER_KIND_HINT[f.kind]}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul>
+              {filters.map((f) => (
+                <li key={f.key}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={(now.filters ?? []).includes(f.key)}
+                      disabled={full('filters', f.key)}
+                      onChange={(e) => toggle('filters', filters, f.key, e.target.checked, e.target.checked ? `Let visitors filter ${name} by ${f.label}` : `Stop letting visitors filter ${name} by ${f.label}`)}
+                    />
+                    <span className="grow">{f.label}</span>
+                    <span className="pages-collection-kind">{FILTER_KIND_HINT[f.kind]}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            {capped('filters', filters.length) && cap}
+          </>
         ) : (
-          <p className="pages-collection-note">Add a grouping, or a choice, reference, yes/no or number field, to filter by.</p>
+          <p className="pages-collection-note">Add categories, tags or fields in Collection settings first.</p>
         )}
       </fieldset>
       <fieldset className="pages-collection-checks">
@@ -193,6 +200,7 @@ export function CollectionBrowsing(props: { collectionId: string; name: string; 
             </li>
           ))}
         </ul>
+        {capped('sort', sorts.length) && cap}
       </fieldset>
     </fieldset>
   );

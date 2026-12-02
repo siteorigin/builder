@@ -672,6 +672,8 @@
   .switch-row-head > .info-tip { margin-left: 2px; vertical-align: -3px; }
   .switch-row-text > label { display: block; cursor: default; }
   .switch-row .switch { margin-top: 1px; }
+  /* Unavailable is drawn: a row whose switch is off-limits says so in its title too, not only in its track. */
+  .switch-row:has(.switch:disabled) .switch-row-title { color: var(--disabled-ink); }
   .code-view { margin: 0; padding: 14px 16px; height: 60vh; overflow: auto; background: var(--panel-2); border-radius: var(--r-md); border: 1px solid var(--border); font-family: var(--mono); font-size: 12px; line-height: 1.6; white-space: pre; tab-size: 2; user-select: text; color: var(--text); }
   textarea.code-view { width: 100%; resize: none; outline: none; }
 }
