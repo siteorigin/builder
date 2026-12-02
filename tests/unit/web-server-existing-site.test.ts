@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { DeployFile } from '../../src/main/hosting/provider';
 import { ExistingSiteError, inspectWebServer, PUBLISH_RECORD, PUBLISH_RECORD_TEMP, privateKeyLines, reasonOf, credentialSecrets, uploadToWebServer, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
-import { writeWebServerBackup } from '../../src/main/hosting/web-server-backup';
+import { backupName, writeWebServerBackup } from '../../src/main/hosting/web-server-backup';
 import { FTPS_HOST_AVAILABLE, startFtpsHost, type FtpsHost } from './ftps-test-server';
 import { startSftpHost, type SftpHost } from './sftp-test-server';
 
@@ -330,6 +330,24 @@ describe('the backup on this computer', () => {
     ]);
     const kept = tree(b.path).map((p) => readFileSync(join(b.path, p), 'utf8')).sort();
     expect(kept).toEqual(['lower', 'upper']);
+  });
+
+  it('keeps a server file whose name Windows cannot hold, under a name it can, on Windows alone', async () => {
+    expect(backupName('what?.html', 'win32')).toBe('what%3F.html');
+    expect(backupName('a:b', 'win32')).toBe('a%3Ab');
+    expect(backupName('100%.txt', 'win32')).toBe('100%25.txt');
+    expect(backupName('star*|"<>', 'win32')).toBe('star%2A%7C%22%3C%3E');
+    expect(backupName('trailing. ', 'win32')).toBe('trailing%2E%20');
+    expect(backupName('nul', 'win32')).toBe('nul%');
+    expect(backupName('CON.txt', 'win32')).toBe('CON%.txt');
+    expect(backupName('console.txt', 'win32')).toBe('console.txt');
+    expect(backupName('index.html', 'win32')).toBe('index.html');
+    expect(backupName('what?.html', 'linux')).toBe('what?.html');
+    // Written through the same naming: a `:` makes a file of its own, not a hidden stream of another.
+    const root = join(temp(), 'web-server-backups');
+    const b = await writeWebServerBackup(root, 'host', [{ path: 'docs/a:b.txt', bytes: Buffer.from('colon') }, { path: 'docs/a', bytes: Buffer.from('plain') }], new Date(), undefined, 'win32');
+    expect(tree(b.path).sort()).toEqual(['docs/a', 'docs/a%3Ab.txt']);
+    expect(readFileSync(join(b.path, 'docs', 'a%3Ab.txt'), 'utf8')).toBe('colon');
   });
 
   it('leaves nothing behind when a file can’t be kept, and refuses a path out of the backup', async () => {
