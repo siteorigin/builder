@@ -35,7 +35,13 @@ const ENTRY = [
   // Main's side of an edit: checked against the revision it was planned for, applied by the engine, the project sent on.
   'window.edit = async (batch) => {',
   '  window.batches.push(batch);',
-  '  const s = useStore.getState().snapshot;',
+  '  let s = useStore.getState().snapshot;',
+  // Another change lands in main just before this one, after the writer last looked: the project is a revision on.
+  '  if (window.changeFirst) {',
+  '    const ops = window.changeFirst; window.changeFirst = null;',
+  '    useStore.setState({ snapshot: { ...s, state: applyOperations(s.state, ops).state, revision: s.revision + 1 } });',
+  '    s = useStore.getState().snapshot;',
+  '  }',
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== s.revision) return { ok: false, revision: s.revision, error: { code: 'STALE_REVISION', message: 'The project changed meanwhile.' } };",
   '  let r;',
   "  try { r = applyOperations(s.state, batch.operations); } catch (e) { return { ok: false, revision: s.revision, error: { code: 'VALIDATION_FAILED', message: e.message } }; }",
@@ -47,6 +53,7 @@ const ENTRY = [
   // A change as it arrives from main: the whole project, a revision on.
   '  change: (ops) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, state: applyOperations(s.state, ops).state, revision: s.revision + 1 } }); }),',
   "  draft: () => useStore.getState().snapshot.state.collections.posts.entries.en_spring.draft,",
+  '  changeFirst: (ops) => { window.changeFirst = ops; },',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   '  batches: () => window.batches',
   '};'
@@ -106,6 +113,8 @@ function site(patch: Partial<EntryDoc> = {}): ProjectState {
   return made;
 }
 const UNDESCRIBED = { body: [{ type: 'image' as const, assetId: 'img_bowls', alt: '' }] };
+const UNDESCRIBED_LINE = 'Accessibility: 1 picture in the text has no description. Describe it, or mark it decorative.';
+const PAGE = [{ type: 'page.create', pageId: 'pg_about', title: 'About', route: '/about/' }];
 
 describe.skipIf(!browserInstalled)('reviewing a draft article as it is published (#3032)', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -119,6 +128,8 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
   const publish = () => page.getByRole('button', { name: 'Publish post', exact: true }).click();
   const dialog = () => page.getByRole('dialog', { name: 'Publish this post as it is?' });
   const published = () => page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === false);
+  const said = (text: string) => page.waitForFunction((text) => (globalThis as unknown as { so: { toasts(): string[] } }).so.toasts().includes(text), text);
+  const revisions = async () => (await so<Array<{ expectedRevision?: number }>>('batches')).map((b) => b.expectedRevision);
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -149,6 +160,7 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
     await publish();
     await published();
     expect(await page.getByRole('dialog').count()).toBe(0);
+    expect(await revisions()).toEqual([1]);
     expect((await so<string[]>('toasts')).some((t) => t.startsWith('Published:'))).toBe(true);
   });
 
@@ -156,7 +168,7 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
     await mount(site({ ...UNDESCRIBED, excerpt: undefined }));
     await publish();
     await dialog().waitFor({ state: 'visible' });
-    expect(await dialog().getByText('Accessibility: 1 picture in the text has no description. Describe it, or mark it decorative.').count()).toBe(1);
+    expect(await dialog().getByText(UNDESCRIBED_LINE).count()).toBe(1);
     expect(await dialog().getByText('Optional: add an excerpt, the summary lists and search results show.').count()).toBe(1);
     await dialog().getByRole('button', { name: 'Keep as draft' }).click();
     await dialog().waitFor({ state: 'detached' });
@@ -171,8 +183,10 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
     await dialog().waitFor({ state: 'visible' });
     await page.keyboard.press('Escape');
     await dialog().waitFor({ state: 'detached' });
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 200)));
     expect(await so('draft')).toBe(true);
     expect(await so<string[]>('toasts')).toEqual([]);
+    expect(await so<unknown[]>('batches')).toEqual([]);
   });
 
   it('asks about a date after today in the same question, and Publish anyway publishes it', async () => {
@@ -180,34 +194,57 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
     await publish();
     await dialog().waitFor({ state: 'visible' });
     expect(await dialog().getByText('A future date doesn’t schedule publishing.', { exact: false }).count()).toBe(1);
+    expect(await dialog().getByText(UNDESCRIBED_LINE).count()).toBe(1);
     await dialog().getByRole('button', { name: 'Publish anyway' }).click();
     await published();
+    // At the revision it was reviewed at.
+    expect(await revisions()).toEqual([1]);
     // One question only: none followed it.
     expect(await page.getByRole('dialog').count()).toBe(0);
   });
 
-  it('publishes after an unrelated change while it asked, at the project as it is now', async () => {
-    await mount(site({ excerpt: undefined }));
-    await publish();
-    await dialog().waitFor({ state: 'visible' });
-    await so('change', [{ type: 'page.create', pageId: 'pg_about', title: 'About', route: '/about/' }]);
-    await dialog().getByRole('button', { name: 'Publish anyway' }).click();
-    await published();
-  });
-
   it.each([
     ['the excerpt', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: 'Written while it asked.' }]],
-    ['the featured image', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', featuredImage: 'img_bowls' }]]
+    // One finding stays as it was: what changed was reviewed all the same.
+    ['the excerpt, another finding unchanged', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: 'Another summary.' }]],
+    ['the featured image, for one as well described', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', featuredImage: 'img_bowls', featuredImageAlt: 'Bowls' }]],
+    ['something else in the project', PAGE]
   ])('refuses to publish when %s changed while it asked', async (_, ops) => {
-    await mount(site({ excerpt: undefined }));
+    await mount(site(UNDESCRIBED));
     await publish();
     await dialog().waitFor({ state: 'visible' });
     await so('change', ops);
     await dialog().getByRole('button', { name: 'Publish anyway' }).click();
     await dialog().waitFor({ state: 'detached' });
-    await page.waitForFunction(() => (globalThis as unknown as { so: { toasts(): string[] } }).so.toasts().length > 0);
-    expect(await so<string[]>('toasts')).toEqual(['The post changed meanwhile, so it was not published. Publish it again to check it as it is now.']);
+    await said('The project changed meanwhile, so the post was not published. Publish it again to check it as it is now.');
     expect(await so('draft')).toBe(true);
     expect(await so<unknown[]>('batches')).toEqual([]);
+  });
+
+  it('says a draft deleted while it asked was not published', async () => {
+    await mount(site(UNDESCRIBED));
+    await publish();
+    await dialog().waitFor({ state: 'visible' });
+    await so('change', [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }]);
+    await dialog().getByRole('button', { name: 'Publish anyway' }).click();
+    await said('The post was deleted meanwhile, so it was not published.');
+    expect(await so<unknown[]>('batches')).toEqual([]);
+  });
+
+  it.each([
+    ['answered', true],
+    ['with nothing to ask', false]
+  ])('refuses in main a change landing after the writer last looked, %s', async (_, asks) => {
+    await mount(site(asks ? UNDESCRIBED : {}));
+    await so('changeFirst', PAGE);
+    await publish();
+    if (asks) {
+      await dialog().waitFor({ state: 'visible' });
+      await dialog().getByRole('button', { name: 'Publish anyway' }).click();
+    }
+    await said('The project changed while you were choosing. Choose again.');
+    expect(await revisions()).toEqual([1]);
+    expect(await so('draft')).toBe(true);
+    expect((await so<string[]>('toasts')).some((t) => t.startsWith('Published:'))).toBe(false);
   });
 });

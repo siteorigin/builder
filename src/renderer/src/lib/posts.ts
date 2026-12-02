@@ -10,9 +10,8 @@ import { newId } from '@shared/ids';
 import { listFieldRows } from '@shared/list-field';
 import { formatCalendarDate, isCalendarDate } from '@shared/dates';
 import { fold, folded } from './fold';
-import { isImageBlock, richTextToPlain } from '@shared/richtext';
+import { richTextToPlain } from '@shared/richtext';
 import { featuredPicture } from '@shared/entry-fields';
-import { libraryAlt } from '@shared/asset-alt';
 import { entryLinkUses } from '@engine/page-links';
 import { recordFacts } from '@shared/entry-feed';
 import { bodyImageProblems, canReplaceEntry, entryReferenceUses } from '@engine/collections';
@@ -561,19 +560,6 @@ export function publishReview(state: ProjectState, collection: Collection, entry
     icon: 'warning',
     details
   };
-}
-
-/**
- * What a publish review read of an entry, so a change to it while the question was open can be told (#3032): its date,
- * excerpt, featured image and its description, the pictures in its text, and the library's descriptions of every
- * picture it shows. One undescribed picture swapped for another counts too.
- */
-export function publishReviewKey(state: ProjectState, entry: EntryDoc): string {
-  const pictures = (Array.isArray(entry.body) ? entry.body : []).filter(isImageBlock).map((b) => [b.assetId ?? null, b.alt ?? null, b.decorative === true]);
-  const ids = [entry.featuredImage, ...pictures.map((p) => p[0])].filter((id): id is string => typeof id === 'string');
-  const assets = state.assets.assets;
-  const library = ids.map((id) => (Object.hasOwn(assets, id) ? [id, assets[id].kind, libraryAlt(assets[id])] : [id, null]));
-  return JSON.stringify([entry.publishedAt ?? null, entry.excerpt ?? null, entry.featuredImage ?? null, entry.featuredImageAlt ?? null, entry.featuredImageDecorative === true, pictures, library]);
 }
 
 /** Where the links and old addresses of a deleted entry, and the references naming it, go instead. */

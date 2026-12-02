@@ -340,7 +340,7 @@ await eventually(() => assert.equal(entryFile(entryId).draft, false, 'Publish an
 await win.getByRole('button', { name: 'Move to drafts' }).click();
 await eventually(() => assert.equal(entryFile(entryId).draft, true, 'and it moves back to drafts'), 20000);
 
-step('backdated, it publishes without a question');
+step('backdated, it publishes without asking about the date');
 await date.fill('2025-06-01');
 await date.press('Enter');
 await eventually(() => assert.equal(entryFile(entryId).publishedAt, '2025-06-01', 'the post is backdated'), 20000);

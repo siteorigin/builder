@@ -40,7 +40,7 @@ import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
 import { wordCountLabel } from '../lib/word-count';
 import { articleProblem, articleWords, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, headingEnter, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, watchWordCount, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
-import { MAX_POST_TITLE, futureDateWarning, futureDraftNote, futurePublishChoice, listedCollection, postAt, publishReview, publishReviewKey } from '../lib/posts';
+import { MAX_POST_TITLE, futureDateWarning, futureDraftNote, futurePublishChoice, listedCollection, postAt, publishReview } from '../lib/posts';
 import { PostTermFields, postTaxonomies } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
@@ -1393,17 +1393,20 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       if (question) {
         const choice = futurePublishChoice(await confirmDialog(question));
         if (choice === 'stay') return;
-        // Only the post asked about, as it was: the project, the post, its date and what was reviewed unchanged meanwhile.
+        // Only the post asked about, as it was reviewed: the project and the post unchanged meanwhile. Publishing is
+        // written at the revision reviewed, so a change landing after this check refuses it too (#3032).
         const after = getState().snapshot;
         const fresh = after ? postAt(after.state, post) : undefined;
         // Another project open now: nothing of this one is published, and there is nothing of it to say there.
         if (!after || after.workspaceKey !== now.workspaceKey) return;
-        if (!fresh) return toast(`The ${noun} changed meanwhile, so it was not published. Publish it again to check it as it is now.`, 'error');
-        if (fresh.draft === false) return;
-        if (choice === 'keep-draft') return toast(`Kept as a draft: the ${noun} stays off the website.`, 'success');
+        if (choice === 'keep-draft') {
+          if (fresh && fresh.draft !== false) toast(`Kept as a draft: the ${noun} stays off the website.`, 'success');
+          return;
+        }
+        if (!fresh) return toast(`The ${noun} was deleted meanwhile, so it was not published.`, 'error');
+        if (fresh.draft === false) return toast(`The ${noun} was published meanwhile.`, 'info');
         if (fresh.publishedAt !== saved.publishedAt) return toast(`The ${noun}’s date changed meanwhile, so it was not published. Publish it again to check the new date.`, 'error');
-        if (publishReviewKey(after.state, fresh) !== publishReviewKey(now.state, saved)) return toast(`The ${noun} changed meanwhile, so it was not published. Publish it again to check it as it is now.`, 'error');
-        revision = after.revision;
+        if (after.revision !== now.revision) return toast(`The project changed meanwhile, so the ${noun} was not published. Publish it again to check it as it is now.`, 'error');
       }
     }
     // Tracked so Save and leaving wait for it, but not counted as a field's refusal: a stale revision says so itself.
