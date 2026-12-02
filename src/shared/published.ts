@@ -109,14 +109,14 @@ export function withDroppedAddress(state: Pick<ProjectState, 'site' | 'published
 /** The parts of a project the addresses its pages left are worked out from. */
 type LeftSite = {
   site: { homePageId: string; redirects?: unknown; droppedAddresses?: unknown };
-  pages: Record<string, { id: string; route: string; draft?: boolean; liveAddress?: unknown }>;
+  pages: Record<string, { id: string; route: string; draft?: boolean }>;
   published?: PublishedDoc;
 };
 
 /**
  * The addresses an export delivered for a page that has left them since (`{ from, pageId }`, in the record's order):
  * each one no redirect of the site's own is at, that its page or a published page does not have now, and that the
- * author has not dropped. Each address an imported page was live at before any export is left the same way (wasLiveFor, #3092). A draft at one leaves it working until the draft is published, as it does a redirect of
+ * author has not dropped. A draft at one leaves it working until the draft is published, as it does a redirect of
  * the site's own (#1363). The site keeps those no collection holds working (keptPublishedAddresses in
  * shared/collections, which knows the collections' addresses).
  */
@@ -125,24 +125,21 @@ export function addressesLeft(state: LeftSite, entryRoutes?: ReadonlyMap<string,
   const entries = entryRoutes ? state.published?.entries : undefined;
   const hasPages = !!recorded && typeof recorded === 'object';
   const hasEntries = !!entries && typeof entries === 'object';
-  // The addresses imported pages were live at before any export (wasLiveFor), not recorded by an export since.
-  const live = state.pages ? Object.values(state.pages).flatMap((p) => (typeof p?.liveAddress === 'string' && !(hasPages && Object.hasOwn(recorded!, p.liveAddress)) ? [[p.liveAddress, p.id] as const] : [])) : [];
-  if ((!hasPages && !hasEntries && !live.length) || !state.pages) return [];
+  if ((!hasPages && !hasEntries) || !state.pages) return [];
   const stored: unknown = state.site.redirects;
   const kept = new Set(Array.isArray(stored) ? stored.flatMap((r) => (typeof r?.from === 'string' ? [r.from.toLowerCase()] : [])) : []);
   const held = new Map<string, { id: string; draft: boolean }>();
   for (const p of Object.values(state.pages)) if (typeof p?.route === 'string') held.set(p.route.toLowerCase(), { id: p.id, draft: p.draft === true && p.id !== state.site.homePageId });
   const open = (from: string) => from !== '/' && !validateRoute(from) && !kept.has(from);
   const out: SiteRedirect[] = [];
-  const seen = new Set<string>();
-  for (const [from, pageId] of [...(hasPages ? Object.entries(recorded!) : []), ...live]) {
-    if (typeof pageId !== 'string' || !Object.hasOwn(state.pages, pageId) || !open(from) || seen.has(from)) continue;
-    const holder = held.get(from);
-    if (holder && (holder.id === pageId || !holder.draft)) continue;
-    if (isDroppedAddress(state, from, { pageId })) continue;
-    seen.add(from);
-    out.push({ from, pageId });
-  }
+  if (hasPages)
+    for (const [from, pageId] of Object.entries(recorded)) {
+      if (typeof pageId !== 'string' || !Object.hasOwn(state.pages, pageId) || !open(from)) continue;
+      const holder = held.get(from);
+      if (holder && (holder.id === pageId || !holder.draft)) continue;
+      if (isDroppedAddress(state, from, { pageId })) continue;
+      out.push({ from, pageId });
+    }
   // An entry's, for an entry with a page of its own at another address now. A page there, but a draft, leaves it working.
   if (hasEntries)
     for (const [from, entryId] of Object.entries(entries)) {
