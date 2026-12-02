@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { runSync } from '../../src/main/sources/run';
 import { ADAPTERS } from '../../src/main/sources/adapters';
 import { createFetchImage, createHostCheck } from '../../src/main/sources/fetch-image';
-import type { SyncReply, SyncRequest } from '../../src/main/sources/protocol';
+import { imageAddressProblem, loopbackOrigin, type SyncReply, type SyncRequest } from '../../src/main/sources/protocol';
 
 const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const LOCAL = 'a picture is on this computer or the local network, which a sync never reads';
@@ -122,5 +122,70 @@ describe('a source on the web', () => {
       expect(reply).toMatchObject({ ok: false, code: 'image', detail: LOCAL });
     }
     expect(local.asked).toEqual([]);
+  });
+});
+
+describe('a source’s own origin on this computer', () => {
+  it('is only localhost, 127.0.0.1 or [::1] over the web, as its origin is written', () => {
+    expect(loopbackOrigin('http://localhost:1337')).toBe('http://localhost:1337');
+    expect(loopbackOrigin('https://127.0.0.1')).toBe('https://127.0.0.1');
+    expect(loopbackOrigin('http://[0:0:0:0:0:0:0:1]:8080')).toBe('http://[::1]:8080');
+    expect(loopbackOrigin('HTTP://LocalHost:80')).toBe('http://localhost');
+    for (const other of ['http://localhost.:1337', 'http://api.localhost', 'http://127.0.0.2', 'http://10.0.0.5', 'http://192.168.1.1', 'http://[::ffff:127.0.0.1]', 'https://api.example', 'ftp://localhost', 'null', ''])
+      expect(loopbackOrigin(other)).toBeNull();
+  });
+
+  it('lets a picture’s address at exactly that origin through, and no other', () => {
+    const own = 'http://localhost:1337';
+    expect(imageAddressProblem('http://localhost:1337/uploads/a.png', own)).toBeNull();
+    expect(imageAddressProblem('http://LOCALHOST:1337/uploads/a.png', own)).toBeNull();
+    for (const url of ['http://localhost:1338/a.png', 'https://localhost:1337/a.png', 'http://127.0.0.1:1337/a.png', 'http://localhost.:1337/a.png', 'http://api.localhost:1337/a.png', 'http://user@localhost:1337/a.png'])
+      expect(imageAddressProblem(url, own)).not.toBeNull();
+    // An origin that is no source's on this computer allows nothing.
+    expect(imageAddressProblem('http://10.0.0.5/a.png', 'http://10.0.0.5')).toMatch('this computer');
+    expect(imageAddressProblem('http://localhost:1337/a.png')).toMatch('this computer');
+    // A picture on the web is one as ever.
+    expect(imageAddressProblem('https://cdn.example/a.png', own)).toBeNull();
+  });
+
+  it('is read there only while its name leads to this computer alone, and only while every hop stays there', async () => {
+    const own = 'http://localhost:1337';
+    const asked: string[] = [];
+    const answers: Record<string, string> = { 'http://localhost:1337/old.png': 'http://localhost:1337/new.png', 'https://cdn.example/a.png': 'http://localhost:1337/new.png', 'http://localhost:1337/away.png': 'http://localhost:9000/admin.png' };
+    const platform = (async (input: string | URL | Request) => {
+      const url = String(input);
+      asked.push(url);
+      return answers[url] ? new Response(null, { status: 302, headers: { location: answers[url] } }) : new Response(PNG, { headers: { 'content-type': 'image/png' } });
+    }) as typeof fetch;
+    const lookup = (by: Record<string, string[]>) => async (host: string) => (by[host] ?? ['93.184.216.34']).map((address) => ({ address }));
+    const signal = new AbortController().signal;
+    const check = (url: string) => imageAddressProblem(url, own);
+    const loopback = createFetchImage(lookup({ localhost: ['::1', '127.0.0.1'] }), platform);
+    expect(await loopback('http://localhost:1337/old.png', 1000, signal, check, undefined, own)).toMatchObject({ size: PNG.byteLength, mime: 'image/png' });
+    expect(asked).toEqual(['http://localhost:1337/old.png', 'http://localhost:1337/new.png']);
+    // Without the allowance, the same address is this computer's.
+    await expect(loopback('http://localhost:1337/new.png', 1000, signal, check)).rejects.toMatchObject({ code: 'image', detail: LOCAL });
+    // A name there that leads anywhere but this computer, even only in part, is refused before it is asked.
+    asked.length = 0;
+    for (const answer of [['127.0.0.1', '10.0.0.5'], ['192.168.1.2'], ['93.184.216.34']])
+      await expect(createFetchImage(lookup({ localhost: answer }), platform)('http://localhost:1337/new.png', 1000, signal, check, undefined, own)).rejects.toMatchObject({ code: 'image', detail: LOCAL });
+    expect(asked).toEqual([]);
+    // A redirect off the origin, to this computer, is refused; and one from the web back to it is too.
+    await expect(loopback('http://localhost:1337/away.png', 1000, signal, check, undefined, own)).rejects.toMatchObject({ code: 'image' });
+    await expect(loopback('https://cdn.example/a.png', 1000, signal, check, undefined, own)).rejects.toMatchObject({ code: 'image', detail: LOCAL });
+    expect(asked).toEqual(['http://localhost:1337/away.png', 'https://cdn.example/a.png']);
+    // An allowance that is no source's origin on this computer allows nothing.
+    await expect(createFetchImage(lookup({ '10.0.0.5': ['10.0.0.5'] }), platform)('http://10.0.0.5/a.png', 1000, signal, () => null, undefined, 'http://10.0.0.5')).rejects.toMatchObject({ code: 'image' });
+  });
+
+  it('is checked by a sample the same way', async () => {
+    const own = 'http://localhost:1337';
+    const check = (answer: string[]) => createHostCheck(async () => answer.map((address) => ({ address })));
+    expect(await check(['::1', '127.0.0.1'])('http://localhost:1337/a.png', own)).toBeNull();
+    expect(await check(['::1', '127.0.0.1'])('http://localhost:1337/a.png')).toBe(LOCAL);
+    expect(await check(['::1', '127.0.0.1'])('http://localhost:1338/a.png', own)).toBe(LOCAL);
+    expect(await check(['127.0.0.1', '10.0.0.5'])('http://localhost:1337/a.png', own)).toBe(LOCAL);
+    expect(await check(['10.0.0.5'])('http://10.0.0.5/a.png', 'http://10.0.0.5')).toBe(LOCAL);
+    expect(await check([])('http://localhost:1337/a.png', own)).toBe('a picture’s address could not be found');
   });
 });
