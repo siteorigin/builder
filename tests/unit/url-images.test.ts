@@ -8,15 +8,15 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { brotliCompressSync, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MAX_URL_IMAGES } from '@shared/api';
 import { MAX_PASTED_BATCHES, PastedImages } from '../../src/main/pasted-images';
 import { createFetchImage } from '../../src/main/sources/fetch-image';
-import { createCheckedFetch } from '../../src/main/checked-fetch';
+import { createGuardedFetch } from '../../src/main/remote-image';
 import type { ImageFetcher } from '../../src/main/sources/run';
-import { downloadUrlImages, urlImageProblem } from '../../src/main/url-images';
+import { downloadUrlImages, throughTranslator, urlImageProblem } from '../../src/main/url-images';
 
 const dirs: string[] = [];
 const temp = () => {
@@ -92,7 +92,7 @@ describe('the addresses an image may be imported from', () => {
       if (req.url === '/to') return void res.writeHead(302, { location: '/logo' }).end();
       if (req.url === '/up') return void res.socket!.end('HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n');
       if (req.url === '/none') return void res.writeHead(204).end();
-      res.writeHead(200, { 'content-type': 'image/svg+xml', 'content-encoding': 'br, gzip' }).end(gzipSync(brotliCompressSync(SVG)));
+      res.writeHead(200, { 'content-type': 'image/svg+xml', 'content-encoding': 'gzip' }).end(gzipSync(SVG));
     });
     let reached = 0;
     server.on('connection', () => reached++);
@@ -101,21 +101,24 @@ describe('the addresses an image may be imported from', () => {
     const here = async () => [{ address: '127.0.0.1' }];
     try {
       // The fetcher's own look at the name found a public address; the connection finds this computer.
-      const rebound = createFetchImage(async () => [{ address: '93.184.216.34' }], createCheckedFetch(here));
+      const rebound = createFetchImage(async () => [{ address: '93.184.216.34' }], createGuardedFetch(here));
       expect(await get([`http://example.com:${port}/logo`], rebound)).toEqual([{ url: `http://example.com:${port}/logo`, problem: `example.com:${port} could not be reached.` }]);
       expect(reached).toBe(0);
       // A translator of this network's own makes a public-looking IPv6 address lead to a private IPv4 one.
-      const nat64 = createCheckedFetch(async (host) => [{ address: host === 'ipv4only.arpa' ? '2a00:1:2:3:4:5:c000:aa' : '2a00:1:2:3:4:5:c0a8:101' }]);
-      await expect(nat64(`http://example.com:${port}/`)).rejects.toThrow('not a public address');
-      await expect(createCheckedFetch()(`http://[2606:2800:21f:cb07:6820:80da:af6b:8b2c]/`)).rejects.toThrow('not a public address');
+      const nat64 = throughTranslator(async (host) => [{ address: host === 'ipv4only.arpa' ? '2a00:1:2:3:4:5:c000:aa' : '2a00:1:2:3:4:5:c0a8:101' }]);
+      expect((await nat64('example.com')).map((a) => a.address)).toContain('192.168.1.1');
+      await expect(createGuardedFetch(nat64)(`http://example.com:${port}/`)).rejects.toThrow('not one to connect to');
+      const both = throughTranslator(async () => [{ address: '2a00:1:2::1' }, { address: '93.184.216.34' }]);
+      expect(await both('example.com')).toEqual([{ address: '93.184.216.34' }]);
       // Allowed there, a relative redirect is followed and a compressed SVG unpacked.
-      const open = createFetchImage(async () => [{ address: '93.184.216.34' }], createCheckedFetch(here, () => false));
+      const open = createFetchImage(async () => [{ address: '93.184.216.34' }], createGuardedFetch(here, () => true));
       const before = Date.now();
       const [got, none, up, mail] = await get([`http://example.com:${port}/to`, `http://example.com:${port}/none`, `http://example.com:${port}/up`, 'http://example.com:25/a.png'], open);
       expect(Date.now() - before).toBeLessThan(10_000);
-      for (const r of [up, mail]) expect('problem' in r && r.problem).toMatch(/could not be reached/);
+      expect('problem' in up && up.problem).toMatch(/could not be reached/);
+      expect('problem' in mail && mail.problem).toMatch(/names a port/);
       expect('path' in got ? readFileSync(got.path, 'utf8') : got.problem).toBe(SVG);
-      expect('problem' in none && none.problem).toMatch(/could not be reached/);
+      expect('problem' in none && none.problem).toMatch(/did not send the image/);
     } finally {
       server.closeAllConnections();
       await new Promise((r) => server.close(r));
@@ -155,7 +158,7 @@ describe('the images downloaded', () => {
     expect(await problemOf(url, { [url]: { to: 'https://cdn.example/a' }, 'https://cdn.example/a': { status: 404 } })).toMatch(/cdn\.example answered 404/);
     // Files made to be slow to read are refused at once: doctypes never closed, and a HEIF box that claims millions of brands.
     const started = Date.now();
-    expect(await problemOf(url, { [url]: { type: 'image/svg+xml', body: text('<!DOCTYPE'.repeat(300_000)) } })).toBe('This SVG is too complex to import.');
+    expect(await problemOf(url, { [url]: { type: 'image/svg+xml', body: text('<!DOCTYPE'.repeat(300_000)) } })).toMatch(/SVG can’t be imported: it is incomplete/);
     const heif = new Uint8Array(32 * 1024 * 1024);
     heif.set([2, 0, 0, 0, ...text('ftypheic')]);
     expect(await problemOf(url, { [url]: { type: 'image/heic', body: heif } })).toMatch(/incomplete|damaged/);

@@ -1191,7 +1191,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       // Another dialog opened meanwhile keeps its place: what failed is said instead.
       if (!document.querySelector('[role="dialog"]')) setUrlImport({ opening, draft: went ? { text: failed.map((p) => p.url).join('\n'), problems: failed } : draft });
       else {
-        const why = failed.length ? `Not imported: ${failed.map((p) => `${p.url} (${p.problem.replace(/\.$/, '')})`).join(', ')}.` : '';
+        // Without what may be private in an address (a sign-in, a query): the notice stays until it is dismissed.
+        const plain = (url: string) => (URL.canParse(url) ? new URL(url).host + new URL(url).pathname : 'an address');
+        const why = failed.length ? `Not imported: ${failed.map((p) => `${plain(p.url)} (${p.problem.replace(/\.$/, '')})`).join(', ')}.` : '';
         toast([went ? '' : 'The images were not imported because another dialog is open. Import them again once it is closed.', why].filter(Boolean).join(' '), 'error');
       }
     });

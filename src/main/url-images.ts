@@ -6,13 +6,14 @@
  * a picture already in the library are the importer's.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
 import { MAX_URL_IMAGES, type UrlImage } from '@shared/api';
 import { AdapterError } from './sources/registry';
 import { imageAddressProblem } from './sources/protocol';
-import { createFetchImage, systemLookup } from './sources/fetch-image';
-import { createCheckedFetch } from './checked-fetch';
+import { systemLookup, type Lookup } from './sources/fetch-image';
+import { createRemoteFetch } from './remote-image';
+import { NAT64_PROBE, translatedBy } from './web-page/address';
 import type { ImageFetcher } from './sources/run';
 import { imageProblem, isAnimatedPng } from './project/media';
 import { photoType } from './project/assets';
@@ -31,14 +32,28 @@ const MAX_FILE_BYTES = 25 * MB;
 
 const NOT_A_PICTURE = 'This is not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image.';
 const LOCAL = 'This address leads to this computer or the local network, which images are never imported from.';
-/**
- * How long an SVG may take to check. One made to be slow to read would hold the whole app, here and again when the
- * importer reads it, so it is stopped (the limit reaches into a regular expression still running) and refused.
- */
-const SVG_CHECK_MS = 1000;
 /** An SVG's root, after any declaration, comment or doctype: how one is known where its server gives another type. */
 const SVG_ROOT = /^\uFEFF?\s*(?:<[?!][^>]*>\s*)*<svg[\s/>]/i;
-const platformFetchImage = createFetchImage(systemLookup, createCheckedFetch());
+/**
+ * What a name leads to, by IPv4 where it can: an IPv6 address can be a private IPv4 one through this network's own
+ * translator (NAT64), so with nothing else it is given with whatever it is translated to, and checked as that too.
+ */
+export const throughTranslator =
+  (resolve: Lookup = systemLookup): Lookup =>
+  async (host) => {
+    const all = await resolve(host);
+    const v4 = all.filter((a) => isIP(a.address) === 4);
+    if (v4.length) return v4;
+    const probed = (await resolve(NAT64_PROBE)).map((a) => a.address);
+    return all.flatMap((a) => [a, ...translatedBy(a.address, probed).map((address) => ({ address }))]);
+  };
+
+/** The assistant's image imports' fetcher (#3272): each name is checked before it is asked for, and again as each connection is made. */
+const platformFetchImage = createRemoteFetch(throughTranslator());
+
+/** The web's ports: its own two, and any past the system's, except those browsers refuse because another service listens there. */
+const OTHER_SERVICES = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+const webPort = (port: string) => !port || port === '80' || port === '443' || (Number(port) >= 1024 && !OTHER_SERVICES.has(Number(port)));
 
 /** Why an address is not one a picture is imported from, or null: a public http(s) address, at every hop. */
 export function urlImageProblem(url: string): string | null {
@@ -51,7 +66,9 @@ export function urlImageProblem(url: string): string | null {
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'Only addresses starting with https:// or http:// can be imported.';
   if (url.length > MAX_ADDRESS) return 'This address is too long.';
   if (u.username || u.password) return 'This address holds a user name or password. Remove it and try again.';
-  return imageAddressProblem(url) ? LOCAL : null;
+  if (!webPort(u.port)) return 'This address names a port that images are not imported from.';
+  // One written in IPv6 could be this network's translation of a private one, and no site writes a picture's address so.
+  return imageAddressProblem(url) || u.hostname.startsWith('[') ? LOCAL : null;
 }
 
 /** What `bytes` are, by what they hold rather than what their server calls them, as the extension the importer knows; or why they are no picture. */
@@ -63,9 +80,8 @@ function pictureIn(bytes: Buffer, mime: string, url: string): { ext: string } | 
     if (mime !== 'image/svg+xml' && !named && !SVG_ROOT.test(bytes.toString('utf8', 0, 4096))) return { problem: NOT_A_PICTURE };
     if (bytes.length > MAX_FILE_BYTES) return { problem: tooLarge(MAX_FILE_BYTES) };
     try {
-      runInNewContext('check()', { check: () => void sanitizeSvg(bytes) }, { timeout: SVG_CHECK_MS });
+      sanitizeSvg(bytes);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') return { problem: 'This SVG is too complex to import.' };
       return { problem: `This SVG can’t be imported: ${(e as Error).message.replace(/\.$/, '')}.` };
     }
     return { ext: '.svg' };
