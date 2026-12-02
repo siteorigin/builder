@@ -215,6 +215,24 @@ describe('the public proxy', () => {
     late.socket.destroy();
   });
 
+  it('asks for the translator again after a lookup that failed', async () => {
+    const port = await echoPort();
+    let probes = 0;
+    proxy = await startPublicProxy({
+      lookup: async (host) => (host !== 'ipv4only.arpa' ? [{ address: '2606:4700::1' }] : probes++ ? [{ address: '64:ff9b::c000:aa' }] : Promise.reject(new Error('SERVFAIL'))),
+      interfaces: interfacesOn([]),
+      probeMs: 100,
+      connect: () => connect({ host: '127.0.0.1', port })
+    });
+    const first = await ask('v6only.example.org', 443);
+    expect(first.code).toBe(0x04);
+    first.socket.destroy();
+    const second = await ask('v6only.example.org', 443);
+    expect(second.code).toBe(0x00);
+    second.socket.destroy();
+    expect(probes).toBe(2);
+  });
+
   it('says a name that cannot be found is unreachable, and refuses ports browsers refuse', async () => {
     const { dials } = await start({ 'mail.example.org': ['93.184.216.34'] }, await echoPort());
     const missing = await ask('nowhere.example.org', 443);

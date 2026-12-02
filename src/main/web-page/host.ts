@@ -29,11 +29,11 @@ const keyOf = (u: URL): string => `${site(u)}${u.port && `:${u.port}`}${u.pathna
 const sameSite = (from: URL, to: URL): boolean => site(from) === site(to) && !(from.protocol === 'https:' && to.protocol === 'http:');
 
 const ADDRESS_END = '\\s"\'<>`\\\\|。，、；：！？）】」』”’';
-const SCHEMED = new RegExp(`\\bhttps?://[^${ADDRESS_END}]+`, 'gi');
+/** An address with its scheme, or one between < and > as Markdown writes it (exactly, its last character included), in the order written. */
+const SCHEMED = new RegExp(`<(https?://[^${ADDRESS_END}]+)>|\\bhttps?://[^${ADDRESS_END}]+`, 'gi');
 // Never the end of a longer word: "bücher.de" names no "cher.de" (a letter of another script, as in "参考acme.com", ends a word).
-const BARE = new RegExp(`(?<![\\p{Script=Latin}\\p{M}\\p{N}_@./:-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.){1,6}[a-z]{2,24})(?![\\p{Script=Latin}\\p{M}\\p{N}_@-])([/?][^${ADDRESS_END}]*)?`, 'giu');
-/** An address between < and >, as Markdown writes one: exactly what is written, its last character included. */
-const ANGLED = /<(https?:\/\/[^\s<>]+)>/gi;
+// ASCII letters alone, case and all: under Unicode case folding [a-z] would take the Kelvin sign for a k.
+const BARE = new RegExp(`(?<![\\p{Script=Latin}\\p{M}\\p{N}_@./:-])((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.){1,6}[a-zA-Z]{2,24})(?![\\p{Script=Latin}\\p{M}\\p{N}_@-])([/?][^${ADDRESS_END}]*)?`, 'gu');
 /** Endings that are also a kind of file: "notes.md" is no site, "www.notes.md" or "notes.md/about" is. */
 const FILE_ENDINGS = /\.(?:md|zip|mov|py|sh|rs|pl|ps|cc|so)$/i;
 
@@ -54,16 +54,11 @@ export function addressesIn(text: string): URL[] {
   const add = (address: string) => {
     if (address.length <= 2048 && URL.canParse(address)) out.push(new URL(address));
   };
-  const rest = text
-    .replace(ANGLED, (_, address: string) => {
-      add(address);
-      return ' ';
-    })
-    .replace(SCHEMED, (token) => {
-      // "[acme](https://acme.com)" and "https://acme.com](…" end at the bracket.
-      add(trimmed(token.split('](')[0]));
-      return ' ';
-    });
+  const rest = text.replace(SCHEMED, (token, angled?: string) => {
+    // "[acme](https://acme.com)" and "https://acme.com](…" end at the bracket.
+    add(angled ?? trimmed(token.split('](')[0]));
+    return ' ';
+  });
   for (const m of rest.matchAll(BARE)) {
     const [whole, host] = m;
     if (FILE_ENDINGS.test(host) && !/^www\./i.test(host) && !trimmed(m[2] ?? '')) continue;

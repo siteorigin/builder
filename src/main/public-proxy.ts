@@ -91,7 +91,8 @@ export async function startPublicProxy(opts: PublicProxyOptions = {}): Promise<P
       () => void (probing = null)
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([probing, new Promise<void>((done) => (timer = setTimeout(done, opts.probeMs ?? 3000)))]);
+    // A wait that never holds the process open, the proxy closed or not.
+    await Promise.race([probing, new Promise<void>((done) => (timer = setTimeout(done, opts.probeMs ?? 3000)).unref())]);
     clearTimeout(timer);
     return translator ?? [];
   };

@@ -264,6 +264,9 @@ describe('the addresses the author names', () => {
   });
   it('takes an address between < and > exactly, and never the end of a longer word for one', () => {
     expect(named('Use <https://acme.com/copy!> and [x](<https://acme.com/a_(b)>).')).toEqual(['https://acme.com/copy!', 'https://acme.com/a_(b)']);
+    // In the order written, and only as far as an address can go.
+    expect(named('http://www.acme.com/menu/ then <https://acme.com/menu> and <https://acme.com/menu\\print>')).toEqual(['http://www.acme.com/menu/', 'https://acme.com/menu', 'https://acme.com/menu']);
+    expect(named('\u212A.com and K.com')).toEqual(['https://k.com/']);
     // Written as a word of its own, an address in another script is still one.
     expect(named('Ein Buch von bücher.de, café.com.br oder 参考acme.com')).toEqual(['https://acme.com/']);
   });
