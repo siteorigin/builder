@@ -20,6 +20,7 @@ import type { ArchivePage } from '@shared/archives';
 import { documentGraph } from '@generator/structured-data';
 import { graphScriptText } from '@generator/seo-graph';
 import { publishedState } from '@generator/index';
+import { entryNounLower } from '@shared/collections';
 import { nameOf } from './sharing';
 import { summarizeGraph, type GraphSection } from './structured-summary';
 
@@ -124,6 +125,11 @@ export interface DocumentPreview {
   card: LinkCard;
   /** Whether its title and description are its own, or what it falls back to without them. */
   own: { title: boolean; description: boolean };
+}
+
+/** What a search result calls the document ("Your page", "Your post", "Your class"): an entry by its collection's own name for one entry. */
+export function resultNoun(state: ProjectState, subject: { kind: string; collectionId?: string }): string {
+  return subject.kind === 'entry' ? entryNounLower(subject.collectionId ? state.collections[subject.collectionId] : undefined) : 'page';
 }
 
 /**

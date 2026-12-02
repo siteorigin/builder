@@ -9,7 +9,7 @@ import type { SeoSubject } from '@shared/seo';
 import { createSeoResolver } from '@generator/seo-metadata';
 import { documentGraph } from '@generator/structured-data';
 import { generateEntry, generatePage, publishedState } from '@generator/index';
-import { lengthMeter, previewDocument, resultDate, structuredPreview, withTypedSeo } from '../../src/renderer/src/lib/seo-preview';
+import { lengthMeter, previewDocument, resultDate, resultNoun, structuredPreview, withTypedSeo } from '../../src/renderer/src/lib/seo-preview';
 import { copy, run, seoSite } from './fixtures/seo-site';
 
 const PAGE: SeoSubject = { kind: 'page', pageId: 'pg_services' };
@@ -284,5 +284,25 @@ describe('structuredPreview', () => {
   it('is nothing for a document the project does not have', () => {
     const { state } = seoSite();
     expect(structuredPreview(state, { kind: 'page', pageId: 'pg_gone' })).toBeNull();
+  });
+});
+
+describe('resultNoun', () => {
+  it('calls an entry by its collection’s name for one entry, the blog’s a post and a page a page (#3104)', () => {
+    const { state } = seoSite();
+    const posts = state.collections.posts;
+    const s: ProjectState = {
+      ...state,
+      collections: {
+        ...state.collections,
+        classes: { ...posts, settings: { ...posts.settings, id: 'classes', kind: 'structured', singularName: 'Class' } },
+        rooms: { ...posts, settings: { ...posts.settings, id: 'rooms', kind: 'structured', singularName: '' } }
+      }
+    };
+    expect(resultNoun(s, PAGE)).toBe('page');
+    expect(resultNoun(s, POST)).toBe('post');
+    expect(resultNoun(s, { kind: 'entry', collectionId: 'classes', entryId: 'en_any' })).toBe('class');
+    expect(resultNoun(s, { kind: 'entry', collectionId: 'rooms', entryId: 'en_any' })).toBe('entry');
+    expect(resultNoun(s, { kind: 'archive', collectionId: 'classes' })).toBe('page');
   });
 });

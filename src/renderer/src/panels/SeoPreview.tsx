@@ -12,7 +12,7 @@ import { openSeoViewFrom, postPreviewHandoff } from '../lib/actions';
 import { AssetImage } from '../components/AssetImage';
 import { Disclosure, Segmented, Switch, Tabs } from '../components/ui';
 import { seoSubjectKey, type SeoViewSubject } from '../lib/seo-view';
-import { lengthMeter, previewDocument, structuredPreview, withTypedSeo, type DocumentPreview, type LengthMeter as Meter, type StructuredPreview, type TypedSeo } from '../lib/seo-preview';
+import { lengthMeter, previewDocument, resultNoun, structuredPreview, withTypedSeo, type DocumentPreview, type LengthMeter as Meter, type StructuredPreview, type TypedSeo } from '../lib/seo-preview';
 import { openSiteSharing, SharingPreview } from './SharingPreview';
 import { previewHandoff } from '../lib/seoHandoff';
 import { destinationLabel } from '../lib/destinations';
@@ -209,7 +209,7 @@ function Filler({ result, device }: { result: FillerResult; device: SerpDevice }
  * The document on a sample results page, a computer's or a phone's, among placeholder results. The page has its own
  * light and dark colours, whatever the editor looks like.
  */
-function SearchResults({ state, doc, kind }: { state: ProjectState; doc: DocumentPreview; kind: 'page' | 'post' }) {
+function SearchResults({ state, doc, kind }: { state: ProjectState; doc: DocumentPreview; kind: string }) {
   const { address } = doc;
   // Said over the results page itself, which stays in sight while the settings scroll: a hidden page or a draft only
   // shows how it would look.
@@ -565,7 +565,7 @@ export function SeoPreview({
         label="Preview surface"
         idBase={`seo-preview-${uid.replace(/[^A-Za-z0-9_-]/g, '')}-${key.replace(/[^A-Za-z0-9_-]/g, '-')}`}
         options={[
-          { value: 'search' as const, label: 'Search result', panel: () => <SearchResults state={state} doc={doc} kind={subject.kind === 'entry' ? 'post' : 'page'} /> },
+          { value: 'search' as const, label: 'Search result', panel: () => <SearchResults state={state} doc={doc} kind={resultNoun(state, subject)} /> },
           { value: 'link' as const, label: 'Link preview', panel: () => <SharingPreview card={doc.card} /> },
           ...(withData ? [{ value: 'data' as const, label: 'Structured data', panel: () => <StructuredData key={key} structured={ready && settled.current ? structured!.value : undefined} noAddress={!!doc.card.addressNote} onEditType={onEditType} /> }] : [])
         ]}
