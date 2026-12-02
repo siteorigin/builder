@@ -614,7 +614,9 @@ describe('what the author is shown before a save', () => {
     expect(endpointOrigins('fetch(`https://${domain}/api`); fetch(`https://api.${d}.com/x`)')).toEqual([]);
     expect(endpointOrigins('fetch(`https://api.example.com/${id}`); fetch(`https://${h}/a`)')).toEqual(['https://api.example.com']);
     expect(fetchesElsewhere('fetch(`https://${d}/a`)')).toBe(true);
+    expect(fetchesElsewhere('fetch(`https:////${d}/a`)')).toBe(true);
     expect(fetchesElsewhere('fetch(`https://a.com/${d}`)')).toBe(false);
+    expect(endpointOrigins('fetch(`https:////a.com/${d}`)')).toEqual(['https://a.com']);
     const code = 'export const GET = () => fetch(`https://${domain}/api`);';
     const create = saveQuestion(LEAD, '/api/x', null, code, reads(code));
     expect(create).toMatch(/^Save the AI's new endpoint /);

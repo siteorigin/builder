@@ -160,7 +160,7 @@ export const ENDPOINT_READ_CHARS = 16000;
 const cannot = () => toolError('SCOPE_MISMATCH', 'The site\'s API endpoints cannot be reached from this request: they need Developer mode, and are never a live-session guest\'s. Tell the author.', { recoverable: false });
 
 /** Whether `text` calls fetch with an address it does not spell out (a variable, a value built at run time). */
-export const fetchesElsewhere = (text: string) => /\bfetch\s*\(\s*(?!['"`](?:https?:\/\/(?![^'"`\s/]*\$\{)|\/))/.test(text);
+export const fetchesElsewhere = (text: string) => /\bfetch\s*\(\s*(?!['"`](?!https?:\/+[^'"`\s/]*\$\{)(?:https?:\/\/|\/))/.test(text);
 
 const lines = (text: string) => (text === '' ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0));
 
