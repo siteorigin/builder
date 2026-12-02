@@ -53,7 +53,8 @@ export async function shopifyEndpointsState(dir: string): Promise<ShopifyEndpoin
   out.declared = SHOPIFY_ENV_NAMES.every((name) => !!env?.variables.some((v) => v.name === name && v.declared));
   out.domain = await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV).catch(() => null);
   // A private token is one the endpoints sign in with: an empty one, as they read it, is none.
-  if (out.local[SHOPIFY_PRIVATE_TOKEN_ENV]) out.local[SHOPIFY_PRIVATE_TOKEN_ENV] = await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV).then((v) => v === null || !!v.trim(), () => true);
+  // One made from another variable is one; one that can't be read is said not to be.
+  if (out.local[SHOPIFY_PRIVATE_TOKEN_ENV]) out.local[SHOPIFY_PRIVATE_TOKEN_ENV] = await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV).then((v) => !!v?.trim(), (e: unknown) => e instanceof LocalEnvReferenceError);
   return out;
 }
 

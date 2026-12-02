@@ -311,7 +311,12 @@ describe('after the endpoints are installed', () => {
     await installShopifyEndpoints(dir, { domain: DOMAIN }, open);
     await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: '' }, open);
     expect((await shopifyEndpointsState(dir)).local[SHOPIFY_PRIVATE_TOKEN_ENV]).toBe(false);
+    await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: '   ' }, open);
+    expect((await shopifyEndpointsState(dir)).local[SHOPIFY_PRIVATE_TOKEN_ENV]).toBe(false);
     await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: PRIVATE_TOKEN }, open);
+    expect((await shopifyEndpointsState(dir)).local[SHOPIFY_PRIVATE_TOKEN_ENV]).toBe(true);
+    // One made from another variable is one, as the endpoints read it.
+    writeFileSync(join(dir, '.env'), `SHOPIFY_STORE_DOMAIN=${DOMAIN}\nKEPT_TOKEN=${PRIVATE_TOKEN}\nSHOPIFY_STOREFRONT_PRIVATE_TOKEN=\${KEPT_TOKEN}\n`);
     expect((await shopifyEndpointsState(dir)).local[SHOPIFY_PRIVATE_TOKEN_ENV]).toBe(true);
   });
 

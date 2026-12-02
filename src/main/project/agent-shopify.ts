@@ -191,7 +191,7 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
     try {
       named = (await readLocalEnvValue(session.dir, SHOPIFY_DOMAIN_ENV))?.trim().toLowerCase() || null;
     } catch {
-      return 'The site’s Shopify endpoints read their store’s address from .env in a way the assistant can’t check, so it does not switch stores here. The author switches stores in Site settings > Shopify.';
+      return 'The site’s Shopify endpoints read their store’s address in .env from another variable, which the assistant can’t check, so it does not switch stores here. The author writes the current store’s address in .env in its place, then switches stores in Site settings > Shopify.';
     }
     return named && named !== domain ? `The site’s Shopify endpoints are set up for ${named} in .env, so switching here would leave them answering nothing. The author switches stores in Site settings > Shopify, which points them at the new one too.` : null;
   }
@@ -299,10 +299,12 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
       // The declarations SvelteKit reads are written only while they are none, or exactly the panel's own.
       const managed = (declarations === null || declarations === ENV_DECLARATIONS) && (await declarationsManaged(session.dir, declarations));
       if (added.length && !managed) return { ok: false, message: 'This project declares its variables itself, so the endpoints are not installed from here.' };
+      // The declarations before the names: an install that stops between them leaves the names undeclared, which Site
+      // settings > Shopify finishes, never names it counts as declared with nothing SvelteKit reads.
       const changes = [
         ...now.files.map((f) => ({ path: f.file, expected: null, next: f.text })),
-        ...(added.length ? [{ path: ENV_NAMES_FILE, expected: namesText, next: envNamesJson([...current, ...added]) }] : []),
-        ...(added.length && declarations !== ENV_DECLARATIONS ? [{ path: ENV_DECLARATIONS_FILE, expected: declarations, next: ENV_DECLARATIONS }] : [])
+        ...(added.length && declarations !== ENV_DECLARATIONS ? [{ path: ENV_DECLARATIONS_FILE, expected: declarations, next: ENV_DECLARATIONS }] : []),
+        ...(added.length ? [{ path: ENV_NAMES_FILE, expected: namesText, next: envNamesJson([...current, ...added]) }] : [])
       ];
       if (!changes.length) return { ok: true, files: [], variables: [] };
       // Asked again where nothing else writes: the same files and names as the author allowed, for the same store, on a

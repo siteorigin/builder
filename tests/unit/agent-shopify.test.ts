@@ -337,8 +337,8 @@ describe('the session, for a run', () => {
     expect((await apply(s, [remap], { kind: 'bind', binding: { ...made, handle: 'other-candle' } })).ok).toBe(false);
     // A grant with more than a binding holds is none, and a list item's field is named or the write is the placement's own.
     expect((await apply(s, [remap], { kind: 'bind', binding: { ...made, title: 'Made' } as never })).ok).toBe(false);
-    expect((await apply(s, [{ type: 'instance.setProp', owner, nodeId: heroId, prop: 'featured', itemId: 'it_1', field: '', value: made }], { kind: 'bind', binding: made })).ok).toBe(false);
-    expect((await apply(s, [{ type: 'instance.setProp', owner, nodeId: heroId, prop: 'featured', field: 'product', value: made }], { kind: 'bind', binding: made })).ok).toBe(false);
+    for (const at of [{ itemId: 'it_1', field: '' }, { itemId: '', field: 'product' }, { field: 'product' }, { itemId: 'it_1' }])
+      expect((await apply(s, [{ type: 'instance.setProp', owner, nodeId: heroId, prop: 'featured', ...at, value: made }], { kind: 'bind', binding: made })).error?.message, JSON.stringify(at)).toBe('A Shopify bind tool sets one placement’s product or collection, and nothing else.');
     expect((s.state.pages[s.state.site.homePageId].nodes[heroId] as InstanceNode).props.featured).toEqual(OLD_PRODUCT);
   });
 });
@@ -698,7 +698,7 @@ describe('the Shopify tools’ host in the main process', () => {
     expect(f.sent).toEqual([]);
     // An address made from another variable is not one that can be checked.
     writeFileSync(join(dir, LOCAL_ENV_FILE), 'DEMO_DOMAIN=candles.mock.shop\nSHOPIFY_STORE_DOMAIN=${DEMO_DOMAIN}\n');
-    expect(await h.testDemo('coffee.mock.shop')).toMatchObject({ ok: false, message: expect.stringMatching(/in a way the assistant can’t check/) });
+    expect(await h.testDemo('coffee.mock.shop')).toMatchObject({ ok: false, message: expect.stringMatching(/from another variable, which the assistant can’t check.*writes the current store’s address in \.env in its place/) });
     expect(f.sent).toEqual([]);
     // The store they name, or none named yet: the demo is tested.
     writeFileSync(join(dir, LOCAL_ENV_FILE), 'SHOPIFY_STORE_DOMAIN=candles.mock.shop\n');
@@ -757,6 +757,34 @@ describe('the Shopify tools’ host in the main process', () => {
     expect(await s.completeRun('AI')).toBe(true);
     expect((await s.undo()).ok).toBe(true);
     expect(existsSync(join(dir, first))).toBe(false);
+    // A file made outside the run, the same as the one it would write, is never said to be the run's.
+    const { s: raced, dir: racedDir } = await project({ connection: CANDLES, server: true });
+    const second = shopifyEndpointFile(SHOPIFY_ENDPOINTS[1].route);
+    const racing = await mainHost(raced, shopifyFetch({}).fetch, {
+      stillAllowed: () => {
+        if (existsSync(join(racedDir, first)) && !existsSync(join(racedDir, second))) {
+          mkdirSync(dirname(join(racedDir, second)), { recursive: true });
+          writeFileSync(join(racedDir, second), shopifyEndpointText(SHOPIFY_ENDPOINTS[1]));
+        }
+        return true;
+      }
+    });
+    const p1 = await racing.h.endpointsPlan();
+    if (!p1.ok) throw new Error(p1.message);
+    expect(await racing.h.installEndpoints({ ...p1, connectionId: CANDLES.connectionId })).toMatchObject({ ok: false, partial: [first], message: expect.stringContaining(second) });
+    expect(racing.h.changes()).toEqual([`Wrote ${first} before the install stopped`]);
+    expect(await raced.completeRun('AI')).toBe(true);
+    expect((await raced.undo()).ok).toBe(true);
+    expect(existsSync(join(racedDir, first))).toBe(false);
+    expect(readFileSync(join(racedDir, second), 'utf8')).toBe(shopifyEndpointText(SHOPIFY_ENDPOINTS[1]));
+    // Stopped between the declarations and the names: the names are left undeclared, for Site settings to finish.
+    const { s: halted, dir: haltedDir } = await project({ connection: CANDLES, server: true });
+    const halting = await mainHost(halted, shopifyFetch({}).fetch, { stillAllowed: () => !existsSync(join(haltedDir, ENV_DECLARATIONS_FILE)) });
+    const ph = await halting.h.endpointsPlan();
+    if (!ph.ok) throw new Error(ph.message);
+    expect(await halting.h.installEndpoints({ ...ph, connectionId: CANDLES.connectionId })).toMatchObject({ ok: false, partial: [...SHOPIFY_ENDPOINTS.map((e) => shopifyEndpointFile(e.route)), ENV_DECLARATIONS_FILE] });
+    expect(existsSync(join(haltedDir, ENV_NAMES_FILE))).toBe(false);
+    expect(await halting.h.endpointsPlan()).toEqual({ ok: true, files: [], variables: [...SHOPIFY_ENV_NAMES] });
     // A write that failed as it was saved never says none was.
     const { s: failing } = await project({ connection: CANDLES, server: true });
     const thrown = await mainHost(failing, shopifyFetch({}).fetch);
