@@ -84,6 +84,8 @@ const BRIDGE = `
     'project.hostingStatus': () => (window.hold ? new Promise(() => {}) : Promise.resolve({ ok: true, connections: [{ provider: 'netlify', available: true, connected: true, accounts: [{ id: 'hc_0123456789abcdef01234567', name: 'Studio', method: 'token' }], capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } } }] })),
     'project.hostingBinding': () => Promise.resolve({ ok: true, binding }),
     'project.staticExportEndpoints': () => Promise.resolve({ ok: true, routes: [], complete: true }),
+    // None of the site's public variables (#3041) is declared, so none stops a static publish.
+    'project.publicEnv': () => Promise.resolve({ ok: true, variables: [] }),
     'project.hostingProductionUrl': () => Promise.resolve({ ok: true, url: 'https://test-studio.netlify.app/' }),
     'project.hostingPublish': (request) => new Promise(() => void window.publishes.push(request))
   };
