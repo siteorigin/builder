@@ -53,6 +53,8 @@ function keptStyles(styles: ResponsiveStyles, tokens: ReadonlySet<string>): Resp
 
 /** What an article says of itself and a record has no use for: when it was published or revised, who wrote it, how long it takes to read. */
 const BYLINE: ReadonlySet<string> = new Set(['publishedAt', 'updatedAt', 'author', 'readingTime']);
+/** What an article shows after its text that a record lists among its facts instead (a record's tags, under their grouping's name). */
+const AFTER_TEXT: ReadonlySet<string> = new Set(['tags.links']);
 
 /**
  * How a record's page shows one field: a fact in its list of details (text, a number, a choice, a date, entries it
@@ -297,7 +299,7 @@ function rowCells(f: ListFieldSchema, add: (n: Record<string, unknown>) => strin
 export function recordTemplate(state: ProjectState, settings: Pick<CollectionDoc, 'fields' | 'hasBody' | 'taxonomies'>): NodeTree {
   const tree = themeArticleTemplate(state);
   const hasBody = collectionHasBody(settings);
-  const unwanted = new Set([...BYLINE, ...(hasBody ? [] : ['body'])]);
+  const unwanted = new Set([...BYLINE, ...AFTER_TEXT, ...(hasBody ? [] : ['body'])]);
   removeNodes(tree, new Set(Object.values(tree.nodes).filter((n) => reads(n, unwanted)).map((n) => n.id)));
   const tokens = new Set(declaredTokens(state).map((t) => t.id));
   const blocks = fieldBlocks(settings.fields ?? {}, groupingsToShow(tree, settings.taxonomies), (s) => keptStyles(s, tokens), themeGallery(state), themePlayer(state));

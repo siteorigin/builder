@@ -52,6 +52,7 @@ function blog(addTags = true): ProjectState {
   );
   return addTags ? withTags(s, 'posts') : s;
 }
+const foundationNodes = (s: ProjectState) => s.collections.posts.settings.template!.nodes;
 const files = (s: ProjectState) => generateProject(publishedState(s));
 
 describe('tag archives', () => {
@@ -149,7 +150,26 @@ describe('a post’s tags', () => {
     expect(kiln).toContain('{"text":"Cover crops","link":{"href":"/blog/tag/cover-crops/"}}');
     expect(kiln.indexOf('/blog/tag/cover-crops/')).toBeGreaterThan(kiln.indexOf('{"text":"New kiln."}'));
     const untagged = run(blog(false), { type: 'entry.update', collectionId: 'posts', entryId: 'en_open', terms: { tags: [] } } as EditOperation);
-    expect(files(untagged).get(route('/blog/open-studio/'))).not.toContain('/blog/tag/');
+    const open = files(untagged).get(route('/blog/open-studio/'))!;
+    expect(open).not.toContain('/blog/tag/');
+    // No empty element left behind: the text alone is rich text.
+    expect(open.match(/<SoRichText value=/g)).toHaveLength(1);
+    // Small and muted, as the theme's other secondary text is.
+    const tags = Object.values(foundationNodes(blog(false))).find((n) => JSON.stringify((n as { text?: unknown }).text) === '{"$entry":"tags.links"}') as { styles?: unknown };
+    expect(tags.styles).toMatchObject({ base: { textStyle: { token: 'text.small' }, color: { token: 'color.muted' } } });
+  });
+
+  it("are listed under their name in a record's layout, not shown again as the article's tags", () => {
+    const s = run(createStarterState('business', 'Riverside Studio', false), {
+      type: 'collection.create',
+      collectionId: 'homes',
+      kind: 'structured',
+      fields: {},
+      taxonomies: { tags: { label: 'Amenities', terms: { pool: { label: 'Pool' } } } }
+    } as EditOperation);
+    const nodes = JSON.stringify(Object.values(s.collections.homes.settings.template!.nodes));
+    expect(nodes).not.toContain('"$entry":"tags.links"');
+    expect(nodes).toContain('Amenities');
   });
 
   it('show a tag without an archive as its name alone', () => {
