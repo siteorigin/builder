@@ -4168,6 +4168,17 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
     await expect.poll(() => page.getByTestId('netlify-account').innerText()).toBe('Connected as Sam Example');
     expect(await destinationSelect(page).locator('.option-select-status').innerText()).toBe('Connected');
+    // The chosen host's check sits in line with its state (#3275): the same line and the same right edge as every
+    // other row's state, with no column of its own held open on the rows that are not chosen.
+    await destinationSelect(page).click();
+    const edges = await page.evaluate<number[][]>(`[...document.querySelectorAll('[data-testid="publish-hosts"] [role="option"]')].map((el) => { const r = (n) => n && n.getBoundingClientRect(); const s = r(el.querySelector('.option-select-status')); const c = r(el.querySelector('.option-select-check')); return [s ? Math.round(s.right) : -1, s ? Math.round(s.top + s.height / 2) : -1, c ? Math.round(c.right) : -1, c ? Math.round(c.top + c.height / 2) : -1, Math.round(el.getBoundingClientRect().right)]; })`);
+    const netlify = edges[1];
+    expect(netlify[2]).toBeGreaterThan(0);
+    expect(Math.abs(netlify[1] - netlify[3])).toBeLessThanOrEqual(2);
+    expect(edges.filter((e) => e[2] > 0)).toHaveLength(1);
+    // The state runs to the row's right edge (less its padding), where the check column used to stop it short.
+    expect(edges[1][4] - netlify[0]).toBeLessThanOrEqual(10);
+    await page.keyboard.press('Escape');
     await chooseDestination(page, 'Vercel');
     // A host not set up yet says so: the select claims no connection for it, and its panel tells its reader.
     expect(await destinationOption(page, 'Vercel').getAttribute('aria-selected')).toBe('true');
