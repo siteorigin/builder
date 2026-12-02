@@ -50,6 +50,7 @@ import type { WriteFailure } from './save-error';
 import { EXTERNAL_SOURCE_REFUSED, HISTORY_LIMIT } from '@shared/api';
 import { CUSTOM_DIR, defFile, designCalled, GENERATED_DIR, generateManagedComponent, generateProject, GENERATOR_VERSION, packFileCopies, SERVER_HOOK_FILE, webMcpFormFile, type PackFileCopy } from '@generator/index';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
+import { isStorefrontModule } from '@generator/storefront';
 import type { ComponentImport } from '@engine/component-package';
 import { sendsFormMessages } from '@shared/form-contract';
 import { GenerationCache } from '@generator/cache';
@@ -140,7 +141,9 @@ const OBSOLETE_PAGE_MODULE_REASON = 'This page’s route module was edited outsi
 const OBSOLETE_VERCEL_REASON = 'This vercel.json was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Vercel would still follow its rules, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
 /** .htaccess, once the site is built as a Node.js server: it holds the not-found page as well as any redirects (#2643). */
 const OBSOLETE_HTACCESS_REASON = 'This .htaccess was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Apache would still follow its rules if the site went there as plain files. Restore it to remove it (your version is kept as a copy), or rename it.';
-const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path) || isPageModule(path);
+/** Why a storefront's route module the website no longer has, edited outside the app, is in conflict (#3219). */
+const OBSOLETE_STORE_REASON = 'This route of the Shopify storefront was edited outside SiteOrigin Builder, and the website is now made another way, so a build would stop at what it imports. Restore it to remove it (your version is kept as a copy), or move it.';
+const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path) || isPageModule(path) || isStorefrontModule(path);
 const UNREADABLE_REASON = 'Generated file could not be read, so SiteOrigin Builder left it as it is. Check that it is a file you can open, then restore it.';
 
 /**
@@ -3804,7 +3807,7 @@ export class ProjectSession extends EventEmitter {
         // or moved away.
         nextFiles[path] = prev[path] ?? inflight[path];
         // So would redirect rules a host follows, even past a page given one of their addresses since.
-        this.conflicts.push({ path, reason: isRssPath(path) ? OBSOLETE_FEED_REASON : path === VERCEL_CONFIG_FILE ? OBSOLETE_VERCEL_REASON : path === HTACCESS_FILE ? OBSOLETE_HTACCESS_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : isPageModule(path) ? OBSOLETE_PAGE_MODULE_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
+        this.conflicts.push({ path, reason: isRssPath(path) ? OBSOLETE_FEED_REASON : path === VERCEL_CONFIG_FILE ? OBSOLETE_VERCEL_REASON : path === HTACCESS_FILE ? OBSOLETE_HTACCESS_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : isStorefrontModule(path) ? OBSOLETE_STORE_REASON : isPageModule(path) ? OBSOLETE_PAGE_MODULE_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
       }
     }
     await this.writeManifest(nextFiles);

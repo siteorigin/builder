@@ -820,6 +820,23 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     });
   }, 30_000);
 
+  it('lets a search of the site ask its store for real, since it sends no one’s answers (#3219)', async () => {
+    await withPreview(async ({ frame, service, preview, customResult }) => {
+      await preview();
+      await frame.evaluate(`(() => {
+        document.getElementById('app').insertAdjacentHTML('beforeend', '<form id="find" method="get" role="search" action="/search/"><input name="q" value="candle"></form>');
+        const form = document.getElementById('find');
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          window.customResults = { find: (await fetch('${SERVICE}/api/2026-10/graphql.json', { method: 'POST', body: JSON.stringify({ variables: { query: 'candle' } }) })).status };
+        });
+        form.requestSubmit();
+      })()`);
+      await expect.poll(() => customResult('find'), { timeout: 5000 }).toBe(200);
+      expect(service.requests).toHaveLength(1);
+    });
+  }, 30_000);
+
   it('never answers a practice XMLHttpRequest the page gave up, and lets the page hear its abort', async () => {
     await withPreview(async ({ frame, service, preview, addCustomForm, submitCustom, customResult }) => {
       await preview();

@@ -342,6 +342,9 @@ const ROUTES: ReadonlyArray<{ kind: RouteKind; dir: string }> = [
   ...(Object.keys(STOREFRONT_PAGES) as Array<keyof typeof STOREFRONT_PAGES>).map((kind) => ({ kind, dir: `src/routes${STOREFRONT_PAGES[kind].replace(/\/$/, '')}` }))
 ];
 
+/** Whether a generated file is one of the storefront's route modules, which import what only the same kind of build has. */
+export const isStorefrontModule = (path: string): boolean => ROUTES.some(({ dir }) => path === `${dir}/+page.js` || path === `${dir}/+page.server.js`) || path === `src/routes/${STOREFRONT_SITEMAP}/+server.js`;
+
 const routePage = (kind: RouteKind, node: boolean) =>
   node || kind === 'cart'
     ? `${PAGE_NOTE}<script>

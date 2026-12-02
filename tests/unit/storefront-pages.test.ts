@@ -21,6 +21,7 @@ describe('the storefront’s addresses', () => {
   it('come from a handle escaped once, and from nothing that is not one', () => {
     expect(cataloguePath('product', 'deep-orange')).toBe('/products/deep-orange/');
     expect(cataloguePath('collection', 'candles')).toBe('/collections/candles/');
+    expect(cataloguePath('product', 'café')).toBe('/products/caf%C3%A9/');
     for (const bad of ['', 'a/b', '../cart', 'a?b', null, 7]) expect(cataloguePath('product', bad), String(bad)).toBeNull();
   });
 
@@ -53,13 +54,22 @@ describe('the answers a server keeps', () => {
     now = 30_000;
     await cache.read(scope(), ask);
     expect(ask).toHaveBeenCalledTimes(2);
+    // The time is the one given.
+    let later = 0;
+    const long = catalogueCache(60, () => later);
+    const again = vi.fn(async () => 'answer');
+    await long.read(scope(), again);
+    later = 59_999;
+    await long.read(scope(), again);
+    expect(again).toHaveBeenCalledTimes(1);
     await expect(cache.read(scope({ operation: 'shop' }), () => Promise.reject(new Error('down')))).rejects.toThrow('down');
     expect(await cache.read(scope({ operation: 'shop' }), async () => 'up')).toBe('up');
   });
 
   it('keep none at 0 seconds, and let the oldest go past the limit', async () => {
     const none = catalogueCache(0);
-    await none.read(scope(), async () => 1);
+    expect(await none.read(scope(), async () => 1)).toBe(1);
+    expect(await none.read(scope(), async () => 2)).toBe(2);
     expect(none.size).toBe(0);
     const two = catalogueCache(30, () => 0, 2);
     for (const handle of ['a', 'b', 'c']) await two.read(scope({ variables: { handle } }), async () => handle);
@@ -80,8 +90,10 @@ describe('what a page asks the store', () => {
     const page = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } };
     const client = { listProducts: vi.fn(async () => page), listCollections: vi.fn(async () => page) } as unknown as StorefrontClient;
     await loadShop(client);
+    expect(client.listCollections).toHaveBeenCalledTimes(1);
     await loadShop(client, { after: 'x' });
     expect(client.listCollections).toHaveBeenCalledTimes(1);
+    expect(client.listProducts).toHaveBeenLastCalledWith(expect.objectContaining({ after: 'x' }));
   });
 
   it('lists every handle once, up to the limit, and stops at a cursor that does not move', async () => {
@@ -89,12 +101,17 @@ describe('what a page asks the store', () => {
     const client = { listProducts: vi.fn(async ({ after }: { after: string | null }) => pages[after ? 1 : 0]), listCollections: vi.fn(async () => pages[1]) } as unknown as StorefrontClient;
     expect(await catalogueHandles(client, 10)).toEqual({ products: ['a', 'b', 'c'], collections: ['b', 'c'] });
     expect((await catalogueHandles(client, 1)).products).toEqual(['a']);
+    // The store's word that a page is the last one ends it, whatever cursor it names.
+    const last = vi.fn(async () => ({ nodes: [{ handle: 'z' }], pageInfo: { hasNextPage: false, endCursor: 'more' } }));
+    expect((await catalogueHandles({ listProducts: last, listCollections: last } as unknown as StorefrontClient, 10)).products).toEqual(['z']);
+    expect(last).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('what the templates show', () => {
   it('gives the product template the selected variant’s own price and availability', () => {
     expect(productProps({ kind: 'product', product }, SITE, WORDS)).toMatchObject({ title: 'Deep Orange Soy Candle', price: '$25.00', compareAtPrice: '', availability: 'In stock', soldOut: false, trail: [{ label: 'Home', link: { href: '/' } }, { label: 'Shop', link: { href: '/shop/' } }] });
+    expect(productProps({ kind: 'product', product: { ...product, selectedOrFirstAvailableVariant: null, availableForSale: false } as Product }, SITE, WORDS)).toMatchObject({ price: '$25.00', availability: 'Sold out' });
     const variant = { ...product.selectedOrFirstAvailableVariant!, availableForSale: false, price: { amount: '20.0', currencyCode: 'USD' }, compareAtPrice: { amount: '30.0', currencyCode: 'USD' } };
     expect(productProps({ kind: 'product', product: { ...product, selectedOrFirstAvailableVariant: variant } as Product }, SITE, WORDS)).toMatchObject({ price: '$20.00', compareAtPrice: 'Was $30.00', availability: 'Sold out', soldOut: true });
   });
@@ -104,6 +121,9 @@ describe('what the templates show', () => {
     expect(shown.products.map((p) => p.link.href)).toEqual(['/products/deep-orange-soy-candle/', '/products/rust-red-campfire-candle/']);
     expect(shown.products[0].price).toBe('From $25.00');
     expect(shown.moreLink!.href).toBe(`/collections/earthen-glow-vessels/?after=${collection.products.pageInfo.endCursor}`);
+    const products = collection.products as never;
+    expect(listProps({ kind: 'shop', products, collections: [] }, SITE, WORDS)).toMatchObject({ title: 'Shop', products: [{ title: 'Deep Orange Soy Candle' }, {}], moreLink: { href: expect.stringMatching(/^\/shop\/\?after=/) } });
+    expect(listProps({ kind: 'search', query: 'wax', results: collection.products as never }, SITE, WORDS).moreLink!.href).toMatch(/^\/search\/\?q=wax&after=/);
     const none = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: 0, productFilters: [] };
     expect(listProps({ kind: 'search', query: '$& x', results: none as never }, SITE, WORDS)).toMatchObject({ emptyText: 'None match “$& x”', moreLink: null });
     expect(listProps({ kind: 'search', query: '', results: null }, SITE, WORDS).emptyText).toBe('');
@@ -115,6 +135,7 @@ describe('what a page tells search engines', () => {
     const head = storefrontHead({ kind: 'product', product: { ...product, seo: { title: 'SEO title', description: 'SEO words' } } as Product }, SITE, WORDS);
     expect(head).toMatchObject({ title: 'SEO title · Harbour Lane', description: 'SEO words', canonical: 'https://harbour.example/venue/products/deep-orange-soy-candle/', type: 'product', image: product.featuredImage!.url, noindex: false });
     expect(storefrontHead({ kind: 'product', product: { ...product, seo: { title: null, description: ' ' }, description: 'Own  words' } as Product }, SITE, WORDS)).toMatchObject({ title: 'Deep Orange Soy Candle · Harbour Lane', description: 'Own words' });
+    expect(storefrontHead({ kind: 'collection', collection: { ...collection, seo: { title: 'Candle SEO', description: 'Candle words' } } as Collection }, SITE, WORDS)).toMatchObject({ title: 'Candle SEO · Harbour Lane', description: 'Candle words', type: 'website' });
     expect(storefrontHead({ kind: 'shop', products: collection.products as never, collections: [] }, SITE, WORDS)).toMatchObject({ title: 'Shop · Harbour Lane', description: SITE.description, image: SITE.image });
   });
 
@@ -126,6 +147,8 @@ describe('what a page tells search engines', () => {
     expect(all[0].offers).toHaveLength(product.variants!.nodes.length);
     expect(all[0].offers.map((o: { price: string }) => o.price)).toEqual(product.variants!.nodes.map((v) => v.price.amount));
     expect(all[1].itemListElement.map((s: { item: string }) => s.item)).toEqual(['https://harbour.example/venue/', 'https://harbour.example/venue/shop/', 'https://harbour.example/venue/products/deep-orange-soy-candle/']);
+    const apart = { ...product, selectedOrFirstAvailableVariant: { ...product.variants!.nodes[0], id: 'gid://shopify/ProductVariant/other', price: { amount: '99.0', currencyCode: 'USD' } } } as unknown as Product;
+    expect(graphOf(storefrontHead({ kind: 'product', product: apart }, SITE, WORDS))[0].offers.map((o: { price: string }) => o.price)).toContain('99.0');
     const bare = { ...product, variants: { ...product.variants, nodes: [] }, selectedOrFirstAvailableVariant: null } as unknown as Product;
     expect(graphOf(storefrontHead({ kind: 'product', product: bare }, SITE, WORDS))[0]).not.toHaveProperty('offers');
   });

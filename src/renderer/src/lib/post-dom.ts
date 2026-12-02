@@ -6,7 +6,7 @@
  * around: they are chosen and described in a dialog, never typed into.
  */
 import type { LinkValue, ProjectState, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from '@shared/types';
-import { codeLang, fenceLang, isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits, cleanBlocks, mapRuns, type RichIndexes, type RichPages } from '@shared/richtext';
+import { codeLang, fenceLang, isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits, cleanBlocks, mapRuns, type RichIndexes, type RichPages, type RichRoutes } from '@shared/richtext';
 import { linkRels, relsFromAttribute } from '@shared/link-rel';
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { CODE_LINES } from '@shared/richtext-tree';
@@ -524,10 +524,10 @@ function pastedDom(html: string, preview: string | null, leftOut?: PasteLeftOut)
  * the text can store. Styles, classes, fonts and everything else keep only their words. A link copied from the site's
  * preview (at `preview`) goes to its page. `droppedLinks` counts the links whose destination can't be stored.
  */
-export function pastedRichText(html: string, pages: RichPages, preview: string | null = null, indexes: RichIndexes = {}): { blocks: RichText; droppedLinks: number } {
+export function pastedRichText(html: string, pages: RichPages, preview: string | null = null, indexes: RichIndexes = {}, routes: RichRoutes = {}): { blocks: RichText; droppedLinks: number } {
   const nodes = pastedDom(html, preview);
   if (!nodes) return { blocks: [], droppedLinks: 0 };
-  const read = blocksFromDom(nodes.map(tableAsLines), pages, undefined, indexes);
+  const read = blocksFromDom(nodes.map(tableAsLines), pages, undefined, indexes, routes);
   // A collection's index the project doesn't have, linked by its ID: its words stay, without it.
   let droppedLinks = read.droppedLinks;
   const blocks = read.blocks.map((b) =>

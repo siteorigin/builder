@@ -526,7 +526,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
     const snapshot = getState();
     const live = snapshot.snapshot?.state;
     const preview = snapshot.runtime.state === 'ready' ? snapshot.runtime.url : null;
-    const read = pastedRichText(html, pages, preview, live ? collectionIndexRoutes(live) : {});
+    const read = pastedRichText(html, pages, preview, live ? collectionIndexRoutes(live) : {}, live ? linkRoutes(live) : {});
     // Where the field shows no subheadings or quotes, they are paragraphs.
     const blocks = paragraphs ? read.blocks.map((b) => (b.type === 'h3' || b.type === 'h4' || b.type === 'blockquote' ? { type: 'p' as const, spans: b.spans } : b)) : read.blocks;
     const made = pasteEdit(now, blocks, pages);

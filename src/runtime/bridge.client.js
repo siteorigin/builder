@@ -1931,6 +1931,8 @@ document.addEventListener(
       return;
     }
     if (!(e.target instanceof HTMLFormElement)) return;
+    // A search that goes to a page of the site sends no one's answers: the store it then asks is asked for real (#3219).
+    if (e.target.method === 'get' && e.target.getAttribute('role') === 'search') return;
     // Any form: one without method="post" can still send its answers from its own code.
     lastSubmit = { form: e.target, at: Date.now(), answers: answersOf(e.target) };
     if (!liveTest) return;

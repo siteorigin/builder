@@ -550,9 +550,14 @@ globalThis.fetch = async (input, init) => {
 	const name = /(?:query|mutation) (\\w+)/.exec(query)?.[1] ?? (query.includes('{ products(') ? 'ListProducts' : 'ListCollections');
 	const headers = new Headers(init?.headers ?? input.headers);
 	if (process.env.STORE_LOG) console.log('STORE', name, headers.get('shopify-storefront-private-token') ?? 'public');
-	const known = name !== 'GetProduct' || variables.handle === 'deep-orange-soy-candle';
+	let answer = ANSWERS[name];
+	if (name === 'GetProduct') {
+		// Each product the list names, with a name of its own; any other handle is none of the store's.
+		const listed = ANSWERS.ListProducts.data.products.nodes.find((p) => p.handle === variables.handle);
+		answer = listed ? { data: { product: { ...ANSWERS.GetProduct.data.product, handle: listed.handle, title: listed.title, seo: { title: null, description: null } } } } : ANSWERS.none;
+	}
 	// As Shopify answers: SvelteKit holds a page's loader to the browser's own rules.
-	return Response.json(known ? ANSWERS[name] : ANSWERS.none, { headers: { 'access-control-allow-origin': '*' } });
+	return Response.json(answer, { headers: { 'access-control-allow-origin': '*' } });
 };
 `);
   });
@@ -563,12 +568,11 @@ globalThis.fetch = async (input, init) => {
 const m = await import(${JSON.stringify(pathToFileURL(entry).href)});
 const answer = ${call};
 const out = {};
-for (const path of ['${PRODUCT}', '/venue/products/nope/', '/venue/cart/', '/venue/collections/earthen-glow-vessels/']) {
+for (const path of ['${PRODUCT}', '/venue/products/nope/', '/venue/cart/', '/venue/collections/earthen-glow-vessels/', '/venue/shop/', '/venue/search/?q=candle']) {
   const res = await answer(new Request('https://harbour.example' + path, { redirect: 'manual' }));
   out[path] = { status: res.status, cache: res.headers.get('cache-control'), body: await res.text() };
 }
-process.stdout.write('\\n' + JSON.stringify(out));
-process.exit(0);
+process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
 `;
     const { code, out } = await run(['--import', stub(), '--input-type=module', '-e', probe], cwd, buildEnv({ SHOPIFY_STOREFRONT_PRIVATE_TOKEN: PRIVATE, STORE_LOG: '1' }), PROBE_MS);
     expect(code, out).toBe(0);
@@ -584,7 +588,11 @@ process.exit(0);
     expect(product.body).toMatch(/application\/ld\+json">\{[^<]*"@type":"Offer"[^<]*"price":"25\.0"/);
     expect(got['/venue/products/nope/']).toMatchObject({ status: 404, cache: 'private, no-store' });
     expect(got['/venue/cart/']).toMatchObject({ status: 200, cache: 'private, no-store' });
-    expect(got['/venue/collections/earthen-glow-vessels/'].body).toContain('Earthen Glow Vessels');
+    expect(got['/venue/collections/earthen-glow-vessels/'].body).toMatch(/<h1[^>]*>(<!--.*?-->)*Earthen Glow Vessels/);
+    expect(product.body).toMatch(/<h1[^>]*>(<!--.*?-->)*Deep Orange Soy Candle/);
+    expect(product.cache).toBe('private, no-cache');
+    expect(got['/venue/shop/']).toMatchObject({ status: 200, body: expect.stringMatching(/href="[^"]*products\/rust-red-campfire-candle\/"/) });
+    expect(got['/venue/search/?q=candle']).toMatchObject({ status: 200, cache: 'private, no-store' });
     // The server signs in with the private token, and no answer holds it.
     expect(out).toContain(`STORE GetProduct ${PRIVATE}`);
     for (const { body } of Object.values(got)) expect(body).not.toContain(PRIVATE);
@@ -603,7 +611,7 @@ process.exit(0);
       await expect.poll(() => /http:\/\/[\d.]+:(\d+)/.exec(log)?.[1], { timeout: 20_000, message: 'the server to listen' }).toBeTruthy();
       const origin = `http://127.0.0.1:${/http:\/\/[\d.]+:(\d+)/.exec(log)![1]}`;
       const got: Record<string, { status: number; cache: string | null; body: string }> = {};
-      for (const path of [PRODUCT, '/venue/products/nope/', '/venue/cart/', '/venue/collections/earthen-glow-vessels/']) {
+      for (const path of [PRODUCT, '/venue/products/nope/', '/venue/cart/', '/venue/collections/earthen-glow-vessels/', '/venue/shop/', '/venue/search/?q=candle']) {
         const res = await fetch(origin + path, { redirect: 'manual' });
         got[path] = { status: res.status, cache: res.headers.get('cache-control'), body: await res.text() };
       }
@@ -641,7 +649,10 @@ process.exit(0);
     const built = read('build/products/deep-orange-soy-candle/index.html');
     expect(built).toMatch(/<title>Deep Orange Soy Candle · Harbour Lane<\/title>/);
     expect(built).toMatch(/application\/ld\+json">\{[^<]*"@type":"Offer"[^<]*"price":"25\.0"/);
-    expect(existsSync(join(site, 'build/products/rust-red-campfire-candle/index.html'))).toBe(true);
+    const other = read('build/products/rust-red-campfire-candle/index.html');
+    expect(other).toMatch(/<title>Rust Red Campfire Candle · Harbour Lane<\/title>/i);
+    expect(other).toContain('href="https://harbour.example/venue/products/rust-red-campfire-candle/"');
+    expect(other).toContain('"@type":"Offer"');
     expect(existsSync(join(site, 'build/collections/earthen-glow-vessels/index.html'))).toBe(true);
     expect(read('build/sitemap-shop.xml')).toContain('https://harbour.example/venue/products/rust-red-campfire-candle/');
     expect(read('build/_shop/index.html')).toContain('noindex');
@@ -659,9 +670,14 @@ process.exit(0);
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage();
+      const asks: Array<{ handle?: string; token?: string }> = [];
       // The folder as a host serves it under the site's sub-path, with 404.html at any address it has no file for.
       await page.route('**/*', async (route) => {
         const url = new URL(route.request().url());
+        if (url.hostname.endsWith('myshopify.com') && route.request().method() === 'POST') {
+          const sent = route.request().postDataJSON() as { query: string; variables: { handle?: string } };
+          if (sent.query.includes('GetProduct')) asks.push({ handle: sent.variables.handle, token: route.request().headers()['x-shopify-storefront-access-token'] });
+        }
         if (url.hostname.endsWith('myshopify.com')) return route.fulfill({ json: store, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
         const rel = url.pathname.replace(/^\/venue/, '').replace(/\/$/, '/index.html');
         const file = join(site, 'build', decodeURIComponent(rel));
@@ -671,6 +687,7 @@ process.exit(0);
       await page.goto(`https://harbour.example${PRODUCT}?ref=mail`);
       await page.getByRole('heading', { level: 1, name: 'Deep Orange Soy Candle' }).waitFor({ timeout: 20_000 });
       expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(`${PRODUCT}?ref=mail`);
+      expect(asks[0]).toEqual({ handle: 'deep-orange-soy-candle', token: PUBLIC });
       await page.reload();
       await page.getByRole('heading', { level: 1, name: 'Deep Orange Soy Candle' }).waitFor({ timeout: 20_000 });
       expect(await page.title()).toBe('Deep Orange Soy Candle · Harbour Lane');
