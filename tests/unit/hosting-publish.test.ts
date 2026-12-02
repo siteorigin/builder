@@ -1374,15 +1374,29 @@ describe('what the Publish dialog is told of Netlify (#2500)', () => {
     expect(JSON.stringify(await c.hostingListSites('netlify'))).not.toContain(TOKEN);
   });
 
-  it('says to turn on Netlify’s form detection when a published page has a form for Netlify Forms, and only then', async () => {
-    const { c, dir } = await bound();
+  it('asks Netlify to turn on form detection when a published page has a form for Netlify Forms, and says so only when it could not (#2991)', async () => {
+    const { c, dir, host } = await bound();
+    const asked: Array<boolean> = [];
+    let refuse = false;
+    host.duringUpload = async (request) => {
+      asked.push(request.netlifyForms === true);
+      if (request.netlifyForms && refuse) request.warn?.(`Turn on form detection under Forms (token ${TOKEN}).`);
+    };
     const detection = (r: Awaited<ReturnType<typeof publish>>) => (r.ok ? r.warnings.filter((w) => /form detection/.test(w)) : [r.message]);
     expect(detection(await publish(c, 'without'))).toEqual([]);
     mkdirSync(join(dir, 'static'), { recursive: true });
     writeFileSync(join(dir, 'static/enquiry.html'), '<!doctype html><title>Enquiry</title><form name="enquiry" method="POST" data-netlify="true"><input name="email"></form>');
-    const r = await publish(c, 'with');
-    expect(detection(r)).toEqual([expect.stringMatching(/Turn on form detection under Forms/)]);
+    // Turned on by the adapter before the deployment: nothing for the author to do.
+    expect(detection(await publish(c, 'with'))).toEqual([]);
+    expect(asked).toEqual([false, true]);
+    // Netlify refused it: said once, with the publish's warnings and notes, and with no secret in it.
+    refuse = true;
+    writeFileSync(join(dir, 'static/enquiry.html'), '<!doctype html><title>Enquiry form</title><form name="enquiry" method="POST" data-netlify="true"><input name="email"></form>');
+    const r = await publish(c, 'refused');
+    expect(asked).toEqual([false, true, true]);
+    expect(detection(r)).toEqual([expect.stringMatching(/^Turn on form detection under Forms/)]);
     expect(r.ok && r.notes.filter((n) => /form detection/.test(n.message))).toHaveLength(1);
+    expect(JSON.stringify(r)).not.toContain(TOKEN);
   });
 });
 

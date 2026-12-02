@@ -592,10 +592,7 @@ interface PendingPostImport {
  * built website in the staging copy, removed once the handoff settles; `live` is the published state it was built from.
  * A full site (#2522) comes with its server build in its parts, inside `within`, the staged project.
  */
-type DeployHandoff = (built: { out: string; server?: { build: StagedServerBuild; within: string }; live: ProjectState; state: ProjectState; revision: number; notes: ExportNote[]; warn: (...messages: string[]) => void; sent: PublishCapture; browserCheck?: ExportBrowserCheck }) => Promise<ExportResult>;
-
-/** What a publish to Netlify says when a page it sent has a form for Netlify Forms (#2500). */
-const NETLIFY_FORMS_NOTE = 'This website sends a form through Netlify Forms, which receives its messages only with form detection on. Turn on form detection under Forms in the site’s Netlify settings (if it was off, publish again, with Publish anyway when the live site is already up to date), and once the website is live, send a message from it to check that it arrives.';
+type DeployHandoff = (built: { out: string; server?: { build: StagedServerBuild; within: string }; live: ProjectState; state: ProjectState; revision: number; notes: ExportNote[]; warn: (...messages: string[]) => void; sent: PublishCapture; browserCheck?: ExportBrowserCheck; netlifyForms?: true }) => Promise<ExportResult>;
 
 /** A website published straight to a host (#2492, #2522): the way it is published, and where the built website goes. */
 interface DeployRun {
@@ -9907,7 +9904,7 @@ export class Controller {
       };
       const outcome: { result?: HostingPublishResult } = {};
       let notSent: (() => Promise<void>) | null = null;
-      const deploy: DeployHandoff = async ({ out, server: built, live, state, revision, notes, warn, browserCheck, sent }) => {
+      const deploy: DeployHandoff = async ({ out, server: built, live, state, revision, notes, warn, browserCheck, sent, netlifyForms }) => {
         // A full site in Maintenance whose host answers it with HTTP 503 (#2617), as its build was set up to.
         const unavailable = !!built && isHoldingWebsite(live) && answersUnavailable(live.site, holdingServerOf(bound.provider));
         // Password protected, left to the host's own protection (#2620): checked there once it is live, static or full.
@@ -9952,6 +9949,9 @@ export class Controller {
           packaging: bound.kind === 'worker' ? `${app.getVersion()}\0${new Date().toISOString().slice(0, 10)}` : app.getVersion(),
           force,
           ...(locked ? { passwordGate: true } : {}),
+          // A page with a form for Netlify Forms (#2991): Netlify's adapter turns the site's form detection on before the
+          // deployment, and says so only when it could not.
+          ...(netlifyForms ? { netlifyForms: true, warn: (message: string) => warn(message) } : {}),
           unchanged: {
             kind: bound.kind,
             last: async () => {
@@ -11424,11 +11424,8 @@ export class Controller {
     // local export (a folder, a preview, Recent exports) is made.
     if (opts.deploy) {
       try {
-        // Netlify takes the form's messages only once its form detection is on, which is off for a new site. Said
-        // with a publish that fails too, so it does not claim the website is live.
-        if (netlifyForms && opts.deploy.provider === 'netlify') warn(NETLIFY_FORMS_NOTE);
         const sent: PublishCapture = { print: websitePrint(snap.state), authored: snap.authored ?? null, ...(snap.milestone ? { milestone: snap.milestone } : {}) };
-        return await opts.deploy.handoff({ out, ...(hostBuild ? { server: { build: hostBuild.build, within: project } } : {}), live, state, revision, notes, warn, sent, ...(browserCheck ? { browserCheck } : {}) });
+        return await opts.deploy.handoff({ out, ...(hostBuild ? { server: { build: hostBuild.build, within: project } } : {}), live, state, revision, notes, warn, sent, ...(browserCheck ? { browserCheck } : {}), ...(netlifyForms && opts.deploy.provider === 'netlify' ? { netlifyForms: true as const } : {}) });
       } finally {
         if (node) await keepTools();
       }
