@@ -55,6 +55,17 @@ describe('old addresses of pages never exported', () => {
     expect(redirects(s)).toEqual([{ from: '/services/', pageId: 'pg_services' }]);
   });
 
+  it('keeps an exported address the author removed gone, however often the page passes it again', () => {
+    const moved = oneByOne(exported(withPage()), [{ type: 'page.update', pageId: 'pg_services', route: '/our-services/' }]);
+    expect(redirects(moved)).toEqual([{ from: '/services/', pageId: 'pg_services' }]);
+    const s = oneByOne(moved, [
+      { type: 'redirect.remove', from: '/services/' },
+      { type: 'page.update', pageId: 'pg_services', route: '/services/' },
+      { type: 'page.update', pageId: 'pg_services', route: '/what-we-do/' }
+    ]);
+    expect(redirects(s)).toEqual([]);
+  });
+
   it('keeps an exported address only for the page it was exported as', () => {
     // Services was exported at /services/, then removed; a new page took the address and moves on before any export.
     let s = exported(withPage());

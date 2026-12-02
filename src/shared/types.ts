@@ -1224,6 +1224,11 @@ export interface PageDoc extends NodeTree {
    * otherwise have been imported as, so a later import of the site knows this page as it.
    */
   importedFrom?: string;
+  /**
+   * The address the page was live at on the website a WordPress import brought it from, which it kept (#3092): kept
+   * working for it once it leaves, as an address an export delivered is (see wasPublishedFor in shared/published).
+   */
+  liveAddress?: string;
 }
 
 export interface SiteDoc {

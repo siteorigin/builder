@@ -530,7 +530,8 @@ export const OPERATION_SCHEMAS = {
       ),
     addToNavigation: z.boolean().optional().describe('Also add a link to the new page to the shared header navigation (a child page\'s link goes under its parent\'s) and, for a page at the top level, to the end of the shared footer\'s links. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter).'),
     draft: z.boolean().optional().describe('true makes the new page a draft: editable and previewed, but left out of the exported website. An old address kept working at its route keeps sending visitors on until it is published.'),
-    language: z.string().max(20).optional().describe('The language the page is written in ("es"), as page.update language; its menu links go to that language\'s own header and footer. Omitted: the site\'s.')
+    language: z.string().max(20).optional().describe('The language the page is written in ("es"), as page.update language; its menu links go to that language\'s own header and footer. Omitted: the site\'s.'),
+    liveAddress: z.literal(true).optional().describe('Internal: a posts import brought the page from a website where its route was already live, so the route keeps working once the page moves. Not offered to the model.')
   }).strict(),
   'page.update': z.object({
     type: z.literal('page.update'),
