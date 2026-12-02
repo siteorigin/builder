@@ -23,6 +23,7 @@ import { blocksAiReaders, crawlerAction, crawlerRules, isWholeSitePattern, KNOWN
 import { pagesShowing, SHELL_PARTS } from '@shared/page-shell';
 import { ownSiteAddress, redirectKey, websiteShowsText, type SiteLink } from '@generator/checks';
 import { isLibraryImage } from '@generator/seo-graph';
+import { archiveMetadata } from '@generator/seo-metadata';
 import { sitePublisher } from '@shared/site-identity';
 import { inspectPageStructuredData, typePhrase } from '@shared/page-structured-data';
 import { inspectEntryStructuredData, typePhrase as entryTypePhrase, type EntryStructuredIssue } from '@shared/entry-structured-data';
@@ -241,8 +242,14 @@ const socialImage: SeoAuditRule = {
   check({ state, documents }) {
     const out: SeoFinding[] = [];
     const explanation = 'Links shared in messages and social posts show the sharing image; without one they show only words, and are passed over.';
+    // Each collection's index and term archive is shared too, always with the site's image, and counts as one page,
+    // its first, as the SEO overview lists it: the rest of its series is shared the same way.
+    const archives = archivePages(publishedState(state))
+      .filter((p) => p.page === 1)
+      .map((p) => archiveMetadata(state, p));
+    const shared = [...documents, ...archives];
     // Each document whose own choice has gone from the library is fixed on its own; the rest wait on the site's image.
-    const waiting = documents.filter((d) => !d.image && d.imageSource !== 'own');
+    const waiting = shared.filter((d) => !d.image && d.imageSource !== 'own');
     for (const d of documents) {
       if (d.image || d.imageSource !== 'own') continue;
       out.push(
@@ -266,8 +273,8 @@ const socialImage: SeoAuditRule = {
           severity: 'warning',
           code: 'SEO_SOCIAL_IMAGE_MISSING',
           message: gone
-            ? `The site’s sharing image is no longer in the library, so ${waiting.length === documents.length ? 'the site is' : `${waiting.length} of its ${documents.length} pages are`} shared without one.`
-            : `${waiting.length === documents.length ? 'The site has' : `${waiting.length} of the site’s ${documents.length} pages have`} no sharing image.`,
+            ? `The site’s sharing image is no longer in the library, so ${waiting.length === shared.length ? 'the site is' : `${waiting.length} of its ${shared.length} pages are`} shared without one.`
+            : `${waiting.length === shared.length ? 'The site has' : `${waiting.length} of the site’s ${shared.length} pages have`} no sharing image.`,
           site: 'socialImage',
           explanation: `${explanation} The site’s sharing image is used for every page without one of its own.`,
           aiFixable: false,
