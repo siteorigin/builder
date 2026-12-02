@@ -382,4 +382,18 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     await described.click();
     await expect.poll(() => page!.evaluate(`window.__answers`)).toEqual([{ joinId: 'j1', runId: 'run-1', questionId: 'q1', answer: 'A Collection' }]);
   });
+
+  it('says what each choice allows when a guest’s widening question also offers one page alone (#3179)', async () => {
+    await open();
+    const ask = (choices: string[]) =>
+      page!.evaluate(`(() => {
+        const s = window.__store;
+        s.setState({ remoteAi: { ...s.getState().remoteAi, turns: [{ runId: 'run-1', request: 'Fix it', reply: '', status: 'awaiting-input', activities: [], question: { id: 'q1', text: 'May I change more?', choices: ${JSON.stringify(choices)}, widen: true }, result: null }], activeRunId: 'run-1' } });
+      })()`);
+    const note = page!.locator('#remote-question-scope');
+    await ask(['Yes, allow changes across the whole site', 'Just Our Story', 'No, only change the selection']);
+    await expect.poll(() => note.textContent()).toBe(' Allowing the whole site lets this request change any part of it. Just Our Story allows that page alone, for this request only.');
+    await ask(['Yes, allow changes across the whole site', 'No, only change Home']);
+    await expect.poll(() => note.textContent()).toBe(' Allowing it lets this request change the whole site.');
+  });
 });
