@@ -67,6 +67,7 @@ const BRIDGE = `
     'project.hostingStatus': async () => ({ ok: true, connections: [connection] }),
     'project.hostingBinding': async () => ({ ok: true, binding }),
     'project.hostingEnv': async () => ({ ok: true, variables: [] }),
+    'project.publicEnv': async () => ({ ok: true, variables: [] }),
     'project.hostingProductionUrl': async () => ({ ok: true, url: 'https://bookshop.netlify.app/' }),
     'project.staticExportEndpoints': async () => ({ ok: true, routes: [], complete: true }),
     'project.hostingPublish': (r) => (window.publishes.push(r), new Promise(() => {}))
