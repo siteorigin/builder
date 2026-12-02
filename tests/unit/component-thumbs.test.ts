@@ -17,6 +17,7 @@ import { installComponent } from '@engine/install';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { generateGlobalCss } from '@generator/index';
 import { brandFingerprint, brandParts, colourProjection, ComponentThumbs, readThumb, thumbCrop, thumbKey, writeThumb, writeThumbReads, type CaptureResult, type ThumbHost } from '../../src/main/runtime/component-thumbs';
+import { addArticleList } from './fixtures/articles-designs';
 
 const apply = (state: ProjectState, operations: unknown[]) => applyOperations(state, operations as Parameters<typeof applyOperations>[1]);
 
@@ -110,10 +111,10 @@ describe('a thumbnail’s key', () => {
     const before = thumbKey(fonts, card);
     fonts.assets.assets.f1.hash = 'two';
     expect(thumbKey(fonts, card)).not.toBe(before);
-    // A News list shows the site's articles as they are now.
+    // An article list shows the site's articles as they are now.
     const news = structuredClone(state);
-    const list = installComponent(news, 'content.news');
-    const made = apply(news, [{ type: 'page.create', title: 'Opening night', starter: 'article', articleDate: '2026-01-02' }]);
+    const list = addArticleList(news);
+    const made = apply(news, [{ type: 'page.create', title: 'Opening night', articleDate: '2026-01-02' }]);
     const article = made.results[0].pageId as string;
     const listed = thumbKey(made.state, list);
     expect(thumbKey(apply(made.state, [{ type: 'page.update', pageId: article, title: 'Opening night, again' }]).state, list)).not.toBe(listed);
@@ -332,7 +333,7 @@ describe('the thumbnail queue', () => {
 
   it('answers nothing for another opening, an unknown or theme component, or a preview that is not running', async () => {
     const { state, card } = withCard();
-    const theme = installComponent(state, 'content.news');
+    const theme = installComponent(state, 'content.text');
     const { host, thumbs } = fakeHost(state);
     expect(await thumbs.get(card, 'open#0')).toEqual({ state: 'unavailable' });
     expect(await thumbs.get('no-such-component', 'open#1')).toEqual({ state: 'unavailable' });

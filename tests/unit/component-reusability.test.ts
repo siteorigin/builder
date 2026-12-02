@@ -72,8 +72,8 @@ describe('the shipped themes and the designs a person makes', () => {
     // Small on phones but large from desktop up is not a detail.
     quotes.tree!.nodes.portrait.styles = { base: { ...quotes.tree!.nodes.portrait.styles!.base, width: '44px' }, desktop: { width: '320px' } };
     expect(where(componentReusabilityDiagnostics(quotes, tokens))).toEqual([['COMPONENT_PART_MISSING', 'portrait']]);
-    // The news card is an article named Card, with only a gap of its own: still the card a placement restyles.
-    const news = design('content.news');
+    // The article card is an article named Card, with only a gap of its own: still the card a placement restyles.
+    const news = design('test.article-cards');
     const card = Object.entries(news.parts).find(([, p]) => news.tree!.nodes[p.nodeId]?.name === 'Card')!;
     delete news.parts[card[0]];
     expect(where(componentReusabilityDiagnostics(news, tokens))).toEqual([['COMPONENT_PART_MISSING', card[1].nodeId]]);

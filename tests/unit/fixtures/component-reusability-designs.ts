@@ -87,11 +87,11 @@ export const pageList = (): ComponentDefinition =>
       ])
   });
 
-/** News list: an article named Card per dated article, with only a gap of its own. */
-export const newsList = (): ComponentDefinition =>
+/** Article cards: an article named Card per dated article, with only a gap of its own. */
+export const articleCards = (): ComponentDefinition =>
   foundationDesign({
-    componentId: 'content.news',
-    name: 'News list',
+    componentId: 'test.article-cards',
+    name: 'Article cards',
     properties: {
       heading: P.str('Heading', 'Latest news'),
       items: P.list('Articles', 'Article', { pageLink: P.link('Article'), title: P.str('Title', ''), dateLabel: P.str('Date as shown', ''), excerpt: P.text('Excerpt', '') }, [], { titleField: 'title', min: 0, feed: 'articles' })
@@ -178,4 +178,4 @@ export const testimonials = (): ComponentDefinition =>
   });
 
 /** Every design above, in the order the checks read them. */
-export const reusabilityDesigns = (): ComponentDefinition[] => [featuresGrid(), pageList(), newsList(), team(), testimonials()];
+export const reusabilityDesigns = (): ComponentDefinition[] => [featuresGrid(), pageList(), articleCards(), team(), testimonials()];

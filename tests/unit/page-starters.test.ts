@@ -1,5 +1,5 @@
 // Page starters (#512): Add page offers a blank page, a page introduction, brochure pages (Services, About, Contact,
-// Pricing, FAQ) and a dated article, each assembled from the sections the active theme has, in one undo step.
+// Pricing, FAQ), each assembled from the sections the active theme has, in one undo step.
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,6 @@ import { applyOperations } from '@engine/apply';
 import { pageStarterComponents, type PageStarter } from '@engine/page-starters';
 import { validateState } from '@engine/validate';
 import { isSampleFinding } from '@engine/sample-content';
-import { toRichText } from '@shared/richtext';
 import { validateOperation } from '@shared/ops';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
 import { toolDefinitions } from '@agent/tools';
@@ -99,14 +98,8 @@ describe('page.create starters', () => {
     expect(new Set([...first, ...second]).size).toBe(first.length + second.length);
   });
 
-  // Add page and the AI no longer offer it (#2318); the engine keeps it until the data model goes (#2320).
-  it('keeps the dated article as it was: a header and a text body ready to write', () => {
-    const { state, page } = created(blank(), 'article', 'Opening day');
-    expect(componentIds(state, page)).toEqual(['content.article', 'content.text']);
-    const [header, body] = sections(state, page);
-    expect(header.props.eyebrow).toBe('');
-    expect(body.props).toMatchObject({ heading: '', body: toRichText(['Write the article here.']) });
-    expect(page.article?.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  it('has no dated article starter: news is posts (#2318, #2319)', () => {
+    expect(validateOperation({ type: 'page.create', title: 'Opening day', starter: 'article' }).ok).toBe(false);
   });
 
   it('refuses a starter it does not know', () => {
@@ -257,7 +250,7 @@ describe('a starter in a saved project', () => {
 });
 
 describe('page starters and project health (#873)', () => {
-  const STARTERS: PageStarter[] = ['intro', 'services', 'about', 'contact', 'pricing', 'faq', 'article'];
+  const STARTERS: PageStarter[] = ['intro', 'services', 'about', 'contact', 'pricing', 'faq'];
   // The Contact starter's form is left unconnected on purpose until the author adds a form service (see its section),
   // and a starter's image slots are left empty on purpose for the author's own pictures (Project health lists them).
   // Its sample text, which a page starter fills in to be replaced, is named until it is (#1640), and checked below.
