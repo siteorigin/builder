@@ -498,7 +498,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       {warning && <HostProblem>{warning}</HostProblem>}
 
       {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
-      {connected && !replacing && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} headingId={`${ids}-connect`} />}
+      {connected && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} headingId={`${ids}-connect`} replacing={replacing} />}
       {/* A refused token is replaced by another token for that account; a sign-in is always another connection. */}
       {(!connected || (who.adding && !replacing)) && signIn && <HostSignIn provider="netlify" disabled={off} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), requestAnimationFrame(() => tokenField.current?.focus()))} onCancel={who.adding && !replacing ? stopAdding : undefined} />}
       {(!connected || replacing || who.adding) && (!signIn || tokenFirst || replacing) && (

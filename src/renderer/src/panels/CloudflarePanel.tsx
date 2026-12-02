@@ -119,6 +119,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const [refusedHere, setRefusedHere] = useState(false);
   // A new token for the account Cloudflare refused for a publish, in place of the saved one (#3073).
   const [replacing, setReplacing] = useState(false);
+  /** What the last token tried for another account said, until it is added or called off (#3082). */
+  const addSaid = useRef<string | null>(null);
   const fail = (r: unknown, fallback: string) => {
     setProblem(said(r, fallback));
     setRefusedHere((r as { code?: unknown } | null)?.code === 'auth-rejected');
@@ -411,8 +413,11 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     const token = field.value.trim();
     // The token is never kept here, sent or not.
     field.value = '';
+    // What a token tried for another account says (#3082): Cancel takes it away with the form.
+    const adding = who.adding && !replacing;
+    const say = (message: string) => (adding && (addSaid.current = message), message);
     if (!token) {
-      setProblem('Paste the API token you made in Cloudflare, then test it.');
+      setProblem(say('Paste the API token you made in Cloudflare, then test it.'));
       return;
     }
     const n = ++acts.current;
@@ -427,15 +432,16 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       if (r.ok) kept(r);
       if (n !== acts.current) return;
       if (!r.ok) {
-        fail(r, 'Cloudflare could not be connected.');
+        fail(r, say(said(r, 'Cloudflare could not be connected.')));
         wantFocus.current = true;
       } else {
+        addSaid.current = null;
         read = accept(r);
         setVerified('The token works.');
         wantFocus.current = true;
       }
     } catch {
-      if (n === acts.current) setProblem('Cloudflare could not be connected.');
+      if (n === acts.current) setProblem(say('Cloudflare could not be connected.'));
     } finally {
       if (n === acts.current) setBusy((b) => (b === 'connect' ? null : b));
     }
@@ -684,13 +690,15 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     to?.focus();
   });
 
-  // What the card said before another account was opened: a token tried for it and refused says nothing once it is
-  // called off, while a problem of the account already connected is said again.
-  const beforeAdding = useRef('');
-  // Only as adding opens: the problems said while it is open are the new account's.
-  useEffect(() => void (who.adding && (beforeAdding.current = problem)), [who.adding]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Another account no longer added (#3082): its form closes, and focus goes back to what opened it.
-  const stopAdding = () => (setTokenFirst(false), setProblem(beforeAdding.current), cancelAdding(who, root.current));
+  // Another account no longer added (#3082): its form closes, and focus goes back to what opened it. What its token's
+  // test said goes with it, unless something since said otherwise (a read of the account still shown, say).
+  const stopAdding = () => {
+    const mine = addSaid.current;
+    addSaid.current = null;
+    if (mine !== null) (setProblem((p) => (p === mine ? '' : p)), setRefusedHere(false));
+    setTokenFirst(false);
+    cancelAdding(who, root.current);
+  };
 
   return (
     <div className="host-panel" data-testid="host-panel-cloudflare" ref={root}>

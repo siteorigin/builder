@@ -4946,6 +4946,20 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Netlify accepts the account again.');
   });
 
+  it('keeps the account picker while a refused Netlify token is replaced, with no other account added meanwhile (#3082)', async () => {
+    await open({
+      setup:
+        "window.__hostAccounts = { netlify: [{ id: 'hc_0123456789abcdef01234567', name: 'Studio', method: 'token' }, { id: 'hc_0b0123456789abcdef012345', name: 'Client Co', method: 'token' }] }; window.__listAnswers = { hc_0123456789abcdef01234567: { ok: false, code: 'auth-rejected', message: 'Netlify refused the token: it may have been revoked.' } };"
+    });
+    await netlify().getByRole('button', { name: 'Replace token' }).click();
+    await netlify().getByLabel('Personal access token', { exact: true }).waitFor();
+    expect(await netlify().getByLabel('Connected account').count()).toBe(1);
+    expect(await netlify().getByTestId('host-account-add').count()).toBe(0);
+    // Another account chosen instead: the replacement was that account's, and closes.
+    await netlify().getByLabel('Connected account').selectOption('hc_0b0123456789abcdef012345');
+    await expect.poll(() => netlify().getByLabel('Personal access token', { exact: true }).count()).toBe(0);
+  });
+
   it('holds Publish once Netlify refuses the saved token, on whichever host is shown, until it is replaced', async () => {
     await open({ setup: "window.__listAnswer = { ok: false, code: 'auth-rejected', message: 'Netlify refused the token: it may have been revoked.' };" });
     await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('it may have been revoked');
