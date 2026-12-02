@@ -165,3 +165,70 @@ describe.skipIf(!browserInstalled)('The link picker goes to a category’s or ta
     expect(await writes()).toEqual([]);
   });
 });
+
+describe.skipIf(!browserInstalled)('The link picker goes to the site’s RSS feed (#3139)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  const open = async (state: ProjectState, start: LinkValue) => {
+    context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+    );
+    await page.goto(`${SITE}/`);
+    await page.evaluate(([s, v]) => (globalThis as unknown as { link(s: unknown, v: unknown): void }).link(s, v), [state as unknown, start as unknown] as const);
+  };
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const writes = () => page.evaluate<LinkValue[]>('window.writes');
+  const kinds = () => page.evaluate<string[]>(`[...document.querySelector('select[aria-label="Button link type"]').querySelectorAll('option')].map((o) => o.value)`);
+  const gap = () => page.evaluate<string>(`document.querySelector('[data-feed-gap]')?.textContent ?? ''`);
+  const restate = (s: ProjectState) => page.evaluate((x) => (globalThis as unknown as { restate(s: unknown): void }).restate(x), s as unknown);
+
+  it('offers RSS feed while a collection is listed in it, links to /rss.xml, and says what the feed waits for', async () => {
+    await open(project(), { type: 'none', target: '' });
+    expect(await kinds()).toContain('feed');
+    await page.getByRole('combobox', { name: 'Button link type' }).selectOption('feed');
+    expect(await writes()).toEqual([{ type: 'feed', target: '/rss.xml' }]);
+    // No Public URL yet: the site makes no feed, and the picker says so.
+    await expect.poll(gap).toMatch(/Public URL: set one in Site details\. Until then the link shows its words alone\.$/);
+    await page.getByRole('switch', { name: 'Open in a new tab' }).click();
+    expect((await writes()).at(-1)).toEqual({ type: 'feed', target: '/rss.xml', newTab: true });
+    // With a Public URL but no published entry, it waits for one.
+    const addressed = applyOperations(project(), [{ type: 'site.update', baseUrl: 'https://example.com' }]).state;
+    await restate(applyOperations(addressed, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true }]).state);
+    await expect.poll(gap).toMatch(/lists no published entry yet/);
+    // And with both, the feed is there: nothing to say.
+    await restate(addressed);
+    await expect.poll(gap).toBe('');
+  });
+
+  it('is not offered on a site with nothing in the feed, unless the link already goes there', async () => {
+    const none = createStarterState('business', 'No feed', false);
+    await open(none, { type: 'none', target: '' });
+    expect(await kinds()).not.toContain('feed');
+    await context.close();
+    await open(none, { type: 'feed', target: '/rss.xml' });
+    expect(await kinds()).toContain('feed');
+    expect(await page.getByRole('combobox', { name: 'Button link type' }).inputValue()).toBe('feed');
+  });
+});
