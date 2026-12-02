@@ -1,0 +1,198 @@
+/**
+ * Reading one public web page for the assistant (#3270): a GET without cookies or credentials, over a connection of its
+ * own to an address checked to be public as it is dialled, so a name that resolves differently a moment later
+ * (DNS rebinding) reaches nothing else. Each redirect is checked the same way. The whole of it, names looked up and
+ * redirects included, has one deadline, and the reply is read no further than a page can be.
+ */
+import { lookup as systemLookup } from 'node:dns/promises';
+import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { isIP } from 'node:net';
+import { pipeline } from 'node:stream/promises';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
+import { addressProblem, hostName, isPublicAddress } from './address';
+
+/** The most a page may be, as sent and once decompressed. */
+export const MAX_PAGE_BYTES = 4 * 1024 * 1024;
+const TIMEOUT_MS = 20_000;
+/** The longest a connection may stay silent. */
+const IDLE_MS = 10_000;
+const MAX_REDIRECTS = 5;
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
+/** Why a page could not be read, in words for the model. */
+export class WebPageError extends Error {
+  constructor(
+    readonly kind: 'refused' | 'failed' | 'cancelled',
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+export interface FetchedPage {
+  /** Where it was read, after any redirect. */
+  url: string;
+  status: number;
+  type: 'html' | 'text';
+  body: string;
+}
+
+export interface FetchPageOptions {
+  signal?: AbortSignal;
+  /** Why a redirect from one address to another is not followed, or null. */
+  redirect?: (from: URL, to: URL) => string | null;
+  timeoutMs?: number;
+  maxBytes?: number;
+  /** Stand-ins for tests: what names resolve to, which addresses are public, and the port dialled. */
+  lookup?: (host: string) => Promise<Array<{ address: string; family: number }>>;
+  isPublic?: (ip: string) => boolean;
+  port?: number;
+}
+
+type Address = { address: string; family: number };
+
+/** `work`, given up as soon as `signal` says: a name being looked up cannot be stopped, only no longer waited for. */
+function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason as Error);
+    if (signal.aborted) return stop();
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+/** The addresses `u`'s host is dialled at: every one it resolves to, all of them public. */
+async function publicAddresses(u: URL, opts: FetchPageOptions, signal: AbortSignal): Promise<Address[]> {
+  const host = hostName(u);
+  const family = isIP(host);
+  const found = family ? [{ address: host, family }] : await until((opts.lookup ?? ((h: string) => systemLookup(h, { all: true })))(host), signal).catch(() => [] as Address[]);
+  signal.throwIfAborted();
+  if (!found.length) throw new WebPageError('failed', `The site ${host.slice(0, 120)} could not be found. Check the address with the author.`);
+  if (!found.every((a) => (opts.isPublic ?? isPublicAddress)(a.address))) throw new WebPageError('refused', 'That site’s name leads to this computer or a private network, which is never read. Only public web pages can be.');
+  return found;
+}
+
+/** Ask for `u` at `addresses` alone: the name is for the server and its certificate, and is never looked up again. */
+function ask(u: URL, addresses: Address[], opts: FetchPageOptions, signal: AbortSignal): Promise<IncomingMessage> {
+  return new Promise((resolve, reject) => {
+    const req = (u.protocol === 'https:' ? httpsRequest : httpRequest)({
+      host: hostName(u),
+      port: opts.port ?? (u.protocol === 'https:' ? 443 : 80),
+      path: u.pathname + u.search,
+      method: 'GET',
+      // A connection of its own, closed with the reply.
+      agent: false,
+      signal,
+      maxHeaderSize: 32 * 1024,
+      lookup: (_host, o, done) => (o.all ? done(null, addresses) : done(null, addresses[0].address, addresses[0].family)),
+      headers: { host: u.host, 'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)', accept: 'text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.1', 'accept-language': 'en;q=0.5,*;q=0.4', 'accept-encoding': 'gzip, deflate, br' }
+    });
+    req.setTimeout(IDLE_MS, () => req.destroy(new WebPageError('failed', 'The site took too long to answer. Try again later, or ask the author for the page’s text.')));
+    req.on('response', resolve);
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+const tooLarge = (max: number) => new WebPageError('failed', `The page is larger than the ${Math.floor(max / (1024 * 1024))} MB that can be read. Read another page, or ask the author for its text.`);
+
+function decoderFor(encoding: string) {
+  switch (encoding) {
+    case '':
+    case 'identity':
+      return null;
+    case 'gzip':
+    case 'x-gzip':
+      return createGunzip();
+    case 'deflate':
+      return createInflate();
+    case 'br':
+      return createBrotliDecompress();
+    default:
+      throw new WebPageError('failed', 'The site sent the page in a compression that cannot be read.');
+  }
+}
+
+async function readBody(res: IncomingMessage, max: number, signal: AbortSignal): Promise<Buffer> {
+  if (Number(res.headers['content-length']) > max) throw tooLarge(max);
+  const decoder = decoderFor((res.headers['content-encoding'] ?? '').trim().toLowerCase());
+  const chunks: Buffer[] = [];
+  let wire = 0;
+  let read = 0;
+  const counted = async function* (source: AsyncIterable<Buffer>) {
+    for await (const c of source) {
+      if ((wire += c.length) > max) throw tooLarge(max);
+      yield c;
+    }
+  };
+  const keep = async (source: AsyncIterable<Buffer>) => {
+    for await (const c of source) {
+      if ((read += c.length) > max) throw tooLarge(max);
+      chunks.push(c);
+    }
+  };
+  if (decoder) await pipeline(res, counted, decoder, keep, { signal });
+  else await pipeline(res, keep, { signal });
+  return Buffer.concat(chunks);
+}
+
+/** A page's bytes as text, in the encoding it says it is in: its byte order mark, then its headers, then its own <meta>. */
+function decode(bytes: Buffer, contentType: string, html: boolean): string {
+  const marked = bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf-8' : null;
+  const said = /charset\s*=\s*["']?([\w:.-]{1,40})/i;
+  const meta = html && !marked ? said.exec(/<meta\b[^>]{0,300}charset\s*=\s*["']?[\w:.-]{1,40}/i.exec(bytes.subarray(0, 4096).toString('latin1'))?.[0] ?? '')?.[1] : undefined;
+  // A <meta> that could be read as ASCII is never in UTF-16, whatever it says.
+  for (const label of [marked, said.exec(contentType)?.[1], meta && /^utf-?16/i.test(meta) ? 'utf-8' : meta])
+    if (label)
+      try {
+        return new TextDecoder(label).decode(bytes);
+      } catch {
+        // An encoding nobody knows: the next one says.
+      }
+  return new TextDecoder().decode(bytes);
+}
+
+/** Where a page's bytes look like no text at all. */
+const binary = (bytes: Buffer): boolean => !(bytes[0] >= 0xfe && bytes[1] >= 0xfe) && bytes.subarray(0, 1024).includes(0);
+
+export async function fetchPage(address: string, opts: FetchPageOptions = {}): Promise<FetchedPage> {
+  const deadline = AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS);
+  const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
+  const max = opts.maxBytes ?? MAX_PAGE_BYTES;
+  let res: IncomingMessage | undefined;
+  try {
+    let u = new URL(address);
+    for (let hops = 0; ; hops++) {
+      const problem = addressProblem(u);
+      if (problem) throw new WebPageError('refused', hops ? `The page redirects to an address that cannot be read. ${problem}` : problem);
+      res = await ask(u, await publicAddresses(u, opts, signal), opts, signal);
+      const to = REDIRECTS.has(res.statusCode ?? 0) ? res.headers.location : undefined;
+      if (!to) break;
+      res.destroy();
+      if (hops >= MAX_REDIRECTS) throw new WebPageError('failed', 'The page redirects too many times to be read.');
+      if (!URL.canParse(to, u.href) || new URL(to, u).href.length > 2048) throw new WebPageError('failed', 'The page redirects to an address that cannot be read.');
+      const next = new URL(to, u);
+      const refused = addressProblem(next) ? null : opts.redirect?.(u, next);
+      if (refused) throw new WebPageError('refused', refused);
+      u = next;
+    }
+    const contentType = String(res.headers['content-type'] ?? '');
+    const mime = contentType.split(';')[0].trim().toLowerCase();
+    const html = mime === '' || mime === 'text/html' || mime === 'application/xhtml+xml';
+    if (!html && mime !== 'text/plain' && mime !== 'text/markdown') throw new WebPageError('failed', `That address is not a web page: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}. Only HTML and plain text can be read.`);
+    const bytes = await readBody(res, max, signal);
+    const body = binary(bytes) ? null : decode(bytes, contentType, html);
+    if (body === null) throw new WebPageError('failed', 'That address is not a web page: it is a binary file. Only HTML and plain text can be read.');
+    u.hash = '';
+    return { url: u.href, status: res.statusCode ?? 0, type: html ? 'html' : 'text', body };
+  } catch (e) {
+    if (opts.signal?.aborted) throw new WebPageError('cancelled', 'Canceled');
+    if (e instanceof WebPageError) throw e;
+    if (deadline.aborted) throw new WebPageError('failed', 'The site took too long to send the page. Try again later, or ask the author for the page’s text.');
+    const code = (e as NodeJS.ErrnoException | null)?.code ?? '';
+    throw new WebPageError('failed', /CERT|SSL|TLS|ALTNAME|SELF_SIGNED|UNABLE_TO/i.test(code) ? 'The site’s security certificate could not be verified, so the page was not read.' : `The page could not be read: the connection failed${/^[A-Z_0-9]{3,40}$/.test(code) ? ` (${code})` : ''}. Try again later, or ask the author for the page’s text.`);
+  } finally {
+    res?.destroy();
+  }
+}

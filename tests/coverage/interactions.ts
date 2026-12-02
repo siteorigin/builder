@@ -2585,6 +2585,20 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'Add an image from your computer… is never chosen in the built app by an e2e script; the chooser path is proved only with the review mocked', owner: 'assistant' }]
   },
   {
+    id: 'assistant.web-page',
+    area: 'assistant',
+    intent: 'Have the assistant read my live website by its address, to rebuild it or draw on it',
+    start: 'A public website, named by its address in a chat message or an answer',
+    routes: ['chat:Message'],
+    outcome: 'The assistant reads the page named and the same-site links it gives, as untrusted reference material, a part at a time; the chat says Fetching a web page; an address the author did not name, a private or local one, a redirect to either, a file that is no page, and one too large or too slow are refused with a reason; a collaborator’s request never reads one',
+    scenario: 'Business starter · fake model adapter · a site served by the test',
+    proof: [
+      { test: 'tests/unit/web-page.test.ts', kind: 'unit', step: 'reads what the author named and the same-site links it gave, each once, and nothing made up before any lookup' },
+      { test: 'tests/unit/web-page.test.ts', kind: 'unit', step: 'refuses a redirect to a private address or another scheme' },
+      { test: 'tests/unit/agent-web-page.test.ts', kind: 'unit', step: 'gives the model a named page as bounded, untrusted reference material, and says so in the activity feed' }
+    ]
+  },
+  {
     id: 'assistant.text-files',
     area: 'assistant',
     intent: 'Give the assistant my own copy from a Markdown, text, CSV, TSV or JSON file to build pages from',

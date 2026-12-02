@@ -75,7 +75,7 @@ interface ReadInfo {
   entryId?: string;
   /** inspect_layout: the elements it was narrowed to (see layoutScope), absent for a check of the whole page. */
   scope?: string;
-  /** read_attached_file: the characters of the file it returned, from the first to just past the last. */
+  /** read_attached_file and a part of a web page: what of it was returned, from the first character or item to just past the last. */
   range?: [number, number];
 }
 
@@ -190,6 +190,14 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const range: [number, number] = [from, typeof body?.text === 'string' ? from + body.text.length : from];
     return { ...base, ...(typeof body?.text === 'string' ? {} : { partial: true }), target: `attached:${fileId}`, range };
   }
+  if (item.name === 'fetch_web_page') {
+    // A web page (#3270), kept by the run as it was first read: its first look and each part of it are reads of their own.
+    const url = String(body?.url ?? args.url ?? '');
+    if (!url) return null;
+    if (!args.part) return { ...base, target: `web:${url}` };
+    const from = Number(body?.offset ?? args.offset ?? 0);
+    return { ...base, target: `web:${url}:${String(args.part)}`, range: [from, Number(body?.nextOffset ?? body?.total ?? from)] };
+  }
   if (item.name === 'audit_performance') {
     // The page it was narrowed to, the part it showed, and the measurement it read: a newer export is a new read.
     const route = body?.scope?.route ?? args.route ?? null;
@@ -215,6 +223,7 @@ function replaces(newer: ReadInfo, older: ReadInfo): boolean {
   if (newer.name === 'inspect_layout' && newer.scope !== undefined) return newer.scope === older.scope;
   // A part of an attached file is replaced only by one that returned all of its characters.
   if (newer.name === 'read_attached_file') return !newer.partial && newer.range![0] <= older.range![0] && newer.range![1] >= older.range![1];
+  if (newer.name === 'fetch_web_page' && newer.range) return !newer.partial && newer.range[0] <= older.range![0] && newer.range[1] >= older.range![1];
   // Only a complete read is known to show every line it covers.
   if (newer.name === 'read_source') return !newer.partial && newer.lines![0] <= older.lines![0] && newer.lines![1] >= older.lines![1];
   return true;
@@ -277,6 +286,10 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     const of = typeof body?.chars === 'number' ? ` of ${body.chars}` : '';
     const name = typeof body?.name === 'string' ? ` "${body.name.slice(0, 60)}"` : '';
     return `read_attached_file${name} (fileId ${String(body?.fileId ?? args.fileId).slice(0, 40)}), characters ${at}–${end}${of}. Read this part again (offset ${at}) before relying on its text.`;
+  }
+  if (read.name === 'fetch_web_page') {
+    const part = args.part ? `, ${String(args.part)} from offset ${Number(body?.offset ?? args.offset ?? 0)}` : '';
+    return `fetch_web_page ${String(body?.url ?? args.url).slice(0, 300)}${part}. Fetch it again the same way before relying on it.`;
   }
   if (read.name === 'audit_seo') {
     // A page the model named that no result confirmed is shown as far as a line allows.
@@ -433,12 +446,12 @@ export function applyContextBudget(
         if (collapsed.has(r) || r.index >= protectedFrom || estimate <= available * HARD_LIMIT) continue;
         if ((r.name === 'read_component' || r.name === 'read_source') && r.index < lastMutation) collapse(r);
       }
-      // A part of a file the user attached never goes stale, and the model may need several parts at once, so they go
+      // A part of a file the user attached, or of a web page the run keeps (#3270), never goes stale, and the model may need several parts at once, so they go
       // last, oldest first, and only while the request would otherwise not fit: a small window can then still read a
       // long file through, and parts that fit together are never given up (#1925).
       for (const r of reads) {
         if (opts.evictAttached === false || collapsed.has(r) || r.index >= protectedFrom || window - estimate >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)) continue;
-        if (r.name === 'read_attached_file') {
+        if (r.name === 'read_attached_file' || r.name === 'fetch_web_page') {
           collapse(r);
           collapsed.add(r);
         }
@@ -451,7 +464,7 @@ export function applyContextBudget(
 }
 
 /**
- * After the provider refused a request as too long, by its own count: the oldest part of an attached file outside the
+ * After the provider refused a request as too long, by its own count: the oldest part of an attached file or web page outside the
  * latest turns, collapsed as the budget collapses one, so the request can be asked again smaller (#1925). False when
  * there is none left to give up.
  */
@@ -466,7 +479,7 @@ export function collapseOldestAttached(items: CanonicalItem[], revision?: number
   const protectedFrom = assistants.length ? assistants[Math.max(0, assistants.length - PROTECTED_TURNS)] : 0;
   for (let i = 0; i < protectedFrom; i++) {
     const it = items[i];
-    if (it.kind !== 'tool_result' || it.name !== 'read_attached_file') continue;
+    if (it.kind !== 'tool_result' || (it.name !== 'read_attached_file' && it.name !== 'fetch_web_page')) continue;
     const args = argsByCall.get(it.callId) ?? {};
     const read = describeRead(it, i, args);
     if (!read) continue;
