@@ -10,7 +10,8 @@ import { refKey, type ElementRef, type OwnerRef, type StyleScope, type StyleStat
 import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
 import { seoSubjectKey, type SeoFilter, type SeoViewSubject } from './lib/seo-view';
-import { activeWorkspace, canvasCovered, panelAfter, panelAfterSeo, rememberPanelBefore, workspaceFor, type CentreWorkspace } from './lib/workspace';
+import { activeWorkspace, canvasCovered, panelAfter, panelAfterSeo, rememberPanelBefore, workspaceFor, type CentreWorkspace, type Workspace } from './lib/workspace';
+import { renameLabels, type RenameLabel } from './lib/page-navigation';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
@@ -214,6 +215,8 @@ export interface RenameOffer {
   revision: number;
   /** A title the rename replaced that was not `from`: one changed elsewhere while the author typed. Its labels are old too. */
   also?: string;
+  /** The workspace it was made in (activeWorkspace: null for the page editor). Leaving it puts the offer away (#3107). */
+  workspace: Workspace;
 }
 
 /** A rename on its way, for the edit to carry if it is held (see renamePage): its offer, before it is saved. */
@@ -229,6 +232,8 @@ export interface Toast {
   kind: 'info' | 'success' | 'error';
   /** What an Undo or Redo said: one at a time, and gone for good once retired (`historyRetired`). */
   history?: true;
+  /** About a choice made in the workspace in front of the author: it goes once they leave that workspace (toastHere). */
+  here?: true;
   /** A notice can outlive what its action is for, so the action is withdrawn once that has gone: `stops` names the
    *  AI request a Stop AI is for, and `opening` the opening of the project whose content the action goes to. */
   action?: { label: string; run: () => void; undoes?: UndoTarget; stops?: string; opening?: string; copies?: { label: string; text: string } };
@@ -1602,6 +1607,15 @@ export function toastWithId(text: string, kind: Toast['kind'] = 'info', action?:
   return id;
 }
 
+/**
+ * An error about a choice made where the author is (one the project moved on from, to make again): it stays while they
+ * are in that workspace, and goes once they leave it, never following them into one it says nothing about (#3107).
+ */
+export function toastHere(text: string): void {
+  const id = toastWithId(text, 'error');
+  setState({ toasts: getState().toasts.map((t) => (t.id === id ? { ...t, here: true as const } : t)) });
+}
+
 export function dismissToast(id: number) {
   setState({ toasts: getState().toasts.filter((t) => t.id !== id) });
 }
@@ -1841,7 +1855,10 @@ export async function commitOps(operations: EditOperation[], label: string, coal
       const claimed = !!r.error && r.error.code !== 'BUSY' && r.error.code !== 'STALE_REVISION' && !!sink?.({ code: r.error.code, message, details: r.error.details });
       // Refused by a live session's host or its pause (#1318): what was typed is offered back to copy, never only dropped.
       const copy = r.error?.code === 'CANCELLED' && typed?.text?.trim() ? copyTextAction(typed.text, label) : undefined;
-      if (r.error?.code !== 'BUSY' && !claimed && !saidElsewhere(r.error)) toast(message, 'error', copy);
+      if (r.error?.code !== 'BUSY' && !claimed && !saidElsewhere(r.error)) {
+        if (r.error?.code === 'STALE_REVISION') toastHere(message);
+        else toast(message, 'error', copy);
+      }
       // Not written to the project's folder: what was typed is kept, to copy (or try again), never only put back. One
       // whose documents landed is on the page already.
       const save = saveKind(r.error);
@@ -2347,7 +2364,8 @@ export async function saveHeldNow(id: number): Promise<void> {
 /** A rename held while the AI worked is saved now: its offer shows. */
 function landedRename(heldId: number, revision: number, replaced: unknown): Partial<State> {
   const rename = heldById(heldId)?.rename;
-  if (!rename) return {};
+  // Saved once the author has left the workspace the rename was made in: it is not theirs to answer there.
+  if (!rename || activeWorkspace(getState()) !== rename.workspace) return {};
   // Replacing a title changed elsewhere meanwhile: labels with that title are as old as the ones with the author's.
   const also = typeof replaced === 'string' && replaced && replaced !== rename.from && replaced !== rename.to ? { also: replaced } : {};
   return { renameOffer: { ...rename, revision, ...also } };
@@ -2362,7 +2380,7 @@ export function renamePage(pageId: string, from: string, title: string): Promise
   const opening = getState().snapshot?.workspaceKey ?? '';
   const prev = getState().renameOffer;
   const original = prev && prev.opening === opening && prev.pageId === pageId && prev.to === from ? prev.from : from;
-  const offer: PendingRename = { opening, pageId, from: original, to: title };
+  const offer: PendingRename = { opening, pageId, from: original, to: title, workspace: activeWorkspace(getState()) };
   const operations: EditOperation[] = [{ type: 'page.update', pageId, title }];
   // commitOps takes the rename with its typed edit before it awaits anything: an edit held while the AI works carries
   // the offer, shown once it is saved and dropped with it. A rename the project refused is not held, and offers nothing.
@@ -2374,9 +2392,43 @@ export function renamePage(pageId: string, from: string, title: string): Promise
     renaming = null;
   }
   return saved.then((r) => {
-    if (r?.ok && original !== title && r.workspaceKey === opening && getState().snapshot?.workspaceKey === opening) setState({ renameOffer: { ...offer, revision: r.revision } });
+    const s = getState();
+    if (r?.ok && original !== title && r.workspaceKey === opening && s.snapshot?.workspaceKey === opening && activeWorkspace(s) === offer.workspace) setState({ renameOffer: { ...offer, revision: r.revision } });
   });
 }
+
+/**
+ * Update the labels the author picked on a rename's offer, against the project they were read from (`revision`). One
+ * that has moved on meanwhile (a save landing just before, a field committed by leaving it for the button) is read
+ * again, quietly: the picked labels it still has, saying what they said, are updated there, once, while the page
+ * still has the name offered. Otherwise the card shows what there is now to choose from. True once they are updated.
+ */
+export async function updateRenameLabels(offer: RenameOffer, picked: ReadonlyArray<Pick<RenameLabel, 'key' | 'text' | 'op'>>, revision: number): Promise<boolean> {
+  if (!picked.length) return false;
+  const label = picked.length === 1 ? 'Update label to match page title' : 'Update labels to match page title';
+  let r = await commitOps(picked.map((l) => l.op), label, undefined, revision, { replanStale: true });
+  if (r && !r.ok) {
+    const now = await api.project.snapshot().catch(() => null);
+    const page = now && now.workspaceKey === offer.opening && Object.hasOwn(now.state.pages, offer.pageId) ? now.state.pages[offer.pageId] : undefined;
+    const chose = new Map(picked.map((l) => [l.key, l.text]));
+    // Renamed again, or a label rewritten meanwhile: not what the author said yes to.
+    const still = now && page?.title === offer.to && getState().renameOffer === offer ? renameLabels(now.state, offer.pageId, offer.also ? [offer.from, offer.also] : offer.from).filter((l) => chose.get(l.key) === l.text) : [];
+    r = still.length ? await commitOps(still.map((l) => l.op), label, undefined, now!.revision, { replanStale: true }) : null;
+  }
+  if (!r?.ok) return false;
+  if (getState().renameOffer === offer) setState({ renameOffer: null });
+  return true;
+}
+
+// Leaving the workspace a rename's offer was made in (the page editor for Site settings, say) puts the offer away, and
+// with it any refusal said about a choice made there (#3107).
+useStore.subscribe((s, prev) => {
+  const now = activeWorkspace(s);
+  if (now === activeWorkspace(prev)) return;
+  const offer = s.renameOffer && s.renameOffer.workspace !== now ? { renameOffer: null } : {};
+  const toasts = s.toasts.some((t) => t.here) ? { toasts: s.toasts.filter((t) => !t.here) } : {};
+  if ('renameOffer' in offer || 'toasts' in toasts) setState({ ...offer, ...toasts });
+});
 
 /**
  * Apply `operations` after the edits they need first, as one batch and one undo step, against the revision the

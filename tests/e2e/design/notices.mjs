@@ -61,7 +61,7 @@ window.scene = ({ toasts = [], held = [], rename = null, many = false, aiBusy = 
     for (const t of toasts) toast(t.text, t.kind, t.undo ? { label: t.undo, run: () => {}, undoes } : undefined);
     setState({
       heldEdits: held.map((x, i) => ({ ...heldBase, id: i + 1, key: 'k' + i, ...x })),
-      renameOffer: rename ? { opening: 'w1', pageId, from: 'Lookbook', to: 'Portfolio', revision: 5 } : null
+      renameOffer: rename ? { opening: 'w1', pageId, from: 'Lookbook', to: 'Portfolio', revision: 5, workspace: null } : null
     });
   });
 };

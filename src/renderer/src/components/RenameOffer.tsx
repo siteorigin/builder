@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil } from 'lucide-react';
-import { applyOps, getState, setState, useStore } from '../store';
+import { getState, setState, updateRenameLabels, useStore } from '../store';
 import { renameLabels } from '../lib/page-navigation';
 import { handOffNoticeFocus } from './ui';
 import './RenameOffer.css';
@@ -8,8 +8,9 @@ import './RenameOffer.css';
 /**
  * After the author renames a page: the labels visitors read that still say its old name (its heading, its menu
  * links), each with a checkbox, to update together or keep. It stays until the author answers, and goes by itself once
- * nothing is left to offer (the labels were changed another way, the rename was undone, the page is gone). It shows
- * with the notifications, so it is there whichever panel the rename came from, and it never takes focus.
+ * nothing is left to offer (the labels were changed another way, the rename was undone, the page is gone), or the
+ * author leaves the workspace the rename was made in (store.ts). It shows with the notifications, so it is there
+ * whichever panel the rename came from, and it never takes focus.
  */
 export function RenameOffer() {
   const offer = useStore((s) => s.renameOffer);
@@ -49,10 +50,9 @@ export function RenameOffer() {
   const places = [...byPlace].map(([where, labels]) => ({ where, labels }));
   const update = async () => {
     setBusy(true);
-    // Against the project these labels were read from: one that has changed since shows its labels again.
-    const r = await applyOps(picked.map((l) => l.op), picked.length === 1 ? 'Update label to match page title' : 'Update labels to match page title', undefined, snap.revision);
+    // Against the project these labels were read from: one that has moved on since is read again (updateRenameLabels).
+    await updateRenameLabels(offer, picked, snap.revision);
     setBusy(false);
-    if (r && getState().renameOffer === offer) setState({ renameOffer: null });
   };
   const id = `rename-offer-${offer.pageId}`;
   const one = found.length === 1;
