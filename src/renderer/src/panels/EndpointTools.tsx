@@ -71,7 +71,8 @@ export function EndpointTester({ opening, route, target, methods, previewReady, 
   // The number of this tester's own request still under way, or 0: only that one is ever called off from here, by the
   // id it was sent with, so moving between endpoints, or closing, never stops a request another tester sent (#3056).
   const waiting = useRef(0);
-  const requestId = (n: number) => `${labelId}-${n}`;
+  // Its own id, never the fixed heading id, so a tester opened again never reuses an earlier one's request ids.
+  const requestId = (n: number) => `${ownId}-${n}`;
   const callOff = () => {
     if (!waiting.current) return;
     const id = requestId(waiting.current);

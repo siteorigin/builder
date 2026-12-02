@@ -552,7 +552,10 @@ const readResult = (r: unknown): CodeFileRead => {
  * back over it, and only over what was read. A file changed on disk meanwhile is a choice to make (its version, or the
  * edits); one changed while there are no edits is simply shown as it is now.
  */
-/** `onFile`: the file's text each time it is read from disk or saved, as the editor now holds it (#3056). */
+/**
+ * `onFile`: the file's text each time it is read from disk or saved (#3056): a newer version on disk, while there is a
+ * choice to make about it, since that is the code the preview runs.
+ */
 function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFile }: { opening: string; path: string; frame: (f: EditorFrame) => ReactElement; leave: LeaveGuard; onSaved: () => void; onMoved: (path: string | null, warning?: string) => void; onFile?: (file: { path: string; text: string }) => void }) {
   const [file, setFile] = useState<Extract<CodeFileRead, { ok: true }> | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -622,7 +625,7 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
     markDraft(CODE_DRAFT, dirty);
     return () => markDraft(CODE_DRAFT, false);
   }, [dirty]);
-  const fileText = file?.text;
+  const fileText = newer?.text ?? file?.text;
   useEffect(() => {
     if (fileText !== undefined) onFile?.({ path, text: fileText });
   }, [fileText, path]); // eslint-disable-line react-hooks/exhaustive-deps

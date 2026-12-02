@@ -440,6 +440,14 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await save(page);
     await page.getByText('Saved to the file. The preview shows it.').waitFor();
     await expect.poll(() => pane.getByRole('combobox', { name: 'Method' }).inputValue()).toBe('POST');
+    // Changed on disk by another editor while edited here: the tester follows the code on disk, which the preview runs.
+    await page.locator('.cm-content').click();
+    await page.keyboard.type(' // mine');
+    await page.evaluate(`window.__files['src/routes/api/hello/+server.js'] = { text: 'export function PUT() {}\\n', hash: 'h-theirs' }; window.dispatchEvent(new Event('focus'))`);
+    await page.getByRole('alert').filter({ hasText: 'This file changed on disk since you started editing it.' }).waitFor();
+    await expect.poll(() => pane.getByRole('combobox', { name: 'Method' }).inputValue()).toBe('PUT');
+    await page.getByRole('button', { name: 'Use the newer version' }).click();
+    await page.locator('.code-chip.unsaved').waitFor({ state: 'detached' });
     // A save loads the page preview again (its frame new), as for any file: marked again to see the tabs keep it.
     await pane.locator('iframe').waitFor({ state: 'attached' });
     await page.evaluate(`document.querySelector('.cw-preview iframe').dataset.kept = 'yes'`);

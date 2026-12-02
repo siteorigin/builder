@@ -206,7 +206,7 @@ export function WorkspacePreview({ file, saves, onIssues, tools }: { file: Works
   return (
     <section className="cw-preview" aria-label={tools ? 'Preview and endpoint tools' : 'Preview'}>
       {tools ? tools.node : null}
-      <div className="cw-preview-page" id={tools?.pageId} role={tools ? 'tabpanel' : undefined} aria-labelledby={tools?.pageTabId} hidden={!!tools && !tools.page}>
+      <div className="cw-preview-page" id={tools?.pageId} role={tools ? 'tabpanel' : undefined} tabIndex={tools ? 0 : undefined} aria-labelledby={tools?.pageTabId} hidden={!!tools && !tools.page}>
         <div className="cw-preview-head">
           {component ? (
             <Tooltip label={heading} skip={untruncated}>
