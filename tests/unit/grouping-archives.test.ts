@@ -16,8 +16,16 @@ import { entryFieldSchema, entryFieldValue, isLinkedForm, linkedTermsGrouping } 
 import { seoDocuments } from '../../src/renderer/src/lib/seo-view';
 import { taxonomyIdFor } from '../../src/renderer/src/lib/content';
 import { collectionGrantRefusal } from '@shared/collection-grant';
+import { withPublished } from '@shared/published';
+import { deliveredEntries } from '@shared/collections';
+import { deliveredArchives } from '@shared/archives';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
+/** The project once the website has been exported as it is now: only addresses it delivered are kept when they move (#3093). */
+function exported(s: ProjectState): ProjectState {
+  const live = publishedState(s);
+  return { ...s, published: withPublished(s.published, live, deliveredEntries(live), deliveredArchives(live)) ?? s.published };
+}
 const route = (f: string) => `src/routes/${f.replace(/^\/|\/$/g, '')}/+page.svelte`;
 const record = (entryId: string, title: string, terms: Record<string, string[]>, extra: Record<string, unknown> = {}): EditOperation =>
   ({ type: 'entry.create', collectionId: 'routes', entryId, title, draft: false, terms, ...extra }) as EditOperation;
@@ -104,7 +112,7 @@ describe("a collection's own groupings", () => {
   });
 
   it('keep their folders for the collection, leave other addresses under it free, and keep working when it moves', () => {
-    const s = run(guide(), { type: 'collection.update', collectionId: 'routes', pageSize: 2 } as EditOperation);
+    const s = exported(run(guide(), { type: 'collection.update', collectionId: 'routes', pageSize: 2 } as EditOperation));
     expect(archiveFolders(s.collections.routes.settings)).toEqual(['page', 'category', 'tag', 'massif', 'region']);
     expect(() => run(s, { type: 'page.create', pageId: 'pg_m', title: 'Massif', route: '/routes/massif/valais/' } as EditOperation)).toThrow(/archive pages/);
     expect(archiveRouteOwner(s, '/routes/region/anything/')).toMatchObject({ collectionId: 'routes' });
@@ -117,13 +125,13 @@ describe("a collection's own groupings", () => {
     const sent = Object.fromEntries(liveRedirects(publishedState(moved)).map((r) => [r.from, r.to]));
     expect(sent).toMatchObject({ '/routes/massif/valais/': '/climbs/massif/valais/', '/routes/massif/valais/page/2/': '/climbs/massif/valais/page/2/', '/routes/region/valais/': '/climbs/region/valais/' });
     // Moved again, the old addresses go straight to the newest.
-    const again = run(moved, { type: 'collection.update', collectionId: 'routes', route: '/ascents/' } as EditOperation);
+    const again = run(exported(moved), { type: 'collection.update', collectionId: 'routes', route: '/ascents/' } as EditOperation);
     expect(Object.fromEntries(liveRedirects(publishedState(again)).map((r) => [r.from, r.to]))).toMatchObject({ '/routes/massif/valais/page/2/': '/ascents/massif/valais/page/2/', '/climbs/region/valais/': '/ascents/region/valais/' });
     expect(validateState(again).filter((d) => d.code.startsWith('REDIRECT') || d.code.startsWith('ROUTE'))).toEqual([]);
   });
 
   it('keep the old addresses of a grouping a move removes, and take them back when the grouping returns', () => {
-    const s = guide();
+    const s = exported(guide());
     const taxonomies = structuredClone(s.collections.routes.settings.taxonomies);
     const { massif: _massif, ...withoutMassif } = structuredClone(taxonomies);
     const sent = (x: ProjectState) => Object.fromEntries(liveRedirects(publishedState(x)).map((r) => [r.from, r.to]));

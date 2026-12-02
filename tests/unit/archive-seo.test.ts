@@ -12,6 +12,9 @@ import { generateProject, liveRedirects, publishedState } from '@generator/index
 import { generateHostRedirects } from '@generator/host-redirects';
 import { validateState } from '@engine/validate';
 import { redirectSourceProblem } from '@shared/redirects';
+import { withPublished } from '@shared/published';
+import { deliveredEntries } from '@shared/collections';
+import { deliveredArchives } from '@shared/archives';
 import { checkHeld, fieldKey, placeOf, readFields, shownField } from '../../src/renderer/src/lib/held';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -37,6 +40,12 @@ function blog(baseUrl = 'https://example.com'): ProjectState {
 }
 
 const files = (s: ProjectState) => generateProject(publishedState(s));
+
+/** The project once the website has been exported as it is now: only addresses it delivered are kept when they move (#3093). */
+function exported(s: ProjectState): ProjectState {
+  const live = publishedState(s);
+  return { ...s, published: withPublished(s.published, live, deliveredEntries(live), deliveredArchives(live)) ?? s.published };
+}
 /** The structured data a generated file carries, parsed. */
 const graph = (source: string) => {
   const scripts = [...source.matchAll(/\{@html ("(?:[^"\\]|\\.)*")\}/g)].map((m) => JSON.parse(m[1]) as string).filter((html) => html.startsWith('<script type="application/ld+json">'));
@@ -255,7 +264,7 @@ describe('a collection’s archive pages when found or shared', () => {
 
 describe('a collection that moves (#1548)', () => {
   it('keeps its index, its later pages and its category archives working at their old addresses', () => {
-    const s = run(blog(), { type: 'collection.update', collectionId: 'posts', pageSize: 1 });
+    const s = exported(run(blog(), { type: 'collection.update', collectionId: 'posts', pageSize: 1 }));
     const moved = run(s, { type: 'collection.update', collectionId: 'posts', route: '/journal/repair-notes/' });
     const live = liveRedirects(publishedState(moved));
     const sent = Object.fromEntries(live.map((r) => [r.from, r.to]));
@@ -281,10 +290,26 @@ describe('a collection that moves (#1548)', () => {
     expect(liveRedirects(own).map((r) => r.from)).toContain('/journal/old/category/news/page/2/');
   });
 
+  it('keeps only the archive addresses an export delivered for the collection (#3093)', () => {
+    const archived = (t: ProjectState) => (t.site.redirects ?? []).filter((r) => r.archiveOf === 'posts').map((r) => r.from);
+    const move = { type: 'collection.update', collectionId: 'posts', route: '/journal/' } as const;
+    // Never exported: its index and archives at /blog/ were never on the website.
+    const fresh = run(blog(), move);
+    expect(archived(fresh)).toEqual([]);
+    expect(fresh.site.redirects ?? []).toEqual([]);
+    // Exported, then given a category with a post and a later page of its index: only what the export delivered is kept.
+    const grown = run(
+      exported(blog()),
+      { type: 'collection.update', collectionId: 'posts', pageSize: 2, taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' }, craft: { label: 'Craft' }, kilns: { label: 'Kilns' } } } } } as EditOperation,
+      post('en_fire', 'Firing day', '2026-01-05', ['kilns'])
+    );
+    expect(archived(run(grown, move))).toEqual(['/blog/', '/blog/category/news/', '/blog/category/craft/']);
+  });
+
   it('sends every old address straight to the newest one, past a page later put at an address it passed through', () => {
-    let s = run(blog(), { type: 'redirect.add', from: '/latest/', to: '/blog/category/news/' });
+    let s = run(exported(blog()), { type: 'redirect.add', from: '/latest/', to: '/blog/category/news/' });
     s = run(s, { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
-    s = run(s, { type: 'collection.update', collectionId: 'posts', route: '/notes/' });
+    s = run(exported(s), { type: 'collection.update', collectionId: 'posts', route: '/notes/' });
     s = run(s, { type: 'page.create', pageId: 'pg_journal1', title: 'Journal', route: '/journal/' });
     const sent = Object.fromEntries(liveRedirects(s).map((r) => [r.from, [r.to, r.hops]]));
     expect(sent['/blog/']).toEqual(['/notes/', 0]);
@@ -299,7 +324,7 @@ describe('a collection that moves (#1548)', () => {
   });
 
   it('keeps only the archive pages visitors had as the batch began, and leaves them with the collection', () => {
-    const s = run(blog(), { type: 'collection.update', collectionId: 'posts', route: '/journal/' }, { type: 'collection.update', collectionId: 'posts', route: '/notes/' });
+    const s = exported(run(exported(blog()), { type: 'collection.update', collectionId: 'posts', route: '/journal/' }, { type: 'collection.update', collectionId: 'posts', route: '/notes/' }));
     const archived = (t: ProjectState) => (t.site.redirects ?? []).filter((r) => r.archiveOf === 'posts').map((r) => [r.from, r.to]);
     expect(archived(s)).toEqual([
       ['/blog/', '/notes/'],
@@ -327,7 +352,7 @@ describe('a collection that moves (#1548)', () => {
   });
 
   it('sends an old address of a page gone for a while on to that page again once it is back', () => {
-    let s = run(blog(), { type: 'collection.update', collectionId: 'posts', pageSize: 2 });
+    let s = exported(run(blog(), { type: 'collection.update', collectionId: 'posts', pageSize: 2 }));
     s = run(s, { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
     s = run(s, { type: 'collection.update', collectionId: 'posts', pageSize: 5 });
     s = run(s, { type: 'collection.update', collectionId: 'posts', route: '/notes/' });
@@ -340,7 +365,7 @@ describe('a collection that moves (#1548)', () => {
   });
 
   it('sends the old addresses on when the collection moves with its archive off, and keeps them when saved as they are', () => {
-    let s = run(blog(), { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
+    let s = run(exported(blog()), { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
     s = run(s, { type: 'collection.update', collectionId: 'posts', route: '/notes/', pages: { detail: true, archive: false } });
     s = run(s, { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: true } });
     expect(s.site.redirects).toContainEqual({ from: '/blog/', to: '/notes/', archiveOf: 'posts' });
@@ -356,12 +381,12 @@ describe('a collection that moves (#1548)', () => {
 
   it('leaves an old address as it is when its archive is off and sending it on would loop or leave it nowhere', () => {
     const off = { detail: true, archive: false };
-    let s = run(blog(), { type: 'collection.update', collectionId: 'posts', route: '/journal/' }, { type: 'redirect.add', from: '/notes/', to: '/blog/' });
+    let s = run(exported(blog()), { type: 'collection.update', collectionId: 'posts', route: '/journal/' }, { type: 'redirect.add', from: '/notes/', to: '/blog/' });
     // /notes/ already sends visitors to /blog/: /blog/ sent on to /notes/ would go round.
     const looped = run(s, { type: 'collection.update', collectionId: 'posts', route: '/notes/', pages: off });
     expect(looped.site.redirects).toContainEqual({ from: '/blog/', to: '/journal/', archiveOf: 'posts' });
     // Back at /blog/ with the archive off, nothing answers there: the address is kept, and followed when it moves on.
-    s = run(blog(), { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
+    s = run(exported(blog()), { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
     s = run(s, { type: 'collection.update', collectionId: 'posts', route: '/blog/', pages: off });
     expect(s.site.redirects).toContainEqual({ from: '/blog/', to: '/journal/', archiveOf: 'posts' });
     s = run(s, { type: 'collection.update', collectionId: 'posts', route: '/notes/' });
@@ -369,7 +394,7 @@ describe('a collection that moves (#1548)', () => {
   });
 
   it('gives a collection made again under a removed one’s ID in the same batch none of its old addresses', () => {
-    const s = run(blog(), { type: 'collection.update', collectionId: 'posts', pageSize: 1 });
+    const s = exported(run(blog(), { type: 'collection.update', collectionId: 'posts', pageSize: 1 }));
     const t = run(
       s,
       { type: 'collection.remove', collectionId: 'posts' },
@@ -380,7 +405,7 @@ describe('a collection that moves (#1548)', () => {
   });
 
   it('keeps the collection’s mark on its old addresses in the website a draft is left out of, and refuses one too deep', () => {
-    const s = run(blog(), { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Draft', body: ['Soon.'] } as EditOperation, { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
+    const s = run(exported(blog()), { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Draft', body: ['Soon.'] } as EditOperation, { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
     expect(publishedState(s).site.redirects).toContainEqual({ from: '/blog/', to: '/journal/', archiveOf: 'posts' });
     expect(() => run(s, { type: 'redirect.add', from: '/a/b/c/d/e/f/g/h/', to: '/journal/' })).toThrow(/at most 7 levels/);
     expect(run(s, { type: 'redirect.add', from: '/a/b/c/d/e/f/g/', to: '/journal/' }).site.redirects).toContainEqual({ from: '/a/b/c/d/e/f/g/', custom: true, to: '/journal/' });
@@ -389,7 +414,7 @@ describe('a collection that moves (#1548)', () => {
   });
 
   it('keeps no old address for a page the moved archive no longer has, and none while the archive is turned off', () => {
-    const s = run(blog(), { type: 'collection.update', collectionId: 'posts', pageSize: 2 });
+    const s = exported(run(blog(), { type: 'collection.update', collectionId: 'posts', pageSize: 2 }));
     // Page 2 exists before the move; turning category archives off in the same change leaves no equivalents for them.
     const moved = run(s, { type: 'collection.update', collectionId: 'posts', route: '/journal/', termArchives: false });
     expect((moved.site.redirects ?? []).filter((r) => r.archiveOf).map((r) => r.from)).toEqual(['/blog/', '/blog/page/2/']);

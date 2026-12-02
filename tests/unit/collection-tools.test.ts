@@ -12,6 +12,7 @@ import type { AssetRecord, EntryDoc, InstanceNode, ProjectState } from '@shared/
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+import { publishedState } from '@generator/index';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
@@ -922,7 +923,9 @@ describe('the project lets a run reach a collection only through the post tool',
     );
     expect(ok.error).toBeUndefined();
     expect(entry(s.state, 'en_spring')).toMatchObject({ title: 'Spring', terms: { categories: ['news', 'events'], tags: ['glaze'] } });
-    // A new address for the published post lands under the same grant, and its old one keeps working (#1953).
+    // A new address for the published post lands under the same grant, and its old one, which an export delivered,
+    // keeps working (#1953, #3093).
+    expect(await s.recordPublished(publishedState(s.state))).toBeNull();
     const moved = await s.apply({ operations: [{ ...update, slug: 'spring-studio' }] as EditOperation[] }, { ...ai, collectionWrite: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' } });
     expect(moved.error).toBeUndefined();
     expect(entry(s.state, 'en_spring').slug).toBe('spring-studio');

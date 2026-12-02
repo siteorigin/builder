@@ -4092,3 +4092,33 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     ]);
   });
 });
+
+describe('an imported blog moved before the website is exported (#3093)', () => {
+  it('keeps the addresses the old site had, retargeted, and mints none from the address it only had in the editor', async () => {
+    const source = await readWordPress(
+      wxr(
+        [
+          item(20, { ...published, 'wp:post_name': 'nitrate', link: 'https://old.example/blog/nitrate/', category: 'News' }),
+          item(21, { ...published, title: 'Phosphate', 'wp:post_name': 'phosphate', link: 'https://old.example/2020/01/phosphate/' })
+        ]
+      ),
+      {}
+    );
+    const { after } = commit(site(), source);
+    const byTitle = (title: string) => Object.values(after.collections.posts.entries).find((e) => e.title === title)!;
+    const nitrate = byTitle('Nitrate');
+    const phosphate = byTitle('Phosphate');
+    // The old site had Nitrate at the very address it has now; Phosphate's is kept by a redirect.
+    expect(nitrate.imported).toMatchObject({ kind: 'wordpress', postId: '20', address: '/blog/nitrate/' });
+    expect(phosphate.imported?.address).toBeUndefined();
+    const sources = (s: ProjectState) => (s.site.redirects ?? []).map((r) => r.from).sort();
+    const before = sources(after);
+    expect(before).toContain('/2020/01/phosphate/');
+    const moved = applyOperations(after, [{ type: 'collection.update', collectionId: 'posts', route: '/journal/' }]).state;
+    // Only Nitrate's old address joins them: nothing else under /blog/ was ever on a website.
+    expect(sources(moved)).toEqual([...before, '/blog/nitrate/'].sort());
+    const to = Object.fromEntries(resolveRedirects(moved, 'website').live.map((r) => [r.from, r.to]));
+    expect(to['/blog/nitrate/']).toBe('/journal/nitrate/');
+    expect(to['/2020/01/phosphate/']).toBe('/journal/phosphate/');
+  });
+});

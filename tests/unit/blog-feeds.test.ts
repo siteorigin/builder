@@ -16,8 +16,9 @@ import { RUNTIME_DIR, generateLayout, generateProject, pageFile, publishedState,
 import { pageLinks } from '@generator/archive';
 import { browseIndexFile } from '@generator/collection-browse';
 import { GenerationCache } from '@generator/cache';
-import { archivePages } from '@shared/archives';
-import { orderedEntries } from '@shared/collections';
+import { archivePages, deliveredArchives } from '@shared/archives';
+import { deliveredEntries, orderedEntries } from '@shared/collections';
+import { withPublished } from '@shared/published';
 import { entryQuery, entryRows, publishedEntries, termsNamed } from '@shared/entry-feed';
 import { withheldRoutes } from '../../src/main/export';
 import { upsertToolSchema } from '@agent/macros';
@@ -31,6 +32,11 @@ import { projectSummary, propSchemaSummary } from '@agent/context';
 import { placedFeedRows } from '../../src/renderer/src/lib/model';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
+/** The project once the website has been exported as it is now: only addresses it delivered are kept when they move (#3093). */
+function exported(s: ProjectState): ProjectState {
+  const live = publishedState(s);
+  return { ...s, published: withPublished(s.published, live, deliveredEntries(live), deliveredArchives(live)) ?? s.published };
+}
 const page = (id: string): OwnerRef => ({ kind: 'page', id });
 const POSTS: OwnerRef = { kind: 'template', id: 'posts' };
 
@@ -518,10 +524,12 @@ describe('after the review', () => {
   });
 
   it('refuses a move that would keep a published entry’s old address inside its own archive folders', () => {
-    const s = run(
-      createStarterState('business', 'Riverside Studio', false),
-      { type: 'collection.create', collectionId: 'posts', route: '/blog/page/' } as EditOperation,
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_two', title: 'Two', slug: '2', publishedAt: '2026-01-01', draft: false, body: ['Two.'] } as EditOperation
+    const s = exported(
+      run(
+        createStarterState('business', 'Riverside Studio', false),
+        { type: 'collection.create', collectionId: 'posts', route: '/blog/page/' } as EditOperation,
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_two', title: 'Two', slug: '2', publishedAt: '2026-01-01', draft: false, body: ['Two.'] } as EditOperation
+      )
     );
     expect(() => run(s, { type: 'collection.update', collectionId: 'posts', route: '/blog/' } as EditOperation)).toThrow(/archive pages/);
   });
@@ -710,10 +718,12 @@ describe('after the focused review', () => {
   });
 
   it('refuses a move whose kept addresses land in the archive folders, judged as the batch keeps them', () => {
-    const s = run(
-      createStarterState('business', 'Riverside Studio', false),
-      { type: 'collection.create', collectionId: 'posts', route: '/blog/page/' } as EditOperation,
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_two', title: 'Two', slug: '2', publishedAt: '2026-01-01', draft: false, body: ['Two.'] } as EditOperation
+    const s = exported(
+      run(
+        createStarterState('business', 'Riverside Studio', false),
+        { type: 'collection.create', collectionId: 'posts', route: '/blog/page/' } as EditOperation,
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_two', title: 'Two', slug: '2', publishedAt: '2026-01-01', draft: false, body: ['Two.'] } as EditOperation
+      )
     );
     // Turned into a draft and back within the move's batch, it was published at the start: its address is kept.
     expect(() =>

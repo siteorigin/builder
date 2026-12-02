@@ -88,7 +88,8 @@ const constrained = { toolCalling: 'constrained-json' as const, contextWindowTok
 
 describe('upsert_collection_entry writes an entry’s address, search settings and featured image alt text', () => {
   it('writes each one, reads back the ones it has, and clears each with its empty value', async () => {
-    const { h, now } = host(site());
+    // Exported with the post at its first address, which visitors know (#3093).
+    const { h, now } = host({ ...site(), published: { pages: {}, entries: { '/blog/spring-open-studio/': 'en_spring' } } });
     const set = { slug: 'spring-studio', featuredImageAlt: 'The kiln at dusk', seoTitle: 'Spring at Riverside', seoDescription: 'Twenty makers open their doors.', socialImage: SHARE.id, canonical: 'https://example.org/spring/', noindex: true, searchHidden: true };
     const r = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', ...set });
     expect(r.ok, JSON.stringify(r.content)).toBe(true);

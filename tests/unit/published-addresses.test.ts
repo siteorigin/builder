@@ -20,7 +20,7 @@ import { deliveredEntries, routeOwners } from '@shared/collections';
 import { publicationState } from '../../src/main/publication';
 import { planPageRemoval } from '../../src/renderer/src/lib/page-removal';
 import { bulkDeletePlan, deleteHolds } from '../../src/renderer/src/lib/posts';
-import { PUBLISHED_FILE, publishedDocProblem, publishedPageAt, wasPublishedFor, withPublished } from '@shared/published';
+import { PUBLISHED_FILE, publishedArchiveAt, publishedDocProblem, publishedPageAt, wasPublishedFor, withPublished } from '@shared/published';
 import { validateRoute } from '@shared/routes';
 import { isCanonicalPath, stateToDocs } from '../../src/main/project/documents';
 import { ProjectSession } from '../../src/main/project/session';
@@ -432,6 +432,26 @@ describe('the record of exported addresses', () => {
     // An address exported later for another page belongs to that page from then on.
     const taken = applyOperations(moved, [{ type: 'page.create', pageId: 'pg_newsvc', title: 'New services', route: '/services/' }]).state;
     expect(publishedPageAt({ published: withPublished(second, taken) }, '/services/')).toBe('pg_newsvc');
+  });
+
+  it('records each archive page an export delivered with its collection, one owner to an address (#3093)', () => {
+    const record = withPublished(undefined, { pages: {} }, [], [
+      { collectionId: 'posts', route: '/blog/' },
+      { collectionId: 'posts', route: '/Blog/Category/News/' }
+    ])!;
+    expect(record.archives).toEqual({ '/blog/': 'posts', '/blog/category/news/': 'posts' });
+    expect(publishedArchiveAt({ published: record }, '/BLOG/')).toBe('posts');
+    expect(publishedDocProblem(record)).toBeNull();
+    expect(withPublished(record, { pages: {} }, [], [{ collectionId: 'posts', route: '/blog/' }])).toBeUndefined();
+    // A page exported at an archive's address later owns it from then on, and the other way round.
+    const page = withPublished(record, { pages: { pg_blog: { id: 'pg_blog', route: '/blog/' } } as never })!;
+    expect(page.pages['/blog/']).toBe('pg_blog');
+    expect(publishedArchiveAt({ published: page }, '/blog/')).toBeUndefined();
+    expect(withPublished(page, { pages: {} }, [], [{ collectionId: 'posts', route: '/blog/' }])!.pages).toEqual({});
+    // No record of archives is still a record; a broken one is not.
+    expect(publishedDocProblem({ pages: {}, entries: {} })).toBeNull();
+    expect(publishedDocProblem({ pages: {}, entries: {}, archives: [] })).toMatch(/archive/);
+    expect(publishedDocProblem({ pages: { '/blog/': 'pg_blog' }, entries: {}, archives: { '/blog/': 'posts' } })).toMatch(/both/);
   });
 
   it('is a canonical document of its own, written once there is a record', () => {
