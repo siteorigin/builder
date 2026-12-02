@@ -1519,7 +1519,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             )}
             {!structured && (
               <Tooltip state={`Jump to the ${nounLower}’s publishing details`}>
-                <button className="btn btn-sm btn-ghost" onClick={showDetails}>
+                <button className="btn btn-sm btn-ghost btn-details" onClick={showDetails}>
                   <Info aria-hidden="true" /> {noun} details
                 </button>
               </Tooltip>
