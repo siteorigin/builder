@@ -477,6 +477,8 @@ describe.skipIf(!browserInstalled)('a site in Arabic, Hebrew and English in a br
     });
     try {
       const form = page.locator('form.so-form__form');
+      // The spam trap's label, which form-filling software reads, is in Arabic too (issue #3122).
+      await expect(form.locator('.so-form__trap label').textContent()).resolves.toBe(`${ar.formHoneypot} `);
       for (const [name, value] of [['name', 'ليلى'], ['email', 'layla@example.com'], ['message', 'مرحبا']]) await form.locator(`[name="${name}"]`).fill(value);
       // A stock form's button and messages are the site's visitor text in Arabic, never English beside it.
       await page.getByRole('button', { name: ar.formSubmit, exact: true }).click();

@@ -44,6 +44,7 @@ export const VISITOR_TEXT_KEYS = [
   'formNoChoices',
   'formChoose',
   'formChooseSome',
+  'formHoneypot',
   'searchLandmark',
   'searchLabel',
   'searchButton',
@@ -206,7 +207,8 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'formDuplicateNames', label: 'Fields share a name', hint: 'Shown on a form with two fields of the same name.' },
       { key: 'formNoChoices', label: 'Question without answers', hint: 'Shown on a form with a choice question that has no answers.' },
       { key: 'formChoose', label: 'Dropdown prompt', hint: 'What a dropdown shows until the visitor picks an answer, on a dropdown without a placeholder of its own.' },
-      { key: 'formChooseSome', label: 'No answer ticked', hint: 'Shown under a required group of checkboxes when the visitor sends the form without ticking any.' }
+      { key: 'formChooseSome', label: 'No answer ticked', hint: 'Shown under a required group of checkboxes when the visitor sends the form without ticking any.' },
+      { key: 'formHoneypot', label: 'Spam trap', hint: 'The label of the hidden field that catches spam robots. Visitors never see it, but some software that fills in forms reads it, so it should tell people to leave the field empty.' }
     ]
   },
   {
@@ -370,6 +372,7 @@ const EN: VisitorText = {
   formNoChoices: 'A question in this form has no answers to choose from yet, so it cannot be sent.',
   formChoose: 'Choose an answer',
   formChooseSome: 'Choose at least one answer.',
+  formHoneypot: 'Leave this field empty',
   searchLandmark: 'Site search',
   searchLabel: 'Search for',
   searchButton: 'Search',
@@ -489,6 +492,7 @@ const AR: VisitorText = {
   formNoChoices: 'في هذا النموذج سؤال ليست له إجابات للاختيار منها بعد، لذا لا يمكن إرساله.',
   formChoose: 'اختر إجابة',
   formChooseSome: 'اختر إجابة واحدة على الأقل.',
+  formHoneypot: 'اترك هذا الحقل فارغًا',
   searchLandmark: 'البحث في الموقع',
   searchLabel: 'ابحث عن',
   searchButton: 'بحث',
@@ -608,6 +612,7 @@ const HE: VisitorText = {
   formNoChoices: 'לשאלה בטופס הזה עדיין אין תשובות לבחירה, ולכן אי אפשר לשלוח אותו.',
   formChoose: 'בחירת תשובה',
   formChooseSome: 'יש לבחור תשובה אחת לפחות.',
+  formHoneypot: 'יש להשאיר את השדה הזה ריק',
   searchLandmark: 'חיפוש באתר',
   searchLabel: 'חיפוש',
   searchButton: 'חיפוש',
