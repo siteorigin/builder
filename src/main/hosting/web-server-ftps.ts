@@ -5,6 +5,9 @@
  * hosting company's own name, as shared hosting often has) goes back to the author to accept by its fingerprint; once
  * accepted, that certificate and no other is accepted for the server, on the file transfers' connections as well.
  * Files are sent only over encrypted transfers (PROT P), and a server that won't encrypt them is refused.
+ *
+ * A connection takes one command at a time, so an upload that has several files under way (#3290) opens a few more,
+ * one at a time while those open keep working, each checked against the same certificate before it signs in.
  */
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
@@ -12,10 +15,12 @@ import { Readable, Writable } from 'node:stream';
 import type { ConnectionOptions, PeerCertificate, TLSSocket } from 'node:tls';
 import type { Client } from 'basic-ftp';
 import { basicFtp } from '../lazy-packages';
-import { ConnectionLost, credentialSecrets, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector } from './web-server';
+import { ConnectionLost, credentialSecrets, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector, type WebServerTarget } from './web-server';
 
 const TIMEOUT_MS = 30_000;
 const CONNECT_TIMEOUT_MS = 60_000;
+/** Connections an upload keeps to the server at once (#3290), the first included: well under the few per address shared hosting allows. */
+const FTPS_CONNECTIONS = 4;
 /** Replies that mean the connection is going or gone (service closing, no data connection, transfer aborted). */
 const DROPPED = new Set([421, 425, 426]);
 /** Certificate checks the author can't accept away: a certificate past its dates is refused whatever its fingerprint. */
@@ -27,6 +32,16 @@ export const certificateFingerprint = (der: Buffer): string => `SHA256:${createH
 const pemOf = (der: Buffer) => `-----BEGIN CERTIFICATE-----\n${der.toString('base64').replace(/(.{64})/g, '$1\n').replace(/\n$/, '')}\n-----END CERTIFICATE-----\n`;
 
 export const connectFtps: WebServerConnector = async (target, signal) => {
+  const { client, verified } = await signIn(target, signal, null);
+  return ftpsFolder(client, credentialSecrets(target), async (spare) => (await signIn(target, spare, verified)).client);
+};
+
+/**
+ * One signed-in control connection, and the TLS options its file transfers (and any more connections) are made with.
+ * With `known`, those options of a connection already made: the server must show the same certificate, and nothing is
+ * asked of the author.
+ */
+async function signIn(target: WebServerTarget, signal: AbortSignal, known: ConnectionOptions | null): Promise<{ client: Client; verified: ConnectionOptions }> {
   const port = target.port ?? 21;
   const where = `${target.host}:${port}`;
   const secrets = credentialSecrets(target);
@@ -74,42 +89,48 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
   };
 
   try {
-    // The certificate is first checked here rather than by the handshake, so that one that fails can be shown to the
-    // author; nothing is sent on a connection that fails the check.
-    const base: ConnectionOptions = { host: target.host, ...(isIP(target.host) ? {} : { servername: target.host }) };
-    const socket = await encrypted({ ...base, rejectUnauthorized: false });
-    const cert: PeerCertificate | undefined = socket.getPeerCertificate();
-    if (!cert?.raw) throw new WebServerError('failed', `The server at ${where} sent no certificate, so Builder did not sign in.`, 'connect');
-    const fingerprint = certificateFingerprint(cert.raw);
     let verified: ConnectionOptions;
-    if (socket.authorized) verified = { ...base, rejectUnauthorized: true };
-    else {
-      const reason = String(socket.authorizationError ?? 'UNABLE_TO_VERIFY');
-      if (OUT_OF_DATE.has(reason)) {
-        throw new WebServerError('failed', `The certificate of the server at ${where} is ${reason === 'CERT_HAS_EXPIRED' ? 'out of date' : 'not valid yet'}, so Builder did not sign in. Ask your host to renew it.`, 'connect');
-      }
-      if (target.trustedFingerprint !== fingerprint) {
-        const changed = !!target.trustedFingerprint;
-        throw new WebServerError(
-          'untrusted-server',
-          changed
-            ? `The server at ${where} shows a different certificate from the one accepted for it, and it does not verify, so Builder did not sign in.`
-            : `The certificate of the server at ${where} does not verify (${reason}). Check its fingerprint with your host before accepting it.`,
-          'connect',
-          { kind: 'certificate', fingerprint, changed, reason }
-        );
-      }
-      // The accepted certificate becomes the one trust anchor, and the handshake must show that same certificate. The
-      // connection is made again with it, because the file transfers' connections resume its TLS session and with it
-      // the session's verdict on the certificate: a session first checked without it would fail every one of them.
-      verified = {
-        ...base,
-        ca: [pemOf(cert.raw)],
-        allowPartialTrustChain: true,
-        rejectUnauthorized: true,
-        checkServerIdentity: (_host, c) => (c.raw && certificateFingerprint(c.raw) === fingerprint ? undefined : new Error('The server showed a different certificate.'))
-      };
+    if (known) {
+      // Another connection to a server already checked: the handshake refuses any other certificate.
+      verified = known;
       await encrypted(verified);
+    } else {
+      // The certificate is first checked here rather than by the handshake, so that one that fails can be shown to the
+      // author; nothing is sent on a connection that fails the check.
+      const base: ConnectionOptions = { host: target.host, ...(isIP(target.host) ? {} : { servername: target.host }) };
+      const socket = await encrypted({ ...base, rejectUnauthorized: false });
+      const cert: PeerCertificate | undefined = socket.getPeerCertificate();
+      if (!cert?.raw) throw new WebServerError('failed', `The server at ${where} sent no certificate, so Builder did not sign in.`, 'connect');
+      const fingerprint = certificateFingerprint(cert.raw);
+      if (socket.authorized) verified = { ...base, rejectUnauthorized: true };
+      else {
+        const reason = String(socket.authorizationError ?? 'UNABLE_TO_VERIFY');
+        if (OUT_OF_DATE.has(reason)) {
+          throw new WebServerError('failed', `The certificate of the server at ${where} is ${reason === 'CERT_HAS_EXPIRED' ? 'out of date' : 'not valid yet'}, so Builder did not sign in. Ask your host to renew it.`, 'connect');
+        }
+        if (target.trustedFingerprint !== fingerprint) {
+          const changed = !!target.trustedFingerprint;
+          throw new WebServerError(
+            'untrusted-server',
+            changed
+              ? `The server at ${where} shows a different certificate from the one accepted for it, and it does not verify, so Builder did not sign in.`
+              : `The certificate of the server at ${where} does not verify (${reason}). Check its fingerprint with your host before accepting it.`,
+            'connect',
+            { kind: 'certificate', fingerprint, changed, reason }
+          );
+        }
+        // The accepted certificate becomes the one trust anchor, and the handshake must show that same certificate. The
+        // connection is made again with it, because the file transfers' connections resume its TLS session and with it
+        // the session's verdict on the certificate: a session first checked without it would fail every one of them.
+        verified = {
+          ...base,
+          ca: [pemOf(cert.raw)],
+          allowPartialTrustChain: true,
+          rejectUnauthorized: true,
+          checkServerIdentity: (_host, c) => (c.raw && certificateFingerprint(c.raw) === fingerprint ? undefined : new Error('The server showed a different certificate.'))
+        };
+        await encrypted(verified);
+      }
     }
     // The file transfers' connections are made with the same options, and refuse what the control connection would.
     client.ftp.tlsOptions = verified;
@@ -132,7 +153,7 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
     } catch (e) {
       throw new WebServerError('failed', `The server at ${where} did not take Builder's settings: ${reasonOf(e, secrets)}.`, 'connect');
     }
-    return ftpsFolder(client, secrets);
+    return { client, verified };
   } catch (e) {
     client.close();
     if (signal.aborted) throw new WebServerError('cancelled', 'Connecting to the server was canceled.', 'connect');
@@ -142,12 +163,92 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
     clearTimeout(deadline);
     signal.removeEventListener('abort', onAbort);
   }
-};
+}
 
-function ftpsFolder(client: Client, secrets: readonly (string | undefined)[]): RemoteFolder {
+/**
+ * The folder over `first` and, once requests wait for a connection, up to FTPS_CONNECTIONS in all: `openSpare` signs
+ * one more in. Each request has a connection to itself from its first command to its last (a rename's RNFR and RNTO
+ * together). A spare that can't be opened (the server allows no more, say) leaves the upload to those it has. Any
+ * connection found gone ends them all, as the one connection going did before: the upload picks up from its record.
+ */
+function ftpsFolder(first: Client, secrets: readonly (string | undefined)[], openSpare: (signal: AbortSignal) => Promise<Client>): RemoteFolder {
+  let closed = false;
+  const idle: Client[] = [first];
+  const busy = new Set<Client>();
+  let opening: AbortController | null = null;
+  let mayOpen = true;
+  const waiting: { take: (client: Client) => void; fail: (e: Error) => void }[] = [];
+
+  const gone = () => new ConnectionLost('the connection was closed');
+  /** Every connection closed, those being opened called off, and every request waiting for one told. */
+  const shut = () => {
+    if (closed) return;
+    closed = true;
+    opening?.abort();
+    for (const client of [...idle.splice(0), ...busy]) client.close();
+    busy.clear();
+    for (const w of waiting.splice(0)) w.fail(gone());
+  };
+  /** A connection free again: to the request waiting longest, else kept for the next. */
+  const release = (client: Client) => {
+    busy.delete(client);
+    if (closed) return void client.close();
+    if (client.closed) return shut();
+    const next = waiting.shift();
+    if (next) {
+      busy.add(client);
+      next.take(client);
+    } else idle.push(client);
+  };
+  /** One more connection, one at a time, while requests wait for one. */
+  const grow = () => {
+    if (!mayOpen || opening || closed || !waiting.length || idle.length + busy.size >= FTPS_CONNECTIONS) return;
+    const controller = new AbortController();
+    opening = controller;
+    openSpare(controller.signal).then(
+      (client) => {
+        opening = null;
+        release(client);
+        grow();
+      },
+      () => {
+        opening = null;
+        mayOpen = false;
+      }
+    );
+  };
+  const lease = (): Promise<Client> => {
+    if (closed) return Promise.reject(gone());
+    const client = idle.pop();
+    if (!client) {
+      return new Promise<Client>((take, fail) => {
+        waiting.push({ take, fail });
+        grow();
+      });
+    }
+    if (client.closed) {
+      shut();
+      return Promise.reject(gone());
+    }
+    busy.add(client);
+    return Promise.resolve(client);
+  };
+  /** Run one request with a connection to itself; the connection goes back for the next once it is done. */
+  const using = async <T>(run: (client: Client) => Promise<T>): Promise<T> => {
+    const client = await lease();
+    try {
+      const result = await run(client);
+      release(client);
+      return result;
+    } catch (e) {
+      if (e instanceof ConnectionLost) shut();
+      else release(client);
+      throw e;
+    }
+  };
   /** Run one command: a reply refusing it is the server's answer; anything else means the connection is gone. */
-  const call = async <T>(run: () => Promise<T>): Promise<T> => {
-    if (client.closed) throw new ConnectionLost('the connection was closed');
+  const call = async <T>(client: Client, run: () => Promise<T>): Promise<T> => {
+    if (client.closed) throw gone();
     try {
       return await run();
     } catch (e) {
@@ -159,9 +260,10 @@ function ftpsFolder(client: Client, secrets: readonly (string | undefined)[]): R
   const refused = (e: unknown) => e instanceof basicFtp().FTPError && e.code >= 400;
 
   return {
+    parallel: FTPS_CONNECTIONS,
     async list(dir) {
       try {
-        const entries = await call(() => client.list(dir));
+        const entries = await using((client) => call(client, () => client.list(dir)));
         const out = new Map<string, RemoteEntry>();
         for (const e of entries) {
           if (e.name === '.' || e.name === '..') continue;
@@ -182,7 +284,7 @@ function ftpsFolder(client: Client, secrets: readonly (string | undefined)[]): R
         }
       });
       try {
-        await call(() => client.downloadTo(sink, path));
+        await using((client) => call(client, () => client.downloadTo(sink, path)));
       } catch (e) {
         if (refused(e)) return null;
         throw e;
@@ -190,23 +292,25 @@ function ftpsFolder(client: Client, secrets: readonly (string | undefined)[]): R
       return Buffer.concat(chunks);
     },
     async write(path, bytes) {
-      await call(() => client.uploadFrom(Readable.from([bytes]), path));
+      await using((client) => call(client, () => client.uploadFrom(Readable.from([bytes]), path)));
     },
     async mkdir(path) {
-      await call(() => client.send(`MKD ${path}`));
+      await using((client) => call(client, () => client.send(`MKD ${path}`)));
     },
     async rename(from, to) {
-      await call(() => client.send(`RNFR ${from}`));
-      await call(() => client.send(`RNTO ${to}`));
+      await using(async (client) => {
+        await call(client, () => client.send(`RNFR ${from}`));
+        await call(client, () => client.send(`RNTO ${to}`));
+      });
     },
     async append(path, bytes) {
-      await call(() => client.appendFrom(Readable.from([bytes]), path));
+      await using((client) => call(client, () => client.appendFrom(Readable.from([bytes]), path)));
     },
     async remove(path) {
-      await call(() => client.send(`DELE ${path}`));
+      await using((client) => call(client, () => client.send(`DELE ${path}`)));
     },
     close() {
-      client.close();
+      shut();
     }
   };
 }

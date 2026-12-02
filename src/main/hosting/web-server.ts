@@ -615,12 +615,23 @@ async function uploadOnce(
   const together = <T, R>(items: readonly T[], work: (item: T) => Promise<R>, weight?: (item: T) => number) => inParallel(items, parallel, work, weight ? { weight, max: BYTES_UNDER_WAY } : undefined);
   /**
    * The same, but items whose paths differ only in case go one after another, in order, as every item did before
-   * (#3290): on a server that ignores case they are one file, and their temporary names one file too.
+   * (#3290): on a server that ignores case they are one file, and their temporary names one file too. So does a file
+   * with each file below a folder of its name in another case (`Assets` and `assets/logo.svg`), which such a server
+   * can't hold both of.
    */
   const togetherByCase = async <T>(items: readonly T[], path: (item: T) => string, work: (item: T) => Promise<void>, weight?: (item: T) => number) => {
+    const folded = new Set(items.map((item) => path(item).toLowerCase()));
     const groups = new Map<string, T[]>();
     for (const item of items) {
-      const key = path(item).toLowerCase();
+      const parts = path(item).toLowerCase().split('/');
+      let key = parts.join('/');
+      for (let i = 1; i < parts.length; i++) {
+        const above = parts.slice(0, i).join('/');
+        if (folded.has(above)) {
+          key = above;
+          break;
+        }
+      }
       const group = groups.get(key);
       if (group) group.push(item);
       else groups.set(key, [item]);
@@ -938,6 +949,8 @@ async function uploadOnce(
    * put back when the rename still fails, so the old file stays whole and in place on every path but a dropped
    * connection, which the record picks up from.
    */
+  /** The old files being written back, one at a time whatever their size: their bytes are held while they are. */
+  let writingBack: Promise<unknown> = Promise.resolve();
   const replace = async (from: string, to: string, aside: string, existed: boolean) => {
     try {
       await remote.rename(at(from), at(to));
@@ -955,10 +968,15 @@ async function uploadOnce(
       } catch (back) {
         // A server that won't rename into this name at all gets the old file's bytes written back to it instead.
         if (back instanceof ConnectionLost) throw back;
-        const bytes = await remote.read(at(aside));
-        if (!bytes) throw back;
-        await remote.write(at(to), bytes);
-        await remote.remove(at(aside));
+        const writeBack = async () => {
+          const bytes = await remote.read(at(aside));
+          if (!bytes) throw back;
+          await remote.write(at(to), bytes);
+          await remote.remove(at(aside));
+        };
+        const turn = writingBack.then(writeBack, writeBack);
+        writingBack = turn.catch(() => {});
+        await turn;
       }
       throw e;
     }
