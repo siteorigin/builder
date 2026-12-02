@@ -221,6 +221,26 @@ describe('a GraphQL source', () => {
     expect(failed).toMatchObject({ ok: false, code: 'failed', detail: 'the GraphQL server answered with an error: Cannot query field broken' });
   });
 
+  it('reports errors[0].message from an HTTP 400 JSON reply, and keeps a bare 400 or a non-JSON one as the status', async () => {
+    const api = await server((req, res) => {
+      const { query } = JSON.parse(req.body) as { query: string };
+      if (query.includes('invalid')) return send(res, { errors: [{ message: 'Syntax Error: Expected Name' }] }, { 'content-type': 'application/graphql-response+json; charset=utf-8' }, 400);
+      if (query.includes('empty')) return send(res, { data: null }, {}, 400);
+      if (query.includes('seq')) return send(res, { errors: [{ message: 'nope' }] }, { 'content-type': 'application/json-seq' }, 400);
+      if (query.includes('html')) {
+        res.writeHead(400, { 'content-type': 'text/html' });
+        return res.end('<p>bad</p>');
+      }
+      send(res, { errors: [{ message: 'Not allowed' }] }, {}, 403);
+    });
+    const ask = (graphql: string) => run({ adapter: 'graphql', config: { url: api.origin, graphql } });
+    expect(await ask('{ invalid }')).toMatchObject({ ok: false, code: 'failed', detail: 'the GraphQL server answered with an error: Syntax Error: Expected Name' });
+    expect(await ask('{ empty }')).toMatchObject({ ok: false, code: 'failed', detail: 'the server answered 400' });
+    expect(await ask('{ html }')).toMatchObject({ ok: false, code: 'failed', detail: 'the server answered 400' });
+    expect(await ask('{ seq }')).toMatchObject({ ok: false, code: 'failed', detail: 'the server answered 400' });
+    expect(await ask('{ other }')).toMatchObject({ ok: false, code: 'auth', detail: 'the server answered 403' });
+  });
+
   it('reads the first list under data when it is not told where, and never takes one page of a connection for all of it', async () => {
     const api = await server((req, res) => {
       const { query } = JSON.parse(req.body) as { query: string };

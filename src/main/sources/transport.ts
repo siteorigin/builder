@@ -19,12 +19,16 @@ export interface JsonReply {
   headers: Headers;
   /** The address it was read at, after any redirect. */
   url: string;
+  /** Set only for a 400 reply read because the request asked for it (`errorBody`): its body is the server's own error. */
+  status?: number;
 }
 
 export interface RequestInit {
   method?: 'GET' | 'POST';
   headers?: Record<string, string>;
   body?: string;
+  /** A 400 reply with a JSON body is read and returned (with its status) instead of thrown, for a protocol that reports its errors there. */
+  errorBody?: boolean;
 }
 
 /** A source's server, as its reader asks it. */
@@ -120,15 +124,18 @@ export function createTransport(origin: string, signal: AbortSignal, doFetch: Fe
     }
     if (!res || REDIRECTS.has(res.status)) throw new AdapterError('failed', 'the server redirects too often');
     // A part of a reply is never the whole of one.
-    if (!res.ok || res.status === 206) {
+    const type = res.headers.get('content-type') ?? '';
+    const errorReply = !!init.errorBody && res.status === 400 && /^application\/(?:[^;\s]*\+)?json\s*(?:;|$)/i.test(type);
+    if ((!res.ok && !errorReply) || res.status === 206) {
       await res.body?.cancel().catch(() => undefined);
       throw res.status === 206 ? new AdapterError('failed', 'the server sent only part of a reply') : statusError(res.status);
     }
     const text = await readCapped(res, Math.min(MAX_REPLY_BYTES, MAX_TOTAL_BYTES - total));
     total += Buffer.byteLength(text);
     try {
-      return { body: JSON.parse(text) as unknown, headers: res.headers, url: address };
+      return { body: JSON.parse(text) as unknown, headers: res.headers, url: address, ...(errorReply ? { status: res.status } : {}) };
     } catch {
+      if (errorReply) throw statusError(res.status);
       throw new AdapterError('invalid', 'the server did not answer with JSON');
     }
   };

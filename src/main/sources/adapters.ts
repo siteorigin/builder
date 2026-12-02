@@ -274,7 +274,7 @@ const graphql: SourceAdapter = {
     for (;;) {
       // The cursor is the server's own, sent as it came: never a place a secret is filled in.
       const sent = cursor === null ? variables : { ...variables, [paging!.param]: cursor };
-      const r = await transport.json(config.url!, { method: 'POST', headers, body: JSON.stringify({ query: config.graphql, variables: sent }) });
+      const r = await transport.json(config.url!, { method: 'POST', headers, body: JSON.stringify({ query: config.graphql, variables: sent }), errorBody: true });
       // An answer with errors is no full read, whatever data came with it.
       const errors = readPath(r.body, 'errors');
       if (Array.isArray(errors) && errors.length) {
@@ -283,6 +283,8 @@ const graphql: SourceAdapter = {
         // the cut that is.
         throw new AdapterError('failed', `the GraphQL server answered with an error${typeof first === 'string' ? `: ${first.slice(0, 200_000)}` : ''}`);
       }
+      // A 400 whose body names no error is no answer to read.
+      if (r.status) throw new AdapterError('failed', `the server answered ${r.status}`);
       const list = config.itemsPath ? (pathSteps(config.itemsPath) ?? []) : (inferred ??= firstList(r.body));
       // The cursor is the connection's that holds the records' list (its pageInfo, its own fields, an edge): one of another
       // connection would read the same records page after page, or end with them.
