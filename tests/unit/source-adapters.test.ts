@@ -955,6 +955,15 @@ describe('a source’s settings', () => {
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { password: ['hunter22'] } }))).toMatch(/must name a secret/);
     expect(sourceDocProblem(doc('rest', { url: 'https://a.example', method: 'POST', body: '{"token":123456}' }))).toMatch(/must name a secret/);
     expect(sourceDocProblem(doc('rest', { url: 'https://a.example', headers: { 'X-Api-Key': 'abc123' } }))).toMatch(/must name a secret/);
+    // Only an Authorization header takes a scheme word, so only it is told to write one: an API key header takes the bare key.
+    for (const name of ['Authorization', 'authorization', 'Proxy-Authorization']) {
+      expect(sourceDocProblem(doc('rest', { url: 'https://a.example', headers: { [name]: 'abc123' } }))).toContain('"Bearer ${secret:NAME}"');
+    }
+    for (const name of ['X-API-Key', 'X-Auth-Token', 'API-Key']) {
+      const problem = sourceDocProblem(doc('rest', { url: 'https://a.example', headers: { [name]: 'abc123' } }));
+      expect(problem).toContain('"${secret:NAME}"');
+      expect(problem).not.toContain('Bearer');
+    }
     // Everything under a name that carries one does, however deep.
     expect(sourceDocProblem(doc('rest', { url: 'https://a.example', method: 'POST', body: '{"credentials":{"value":"unsaved-example-token"}}' }))).toMatch(/must name a secret/);
     // And a secret named deep in what it sends is one it sends.

@@ -178,7 +178,8 @@ export function sourceUrlProblem(url: unknown): string | null {
 /**
  * What is wrong with a header or query value of a source, or null: a value under a name that carries a credential must
  * be `${secret:NAME}` (with, for a header, an optional scheme word before it: "Bearer ${secret:api}"), so no credential is
- * ever written into the settings, however it is spelled beside a secret's name.
+ * ever written into the settings, however it is spelled beside a secret's name. Only an Authorization header is told
+ * to write a scheme word: an API key header such as X-API-Key takes the bare key.
  */
 function sentValueProblem(name: string, value: unknown, header: boolean): string | null {
   if (typeof value !== 'string' || value.length > 4000 || /[\r\n\0]/.test(value)) return `the value of ${name.slice(0, 40)} is not one line of text.`;
@@ -188,7 +189,7 @@ function sentValueProblem(name: string, value: unknown, header: boolean): string
   const rest = value.replace(/\$\{secret:[^}]*\}/g, '');
   const named = rest !== value;
   if (!named || !(header ? /^\s*(?:[A-Za-z][A-Za-z-]{0,20}\s+)?$/ : /^$/).test(rest))
-    return `${name.slice(0, 40)} carries a credential, so its value must name a secret: ${header ? '"Bearer ${secret:NAME}"' : '"${secret:NAME}"'}. Keep the value itself as a secret.`;
+    return `${name.slice(0, 40)} carries a credential, so its value must name a secret: ${header && /^(?:proxy-)?authorization$/i.test(name.trim()) ? '"Bearer ${secret:NAME}" or "${secret:NAME}"' : '"${secret:NAME}"'}. Keep the value itself as a secret.`;
   return null;
 }
 
