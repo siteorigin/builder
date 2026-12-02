@@ -66,7 +66,7 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.content.text': ['3e48ad8808d88494b62f1eac246106098c15ff32bc62ee6d0be1e1ff4ad84a78', '4a819288230bcc5da1fbf598ed8bcfd38a2da47f9abf8c1788d52f2eaac31280'],
   'foundation.content.media': ['3479246fe766996fb43a15b322b674eed81cb8be203e6106ee16af8494f8fa9c', '2b82ce15a43db5bb1b5b743b157cdf06e04d8a70fff583070b6dd97eae357918'],
   'foundation.content.steps': ['a1a2c06f64afbad759ac4d8a14d03060a7b2ae00684d7488738ad4768bbb02a9', '4fd0f9cc814ea2bfcc04b31904cc7a01a55c972b6676768388608aa0c2517f7c'],
-  'foundation.features.grid': ['885e645a9ab9d53098a4205a7fff4c08fe3009d59a91590da840f2c44a9d2fbc', '6bd2a0cc8e7b49a9afcc286986a66318a4475be0fab60b086b79f24c96299d0a'],
+  'foundation.features.grid': ['db125fae4cb0138aaddb135c8595296f50c56a7cd96c162a2130ff1ee3ce187f', '7421961dfd19984e2f11cd3164385e98db2a25bde08e55c9298b563f1c5b58a0'],
   'foundation.features.bento': ['dfd7782c61abef80a5748979d7148b2029fb555031da632a2c65fd64d9bca17a', '660ad37c78b0cc7d3ecffaef131cd2fd940e94445376d6f3756d80320a07077a'],
   'foundation.features.alternating': ['89d27433dd04d8044ce568f50d7b8861bc4c1fa9299f6be9fb98899d17c3735d', '6ccb410017492743e739567ce9f88d74b8b15c38dd02da914591192ea951eb7e'],
   'foundation.stats.row': ['c826e415e3747af69aa3eb25d8978e00bfb575464e3da5635df90eeb5c517c03', 'f98a3c002f2c3bca7687389a7231a6b4096f3d00c57ec3244c5315cbd51bc628'],

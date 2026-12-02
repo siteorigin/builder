@@ -63,7 +63,7 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
   'features.grid': {
     // `wide()` reads only the picture's width and height, to choose whether it runs across the card or stands as a
     // mark: its class and `sizes`, which follow the picture a copy editor chooses and never change its words (#3284).
-    'items.image': ['“items.image” at line 65 is used in a CallExpression inside a VariableDeclarator.']
+    'items.image': ['“items.image” at line 65 is used in a CallExpression inside a IfBlock.']
   },
   'contact.details': {
     // `value()` shows a value that is one email address as the parts emailParts() cuts it into, with a place to break
