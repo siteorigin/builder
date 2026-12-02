@@ -805,7 +805,7 @@ describe('stopping a publish to a Git repository (#2289)', { timeout: 60_000 }, 
     await vi.waitFor(() => expect(pushed).toEqual(['refs/heads/main']), PREPARED);
     expect(await publish(), 'one at a time').toMatchObject({ ok: false, code: 'busy' });
     c.gitRemoteCancel();
-    expect(await running).toEqual({ ok: false, code: 'cancelled', message: 'Publishing was stopped, so nothing was sent.' });
+    expect(await running).toEqual({ ok: false, code: 'cancelled', message: 'Pushing was stopped, so nothing was sent.' });
     after = 'outcome-unknown';
     running = publish();
     await vi.waitFor(() => expect(pushed).toHaveLength(2), PREPARED);

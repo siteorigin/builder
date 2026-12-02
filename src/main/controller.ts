@@ -8455,7 +8455,7 @@ export class Controller {
     const s = this.session;
     const run = new AbortController();
     this.gitPublishRun = run;
-    const stopped = (): GitRemoteFailure => (run.signal.reason === STOPPED ? { ok: false, code: 'cancelled', message: 'Publishing was stopped, so nothing was sent.' } : closed);
+    const stopped = (): GitRemoteFailure => (run.signal.reason === STOPPED ? { ok: false, code: 'cancelled', message: 'Pushing was stopped, so nothing was sent.' } : closed);
     // What it sends is captured as it is staged, and kept until it is recorded or given up.
     const publishing: { held: Array<() => void>; sent?: PublishCapture; warnings: string[] } = { held: [], warnings: [] };
     const publish = async (): Promise<GitRemotePublishResult> => {
@@ -8472,7 +8472,7 @@ export class Controller {
       if (state.binding.id !== bindingId) return { ok: false, code: 'not-bound', message: BINDING_CHANGED };
       // Who it is by (#2662): the person publishing, asked once before the first publish, read once for this one.
       const author = await this.publicationAuthors.saved().catch(() => null);
-      if (!author) return { ok: false, code: 'no-author', message: 'Say who you publish as (your name and email) first, so the host credits the publication to you.' };
+      if (!author) return { ok: false, code: 'no-author', message: 'Say who you push as (your name and email) first, so the host credits the push to you.' };
       // What the host's branch holds first: a branch with history of its own stops it before anything is prepared, and
       // the publication follows the one the host holds, so one prepared here and never sent is never sent with it.
       const { binding } = state;
