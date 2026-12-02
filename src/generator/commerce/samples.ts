@@ -1,4 +1,5 @@
-import type { Collection, CollectionSummary, Image, Money, Product, ProductSummary, ProductVariant } from '@shared/shopify/operations';
+import type { MoneyV2 } from '@shared/shopify/money';
+import type { Collection, CollectionSummary, Product, ProductSummary, ProductVariant, ShopifyImage } from '@shared/shopify/operations';
 
 /**
  * What the shop components show in the editor before a product or collection is chosen, or when the store cannot be
@@ -6,13 +7,14 @@ import type { Collection, CollectionSummary, Image, Money, Product, ProductSumma
  */
 const SHAPES = ['M120 150h160v210H120z', 'M110 190q90-70 180 0v170H110z', 'M140 120h120l30 240H110z', 'M200 130l95 230H105z'];
 const COLORS = [['#e9e2d8', '#b8a38a'], ['#dfe6e1', '#7f9a8a'], ['#e6e1ea', '#94869f'], ['#ece0da', '#b98472']];
-const image = (n: number, alt: string): Image => ({
+const image = (n: number, alt: string): ShopifyImage => ({
+  id: null,
   url: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 480"><path fill="${COLORS[n % 4][0]}" d="M0 0h400v480H0z"/><path fill="${COLORS[n % 4][1]}" d="${SHAPES[n % 4]}"/></svg>`)}`,
   altText: alt,
   width: 400,
   height: 480
 });
-const usd = (amount: string): Money => ({ amount, currencyCode: 'USD' });
+const usd = (amount: string): MoneyV2 => ({ amount, currencyCode: 'USD' });
 
 const summary = (n: number, title: string, price: string, was: string | null, availableForSale = true): ProductSummary =>
   ({
