@@ -1789,6 +1789,16 @@ function designStructure(styles: StyleContext, { owner, tree, label }: CheckedTr
   for (const { axis, id, option: v } of variantOptions(def))
     for (const [nid, st] of Object.entries(v.styles ?? {})) {
       const styled = Object.hasOwn(tree.nodes, nid) ? tree.nodes[nid] : undefined;
+      // A list or a slot renders no element of its own for the look's rule to style (#3091).
+      if (styled && (styled.kind === 'repeat' || styled.kind === 'slot'))
+        out.push({
+          severity: 'error',
+          code: styled.kind === 'repeat' ? 'REPEAT_STYLES' : 'SLOT_STYLES',
+          message: `${label}: its ${id} look styles ${styled.kind === 'repeat' ? 'a list' : 'a slot'}, which renders no element of its own, so those styles show nowhere. Style the container around it, or an element inside it.`,
+          owner,
+          nodeId: nid,
+          site: `${nid}|variant:${axis}:${id}`
+        });
       checkStyles(st, label, owner, nid, `variant:${axis}:${id}`, group(nid) !== null, styled ? `${nodeLabel(styled)} in its ${id} look` : 'a node', def.kind === 'managed' ? { def, node: styled } : undefined);
     }
   if (!variantIdsValid(def)) out.push({ severity: 'warning', code: 'VARIANT_ID_INVALID', message: `${label}: a variant name uses characters that cannot be generated, so that variant is ignored.`, owner });

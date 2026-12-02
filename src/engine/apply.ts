@@ -3034,13 +3034,16 @@ function checkBackgroundAsset(state: ProjectState, value: BackgroundImageValue) 
   if (missing) fail(`Background image scrim names ${missing}, which is not one of the site's colors. Use a site color's variable, such as var(${tokenVar('color.background')}), or a color written out.`);
 }
 
+const STRUCTURAL_STYLE = 'Lists and slots render no element of their own, so a style on one would show nowhere. Style the container around it to lay out its items, or an element inside it to style each one.';
+
 /** Style rules a definition's variant sets on one of its nodes. */
-function variantStyles(state: ProjectState, owner: OwnerRef, nodeId: string, variant: string, partId?: string, axis?: string) {
+function variantStyles(state: ProjectState, owner: OwnerRef, nodeId: string, variant: string, partId?: string, axis?: string, clearing = false) {
   if (owner.kind !== 'component') fail('Variants belong to component definitions. Edit the component to style a variant.');
   const tree = editableTree(state, owner);
   const node = getNode(tree, nodeId);
   if (partId) fail('partId does not apply to variant rules; target the node itself.');
-  if (node.kind === 'repeat' || node.kind === 'slot') fail('Repeats and slots render no element of their own; style an element inside them.');
+  // Clearing a rule a hand edit or an import left on one is always allowed, so the design can be cleaned up.
+  if (!clearing && (node.kind === 'repeat' || node.kind === 'slot')) fail(STRUCTURAL_STYLE);
   if (tree.rootIds.indexOf(nodeId) > 0) fail('Only the first top-level element carries the variant; style an element inside it.');
   const def = state.components[owner.id];
   const found = variantOption(def, variant, axis);
@@ -3139,8 +3142,6 @@ function dropItemStyles(tree: NodeTree) {
   }
 }
 
-const STRUCTURAL_STYLE = 'Lists and slots render no element of their own, so a style on one would show nowhere. Style the container around it to lay out its items, or an element inside it to style each one.';
-
 function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpResult {
   if (op.axis !== undefined && op.variant === undefined) fail('"axis" needs a "variant": name the option to style.');
   if (op.itemId !== undefined && op.variant !== undefined) fail('"itemId" styles one item of a placement; variant rules belong to the component definition and apply to every item.');
@@ -3188,7 +3189,7 @@ function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpResult {
   }
   const scope = styleScopeKey(op.scope, op.state);
   if (op.variant !== undefined) {
-    const v = variantStyles(state, op.owner, op.nodeId, op.variant, op.partId, op.axis);
+    const v = variantStyles(state, op.owner, op.nodeId, op.variant, op.partId, op.axis, op.value === null);
     v.styles![op.nodeId] ??= {};
     setStyle(v.styles![op.nodeId] as Record<string, Record<string, StyleValue>>, scope, op.property, op.value);
     if (!Object.keys(v.styles![op.nodeId]).length) delete v.styles![op.nodeId];
@@ -3262,7 +3263,7 @@ function nodeResetStyles(state: ProjectState, op: Op<'node.resetStyles'>): OpRes
     return {};
   }
   if (op.variant !== undefined) {
-    const v = variantStyles(state, op.owner, op.nodeId, op.variant, op.partId, op.axis);
+    const v = variantStyles(state, op.owner, op.nodeId, op.variant, op.partId, op.axis, true);
     const rules = v.styles![op.nodeId];
     if (rules && filtered) clearStyles(rules, op);
     if (rules && (!filtered || !Object.keys(rules).length)) delete v.styles![op.nodeId];

@@ -150,9 +150,11 @@ describe('marking a group and styling what is inside it', () => {
     s.components[def.id] = def;
     const list = def.tree!.nodes.rows;
     const at = { owner: { kind: 'component' as const, id: def.id }, nodeId: list.id, scope: 'base' };
-    rejects(() => apply(s, [{ type: 'node.setStyle', ...at, state: 'groupHover', property: 'opacity', value: 0.5 }]), /no element of its own/);
+    rejects(() => apply(s, [{ type: 'node.setStyle', ...at, state: 'groupHover', property: 'opacity', value: 0.5 }]), /render no element of their own/);
     // Clearing one a hand edit left there is still allowed.
-    expect(() => apply(s, [{ type: 'node.setStyle', ...at, state: 'groupHover', property: 'opacity', value: null }])).not.toThrow();
+    list.styles = { 'base:groupHover': { opacity: 0.5 } };
+    const cleared = apply(s, [{ type: 'node.setStyle', ...at, state: 'groupHover', property: 'opacity', value: null }]);
+    expect(cleared.components[def.id].tree!.nodes.rows.styles?.['base:groupHover']).toBeUndefined();
   });
 });
 

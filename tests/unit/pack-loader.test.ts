@@ -463,6 +463,13 @@ describe('loading a theme pack release', () => {
     ['a malformed sample-content mark on a list field (issue #1639)', (d) => editSampled(d, (props) => {
       (props.samplePlans.fields as Record<string, Record<string, unknown>>).name.sampleDefault = 1;
     }), /the field "name" of "samplePlans" is marked wrongly: sampleDefault must be true/],
+    ['styles on a list, which renders no element of its own (issue #3091)', (d) => edit(d, (m) => {
+      const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
+      hero.properties = { ...hero.properties, ...structuredClone(sampleProperties()) };
+      const root = hero.tree!.rootIds[0];
+      hero.tree!.nodes.plans = { id: 'plans', kind: 'repeat', list: { $prop: 'samplePlans' }, children: [], styles: { base: { layout: 'grid' } } } as never;
+      (hero.tree!.nodes[root] as { children: string[] }).children.push('plans');
+    }), /node "plans" is a list, which renders no element of its own, so it cannot have styles/],
     ['a WOFF2 file cut short', (d) => {
       const f = firstFont(d);
       replaceListed(d, f, readFileSync(join(d, f)).subarray(0, 200));

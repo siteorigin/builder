@@ -200,6 +200,11 @@ function checkTree(def: ComponentDefinition) {
     if (slot !== undefined && (typeof slot !== 'string' || !SAFE_ID.test(slot))) refuse(`${where}: node "${id}" has an unusable slot name.`);
     const divider = dividerProblem(n as GraphNode);
     if (divider) refuse(`${where}: node "${id}" ${divider}`);
+    // A list or a slot renders no element of its own, so styles on one would show nowhere, as project validation reports.
+    const structural = (n as GraphNode).kind === 'repeat' || (n as GraphNode).kind === 'slot';
+    if (structural && Object.hasOwn(n, 'styles')) refuse(`${where}: node "${id}" is a ${(n as GraphNode).kind === 'repeat' ? 'list' : 'slot'}, which renders no element of its own, so it cannot have styles. Style the element around it or inside it.`);
+    for (const a of Object.values(def.variantAxes ?? {}))
+      for (const o of Object.values(a.options ?? {})) if (structural && o.styles && Object.hasOwn(o.styles, id)) refuse(`${where}: a look styles node "${id}", a ${(n as GraphNode).kind === 'repeat' ? 'list' : 'slot'}, which renders no element of its own. Style the element around it or inside it.`);
     // A slot's fallback content is listed as its children, as an element's are.
     const kids = (n as { children?: unknown }).children;
     if (kids !== undefined && (!Array.isArray(kids) || kids.some((c) => typeof c !== 'string'))) refuse(`${where}: node "${id}" lists its children in something other than a list of element IDs.`);

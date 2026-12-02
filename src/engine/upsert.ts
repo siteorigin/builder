@@ -123,7 +123,7 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
   // The design's bindings were checked against the new schema above.
   moveToContract(state, def, op.properties, slots);
   // Styles go through node.setStyle, so each rule is checked and stored as one set by hand would be.
-  for (const n of op.nodes) if (n.styles) applyStyles(state, id, n.id, n.styles, helpers);
+  for (const n of op.nodes) if ('styles' in n && n.styles) applyStyles(state, id, n.id, n.styles, helpers);
   for (const [axis, a] of Object.entries(op.variantAxes ?? {}))
     for (const [option, o] of Object.entries(a.options)) for (const [nodeId, styles] of Object.entries(o.styles ?? {})) applyStyles(state, id, nodeId, styles, helpers, { variant: option, axis });
   if (before) settlePlacements(state, before, def, shownBefore);

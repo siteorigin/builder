@@ -2862,7 +2862,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
         )}
       </Section>
       {node.kind === 'repeat' || node.kind === 'slot' ? (
-        <UnstyledStructure node={node} id="prim-style" />
+        <UnstyledStructure node={node} id="prim-style" onClear={() => void applyOps([{ type: 'node.resetStyles', owner, nodeId: node.id }], forLabel(state, 'Clear styles', refTo(owner, node.id)))} />
       ) : (
       <Section title="Style" id="prim-style" level={LEVEL} scope={countStyles(node.styles) ? changes(countStyles(node.styles)) : undefined}>
         <StyleControls
@@ -3592,7 +3592,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
         />
       )}
       {node.kind === 'repeat' || node.kind === 'slot' ? (
-        <UnstyledStructure node={node} id="def-style" />
+        <UnstyledStructure node={node} id="def-style" onClear={() => void applyOps([{ type: 'node.resetStyles', owner, nodeId: node.id }], forLabel(state, 'Clear styles', refTo(owner, node.id)))} />
       ) : (
       <Section title="Style" id="def-style" level={LEVEL} scope={[look ? `${lookAxis!.label}: ${lookOption!.label}` : '', repeated ? `Every ${itemWord ?? 'item'}` : '', placements].filter(Boolean).join(' · ')}>
         <StyleTargetField def={def} target={look} disabledReason={lookable ? undefined : 'A look styles the elements inside this, not this itself.'} />
@@ -3698,15 +3698,20 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
 
 /**
  * The Style section of a list or a slot: each renders what it holds and no element of its own, so nothing styled on it
- * would show (#3091). It says where the styles go instead.
+ * would show (#3091). It says where the styles go instead, and clears any a hand edit left on it.
  */
-function UnstyledStructure({ node, id }: { node: GraphNode & { kind: 'repeat' | 'slot' }; id: string }) {
+function UnstyledStructure({ node, id, onClear }: { node: GraphNode & { kind: 'repeat' | 'slot' }; id: string; onClear: () => void }) {
   return (
     <Section title="Style" id={id} level={LEVEL}>
       <p className="faint insp-note">
         {node.kind === 'repeat' ? 'A list' : 'A slot'} shows what it holds with no element of its own, so it has no styles. Select the container around it to lay out its{' '}
         {node.kind === 'repeat' ? 'items' : 'content'}, or an element inside it to style that.
       </p>
+      {node.styles !== undefined && (
+        <button className="insp-mini" onClick={onClear}>
+          Clear the styles stored on it
+        </button>
+      )}
     </Section>
   );
 }

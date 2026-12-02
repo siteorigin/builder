@@ -46,7 +46,11 @@ describe('styles on a repeat (#3091)', () => {
     const damaged = structuredClone(s);
     (damaged.pages[s.site.homePageId].nodes[loop] as RepeatNode).styles = { base: { layout: 'grid', columns: 3 } };
     const cleared = run(damaged, { type: 'node.setStyle', owner: home(s), nodeId: loop, scope: 'base', property: 'columns', value: null } as EditOperation);
-    expect((cleared.pages[s.site.homePageId].nodes[loop] as RepeatNode).styles?.base?.columns).toBeUndefined();
+    expect((cleared.pages[s.site.homePageId].nodes[loop] as RepeatNode).styles).toEqual({ base: { layout: 'grid' } });
+    // Or all at once, as the Inspector's Clear does.
+    const reset = run(damaged, { type: 'node.resetStyles', owner: home(s), nodeId: loop } as EditOperation);
+    expect(reset.pages[s.site.homePageId].nodes[loop]).not.toHaveProperty('styles');
+    expect(errors(reset)).toEqual([]);
   });
 
   it('validation reports styles a hand edit leaves on a repeat', () => {
@@ -79,6 +83,7 @@ describe('styles on a repeat (#3091)', () => {
     const loop = Object.values(layout.nodes).find((n) => n.kind === 'repeat')!;
     expect(loop.styles).toBeUndefined();
     const section = layout.nodes[layout.rootIds[0]];
+    expect(section.kind === 'element' && section.children).toEqual([loop.id]);
     expect(section.styles?.base).toMatchObject({ layout: 'stack', gap: { token: 'space.xl' } });
     expect(errors(s)).toEqual([]);
   });
