@@ -1167,6 +1167,8 @@ export class Controller {
    */
   private endpointPrint: { session: ProjectSession; parts: WebsitePrint } | null = null;
   private endpointReads: Promise<unknown> = Promise.resolve();
+  /** The read of the endpoints waiting for the one under way, which every later ask for that project joins. */
+  private endpointQueued: { session: ProjectSession; read: Promise<void> } | null = null;
   private endpointTimer: NodeJS.Timeout | null = null;
   /**
    * What the open project's bound targets are and were last published with (#2649), once read for this opening. Reads
@@ -11549,8 +11551,11 @@ export class Controller {
    * what was last read.
    */
   private readEndpoints(s: ProjectSession): Promise<void> {
+    // A read not yet begun sees every change made before it begins: asks meanwhile join it, so they never pile up.
+    if (this.endpointQueued?.session === s) return this.endpointQueued.read;
     const read = this.endpointReads
       .then(async () => {
+        if (this.endpointQueued?.read === read) this.endpointQueued = null;
         if (this.session !== s || !this.websiteBaseline) return;
         // Only the files a website export copies: one it leaves out (in a private or .tmp folder) is never built.
         const found = await endpointDigests(s.dir, (abs) => sourcePathKept(s.dir, abs)).catch(() => null);
@@ -11563,6 +11568,7 @@ export class Controller {
         if (JSON.stringify(this.unexported(s)) !== before) this.broadcast();
       })
       .catch(() => undefined);
+    this.endpointQueued = { session: s, read };
     this.endpointReads = read;
     return read;
   }
@@ -12109,6 +12115,7 @@ export class Controller {
     this.websiteBaseline = null;
     this.unexportedFor = null;
     this.endpointPrint = null;
+    this.endpointQueued = null;
     if (this.endpointTimer) clearTimeout(this.endpointTimer);
     this.endpointTimer = null;
     this.publishState = null;

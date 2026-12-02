@@ -21,6 +21,8 @@ const API_FOLDER = 'src/routes/api';
 const MAX_DEPTH = 12;
 /** How deep below src/routes the digests of a website export look (endpointDigests): every endpoint it builds with. */
 const MAX_EXPORT_DEPTH = 64;
+/** How many endpoint files a website export's print holds at most (#3052): past that they are not known, so its record stays small. */
+const MAX_DIGESTED = 5000;
 export const MAX_LISTED = 500;
 
 /** The hash an endpoint's text is known by, so a save can tell it was not changed meanwhile. */
@@ -120,7 +122,7 @@ export async function endpointDigests(dir: string, kept?: (abs: string) => boole
     if (problem) return null;
   }
   const { files, complete } = await endpointFiles(dir, { all: true, ...(kept ? { kept } : {}) });
-  if (!complete) return null;
+  if (!complete || files.length > MAX_DIGESTED) return null;
   const found: EndpointDigest[] = [];
   for (const file of files) {
     let at: ReturnType<typeof lookPlain>;
