@@ -69,6 +69,8 @@ export function holdingState(live: ProjectState): ProjectState {
     markdownMirrors: _mirrors,
     webmcp: _webmcp,
     noindex: _noindex,
+    // Nothing is sold while the site is held: its holding page has no cart.
+    shopify: _shopify,
     ...site
   } = live.site;
   // Hidden from search engines as the holding modes say, on unless the author turned it off; Public's is the project's.

@@ -1,0 +1,669 @@
+import type { ProjectState } from '@shared/types';
+import { isShopifyConnection, type ShopifyConnection } from '@shared/shopify/connection';
+import { runsOnNode } from '@shared/deploy-target';
+import { siteMount } from '@shared/public-url';
+import { stableHash } from '@shared/ids';
+import { VISITOR_TEXT_KEYS } from '@shared/visitor-text';
+
+/**
+ * The buyer's cart on a website connected to a Shopify store (#3221): one cart every page shares, a Cart button in the
+ * shared header with the number of items in it, a slide-over Cart drawer, a /cart/ page, and the handoff to Shopify's
+ * own checkout. The cart itself is the Shopify library's (src/shared/shopify/cart.ts); this writes the website's side:
+ *
+ * - RUNTIME_DIR/shopify-cart.svelte.js: the cart of each page, made once by the layout and shared through Svelte's
+ *   context, for the header, the drawer, the /cart/ page and the store's product components alike (getShopifyCart());
+ * - the drawer, and what it shows (also the /cart/ page's);
+ * - on a website with a server, an endpoint that keeps the cart's ID in an HttpOnly cookie, so the browser's code never
+ *   holds it; a static website keeps it in the browser's storage, under a key of its own.
+ *
+ * The editor's preview has a cart of its own (its own key, in the browser, whatever the site runs on) and never checks
+ * out; nor does a Mock.shop demo store, whose checkout is labelled a demo.
+ */
+
+export const SHOPIFY_CART_FILE = 'shopify-cart.svelte.js';
+export const CART_DRAWER_FILE = 'ShopifyCartDrawer.svelte';
+export const CART_CONTENTS_FILE = 'ShopifyCartContents.svelte';
+/** The cart page, at /cart/ on a site that sells, unless one of the site's own pages is there. */
+export const CART_PAGE_FILE = 'src/routes/cart/+page.svelte';
+export const CART_ROUTE = '/cart/';
+/** The endpoint of a website with a server that keeps the cart's ID. */
+export const CART_ENDPOINT_FILE = 'src/routes/api/siteorigin/cart/+server.js';
+export const CART_ENDPOINT = '/api/siteorigin/cart';
+/** The drawer's ID, which the header's Cart button names as what it opens. */
+export const CART_DRAWER_ID = 'so-cart';
+
+/** The visitor text the cart says, which only a site that sells is given. */
+export const CART_TEXT_KEYS: readonly string[] = VISITOR_TEXT_KEYS.filter((k) => k.startsWith('cart'));
+
+/** The site's Shopify connection, while it can be used: a site with one sells, and has the cart. */
+export const shopifyConnectionOf = (state: ProjectState): ShopifyConnection | null => (isShopifyConnection(state.site.shopify) ? state.site.shopify : null);
+
+/** Whether the site sells from a Shopify store, and so has the cart. */
+export const sellsOnline = (state: ProjectState): boolean => shopifyConnectionOf(state) !== null;
+
+/** The connection as the website's code holds it: what the check let through, and nothing else. */
+function publicConnection(c: ShopifyConnection): ShopifyConnection {
+  return { connectionId: c.connectionId, provider: 'shopify', mode: c.mode, shopDomain: c.shopDomain, apiVersion: c.apiVersion, ...(c.publicToken ? { publicToken: c.publicToken } : {}), ...(c.market ? { market: { country: c.market.country, language: c.market.language } } : {}) };
+}
+
+/**
+ * Where a static website's browser keeps the cart's ID: one key per project, the path it is published under and the
+ * store, so a staging copy at another path of the same origin, or another store, never shares the buyer's cart. The
+ * editor's preview keeps its own, apart from any published copy's.
+ */
+export function cartStorageKey(state: ProjectState, preview: boolean): string {
+  const c = shopifyConnectionOf(state);
+  return `so-cart${preview ? '-preview' : ''}:${state.manifest.projectId}:${siteMount(state.site)}:${c ? `${c.connectionId}@${c.shopDomain}` : ''}`;
+}
+
+/** The cookie a website with a server keeps the cart's ID in: named for the project and the store, as the key is. */
+export const cartCookieName = (state: ProjectState): string => `so-cart-${stableHash(cartStorageKey(state, false))}`;
+
+/** Whether this website keeps the cart's ID on its server: a published website with a server. */
+export const keepsCartOnServer = (state: ProjectState, instrument: boolean): boolean => !instrument && sellsOnline(state) && runsOnNode(state.site);
+
+/**
+ * What the layout gives the cart (provideShopifyCart), as JavaScript source: the store, where the ID is kept, how
+ * checkout goes, and the cart page's address. `resolve` is $app/paths', in scope in the layout.
+ */
+export function cartConfigJs(state: ProjectState, instrument: boolean, cartPage: boolean): string {
+  const c = shopifyConnectionOf(state)!;
+  const checkout = instrument ? 'preview' : c.mode === 'mock' ? 'demo' : 'live';
+  const endpoint = keepsCartOnServer(state, instrument) ? `resolve(${JSON.stringify(CART_ENDPOINT)})` : 'null';
+  return `{ connection: ${JSON.stringify(publicConnection(c))}, storageKey: ${JSON.stringify(cartStorageKey(state, instrument))}, endpoint: ${endpoint}, checkout: ${JSON.stringify(checkout)}, cartPage: ${cartPage ? `resolve(${JSON.stringify(CART_ROUTE)})` : 'null'} }`;
+}
+
+/**
+ * The cart's rules, appended to site.css: the header's Cart button (sized and placed as the Light/Dark switch is, just
+ * before it), the drawer, and what it and the /cart/ page show. They add no weight (`:where`), so a theme's own win.
+ */
+export const SHOPIFY_CART_CSS = `/* The cart (runtime/${SHOPIFY_CART_FILE}): the header's Cart button, the drawer and the /cart/ page. */
+:where(.so-cart-button) { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; margin-inline-start: auto; padding: 0; border: 0; border-radius: var(--so-radius-md, 8px); background: transparent; color: inherit; cursor: pointer; }
+:where(.so-cart-button + .so-theme-toggle) { margin-inline-start: 0; }
+:where(.so-cart-button:hover) { background: color-mix(in srgb, currentColor 8%, transparent); }
+:where(.so-cart-button:focus-visible) { outline: 2px solid var(--so-color-focus, Highlight); outline-offset: 2px; }
+:where(.so-cart-button svg) { width: 22px; height: 22px; }
+:where(.so-cart-button__count) { position: absolute; inset-block-start: 2px; inset-inline-end: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--so-btn-bg, var(--so-color-text, CanvasText)); color: var(--so-btn-fg, var(--so-color-background, Canvas)); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
+:where(.so-cart-button__count:empty) { display: none; }
+:where(.so-cart-drawer) { position: fixed; inset: 0 0 0 auto; width: min(26rem, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; margin-inline-start: auto; padding: 0; border: 0; background: var(--so-color-background, Canvas); color: var(--so-color-text, CanvasText); box-shadow: 0 0 2rem rgb(0 0 0 / 0.2); }
+:where(.so-cart-drawer::backdrop) { background: rgb(0 0 0 / 0.4); }
+:where(.so-cart-drawer__panel) { display: flex; flex-direction: column; min-height: 100%; }
+:where(.so-cart-drawer__head) { display: flex; align-items: center; justify-content: space-between; gap: var(--so-space-sm, 0.75rem); padding: var(--so-space-sm, 0.75rem) var(--so-space-md, 1rem); border-block-end: 1px solid var(--so-border-default, color-mix(in srgb, currentColor 20%, transparent)); }
+:where(.so-cart-drawer__title) { margin: 0; font-size: 1.25rem; }
+:where(.so-cart-drawer__close) { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: var(--so-radius-md, 8px); background: transparent; color: inherit; cursor: pointer; }
+:where(.so-cart-drawer__close svg) { width: 20px; height: 20px; }
+:where(.so-cart-drawer .so-cart) { flex: 1; padding: var(--so-space-md, 1rem); }
+:where(.so-cart) { display: flex; flex-direction: column; gap: var(--so-space-md, 1rem); }
+:where(.so-cart-page) { max-width: 48rem; margin-inline: auto; padding: var(--so-space-lg, 2rem) var(--so-space-md, 1rem); }
+:where(.so-cart__notice) { margin: 0; padding: 0.5rem 0.75rem; border-inline-start: 3px solid currentColor; background: color-mix(in srgb, currentColor 6%, transparent); }
+:where(.so-cart__empty, .so-cart__note) { margin: 0; color: color-mix(in srgb, currentColor 75%, transparent); }
+:where(.so-cart__lines) { display: flex; flex-direction: column; gap: var(--so-space-md, 1rem); margin: 0; padding: 0; list-style: none; }
+:where(.so-cart__line) { display: grid; grid-template-columns: 4rem 1fr; gap: var(--so-space-sm, 0.75rem); }
+:where(.so-cart__image) { display: block; width: 4rem; height: 4rem; border-radius: var(--so-radius-md, 8px); background: color-mix(in srgb, currentColor 8%, transparent); object-fit: cover; }
+:where(.so-cart__details) { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+:where(.so-cart__title, .so-cart__variant, .so-cart__price) { margin: 0; }
+:where(.so-cart__title) { font-weight: 600; }
+:where(.so-cart__variant) { font-size: 0.875rem; color: color-mix(in srgb, currentColor 75%, transparent); }
+:where(.so-cart__actions) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--so-space-sm, 0.75rem); }
+:where(.so-cart__quantity) { display: inline-flex; align-items: center; border: 1px solid var(--so-border-default, color-mix(in srgb, currentColor 25%, transparent)); border-radius: var(--so-radius-md, 8px); }
+:where(.so-cart__quantity button, .so-cart__remove, .so-cart__code button) { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+:where(.so-cart__remove) { display: inline-flex; align-items: center; justify-content: center; border-radius: var(--so-radius-md, 8px); }
+:where(.so-cart__count) { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+:where(.so-cart__discount) { display: flex; flex-wrap: wrap; align-items: end; gap: var(--so-space-xs, 0.5rem); }
+:where(.so-cart__discount label) { flex: 1 0 100%; font-size: 0.875rem; }
+:where(.so-cart__discount input) { flex: 1 1 10rem; min-height: 44px; padding: 0.5rem 0.75rem; border: 1px solid var(--so-border-default, color-mix(in srgb, currentColor 30%, transparent)); border-radius: var(--so-radius-md, 8px); background: transparent; color: inherit; font: inherit; }
+:where(.so-cart__codes) { display: flex; flex-wrap: wrap; gap: var(--so-space-xs, 0.5rem); margin: 0; padding: 0; list-style: none; }
+:where(.so-cart__code) { display: inline-flex; align-items: center; gap: 0.25rem; padding-inline-start: 0.75rem; border-radius: 999px; background: color-mix(in srgb, currentColor 8%, transparent); }
+:where(.so-cart__code--refused) { text-decoration: line-through; }
+:where(.so-cart__totals) { display: grid; gap: 0.25rem; margin: 0; }
+:where(.so-cart__totals div) { display: flex; justify-content: space-between; gap: var(--so-space-sm, 0.75rem); }
+:where(.so-cart__totals dt, .so-cart__totals dd) { margin: 0; }
+:where(.so-cart__totals .so-cart__total) { font-size: 1.125rem; font-weight: 600; }
+:where(.so-cart__checkout) { width: 100%; min-height: 48px; }
+:where(.so-cart button:focus-visible, .so-cart a:focus-visible, .so-cart input:focus-visible, .so-cart-drawer__close:focus-visible) { outline: 2px solid var(--so-color-focus, Highlight); outline-offset: 2px; }
+:where(.so-cart button:disabled) { cursor: not-allowed; opacity: 0.55; }
+@media (prefers-reduced-motion: no-preference) { :where(.so-cart-drawer[open]) { animation: so-cart-in 0.2s ease-out; } }
+@keyframes so-cart-in { from { transform: translateX(100%); } }
+:where(:dir(rtl) .so-cart-drawer[open]) { animation-name: so-cart-in-rtl; }
+@keyframes so-cart-in-rtl { from { transform: translateX(-100%); } }
+@media print { .so-cart-button, .so-cart-drawer { display: none !important; } }
+`;
+
+/**
+ * The cart's module, as plain portable source: the cart each page shares (provideShopifyCart, getShopifyCart), the
+ * header's Cart button (startCartButton), and the words for what the cart tells the buyer (cartNoticeText).
+ */
+export const SHOPIFY_CART_JS = `// Generated by SiteOrigin Builder. Do not edit: changes are overwritten.
+/**
+ * The buyer's cart, which every page of the website shares (#3221). The layout makes it once (provideShopifyCart),
+ * and every component on the page reaches it with getShopifyCart() while it starts: the header's Cart button, the
+ * drawer, the /cart/ page, and the store's product components. Its changes go to Shopify one at a time, in the order
+ * they were asked for (../shopify/cart.ts), and \`cart.state\` is always the cart Shopify last answered with.
+ *
+ * A product component adds to it from a click:
+ *
+ *	const cart = getShopifyCart();
+ *	async function add() {
+ *		const outcome = await cart.add(variantId, quantity);
+ *		if (outcome.ok) cart.show();
+ *	}
+ *
+ * The cart's ID never reaches this code on a website with a server: its endpoint keeps it in an HttpOnly cookie. A
+ * static website keeps it, and only it, in the browser's storage.
+ */
+import { getContext, onMount, setContext } from 'svelte';
+import { cartController, cartService, createStorefrontClient, StorefrontError } from '../shopify/index';
+import { fill } from './visitor-text.js';
+
+const KEY = Symbol.for('siteorigin.shopify-cart');
+
+/** The cart of the page, or undefined on a site that sells nothing. Called while a component starts. */
+export function getShopifyCart() {
+	return getContext(KEY);
+}
+
+const START = Object.freeze({ ready: false, cart: null, pending: 0, stale: false, checkingOut: false, notice: null, revision: 0 });
+const NOT_YET = Object.freeze({ ok: false, reason: 'failed', messages: [] });
+
+/** Where the browser keeps the cart's ID: in its storage, or for this page alone where storage is refused. */
+function storedId(key) {
+	let kept = null;
+	return {
+		get() {
+			try {
+				return localStorage.getItem(key);
+			} catch {
+				return kept;
+			}
+		},
+		set(id) {
+			kept = id;
+			try {
+				localStorage.setItem(key, id);
+			} catch {
+				// Storage the browser refuses: the cart lasts for this page.
+			}
+		},
+		clear() {
+			kept = null;
+			try {
+				localStorage.removeItem(key);
+			} catch {
+				// As above.
+			}
+		}
+	};
+}
+
+const KINDS = new Set(['aborted', 'timeout', 'network', 'throttled', 'security-rejection', 'unauthorized', 'shop-unavailable', 'not-found', 'server', 'http', 'graphql', 'invalid-response']);
+
+/** The cart's commands, sent to the website's own endpoint, which keeps the cart's ID. */
+function endpointRunner(endpoint) {
+	return async (command) => {
+		let response;
+		try {
+			response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(command), credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(20000) });
+		} catch (e) {
+			throw new StorefrontError(e && e.name === 'TimeoutError' ? 'timeout' : 'network', 'Cart', 'The cart could not be reached.');
+		}
+		let body = null;
+		try {
+			body = await response.json();
+		} catch {
+			body = null;
+		}
+		if (response.ok && body && typeof body === 'object' && 'cart' in body) return body;
+		const kind = body && KINDS.has(body.error) ? body.error : response.status >= 500 ? 'server' : response.status === 429 ? 'throttled' : response.ok ? 'invalid-response' : 'http';
+		throw new StorefrontError(kind, 'Cart', 'The cart could not be changed.');
+	};
+}
+
+/**
+ * Makes the page's cart and shares it with every component inside the layout: called once, while the layout starts.
+ * It reads the buyer's cart once the page runs in the browser, and keeps up with it as the buyer comes back to the
+ * page (Back from checkout, another tab).
+ */
+export function provideShopifyCart(config) {
+	let state = $state.raw(START);
+	let open = $state(false);
+	let controller = null;
+	const call = (f) => (controller ? f(controller) : Promise.resolve(NOT_YET));
+	const cart = {
+		/** The cart as Shopify last answered with it, and what is waiting (see ../shopify/cart.ts, CartState). */
+		get state() {
+			return state;
+		},
+		/** Whether the drawer is open. */
+		get isOpen() {
+			return open;
+		},
+		/** Whether checkout can be asked for now: a whole cart with items, nothing waiting. */
+		get canCheckout() {
+			return !!controller && controller.canCheckout(state);
+		},
+		/** How checkout goes: 'live' (Shopify's), 'demo' (a Mock.shop store's, simulated) or 'preview' (none, in the editor). */
+		checkoutMode: config.checkout,
+		/** The cart page's address, or null when the site has a page of its own there. */
+		cartPage: config.cartPage,
+		add: (merchandiseId, quantity = 1) => call((c) => c.add(merchandiseId, quantity)),
+		setQuantity: (lineId, quantity) => call((c) => c.setQuantity(lineId, quantity)),
+		changeQuantity: (lineId, delta) => call((c) => c.changeQuantity(lineId, delta)),
+		remove: (lineId) => call((c) => c.remove(lineId)),
+		setDiscountCodes: (codes) => call((c) => c.setDiscountCodes(codes)),
+		setBuyerIdentity: (identity) => call((c) => c.setBuyerIdentity(identity)),
+		refresh: () => call((c) => c.refresh()),
+		checkout: () => call((c) => c.checkout()),
+		show() {
+			open = true;
+		},
+		hide() {
+			open = false;
+		}
+	};
+	setContext(KEY, cart);
+	onMount(() => {
+		const run = config.endpoint
+			? endpointRunner(config.endpoint)
+			: cartService(createStorefrontClient(config.connection), storedId(config.storageKey), { connection: config.connection, siteHost: location.hostname });
+		controller = cartController({ run, checkout: config.checkout, navigate: (url) => location.assign(url) });
+		const own = controller;
+		const stop = own.subscribe((s) => (state = s));
+		own.restore();
+		// The cart changed in another tab of the site (a static website's storage says so), or the buyer comes back to
+		// this one: read it again.
+		const stored = (event) => {
+			if (event.key !== null && event.key !== config.storageKey) return;
+			try {
+				if (event.storageArea !== localStorage) return;
+			} catch {
+				return;
+			}
+			own.refresh();
+		};
+		const shown = () => {
+			if (document.visibilityState === 'visible') own.refresh();
+		};
+		// Back from checkout to a page the browser kept: the cart may have been checked out.
+		const returned = (event) => {
+			if (event.persisted) own.resume();
+		};
+		if (!config.endpoint) addEventListener('storage', stored);
+		document.addEventListener('visibilitychange', shown);
+		addEventListener('pageshow', returned);
+		return () => {
+			removeEventListener('storage', stored);
+			document.removeEventListener('visibilitychange', shown);
+			removeEventListener('pageshow', returned);
+			stop();
+			own.dispose();
+			if (controller === own) controller = null;
+		};
+	});
+	return cart;
+}
+
+/** What the cart tells the buyer of \`notice\` (CartState's), in the page's words \`text\`; empty for none. */
+export function cartNoticeText(notice, text) {
+	if (!notice) return '';
+	switch (notice.kind) {
+		case 'added':
+			return text.cartAdded;
+		case 'updated':
+			return text.cartUpdated;
+		case 'removed':
+			return text.cartRemoved;
+		case 'expired':
+			return text.cartExpired;
+		case 'unconfirmed':
+			return text.cartUnconfirmed;
+		case 'incomplete':
+			return text.cartIncomplete;
+		case 'checkout-failed':
+			return text.cartCheckoutFailed;
+		case 'demo-checkout':
+			return text.cartDemoNote;
+		case 'preview-checkout':
+			return text.cartPreviewNote;
+		case 'discount-applied':
+			return notice.codes.map((code) => fill(text.cartDiscountApplied, { code })).join(' ');
+		case 'discount-refused':
+			return notice.codes.map((code) => fill(text.cartDiscountRefused, { code })).join(' ');
+		case 'refused':
+		case 'warning':
+			return notice.messages.join(' ') || text.cartFailed;
+		default:
+			return text.cartFailed;
+	}
+}
+
+const ICON =
+	'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+	'<path d="M5 8h14l-1.2 12H6.2L5 8z" /><path d="M9 8V7a3 3 0 0 1 6 0v1" />' +
+	'</svg>';
+
+/** The shared header: the first header landmark before the page's main content. A page's own header is inside it. */
+function sharedHeader() {
+	const main = document.getElementById('main');
+	for (const el of document.querySelectorAll('header, [role="banner"]')) {
+		if (!main || (!main.contains(el) && el.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING)) return el;
+	}
+	return null;
+}
+
+/**
+ * Puts the Cart button in the shared header, with the number of items in the cart, and keeps it there; \`label(n)\`
+ * gives its name for n items in the language of the page. It opens the drawer. The returned function takes it away.
+ * Nothing shows on a page without the header.
+ */
+export function startCartButton(cart, label) {
+	const button = document.createElement('button');
+	button.type = 'button';
+	button.className = 'so-cart-button';
+	button.setAttribute('aria-haspopup', 'dialog');
+	button.setAttribute('aria-controls', ${JSON.stringify(CART_DRAWER_ID)});
+	button.innerHTML = ICON + '<span class="so-cart-button__count" aria-hidden="true"></span>';
+	const count = button.lastChild;
+	// In a header with a brand row, it sits just before the Light/Dark switch, else before the phone menu button;
+	// otherwise at the end. Each keeps its own place, so neither moves the other.
+	const place = () => {
+		const header = sharedHeader();
+		if (!header) return button.remove();
+		const row = header.querySelector('.so-header__inner');
+		const next = row?.querySelector(':scope > .so-theme-toggle') ?? row?.querySelector(':scope > .so-header__menu');
+		if (row && next) {
+			if (button.nextElementSibling !== next) row.insertBefore(button, next);
+		} else if (!header.contains(button)) (row ?? header).append(button);
+	};
+	place();
+	// A header drawn afresh takes the button with it: it goes into the new one.
+	const watch = new MutationObserver(() => {
+		if (!button.isConnected) place();
+	});
+	watch.observe(document.body, { childList: true, subtree: true });
+	const press = () => cart.show();
+	button.addEventListener('click', press);
+	// The count and the name follow the cart; the page's own state is only read here, never written.
+	const stop = $effect.root(() => {
+		$effect(() => {
+			const n = cart.state.cart?.totalQuantity ?? 0;
+			button.setAttribute('aria-label', label(n));
+			button.setAttribute('aria-expanded', String(cart.isOpen));
+			count.textContent = n > 99 ? '99+' : n > 0 ? String(n) : '';
+		});
+	});
+	return () => {
+		stop();
+		watch.disconnect();
+		button.removeEventListener('click', press);
+		button.remove();
+	};
+}
+`;
+
+const REMOVE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>';
+const CLOSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>';
+
+/**
+ * The drawer: a modal dialog the header's Cart button opens, which keeps focus inside it while open (the browser's own
+ * modal dialog), closes with Escape, the close button or a press outside it, and gives focus back to what opened it.
+ * What the cart says goes to one live region, always on the page, so a buyer adding from a product hears it with the
+ * drawer closed. Its contents are drawn only while it is open.
+ */
+export function cartDrawerSvelte(): string {
+  return `<script>
+	import { afterNavigate } from '$app/navigation';
+	import CartContents from './${CART_CONTENTS_FILE}';
+	import { cartNoticeText } from './${SHOPIFY_CART_FILE}';
+	import { visitorText } from './visitor-text.js';
+	let { cart } = $props();
+	const text = visitorText();
+	let dialog = $state();
+	/** What had focus when the drawer opened, to give it back. */
+	let opener = null;
+	// The drawer follows the cart's isOpen; the dialog's own close (Escape) tells the cart in turn.
+	$effect(() => {
+		if (!dialog) return;
+		if (cart.isOpen && !dialog.open) {
+			opener = document.activeElement;
+			dialog.showModal();
+		} else if (!cart.isOpen && dialog.open) dialog.close();
+	});
+	function closed() {
+		cart.hide();
+		const back = opener && opener.isConnected ? opener : document.querySelector('.so-cart-button');
+		opener = null;
+		back?.focus?.();
+	}
+	// A press on the backdrop, outside the panel, closes it.
+	const outside = (event) => {
+		if (event.target === dialog) cart.hide();
+	};
+	// Another page closes it; the cart stays as it is.
+	afterNavigate(() => cart.hide());
+	// Each new notice is said once, even the same words again.
+	let said = $state('');
+	let last = null;
+	let again = false;
+	$effect(() => {
+		const notice = cart.state.notice;
+		if (notice === last) return;
+		last = notice;
+		again = !again;
+		said = cartNoticeText(notice, text()) + (again ? '\\u00a0' : '');
+	});
+</script>
+
+<p class="so-visually-hidden" role="status">{said}</p>
+<dialog bind:this={dialog} id="${CART_DRAWER_ID}" class="so-cart-drawer" aria-labelledby="${CART_DRAWER_ID}-title" onclose={closed} onclick={outside}>
+	<div class="so-cart-drawer__panel">
+		<div class="so-cart-drawer__head">
+			<h2 id="${CART_DRAWER_ID}-title" class="so-cart-drawer__title">{text().cart}</h2>
+			<button type="button" class="so-cart-drawer__close" aria-label={text().cartClose} onclick={() => cart.hide()}>${CLOSE_ICON}</button>
+		</div>
+		{#if cart.isOpen}
+			<CartContents {cart} />
+		{/if}
+	</div>
+</dialog>
+`;
+}
+
+/**
+ * What the drawer and the /cart/ page show: every line (its picture, product, variant, quantity with − and +, total
+ * and a Remove button), the discount codes and whether each applies, Shopify's own subtotal and total, and Checkout.
+ * Checkout waits while a change does; a demo store's says it is a demo.
+ */
+export function cartContentsSvelte(): string {
+  return `<script>
+	import { formatMoney } from '../shopify/index';
+	import { cartNoticeText } from './${SHOPIFY_CART_FILE}';
+	import { fill, visitorText } from './visitor-text.js';
+	/** \`page\`: on the /cart/ page itself, which needs no link to it. */
+	let { cart, page = false } = $props();
+	const text = visitorText();
+	const view = $derived(cart.state.cart);
+	const lines = $derived(view?.lines ?? []);
+	const notice = $derived(cartNoticeText(cart.state.notice, text()));
+	/** An amount in the page's language, as Shopify gives it. */
+	const money = (m) => formatMoney(m, document.documentElement.lang || undefined);
+	/** A small copy of a picture from Shopify's CDN. */
+	function thumb(url) {
+		try {
+			const u = new URL(url);
+			u.searchParams.set('width', '128');
+			return u.href;
+		} catch {
+			return url;
+		}
+	}
+	const named = (line) => (line.variantTitle ? line.productTitle + ' (' + line.variantTitle + ')' : line.productTitle);
+	let code = $state('');
+	async function apply(event) {
+		event.preventDefault();
+		const typed = code.trim();
+		if (!typed || !view) return;
+		const codes = view.discountCodes.map((d) => d.code).filter((c) => c.toLowerCase() !== typed.toLowerCase());
+		const outcome = await cart.setDiscountCodes([...codes, typed]);
+		if (outcome.ok) code = '';
+	}
+	const drop = (gone) => cart.setDiscountCodes(view.discountCodes.map((d) => d.code).filter((c) => c !== gone));
+</script>
+
+<div class="so-cart" aria-busy={cart.state.pending > 0}>
+	{#if notice}
+		<p class="so-cart__notice">{notice}</p>
+	{/if}
+	{#if cart.state.stale}
+		<button type="button" class="so-cart__retry" onclick={() => cart.refresh()}>{text().cartRetry}</button>
+	{/if}
+	{#if !cart.state.ready}
+		<p class="so-cart__empty">{text().cartLoading}</p>
+	{:else if !lines.length}
+		<p class="so-cart__empty">{text().cartEmpty}</p>
+	{:else}
+		<ul class="so-cart__lines">
+			{#each lines as line (line.id)}
+				<li class="so-cart__line">
+					{#if line.image}
+						<img class="so-cart__image" src={thumb(line.image.url)} alt="" width="64" height="64" loading="lazy" />
+					{:else}
+						<span class="so-cart__image" aria-hidden="true"></span>
+					{/if}
+					<div class="so-cart__details">
+						<p class="so-cart__title">{line.productTitle}</p>
+						{#if line.variantTitle}
+							<p class="so-cart__variant">{line.variantTitle}</p>
+						{/if}
+						<p class="so-cart__price">{money(line.total)}</p>
+						<div class="so-cart__actions">
+							<div class="so-cart__quantity" role="group" aria-label={fill(text().cartQuantity, { item: named(line) })}>
+								<button type="button" aria-label={fill(text().cartDecrease, { item: named(line) })} disabled={cart.state.checkingOut} onclick={() => cart.changeQuantity(line.id, -1)}>−</button>
+								<span class="so-cart__count">{line.quantity}</span>
+								<button type="button" aria-label={fill(text().cartIncrease, { item: named(line) })} disabled={cart.state.checkingOut} onclick={() => cart.changeQuantity(line.id, 1)}>+</button>
+							</div>
+							<button type="button" class="so-cart__remove" aria-label={fill(text().cartRemove, { item: named(line) })} disabled={cart.state.checkingOut} onclick={() => cart.remove(line.id)}>${REMOVE_ICON}</button>
+						</div>
+					</div>
+				</li>
+			{/each}
+		</ul>
+		<form class="so-cart__discount" onsubmit={apply}>
+			<label for="so-cart-code{page ? '-page' : ''}">{text().cartDiscountLabel}</label>
+			<input id="so-cart-code{page ? '-page' : ''}" bind:value={code} autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="255" />
+			<button type="submit" class="so-btn so-btn--secondary" disabled={cart.state.checkingOut}>{text().cartDiscountApply}</button>
+		</form>
+		{#if view.discountCodes.length}
+			<ul class="so-cart__codes">
+				{#each view.discountCodes as d (d.code)}
+					<li class={['so-cart__code', !d.applicable && 'so-cart__code--refused']}>
+						<span>{d.code}</span>
+						<button type="button" aria-label={fill(text().cartDiscountRemove, { code: d.code })} onclick={() => drop(d.code)}>×</button>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		<dl class="so-cart__totals">
+			<div>
+				<dt>{text().cartSubtotal}</dt>
+				<dd>{money(view.subtotal)}{#if view.subtotalEstimated}{' '}<span class="so-cart__estimate">({text().cartEstimated})</span>{/if}</dd>
+			</div>
+			<div class="so-cart__total">
+				<dt>{text().cartTotal}</dt>
+				<dd>{money(view.total)}{#if view.totalEstimated}{' '}<span class="so-cart__estimate">({text().cartEstimated})</span>{/if}</dd>
+			</div>
+		</dl>
+		<p class="so-cart__note">{text().cartTaxNote}</p>
+		{#if cart.checkoutMode === 'demo'}
+			<p class="so-cart__note">{text().cartDemoNote}</p>
+		{/if}
+		<button type="button" class="so-btn so-btn--primary so-cart__checkout" disabled={!cart.canCheckout} onclick={() => cart.checkout()}>{cart.checkoutMode === 'demo' ? text().cartDemoCheckout : text().cartCheckout}</button>
+	{/if}
+	{#if !page && cart.cartPage}
+		<a class="so-cart__page" href={cart.cartPage}>{text().cartViewCart}</a>
+	{/if}
+</div>
+`;
+}
+
+/** The /cart/ page: the cart as the drawer shows it, kept out of search engines' results. */
+export function cartPageSvelte(): string {
+  return `<!-- Generated by SiteOrigin Builder. The buyer's cart (#3221), on a site connected to a Shopify store. -->
+<script>
+	import { getShopifyCart } from '../../lib/siteorigin/runtime/${SHOPIFY_CART_FILE}';
+	import CartContents from '../../lib/siteorigin/runtime/${CART_CONTENTS_FILE}';
+	import { visitorText } from '../../lib/siteorigin/runtime/visitor-text.js';
+	const cart = getShopifyCart();
+	const text = visitorText();
+</script>
+
+<svelte:head>
+	<title>{text().cart}</title>
+	<meta name="robots" content="noindex" />
+</svelte:head>
+
+<section class="so-cart-page">
+	<h1>{text().cart}</h1>
+	{#if cart}
+		<CartContents {cart} page />
+	{/if}
+</section>
+`;
+}
+
+/**
+ * The endpoint of a website with a server that keeps the cart's ID (POST, JSON): it takes one of the cart's commands
+ * (parseCartCommand), from a page of the same website alone, runs it against the store with the ID from its cookie,
+ * and answers with the cart as the buyer sees it, never the ID. The cookie is HttpOnly, Secure (but on
+ * http://localhost), SameSite=Lax, and sent to this endpoint alone; it lasts 30 days from the cart's last change, as a
+ * cart does at Shopify.
+ */
+export function cartEndpointJs(state: ProjectState): string {
+  const connection = publicConnection(shopifyConnectionOf(state)!);
+  return `// Generated by SiteOrigin Builder. Do not edit: changes are overwritten.
+// The buyer's cart (#3221): runs one command of the cart (../../../../lib/siteorigin/shopify/cart.ts) for a page of
+// this website, keeping the cart's ID in an HttpOnly cookie the page's code never reads.
+import { json } from '@sveltejs/kit';
+import { cartService, createStorefrontClient, parseCartCommand, StorefrontError } from '../../../../lib/siteorigin/shopify/index';
+
+export const prerender = false;
+export const trailingSlash = 'never';
+
+const CONNECTION = ${JSON.stringify(connection)};
+const COOKIE = ${JSON.stringify(cartCookieName(state))};
+/** The largest command, in characters. */
+const MAX_BODY = 16384;
+/** How long the cookie lasts after the cart's last change: as long as Shopify keeps a cart. */
+const MAX_AGE = 60 * 60 * 24 * 30;
+const HEADERS = { 'cache-control': 'private, no-store' };
+
+const refuse = (status, error) => json({ error }, { status, headers: HEADERS });
+
+export async function POST({ request, cookies, url }) {
+	// A page of this website alone: a request from another site never changes the buyer's cart.
+	if (request.headers.get('origin') !== url.origin) return refuse(403, 'origin');
+	if (!/^application\\/json(;|$)/.test(request.headers.get('content-type') ?? '')) return refuse(415, 'type');
+	const text = await request.text();
+	if (text.length > MAX_BODY) return refuse(413, 'size');
+	let command = null;
+	try {
+		command = parseCartCommand(JSON.parse(text));
+	} catch {
+		command = null;
+	}
+	if (!command) return refuse(400, 'command');
+	const path = url.pathname;
+	const ids = {
+		get: () => cookies.get(COOKIE) ?? null,
+		set: (id) => cookies.set(COOKIE, id, { path, httpOnly: true, sameSite: 'lax', maxAge: MAX_AGE }),
+		clear: () => cookies.delete(COOKIE, { path, httpOnly: true, sameSite: 'lax' })
+	};
+	const run = cartService(createStorefrontClient(CONNECTION), ids, { connection: CONNECTION, siteHost: url.hostname });
+	try {
+		return json(await run(command), { headers: HEADERS });
+	} catch (e) {
+		// What kind of failure it was, and nothing of the cart: the page decides whether the change may have been made.
+		return refuse(502, e instanceof StorefrontError ? e.kind : 'server');
+	}
+}
+`;
+}

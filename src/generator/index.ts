@@ -141,7 +141,7 @@ import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerS
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from './embed';
 import { SHOPIFY_LIBRARY } from './shopify-files.generated';
-import { isShopifyConnection } from '@shared/shopify/connection';
+import { CART_CONTENTS_FILE, CART_DRAWER_FILE, CART_ENDPOINT_FILE, CART_PAGE_FILE, CART_TEXT_KEYS, SHOPIFY_CART_CSS, SHOPIFY_CART_FILE, SHOPIFY_CART_JS, cartConfigJs, cartContentsSvelte, cartDrawerSvelte, cartEndpointJs, cartPageSvelte, keepsCartOnServer, sellsOnline } from './shopify-cart';
 import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
 import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
@@ -1953,8 +1953,10 @@ export function generateSiteCss(state: ProjectState): string {
   const consent = showsConsent(state.site) ? `\n${CONSENT_CSS}` : '';
   // The visitor's language selector, while some page shows it.
   const selector = usesLanguageSelector(state) ? `\n${LANGUAGE_SELECTOR_CSS}` : '';
+  // The buyer's cart, its header button and drawer, while the site sells from a Shopify store.
+  const cart = sellsOnline(state) ? `\n${SHOPIFY_CART_CSS}` : '';
   // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS).
-  return withScrimProperty(`/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${toggle}${consent}${selector}\n${DRAFT_NOTE_CSS}`);
+  return withScrimProperty(`/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}`);
 }
 
 /** The cards that must render as their plain container, in a stable order so an unchanged answer compares equal. */
@@ -5283,6 +5285,14 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
     ? `${follow ? `\n\t// Every page, header or not, follows a choice made in another tab of the site.\n\t$effect(() => followThemeChoice());` : ''}${headerSets.foreign.length ? `\n\t// Its name, in the page's language, says so inside the site's own header on a page in another.\n\tconst toggleLang = visitorTextLang(() => shellHeaderLang);` : ''}\n\t// The visitor's Light/Dark switch, in the shared header while the page shows it.\n\t$effect(() => {\n\t\tif (!showHeader) return;\n\t\treturn startThemeToggle(() => text().themeToggle${headerSets.foreign.length ? `, () => toggleLang('themeToggle')` : ''});\n\t});\n\t// The colour the browser shows around the page follows the visitor's choice, not only the device's setting.\n\tlet chosenScheme = $state(null);\n\t$effect(() => {\n\t\tconst root = document.documentElement;\n\t\tconst read = () => (chosenScheme = root.dataset.soTheme ?? null);\n\t\tread();\n\t\tconst watch = new MutationObserver(read);\n\t\twatch.observe(root, { attributes: true, attributeFilter: ['data-so-theme'] });\n\t\treturn () => watch.disconnect();\n\t});`
     : '';
   const bootstrap = toggle && !opts.instrument ? `\n\t${themeBootstrap(themeStorageKey(state))}` : '';
+  // The buyer's cart, made once here for every page, with its Cart button in the shared header while the page shows
+  // it, and its drawer after the footer (see generator/shopify-cart.ts).
+  const sells = sellsOnline(state);
+  const cartImport = sells ? `\n\timport { provideShopifyCart, startCartButton } from '../lib/siteorigin/runtime/${SHOPIFY_CART_FILE}';\n\timport ShopifyCartDrawer from '../lib/siteorigin/runtime/${CART_DRAWER_FILE}';` : '';
+  const cartStart = sells
+    ? `\n\t// The buyer's cart, which every page shares, and its Cart button in the shared header while the page shows it.\n\tconst shopifyCart = provideShopifyCart(${cartConfigJs(state, !!opts.instrument, !cartAddressTaken(state))});\n\t$effect(() => {\n\t\tif (!showHeader) return;\n\t\treturn startCartButton(shopifyCart, (n) => (n ? text().cart + ', ' + (n === 1 ? text().cartItemsOne : fill(text().cartItemsMany, { count: n })) : text().cart));\n\t});`
+    : '';
+  const cartDrawer = sells ? '<ShopifyCartDrawer cart={shopifyCart} />\n' : '';
   // The page says its scripts run (SCRIPTS_CLASS) before any of it is drawn, as a classic script in its head, after the
   // remembered theme: on every page but one served as plain HTML, whose route module says so in its data (see
   // ./static-pages), and which loads no script and shows nothing that needs one. The editor's preview runs every page's
@@ -5319,12 +5329,12 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
 	import '../lib/siteorigin/styles/site.css';
 	import '../lib/siteorigin/styles/${GLOBAL_CSS_FILE}';
 	import { page } from '$app/state';
-	import { asset${offerSearch || selector ? ', resolve' : ''} } from '$app/paths';
+	import { asset${offerSearch || selector || sells ? ', resolve' : ''} } from '$app/paths';
 	import { keepDrafts } from '../lib/siteorigin/runtime/drafts.js';
 	import { keepHistoryScroll } from '../lib/siteorigin/runtime/history-scroll.js';
 	import { snapshot${multilingual || opts.instrument ? ', afterNavigate' : ''} } from '$app/navigation';
-	import { keptSearches } from '../lib/siteorigin/runtime/search-history.js';${appearImport}${searchImport}${toggleImport}${publishedImport}
-	import { ${multilingual ? 'hearMissing, speak, ' : ''}visitorText, visitorTextLang } from '../lib/siteorigin/runtime/visitor-text.js';
+	import { keptSearches } from '../lib/siteorigin/runtime/search-history.js';${appearImport}${searchImport}${toggleImport}${cartImport}${publishedImport}
+	import { ${sells ? 'fill, ' : ''}${multilingual ? 'hearMissing, speak, ' : ''}visitorText, visitorTextLang } from '../lib/siteorigin/runtime/visitor-text.js';
 ${imports}${languages}${devBridge}
 
 	let { children } = $props();
@@ -5341,7 +5351,7 @@ ${imports}${languages}${devBridge}
 	const pagesWithoutHeader = new Set(${js(without('header'))});
 	const pagesWithoutFooter = new Set(${js(without('footer'))});
 	const showHeader = $derived(!pagesWithoutHeader.has(page.route.id ?? ''));
-	const showFooter = $derived(!pagesWithoutFooter.has(page.route.id ?? ''));${menuRoutesDecl}${selectorDecl}${toggleStart}
+	const showFooter = $derived(!pagesWithoutFooter.has(page.route.id ?? ''));${menuRoutesDecl}${selectorDecl}${toggleStart}${cartStart}
 ${editing}</script>
 
 <svelte:head>${bootstrap}${scriptsMark}${menuScript}
@@ -5361,7 +5371,7 @@ ${header}
 {#if showFooter}
 ${footer}
 {/if}
-${consentSettings}`
+${cartDrawer}${consentSettings}`
   );
 }
 
@@ -5388,6 +5398,20 @@ export function publishedHead(state: ProjectState): string {
   const { now, waits } = publishedHeadParts(state.site);
   const held = waits ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits))}` : '';
   return [verificationHead(state.site), now, held].filter(Boolean).join('\n');
+}
+
+/**
+ * Whether one of the site's own pages, entries, archive pages or old addresses is at /cart/, where a site that sells
+ * has its cart page otherwise: the site's own wins, and the cart has no page of its own (its drawer stays).
+ */
+export function cartAddressTaken(state: ProjectState): boolean {
+  const at = (file: string) => file === CART_PAGE_FILE;
+  return (
+    state.site.pageOrder.some((id) => Object.hasOwn(state.pages, id) && at(pageFile(state.pages[id]))) ||
+    siteEntries(state).some((e) => at(entryFile(e.route))) ||
+    redirectPages(state).some((r) => at(redirectFile(r.from))) ||
+    archivePages(state).some((a) => at(archiveFile(a.route)))
+  );
 }
 
 export const LAYOUT_TS = `// Generated by SiteOrigin Builder. Every page is prerendered to static HTML.
@@ -5544,7 +5568,8 @@ export function generateVisitorTextJs(state: ProjectState): string {
   // that shows it.
   const toggle = usesThemeToggle(state);
   // So does the language selector's, to a site that shows one.
-  const dropped = [...(toggle ? [] : ['themeToggle']), ...(showsConsent(state.site) ? [] : CONSENT_KEYS), ...(usesLanguageSelector(state) ? [] : ['languages'])];
+  // And the cart's, to a site that sells.
+  const dropped = [...(toggle ? [] : ['themeToggle']), ...(showsConsent(state.site) ? [] : CONSENT_KEYS), ...(usesLanguageSelector(state) ? [] : ['languages']), ...(sellsOnline(state) ? [] : CART_TEXT_KEYS)];
   const resolved = codes.map((code) => [code, resolveVisitorText(state.site, code)] as const);
   const text = Object.fromEntries(resolved.map(([code, { words }]) => [code, withoutKeys(words, dropped)]));
   const english = Object.fromEntries(resolved.map(([code, r]) => [code, r.english.filter((key) => !dropped.includes(key))] as const).filter(([, keys]) => keys.length));
@@ -7195,7 +7220,14 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   }
   // The Shopify Storefront library, as the editor itself runs it, while the site's Shopify connection can be used: a
   // connection a hand edit broke writes none (its diagnostic says so), so nothing can call a store it does not name.
-  if (isShopifyConnection(state.site.shopify)) for (const [name, source] of SHOPIFY_LIBRARY) put(`${SHOPIFY_DIR}/${name}`, () => SHOPIFY_NOTE + source);
+  if (sellsOnline(state)) for (const [name, source] of SHOPIFY_LIBRARY) put(`${SHOPIFY_DIR}/${name}`, () => SHOPIFY_NOTE + source);
+  // The buyer's cart, its drawer and what they show, with the library (see generator/shopify-cart.ts); the layout that
+  // makes the cart, and the /cart/ page, are written after them.
+  if (sellsOnline(state)) {
+    put(`${RUNTIME_DIR}/${SHOPIFY_CART_FILE}`, () => SHOPIFY_CART_JS);
+    put(`${RUNTIME_DIR}/${CART_CONTENTS_FILE}`, () => cartContentsSvelte());
+    put(`${RUNTIME_DIR}/${CART_DRAWER_FILE}`, () => cartDrawerSvelte());
+  }
   // The entrance observer, while a page of the site can show an entrance (see generator/appear.ts); the layout that
   // starts it is written after it. Like search, asked of the plain state: it decides only whether the file exists.
   if (appearPlumbing(state)) put(`${RUNTIME_DIR}/${APPEAR_FILE}`, () => appearJs(!!opts.instrument));
@@ -7334,6 +7366,10 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   // archive page took the address over.
   if (runsOnNode(state.site))
     for (const r of redirectPages(state)) if (!archived.has(redirectFile(r.from))) files.set(redirectModuleFile(r.from), file(`redirect-module:${redirectSaid(r)}${r.from}:${r.to}`, (s) => generateRedirectModule(s, r.from, r)));
+  // The cart page, on a site that sells, where none of the site's own pages, entries or old addresses is; and the
+  // endpoint that keeps the cart's ID, on a published website with a server (see ./shopify-cart).
+  if (sellsOnline(state) && !cartAddressTaken(state)) files.set(CART_PAGE_FILE, cartPageSvelte());
+  if (keepsCartOnServer(state, !!opts.instrument)) files.set(CART_ENDPOINT_FILE, file('cart-endpoint', cartEndpointJs));
   // A page served as plain HTML says so in a route module beside its file (see ./static-pages): only one whose file
   // nothing written above took over. The editor's preview runs its scripts. Which pages those are decides only which
   // files exist, so it is asked of the plain state, as for search; the layout reads the module's data, not the list.
