@@ -320,6 +320,6 @@ describe('what a Node.js server goes out with', () => {
     expect(node).not.toContain('It always holds `_headers`');
     expect(node).toContain('Markdown copies of pages.\n');
     expect(plain).toContain('Markdown copies of pages and `_redirects`. It always holds');
-    expect(plain).toContain('It always holds `_headers`, the caching rules Cloudflare Pages and Netlify read (see Caching above), and `.htaccess`, the not-found page and redirect rules Apache and LiteSpeed read (see Redirects above).');
+    expect(plain).toContain('It always holds `_headers`, the caching rules Cloudflare Pages and Netlify read (see Caching above), and `.htaccess`, the not-found page, redirect, caching and security header rules Apache and LiteSpeed read (see Redirects and Caching above).');
   });
 });
