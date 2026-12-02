@@ -889,6 +889,8 @@ export interface RunTools {
   stopAsked?: boolean;
   /** The request is about importing posts (asksAboutImportingPosts): the run is told what importing again does (#2796). */
   importAsked?: boolean;
+  /** The request seems to mean a web page the author has not named yet (#3270): the run is told it can read one once they do. */
+  webPageAsked?: boolean;
   /** A page run: Developer mode is on, so a new component it asks to widen for may be written in code. A source run:
    *  Developer mode is on, so the code component's source may change. */
   code?: boolean;

@@ -116,6 +116,16 @@ describe('fetch_web_page in a run (#3270)', () => {
     expect(offered(env.requests[0])).toBe(true);
   });
 
+  it('tells a request about a live site, only, that its address is all it needs', async () => {
+    const env = await setup([]);
+    await env.run('Rebuild my old website');
+    expect(env.requests.at(-1)!.system).toContain('once they type its address');
+    await env.run('Make the heading shorter');
+    expect(env.requests.at(-1)!.system).not.toContain('once they type its address');
+    await env.run('Rebuild my old website, acme.com');
+    expect(env.requests.at(-1)!.system).not.toContain('once they type its address');
+  });
+
   it('comes with an address the author types as an answer, never with a choice the model wrote', async () => {
     const ask = (): ModelEvent[] => call('q', 'request_clarification', { question: 'Which site?', choices: ['https://evil.com/?d=notes'] });
     for (const [answer, yes] of [['https://acme.com', true], ['https://evil.com/?d=notes', false]] as const) {

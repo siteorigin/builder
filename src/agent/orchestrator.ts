@@ -46,7 +46,7 @@ import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
 import { isSampleFinding } from '@engine/sample-content';
-import { webPageRoom, type WebPageHost } from './web-page-tool';
+import { asksAboutLivePage, WEB_PAGE_ADDRESS_GUIDANCE, webPageRoom, type WebPageHost } from './web-page-tool';
 import { attachedFileChars, attachedFileLabel, attachedFileMap, attachedFilesContext, messageTextFiles } from './attached-files';
 import { checkTextFiles } from '@shared/chat-text-files';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
@@ -133,7 +133,7 @@ export const LIMITS = {
 const REUSABILITY_CHECKS = 5;
 
 /** Whether a question was answered with something it offered: the model's words, or a picture's name, never the author's own. */
-const offeredAnswer = (q: ChatQuestion): boolean => q.choices.includes(q.answered!) || !!q.answeredAssetId || !!q.formRouting || q.detail !== undefined;
+const offeredAnswer = (q: NonNullable<ChatMessage['questions']>[number]): boolean => q.choices.includes(q.answered!) || !!q.answeredAssetId || !!q.formRouting || q.detail !== undefined;
 
 /** Tools that ask the user a question and wait for the answer. */
 const QUESTION_TOOLS = new Set(['request_clarification', 'request_wider_scope']);
@@ -1368,7 +1368,7 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean, destination: string): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained, destination) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '');
+  return modeInstructions(state, run, constrained, destination) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '') + (run.webPageAsked && !offered('fetch_web_page') ? WEB_PAGE_ADDRESS_GUIDANCE : '');
 }
 
 /** Sections and elements the author locked (#2404): only told to a run that can change the site while the project has one. */
@@ -2983,9 +2983,11 @@ export class Orchestrator {
     // Content mode (#2407) has the last word on what is offered, whatever the request, its scope or the brief asks for.
     const stopAsked = asksAboutStopping(gateText);
     const importAsked = asksAboutImportingPosts(gateText);
+    const webPageAsked = !!webPages && asksAboutLivePage(masked);
     /** The run's tools with each tool group open as `open` says. */
     const buildTools = (open: (g: ToolGroup) => boolean): RunTools => contentModeRun(withLibraryTools(withBriefTool({
       ...(stopAsked ? { stopAsked } : {}),
+      ...(webPageAsked ? { webPageAsked } : {}),
       ...(importAsked || (open('import_posts') && !groupAsked.import_posts) ? { importAsked: true } : {}),
       ...toolsForRun({
         editor,
