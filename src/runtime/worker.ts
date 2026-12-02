@@ -18,6 +18,7 @@ import { collectGarbage, createIdleCollector, heapGrowth, IDLE_COLLECT, idleColl
 import { createPublicationGate, type GateServer, type PublicationGate } from './publication-gate';
 import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage } from './preview-ready';
 import { serveBuilt } from './serve-built';
+import { allowLinksWithoutPrivilege } from './windows-links';
 
 type Msg =
   | { type: 'start'; dir: string; port?: number; packaged?: boolean; perf?: boolean }
@@ -261,6 +262,8 @@ async function build(dir: string) {
   // Progress lines are only read when the build fails; a successful build reports warnings and errors alone.
   const info: string[] = [];
   try {
+    // An adapter's links must not need Windows' symbolic-link privilege (windows-links).
+    allowLinksWithoutPrivilege();
     // Finding the project and loading its Vite are part of the build: a failure there is a build failure.
     const real = useRealProjectDir(dir);
     const vite = await loadVite(real);
