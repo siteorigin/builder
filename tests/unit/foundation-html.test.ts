@@ -19,6 +19,7 @@ import { STYLES_DIR, defFile, generateProject, pageFile, resolveInstanceProps } 
 import { applyOperations } from '@engine/apply';
 import { getTheme } from '@catalogue/index';
 import { checkSvelteSource } from '../../src/main/codecheck';
+import { addArticleHeader, addArticleList } from './fixtures/articles-designs';
 
 const COMPONENTS = [
   'stats.row',
@@ -39,8 +40,6 @@ const COMPONENTS = [
   'content.media',
   'cta.banner',
   'content.pages',
-  'content.news',
-  'content.article',
   'data.table',
   'media.video',
   'media.audio',
@@ -1079,56 +1078,27 @@ describe('content.pages', () => {
 });
 
 describe('dated articles', () => {
-  /** Two announcements, the later one added first, on a site written in British English. */
-  function announcements() {
-    const s = bundle.state;
-    s.site.language = 'en-GB';
-    const base = structuredClone(s.pages[s.site.homePageId]);
-    s.pages.pg_spring = { ...base, id: 'pg_spring', title: 'Spring makers announced', route: '/news/spring-makers/', seo: {}, rootIds: [], nodes: {}, article: { date: '2027-03-02', byline: 'Market team', excerpt: 'Twenty new stallholders.' } };
-    s.pages.pg_winter = { ...structuredClone(base), id: 'pg_winter', title: 'Winter opening hours', route: '/news/winter-hours/', seo: {}, rootIds: [], nodes: {}, article: { date: '2026-11-14' } };
-    return s;
-  }
+  /** Each card's link, title and machine-readable date, from the list items that carry a date. */
   const cards = (out: string) =>
-    tags(out, 'article').map((card) => {
-      const a = /<a\b[^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/.exec(card);
-      const t = /<time datetime="([^"]+)">([^<]*)<\/time>/.exec(card);
-      return [a?.[1], a?.[2], t?.[1], t?.[2]];
-    });
-
-  it('renders the News list newest first, each card a link to its article with a machine-readable date', () => {
-    const s = announcements();
-    try {
-      const out = authoredHtml('content.news', { heading: 'Market news' }, s.site.homePageId);
-      expect(cards(out)).toEqual([
-        ['/news/spring-makers/', 'Spring makers announced', '2027-03-02', '2 March 2027'],
-        ['/news/winter-hours/', 'Winter opening hours', '2026-11-14', '14 November 2026']
-      ]);
-      expect(out).toContain('>Market team<');
-      expect(out).toContain('>Twenty new stallholders.<');
-      expect(out).not.toMatch(EMPTY_HEADING);
-      expect(out).not.toContain('data-so-');
-      // Winter has no byline: its card shows no empty one.
-      expect(out).not.toMatch(/<span\b[^>]*>\s*<\/span>/);
-      // Redated, the winter notice moves to the top, with its new date.
-      s.pages.pg_winter.article = { date: '2027-04-01' };
-      expect(cards(authoredHtml('content.news', {}, s.site.homePageId))).toEqual([
-        ['/news/winter-hours/', 'Winter opening hours', '2027-04-01', '1 April 2027'],
-        ['/news/spring-makers/', 'Spring makers announced', '2027-03-02', '2 March 2027']
-      ]);
-    } finally {
-      delete s.pages.pg_spring;
-      delete s.pages.pg_winter;
-      s.site.language = 'en';
-    }
-  });
+    tags(out, 'li')
+      .map((card) => {
+        const a = /<a\b[^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/.exec(card);
+        const t = /<time datetime="([^"]+)">([^<]*)<\/time>/.exec(card);
+        return [a?.[1], a?.[2], t?.[1], t?.[2]];
+      })
+      .filter((c) => c[2]);
 
   it('renders the generated Home route newest first, and again after a redating, with each date as a time element', async () => {
     let s = createStarterState('business', 'Riverside Market', false);
     s.site.language = 'en-GB';
+    // Foundation ships no section that reads the article feeds (#2319): an article list and header of the test's own do.
+    const list = addArticleList(s);
+    const header = addArticleHeader(s);
     s = applyOperations(s, [
-      { type: 'page.create', pageId: 'pg_spring', title: 'Spring makers announced', route: '/news/spring-makers/', starter: 'article', articleDate: '2027-03-02' },
-      { type: 'page.create', pageId: 'pg_winter', title: 'Winter opening hours', route: '/news/winter-hours/', starter: 'article', articleDate: '2026-11-14' },
-      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'content.news', props: { heading: 'Market news' } }
+      { type: 'page.create', pageId: 'pg_spring', title: 'Spring makers announced', route: '/news/spring-makers/', articleDate: '2027-03-02' },
+      { type: 'page.create', pageId: 'pg_winter', title: 'Winter opening hours', route: '/news/winter-hours/', articleDate: '2026-11-14' },
+      { type: 'node.insert', owner: { kind: 'page', id: 'pg_winter' }, definitionId: header },
+      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: list, props: { heading: 'Market news' } }
     ]).state;
     expect(cards(await renderRoute(s, s.site.homePageId))).toEqual([
       ['/news/spring-makers/', 'Spring makers announced', '2027-03-02', '2 March 2027'],
@@ -1144,43 +1114,6 @@ describe('dated articles', () => {
     expect(tags(page, 'h1')).toEqual(['Winter opening hours']);
     expect(page).toContain('<time datetime="2027-04-01">1 April 2027</time>');
   }, 60_000);
-
-  it('leaves no empty list behind before there are any articles', () => {
-    const out = authoredHtml('content.news', { heading: 'Market news' }, bundle.state.site.homePageId);
-    expect(out).not.toContain('<ul');
-    expect(out).toContain('>Market news<');
-  });
-
-  it('renders the Article header with the page title as its Heading 1, its date, byline and excerpt', () => {
-    const s = announcements();
-    try {
-      const out = authoredHtml('content.article', {}, 'pg_spring');
-      expect(tags(out, 'h1')).toEqual(['Spring makers announced']);
-      expect(out).toContain('<time datetime="2027-03-02">2 March 2027</time>');
-      // Title, then date and byline, then the excerpt.
-      const at = (text: string) => out.indexOf(text);
-      expect(at('Spring makers announced')).toBeLessThan(at('2 March 2027'));
-      expect(at('2 March 2027')).toBeLessThan(at('Market team'));
-      expect(at('Market team')).toBeLessThan(at('Twenty new stallholders.'));
-      expect(out).toContain('>Market team<');
-      expect(out).toContain('>Twenty new stallholders.<');
-      // An article with no byline or excerpt shows neither, nor an empty paragraph for them.
-      const winter = authoredHtml('content.article', {}, 'pg_winter');
-      expect(winter).toContain('<time datetime="2026-11-14">14 November 2026</time>');
-      expect(winter).not.toMatch(/<p\b[^>]*>\s*<\/p>/);
-      expect(winter).not.toMatch(/<span\b[^>]*>\s*<\/span>/);
-      // On an ordinary page it is the title alone; with no page (a shared part) it shows nothing of a page.
-      const plain = authoredHtml('content.article', {}, s.site.homePageId);
-      expect(tags(plain, 'h1')).toEqual([s.pages[s.site.homePageId].title]);
-      expect(plain).not.toContain('<time');
-      expect(plain).not.toMatch(/<p\b[^>]*>\s*<\/p>/);
-      expect(authoredHtml('content.article', {})).not.toContain('<h1');
-    } finally {
-      delete s.pages.pg_spring;
-      delete s.pages.pg_winter;
-      s.site.language = 'en';
-    }
-  });
 });
 
 describe('data.table', () => {
