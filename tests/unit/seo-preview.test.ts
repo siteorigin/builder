@@ -301,10 +301,10 @@ describe('resultNoun', () => {
     };
     expect(resultNoun(s, PAGE)).toBe('page');
     expect(resultNoun(s, POST)).toBe('post');
-    expect(resultNoun(s, { kind: 'entry', collectionId: 'classes', entryId: 'en_any' })).toBe('class');
-    expect(resultNoun(s, { kind: 'entry', collectionId: 'rooms', entryId: 'en_any' })).toBe('entry');
+    expect(resultNoun(s, { kind: 'entry', collectionId: 'classes' })).toBe('class');
+    expect(resultNoun(s, { kind: 'entry', collectionId: 'rooms' })).toBe('entry');
     expect(resultNoun(s, { kind: 'archive', collectionId: 'classes' })).toBe('page');
-    expect(resultNoun(s, { kind: 'entry', collectionId: 'gone', entryId: 'en_any' })).toBe('post');
+    expect(resultNoun(s, { kind: 'entry', collectionId: 'gone' })).toBe('post');
     // The structured data's reasons say it too.
     const CLASS: SeoSubject = { kind: 'entry', collectionId: 'classes', entryId: 'en_spring' };
     const draft = structuredPreview(run(s, { type: 'entry.update', collectionId: 'classes', entryId: 'en_spring', draft: true }), CLASS)!;
