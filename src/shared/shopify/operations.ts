@@ -609,9 +609,15 @@ export const DOCUMENTS = Object.freeze({
 }`,
     CART_FRAGMENTS
   ),
-  getCheckoutUrl: `query GetCheckoutUrl($cartId: ID!) {
+  // The store's primary domain comes with the address, from the same answer, so the address can be checked against it.
+  getCheckout: `query GetCheckout($cartId: ID!) {
   cart(id: $cartId) {
     checkoutUrl
+  }
+  shop {
+    primaryDomain {
+      host
+    }
   }
 }`,
   createCart: cartMutation('CreateCart', 'cartCreate', '$input: CartInput!', 'input: $input'),

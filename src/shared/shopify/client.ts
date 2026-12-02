@@ -55,6 +55,13 @@ export interface PageOptions extends RequestOptions {
   after?: string | null;
 }
 
+/** Where a cart is checked out, and the store's primary domain (see StorefrontClient.getCheckout). */
+export interface Checkout {
+  url: string;
+  /** The host of the store's primary domain, lower case: its Online Store's address, where Shopify puts its checkout. */
+  primaryDomain: string | null;
+}
+
 /** A product or collection by its handle or its ID. */
 export type Lookup = { handle: string; id?: never } | { id: string; handle?: never };
 
@@ -77,8 +84,11 @@ export interface StorefrontClient {
   /** Replaces the cart's discount codes with these (none removes them all). Check each code's `applicable` after. */
   applyDiscounts(cartId: string, discountCodes: string[], opts?: RequestOptions): Promise<CartMutationResult>;
   setBuyerIdentity(cartId: string, buyerIdentity: CartBuyerIdentityInput, opts?: RequestOptions): Promise<CartMutationResult>;
-  /** The cart's checkout address, read afresh, or null when the cart is gone. Always an https address. */
-  getCheckoutUrl(cartId: string, opts?: RequestOptions): Promise<string | null>;
+  /**
+   * The cart's checkout address, read afresh, and the host of the store's primary domain as Shopify names it in the
+   * same answer (which a checkout address is on), or null when the cart is gone. The address is always https.
+   */
+  getCheckout(cartId: string, opts?: RequestOptions): Promise<Checkout | null>;
 }
 
 const MAX_PAGE = 250;
@@ -121,7 +131,7 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
   if (wrong) throw new TypeError(`This market cannot be used: ${wrong}`);
   const context = market ? { country: market.country, language: market.language } : {};
   const run = <T>(name: OperationName, vars: Record<string, unknown>, opts: RequestOptions = {}) =>
-    transport<T>({ document: DOCUMENTS[name], variables: variables({ ...vars, ...(name === 'getCheckoutUrl' ? {} : context) }), mutation: MUTATIONS.has(name), signal: opts.signal });
+    transport<T>({ document: DOCUMENTS[name], variables: variables({ ...vars, ...(name === 'getCheckout' ? {} : context) }), mutation: MUTATIONS.has(name), signal: opts.signal });
   const mutate = async (name: OperationName, field: string, vars: Record<string, unknown>, opts?: RequestOptions) => cartResult((await run<Record<string, unknown>>(name, vars, opts))[field]);
 
   return {
@@ -164,8 +174,9 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
     removeLines: (cartId, lineIds, opts) => mutate('removeLines', 'cartLinesRemove', { cartId, lineIds }, opts),
     applyDiscounts: (cartId, discountCodes, opts) => mutate('applyDiscounts', 'cartDiscountCodesUpdate', { cartId, discountCodes }, opts),
     setBuyerIdentity: (cartId, buyerIdentity, opts) => mutate('setBuyerIdentity', 'cartBuyerIdentityUpdate', { cartId, buyerIdentity }, opts),
-    async getCheckoutUrl(cartId, opts = {}) {
-      const cart = (await run<{ cart: { checkoutUrl?: unknown } | null }>('getCheckoutUrl', { cartId }, opts)).cart;
+    async getCheckout(cartId, opts = {}) {
+      const data = await run<{ cart: { checkoutUrl?: unknown } | null; shop?: { primaryDomain?: { host?: unknown } | null } | null }>('getCheckout', { cartId }, opts);
+      const cart = data.cart;
       if (!cart) return null;
       const url = cart.checkoutUrl;
       let parsed: URL | null = null;
@@ -174,8 +185,9 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
       } catch {
         parsed = null;
       }
-      if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new StorefrontError('invalid-response', 'GetCheckoutUrl', 'Shopify GetCheckoutUrl: the checkout address is not an https address.');
-      return parsed.href;
+      if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new StorefrontError('invalid-response', 'GetCheckout', 'Shopify GetCheckout: the checkout address is not an https address.');
+      const host = data.shop?.primaryDomain?.host;
+      return { url: parsed.href, primaryDomain: typeof host === 'string' && host ? host.toLowerCase() : null };
     }
   };
 }

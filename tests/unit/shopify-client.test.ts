@@ -153,7 +153,7 @@ describe('operation documents', () => {
     predictiveSearch: 'PredictiveSearch',
     getLocalization: 'GetLocalization',
     getCart: 'GetCart',
-    getCheckoutUrl: 'GetCheckoutUrl',
+    getCheckout: 'GetCheckout',
     createCart: 'CreateCart',
     addLines: 'AddCartLines',
     updateLines: 'UpdateCartLines',
@@ -205,7 +205,7 @@ describe('operation documents', () => {
   it('asks catalogue and cart requests in the market, and sends cart changes as mutations', () => {
     for (const [name, text] of Object.entries(DOCUMENTS) as Array<[OperationName, string]>) {
       expect(text.startsWith('mutation '), name).toBe(MUTATIONS.has(name));
-      expect(text.includes('@inContext(country: $country, language: $language)'), name).toBe(name !== 'getCheckoutUrl');
+      expect(text.includes('@inContext(country: $country, language: $language)'), name).toBe(name !== 'getCheckout');
     }
     expect([...MUTATIONS].sort()).toEqual(['addLines', 'applyDiscounts', 'createCart', 'removeLines', 'setBuyerIdentity', 'updateLines']);
   });
@@ -341,10 +341,10 @@ describe('requests and answers', () => {
   });
 
   it('asks in the connection’s market, or the one given, and never for the checkout address', async () => {
-    const { c, sent } = client([reply('ListProducts', productsPage1), reply('CreateCart', cartCreate), reply('GetCheckoutUrl', cartCheckoutUrl)], { ...LIVE, market: { country: 'CA', language: 'FR' } });
+    const { c, sent } = client([reply('ListProducts', productsPage1), reply('CreateCart', cartCreate), reply('GetCheckout', cartCheckoutUrl)], { ...LIVE, market: { country: 'CA', language: 'FR' } });
     await c.listProducts({ first: 1 });
     await c.createCart({ buyerIdentity: { countryCode: 'CA' } });
-    await c.getCheckoutUrl(CART_ID);
+    await c.getCheckout(CART_ID);
     expect(sent.map((s) => s.body.variables)).toEqual([
       { first: 1, country: 'CA', language: 'FR' },
       { input: { buyerIdentity: { countryCode: 'CA' } }, country: 'CA', language: 'FR' },
@@ -424,19 +424,25 @@ describe('carts', () => {
     expect(discounted.warnings).toEqual([{ code: 'DISCOUNT_NOT_FOUND', message: 'Enter a valid discount code', target: CART_ID }]);
   });
 
-  it('reads a cart that is gone as null, and the checkout address only as https', async () => {
+  it('reads a cart that is gone as null, and the checkout address only as https, with the store’s primary domain', async () => {
+    const shop = { primaryDomain: { host: 'candles.hydrogen.mock.shop' } };
     const { c } = client([
       reply('GetCart', cartNotFound),
-      reply('GetCheckoutUrl', cartCheckoutUrl),
-      reply('GetCheckoutUrl', cartNotFound),
-      reply('GetCheckoutUrl', { data: { cart: { checkoutUrl: 'http://candles.hydrogen.mock.shop/checkout' } } }),
-      reply('GetCheckoutUrl', { data: { cart: { checkoutUrl: 'javascript:alert(1)' } } })
+      reply('GetCheckout', cartCheckoutUrl),
+      reply('GetCheckout', cartNotFound),
+      reply('GetCheckout', { data: { cart: { checkoutUrl: 'http://candles.hydrogen.mock.shop/checkout' }, shop } }),
+      reply('GetCheckout', { data: { cart: { checkoutUrl: 'javascript:alert(1)' }, shop } }),
+      reply('GetCheckout', { data: { cart: { checkoutUrl: 'https://Shop.Example.com/cart/c/1' }, shop: { primaryDomain: { host: 'Shop.Example.com' } } } }),
+      reply('GetCheckout', { data: { cart: { checkoutUrl: 'https://shop.example.com/cart/c/1' }, shop: null } })
     ]);
     expect(await c.getCart(CART_ID)).toBeNull();
-    expect(await c.getCheckoutUrl(CART_ID)).toBe('https://candles.hydrogen.mock.shop/checkout');
-    expect(await c.getCheckoutUrl(CART_ID)).toBeNull();
-    expect((await failure(c.getCheckoutUrl(CART_ID))).kind).toBe('invalid-response');
-    expect((await failure(c.getCheckoutUrl(CART_ID))).kind).toBe('invalid-response');
+    expect(await c.getCheckout(CART_ID)).toEqual({ url: 'https://candles.hydrogen.mock.shop/checkout', primaryDomain: 'candles.hydrogen.mock.shop' });
+    expect(await c.getCheckout(CART_ID)).toBeNull();
+    expect((await failure(c.getCheckout(CART_ID))).kind).toBe('invalid-response');
+    expect((await failure(c.getCheckout(CART_ID))).kind).toBe('invalid-response');
+    // The host is compared in lower case, as a URL reads it.
+    expect(await c.getCheckout(CART_ID)).toEqual({ url: 'https://shop.example.com/cart/c/1', primaryDomain: 'shop.example.com' });
+    expect(await c.getCheckout(CART_ID)).toEqual({ url: 'https://shop.example.com/cart/c/1', primaryDomain: null });
   });
 });
 
