@@ -75,7 +75,7 @@ import { installHostingTestHook } from './hosting/test-hook';
 import { sweepSpools } from './sources/spool';
 import { installAiJournal } from './ai-journal';
 import { aboutIcon, windowIcon } from './window-icon';
-import { createEditorCodeCache, type V8CachePolicy } from './code-cache';
+import { createEditorCodeCache, keepsMainCode, mainCodeBuild, mainCodeCacheDir, pruneMainCodeCache, type V8CachePolicy } from './code-cache';
 import { createEditorRecovery, crashQuestion, type EditorRecovery } from './editor-recovery';
 import { createMainErrorReporter, errorText } from './main-errors';
 import { fixComponentSource } from '@agent/fixer';
@@ -86,9 +86,18 @@ import { historyChanges, LearningRecorder, readLearningConfig, type HistoryStep 
 import { redact } from '@agent/types';
 import type { Diagnostic } from '@engine/validate';
 import { declareCodeNames } from '@engine/definitions';
+import { svelteCompiler } from './lazy-packages';
 import type { ComponentDefinition } from '@shared/types';
 
 const here = dirname(fileURLToPath(import.meta.url));
+/** Load the Svelte compiler ahead of the first open; a failure here is left for the check that needs it to report. */
+const warmSvelteCompiler = () => {
+  try {
+    svelteCompiler();
+  } catch {
+    // Reported by whatever asks for it next.
+  }
+};
 // Timing marks (scripts/perf/README.md): when this process was created, and that every static import has now run. A
 // driver reaches the hooks through a global, to mark the edges of what it measures.
 if (perf.on) {
@@ -1857,7 +1866,19 @@ async function createWindow() {
   const loading = first.loadURL(editorUrl());
   // The theme packs are verified while the editor loads, once per run: it renders nothing until it has their
   // catalogue. A failure is logged by the verification and given to every request that waits for it.
-  void packs.verify().catch(() => undefined);
+  // Then the Svelte compiler, which a project's checks need as it opens (lazy-packages.ts): loaded once the editor has
+  // its catalogue, so it costs neither the window nor the first open, which is never sooner than a click on Welcome.
+  void packs
+    .verify()
+    .then(() =>
+      setImmediate(() => {
+        warmSvelteCompiler();
+        // The compiled scripts other builds kept (boot.ts), which this one never reads.
+        const userData = app.getPath('userData');
+        void pruneMainCodeCache(userData, keepsMainCode(process.env) ? mainCodeCacheDir(userData, mainCodeBuild(app.getVersion())) : '');
+      })
+    )
+    .catch(() => undefined);
   await loading.catch((e: unknown) => {
     if ((e as { code?: unknown }).code === 'ERR_ABORTED' || first.isDestroyed() || first.webContents.isCrashed()) console.error('The editor did not finish its first load:', e);
     else {

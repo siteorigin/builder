@@ -2,6 +2,7 @@ import type { ProjectState } from '@shared/types';
 import type { Diagnostic } from '@engine/validate';
 import { defFile, generateProject, pageFile, webMcpFormFile } from '@generator/index';
 import { perf } from './perf';
+import { svelteCompiler } from './lazy-packages';
 import { compileFile, type CompileFailure } from './compile-file';
 import type { CompiledBatch } from './compile-client';
 
@@ -77,7 +78,7 @@ export async function compileProject(state: ProjectState, files: Map<string, str
     const compiled: Array<CompileFailure | null | undefined> = batch?.outcomes.length === misses.length ? batch.outcomes : misses.map(() => undefined);
     // What no worker answered for is compiled here.
     if (compiled.includes(undefined)) {
-      const { compile } = await import('svelte/compiler');
+      const { compile } = svelteCompiler();
       compiled.forEach((o, i) => {
         if (o === undefined) compiled[i] = compileFile(compile, misses[i][0], misses[i][1], () => perf.count('compile.svelte'));
       });

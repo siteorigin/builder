@@ -272,6 +272,7 @@ import { draftShopifyConnection, testShopifyConnection } from './shopify-connect
 import { installShopifyEndpoints, removeShopifyEndpoints, setShopifyEndpointsStore, setShopifyPrivateToken, shopifyEndpointsState } from './project/shopify-endpoints';
 import { isShopifyBinding } from '@engine/shopify-bindings';
 import { perf, perfNow, serializedSize, timed } from './perf';
+import { svelteCompiler } from './lazy-packages';
 import { trace, traced } from './trace';
 import { pagePerformance, unmeasuredPage, cacheFinding, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
 import { exportCachePolicies, immutableFiles, staticHostOf } from './cache-policy';
@@ -7844,7 +7845,7 @@ export class Controller {
       let outcome = batch.outcomes[i];
       // What no worker answered for is compiled here.
       if (outcome === undefined) {
-        compile ??= (await import('svelte/compiler')).compile;
+        compile ??= svelteCompiler().compile;
         outcome = compileFile(compile, list[i][0], list[i][1]);
       }
       if (outcome) problems.push({ file: list[i][0], ...(outcome.start ? { line: outcome.start.line } : {}), message: outcome.message.split('\n')[0] });

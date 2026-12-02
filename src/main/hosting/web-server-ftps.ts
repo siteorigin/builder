@@ -10,7 +10,8 @@ import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { Readable, Writable } from 'node:stream';
 import type { ConnectionOptions, PeerCertificate, TLSSocket } from 'node:tls';
-import { Client, FTPError, FileType } from 'basic-ftp';
+import type { Client } from 'basic-ftp';
+import { basicFtp } from '../lazy-packages';
 import { ConnectionLost, credentialSecrets, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector } from './web-server';
 
 const TIMEOUT_MS = 30_000;
@@ -29,7 +30,7 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
   const port = target.port ?? 21;
   const where = `${target.host}:${port}`;
   const secrets = credentialSecrets(target);
-  let client = new Client(TIMEOUT_MS);
+  let client = new (basicFtp().Client)(TIMEOUT_MS);
   if (signal.aborted) throw new WebServerError('cancelled', 'Connecting to the server was canceled.', 'connect');
   // Every step of connecting gives way to cancelling and to a deadline: a TLS handshake the server leaves unfinished
   // has no timeout of basic-ftp's, and closing the client under it doesn't settle it.
@@ -50,7 +51,7 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
   /** A new control connection, made encrypted (AUTH TLS) with `options` before anything else is sent on it. */
   const encrypted = async (options: ConnectionOptions) => {
     client.close();
-    client = new Client(TIMEOUT_MS);
+    client = new (basicFtp().Client)(TIMEOUT_MS);
     if (signal.aborted) throw new WebServerError('cancelled', 'Connecting to the server was canceled.', 'connect');
     try {
       await race(client.connect(target.host, port));
@@ -60,7 +61,7 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
     try {
       await race(client.useTLS(options));
     } catch (e) {
-      if (e instanceof FTPError && !DROPPED.has(e.code)) {
+      if (e instanceof basicFtp().FTPError && !DROPPED.has(e.code)) {
         throw new WebServerError(
           'unsupported-target',
           `The server at ${where} offers only plain FTP, which sends the password unencrypted, so Builder did not sign in. Turn on FTPS (FTP over TLS) or SFTP for the account at your host.`,
@@ -116,14 +117,14 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
     try {
       await race(client.login(target.username, target.password ?? ''));
     } catch (e) {
-      if (e instanceof FTPError && (e.code === 530 || e.code === 430)) throw new WebServerError('auth-rejected', `The server at ${where} refused the username or password.`, 'authenticate');
+      if (e instanceof basicFtp().FTPError && (e.code === 530 || e.code === 430)) throw new WebServerError('auth-rejected', `The server at ${where} refused the username or password.`, 'authenticate');
       throw new WebServerError('failed', `Signing in to ${where} failed: ${reasonOf(e, secrets)}.`, 'authenticate');
     }
     try {
       await race(client.send('PBSZ 0'));
       await race(client.send('PROT P'));
     } catch (e) {
-      if (e instanceof FTPError && !DROPPED.has(e.code)) throw new WebServerError('unsupported-target', `The server at ${where} won't encrypt the files sent to it, so nothing was sent.`, 'connect');
+      if (e instanceof basicFtp().FTPError && !DROPPED.has(e.code)) throw new WebServerError('unsupported-target', `The server at ${where} won't encrypt the files sent to it, so nothing was sent.`, 'connect');
       throw e;
     }
     try {
@@ -150,12 +151,12 @@ function ftpsFolder(client: Client, secrets: readonly (string | undefined)[]): R
     try {
       return await run();
     } catch (e) {
-      if (e instanceof FTPError && !client.closed && !DROPPED.has(e.code)) throw e;
+      if (e instanceof basicFtp().FTPError && !client.closed && !DROPPED.has(e.code)) throw e;
       client.close();
       throw new ConnectionLost(reasonOf(e, secrets));
     }
   };
-  const refused = (e: unknown) => e instanceof FTPError && e.code >= 400;
+  const refused = (e: unknown) => e instanceof basicFtp().FTPError && e.code >= 400;
 
   return {
     async list(dir) {
@@ -164,7 +165,7 @@ function ftpsFolder(client: Client, secrets: readonly (string | undefined)[]): R
         const out = new Map<string, RemoteEntry>();
         for (const e of entries) {
           if (e.name === '.' || e.name === '..') continue;
-          out.set(e.name, { type: e.type === FileType.Directory ? 'dir' : e.type === FileType.File ? 'file' : 'other', size: e.size });
+          out.set(e.name, { type: e.type === basicFtp().FileType.Directory ? 'dir' : e.type === basicFtp().FileType.File ? 'file' : 'other', size: e.size });
         }
         return out;
       } catch (e) {

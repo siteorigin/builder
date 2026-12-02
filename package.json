@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
-  "main": "./out/main/index.js",
+  "main": "./out/main/boot.mjs",
   "scripts": {
     "dev": "npm run build:packs -- --committed && electron-vite dev",
     "build": "npm run build:packs -- --committed && electron-vite build && node build/notices.cjs",
