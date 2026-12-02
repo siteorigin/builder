@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Ban, Bookmark, CircleMinus, Code, Globe, Info, KeyRound, LockOpen, LogOut, Mail, Phone, RotateCcw, ShieldCheck, SquarePen, TextCursorInput, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
+import { Ban, Bookmark, CircleMinus, Code, Globe, Info, KeyRound, LockOpen, LogOut, Mail, Phone, RotateCcw, ShieldCheck, SquarePen, TextCursorInput, Trash2, TriangleAlert, Undo2, Send } from 'lucide-react';
 import type { FormRoutingPrompt } from '@shared/api';
 import { getConfirm, onConfirmChange, type ConfirmDetail, type ConfirmIcon, type ConfirmRequest } from '../store';
 import { Modal, openDialogs, openMenus } from './ui';
@@ -17,6 +17,7 @@ const ICONS: Record<ConfirmIcon, ReactNode> = {
   email: <Mail />,
   phone: <Phone />,
   warning: <TriangleAlert />,
+  publish: <Send />,
   code: <Code />
 };
 
@@ -216,7 +217,7 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
       title={req.title}
       wide={!!req.formRouting}
       icon={
-        <span className="confirm-icon" data-tone={tone} aria-hidden="true">
+        <span className="confirm-icon" data-tone={tone} data-icon={req.icon ?? (tone === 'neutral' ? 'note' : 'warning')} aria-hidden="true">
           {req.icon ? ICONS[req.icon] : tone === 'neutral' ? <Info /> : <TriangleAlert />}
         </span>
       }
@@ -245,7 +246,7 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
         </>
       }
     >
-      <div id="confirm-body" className="confirm">
+      <div id="confirm-body" className="confirm" data-tone={tone}>
         <p className="confirm-lead">{req.body}</p>
         {req.subject && (
           <div className="confirm-subject" data-kind={req.subjectKind}>

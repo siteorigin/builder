@@ -24,7 +24,7 @@ describe('publishing a future-dated post', () => {
     expect(q!.title).toBe('Publish this post dated 28 November 2026?');
     expect(q!.subject).toBe('28 November 2026');
     expect(q!.body).toContain('published now, it is included in the next export');
-    expect(q!.details.map((d) => d.text)).toEqual(['It is included in the next export, dated 28 November 2026.', 'Kept as a draft, it stays off the website until you publish it.']);
+    expect(q!.details.map((d) => d.text)).toEqual(['It is included in the next export, dated 28 November 2026.']);
     expect(q!.confirmLabel).toBe('Publish now');
     expect(q!.cancelLabel).toBe('Keep as draft');
   });

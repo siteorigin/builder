@@ -41,6 +41,7 @@
   .find-status.quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .find-status .btn { flex: none; color: var(--text-2); }
   .find-status .btn:hover:not(:disabled) { color: var(--text); }
+  .find-status .btn:is(:disabled, [aria-disabled='true']) { color: var(--disabled-ink); }
   .find-status .btn svg { width: 14px; height: 14px; }
   .find-jump { display: flex; flex-wrap: wrap; gap: 6px; flex: none; max-height: 64px; margin: -3px -3px -5px; padding: 3px; overflow-y: auto; scroll-padding-block: 3px; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
   .find-jump-item { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; height: 26px; padding: 0 9px 0 8px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); color: var(--text-2); font: inherit; font-size: 12px; font-weight: 500; }
@@ -94,6 +95,7 @@
   @media (forced-colors: none) { .find-match:is(:hover, .recent, .refused) .find-check input:not(:checked, :indeterminate, :disabled) { border-color: var(--text-2); } }
   .find-match > .btn { flex: none; color: var(--text-2); }
   .find-match > .btn:hover:not(:disabled, [aria-disabled='true']) { color: var(--text); }
+  .find-match > .btn:is(:disabled, [aria-disabled='true']) { color: var(--disabled-ink); }
   .find-check { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; margin-left: -4px; }
   .find-lock { color: var(--text-2); }
   .find-lock svg { width: 15px; height: 15px; }

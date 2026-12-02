@@ -380,14 +380,23 @@ export function flushOpenPost(): Promise<boolean> {
 
 /** Undo and Redo as the writer runs them: its unsaved text first, then the project's history. */
 let writerHistory: ((action: 'undo' | 'redo') => void) | null = null;
+/** Whether the writer's text holds typing not saved yet, which its Undo saves and then undoes. */
+let writerTyping: (() => boolean) | null = null;
 
-/** The writer registers its Undo and Redo while its text can have focus; returns the unregister. */
-export function setWriterHistory(run: (action: 'undo' | 'redo') => void): () => void {
+/** The writer registers its Undo and Redo while it is open (the app header's run them while it is in front); returns the unregister. */
+export function setWriterHistory(run: (action: 'undo' | 'redo') => void, typing?: () => boolean): () => void {
   writerHistory = run;
+  writerTyping = typing ?? null;
   return () => {
-    if (writerHistory === run) writerHistory = null;
+    if (writerHistory === run) {
+      writerHistory = null;
+      writerTyping = null;
+    }
   };
 }
+
+/** Whether the open writer's text has typing its Undo would save first (so Undo has something to undo). */
+export const writerHasTyping = () => !!writerTyping?.();
 
 /**
  * Edit → Undo or Redo while the writer's text has focus: the writer's own, never the browser's text history (which

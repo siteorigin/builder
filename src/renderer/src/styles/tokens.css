@@ -13,9 +13,11 @@
  * Shape: --r-sm 6px (controls, rows, chips and badges), --r-md 10px (cards, menus, popovers, toasts),
  * --r-lg 14px (dialogs). Only things that are round by nature stay round: switches, dots, avatars, spinners.
  * States are drawn, never faded: an unavailable control takes the neutral --disabled-fill, a --border-strong
- * edge (none on ghost and icon buttons) and --disabled-ink, whatever its variant, so it never keeps an action's
- * colour; a selected option takes the raised face; an invalid field takes a red edge plus an error line that
- * starts with the alert glyph.
+ * edge and --disabled-ink, whatever its variant, so it never keeps an action's colour. Ghost and icon buttons,
+ * which have no face at rest, take --disabled-ink alone on no fill: a tile on them is what pressed, hover and an
+ * open menu look like, so an unavailable one never takes one. A selected option or pressed toggle takes the raised
+ * face with the --border-control ring; an invalid field takes a red edge plus an error line that starts with the
+ * alert glyph.
  * --disabled-ink is the one text token under 4.5:1, by design: inactive controls are exempt (WCAG 1.4.3), so it
  * holds 3:1 on its surface and fill and stays visibly quieter than --text-3. Nested options (a segmented
  * control's) take --r-xs so their corners stay concentric with the --r-sm tray.

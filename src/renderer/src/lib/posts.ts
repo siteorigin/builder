@@ -494,10 +494,7 @@ export function futurePublishQuestion(publishedAt: unknown, noun: string, langua
     tone: 'neutral',
     icon: 'warning',
     subject: day,
-    details: [
-      { kind: 'risk', text: `It is included in the next export, dated ${day}.` },
-      { kind: 'keep', text: 'Kept as a draft, it stays off the website until you publish it.' }
-    ]
+    details: [{ kind: 'risk', text: `It is included in the next export, dated ${day}.` }]
   };
 }
 
@@ -513,9 +510,10 @@ export interface PublishReviewQuestion {
   confirmLabel: string;
   cancelLabel: string;
   tone: 'neutral';
-  icon: 'warning';
+  /** A warning only when something in it is one; optional suggestions alone ask with Publish's own glyph. */
+  icon: 'warning' | 'publish';
   subject?: string;
-  details: Array<{ kind: 'risk' | 'keep' | 'note'; text: string }>;
+  details: Array<{ kind: 'risk' | 'note'; text: string }>;
 }
 
 /**
@@ -525,16 +523,25 @@ export interface PublishReviewQuestion {
  * library. A picture no longer in the library is Project Health's to say. Empty search settings are not said: the
  * website fills them in from the title and excerpt. Records (a structured collection) are reviewed for nothing.
  */
-export function publishFindings(state: ProjectState, collection: Collection, entry: EntryDoc): Array<{ kind: 'risk' | 'note'; text: string }> {
+export function publishFindings(state: ProjectState, collection: Collection, entry: EntryDoc, noun = 'post'): Array<{ kind: 'risk' | 'note'; text: string }> {
   if (collectionKind(collection.settings) !== 'editorial') return [];
   const out: Array<{ kind: 'risk' | 'note'; text: string }> = [];
+  // The section named as its heading reads ("Case study details"), so the eye finds it behind the dialog.
+  const details = `${noun.charAt(0).toUpperCase()}${noun.slice(1)} details`;
   const body = collectionHasBody(collection.settings) && Array.isArray(entry.body) ? entry.body : [];
   const undescribed = bodyImageProblems(state, body, '', { kind: 'entry', id: entry.id }).filter((d) => d.code === 'ALT_MISSING').length;
   if (undescribed) out.push({ kind: 'risk', text: `Accessibility: ${undescribed === 1 ? '1 picture in the text has no description' : `${undescribed} pictures in the text have no description`}. Describe ${undescribed === 1 ? 'it' : 'each'}, or mark ${undescribed === 1 ? 'it' : 'them'} decorative.` });
   const featured = featuredPicture(state, entry);
-  if (featured.assetId && !featured.decorative && !featured.alt.trim()) out.push({ kind: 'risk', text: 'Accessibility: the featured image has no description. Describe it in Assets, or mark it decorative.' });
-  if (!(typeof entry.excerpt === 'string' && entry.excerpt.trim())) out.push({ kind: 'note', text: 'Optional: add an excerpt, the summary lists and search results show.' });
-  if (!entry.featuredImage) out.push({ kind: 'note', text: 'Optional: add a featured image, the picture lists and shared links show.' });
+  if (featured.assetId && !featured.decorative && !featured.alt.trim()) out.push({ kind: 'risk', text: `Accessibility: the featured image has no description. Describe it in ${details}, or mark it decorative.` });
+  // Where each shows: an entry with no page of its own is never a search result or a shared link.
+  // Where each shows: an entry with no page of its own is never a search result or a shared link, and its own search
+  // text or sharing image stands in their place there.
+  const paged = hasDetailPages(collection.settings);
+  const seo = entry.seo && typeof entry.seo === 'object' ? entry.seo : {};
+  const ownWords = typeof seo.description === 'string' && !!seo.description.trim();
+  const searched = paged && !ownWords && !(seo.noindex && seo.searchHidden);
+  if (!(typeof entry.excerpt === 'string' && entry.excerpt.trim())) out.push({ kind: 'note', text: `Optional: add an excerpt in ${details} to show in lists${searched ? ' and search results' : ''}.` });
+  if (!entry.featuredImage) out.push({ kind: 'note', text: `Optional: add a featured image in ${details} to show in lists${paged && !seo.socialImage ? ' and shared links' : ''}.` });
   return out;
 }
 
@@ -545,19 +552,21 @@ export function publishFindings(state: ProjectState, collection: Collection, ent
  */
 export function publishReview(state: ProjectState, collection: Collection, entry: EntryDoc, noun: string, language: string | undefined, today: string): PublishReviewQuestion | FuturePublishQuestion | null {
   const future = futurePublishQuestion(entry.publishedAt, noun, language, today);
-  const findings = publishFindings(state, collection, entry);
+  const findings = publishFindings(state, collection, entry, noun);
   if (!findings.length) return future;
   const details: PublishReviewQuestion['details'] = [];
   if (future) details.push({ kind: 'risk', text: `It is dated ${future.subject}, which has not come yet. A future date doesn’t schedule publishing.` });
   details.push(...findings);
-  details.push({ kind: 'keep', text: 'Kept as a draft, it stays off the website until you publish it.' });
+  // Said as strongly as what it holds: a risk (a future date, a picture with no description) asks to check it and to
+  // publish anyway; suggestions alone are a note, and Publish keeps its own name. Keep as draft says the other way.
+  const risky = details.some((d) => d.kind === 'risk');
   return {
-    title: `Publish this ${noun} as it is?`,
-    body: `Published now, it is included in the next export. Check these first:`,
-    confirmLabel: 'Publish anyway',
+    title: risky ? `Publish this ${noun} as it is?` : `Publish this ${noun}?`,
+    body: 'Once published, it goes on the website at the next export.',
+    confirmLabel: risky ? 'Publish anyway' : `Publish ${noun}`,
     cancelLabel: 'Keep as draft',
     tone: 'neutral',
-    icon: 'warning',
+    icon: risky ? 'warning' : 'publish',
     details
   };
 }

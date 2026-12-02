@@ -1,9 +1,10 @@
 @layer components {
   /* Confirmation questions (ConfirmDialog.tsx) answer, in order: what happens, to what, what is lost and what stays
-     safe, and whether it can be taken back. The badge's hue carries the stakes (red when work is lost or at risk, the
-     accent otherwise) and its glyph names the action; every detail line has its own icon shape and its own words, so
-     nothing rests on colour alone. */
-  .confirm-icon { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent); }
+     safe, and whether it can be taken back. The badge's hue carries the stakes (red when work is lost or at risk, amber
+     for a warning, neutral ink otherwise: the accent is the dialog's one primary button, tokens.css) and its glyph names
+     the action; every detail line has its own icon shape and its own words, so nothing rests on colour alone. */
+  .confirm-icon { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--panel-2); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .confirm-icon[data-tone='neutral'][data-icon='warning'] { background: var(--amber-soft); color: var(--amber); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent); }
   .confirm-icon[data-tone='danger'] { background: var(--red-soft); color: var(--red); }
   /* Unsaved or recoverable loss: the red glyph without the tinted disc, a step down from danger. */
   .confirm-icon[data-tone='caution'] { background: var(--panel-2); color: var(--red); box-shadow: inset 0 0 0 1px var(--border-strong); }
@@ -23,7 +24,11 @@
   .confirm-details svg { width: 15px; height: 15px; flex: none; margin-top: 2px; }
   .confirm-details li:is([data-kind='lose'], [data-kind='risk'], [data-kind='final']) { color: var(--text); }
   .confirm-details li:is([data-kind='lose'], [data-kind='risk'], [data-kind='final']) svg { color: var(--red); }
+  /* A risk in a question that loses nothing (publish anyway) is a warning: amber, as its badge is. */
+  .confirm[data-tone='neutral'] .confirm-details li[data-kind='risk'] svg { color: var(--amber); }
   .confirm-details li[data-kind='final'] { font-weight: 600; }
+  /* Suggestions after risks are set apart from them, so an optional line never reads as one more thing to fix. */
+  .confirm-details li[data-kind='risk'] + li[data-kind='note'] { margin-top: 3px; padding-top: 10px; border-top: 1px solid var(--border); }
   /* An AI change to where forms send (#1130): each form, then each setting that decides it, before over after, every
      value whole and selectable, so the address allowed is the address read. */
   .confirm-routing { display: flex; flex-direction: column; gap: 10px; max-height: min(52vh, 460px); overflow-y: auto; }
