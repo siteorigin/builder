@@ -17,15 +17,18 @@ const SITE = 'http://workspace.test';
 const PREVIEW = 'http://127.0.0.1:47123';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 /** The app's own stylesheets, in its cascade order, for the tests that measure the layout. */
-const CSS = ['@layer tokens, reset, base, primitives, layout, components;', ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/SourceModal.css', 'panels/CodeWorkspace.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))].join('\n');
+const CSS = ['@layer tokens, reset, base, primitives, layout, components;', ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/SourceModal.css', 'panels/PropSchemaEditor.css', 'panels/CodeWorkspace.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))].join('\n');
 
 const ENTRY = [
   "import { createElement as h, Fragment } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
+  "import { registerPacks } from '@catalogue/index';",
   `import { CodeWorkspace } from ${renderer('panels/CodeWorkspace')};`,
   `import { ConfirmHost } from ${renderer('components/ConfirmDialog')};`,
   `import { useStore } from ${renderer('store')};`,
+  // The Properties tab reads the theme's tokens.
+  "registerPacks([{ id: 'test', tokens: [] }]);",
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'code-workspace' }, pageId: window.__pageId, runtime: { state: 'ready', url: window.__preview }, settings: { developerMode: window.__dev !== false, ai: {}, externalEditor: { kind: 'system' } }, providers: [], snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
   'flushSync(() => createRoot(document.getElementById(\'root\')).render(h(Fragment, null, h(CodeWorkspace, window.__start ? { start: window.__start } : {}), h(ConfirmHost, {}))));',
   // A change to the project from elsewhere (an undo, the AI): the component removed.
@@ -141,12 +144,12 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(errors).toEqual([]);
   });
 
-  const open = async (setup: { dev?: boolean; start?: unknown; files?: Record<string, { text: string; hash: string }>; styles?: boolean; viewport?: { width: number; height: number } } = {}) => {
+  const open = async (setup: { dev?: boolean; start?: unknown; files?: Record<string, { text: string; hash: string }>; styles?: boolean; viewport?: { width: number; height: number }; project?: unknown } = {}) => {
     page = await (await browser.newContext({ viewport: setup.viewport ?? { width: 1400, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const files = setup.files ?? { 'src/lib/util.js': { text: 'export const a = 1;\n', hash: 'h-util' }, 'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' }, 'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' } };
-    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__project = ${json(state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source, hash: sourceHash(source), path: def.sourcePath, editable: true })};`;
+    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source, hash: sourceHash(source), path: def.sourcePath, editable: true })};`;
     await page.route(`${SITE}/**`, (route) => {
       if (new URL(route.request().url()).pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}${globals}</script><script src="/app.js"></script>` });
@@ -570,5 +573,48 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     const list = await box('.cw-check-problems');
     const panel = await box('.cw-checks-panel:not([hidden])');
     expect(list.y + list.height).toBeLessThanOrEqual(panel.y + panel.height + 0.5);
+  });
+
+  it('keeps property labels, code names and component names whole in the Properties tab (#3154)', async () => {
+    // A component with ordinary property labels and code names, and a longer PascalCase name.
+    const project = structuredClone(state);
+    Object.assign(project.components[def.id], {
+      name: 'ReleaseTimeCalculator',
+      properties: {
+        assumedMinutes: { type: 'number', label: 'Assumed minutes', default: 30 },
+        releaseTitle: { type: 'string', label: 'Release title', default: '' },
+        backgroundImage: { type: 'image', label: 'Background image' },
+        showCountdown: { type: 'boolean', label: 'Show countdown', default: true },
+        // A list's item fields sit in a narrower table of their own inside its open row.
+        slides: { type: 'list', label: 'Slides', itemLabel: 'Slide', fields: { overlayOpacityLimit: { type: 'number', label: 'Overlay opacity limit', default: 1 } }, default: [] }
+      }
+    });
+    const whole = async () =>
+      (await page.evaluate(`[...document.querySelectorAll('.schema-row .schema-label, .schema-row .schema-name')].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.value)`)) as string[];
+    // 1440, 1280 and 1024 wide, and 1100 wide at 200% with the files asked for beside the editor.
+    for (const [viewport, files] of [[{ width: 1440, height: 900 }, false], [{ width: 1280, height: 800 }, false], [{ width: 1024, height: 768 }, false], [{ width: 550, height: 800 }, true]] as const) {
+      await open({ styles: true, viewport: files ? { width: 1400, height: 900 } : viewport, project, start: { kind: 'component', definitionId: def.id } });
+      if (files) {
+        await resize(viewport.width, viewport.height);
+        await page.getByRole('button', { name: 'Files', exact: true }).click();
+        await page.locator('.cw-files').waitFor();
+      }
+      await page.getByRole('tab', { name: /^Properties/ }).click();
+      await page.locator('.schema-row-toggle[aria-label^="slides settings"]').click();
+      await page.locator('.schema-field .schema-name').waitFor();
+      // Every label and code name shows whole, the item fields' among them, none cut mid-word.
+      expect(await whole(), `at ${viewport.width}px`).toEqual([]);
+      // The settings summary keeps a readable share of the row.
+      expect((await box('.schema-row-toggle')).width, `at ${viewport.width}px`).toBeGreaterThanOrEqual(120);
+      // The component's name in the list stays on one line, cut short with an ellipsis where it has to be.
+      const name = page.locator('.cw-file.component .cw-file-name', { hasText: 'ReleaseTime' });
+      if (await name.isVisible()) {
+        expect(await page.evaluate(`getComputedStyle(document.querySelector('.cw-file.component .cw-file-name')).whiteSpace`), `at ${viewport.width}px`).toBe('nowrap');
+        expect((await name.boundingBox())!.height, `at ${viewport.width}px`).toBeLessThan(24);
+      }
+      expect(errors).toEqual([]);
+      await page.context().close();
+    }
+    await open({ styles: true, viewport: { width: 1440, height: 900 }, project, start: { kind: 'component', definitionId: def.id } });
   });
 });
