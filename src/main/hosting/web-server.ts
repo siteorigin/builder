@@ -385,8 +385,9 @@ export async function testWebServer(target: WebServerTarget, connect: WebServerC
   signal.addEventListener('abort', onAbort, { once: true });
   /** What failing at the step under way is said as. */
   let failing = (reason: string) => `${Where} could not be read on the server: ${reason}.`;
-  /** The test file, once it may be on the server. */
+  /** The test file, once it may be on the server, and whether its deletion's own message names it. */
   let probe: string | null = null;
+  let removing = false;
   try {
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
     let root = await remote.list(folder);
@@ -412,8 +413,9 @@ export async function testWebServer(target: WebServerTarget, connect: WebServerC
       throw e;
     }
     failing = (reason) => `SiteOrigin Builder could put a file in ${where} on the server but not delete it (${name}): ${reason}. Publishing deletes old files, so check the folder’s permissions.`;
-    // Its message names the file left: said once.
-    await remote.remove(at).finally(() => (probe = null));
+    removing = true;
+    await remote.remove(at);
+    probe = null;
     failing = (reason) => `${Where} could not be read on the server: ${reason}.`;
     const found = await siteFoundIn(remote, folder, root, opts.owner);
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
@@ -421,7 +423,8 @@ export async function testWebServer(target: WebServerTarget, connect: WebServerC
   } catch (e) {
     if (e instanceof WebServerError) throw e;
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
-    const left = probe ? ` A test file, ${probe}, may be left in ${where}: it can be deleted.` : '';
+    // Named once: a deletion refused says it in its own message, one that never answered doesn't.
+    const left = probe && (timedOut || !removing) ? ` A test file, ${probe}, may be left in ${where}: it can be deleted.` : '';
     if (timedOut) throw new WebServerError('failed', `The server at ${target.host} did not answer in time.${left}`, 'folder');
     throw new WebServerError('failed', `${failing(reasonOf(e, secrets))}${left}`, 'folder');
   } finally {
