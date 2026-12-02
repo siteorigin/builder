@@ -35,7 +35,7 @@ import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPl
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
 import { handoverPublication } from '@shared/handover-note';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
-import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
+import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
 import { editedPoint, editProblem, editSourceOf, sameEdit, settleEdit, turnedSize } from '@shared/image-edit';
 import { moveImageFocus } from './focus-remap';
@@ -2453,7 +2453,8 @@ function structuralNode(state: ProjectState, owner: OwnerRef, kind: 'slot' | 're
   }
   const schema = own(def.properties, bind);
   if (schema?.type !== 'list') fail(`"${bind}" is not a list property of "${def.name}".`);
-  return { id: newId('n'), kind: 'repeat', list: { $prop: bind }, children: [], styles: { base: { layout: 'stack', gap: { token: 'space.md' } } } };
+  // A repeat renders no element of its own, so it has no styles: the container around it lays out its items.
+  return { id: newId('n'), kind: 'repeat', list: { $prop: bind }, children: [] };
 }
 
 /** Whether component `defId` renders `targetId` somewhere inside it, directly or through the components it holds, so
@@ -3138,19 +3139,22 @@ function dropItemStyles(tree: NodeTree) {
   }
 }
 
+const STRUCTURAL_STYLE = 'Lists and slots render no element of their own, so a style on one would show nowhere. Style the container around it to lay out its items, or an element inside it to style each one.';
+
 function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpResult {
   if (op.axis !== undefined && op.variant === undefined) fail('"axis" needs a "variant": name the option to style.');
   if (op.itemId !== undefined && op.variant !== undefined) fail('"itemId" styles one item of a placement; variant rules belong to the component definition and apply to every item.');
   const tree = editableTree(state, op.owner);
   const node = getNode(tree, op.nodeId);
+  // A list or a slot renders what it holds and no element of its own, so a style on it would show nowhere (#3091).
+  // Clearing one is always allowed, so a hand-edited document can be cleaned up.
+  if (op.value !== null && (node.kind === 'repeat' || node.kind === 'slot')) fail(STRUCTURAL_STYLE);
   const itemTarget = op.itemId !== undefined ? itemStyleTarget(state, op.owner, node, op.partId, op.itemId) : undefined;
   if (!own(STYLE_PROP_MAP, op.property)) fail(`Unknown style property "${op.property}". Valid: ${Object.keys(STYLE_PROP_MAP).join(', ')}.`);
   // Clearing a value a state cannot hold is always allowed, so a hand-edited document can be cleaned up.
   if (op.state !== undefined && op.value !== null) {
     const err = stateStyleError(op.property, op.state);
     if (err) fail(err);
-    // A list or a slot renders what it holds, and no element of its own a group state could restyle.
-    if (isGroupStyleState(op.state) && (node.kind === 'repeat' || node.kind === 'slot')) fail('A list or a slot shows no element of its own for its group to restyle. Style an element inside it instead.');
   }
   // A hex colour typed without its # is saved with one.
   if (STYLE_PROP_MAP[op.property].kind === 'color' && typeof op.value === 'string') op = { ...op, value: normalizeColorText(op.value) };

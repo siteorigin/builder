@@ -2157,6 +2157,7 @@ function archiveLayoutOf(state: ProjectState, collectionId: string, raw: { rootI
     if (ids.has(id)) fail(`The archive layout shows the node "${id.slice(0, 60)}" twice.`);
     if (depth > 100) fail('The archive layout nests its elements more than 100 deep.');
     if (n.kind === 'repeat' && (!n.list || typeof n.list !== 'object' || Array.isArray(n.list))) fail(`The archive layout's list "${id.slice(0, 60)}" repeats nothing: give it a query, or the archive page's entries.`);
+    if (n.kind === 'repeat' && Object.hasOwn(n, 'styles')) fail(`The archive layout's list "${id.slice(0, 60)}" has styles, which a list cannot show: it renders no element of its own. Style the container around it to lay out the entries, or an element inside it to style each one.`);
     const fresh = idFor(id);
     taken.add(fresh);
     ids.set(id, fresh);

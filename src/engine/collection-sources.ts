@@ -504,7 +504,8 @@ export function loopNode(state: ProjectState, owner: OwnerRef, source: { query?:
       : source.archive
         ? { $archive: true }
         : { $query: normalizeCollectionQuery(source.query) ?? fail('That query cannot be read: name its collection, and give each filter a field, an operator and a value.') };
-  const node: RepeatNode = { id: newId('n'), kind: 'repeat', list, children: [], styles: { base: { layout: 'stack', gap: { token: 'space.md' } } } };
+  // A repeat renders no element of its own, so it has no styles: the container around it lays out its rows.
+  const node: RepeatNode = { id: newId('n'), kind: 'repeat', list, children: [] };
   const problem = loopProblem(state, owner, { rootIds: [node.id], nodes: { [node.id]: node } }, node);
   if (problem) fail(`${source.entryList !== undefined ? 'A repeated list' : 'A collection loop'} here ${problem}`);
   return node;
@@ -545,8 +546,9 @@ export function starterArchiveLayout(collection: Collection): NodeTree {
   const [section, loop, card, title, date, excerpt] = [id(), id(), id(), id(), id(), id()];
   const has = (f: string) => !!rowFieldSchema(collection, f);
   const nodes: Record<string, GraphNode> = {
-    [section]: { id: section, kind: 'element', tag: 'section', name: 'Entries', children: [loop], styles: { base: { layout: 'stack', paddingBlock: { token: 'space.2xl' }, paddingInline: { token: 'space.lg' } } } },
-    [loop]: { id: loop, kind: 'repeat', name: `${collection.settings.name} on this page`, list: { $archive: true }, children: [card], styles: { base: { layout: 'stack', gap: { token: 'space.xl' } } } },
+    [section]: { id: section, kind: 'element', tag: 'section', name: 'Entries', children: [loop], styles: { base: { layout: 'stack', gap: { token: 'space.xl' }, paddingBlock: { token: 'space.2xl' }, paddingInline: { token: 'space.lg' } } } },
+    // The loop renders no element of its own: the section around it spaces the entries.
+    [loop]: { id: loop, kind: 'repeat', name: `${collection.settings.name} on this page`, list: { $archive: true }, children: [card] },
     [card]: { id: card, kind: 'element', tag: 'article', name: 'Entry', children: [title, ...(has('publishedAt') ? [date] : []), ...(has('excerpt') ? [excerpt] : [])], styles: { base: { layout: 'stack', gap: { token: 'space.xs' } } } },
     [title]: { id: title, kind: 'link', name: 'Title', link: { $item: 'entryLink' }, label: { $item: 'title' }, appearance: 'link' } as unknown as GraphNode
   };

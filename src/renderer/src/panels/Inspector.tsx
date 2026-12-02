@@ -2861,6 +2861,9 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
           </>
         )}
       </Section>
+      {node.kind === 'repeat' || node.kind === 'slot' ? (
+        <UnstyledStructure node={node} id="prim-style" />
+      ) : (
       <Section title="Style" id="prim-style" level={LEVEL} scope={countStyles(node.styles) ? changes(countStyles(node.styles)) : undefined}>
         <StyleControls
           styles={node.styles}
@@ -2876,6 +2879,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
           onReset={(sc, states) => void applyOps(styleResets({ type: 'node.resetStyles', owner, nodeId: node.id }, sc, states), forLabel(state, resetWords('Reset styles', states), refTo(owner, node.id)))}
         />
       </Section>
+      )}
       <Section title="Advanced" id="prim-advanced" defaultOpen={false} level={LEVEL} scope={[node.anchor && `#${node.anchor}`, node.kind === 'element' && appearSummary(node)].filter(Boolean).join(' · ') || undefined}>
         <Field label="Anchor ID" hint="Lets links jump straight to this element, as #services.">
           <DraftInput value={node.anchor ?? ''} placeholder="e.g. services" onCommit={(v) => content('anchor', v)} />
@@ -3587,6 +3591,9 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           }
         />
       )}
+      {node.kind === 'repeat' || node.kind === 'slot' ? (
+        <UnstyledStructure node={node} id="def-style" />
+      ) : (
       <Section title="Style" id="def-style" level={LEVEL} scope={[look ? `${lookAxis!.label}: ${lookOption!.label}` : '', repeated ? `Every ${itemWord ?? 'item'}` : '', placements].filter(Boolean).join(' · ')}>
         <StyleTargetField def={def} target={look} disabledReason={lookable ? undefined : 'A look styles the elements inside this, not this itself.'} />
         {look ? (
@@ -3651,8 +3658,6 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           tokens={tokens}
           allowed={styleSetFor(node)}
           gridChild={gridChild}
-          // A list or a slot renders no element of its own: nothing would show a state of it.
-          states={node.kind !== 'repeat' && node.kind !== 'slot'}
           grouped={inGroupAt(state, owner, node.id)}
           image={defImage}
           properties={followable}
@@ -3686,7 +3691,23 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
         />
         )}
       </Section>
+      )}
     </>
+  );
+}
+
+/**
+ * The Style section of a list or a slot: each renders what it holds and no element of its own, so nothing styled on it
+ * would show (#3091). It says where the styles go instead.
+ */
+function UnstyledStructure({ node, id }: { node: GraphNode & { kind: 'repeat' | 'slot' }; id: string }) {
+  return (
+    <Section title="Style" id={id} level={LEVEL}>
+      <p className="faint insp-note">
+        {node.kind === 'repeat' ? 'A list' : 'A slot'} shows what it holds with no element of its own, so it has no styles. Select the container around it to lay out its{' '}
+        {node.kind === 'repeat' ? 'items' : 'content'}, or an element inside it to style that.
+      </p>
+    </Section>
   );
 }
 

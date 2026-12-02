@@ -177,6 +177,8 @@ const DESIGN_NODE_BASE = {
   unless: designCondition.optional().describe('Hidden while the property or item field is set, or while the comparison holds.'),
   anchor: z.string().max(62).optional()
 };
+/** A list or a slot renders no element of its own, so it takes no styles: the container around it lays it out. */
+const { styles: _unstyled, ...DESIGN_STRUCTURAL_BASE } = DESIGN_NODE_BASE;
 const DESIGN_CHILDREN = z.array(DESIGN_NODE_ID).max(200).optional().describe('IDs of the nodes inside it, in order.');
 const DESIGN_NODE = z.discriminatedUnion('kind', [
   z
@@ -237,7 +239,7 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('repeat'),
-      ...DESIGN_NODE_BASE,
+      ...DESIGN_STRUCTURAL_BASE,
       list: z.string().describe('The list property shown once per item; nodes inside show item fields with {"$item": field}.'),
       children: DESIGN_CHILDREN,
       appearStagger: z.boolean().optional(),
@@ -251,7 +253,7 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('slot'),
-      ...DESIGN_NODE_BASE,
+      ...DESIGN_STRUCTURAL_BASE,
       slot: z.string().describe('The declared slot whose content shows here.'),
       children: DESIGN_CHILDREN.describe('IDs of the nodes shown here instead while a placement leaves the slot empty, in order.')
     })
@@ -684,7 +686,7 @@ export const OPERATION_SCHEMAS = {
   'node.setStyle': z.object({
     type: z.literal('node.setStyle'),
     owner,
-    nodeId: z.string(),
+    nodeId: z.string().describe('The node to style. A list (repeat) or a slot renders no element of its own and takes no styles: style the container around it, or an element inside it.'),
     partId: z.string().optional().describe('For component instances: the public part to style. Defaults to "root".'),
     itemId: z
       .string()

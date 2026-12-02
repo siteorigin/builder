@@ -172,6 +172,25 @@ describe('component.upsert: building a managed component in one operation (#358)
     expect(() => applyOperations(createStarterState('blank', 'Expo', false), [{ ...op, nodes: [{ kind: 'element', id: 'toString', children: [] }] } as EditOperation])).toThrow(/cannot be a node ID/);
   });
 
+  it('takes no styles on a list or a slot, which render no element of their own (#3091)', () => {
+    const op = pricing();
+    for (const id of ['plans', 'notes']) {
+      const styled = { ...op, nodes: op.nodes.map((n) => (n.id === id ? { ...n, styles: { base: { layout: 'grid', columns: 3 } } } : n)) } as EditOperation;
+      expect(validateOperation(styled).ok, id).toBe(false);
+      // A batch that skips the operation checks is refused by the engine, which stores what node.setStyle would.
+      expect(() => applyOperations(createStarterState('blank', 'Expo', false), [styled]), id).toThrow(/render no element of their own/);
+    }
+  });
+
+  it('reports styles a hand edit leaves on a list or a slot (#3091)', () => {
+    const st = applyOperations(createStarterState('blank', 'Expo', false), [pricing()]).state;
+    const def = Object.values(st.components).find((d) => d.name === 'Pricing table')!;
+    expect(errors(st)).toEqual([]);
+    def.tree!.nodes.plans.styles = { base: { layout: 'grid', columns: 3 } };
+    def.tree!.nodes.notes.styles = { base: { gap: { token: 'space.md' } } };
+    expect(errors(st).map((d) => [d.code, d.nodeId]).sort()).toEqual([['REPEAT_STYLES', 'plans'], ['SLOT_STYLES', 'notes']]);
+  });
+
   it('refuses a design that breaks its root, its bindings, its slots or its parts, and changes nothing', async () => {
     const { s } = await session();
     const before = structuredClone(s.state);

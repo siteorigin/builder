@@ -40,8 +40,8 @@ describe('styles on a repeat (#3091)', () => {
 
   it('refuses a style set on a repeat, and still lets one be cleared', () => {
     const { s, loop } = looped();
-    expect(refused(s, { type: 'node.setStyle', owner: home(s), nodeId: loop, scope: 'base', property: 'layout', value: 'grid' } as EditOperation)).toMatch(/no element of its own/);
-    expect(refused(s, { type: 'node.setStyle', owner: home(s), nodeId: loop, scope: 'desktop', property: 'columns', value: 3 } as EditOperation)).toMatch(/no element of its own/);
+    expect(refused(s, { type: 'node.setStyle', owner: home(s), nodeId: loop, scope: 'base', property: 'layout', value: 'grid' } as EditOperation)).toMatch(/render no element of their own/);
+    expect(refused(s, { type: 'node.setStyle', owner: home(s), nodeId: loop, scope: 'desktop', property: 'columns', value: 3 } as EditOperation)).toMatch(/render no element of their own/);
     // A hand-edited document can still be cleaned up.
     const damaged = structuredClone(s);
     (damaged.pages[s.site.homePageId].nodes[loop] as RepeatNode).styles = { base: { layout: 'grid', columns: 3 } };
@@ -53,6 +53,24 @@ describe('styles on a repeat (#3091)', () => {
     const { s, loop } = looped();
     (s.pages[s.site.homePageId].nodes[loop] as RepeatNode).styles = { base: { layout: 'grid', columns: 3 } };
     expect(errors(s).map((d) => [d.code, d.nodeId])).toEqual([['REPEAT_STYLES', loop]]);
+  });
+
+  it("refuses a collection's index layout given whole with styles on its list", () => {
+    const s = run(createStarterState('business', 'Test Studio', false), { type: 'collection.create', collectionId: 'posts' } as EditOperation);
+    const archiveTemplate = {
+      rootIds: ['entries'],
+      nodes: {
+        entries: { id: 'entries', kind: 'element', tag: 'section', children: ['loop'] },
+        loop: { id: 'loop', kind: 'repeat', list: { $archive: true }, children: ['card'], styles: { base: { layout: 'grid', columns: 3 } } },
+        card: { id: 'card', kind: 'element', tag: 'article', children: [] }
+      }
+    };
+    expect(refused(s, { type: 'collection.update', collectionId: 'posts', archiveTemplate } as EditOperation)).toMatch(/renders no element of its own/);
+    // On the section around the list, the same grid is taken.
+    const { styles, ...loop } = archiveTemplate.nodes.loop;
+    const t = run(s, { type: 'collection.update', collectionId: 'posts', archiveTemplate: { ...archiveTemplate, nodes: { ...archiveTemplate.nodes, entries: { ...archiveTemplate.nodes.entries, styles }, loop } } } as EditOperation);
+    expect(t.collections.posts.settings.archiveTemplate!.nodes.entries.styles).toEqual(styles);
+    expect(errors(t)).toEqual([]);
   });
 
   it("a collection's starter index layout spaces its entries from the section around the loop", () => {
