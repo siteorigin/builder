@@ -3107,7 +3107,17 @@ export function FeedQueryField({ prop, label, value, query: own, layout, state, 
       const why = !found ? 'no longer exists' : found.collection.settings.id !== collection?.settings.id ? `in ${found.collection.settings.name}` : isDraftEntry(found.entry) ? 'draft' : 'no page on the site';
       options.push({ value: current, label: `${found ? `“${found.entry.title}”` : `“${current}”`} (${why})` });
     }
-    hint = current ? 'Shown in place of the automatic choice, whatever the category and tag.' : collection && !listed.length ? `Nothing in ${collection.settings.name} is published yet.` : undefined;
+    const pin = pinState(state, { ...query, entry: current }, where);
+    hint =
+      pin === 'shown'
+        ? 'Shown in place of the automatic choice, whatever the category and tag.'
+        : pin === 'here'
+          ? 'Left out on its own page; shown on the layout’s other entries’ pages.'
+          : current
+            ? 'It cannot show here, so the section is empty: choose another, or Automatic.'
+            : collection && !listed.length
+              ? `Nothing in ${collection.settings.name} is published yet.`
+              : undefined;
   } else {
     // With no collection (none at all, or one that is not there) there is nothing to filter: the list above says so
     // and offers the fix.
@@ -3123,6 +3133,8 @@ export function FeedQueryField({ prop, label, value, query: own, layout, state, 
     }
     // Said only of a collection that exists: with none, the list above already says so and offers the fix.
     if (collection && !Object.keys(terms).length) hint = `${collection.settings.name} has no ${prop === 'category' ? 'categories' : 'tags'} yet.`;
+    // A pinned entry shows whatever this says: it chooses again once the pin is set back to Automatic.
+    if (own.entry) hint = `Applies only while Pinned entry is Automatic.${hint ? ` ${hint}` : ''}`;
   }
   if (selected && !options.some((o) => o.value === selected)) options.push({ value: selected, label: `“${selected}” (not found)` });
   // Nothing to choose but the default: drawn unavailable, unless a saved value is still there to be cleared.
@@ -3340,7 +3352,12 @@ function ComputedList({ name, schema, state, place, setProps }: { name: string; 
             ? { text: `There is no collection called “${query.collection}”.`, action: { label: `Use ${fallback.settings.name} instead`, run: () => setProps({ collection: '' }, `Show ${fallback.settings.name}`) } }
             : { text: `There is no collection called “${query.collection}”. Choose one under Which entries.` }
         : pinWords[pin]
-          ? filterFix({ entry: '' }, 'Use automatic', pinWords[pin]!)
+          ? // Its own recovery: publishing another entry never brings back the one pinned.
+            bound('entry')
+            ? { text: `${pinWords[pin]} The pinned entry is read from each entry, in Entry content.` }
+            : setProps
+              ? { text: `${pinWords[pin]} Choose another under Pinned entry, or use the automatic choice.`, action: { label: 'Use automatic', run: () => setProps({ entry: '' }, 'Use automatic') } }
+              : { text: `${pinWords[pin]} Choose another under Pinned entry, or Automatic.` }
           : missingTerm('categories', query.category)
           ? filterFix({ category: '' }, 'Show every category', `${named} has no category called “${query.category}”.`)
           : missingTerm('tags', query.tag)

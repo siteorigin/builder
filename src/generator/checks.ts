@@ -16,7 +16,7 @@ import { resolveArchivePreset } from '@shared/archive-presets';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { listCellLabel, listCellText, listFieldRows } from '@shared/list-field';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
-import { entryQuery, feedRows, pinState } from '@shared/entry-feed';
+import { entryQuery, feedRows, listsEntries, pinState } from '@shared/entry-feed';
 import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder, websiteShellMarks } from '@engine/tree';
 import { englishLanguageName, shellLanguages, shellMarkFor } from '@shared/shell-languages';
 import { isCalendarDate } from '@shared/dates';
@@ -1460,6 +1460,23 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
       if (!last.filled) report(last.found);
     }
   });
+  return out;
+}
+
+/**
+ * The feeds placed in a collection's layout whose pinned entry cannot show on any of its entries' pages (a draft, one
+ * removed, one of another collection), each as an empty section: the layout is checked without the values of the
+ * entries it shows (see emptySections), but a pin it holds is the same on every page.
+ */
+export function layoutPinProblems(state: ProjectState, tree: NodeTree, collectionId: string): EmptySection[] {
+  const out: EmptySection[] = [];
+  for (const n of Object.values(tree.nodes)) {
+    const def = n.kind === 'instance' ? state.components[n.definitionId] : undefined;
+    if (n.kind !== 'instance' || !def || !listsEntries(def)) continue;
+    const fix = pinFix(state, def, n.props, { collectionId, entryId: '' });
+    const list = Object.values(def.properties).find((p) => p.type === 'list' && p.feed);
+    if (fix) out.push({ nodeId: n.id, placementId: n.id, name: displayName(state, n), heading: plainText(n.props.heading), what: ((typeof list?.label === 'string' && list.label.trim()) || 'entries').toLowerCase(), fix });
+  }
   return out;
 }
 

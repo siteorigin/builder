@@ -199,7 +199,9 @@ export function placedFeedRows(
     // read from each entry, any collection's).
     const bound = (k: string) => isEntryBinding(props[k]);
     if (ENTRY_QUERY_PROPS.some(bound)) {
-      const widened = { category: bound('category') ? '' : query.category, tag: bound('tag') ? '' : query.tag, ...(query.entry ? { entry: query.entry } : {}) };
+      // A pin read from each entry can be any of its entries, whatever the category and tag.
+      const pinRead = bound('entry');
+      const widened = { category: bound('category') || pinRead ? '' : query.category, tag: bound('tag') || pinRead ? '' : query.tag, ...(query.entry ? { entry: query.entry } : {}) };
       const ids = bound('collection') ? Object.keys(state.collections ?? {}).sort() : [query.collection];
       return ids.flatMap((collection) => feedRows(state, { feed: 'entries' }, { entry, query: { collection, ...widened } }));
     }

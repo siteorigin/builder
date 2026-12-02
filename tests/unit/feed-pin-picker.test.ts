@@ -66,9 +66,20 @@ describe('the pinned entry picker', () => {
   });
 
   it('keeps a pin that cannot show selected, saying why', () => {
-    expect(options(render('en_plans')).at(-1)).toEqual(['en_plans', '“Secret plans” (draft)']);
-    expect(options(render('en_gone')).at(-1)).toEqual(['en_gone', '“en_gone” (no longer exists)']);
-    // A pin says the category and tag no longer choose.
-    expect(render('en_open')).toContain('whatever the category and tag');
+    const draft = render('en_plans');
+    expect(options(draft).at(-1)).toEqual(['en_plans', '“Secret plans” (draft)']);
+    expect(draft).toMatch(/<option value="en_plans" selected="">/);
+    expect(draft).toContain('It cannot show here');
+    const gone = render('en_gone');
+    expect(options(gone).at(-1)).toEqual(['en_gone', '“en_gone” (no longer exists)']);
+    expect(gone).toMatch(/<option value="en_gone" selected="">/);
+    // A pin that shows says the category and tag no longer choose, and they say so too.
+    const shown = render('en_open');
+    expect(shown).toMatch(/<option value="en_open" selected="">/);
+    expect(shown).toContain('whatever the category and tag');
+    expect(shown).not.toContain('It cannot show here');
+    const { s, def, props } = placed('en_open');
+    const category = renderToStaticMarkup(createElement(editors.FeedQueryField as never, { prop: 'category', label: 'Category', value: '', query: entryQuery(def.properties, props), state: s, onChange: () => undefined }));
+    expect(category).toContain('Applies only while Pinned entry is Automatic.');
   });
 });

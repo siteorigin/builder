@@ -39,7 +39,7 @@ import { showsSiteSearch } from '@generator/webmcp';
 import { checkSearchEndpoint, searchService } from '@shared/site-search';
 import { declaredTokens, findTokenCycle, forEachTokenPropRef } from './tokens';
 import { darkValue } from '@shared/color-scheme';
-import { siteShowsCode, blankPages, describeDraftLink, emptySectionMessage, emptySections, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type CheckParts, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
+import { siteShowsCode, blankPages, describeDraftLink, emptySectionMessage, emptySections, layoutPinProblems, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type CheckParts, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
 import { archivePages } from '@shared/archives';
 import { choosesFontAtRunTime, declaresFonts, fontFamilies, installedFonts, siteHasFamily, usedPackFonts } from '@catalogue/fonts';
 import { fontStacksIn, projectFontFamilies } from '@shared/fonts';
@@ -681,6 +681,9 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     // values of the entries it shows.
     for (const e of owner.kind === 'page' || owner.kind === 'shell' ? emptySections(state, tree) : [])
       out.push({ severity: 'warning', code: 'SECTION_EMPTY', message: `${label}: ${emptySectionMessage(e)}`, owner, nodeId: e.nodeId, ...(e.placementId !== e.nodeId ? { site: `${e.nodeId}|${e.placementId}` } : {}) });
+    // A collection's layout, read without its entries' values, is still empty on every entry's page while a feed's pin cannot show.
+    for (const e of owner.kind === 'template' ? layoutPinProblems(state, tree, owner.id) : [])
+      out.push({ severity: 'warning', code: 'SECTION_EMPTY', message: `${label}: ${emptySectionMessage(e)}`, owner, nodeId: e.nodeId });
   }
   // Theme definitions are fixed theme data; a project component's own forms are checked like a page's.
   const inTheme = owner.kind === 'component' && state.components[owner.id]?.owner === 'theme';

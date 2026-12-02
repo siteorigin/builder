@@ -1070,7 +1070,8 @@ describe('manual entry order (#2835)', () => {
 
 describe('a Featured post pinned to one entry (#3142)', () => {
   const featured = (s: ProjectState, props: Record<string, unknown>) => onHome(s, 'blog.featured', props);
-  const pinned = (s: ProjectState, entry: string) => featured(s, { category: 'craft', entry });
+  // Glaze night is the only post in Craft tagged Glaze: the automatic choice. Every other post fails both filters.
+  const pinned = (s: ProjectState, entry: string) => featured(s, { category: 'craft', tag: 'glaze', entry });
   const homeSource = (s: ProjectState) => generateProject(publishedState(s)).get(pageFile(s.pages[s.site.homePageId]))!;
 
   it('declares the pin in both of the theme’s releases, empty for the automatic choice', () => {
@@ -1111,7 +1112,7 @@ describe('a Featured post pinned to one entry (#3142)', () => {
   it('shows nothing in its place while the pinned entry cannot show, keeps the pin, and leads with it again once it can', () => {
     const base = pinned(blog(), 'en_open');
     const { home, nodeId } = base;
-    const place = { query: { collection: '', category: 'craft', tag: '', entry: 'en_open' } };
+    const place = { query: { collection: '', category: 'craft', tag: 'glaze', entry: 'en_open' } };
     expect(pinState(base.s, place.query)).toBe('shown');
     // A draft: no other entry takes the lead in its place.
     const draft = run(base.s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_open', draft: true } as EditOperation);
@@ -1134,6 +1135,7 @@ describe('a Featured post pinned to one entry (#3142)', () => {
     const elsewhere = run(other, { type: 'instance.setProp', owner: page(home), nodeId, prop: 'entry', value: 'en_note' } as EditOperation);
     expect(titles(items(elsewhere, home, nodeId))).toEqual([]);
     expect(pinState(elsewhere, { ...place.query, entry: 'en_note' })).toBe('elsewhere');
+    expect(validateState(elsewhere).find((d) => d.code === 'SECTION_EMPTY' && d.nodeId === nodeId)?.message).toContain('Its pinned entry, “A note”, is in another collection');
     // Choosing that collection shows it.
     const there = run(elsewhere, { type: 'instance.setProp', owner: page(home), nodeId, prop: 'collection', value: 'notes' } as EditOperation);
     expect(titles(items(there, home, nodeId))).toEqual(['A note']);
@@ -1156,6 +1158,16 @@ describe('a Featured post pinned to one entry (#3142)', () => {
     const n = Object.values(s.collections.posts.settings.template.nodes).find((x) => x.kind === 'instance' && s.components[x.definitionId]?.componentId === 'blog.featured') as InstanceNode;
     const def = s.components[n.definitionId];
     expect(placedFeedRows(s, def.properties.items as ListProp, POSTS, def.properties, n.props).map((r) => r.id)).toEqual(['en_wheel']);
+    // Shown on one entry's page: nothing on the pinned entry's own, the pin on another's.
+    expect(placedFeedRows(s, def.properties.items as ListProp, POSTS, def.properties, n.props, { entryId: 'en_wheel', nodeId: n.id })).toEqual([]);
+    expect(placedFeedRows(s, def.properties.items as ListProp, POSTS, def.properties, n.props, { entryId: 'en_kiln', nodeId: n.id }).map((r) => r.id)).toEqual(['en_wheel']);
+    expect(pinState(s, { collection: '', entry: 'en_wheel' }, { entry: { collectionId: 'posts', entryId: 'en_kiln' } })).toBe('shown');
+    // Drafted, it is missing from every entry's page: Project health names the layout's section and why.
+    expect(validateState(s).filter((d) => d.code === 'SECTION_EMPTY' && d.owner?.kind === 'template')).toEqual([]);
+    const drafted = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_wheel', draft: true } as EditOperation);
+    const finding = validateState(drafted).find((d) => d.code === 'SECTION_EMPTY' && d.owner?.kind === 'template' && d.nodeId === n.id);
+    expect(finding?.message).toContain('“Our pick”');
+    expect(finding?.message).toContain('Its pinned entry, “Wheel basics”, is a draft');
   });
 
   it('respects a count of none, and a list of several shows the pinned entry alone', () => {
