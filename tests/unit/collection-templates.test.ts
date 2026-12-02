@@ -178,7 +178,7 @@ describe('entry fields', () => {
     expect(rowFieldSchemas(synced).externalId).toMatchObject({ type: 'string' });
     expect(entryFieldValue({ ...read('en_winter'), collection: synced, entry: synced.entries.en_winter }, 'externalId')).toBe(' prod_42 ');
     expect(rowFieldValue(s, synced, synced.entries.en_winter, 'externalId')).toBe(' prod_42 ');
-    expect(rowFieldValue(s, synced, synced.entries.en_spring, 'externalId')).toBe('');
+    expect(rowFieldValue(s, synced, c.entries.en_spring, 'externalId')).toBe('');
     expect(entryFieldValue(read('en_winter'), 'field.price')).toBe('Free');
     expect(entryFieldValue(read('en_spring'), 'field.price')).toBe('£10');
     expect(entryFieldValue(read('en_spring'), 'featuredImage')).toEqual({ assetId: null, alt: '' });
