@@ -14,9 +14,9 @@ import { SiteImageField } from './PropEditors';
 import { useCropWarning } from './SharingPreview';
 import { directionHint, languageCodeFor, namedLanguage } from './site-details';
 import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
-import { directionIn, isLanguageCode, siteLanguage, siteLanguageProblem } from '@shared/languages';
-import { isSiteLanguage, ownSiteTextFor, siteTextLanguage, SITE_TEXT_LIMITS } from '@shared/site-text';
-import { siteLanguages } from './VisitorText';
+import { collectionLanguage, directionIn, isLanguageCode, pageLanguage, siteLanguage, siteLanguageProblem } from '@shared/languages';
+import { inheritedSiteText, isSiteLanguage, ownSiteTextFor, siteTextLanguage, SITE_TEXT_LIMITS } from '@shared/site-text';
+import { hasArchivePages, hasDetailPages } from '@shared/collections';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
 import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
 import { BUSINESS_TYPES, ENTITY_KIND_LABELS, ENTITY_KINDS, IDENTITY_LIMITS, checkCoordinates, checkCuisineList, checkAreaList, checkEmail, checkHoursList, checkProfileUrl, checkProfiles, checkTelephone, checkTwitterHandle, coordinatesText, isBusinessType, isEntityKind, isFoodBusiness, type Checked, type IdentityPatch } from '@shared/site-identity';
@@ -309,10 +309,21 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
 
 /**
  * The languages the site's name and description can be given in besides its own (#3127): the languages its pages and
- * collections are in, and any it already has a name or description for (a language no page is in any more), each once.
+ * collections with pages are in, then, while there is one, any it already has a name or description for (one no page is
+ * in any more, or the primary language a regional one reads from), each once whatever its case. None for a site in one
+ * language.
  */
 export function otherSiteLanguages(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>): string[] {
-  const out = siteLanguages(state).filter((l) => !isSiteLanguage(state.site, l));
+  const out: string[] = [];
+  const add = (language: string) => {
+    if (!isSiteLanguage(state.site, language) && !out.some((l) => siteTextLanguage(l) === siteTextLanguage(language))) out.push(language);
+  };
+  for (const id of state.site.pageOrder) if (Object.hasOwn(state.pages, id)) add(pageLanguage(state.site, state.pages[id]));
+  for (const id of Object.keys(state.collections ?? {}).sort()) {
+    const settings = state.collections[id]?.settings;
+    if (settings && (hasDetailPages(settings) || hasArchivePages(settings))) add(collectionLanguage(state, settings));
+  }
+  if (!out.length) return out;
   const stored = state.site.siteText;
   if (stored && typeof stored === 'object' && !Array.isArray(stored))
     for (const code of Object.keys(stored).sort())
@@ -337,11 +348,11 @@ function LocalizedSiteFields({ state, onPatch }: { state: ProjectState; onPatch:
         const key = siteTextLanguage(language);
         return (
           <div key={key} role="group" aria-label={`Site name and description in ${named}`}>
-            <Field label={`Site name in ${named}`} info={`Pages in ${named} end their default title with this name. Leave empty to use the site name.`}>
-              <DraftInput id={`site-name-${key}`} lang={language} dir={dir} limit={SITE_TEXT_LIMITS.name} quietCount keep={`site:siteText:${key}:name`} value={own.name ?? ''} placeholder={site.name} onCommit={(v) => onPatch({ language, name: v })} />
+            <Field label={`Site name in ${named}`} info={`Pages in ${named} end their default title with this name. Left empty, they use the name shown in the field.`}>
+              <DraftInput id={`site-name-${key}`} lang={language} dir={dir} limit={SITE_TEXT_LIMITS.name} quietCount keep={`site:siteText:${key}:name`} value={own.name ?? ''} placeholder={inheritedSiteText(site, language, 'name')} onCommit={(v) => onPatch({ language, name: v })} />
             </Field>
-            <Field label={`Search description in ${named}`} info={`Pages in ${named} without a description of their own use this one. Leave empty to use the default search description.`}>
-              <DraftInput id={`site-description-${key}`} lang={language} dir={dir} multiline limit={SITE_TEXT_LIMITS.description} quietCount keep={`site:siteText:${key}:description`} value={own.description ?? ''} placeholder={site.description} onCommit={(v) => onPatch({ language, description: v })} />
+            <Field label={`Search description in ${named}`} info={`Pages in ${named} without a description of their own use this one. Left empty, they use the description shown in the field.`}>
+              <DraftInput id={`site-description-${key}`} lang={language} dir={dir} multiline limit={SITE_TEXT_LIMITS.description} quietCount keep={`site:siteText:${key}:description`} value={own.description ?? ''} placeholder={inheritedSiteText(site, language, 'description')} onCommit={(v) => onPatch({ language, description: v })} />
             </Field>
           </div>
         );

@@ -1178,7 +1178,7 @@ export type SiteSettingsSection =
 export type ProjectSettingsField = 'description' | 'notes' | 'handover' | 'contentMode';
 
 /** The site settings in Site settings' Site details group, each reached by its own control there. */
-export type SiteDetailsField = 'name' | 'description' | 'baseUrl' | 'language' | 'direction' | 'languageSwitcher' | 'languageSelector' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs';
+export type SiteDetailsField = 'name' | 'description' | 'siteText' | 'baseUrl' | 'language' | 'direction' | 'languageSwitcher' | 'languageSelector' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs';
 
 /**
  * Where a site-level change is seen. Site styles opens at `section`, or at the style `tokenId` (in the `scheme`

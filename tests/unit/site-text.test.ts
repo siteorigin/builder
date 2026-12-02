@@ -13,7 +13,8 @@ import { generateProject, pageFile } from '@generator/index';
 import { createSeoResolver } from '@generator/seo-metadata';
 import { archiveWords } from '@shared/archives';
 import { defaultPageTitle, pageSharing } from '@shared/sharing';
-import { ownSiteTextFor, siteDescriptionIn, siteNameIn } from '@shared/site-text';
+import { inheritedSiteText, ownSiteTextFor, siteDescriptionIn, siteNameIn } from '@shared/site-text';
+import { collectionFeed, collectionFeedLink } from '@generator/rss';
 import { previewDocument } from '../../src/renderer/src/lib/seo-preview';
 import { otherSiteLanguages } from '../../src/renderer/src/panels/SiteDetails';
 
@@ -147,5 +148,52 @@ describe('otherSiteLanguages', () => {
     expect(otherSiteLanguages(s)).toEqual(['ar']);
     const kept = run(s, { type: 'site.update', siteText: { language: 'he', name: 'מרכז' } });
     expect(otherSiteLanguages(kept)).toEqual(['ar', 'he']);
+  });
+});
+
+describe('layout, not-found page, feeds and overview', () => {
+  /** The bilingual site with Home translated into Arabic at /ar/ and the Arabic name and description set. */
+  function sectioned() {
+    const { s } = bilingual();
+    const res = applyOperations(s, [{ type: 'page.duplicate', pageId: s.site.homePageId, title: 'الرئيسية' }]);
+    const arHome = (res.results[0] as { pageId: string }).pageId;
+    return run(
+      res.state,
+      { type: 'page.update', pageId: arHome, route: '/ar/', language: 'ar', linkTranslationTo: s.site.homePageId },
+      { type: 'site.update', siteText: { language: 'ar', name: AR_NAME, description: AR_DESCRIPTION } }
+    );
+  }
+
+  it('names the site in og:site_name by the language of the page the layout is on', () => {
+    const layout = generateProject(sectioned()).get('src/routes/+layout.svelte')!;
+    expect(layout).toContain(`const SITE_NAMES = {"ar":${JSON.stringify(AR_NAME)}};`);
+    expect(layout).toContain('<meta property="og:site_name" content={Object.hasOwn(SITE_NAMES, language) ? SITE_NAMES[language] : "Common Ground Centre"} />');
+    // Without a name of another language's, the tag is the site's own, as it always was.
+    const plain = generateProject(bilingual().s).get('src/routes/+layout.svelte')!;
+    expect(plain).toContain('<meta property="og:site_name" content={"Common Ground Centre"} />');
+    expect(plain).not.toContain('SITE_NAMES');
+  });
+
+  it('ends the not-found title with the name of the language section a missing address is in', () => {
+    const files = generateProject(sectioned());
+    const notFound = [...files].find(([path, src]) => path.endsWith('.svelte') && src.includes('notFoundHeading + '))![1];
+    expect(notFound).toContain(`const SITE_NAMES = {"ar":${JSON.stringify(AR_NAME)}};`);
+    expect(notFound).toContain("(Object.hasOwn(SITE_NAMES, language()) ? SITE_NAMES[language()] : SITE_NAME)");
+  });
+
+  it('titles and describes a collection’s own feed in its language', () => {
+    const s = sectioned();
+    const feed = collectionFeed(s, 'akhbar');
+    expect(feed).toMatchObject({ title: `${AR_NAME} – الأخبار`, description: AR_DESCRIPTION });
+    expect(collectionFeedLink(s, 'akhbar')?.title).toBe(`${AR_NAME} – الأخبار`);
+  });
+
+  it('keeps a name on one line, and the placeholder says what an empty field uses', () => {
+    let s = run(bilingual().s, { type: 'site.update', siteText: { language: 'ar', name: 'مركز\n المساحة' } });
+    expect(s.site.siteText).toEqual({ ar: { name: 'مركز المساحة' } });
+    s = run(s, { type: 'site.update', siteText: { language: 'ar-EG', description: 'وصف مصري' } });
+    expect(inheritedSiteText(s.site, 'ar-EG', 'name')).toBe('مركز المساحة');
+    expect(inheritedSiteText(s.site, 'ar-EG', 'description')).toBe('A community centre for everyone.');
+    expect(inheritedSiteText(s.site, 'ar', 'name')).toBe('Common Ground Centre');
   });
 });

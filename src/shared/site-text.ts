@@ -54,6 +54,18 @@ function localized(site: Pick<SiteDoc, 'language' | 'siteText'>, language: strin
   return ownSiteTextFor(site, code)[piece] || (primary !== code && !isSiteLanguage(site, primary) ? ownSiteTextFor(site, primary)[piece] : '') || '';
 }
 
+/**
+ * What a page in `language` uses for one piece while that exact language has none of its own: its primary language's
+ * ("ar" for "ar-EG"), else the site's own. Site settings shows it in the empty field.
+ */
+export function inheritedSiteText(site: Pick<SiteDoc, 'name' | 'description' | 'language' | 'siteText'>, language: string, piece: SiteTextKey): string {
+  const code = siteTextLanguage(language);
+  const primary = code.split('-')[0];
+  const general = primary !== code && !isSiteLanguage(site, primary) ? ownSiteTextFor(site, primary)[piece] : '';
+  const own = piece === 'name' ? site.name : site.description;
+  return general || (typeof own === 'string' ? own : '');
+}
+
 /** The site's name as a page in `language` shows it: the author's name for that language, else the site's own. */
 export function siteNameIn(site: Pick<SiteDoc, 'name' | 'language' | 'siteText'>, language: string): string {
   return localized(site, language, 'name') || (typeof site.name === 'string' ? site.name : '');
@@ -62,4 +74,19 @@ export function siteNameIn(site: Pick<SiteDoc, 'name' | 'language' | 'siteText'>
 /** The site's default search description for a page in `language`: the author's for that language, else the site's own. */
 export function siteDescriptionIn(site: Pick<SiteDoc, 'description' | 'language' | 'siteText'>, language: string): string {
   return localized(site, language, 'description') || (typeof site.description === 'string' ? site.description : '');
+}
+
+/**
+ * The site's name in each of `languages` where it is not the site's own, by the code as given: what the generated site
+ * looks up by the language of the page it is on. Empty while every one of them uses the site's own name.
+ */
+export function localizedSiteNames(site: Pick<SiteDoc, 'name' | 'language' | 'siteText'>, languages: Iterable<string>): Record<string, string> {
+  const own = typeof site.name === 'string' ? site.name : '';
+  const out: Record<string, string> = {};
+  for (const language of languages) {
+    if (Object.hasOwn(out, language)) continue;
+    const name = siteNameIn(site, language);
+    if (name !== own) out[language] = name;
+  }
+  return out;
 }

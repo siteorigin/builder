@@ -4554,7 +4554,8 @@ function setSiteText(site: ProjectState['site'], patch: NonNullable<Op<'site.upd
   for (const piece of SITE_TEXT_KEYS) {
     const given = patch[piece];
     if (given === undefined) continue;
-    const text = ownSiteText(given);
+    // A name is one line, as the site's own is.
+    const text = piece === 'name' ? siteNameText(ownSiteText(given)) : ownSiteText(given);
     if (text.length > SITE_TEXT_LIMITS[piece]) fail(tooLongMessage(text.length, SITE_TEXT_LIMITS[piece]));
     if (text) own[piece] = text;
     else delete own[piece];
