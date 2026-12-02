@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, CircleHelp, FileText, Globe, Info, Lock, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Pencil, Sparkles, Square } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleHelp, FileText, Globe, Info, Lock, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Pencil, Sparkles, Square } from 'lucide-react';
 import { LIVE_AI_GROUP_MAX, LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, LIVE_AI_TERMINAL, NO_AI_ACCESS, type LiveAiAbout, type LiveAiAnswerValue, type LiveAiChange, type LiveAiContext, type LiveAiLocation, type LiveAiTurn } from '@shared/live/ai';
 import { choiceDescription, type ChatChange, type ChatMode, type FieldLocation } from '@shared/api';
 import type { ProjectState } from '@shared/types';
@@ -928,10 +928,11 @@ function Outcome({ turn, result: r, latest, onContinue }: { turn: LiveAiTurn; re
                   <li key={i}>
                     {at ? (
                       <button type="button" className="change-link" onClick={() => openChange(at)}>
-                        {c.label}
+                        <span className="change-label">{c.label}</span>
+                        <ChevronRight className="change-go" aria-hidden="true" />
                       </button>
                     ) : (
-                      <span>{c.label}</span>
+                      <span className="change-label">{c.label}</span>
                     )}
                   </li>
                 );

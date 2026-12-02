@@ -4,6 +4,8 @@
    * One place says what a run is doing: the run strip above the composer (phase, frozen target, Stop).
    * A finished turn leads with its outcome; its steps fold into the result card's header. */
   .chat { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  /* A conversation action that cannot run yet is drawn in the disabled ink at rest, not on a fill that reads as pressed. */
+  .chat-head .icon-btn:is(:disabled, [aria-disabled='true']) { background: none; }
   .chat-head { flex: none; display: flex; align-items: center; gap: 2px; height: 38px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--border); }
   .chat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--text-2); }
   /* The log and, when the reader has scrolled back, a Jump to latest row under it. */
@@ -18,8 +20,11 @@
      ring is the body's around it, drawn inside, where the panel cannot clip it. */
   .chat-log:focus-visible { outline: none; }
   .chat-body:has(> .chat-log:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
-  .chat-jump-row { flex: none; display: flex; justify-content: center; padding: 2px 12px 6px; }
-  .chat-jump { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 10px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); color: var(--text); font-size: 12px; font-weight: 500; box-shadow: var(--shadow-sm); white-space: nowrap; }
+  /* Scrolled back, the log fades over a longer edge above the row, so the turn cut there dissolves rather than leaving a
+     sliver of glyphs against the button. */
+  .chat-body:has(> .chat-jump-row) > .chat-log { mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 28px), transparent); }
+  .chat-jump-row { flex: none; display: flex; justify-content: center; padding: 4px 12px 4px; }
+  .chat-jump { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); color: var(--text); font-size: 12px; font-weight: 500; white-space: nowrap; }
   .chat-jump:hover { background: var(--panel-2); }
   .chat-jump svg { width: 13px; height: 13px; color: var(--text-2); }
   /* Turns breathe; the parts of one turn sit close together. */
@@ -49,7 +54,7 @@
   .md-code-block { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; }
   .md li > .md-code-block { margin-top: 4px; }
   /* Copy sits quietly above the block, at its right edge, so it never covers the code. */
-  .copy-text.md-copy, .copy-text.reply-copy, .copy-text.result-copy { gap: 4px; min-height: 22px; padding: 0 6px; font-size: 11.5px; font-weight: 500; color: var(--text-3); }
+  .copy-text.md-copy, .copy-text.reply-copy, .copy-text.result-copy { gap: 4px; min-height: 24px; padding: 0 6px; font-size: 12px; font-weight: 500; color: var(--text-3); }
   .copy-text.md-copy { align-self: flex-end; }
   .copy-text.result-copy { align-self: flex-start; margin: 2px 0 0 -6px; }
   .copy-text.md-copy:hover, .copy-text.reply-copy:hover, .copy-text.result-copy:hover { color: var(--text); }
@@ -66,18 +71,27 @@
   .reply { display: flex; flex-direction: column; gap: 6px; }
   /* The words and the line under them sit 2px in, like streamed text; the boxes keep the cards' full width. */
   .reply-text, .reply-foot, .reply .locations { padding: 0 2px; }
+  .reply-foot :is(.reply-toggle, .reply-outcome) { margin-left: -2px; padding-left: 2px; }
   .reply-text { font-size: 13px; line-height: 1.55; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
   /* Narrow, the tokens drop to a line of their own rather than squeeze the outcome into a column or run past the panel;
      only a panel too narrow for even that line wraps them. */
-  .reply-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
-  .reply-foot .result-usage { margin-left: auto; color: var(--text-3); white-space: normal; }
+  /* Every finished turn ends on the same row: what it did (an answer's outcome, a card's steps) at the left, opening its
+     details under the row, and Copy at the right edge. A narrow panel wraps Copy under it, still at the right. */
+  .turn-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 24px; }
+  .turn-foot .copy-text { margin: 0 -4px 0 auto; }
+  .copy-text.compact { width: 24px; padding: 0; justify-content: center; }
+  .copy-text.compact svg { width: 14px; height: 14px; }
+  .result-body > .turn-foot { margin-top: -2px; }
+  .reply-foot .result-usage { color: var(--text-3); white-space: normal; }
   .reply-toggle, .reply-outcome { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; margin-left: -4px; padding: 0 6px 0 4px; border: 0; border-radius: var(--r-xs); background: none; font-size: 12px; line-height: 16px; color: var(--text-3); text-align: left; }
   .reply-toggle:hover { background: var(--hover); color: var(--text); }
-  .reply-icon { display: grid; place-items: center; flex: none; color: var(--text-3); }
+  .turn-foot .reply-toggle { min-width: 0; }
+  .reply-icon { display: grid; place-items: center; flex: none; }
   .reply-icon svg { width: 13px; height: 13px; }
   .reply-toggle .caret { width: 13px; height: 13px; flex: none; transition: transform 120ms; }
   .reply-toggle[aria-expanded='true'] .caret { transform: rotate(180deg); }
   .reply-details { display: flex; flex-direction: column; gap: 2px; padding: 6px 12px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); }
+  .result-body > .reply-details { margin-top: -4px; padding-inline: 10px; }
   .reply-details .activity-list { padding: 0; border: 0; border-radius: 0; background: transparent; }
   /* The model a turn went to, as the last line of its details, set like a step. */
   .turn-handled { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 3px 0; font-size: 12px; line-height: 18px; color: var(--text-2); }
@@ -90,7 +104,8 @@
   .activity-icon .spinner { width: 12px; height: 12px; border-width: 1.5px; }
   .activity.running { color: var(--text); font-weight: 500; }
   .activity-icon .ask { color: var(--accent-text); }
-  .activity-icon .bad { color: var(--red); }
+  .activity-icon .bad { color: var(--text-2); }
+  .activity-list.failed .activity-icon .bad { color: var(--red); }
   .activity-text { min-width: 0; overflow-wrap: anywhere; }
   /* Folded earlier steps line up with the step labels, behind the icon column. */
   .activity.earlier { padding: 0 0 0 22px; }
@@ -98,7 +113,8 @@
   .steps-earlier:hover { background: var(--hover); color: var(--text); }
   .steps-earlier svg { width: 13px; height: 13px; transition: transform 120ms; }
   .steps-earlier[aria-expanded='true'] svg { transform: rotate(180deg); }
-  .activity .detail { display: block; font-size: 12px; font-weight: 400; color: var(--red); }
+  .activity .detail { display: block; margin-top: 1px; font-size: 12px; font-weight: 400; color: var(--text-3); }
+  .activity-list.failed .activity .detail { color: var(--red); }
   .result-card { border-radius: var(--r-md); border: 1px solid var(--border); background: var(--raised); overflow: hidden; box-shadow: var(--shadow-sm); }
   .result-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 0; min-height: 38px; padding: 4px 6px 4px 12px; font-size: 13px; font-weight: 600; color: var(--text); }
   /* The outcome and its qualifiers wrap rather than clip, so "site unchanged" or "1 not checked" is never cut at 300px. */
@@ -108,7 +124,7 @@
   /* Narrow, the steps toggle drops below rather than squeeze the outcome mid-word. */
   .result-heading { flex: 1 1 68px; min-width: 0; display: flex; flex-direction: column; padding: 5px 0; }
   .result-qualifiers { font-size: 12px; line-height: 16px; }
-  .result-qualifier { font-weight: 500; color: var(--text-2); }
+  .result-qualifier { font-weight: 500; color: var(--text-2); white-space: nowrap; }
   .result-qualifier.issue { color: var(--text); font-weight: 600; }
   .result-qualifier.issue svg { width: 12px; height: 12px; margin: 0 4px -1px 0; }
   .result-icon { display: grid; place-items: center; flex: none; }
@@ -117,7 +133,6 @@
   .result-head:has(.result-qualifiers) { align-items: flex-start; }
   .result-head:has(.result-qualifiers) .result-icon { margin-top: 6px; }
   .result-card.settled .result-head:has(.result-qualifiers) .result-icon { margin-top: 4px; }
-  .result-head:has(.result-qualifiers) .steps-toggle { margin-top: 1px; }
   /* Hue marks only what needs attention; success, no-change and stop are told apart by icon and word. */
   .result-card:is(.completed, .partial, .no-changes, .cancelled) .result-icon { color: var(--text-2); }
   .result-card.failed .result-icon { color: var(--red); }
@@ -127,22 +142,27 @@
   .result-card.conflicted { border-color: var(--border-control); }
   .result-card.conflicted .result-head { background: var(--panel-2); }
   .result-usage { font-size: 12px; font-weight: 400; color: var(--text-2); white-space: nowrap; }
-  .steps-toggle { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 6px 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; font-size: 12px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
-  .steps-toggle:hover { background: var(--hover); color: var(--text); }
-  .steps-toggle svg { width: 14px; height: 14px; transition: transform 120ms; }
-  .steps-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
-  .result-steps { padding: 6px 12px; border-top: 1px solid var(--border); background: var(--panel-2); }
-  .result-steps .activity-list { padding: 0; border: 0; border-radius: 0; background: transparent; }
   /* A settled turn's passed checks, folded in with its steps and set like them. */
-  :is(.result-steps, .reply-details) .checks { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  :is(.result-steps, .reply-details) .checks li { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; font-size: 12px; line-height: 18px; color: var(--text-2); }
-  :is(.result-steps, .reply-details) .checks svg { flex: none; width: 13px; height: 13px; margin: 2.5px 0.5px 0; color: var(--text-3); }
+  .reply-details .result-label { margin-top: 6px; }
+  .reply-details .checks { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .reply-details .checks li { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; font-size: 12px; line-height: 18px; color: var(--text-2); }
+  .reply-details .checks svg { flex: none; width: 13px; height: 13px; margin: 2.5px 0.5px 0; color: var(--text-3); }
   .result-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; border-top: 1px solid var(--border); }
   .result-summary { white-space: pre-wrap; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
   .result-standing { margin: 0; font-size: 12px; line-height: 18px; color: var(--text-2); }
-  :is(.result-body, .reply) .locations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  :is(.result-body, .reply) .locations li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; }
-  .location-path { min-width: 0; font-weight: 550; overflow-wrap: anywhere; }
+  /* A place an answer points to is one quiet filled row that goes there, as starters and question choices are: what
+     opens (its glyph), the place in the author's words, where it opens under them, and the way there at the right. */
+  :is(.result-body, .reply) .locations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .location-link { display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: var(--r-sm); background: var(--panel-2); color: var(--text); text-align: left; }
+  .location-link:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
+  .location-icon { display: grid; place-items: center; flex: none; height: 18px; color: var(--text-2); }
+  .location-icon svg { width: 14px; height: 14px; }
+  .location-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .location-path .whole { display: inline-block; max-inline-size: 100%; overflow-wrap: anywhere; }
+  .location-path { font-size: 13px; line-height: 18px; font-weight: 500; overflow-wrap: anywhere; }
+  .location-where { font-size: 12px; line-height: 16px; color: var(--text-2); }
+  .location-link .change-go { flex: none; align-self: center; width: 14px; height: 14px; color: var(--text-3); }
+  .location-link:hover .change-go { color: var(--text); }
   /* Files a turn made to save (#1926): name over format and size, Save… beside them, wrapping under them when narrow. */
   :is(.result-body, .reply) .generated-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   :is(.result-body, .reply) .generated-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
@@ -151,47 +171,46 @@
   .generated-file-name { font-size: 13px; font-weight: 550; color: var(--text); overflow-wrap: anywhere; }
   .generated-file-meta { font-size: 12px; color: var(--text-3); }
   .result-body ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-  .result-body .changes { gap: 0; }
-  /* Each change: its marker in a column of its own and the label beside it, so a long label wraps under itself and the
-     marker never sits alone on a line. Developer detail goes under the label. */
-  .result-body .changes li { display: grid; grid-template-columns: 4px minmax(0, 1fr); column-gap: 8px; align-items: start; font-size: 12px; min-height: 24px; color: var(--text); }
-  .result-body .changes li::before { content: ''; grid-column: 1; grid-row: 1; width: 4px; height: 4px; margin-top: 10px; border-radius: 50%; background: var(--text-3); }
-  .result-body .changes li > * { grid-column: 2; justify-self: start; }
-  .result-body .changes li > span { padding: 3px 0; line-height: 18px; }
-  .result-body .change-link { min-height: 24px; padding: 3px 0; border: 0; background: none; color: var(--accent-text); text-align: left; font-size: 12px; line-height: 18px; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; overflow-wrap: anywhere; }
-  .result-body .change-link:hover { text-decoration-color: currentColor; }
-  .result-body .change-ops { padding: 3px 0; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--text-2); user-select: text; }
+  /* What a turn changed: rows that go to the change, each its words with the way there at the right edge. A long label
+     wraps under itself; a change that can't be shown is its words, without the mark. Not links: they open the editor. */
+  .result-body .changes { gap: 1px; margin: 0 -6px; }
+  .result-body .changes li { display: flex; flex-direction: column; font-size: 12px; color: var(--text); }
+  .result-body .change-link { display: flex; align-items: flex-start; gap: 6px; width: 100%; min-height: 28px; padding: 5px 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); text-align: left; font-size: 12px; line-height: 18px; }
+  .result-body .change-link:hover { background: var(--hover); }
+  .result-body .change-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .result-body .changes li > .change-label { padding: 5px 6px; line-height: 18px; }
+  .result-body .change-go { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--text-3); }
+  .result-body .change-link:hover .change-go { color: var(--text); }
+  .result-body .change-ops { padding: 0 6px 4px; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--text-2); user-select: text; }
   .result-section { display: flex; flex-direction: column; gap: 2px; }
   .result-label { font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .result-body .result-section:has(> .changes) { gap: 2px; }
+  .result-hint { margin: 2px 0 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
   .result-section li { font-size: 12px; line-height: 18px; }
-  .result-body .checks { gap: 5px; }
-  .result-body .checks li { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 18px; color: var(--text-2); }
-  .result-body .checks svg { flex: none; width: 13px; height: 13px; margin-top: 2.5px; color: var(--text-3); }
-  /* An issue reads as its own outlined row with the warning glyph, so it is found at a glance after the header's count;
-     a check that could not run is the same row without the outline. */
-  .result-body .checks li.issue { color: var(--text); padding: 5px 8px; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border-control); }
-  .result-body .checks li.issue svg { color: var(--text); }
-  .result-body .checks li.unverified { color: var(--text); padding: 5px 8px; border-radius: var(--r-sm); background: var(--panel-2); }
+  /* What the checks found, under the summary: an issue in strong ink with its warning glyph, found at a glance after the
+     header's count; a check that could not run in the quieter ink with its question mark. They are notes, not things to
+     press, so they take no face or edge: a filled row here means something to press. */
+  .result-body > .checks { gap: 4px; }
+  .result-body > .checks li { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 18px; color: var(--text-2); }
+  .result-body > .checks svg { flex: none; width: 13px; height: 13px; margin-top: 2.5px; color: var(--text-3); }
+  .result-body > .checks li.issue { color: var(--text); font-weight: 500; }
+  .result-body > .checks li.issue svg { color: var(--text); }
+  .result-body > .checks li.unverified { color: var(--text-2); }
   /* Amber means site-wide in this app, so a check that could not run takes a neutral mark and its own words. */
-  .result-body .checks li.unverified svg { color: var(--text-2); }
+  .result-body > .checks li.unverified svg { color: var(--text-2); }
   .checks-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; margin-top: -3px; padding: 0 4px; margin-left: -4px; border: 0; border-radius: var(--r-xs); background: none; font-size: 12px; color: var(--text-2); }
   .checks-toggle:hover { background: var(--hover); color: var(--text); }
-  .result-body .checks .checks-toggle svg { width: 13px; height: 13px; margin-top: 0; color: var(--text-3); }
-  .result-body .checks .checks-toggle svg:last-child { color: inherit; transition: transform 120ms; }
   .checks-toggle[aria-expanded='true'] svg:last-child { transform: rotate(180deg); }
-  .result-body .checks li:has(> .checks-toggle) { gap: 0; }
-  .result-body .checks .pass-detail { padding-left: 18px; }
   .result-foot { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); background: var(--panel-2); }
   .result-qualifier.reverted { color: var(--text); font-weight: 600; }
   /* Long unbroken values (a URL, a file name) wrap inside the card rather than clip. */
-  .result-body :is(.checks, .changes) li > span, .result-steps .checks li > span, .result-section li, .answered { min-width: 0; overflow-wrap: anywhere; }
+  .result-body > :is(.checks, .changes) li > span, .result-body .changes li > span, .result-section li, .answered { min-width: 0; overflow-wrap: anywhere; }
   /* An undone turn's original report, one click away. */
   .report-toggle { align-self: flex-start; }
   .report-toggle svg { width: 13px; height: 13px; transition: transform 120ms; }
   .report-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
   /* The questions a turn asked on the way, kept inside its card after the result. */
   .result-answers { display: flex; flex-direction: column; gap: 6px; }
-  .result-card .result-answers .answered { border: 0; padding: 7px 10px; border-radius: var(--r-sm); }
   /* An older turn that went cleanly and offers nothing to do: flat, tighter, the same outline. Warnings, recovery and the
      latest turn keep the raised card. */
   .result-card.settled { background: var(--panel); box-shadow: none; }
@@ -201,9 +220,12 @@
   .result-card.settled .result-title { font-weight: 500; }
   /* An older failure that has since been moved past is history: its words and glyph say what happened, without the alarm. */
   .result-card.settled.failed .result-head { background: transparent; }
-  .result-card.settled.failed .result-icon { color: var(--text-2); }
+  /* An older failed turn steps back like the rest, but keeps its red mark: red is how a failure is found in a thread. */
   /* Flat in both themes: a quiet card's footer does not sit lighter than the card itself. */
   .result-card.settled .result-foot { background: transparent; }
+  /* An older card's way back stays, but quiet: it never outweighs the latest turn's actions. */
+  .result-card.settled .result-foot .btn:not(.btn-primary) { background: none; box-shadow: none; color: var(--text-2); }
+  .result-card.settled .result-foot .btn:not(.btn-primary):hover { background: var(--hover); color: var(--text); }
   .result-section > ul:not(.changes) { gap: 4px; }
   .chat-log > .msg-user:not(:first-child):has(+ .msg-ai .settled) { margin-top: 10px; }
   /* The question the AI is waiting on sits right above the composer, which answers it. */
@@ -291,23 +313,38 @@
   .image-preview-frame .asset-noimg { width: 28px; height: 28px; }
   .image-preview-wait { position: absolute; bottom: 10px; left: 0; right: 0; margin: 0; text-align: center; font-size: 12px; color: var(--text-2); }
   .image-preview-meta { margin: 0; font-size: 12px; color: var(--text-2); }
-  .answered { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; line-height: 1.45; color: var(--text-2); }
+  /* A question asked on the way and its answer: a quoted note wherever it sits, in a card or above an answer. Not a
+     filled row, which in this panel means something to press. */
+  .answered { display: flex; flex-direction: column; gap: 4px; padding: 1px 0 1px 10px; border-left: 2px solid var(--border-strong); font-size: 12px; line-height: 1.45; color: var(--text-2); }
   .answered strong { color: var(--text); font-weight: 600; }
   .answered.unanswered > span:last-child { color: var(--text-3); font-style: italic; }
-  /* The composer is one field: a raised box whose first line is the text, then what goes with the message (what it
-     applies to, as one chip, and its images), then one row of quiet controls with Send at the end. Anywhere in the box that is not a control
+  /* The composer is one field: a raised box that says first what the message does and to what (Edit or Ask, then its
+     reach), then the text, then what goes with it (its images and files), then one row of quiet controls with Send at
+     the end. Anywhere in the box that is not a control
      puts the caret in the text, so the whole box takes the text cursor, and focus is the house ring around the box. */
   .composer { flex: none; margin: 8px 12px 12px; border-radius: var(--r-md); border: 1px solid var(--border-control); background: var(--raised); box-shadow: var(--shadow-sm); cursor: text; transition: border-color 120ms; }
   .composer:hover:not(:has(button:hover, textarea:read-only)) { border-color: var(--text-3); }
   /* A long paste (a page's whole copy) grows the box to its cap, then scrolls inside it without scrolling the chat behind. */
-  .composer textarea { display: block; width: 100%; min-height: 56px; max-height: 240px; overflow-y: auto; overscroll-behavior-y: contain; padding: 10px 12px 4px; border: 0; background: transparent; resize: none; outline: none; font-size: 14px; line-height: 1.45; user-select: text; }
+  .composer textarea { display: block; width: 100%; min-height: 48px; max-height: 240px; overflow-y: auto; overscroll-behavior-y: contain; padding: 4px 12px 4px; border: 0; background: transparent; resize: none; outline: none; font-size: 14px; line-height: 1.45; user-select: text; }
   .composer-foot { display: flex; align-items: center; gap: 2px; padding: 2px 6px 6px; cursor: default; }
   /* Answering a question: the reply and its Send on one row, with no empty footer under it. */
   .composer.file-over { border-color: var(--accent); background: var(--accent-soft); }
   .composer.answering { display: flex; align-items: flex-end; }
   .composer.answering textarea { flex: 1; min-width: 0; min-height: 40px; padding: 9px 4px 9px 12px; }
   .composer.answering .composer-foot { flex: none; padding: 6px; }
-  /* What the message applies to: one chip, its menu holds the other choices. The page it starts from is quieter and
+  /* What the message does and to what: Edit or Ask, then its reach, as two quiet menu buttons of one face on the box's
+     first row, in either mode. Only a reach past the page takes a hue (amber, green or plum, by what it reaches). At
+     300px the reach gives way first, its page before its target, and the row never wraps. */
+  .composer-target { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 6px 6px 0; cursor: default; }
+  .composer-target :focus-visible { outline-offset: -2px; }
+  /* What goes with the message: its own strip under the text, thumbnails and names, apart from the controls above. */
+  .composer-attachments { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-height: 96px; overflow-y: auto; scrollbar-width: thin; padding: 2px 8px 4px; cursor: default; }
+  .composer-attachments :focus-visible { outline-offset: -2px; }
+  .composer-attachments .image-chips { display: contents; }
+  .composer-attachments .image-chip { min-height: 28px; background: var(--panel-2); }
+  .composer-attachments .image-chip-open { min-height: 28px; padding: 2px; gap: 6px; }
+  .composer-attachments .image-chip .asset-thumb { width: 24px; height: 24px; object-fit: contain; }
+  /* The live guest's composer still names its reach in a row under the text. */ The page it starts from is quieter and
      gives way first when the panel is narrow. */
   .composer-context { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-height: 96px; overflow-y: auto; scrollbar-width: thin; padding: 4px 6px; }
   /* The row scrolls, so the focus ring of what is inside it is drawn 2px in, as in other clipping containers. */
@@ -319,6 +356,21 @@
   .composer-context .image-chip-open { min-height: 24px; padding: 2px 2px 2px 2px; gap: 6px; }
   .composer-context .image-chip .asset-thumb { width: 20px; height: 20px; object-fit: cover; }
   .composer .chip.scope-chip { flex: 0 1 auto; min-width: 0; max-width: 100%; height: 24px; gap: 5px; padding: 0 6px; border: 0; font-size: 12px; font-weight: 500; color: var(--text-2); }
+  .composer-target .chip.scope-chip, .composer-target .composer-mode { height: 26px; padding: 0 7px; border-radius: var(--r-sm); background: var(--active); color: var(--text); font-size: 12px; font-weight: 500; }
+  .composer-target .composer-mode { flex: none; }
+  .composer-target .composer-mode svg:not(.caret) { width: 13px; height: 13px; }
+  .composer-target .composer-mode:hover:not(:disabled), .composer-target button.scope-chip:not(.site, .shared, .def):is(:hover, [aria-expanded='true']) { background: var(--active); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .composer-target .composer-mode[aria-expanded='true'] { box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .composer-target .scope-chip .scope-where { color: var(--text-2); }
+  /* A reach whose second word is what it means (the shared header, a component everywhere) keeps that word whole: the
+     element's name gives way first. */
+  .composer-target .scope-chip:is(.shared, .def) .scope-where { flex: none; min-width: auto; }
+  .composer-target .scope-chip:is(.shared, .def) .scope-label { flex: 0 1 auto; min-width: 3ch; }
+  .turn-foot .turn-retry { color: var(--text-2); }
+  .turn-foot .turn-retry:hover { color: var(--text); }
+  /* A reach that is shown, not chosen (a question's subject, an edit with only one reach) is the same tag without the
+     fill or caret of a menu button: a hairline edge, so it never reads as something to press. */
+  .composer-target span.scope-chip:not(.site, .shared, .def) { background: none; padding-inline: 2px; color: var(--text-2); }
   .composer button.scope-chip:is(:hover, [aria-expanded='true']) { color: var(--text); }
   .composer .scope-chip svg { width: 12px; height: 12px; flex: none; }
   .composer .scope-chip > .ellipsis:not(.scope-where) { flex: 0 1 auto; min-width: 3ch; }
@@ -341,18 +393,16 @@
   /* A hued chip keeps its fill on hover and takes a ring in its own colour. */
   .composer button.scope-chip:is(.site, .shared, .def):hover { box-shadow: inset 0 0 0 1px currentColor; }
   /* A question's context is shown, not chosen: plain words, no fill. */
-  .composer span.scope-chip:not(.def, .site, .shared) { background: transparent; padding-left: 6px; }
-  .composer :is(.scope-chip, .composer-mode) .caret { width: 12px; height: 12px; flex: none; margin-left: -1px; opacity: 0.75; }
+  .composer-context span.scope-chip:not(.def, .site, .shared) { background: transparent; padding-left: 6px; }
+  :is(.composer .scope-chip, .composer .composer-mode, .composer-model) .caret { width: 12px; height: 12px; flex: none; margin-left: -1px; color: var(--text-3); }
+  .composer .scope-chip:is(.site, .shared, .def) .caret { color: inherit; }
   /* Edit or Ask, the model, images and Send: quiet ghost controls, so the text stays the strongest thing in the box. */
   .composer-mode { flex: none; gap: 5px; padding: 0 6px; color: var(--text-2); font-weight: 500; }
   .composer-mode svg { width: 14px; height: 14px; }
   /* Ask is remembered between sessions, so it stays visibly on once the placeholder has gone. */
-  .composer-mode.ask, .composer .composer-mode.ask:hover:not(:disabled) { background: var(--active); color: var(--text); }
-  .composer .composer-mode.ask:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .composer-model { min-width: 0; padding: 0 6px; color: var(--text-3); font-weight: 400; }
+  .composer-model { min-width: 0; gap: 5px; padding: 0 6px; color: var(--text-2); font-weight: 500; font-size: 12px; }
   .composer-model:hover:not(:disabled) { color: var(--text); }
   .composer-model .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .composer-model svg { width: 13px; height: 13px; }
   .composer-attach { flex: none; }
   .composer-attach:not(.sm) { width: 28px; height: 28px; }
   .chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 2px 0 8px; border-radius: var(--r-sm); background: var(--active); font-size: 12px; color: var(--text-2); max-width: 100%; }
@@ -371,15 +421,23 @@
   .send-btn.queue-btn svg { width: 13px; height: 13px; }
   /* The empty conversation: a heading, one line, and starters as quiet rows that sit just above the box they fill.
      Left-aligned with the rows' text, so the eye runs heading → starter → composer without a centred detour. */
-  .chat-empty { margin-top: auto; padding: 0 0 4px; display: flex; flex-direction: column; gap: 14px; align-items: stretch; text-align: left; }
-  .chat-empty.top { margin-top: 0; padding-top: 6px; }
+  .chat-empty { margin-top: 0; padding: 6px 0 4px; display: flex; flex-direction: column; gap: 14px; align-items: stretch; text-align: left; }
   .chat-empty-head { display: flex; flex-direction: column; gap: 2px; padding: 0 8px; }
   .chat-empty h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text); }
   .chat-empty h3 svg { flex: none; width: 15px; height: 15px; color: var(--accent-text); }
   .chat-empty-head p { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-2); }
   .chat-empty > .btn { align-self: flex-start; margin-left: 8px; }
   .chat-privacy { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
-  .chat-empty .chat-privacy { padding: 0 8px; }
+  /* What leaves the computer: one line under the starters, its glyph on the first line, with what is sent of files and
+     images folded behind a quiet disclosure, so it is there before the first message without being a wall of grey. */
+  .chat-empty .chat-privacy { display: flex; align-items: flex-start; gap: 6px; padding: 2px 8px 0; color: var(--text-2); }
+  .chat-empty .chat-privacy > svg { flex: none; width: 13px; height: 13px; margin-top: 4px; color: var(--text-3); }
+  .chat-privacy-text { min-width: 0; line-height: 20px; }
+  .chat-privacy-toggle { display: inline-flex; align-items: center; gap: 3px; min-height: 24px; margin: -2px -3px; padding: 0 3px; border: 0; border-radius: var(--r-xs); background: none; color: var(--text); font: inherit; font-weight: 500; vertical-align: top; }
+  .chat-privacy-toggle:hover { background: var(--hover); }
+  .chat-privacy-toggle svg { width: 12px; height: 12px; color: var(--text-3); transition: transform 120ms; }
+  .chat-privacy-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
+  .chat-privacy-more { margin: 4px 0 0; line-height: 16px; color: var(--text-2); }
   .chat-footnote { flex: none; margin: 0 14px 10px; }
   .composer:has(+ .chat-footnote) { margin-bottom: 6px; }
   .suggestions { display: flex; flex-direction: column; gap: 4px; width: 100%; }
@@ -462,9 +520,12 @@
   /* Stop's square, at the size the canvas notice draws it. The waiting question below carries the accent ring; the
      strip only names the pause, so one box draws the eye. */
   .run-stop svg { width: 10px; height: 10px; }
-  .chat-connect { flex: none; display: flex; align-items: center; gap: 10px; margin: 8px 12px 12px; padding: 10px 10px 10px 12px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
-  .chat-connect > span { flex: 1; }
-  .chat-connect-start { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .chat-connect { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 8px 12px 12px; padding: 10px 10px 10px 12px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
+  .chat-connect > span { flex: 1 1 160px; }
+  /* Connect leads; a provider already set up elsewhere is offered after it, as a quieter way on. */
+  .chat-connect > .chat-connect-actions { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .chat-connect-start { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 0 8px; }
+  .connected-model .caret { width: 13px; height: 13px; flex: none; margin-left: -1px; }
   /* The history menu: up to two lines per title, so similar conversations and drafts stay distinguishable; the day sits
      on the first line. Titles wrap, which the menu's one-line rule would otherwise prevent. */
   .menu[aria-label='Conversations'] { width: 300px; }
@@ -476,12 +537,16 @@
   .menu[aria-label='Conversations'] .menu-item .hint { flex: none; }
 
 
-  .composer:has(textarea:focus) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* Focused, the box's own edge becomes the house ring: one 2px line in the focus colour, not a ring around a border. */
+  .composer:has(textarea:focus), .composer:has(textarea:focus):hover { border-color: var(--focus); outline: 1px solid var(--focus); outline-offset: 0; }
   .chip.add { border: 1px dashed var(--border-control); background: none; color: var(--text-2); padding: 0 8px 0 4px; }
   .chip.add:hover { border-color: var(--accent); color: var(--accent-text); }
   .chip:not(:has(button)) { padding-right: 8px; }
   .composer textarea:focus-visible { box-shadow: none; }
-  .md code { font-family: var(--mono); font-size: 12px; padding: 1px 4px; border-radius: var(--r-xs); background: var(--active); white-space: pre-wrap; }
+  /* Inline code keeps a short name whole (`.whole`, set where the span is drawn): it moves to the next line as one
+     piece with the punctuation touching it. A token wider than the column breaks, its padded ends repeated per line. */
+  .md code { font-family: var(--mono); font-size: 12px; padding: 1px 4px; border-radius: var(--r-xs); background: var(--active); white-space: pre-wrap; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .md code.whole { white-space: nowrap; }
   .md pre code { padding: 0; border-radius: 0; background: none; white-space: inherit; }
   /* The `@` menu (#1999) opens over the composer, as wide as it, with the cursor still in the message. */
   .composer { position: relative; }
