@@ -521,6 +521,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // and, over this computer's own project opened to write, the live site Update live site publishes.
   const site = useStore(boundSite);
   const liveTarget = useStore(liveUpdateTarget);
+  const workspaceKey = useStore((s) => s.snapshot?.workspaceKey ?? '');
   const liveRunning = useStore((s) => !!s.hostingRun?.busy && s.hostingRun.opening === s.snapshot?.workspaceKey);
   /** The latest drop of image files, and whether this writer is still mounted: a late import is checked against both. */
   const dropRun = useRef(0);
@@ -1382,6 +1383,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
   const publish = async (draftOn: boolean) => {
     const noun = entryNounLower(collection);
+    // The project it is published in: a reply landing once another is open says nothing there, nor offers its site.
+    const opening = getState().snapshot?.workspaceKey;
     if (!(await saveAll()) || slugHeld()) return notSaved(draftOn ? `Part of the ${noun} is not saved yet, so it stays as it is.` : `Part of the ${noun} is not saved yet, so it was not published.`);
     // Publishing is written at the revision whose date was checked: a date changed since (here, in another window, or
     // in the file itself) refuses it, so a post never goes on the website on a date it was not checked at (#1115).
@@ -1421,9 +1424,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (!r) return;
     // A record without a page of its own is on the website wherever a list of its collection shows it. With a host the
     // project publishes to in one click, it gets there once the live site is updated, which the notice offers (#3068).
+    if (!opening || getState().snapshot?.workspaceKey !== opening) return;
     const when = websiteUpdate(boundSite(getState()));
     const where = hasDetailPages(collection.settings) ? `it is on the website ${when.from}.` : `lists of ${inSentence(collection.settings.name)} show it ${when.from}.`;
-    sayWebsiteChange(draftOn ? `Moved to drafts: it comes off the website ${when.at}.` : `Published: ${where}`);
+    sayWebsiteChange(draftOn ? `Moved to drafts: it comes off the website ${when.at}.` : `Published: ${where}`, opening);
   };
   const saveDraft = async () => {
     if ((await saveAll()) && !slugHeld()) toast(entry.draft === false ? 'Saved.' : 'Saved as a draft.', 'success');
@@ -1720,7 +1724,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // Update live site (#3068): a published entry, everything in it saved, and saved changes the bound host doesn't have
   // yet. Never to a guest or in a read-only opening (liveUpdateTarget), and gone while a publish is under way, which the
   // toolbar shows.
-  const settled = !problem && !fieldHeld && !status.saving && fieldsSaving === 0 && !status.dirty && !fieldEditing;
+  // A search address the SEO view holds unsaved counts, as it does for Publish.
+  const settled = !problem && !fieldHeld && !status.saving && fieldsSaving === 0 && !status.dirty && !fieldEditing && !slugHeld();
   const offerLive = !gone && published && !readOnly && !guest && settled && liveTarget?.state === 'changes' && !liveRunning;
   /** Typing in a field of the post (not the text, nor a box that only finds something): the bar says Editing… until it commits. */
   const typedInField = (e: React.SyntheticEvent) => {
@@ -1801,7 +1806,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             )}
             {offerLive && liveTarget && (
               <Tooltip state={`Publish every saved change to the website on ${liveTarget.site}, this ${nounLower}’s among them`}>
-                <button className="btn btn-sm" data-testid="post-update-live" onClick={() => { const opening = getState().snapshot?.workspaceKey; if (opening) updateLiveSite(liveTarget.bindingId, opening); }}>
+                <button className="btn btn-sm" data-testid="post-update-live" onClick={() => updateLiveSite(liveTarget.bindingId, workspaceKey)}>
                   <Upload aria-hidden="true" /> Update live site
                 </button>
               </Tooltip>
@@ -1812,9 +1817,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                   Save draft
                 </button>
                 {!guest && (
-                  <button className="btn btn-sm btn-primary" disabled={held} onClick={() => void publish(false)}>
-                    <Send aria-hidden="true" /> Publish {nounLower}
-                  </button>
+                  <Tooltip state={`Publishes the ${nounLower}: it is on the website ${websiteUpdate(site).from}`}>
+                    <button className="btn btn-sm btn-primary" disabled={held} onClick={() => void publish(false)}>
+                      <Send aria-hidden="true" /> Publish {nounLower}
+                    </button>
+                  </Tooltip>
                 )}
               </>
             )}

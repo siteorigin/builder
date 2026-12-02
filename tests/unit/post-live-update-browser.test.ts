@@ -24,6 +24,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
+  `import { Toasts } from ${src('renderer/src/components/ui')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { applyOperations } from ${src('engine/apply')};`,
   // `extra` goes into the snapshot (its publishing status, a read-only opening, its key); `remote` is the live session.
@@ -32,7 +33,7 @@ const ENTRY = [
   "    screen: 'editor', runtime: { state: 'ready' }, runStatus: null, modal: null, remote: remote ?? { phase: 'idle', ended: null }, snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], conflicts: [], diagnostics: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null, ...extra }, pageId: state.site.homePageId,",
   "    leftTab: 'posts', post: { collectionId: 'posts', entryId: 'en_spring' }, postView: 'write'",
   '  }));',
-  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(PostWriter, { hidden: false }), h(ConfirmHost))));",
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(PostWriter, { hidden: false }), h(ConfirmHost), h(Toasts))));",
   '};',
   'window.edit = async (batch) => {',
   '  const s = useStore.getState().snapshot;',
@@ -49,7 +50,8 @@ const ENTRY = [
   '  modal: () => useStore.getState().modal,',
   '  run: () => { const r = useStore.getState().hostingRun; return r ? { busy: r.busy, source: r.source } : null; },',
   "  hostState: (state) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, publishStatus: { ...s.publishStatus, hostTarget: { ...s.publishStatus.hostTarget, state } } } }); }),",
-  '  publishes: () => window.publishes',
+  '  publishes: () => window.publishes,',
+  "  rebind: (bindingId) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, publishStatus: { ...s.publishStatus, hostTarget: { ...s.publishStatus.hostTarget, bindingId } } } }); })",
   '};'
 ].join('\n');
 
@@ -130,7 +132,7 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
   const mount = (state: ProjectState, extra: Record<string, unknown> = {}, remote?: unknown) => page.evaluate(([state, extra, remote]) => (globalThis as unknown as { mount(s: unknown, e: unknown, r: unknown): void }).mount(state, extra, remote), [state, extra, remote] as const);
   const so = <T,>(fn: string, ...args: unknown[]) => page.evaluate(([fn, args]) => (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[fn as string](...(args as unknown[])), [fn, args] as const) as Promise<T>;
   const saveState = () => page.locator('.post-save-state').innerText();
-  const liveButton = () => page.getByRole('button', { name: 'Update live site', exact: true });
+  const liveButton = () => page.locator('.post-bar').getByRole('button', { name: 'Update live site', exact: true });
   const toasts = () => so<Array<{ text: string; kind: string; action: string | null }>>('toasts');
   const published = () => page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === false);
 
@@ -188,7 +190,7 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
     await page.waitForTimeout(4_500);
     expect((await toasts()).map((t) => t.action)).toEqual(['Update live site']);
     // The notice's action is Publish changes, shown in the toolbar's popover.
-    await so('runAction', 'Update live site');
+    await page.locator('.toast').getByRole('button', { name: 'Update live site' }).click();
     expect(await so('publishOpen')).toBe('focus');
     await page.waitForFunction(() => (globalThis as unknown as { so: { publishes(): unknown[] } }).so.publishes().length === 1);
     expect(await so('modal')).toBeNull();
@@ -227,6 +229,25 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
     expect(await toasts()).toEqual([{ text: `Moved to drafts: it comes off the website once ${SITE_NAME} is updated.`, kind: 'info', action: 'Update live site' }]);
     // A draft now: the bar's Update live site goes with Move to drafts.
     expect(await liveButton().count()).toBe(0);
+  });
+
+  it('withdraws the notice’s Update live site once the project is bound to another site, publishing nothing', async () => {
+    await mount(site(), bound('changes'));
+    await page.getByRole('button', { name: 'Publish post' }).click();
+    await published();
+    const inNotice = page.locator('.toast').getByRole('button', { name: 'Update live site' });
+    await inNotice.waitFor();
+    // Pointed at, the notice is kept on screen after the store lets it go: its action goes all the same.
+    await page.locator('.toast').first().hover();
+    await so('rebind', 'hb_another000000000000000000');
+    await inNotice.waitFor({ state: 'detached' });
+    expect(await so<unknown[]>('publishes')).toEqual([]);
+  });
+
+  it('says on Publish post’s tooltip when the post reaches the bound site', async () => {
+    await mount(site(), bound('changes'));
+    await page.getByRole('button', { name: 'Publish post' }).hover();
+    await page.getByText(`Publishes the post: it is on the website once ${SITE_NAME} is updated`).waitFor();
   });
 
   it('says a published entry dated ahead is in the bound site’s next update', async () => {

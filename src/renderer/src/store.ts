@@ -239,8 +239,10 @@ export interface Toast {
   /** About a choice made in the workspace in front of the author: it goes once they leave that workspace (toastHere). */
   here?: true;
   /** A notice can outlive what its action is for, so the action is withdrawn once that has gone: `stops` names the
-   *  AI request a Stop AI is for, and `opening` the opening of the project whose content the action goes to. */
-  action?: { label: string; run: () => void; undoes?: UndoTarget; stops?: string; opening?: string; copies?: { label: string; text: string } };
+   *  AI request a Stop AI is for, and `opening` the opening of the project whose content the action goes to; `live`
+   *  the host binding an Update live site publishes to (#3068), withdrawn once the project publishes elsewhere, opens
+   *  read-only, or a newer one is offered. */
+  action?: { label: string; run: () => void; undoes?: UndoTarget; stops?: string; opening?: string; copies?: { label: string; text: string }; live?: string };
 }
 
 /** A refusal's details when it has already been explained some other way (a live session's ending kept the text, with

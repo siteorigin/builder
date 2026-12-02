@@ -87,7 +87,7 @@ type Stop = { at: string; kind: 'blocker' | 'review' };
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
 let store: { getState: () => Editor & Record<string, unknown>; setState: (p: Partial<Editor> | Record<string, unknown>) => void };
 let run: { hostingRunBusy: () => boolean; cancelHostingRun: () => void; releaseDialogRun: () => void; keepOutcome: (o: string, x: unknown, provider?: string) => void; keptOutcome: (o: string) => unknown; keptRefusal: (o: string) => unknown; heldGone: (bindingId: string | undefined) => Record<string, unknown> | null; settleHeldGone: (report: unknown, deleted: boolean, bindingId: string) => boolean; releaseHeldGone: (bindingId: string) => boolean };
-let changes: { publishChanges: () => void; publishesInOneClick: (s: unknown) => boolean; openPublishDialog: (f?: string) => void; sayWebsiteChange: (text: string) => void; updateLiveSite: (bindingId: string, opening: string) => void; liveUpdateTarget: (s: unknown) => { bindingId: string } | null; boundSite: (s: unknown) => string | null };
+let changes: { publishChanges: () => void; publishesInOneClick: (s: unknown) => boolean; openPublishDialog: (f?: string) => void; sayWebsiteChange: (text: string, opening: string) => void; updateLiveSite: (bindingId: string, opening: string) => void; liveUpdateTarget: (s: unknown) => { bindingId: string } | null; boundSite: (s: unknown) => string | null };
 let readiness: {
   publishStops: (f: Record<string, unknown>) => Stop[];
   publishStopsNow: (s: unknown, host?: string) => Stop[];
@@ -736,7 +736,7 @@ describe('Update live site from Content (#3068)', () => {
 
   it('offers Update live site with a change to the website, publishing nothing until it is clicked, then publishes once', async () => {
     fresh();
-    changes.sayWebsiteChange('Published: it is on the website once bookshop.netlify.app is updated.');
+    changes.sayWebsiteChange('Published: it is on the website once bookshop.netlify.app is updated.', 'w1');
     const t = offer();
     expect(t).toMatchObject({ text: 'Published: it is on the website once bookshop.netlify.app is updated.', action: { opening: 'w1' } });
     await tick();
@@ -751,7 +751,7 @@ describe('Update live site from Content (#3068)', () => {
     expect(host.publishes[0]).toMatchObject({ bindingId: BINDING.id });
     // Clicked again (a later notice) while it runs: the publish under way is shown, and none is started.
     store.setState({ publishOpen: false });
-    changes.sayWebsiteChange('Moved to drafts: it comes off the website once bookshop.netlify.app is updated.');
+    changes.sayWebsiteChange('Moved to drafts: it comes off the website once bookshop.netlify.app is updated.', 'w1');
     offer()!.action!.run();
     expect(store.getState().publishOpen).toBe('focus');
     await tick();
@@ -760,15 +760,35 @@ describe('Update live site from Content (#3068)', () => {
 
   it('keeps one offer at a time, and says a change plainly with no host to update', () => {
     fresh();
-    changes.sayWebsiteChange('Published: one.');
-    changes.sayWebsiteChange('Published: two.');
+    changes.sayWebsiteChange('Published: one.', 'w1');
+    changes.sayWebsiteChange('Published: two.', 'w1');
     expect(toasts().filter((t) => t.action?.label === 'Update live site').map((t) => t.text)).toEqual(['Published: two.']);
     fresh({ publishStatus: null });
-    changes.sayWebsiteChange('Published: it is on the website from the next export.');
+    changes.sayWebsiteChange('Published: it is on the website from the next export.', 'w1');
     expect(toasts()).toEqual([expect.objectContaining({ text: 'Published: it is on the website from the next export.', kind: 'success' })]);
     expect(toasts()[0].action).toBeUndefined();
     fresh({ readOnly: { reason: 'Another window has this project open.', canUnlock: false } });
-    changes.sayWebsiteChange('Published.');
+    changes.sayWebsiteChange('Published.', 'w1');
+    expect(offer()).toBeUndefined();
+  });
+
+  it('says nothing in another project than the one the change was made in', () => {
+    fresh();
+    changes.sayWebsiteChange('Published.', 'w0');
+    expect(toasts()).toEqual([]);
+  });
+
+  it('takes the offer down once the site is published, but not for the status from before the change', () => {
+    const at = (state: string) => store.setState({ snapshot: { ...store.getState().snapshot, publishStatus: { ...status(), hostTarget: { ...status().hostTarget, state } } } });
+    fresh();
+    at('live');
+    changes.sayWebsiteChange('Published.', 'w1');
+    // Up to date when offered: main has not yet said the change is waiting.
+    at('live');
+    expect(offer()).toBeDefined();
+    at('changes');
+    expect(offer()).toBeDefined();
+    at('live');
     expect(offer()).toBeUndefined();
   });
 
@@ -779,7 +799,7 @@ describe('Update live site from Content (#3068)', () => {
       { workspaceKey: 'w2' }
     ]) {
       fresh();
-      changes.sayWebsiteChange('Published.');
+      changes.sayWebsiteChange('Published.', 'w1');
       const t = offer()!;
       store.setState({ snapshot: { ...store.getState().snapshot, ...change } });
       expect(offer()).toBeUndefined();

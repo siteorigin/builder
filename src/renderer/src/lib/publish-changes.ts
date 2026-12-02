@@ -182,34 +182,39 @@ export function updateLiveSite(bindingId: string, opening: string): void {
 }
 
 /** The notice offering Update live site now, if any: one at a time, and only while what it offers still applies. */
-let liveOffer: { toast: number; bindingId: string; opening: string } | null = null;
+let liveOffer: { toast: number; bindingId: string; opening: string; state: string } | null = null;
 
 /**
  * Say that a change to the website was made (an entry published, or moved to drafts), offering to update the live
  * site when the project publishes to a host in one click (#3068). The offer stays until it is used or dismissed, so it
  * is never gone before it can be clicked, and is taken down once it no longer applies: another project open, the
- * project bound elsewhere, read-only, or joined as a guest. Nothing is published until it is clicked.
+ * project bound elsewhere, read-only, or joined as a guest, or the site published since. Said only in `opening`, the
+ * project the change was made in. Nothing is published until it is clicked.
  */
-export function sayWebsiteChange(text: string): void {
+export function sayWebsiteChange(text: string, opening: string): void {
   if (liveOffer) {
     const was = liveOffer.toast;
     liveOffer = null;
     dismissToast(was);
   }
   const s = getState();
+  if (s.snapshot?.workspaceKey !== opening) return;
   const target = liveUpdateTarget(s);
-  const opening = s.snapshot?.workspaceKey;
-  if (!target || !opening) return toast(text, 'success');
+  if (!target) return toast(text, 'success');
   const { bindingId } = target;
-  const id = toastWithId(text, 'info', { label: 'Update live site', opening, run: () => updateLiveSite(bindingId, opening) }, true);
-  liveOffer = { toast: id, bindingId, opening };
+  const id = toastWithId(text, 'info', { label: 'Update live site', opening, live: bindingId, run: () => updateLiveSite(bindingId, opening) }, true);
+  liveOffer = { toast: id, bindingId, opening, state: target.state };
 }
 
 useStore.subscribe((s) => {
   const offer = liveOffer;
   if (!offer) return;
   if (!s.toasts.some((t) => t.id === offer.toast)) return void (liveOffer = null);
-  if (s.snapshot?.workspaceKey === offer.opening && liveUpdateTarget(s)?.bindingId === offer.bindingId) return;
+  const target = s.snapshot?.workspaceKey === offer.opening ? liveUpdateTarget(s) : null;
+  // Published since (from here, the toolbar or the dialog): up to date once it says so, having said otherwise. Up to
+  // date when it was offered is the status from before the change, not yet sent.
+  const published = target?.state === 'live' && offer.state !== 'live';
+  if (target?.bindingId === offer.bindingId && !published) return void (offer.state = target.state);
   liveOffer = null;
   dismissToast(offer.toast);
 });
