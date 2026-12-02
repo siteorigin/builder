@@ -433,21 +433,33 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     // Back again: what was typed for it is still there.
     await openFile('+server.js');
     await expect.poll(() => address.inputValue()).toBe('/api/hello?name=Ada');
+    // Its handlers follow the code as saved: GET made POST, the method follows.
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+    await page.keyboard.type('export function POST() {}');
+    await save(page);
+    await page.getByText('Saved to the file. The preview shows it.').waitFor();
+    await expect.poll(() => pane.getByRole('combobox', { name: 'Method' }).inputValue()).toBe('POST');
 
     // The variables: names and whether each has a value here, a value typed but never shown.
     await tools.getByRole('tab', { name: 'Variables' }).click();
     const vars = pane.getByRole('list', { name: 'Environment variables' });
-    expect(await vars.textContent()).toContain('SEARCH_API_KEY');
-    expect(await vars.textContent()).toContain('Not set on this computer');
+    const state = () => vars.locator('.ep-var', { hasText: 'SEARCH_API_KEY' }).locator('.ep-var-state').textContent();
+    expect(await state()).toBe('Not set on this computer');
     await vars.getByRole('button', { name: 'Set value' }).click();
     const value = pane.getByLabel('Value of SEARCH_API_KEY');
     expect(await value.getAttribute('type')).toBe('password');
     await value.fill('sk-secret');
     await pane.getByRole('button', { name: 'Save value' }).click();
-    await vars.getByText('Set on this computer').waitFor();
-    expect(await pane.textContent()).not.toContain('sk-secret');
+    await expect.poll(state).toBe('Set on this computer');
+    // The value is gone from the screen once saved: the form closes, and opens again empty.
+    expect(await value.count()).toBe(0);
+    expect(await pane.evaluate((el) => [...el.querySelectorAll('input')].some((i) => i.value === 'sk-secret'))).toBe(false);
+    await vars.getByRole('button', { name: 'Change value' }).click();
+    expect(await value.inputValue()).toBe('');
+    await vars.getByRole('button', { name: 'Change value' }).click();
     await vars.getByRole('button', { name: 'Clear value' }).click();
-    await vars.getByText('Not set on this computer').waitFor();
+    await expect.poll(state).toBe('Not set on this computer');
     await pane.getByLabel('Variable name').fill('MAIL_TOKEN');
     await pane.getByRole('button', { name: 'Add variable' }).click();
     await vars.getByText('MAIL_TOKEN').waitFor();
@@ -501,6 +513,34 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await openFile('util.js');
     await page.waitForTimeout(200);
     expect((await calls()).filter((c) => c[0] === 'stop').length).toBe(1);
+  });
+
+  it('calls off its request still under way when another endpoint is opened, and drops its answer (#3056)', async () => {
+    await open({ files: { 'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-hello' }, 'src/routes/api/book/+server.ts': { text: 'export function POST() {}\n', hash: 'h-book' } } });
+    await openFile('+server.js');
+    const pane = page.locator('.cw-preview');
+    await page.evaluate('window.__holdSend = true');
+    await pane.getByRole('button', { name: 'Send' }).click();
+    await pane.getByRole('button', { name: 'Stop' }).waitFor();
+    await openFile('+server.ts');
+    await expect.poll(() => pane.getByRole('textbox', { name: 'Address and query' }).inputValue()).toBe('/api/book');
+    const [sentId] = (await page.evaluate('window.__sentIds')) as string[];
+    await expect.poll(async () => (await calls()).filter((c) => c[0] === 'stop')).toEqual([['stop', sentId]]);
+    // The answer to the request left behind never shows for this one.
+    await page.evaluate('window.__releaseSend()');
+    await page.waitForTimeout(200);
+    expect(await pane.locator('.ep-answer').count()).toBe(0);
+    await pane.getByRole('button', { name: 'Send' }).waitFor();
+    // Stop drops a late answer too, and says it was stopped.
+    await page.evaluate('window.__holdSend = true');
+    await pane.getByRole('button', { name: 'Send' }).click();
+    await pane.getByRole('button', { name: 'Stop' }).click();
+    await page.evaluate('window.__releaseSend()');
+    await pane.getByText('The request was stopped.').waitFor();
+    await page.waitForTimeout(200);
+    expect(await pane.locator('.ep-answer').count()).toBe(0);
+    const ids = (await page.evaluate('window.__sentIds')) as string[];
+    expect(new Set(ids).size).toBe(2);
   });
 
   it('keeps a removed component’s code on screen to copy, and asks before it goes', async () => {

@@ -6414,12 +6414,12 @@ export class Controller {
   // -------------------------------------------------------------------------
 
   /**
-   * The test request under way and the id its tester gave it, called off by the next, by stopEndpointRequest, and when
-   * the project closes. `endpointRequestStopped`: the id of a request stopped before it got under way (its project
-   * still being checked), so it never starts (#3056).
+   * The test request under way, called off by the next, by stopEndpointRequest, and when the project closes; and each
+   * request sent with an id, by that id, from the moment it is sent (its project still being checked) until it is
+   * answered, so stopping it by its id stops it before it starts as well as under way (#3056).
    */
-  private endpointRequest: { job: AbortController; id: string | null } | null = null;
-  private endpointRequestStopped: string | null = null;
+  private endpointRequest: AbortController | null = null;
+  private endpointRequestsNamed = new Map<string, AbortController>();
 
   /** The open project, when the Endpoints panel may use it in the opening `opening`; else why not. */
   private async endpointsSession(opening: unknown, opts: { write?: boolean } = {}): Promise<{ s: ProjectSession } | { message: string }> {
@@ -6549,23 +6549,24 @@ export class Controller {
    */
   async sendEndpointRequest(req: unknown, opening: unknown, id?: unknown): Promise<EndpointResponse> {
     const named = typeof id === 'string' && id ? id : null;
-    const at = await this.endpointsSession(opening);
-    if ('message' in at) return { ok: false, message: at.message };
-    if (named && this.endpointRequestStopped === named) {
-      this.endpointRequestStopped = null;
-      return { ok: false, message: 'The request was stopped.' };
-    }
-    const preview = loopbackPreview(this.dev?.url);
-    if (!preview) return { ok: false, message: 'The preview is not running yet. Wait for it to start, then send the request again.' };
-    this.endpointRequest?.job.abort();
     const job = new AbortController();
-    const mine = { job, id: named };
-    this.endpointRequest = mine;
+    if (named) this.endpointRequestsNamed.set(named, job);
     try {
-      const answer = await sendEndpointRequest(`http://127.0.0.1:${preview.port}`, req as EndpointRequest, { signal: job.signal });
-      return this.session === at.s && opening === this.workspaceKey ? answer : { ok: false, message: 'The project was closed before the answer came.' };
+      const at = await this.endpointsSession(opening);
+      if ('message' in at) return { ok: false, message: at.message };
+      if (job.signal.aborted) return { ok: false, message: 'The request was stopped.' };
+      const preview = loopbackPreview(this.dev?.url);
+      if (!preview) return { ok: false, message: 'The preview is not running yet. Wait for it to start, then send the request again.' };
+      this.endpointRequest?.abort();
+      this.endpointRequest = job;
+      try {
+        const answer = await sendEndpointRequest(`http://127.0.0.1:${preview.port}`, req as EndpointRequest, { signal: job.signal });
+        return this.session === at.s && opening === this.workspaceKey ? answer : { ok: false, message: 'The project was closed before the answer came.' };
+      } finally {
+        if (this.endpointRequest === job) this.endpointRequest = null;
+      }
     } finally {
-      if (this.endpointRequest === mine) this.endpointRequest = null;
+      if (named && this.endpointRequestsNamed.get(named) === job) this.endpointRequestsNamed.delete(named);
     }
   }
 
@@ -6575,9 +6576,8 @@ export class Controller {
    */
   stopEndpointRequest(id?: unknown) {
     const named = typeof id === 'string' && id ? id : null;
-    const r = this.endpointRequest;
-    if (!named || r?.id === named) r?.job.abort();
-    else this.endpointRequestStopped = named;
+    if (named) this.endpointRequestsNamed.get(named)?.abort();
+    else this.endpointRequest?.abort();
   }
 
   /** The endpoints' environment variables: names, and whether each has a local value. Never a value. */
@@ -12173,8 +12173,8 @@ export class Controller {
     if (this.publishingTimer) clearTimeout(this.publishingTimer);
     this.publishingTimer = null;
     // A test request to the project's endpoints is the project's too.
-    this.endpointRequest?.job.abort();
-    this.endpointRequestStopped = null;
+    this.endpointRequest?.abort();
+    for (const job of this.endpointRequestsNamed.values()) job.abort();
   }
 
   /** A file the author saved from the app outside the project (a generated chat file, #1926): it can be revealed. */

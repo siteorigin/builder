@@ -38,7 +38,12 @@ interface TestDraft {
 }
 
 /** Send a request to the preview and show what came back. */
-export function EndpointTester({ opening, route, methods, previewReady, labelId: fixedId }: { opening: string; route: string; methods: string[]; previewReady: boolean; labelId?: string }) {
+/**
+ * `target`: what is tested, when more than its route says (the code workspace's file): a request under way, and the
+ * answer shown, go when it changes, as they do when the route does. What was typed is kept by route. `labelId`: its
+ * heading's id, fixed in Site settings; its own otherwise.
+ */
+export function EndpointTester({ opening, route, target, methods, previewReady, labelId: fixedId }: { opening: string; route: string; target?: string; methods: string[]; previewReady: boolean; labelId?: string }) {
   // Its heading's id: fixed in Site settings, its own in the code workspace, so both can be shown at once.
   const ownId = useId();
   const labelId = fixedId ?? ownId;
@@ -80,9 +85,16 @@ export function EndpointTester({ opening, route, methods, previewReady, labelId:
     sent.current++;
     setAnswer(null);
     setSending(false);
-  }, [route]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [route, target]); // eslint-disable-line react-hooks/exhaustive-deps
   // Closed with a request under way (the code workspace shut, the project closed): nobody waits for its answer.
   useEffect(() => () => callOff(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Stop pressed: the request is called off, and whatever answer it still gets is dropped. */
+  const stop = () => {
+    callOff();
+    sent.current++;
+    setSending(false);
+    setAnswer({ ok: false, message: 'The request was stopped.' });
+  };
   const hasBody = method !== 'GET' && method !== 'HEAD';
   const send = async () => {
     setSending(true);
@@ -126,7 +138,7 @@ export function EndpointTester({ opening, route, methods, previewReady, labelId:
       <div className="ep-send">
         {!previewReady && <span className="faint">The preview is starting…</span>}
         {sending ? (
-          <button type="button" className="btn btn-sm" onClick={callOff}>
+          <button type="button" className="btn btn-sm" onClick={stop}>
             Stop
           </button>
         ) : (

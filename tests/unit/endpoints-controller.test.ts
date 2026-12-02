@@ -314,6 +314,16 @@ describe('the Endpoints panel', () => {
       c.stopEndpointRequest('tester-d');
       expect(await d).toEqual({ ok: false, message: 'The request was stopped.' });
       expect(waiting.length).toBe(1);
+      // Two stopped before they start, one after the other: neither reaches the preview.
+      const f = c.sendEndpointRequest({ method: 'POST', path: '/api/f' }, opening, 'tester-f');
+      const g = c.sendEndpointRequest({ method: 'POST', path: '/api/g' }, opening, 'tester-g');
+      c.stopEndpointRequest('tester-f');
+      c.stopEndpointRequest('tester-g');
+      expect(await f).toEqual({ ok: false, message: 'The request was stopped.' });
+      expect(await g).toEqual({ ok: false, message: 'The request was stopped.' });
+      expect(waiting.length).toBe(1);
+      // A stop for a request already answered stops nothing later sent under another id.
+      c.stopEndpointRequest('tester-b');
       // Under way, its own id stops it.
       const e = c.sendEndpointRequest({ method: 'GET', path: '/api/e' }, opening, 'tester-e');
       await vi.waitFor(() => expect(waiting.length).toBe(2));

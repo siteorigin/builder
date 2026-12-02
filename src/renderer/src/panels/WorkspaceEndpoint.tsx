@@ -3,7 +3,7 @@
  * endpoints panel's request tester and environment variables as tabs over the page preview, so an endpoint is tested
  * and its variables set without leaving the code. The page preview stays in the pane as the third tab.
  */
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { endpointMethods, endpointRoute } from '@shared/endpoints';
 import { api, useStore } from '../store';
 import { EndpointTester, EndpointVariables } from './EndpointTools';
@@ -11,6 +11,8 @@ import { EndpointTester, EndpointVariables } from './EndpointTools';
 /** Where the tabs and their panels are named: one code workspace is open at a time. */
 export const ENDPOINT_TABS_ID = 'cw-endpoint';
 const idBase = ENDPOINT_TABS_ID;
+
+const NO_METHODS: string[] = [];
 
 /** The side pane's tabs while an endpoint is open. */
 export type EndpointTab = 'request' | 'variables' | 'page';
@@ -20,43 +22,15 @@ const TABS: Array<{ value: EndpointTab; label: string }> = [
   { value: 'page', label: 'Page' }
 ];
 
-/**
- * The handlers the endpoint at `file` exports, read from its file as the API endpoints panel reads them: read again when
- * it opens, after each save (`saves`) and on coming back to the app, so the tester's Method follows the code. Read from
- * the file itself rather than the project's list of endpoints, which stops at a depth the workspace's files go past.
- * Empty until read.
- */
-function useEndpointMethods(opening: string, file: string, saves: number): string[] {
-  const [methods, setMethods] = useState<{ file: string; methods: string[] } | null>(null);
-  const asked = useRef(0);
-  useEffect(() => {
-    let alive = true;
-    const read = () => {
-      const n = ++asked.current;
-      void api.project
-        .readCodeFile(opening, file)
-        .then((r) => {
-          // Only the latest read counts, so a slow one never shows another file's handlers.
-          if (!alive || n !== asked.current || r?.ok !== true || typeof r.text !== 'string') return;
-          setMethods({ file, methods: endpointMethods(r.text) });
-        })
-        .catch(() => undefined);
-    };
-    read();
-    window.addEventListener('focus', read);
-    return () => {
-      alive = false;
-      window.removeEventListener('focus', read);
-    };
-  }, [opening, file, saves]);
-  return methods?.file === file ? methods.methods : [];
-}
-
 /** The tab bar and the Request and Variables panels; the Page panel is the preview's own frame. */
-export function WorkspaceEndpointTools({ opening, file, saves, tab, onTab }: { opening: string; file: string; saves: number; tab: EndpointTab; onTab: (tab: EndpointTab) => void }) {
+/**
+ * `text`: the endpoint's code as the editor last read or saved it (null until read), the tester's Method following the
+ * handlers it exports.
+ */
+export function WorkspaceEndpointTools({ opening, file, text, tab, onTab }: { opening: string; file: string; text: string | null; tab: EndpointTab; onTab: (tab: EndpointTab) => void }) {
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const previewReady = useStore((s) => s.runtime.state === 'ready');
-  const methods = useEndpointMethods(opening, file, saves);
+  const methods = useMemo(() => (text === null ? NO_METHODS : endpointMethods(text)), [text]);
   // The variables are read again each time their tab is chosen: the assistant, or another window, may have declared one
   // while another tab was shown.
   const [varsShown, setVarsShown] = useState(0);
@@ -84,10 +58,10 @@ export function WorkspaceEndpointTools({ opening, file, saves, tab, onTab }: { o
         ))}
       </div>
       {/* Both kept while hidden, so what is typed and the last answer are still there on coming back to them. */}
-      <div role="tabpanel" id={`${idBase}-panel-request`} aria-labelledby={`${idBase}-tab-request`} className="cw-side-panel" hidden={tab !== 'request'}>
-        <EndpointTester key={opening} opening={opening} route={endpointRoute(file)} methods={methods} previewReady={previewReady} />
+      <div role="tabpanel" id={`${idBase}-panel-request`} aria-labelledby={`${idBase}-tab-request`} className="cw-side-panel" tabIndex={0} hidden={tab !== 'request'}>
+        <EndpointTester key={opening} opening={opening} route={endpointRoute(file)} target={file} methods={methods} previewReady={previewReady} />
       </div>
-      <div role="tabpanel" id={`${idBase}-panel-variables`} aria-labelledby={`${idBase}-tab-variables`} className="cw-side-panel" hidden={tab !== 'variables'}>
+      <div role="tabpanel" id={`${idBase}-panel-variables`} aria-labelledby={`${idBase}-tab-variables`} className="cw-side-panel" tabIndex={0} hidden={tab !== 'variables'}>
         <EndpointVariables key={opening} opening={opening} readOnly={readOnly} publishLink={false} readAgain={varsShown} />
       </div>
     </>
