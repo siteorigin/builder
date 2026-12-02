@@ -63,6 +63,9 @@ export function editReach(state: ProjectState, def: ComponentDefinition) {
   return { places, count, staying: countOf(all) - count, reach, wide };
 }
 
+/** The two things the Content note needs of editReach. */
+export const placementReach = (r: ReturnType<typeof editReach>) => ({ placements: r.count, wide: r.wide });
+
 /** What the Inspector's scope line says of a design placed on more than one place: its name, and its reach. */
 export interface SharedReach {
   /** "Shared component." for the project's own, "Theme design." for one from the theme. */

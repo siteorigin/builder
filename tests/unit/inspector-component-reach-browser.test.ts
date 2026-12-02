@@ -39,7 +39,7 @@ const ENTRY = [
   "const root = createRoot(document.getElementById('root'));",
   // The Make unique dialog, opened as the Inspector opens it.
   "function Modals() { const m = useStore((s) => s.modal); return m?.kind === 'make-unique' ? h(MakeUniqueModal, m) : null; }",
-  "window.view = () => { const s = useStore.getState(); return { modal: s.modal, definitionMode: s.definitionMode, selection: s.selection, rightTab: s.rightTab }; };",
+  "window.view = () => { const s = useStore.getState(); const d = s.definitionMode && s.snapshot.state.components[s.definitionMode.definitionId]; return { modal: s.modal, definitionMode: s.definitionMode, selection: s.selection, rightTab: s.rightTab, copy: d ? { name: d.name, root: d.tree?.rootIds[0] } : null }; };",
   // An edit as the editor sees it: the project that changed arrives first, with the view kept to what it still has
   // (App.tsx, project:changed), and then the answer.
   // `window.delivery` turns the two around, or holds the answer back until `window.answer()`.
@@ -195,7 +195,7 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
     expect(await content.getByRole('button', { name: 'Make unique…' }).count()).toBe(0);
   });
 
-  type View = { modal: unknown; definitionMode: { definitionId: string; returnPageId: string } | null; selection: { owner: unknown; instancePath: string[]; nodeId: string } | null; rightTab: string };
+  type View = { modal: unknown; definitionMode: { definitionId: string; returnPageId: string } | null; selection: { owner: unknown; instancePath: string[]; nodeId: string } | null; rightTab: string; copy: { name: string; root: string } | null };
   const view = () => page.evaluate(() => (globalThis as unknown as { view: () => View }).view());
   const makeUnique = async (delivery?: string) => {
     await show(s, { modal: { kind: 'make-unique', owner: { kind: 'page', id: about }, nodeId: placed, definitionId } });
@@ -211,12 +211,14 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
     const v = await view();
     expect(v.definitionMode?.returnPageId).toBe(about);
     expect(v.definitionMode?.definitionId).not.toBe(definitionId);
-    expect(v.selection).toMatchObject({ owner: { kind: 'page', id: about }, instancePath: [placed] });
+    expect(v.copy?.name).toBe('Promo for About');
+    // The copy's whole design is selected, on this placement.
+    expect(v.selection).toEqual({ owner: { kind: 'page', id: about }, instancePath: [placed], nodeId: v.copy?.root });
     expect(v.rightTab).toBe('inspect');
     expect(await page.getByRole('dialog').count()).toBe(0);
   });
 
-  it('opens the copy even when the answer comes after the project shows it', async () => {
+  it('waits for the project to show the copy when the answer arrives first', async () => {
     await makeUnique('reply-first');
     await expect.poll(async () => (await view()).definitionMode?.returnPageId ?? null).toBe(about);
   });

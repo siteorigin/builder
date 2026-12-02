@@ -125,6 +125,8 @@ describe('emptyContentNote (#2147)', () => {
     expect(note({ placements: 1, wide: true })).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it wherever it appears.');
     // A code component's copy is how its source becomes the project's own, so it is still offered there.
     expect(note({ noun: 'component', managed: false, placements: 1, wide: false })).toBe('This component has no settings of its own: its content is part of its design. Choose Make unique… to change a copy for this placement alone.');
+    // A second placement, even on the same page, is what a copy sets this one apart from.
+    expect(note({ placements: 2, wide: true })).toMatch(/or Make unique… to change a copy for this placement alone/);
   });
 
   it('offers no actions when the design is locked', () => {
@@ -164,6 +166,19 @@ describe('editReach (#3166)', () => {
     const footer: OwnerRef = { kind: 'shell', id: 'footer' };
     const moved = applyOperations(place(s, footer, defId), [{ type: 'node.remove', owner: home, nodeId: onHome }]).state;
     expect(editReach(moved, moved.components[defId])).toMatchObject({ count: 1, wide: true });
+  });
+
+  it('reaches past one placement inside another component that shows twice on one page', () => {
+    const { s, home, defId } = made([]);
+    let r = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }]);
+    const outer = r.results[0].nodeId as string;
+    r = applyOperations(r.state, [{ type: 'node.insert', owner: home, parentId: outer, slot: 'content', definitionId: defId }]);
+    r = applyOperations(r.state, [{ type: 'component.createFromNode', owner: home, nodeId: outer, name: 'Wrapper' }]);
+    const wrapper = r.results[0].definitionId as string;
+    const onHome = Object.values(r.state.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === defId)!.id;
+    // Only the one inside Wrapper is left, and Wrapper is placed twice on Home.
+    const nested = applyOperations(place(r.state, home, wrapper), [{ type: 'node.remove', owner: home, nodeId: onHome }]).state;
+    expect(editReach(nested, nested.components[defId])).toMatchObject({ count: 1, wide: true, reach: { pages: 1, appears: 2 } });
   });
 
   it('leaves a theme design’s uses inside the theme’s own designs out, as staying on the original', () => {

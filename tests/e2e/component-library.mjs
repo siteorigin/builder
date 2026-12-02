@@ -55,10 +55,17 @@ const editedAndBack = async (name) => {
   await win.locator('.mode-band', { hasText: name }).waitFor();
   await win.locator('.mode-band-done').click();
   await win.locator('.mode-band').waitFor({ state: 'detached' });
+  // Done clears the selection: the copy is selected again, from its own row when Layers shows it, or else from the
+  // Section it sits in, whose slot lists it.
   const s = await snapshot();
   const placed = Object.values(s.pages[pageId].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.name === name);
   await openRail('Layers');
-  await win.locator(`[role="treeitem"][data-owner="page:${pageId}"][data-node="${placed.id}"]`).click();
+  const own = win.locator(`[role="treeitem"][data-owner="page:${pageId}"][data-node="${placed.id}"]`);
+  if (await own.isVisible()) await own.click();
+  else {
+    await win.locator(`[role="treeitem"][data-owner="page:${pageId}"][data-node="${section}"]`).click();
+    await win.locator('#dock-panel-inspect [data-instance-slot="content"]').getByRole('button', { name: `Select ${name}` }).click();
+  }
   await win.locator('#dock-panel-inspect .insp-name h3', { hasText: name }).waitFor();
 };
 const owner = { kind: 'page', id: pageId };
