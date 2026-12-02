@@ -361,12 +361,13 @@ const CALLED_OFF_STATES = new Set(['error', 'cancelled', 'canceled']);
 /**
  * How a new variable is asked for, most private first (#3201): secret, so its value is never shown again, and for
  * functions alone. A plan without scopes of its own (Free and Personal) takes a secret only with every scope a secret
- * may have, never post-processing; one that refuses secrets still keeps it to functions.
+ * may have, never post-processing. One that refuses secrets keeps it to functions, asked for only when Netlify said
+ * secrecy was what it refused: a refusal for anything else never makes a readable variable.
  */
-const NEW_VARIABLE: ReadonlyArray<{ scopes: string[]; is_secret?: true }> = [
+const NEW_VARIABLE: ReadonlyArray<{ scopes: string[]; is_secret?: true; after?: (refused: NetlifyHttpError) => boolean }> = [
   { scopes: ['functions'], is_secret: true },
   { scopes: ['builds', 'functions', 'runtime'], is_secret: true },
-  { scopes: ['functions'] }
+  { scopes: ['functions'], after: (refused) => isRecord(refused.body) && typeof refused.body.message === 'string' && /\b(?:is_)?secrets?\b/i.test(refused.body.message) }
 ];
 /** Refusals of a new variable that may be the account's plan refusing what it asked for, not the variable itself. */
 const PLAN_REFUSED = new Set([400, 403, 422]);
@@ -791,10 +792,12 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           const values = [{ context: 'production', value }];
           for (let i = 0; ; i++) {
             try {
-              await call(token, `/accounts/${account}/env?site_id=${site}`, { ...once, method: 'POST', json: [{ key: name, ...NEW_VARIABLE[i]!, values }] });
+              const { after: _after, ...asked } = NEW_VARIABLE[i]!;
+              await call(token, `/accounts/${account}/env?site_id=${site}`, { ...once, method: 'POST', json: [{ key: name, ...asked, values }] });
               break;
             } catch (e) {
-              if (!(e instanceof NetlifyHttpError && PLAN_REFUSED.has(e.status) && track.refused && !track.ambiguous) || i === NEW_VARIABLE.length - 1) throw e;
+              const next = NEW_VARIABLE[i + 1];
+              if (!(e instanceof NetlifyHttpError && PLAN_REFUSED.has(e.status) && track.refused && !track.ambiguous && next && (next.after?.(e) ?? true))) throw e;
             }
           }
         }

@@ -1461,6 +1461,16 @@ describe('Netlify: environment variables', () => {
     expect(await failing(adapter(neither).a.setEnv!(TOKEN, target, 'API_KEY', VALUE))).toMatchObject({ code: 'auth-rejected' });
     expect(neither.requests.filter((r) => r.method === 'POST').map((r) => r.json)).toEqual([asked(['functions'], true), asked(['builds', 'functions', 'runtime'], true), asked(['functions'], false)]);
     expect(neither.env).toEqual([]);
+    // Refused for anything but secrecy, as a token not let make variables is: never made readable instead.
+    const refused = fakeNetlify();
+    refused.intercept = (r) => (r.method === 'POST' ? { status: 403, json: { message: 'Forbidden' } } : undefined);
+    expect(await failing(adapter(refused).a.setEnv!(TOKEN, target, 'API_KEY', VALUE))).toMatchObject({ code: 'auth-rejected' });
+    expect(refused.requests.filter((r) => r.method === 'POST').map((r) => r.json)).toEqual([asked(['functions'], true), asked(['builds', 'functions', 'runtime'], true)]);
+    // Nor when the value Netlify says back has the word in it.
+    const echoed = fakeNetlify();
+    echoed.intercept = (r) => (r.method === 'POST' ? { status: 422, json: { message: `Invalid value ${VALUE}` } } : undefined);
+    await failing(adapter(echoed).a.setEnv!(TOKEN, target, 'API_KEY', VALUE));
+    expect(echoed.requests.filter((r) => r.method === 'POST')).toHaveLength(2);
   });
 
   it('asks for a new variable no other way once an answer is lost, limited, or not a refusal of what was asked', async () => {
