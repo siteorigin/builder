@@ -160,6 +160,8 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     await show(s, node.id);
     // Nothing is asked of the project until the author opens the list.
     await choose().waitFor();
+    // The picks sit in their own block under the setup sentence, never run on from it (#3061).
+    expect(await page.locator('.field-hint > .form-endpoint-picks.field-hint-note').count()).toBe(1);
     expect(await listed()).toEqual([]);
     await choose().click();
     await expect.poll(() => picks().allInnerTexts()).toEqual(['/api/any', '/api/contact', '/api/newsletter', 'Close']);

@@ -77,7 +77,7 @@ function Picks({ opening, value, onPick }: { opening: string; value: unknown; on
   };
   if (list === null)
     return (
-      <span className="form-endpoint-picks">
+      <span className="form-endpoint-picks field-hint-note">
         <button ref={chooseButton} type="button" className="link-btn" onClick={open}>
           Choose one of your site’s endpoints
         </button>
@@ -85,7 +85,7 @@ function Picks({ opening, value, onPick }: { opening: string; value: unknown; on
     );
   const current = String(value ?? '').trim();
   return (
-    <span className="form-endpoint-picks" role="group" aria-label="Your site’s endpoints">
+    <span className="form-endpoint-picks field-hint-note" role="group" aria-label="Your site’s endpoints">
       {list === 'loading' ? (
         'Looking for endpoints…'
       ) : 'error' in list ? (
