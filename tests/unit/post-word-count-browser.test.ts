@@ -136,7 +136,15 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
   }
   /** The page's timers stopped, to be moved on with `page.clock.runFor`. */
   async function pauseClock() {
-    await page.clock.pauseAt((await page.evaluate<number>('Date.now()')) + 1);
+    // The page's time runs on between reading it and pausing: a target it has already passed is tried again, later.
+    for (let tries = 0; ; tries++) {
+      try {
+        await page.clock.pauseAt((await page.evaluate<number>('Date.now()')) + 50);
+        return;
+      } catch (e) {
+        if (tries >= 4) throw e;
+      }
+    }
   }
   const saved = () => page.evaluate<string>('JSON.stringify(window.savedBody())');
   /** Words typed at the caret, as one edit (a Text node's own words changed). */
