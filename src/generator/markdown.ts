@@ -143,18 +143,24 @@ function inlineCode(text: string): string {
 
 /** Spans as Markdown lines: marks and links inline, a line for each line break, empty lines left out. */
 function spansMarkdown(ctx: MarkdownContext, spans: RichSpan[]): string[] {
-  return spans
-    .map((s) => {
-      const text = typeof s.text === 'string' ? s.text : '';
-      if (!text) return '';
-      // Marks hold to the words: spaces around them stay outside, where Markdown needs them.
-      const [lead, words, trail] = aroundSpace(text);
-      const mark = s.strong && s.em ? '***' : s.strong ? '**' : s.em ? '*' : '';
-      const body = words ? `${mark}${s.code ? inlineCode(words) : escapeInline(words)}${mark}` : '';
-      return lead + (s.link ? linked(body, markdownHref(ctx, s.link)) : body) + trail;
-    })
-    // A ! just before a link would make it a picture: kept literal.
-    .reduce((out, part) => (out.endsWith('!') && part.startsWith('[') ? `${out.slice(0, -1)}\\!${part}` : out + part), '')
+  const parts = spans.map((s) => {
+    const text = typeof s.text === 'string' ? s.text : '';
+    if (!text) return '';
+    // Marks hold to the words: spaces around them stay outside, where Markdown needs them.
+    const [lead, words, trail] = aroundSpace(text);
+    const mark = s.strong && s.em ? '***' : s.strong ? '**' : s.em ? '*' : '';
+    const body = words ? `${mark}${s.code ? inlineCode(words) : escapeInline(words)}${mark}` : '';
+    return lead + (s.link ? linked(body, markdownHref(ctx, s.link)) : body) + trail;
+  });
+  // A ! just before a link would make it a picture: kept literal.
+  let prev = -1;
+  for (let i = 0; i < parts.length; i++) {
+    if (!parts[i]) continue;
+    if (prev >= 0 && parts[i].startsWith('[') && parts[prev].endsWith('!')) parts[prev] = `${parts[prev].slice(0, -1)}\\!`;
+    prev = i;
+  }
+  return parts
+    .join('')
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);

@@ -171,7 +171,7 @@ describe('entryMarkdown', () => {
   });
 
   it('takes every spelling of a loopback host for one, and nothing else', () => {
-    for (const u of ['http://localhost/', 'HTTP://LOCALHOST:5173/x', 'http://a@localhost/x', 'http://localhost./x', 'http://127.0.0.1:5173/', 'http://127.1/x', 'http://0x7f.1/', 'http://2130706433/', 'http://%6cocalhost/x', 'http://[::1]:3000/', 'http://[0:0:0:0:0:0:0:1]/', 'http://[::ffff:127.0.0.1]/', 'http://0.0.0.0:8080/', 'http://p-abc.relay.localhost:8787/', 'http://p-abc.relay.localhost.:8787/'])
+    for (const u of ['http://localhost/', 'HTTP://LOCALHOST:5173/x', 'http://a@localhost/x', 'http://localhost./x', 'http://127.0.0.1:5173/', 'http://127.1/x', 'http://0x7f.1/', 'http://2130706433/', 'http://%6cocalhost/x', 'http://[::1]:3000/', 'http://[0:0:0:0:0:0:0:1]/', 'http://[::ffff:127.0.0.1]/', 'http://0.0.0.0:8080/', 'http://[::ffff:0.0.0.0]/', 'http://p-abc.relay.localhost:8787/', 'http://p-abc.relay.localhost.:8787/'])
       expect([u, isLoopback(u)]).toEqual([u, true]);
     for (const u of ['https://example.org/', 'https://localhost.example.org/', 'https://128.0.0.1/', 'mailto:a@localhost', 'not a url'])
       expect([u, isLoopback(u)]).toEqual([u, false]);

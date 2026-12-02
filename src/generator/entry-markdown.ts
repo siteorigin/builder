@@ -47,7 +47,7 @@ export function isLoopback(href: string): boolean {
     return false;
   }
   if (host === 'localhost' || host.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(host) || host === '0.0.0.0') return true;
-  return /^\[(?:::1?|(?:0+:){7}0*1?|::ffff:(?:7f[0-9a-f]{2}:[0-9a-f]{1,4}|127\.\d+\.\d+\.\d+))\]$/.test(host);
+  return /^\[(?:::1?|(?:0+:){7}0*1?|::ffff:(?:7f[0-9a-f]{2}:[0-9a-f]{1,4}|0:0|127\.\d+\.\d+\.\d+))\]$/.test(host);
 }
 
 /** The Markdown of article `entryId` of collection `collectionId`; null when there is no such entry. */
