@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom';
 import { CircleAlert, Code, ExternalLink, FilePlus, FolderOpen, PanelBottom, PanelLeft, PanelRight, RefreshCw } from 'lucide-react';
 import type { CodeFileChange, CodeFileEntry, CodeFileList, CodeFileRead, EditorOpenResult, EditorTarget } from '@shared/code-workspace';
 import { codeLanguage, codePathProblem } from '@shared/code-workspace';
+import { isEndpointFile } from '@shared/endpoints';
 import { api, confirmDialog, markDraft, setState, toast, useStore } from '../store';
 import { CODE_DRAFT, hasDraft } from '../lib/pending';
 import { Modal, Spinner } from '../components/ui';
@@ -22,6 +23,7 @@ import { CodeEditor, type CodeEditorHandle } from '../components/CodeEditor';
 import { CodeBadge, CodeTitle, ComponentSourceEditor, SAVE_KEYS, SourceLoading, useFocusKeeper, useSaveKey, type EditorFrame, type LeaveGuard } from './SourceModal';
 import { WorkspacePreview, type PreviewIssue } from './WorkspacePreview';
 import { WorkspaceChecks } from './WorkspaceChecks';
+import { ENDPOINT_TABS_ID, WorkspaceEndpointTools, type EndpointTab } from './WorkspaceEndpoint';
 import { fitPanes, type SidePane } from '../lib/workspace-panes';
 import { Tooltip } from '../components/Tooltip';
 
@@ -76,6 +78,10 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   const panes = { ...fitted, checks: want.checks };
   // Bumped after each save that landed: the preview shows it.
   const [saves, setSaves] = useState(0);
+  // An endpoint open (#3056): the preview's pane tests it and sets the variables it reads, from the tab chosen, which
+  // stays as one endpoint after another is opened.
+  const endpoint = dev && opening && open?.kind === 'file' && isEndpointFile(open.path) ? open.path : null;
+  const [endpointTab, setEndpointTab] = useState<EndpointTab>('request');
   const [issues, setIssues] = useState<PreviewIssue[]>([]);
   const leave: LeaveGuard = useRef(null);
   const code = useMemo(
@@ -261,7 +267,14 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
             />
           )}
           <div className="cw-editor">{editor}</div>
-          {dev && panes.preview && <WorkspacePreview file={open} saves={saves} onIssues={setIssues} />}
+          {dev && panes.preview && (
+            <WorkspacePreview
+              file={open}
+              saves={saves}
+              onIssues={setIssues}
+              tools={endpoint && opening ? { node: <WorkspaceEndpointTools opening={opening} file={endpoint} saves={saves} tab={endpointTab} onTab={setEndpointTab} />, page: endpointTab === 'page', pageId: `${ENDPOINT_TABS_ID}-panel-page`, pageTabId: `${ENDPOINT_TABS_ID}-tab-page` } : undefined}
+            />
+          )}
         </div>
         {dev && panes.checks && <WorkspaceChecks opening={opening ?? null} issues={issues} onOpen={choose} own={own} />}
       </div>

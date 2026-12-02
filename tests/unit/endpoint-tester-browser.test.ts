@@ -14,6 +14,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import '../../src/renderer/src/panels/EndpointsPanel.css?raw';
 import '../../src/renderer/src/styles/primitives.css?raw';
 import '../../src/renderer/src/panels/EndpointsPanel.tsx?raw';
+import '../../src/renderer/src/panels/EndpointTools.tsx?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://endpoint-tester.test';
@@ -168,16 +169,16 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
   }
   const method = () => page.getByRole('combobox', { name: 'Method' });
   const path = () => page.getByRole('textbox', { name: 'Address and query' });
-  const headers = () => page.locator('#ep-headers');
-  const body = () => page.locator('#ep-body');
+  const headers = () => page.locator('.ep-headers-text');
+  const body = () => page.locator('.ep-body-text');
 
   it('gives Headers and Body room for several lines', async () => {
     await openPanel();
     await choose('/api/book');
     await method().selectOption('POST');
     await body().waitFor();
-    for (const id of ['ep-headers', 'ep-body']) {
-      const style = (await page.evaluate(`(() => { const el = document.getElementById('${id}'); return { height: el.getBoundingClientRect().height, paddingTop: parseFloat(getComputedStyle(el).paddingTop) }; })()`)) as { height: number; paddingTop: number };
+    for (const field of [headers(), body()]) {
+      const style = await field.evaluate((el) => ({ height: el.getBoundingClientRect().height, paddingTop: parseFloat(getComputedStyle(el).paddingTop) }));
       // A single-line input is 30px with no padding above the text; a multi-line field is taller and padded.
       expect(style.height).toBeGreaterThanOrEqual(64);
       expect(style.paddingTop).toBeGreaterThan(0);

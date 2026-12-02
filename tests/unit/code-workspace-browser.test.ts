@@ -11,13 +11,16 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations, sourceHash } from '@engine/apply';
+// Bundled through vite below; imported too, so a change to the endpoint tools selects this test (`vitest --changed`).
+import '../../src/renderer/src/panels/WorkspaceEndpoint.tsx?raw';
+import '../../src/renderer/src/panels/EndpointTools.tsx?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://workspace.test';
 const PREVIEW = 'http://127.0.0.1:47123';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 /** The app's own stylesheets, in its cascade order, for the tests that measure the layout. */
-const CSS = ['@layer tokens, reset, base, primitives, layout, components;', ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/SourceModal.css', 'panels/PropSchemaEditor.css', 'panels/CodeWorkspace.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))].join('\n');
+const CSS = ['@layer tokens, reset, base, primitives, layout, components;', ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/SiteStyles.css', 'panels/SourceModal.css', 'panels/PropSchemaEditor.css', 'panels/CodeWorkspace.css', 'panels/EndpointsPanel.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))].join('\n');
 
 const ENTRY = [
   "import { createElement as h, Fragment } from 'react';",
@@ -91,8 +94,30 @@ const BRIDGE = `
     openInEditor: async (opening, target) => (window.__calls.push(['editor', target, opening]), { ok: true }),
     checks: async () => [],
     runCheck: async (opening, task) => (window.__calls.push(['run', task]), { ok: true, run: { runId: 'r1', task, opening, status: 'running', lines: [], problems: [], startedAt: 1 } }),
-    previewLog: async () => []
+    previewLog: async () => [],
+    // The project's endpoints as the main process reads them from window.__files, their handlers from their text.
+    listEndpoints: async () => ({
+      ok: true,
+      endpoints: Object.keys(window.__files)
+        .filter((f) => /^src\/routes\/.*\/[+]server[.](js|ts)$/.test(f))
+        .map((file) => ({ file, route: '/' + file.split('/').slice(2, -1).join('/'), language: file.endsWith('.ts') ? 'ts' : 'js', methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].filter((m) => new RegExp('export (async )?function ' + m + '\\b').test(window.__files[file].text)) }))
+    }),
+    sendEndpointRequest: async (request, opening) => {
+      window.__calls.push(['send', request, opening]);
+      if (window.__holdSend) await new Promise((done) => { window.__holdSend = false; window.__releaseSend = done; });
+      return { ok: true, status: 201, statusText: 'Created', ms: 3, headers: [['content-type', 'application/json']], body: '{"hello":"world"}', truncated: false };
+    },
+    stopEndpointRequest: async () => void window.__calls.push(['stop']),
+    endpointEnvironment: async () => ({ ok: true, environment: { variables: window.__vars, declarations: 'managed' } }),
+    changeEndpointVariable: async (change, opening) => {
+      window.__calls.push(['env', change, opening]);
+      const was = window.__vars.find((v) => v.name === change.name);
+      const next = { name: change.name, declared: change.declare ?? was?.declared ?? false, local: change.value === undefined ? (was?.local ?? false) : change.value !== null };
+      window.__vars = [...window.__vars.filter((v) => v.name !== change.name), next];
+      return { ok: true, environment: { variables: window.__vars, declarations: 'managed' } };
+    }
   };
+  window.__vars = [{ name: 'SEARCH_API_KEY', declared: true, local: false }];
   const project = new Proxy({}, { get: (_, key) => answers[key] ?? any('project.' + String(key)) });
   const on = (channel, cb) => ((window.__listeners[channel] = [...(window.__listeners[channel] || []), cb]), () => (window.__listeners[channel] = window.__listeners[channel].filter((c) => c !== cb)));
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'on' ? on : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any(String(key))) });
@@ -375,6 +400,106 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await openFile('+server.js');
     expect(await page.getByRole('tab', { name: 'Tests' }).getAttribute('aria-selected')).toBe('true');
     expect(await page.locator('.cw-preview iframe').getAttribute('data-kept')).toBe('yes');
+  });
+
+  it('tests the endpoint open, and sets the variables it reads, beside its code (#3056)', async () => {
+    const files = {
+      'src/lib/util.js': { text: 'export const a = 1;\n', hash: 'h-util' },
+      'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' },
+      'src/routes/api/(forms)/book/+server.ts': { text: 'export async function POST() {}\n', hash: 'h-book' }
+    };
+    await open({ files, styles: true });
+    // A file that is not an endpoint keeps the page preview alone.
+    await openFile('util.js');
+    expect(await page.getByRole('tablist', { name: 'Endpoint tools' }).count()).toBe(0);
+    await page.evaluate(`document.querySelector('.cw-preview iframe').dataset.kept = 'yes'`);
+    await openFile('+server.js');
+    const tools = page.getByRole('tablist', { name: 'Endpoint tools' });
+    expect(await tools.getByRole('tab', { name: 'Request' }).getAttribute('aria-selected')).toBe('true');
+    const pane = page.locator('.cw-preview');
+    const address = pane.getByRole('textbox', { name: 'Address and query' });
+    expect(await address.inputValue()).toBe('/api/hello');
+    expect(await pane.getByRole('combobox', { name: 'Method' }).inputValue()).toBe('GET');
+    // The page preview is a tab of its own now, its frame kept, not loaded again.
+    expect(await pane.locator('iframe').isVisible()).toBe(false);
+    expect(await pane.locator('iframe').getAttribute('data-kept')).toBe('yes');
+    await address.fill('/api/hello?name=Ada');
+    await pane.getByRole('button', { name: 'Send' }).click();
+    await pane.locator('.ep-code', { hasText: '201 Created' }).waitFor();
+    // JSON laid out to read.
+    expect(await pane.getByLabel('Response body').textContent()).toBe('{\n  "hello": "world"\n}');
+    expect((await calls()).filter((c) => c[0] === 'send')).toEqual([['send', { method: 'GET', path: '/api/hello?name=Ada', headers: [['content-type', 'application/json']] }, 'w1']]);
+
+    // Another endpoint (in a group, left out of its address): the tester moves to it and the method it answers; nothing
+    // was under way, so nothing is called off.
+    await openFile('+server.ts');
+    await expect.poll(() => address.inputValue()).toBe('/api/book');
+    await expect.poll(() => pane.getByRole('combobox', { name: 'Method' }).inputValue()).toBe('POST');
+    expect((await calls()).some((c) => c[0] === 'stop')).toBe(false);
+    // Back again: what was typed for it is still there.
+    await openFile('+server.js');
+    await expect.poll(() => address.inputValue()).toBe('/api/hello?name=Ada');
+
+    // The variables: names and whether each has a value here, a value typed but never shown.
+    await tools.getByRole('tab', { name: 'Variables' }).click();
+    const vars = pane.getByRole('list', { name: 'Environment variables' });
+    expect(await vars.textContent()).toContain('SEARCH_API_KEY');
+    expect(await vars.textContent()).toContain('Not set on this computer');
+    await vars.getByRole('button', { name: 'Set value' }).click();
+    const value = pane.getByLabel('Value of SEARCH_API_KEY');
+    expect(await value.getAttribute('type')).toBe('password');
+    await value.fill('sk-secret');
+    await pane.getByRole('button', { name: 'Save value' }).click();
+    await vars.getByText('Set on this computer').waitFor();
+    expect(await pane.textContent()).not.toContain('sk-secret');
+    await vars.getByRole('button', { name: 'Clear value' }).click();
+    await vars.getByText('Not set on this computer').waitFor();
+    await pane.getByLabel('Variable name').fill('MAIL_TOKEN');
+    await pane.getByRole('button', { name: 'Add variable' }).click();
+    await vars.getByText('MAIL_TOKEN').waitFor();
+    expect((await calls()).filter((c) => c[0] === 'env')).toEqual([
+      ['env', { name: 'SEARCH_API_KEY', value: 'sk-secret' }, 'w1'],
+      ['env', { name: 'SEARCH_API_KEY', value: null }, 'w1'],
+      ['env', { name: 'MAIL_TOKEN', declare: true }, 'w1']
+    ]);
+    // Publish to web is named, not a way out of the workspace and its unsaved work.
+    expect(await pane.getByTestId('ep-env-publish').count()).toBe(0);
+    // The tools fit the pane: nothing reaches past its sides.
+    const box = (await pane.boundingBox())!;
+    for (const el of await pane.locator('.cw-side-panel:not([hidden]) .ep-var, .cw-side-tabs').all()) {
+      const b = (await el.boundingBox())!;
+      expect(b.x).toBeGreaterThanOrEqual(box.x - 0.5);
+      expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
+    }
+
+    // The page tab shows the same frame.
+    await tools.getByRole('tab', { name: 'Page' }).click();
+    await pane.locator('iframe').waitFor({ state: 'visible' });
+    expect(await pane.locator('iframe').getAttribute('data-kept')).toBe('yes');
+    // Read only (another window took the project over): the variables can no longer be changed.
+    await tools.getByRole('tab', { name: 'Variables' }).click();
+    await page.evaluate(`window.__readOnly('Another window has this project open.')`);
+    await expect.poll(() => pane.getByRole('button', { name: 'Add variable' }).count()).toBe(0);
+    expect(await vars.getByRole('button', { name: 'Set value' }).count()).toBe(0);
+  });
+
+  it('calls off only its own request still under way when the endpoint or the workspace goes (#3056)', async () => {
+    await open();
+    await openFile('+server.js');
+    const pane = page.locator('.cw-preview');
+    await page.evaluate('window.__holdSend = true');
+    await pane.getByRole('button', { name: 'Send' }).click();
+    await pane.getByRole('button', { name: 'Stop' }).waitFor();
+    // Another file opened: the endpoint's tools go, and its request with them.
+    await openFile('util.js');
+    await expect.poll(async () => (await calls()).filter((c) => c[0] === 'stop').length).toBe(1);
+    await page.evaluate('window.__releaseSend()');
+    await openFile('+server.js');
+    await pane.getByRole('button', { name: 'Send' }).waitFor();
+    expect(await pane.locator('.ep-answer').count()).toBe(0);
+    await openFile('util.js');
+    await page.waitForTimeout(200);
+    expect((await calls()).filter((c) => c[0] === 'stop').length).toBe(1);
   });
 
   it('keeps a removed component’s code on screen to copy, and asks before it goes', async () => {
