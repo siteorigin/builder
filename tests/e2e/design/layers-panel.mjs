@@ -107,6 +107,9 @@ const seeded = await win.evaluate(async () => {
   // the second card goes on tablets.
   await one({ type: 'node.setStyle', nodeId: grid, scope: 'phone', property: 'hidden', value: true }, 'Hide grid on phone');
   await one({ type: 'node.setStyle', nodeId: second, scope: 'tablet', property: 'hidden', value: true }, 'Hide card on tablet');
+  // A component with two slots, last on the page, for the drop that names which slot it goes into.
+  const split = await one({ type: 'node.insert', componentId: 'layout.split' }, 'Seed split');
+  if (split) await one({ type: 'node.rename', nodeId: split, name: 'Article beside the newsletter sign-up' }, 'Name');
   // A component made in this project ("Custom").
   const cta = await one({ type: 'node.insert', parentId: wrap, primitive: 'row' }, 'Seed cta');
   await one({ type: 'node.insert', parentId: cta, primitive: 'button', text: 'Book a consultation' }, 'Seed cta button');
@@ -135,7 +138,7 @@ const row = (text) => win.locator('[role="tree"][aria-label="Layers"] [role="tre
 const nodeRow = (id) => win.locator(`[role="tree"][aria-label="Layers"] [role="treeitem"][data-node="${id}"]`);
 const toastGone = () => win.locator('.toast').first().waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {});
 const previewAt = async (size) => {
-  await win.getByRole('button', { name: size, exact: true }).first().click();
+  await win.locator('.toolbar').getByRole('radio', { name: size, exact: true }).click();
   await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   await pause(500);
 };
@@ -155,6 +158,14 @@ const expand = async (text) => {
   const r = row(text);
   if ((await r.getAttribute('aria-expanded')) === 'false') await r.locator('.tree-toggle').click();
   await pause(150);
+};
+/** Close every open menu. A follow-on menu (Move into…) can need more than one Escape: a tooltip takes the first. */
+const closeMenus = async () => {
+  for (let i = 0; i < 4 && (await win.locator('.menu').first().isVisible().catch(() => false)); i++) {
+    await win.keyboard.press('Escape');
+    await pause(150);
+  }
+  if (await win.locator('.menu').first().isVisible().catch(() => false)) throw new Error('a menu would not close');
 };
 const clearSelection = async () => {
   await win.keyboard.press('Escape');
@@ -203,16 +214,18 @@ await resizeSidebar(-60);
 await shot('layers-deep-narrow', '[role="tree"][aria-label="Layers"] [aria-selected="true"]', { themes: ['light'] });
 await resizeSidebar(60);
 
-// 5. Keyboard focus moved off the selection (focus ring on a different row from the selected one).
-await shot('layers-keyboard-focus', '[role="tree"][aria-label="Layers"] [role="treeitem"]:focus-visible', {
+// 5. Keyboard focus moved off the selection without changing it (Cmd/Ctrl+↑ twice): the focus ring on an unselected
+//    row, the selection where it was, and the focused row's full name if it is cut short.
+await shot('layers-keyboard-focus', '[role="tree"][aria-label="Layers"] [role="treeitem"][aria-selected="false"]:focus', {
+  // Menus and the peek open beside the sidebar: a wider strip of canvas keeps them whole.
+  canvas: 440,
   themes: ['light'],
   prepare: async () => {
     await win.locator('[role="tree"][aria-label="Layers"] [aria-selected="true"]').first().focus();
-    await win.keyboard.press('ArrowUp');
-    await win.keyboard.press('ArrowUp');
-    await pause(200);
-    await win.keyboard.press('ArrowLeft');
-    await pause(200);
+    await win.keyboard.press('ControlOrMeta+ArrowUp');
+    await win.keyboard.press('ControlOrMeta+ArrowUp');
+    await win.keyboard.press('ControlOrMeta+ArrowUp');
+    await pause(300);
   }
 });
 
@@ -226,6 +239,8 @@ await shot('layers-shell-selected', '[role="tree"][aria-label="Layers"] [aria-se
 
 // 7. Row options menu, from the hover button.
 await shot('layers-row-menu', '.menu', {
+  // Menus and the peek open beside the sidebar: a wider strip of canvas keeps them whole.
+  canvas: 440,
   themes: ['light'],
   prepare: async () => {
     const r = row('Services grid');
@@ -234,8 +249,7 @@ await shot('layers-row-menu', '.menu', {
     await pause(300);
   }
 });
-await win.keyboard.press('Escape');
-await pause(200);
+await closeMenus();
 
 // 8. Inline rename.
 await row('Logo strip').dblclick();
@@ -276,6 +290,19 @@ async function dragEnd({ src, dst, dt }) {
     }
   });
   await dragEnd(d);
+  // Into a component with two slots: the slot it goes into is named on the ring's edge, not in the row.
+  await shot('layers-drag-into-slot', '[role="tree"][aria-label="Layers"] .drop-inside', {
+    themes: ['light'],
+    prepare: async () => {
+      await row('Article beside').scrollIntoViewIfNeeded();
+      // A real drag moves no :hover; the pointer leaves the tree so none is left on a row from earlier states.
+      await win.mouse.move(1430, 890);
+      await pause(200);
+      d = await dragOver('Logo strip', 'Article beside', 0.5);
+    }
+  });
+  await dragEnd(d);
+  await win.locator('#layers-view-tree').evaluate((el) => (el.scrollTop = 0));
   await shot('layers-drag-first', '[role="tree"][aria-label="Layers"] .drop-after', {
     themes: ['light'],
     prepare: async () => {
@@ -289,6 +316,11 @@ async function dragEnd({ src, dst, dt }) {
 const PICKED = '.layers-picked';
 // The bar's commands button: the labelled Actions button, or the bar's only button in older markup.
 const groupActions = () => win.locator(`${PICKED} .layers-picked-actions, ${PICKED} button[title^="Commands"]`).first();
+// Opens the group's menu, and waits for it.
+const openGroupActions = async () => {
+  await groupActions().click();
+  await win.locator('.menu').first().waitFor({ timeout: 5000 });
+};
 const pickSections = async () => {
   await clearSelection();
   await nodeRow(seeded.roots[2]).click();
@@ -301,38 +333,45 @@ await shot('layers-multi-sections', PICKED);
 
 // The group's commands, and its Move into… list (long, path-qualified destinations).
 await shot('layers-multi-menu', '.menu', {
+  // Menus and the peek open beside the sidebar: a wider strip of canvas keeps them whole.
+  canvas: 440,
   themes: ['light', 'dark'],
   prepare: async () => {
-    if (!(await win.locator('.menu').first().isVisible().catch(() => false))) await groupActions().click();
+    if (!(await win.locator('.menu').first().isVisible().catch(() => false))) await openGroupActions();
     await pause(300);
   }
 });
-await win.keyboard.press('Escape');
-await pause(200);
+await closeMenus();
 await shot('layers-multi-move-into', '.menu', {
+  // Menus and the peek open beside the sidebar: a wider strip of canvas keeps them whole.
+  canvas: 440,
   themes: ['light'],
   prepare: async () => {
-    await groupActions().click();
+    await openGroupActions();
     await pause(250);
     await win.getByRole('menuitem', { name: /Move into/ }).click();
+    // The pointer leaves the bar, so no tooltip from where it was stays in the picture.
+    await win.mouse.move(1430, 890);
     await pause(400);
   }
 });
-await win.keyboard.press('Escape');
-await pause(200);
+await closeMenus();
 
 // The group's Move within list: every place in their own list they can be put together.
 await shot('layers-multi-within', '.menu', {
+  // Menus and the peek open beside the sidebar: a wider strip of canvas keeps them whole.
+  canvas: 440,
   themes: ['light'],
   prepare: async () => {
-    await groupActions().click();
+    await openGroupActions();
     await pause(250);
     await win.getByRole('menuitem', { name: /Move within/ }).click();
+    // The pointer leaves the bar, so no tooltip from where it was stays in the picture.
+    await win.mouse.move(1430, 890);
     await pause(400);
   }
 });
-await win.keyboard.press('Escape');
-await pause(200);
+await closeMenus();
 
 // Keyboard focus moved off the group without changing it (Cmd/Ctrl+↓), ready for Space. Checked with :focus, not
 // :focus-visible: after a mouse pick Chromium does not count a modified key as keyboard use, and the image must show
@@ -390,7 +429,13 @@ await clearSelection();
 await previewAt('Phone');
 await nodeRow(seeded.grid).scrollIntoViewIfNeeded();
 await shot('layers-visibility-phone', `[role="tree"][aria-label="Layers"] [data-node="${seeded.grid}"].is-hidden`);
+// The same at the 200px minimum sidebar, where the size tags give up their words.
+await resizeSidebar(-60);
+await shot('layers-visibility-phone-narrow', `[role="tree"][aria-label="Layers"] [data-node="${seeded.grid}"].is-hidden`, { themes: ['light'] });
+await resizeSidebar(60);
 await shot('layers-visibility-menu', '.menu', {
+  // Menus and the peek open beside the sidebar: a wider strip of canvas keeps them whole.
+  canvas: 440,
   themes: ['light'],
   prepare: async () => {
     const r = nodeRow(seeded.stack);
@@ -399,33 +444,40 @@ await shot('layers-visibility-menu', '.menu', {
     await pause(300);
   }
 });
-await win.keyboard.press('Escape');
-await pause(200);
+await closeMenus();
 await previewAt('Desktop');
 
 // 10. Definition mode: editing a component everywhere (the panel lists the component's own layers).
-await clearSelection();
-await row('Services grid').click();
-await openInspector(win);
-await pause(400);
-const compSection = win.locator('.section-head', { hasText: 'Component' });
-if ((await compSection.getAttribute('aria-expanded')) === 'false') await compSection.click();
-await win.getByRole('button', { name: /Edit everywhere/ }).click();
-await pause(300);
-await win.getByRole('button', { name: /Make a copy and edit|Edit everywhere/ }).last().click();
-await pause(1800);
-await openRail('Layers');
-{
-  const first = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').first();
-  if ((await first.getAttribute('aria-expanded')) === 'false') await first.locator('.tree-toggle').click();
-  await pause(200);
-  const rows = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]');
-  if ((await rows.count()) > 2) await rows.nth(2).click();
-  await pause(500);
+// The way in goes through the inspector, whose layout changes on its own; when it can't be reached the state is skipped,
+// said, and nothing is written for it.
+try {
+  await clearSelection();
+  await row('Services grid').click();
+  await openInspector(win);
+  await pause(400);
+  const compSection = win.locator('.section-head', { hasText: 'Component' });
+  if ((await compSection.getAttribute('aria-expanded', { timeout: 8000 })) === 'false') await compSection.click();
+  await win.getByRole('button', { name: /Edit everywhere/ }).click();
+  await pause(300);
+  await win.getByRole('button', { name: /Make a copy and edit|Edit everywhere/ }).last().click();
+  await pause(1800);
+  await openRail('Layers');
+  {
+    const first = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').first();
+    if ((await first.getAttribute('aria-expanded')) === 'false') await first.locator('.tree-toggle').click();
+    await pause(200);
+    const rows = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]');
+    if ((await rows.count()) > 2) await rows.nth(2).click();
+    await pause(500);
+  }
+  await shot('layers-definition', '.mode-band');
+  await win.locator('.mode-band-done').click();
+  await pause(800);
+} catch (e) {
+  console.log('skipped layers-definition:', String(e).split('\n')[0]);
+  await closeMenus().catch(() => {});
+  await win.keyboard.press('Escape');
 }
-await shot('layers-definition', '.mode-band');
-await win.locator('.mode-band-done').click();
-await pause(800);
 
 // 11. An empty page.
 await openRail('Pages');

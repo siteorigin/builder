@@ -292,7 +292,7 @@ const boxOf = (el: HTMLElement): Box => {
  * modal, so the first press outside (in the page preview too) only closes it. Focus returns to the trigger (else whatever had focus when it opened) unless an action
  * moved it somewhere, such as into a dialog.
  */
-export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, trigger, focusLast, above, portalOwner }: { x: number; y: number; items: MenuItems; onClose: () => void; label?: string; alignEnd?: boolean; returnTo?: HTMLElement | null; trigger?: HTMLElement; focusLast?: boolean; above?: boolean; portalOwner?: string }) {
+export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, trigger, focusLast, above, beside, portalOwner }: { x: number; y: number; items: MenuItems; onClose: () => void; label?: string; alignEnd?: boolean; returnTo?: HTMLElement | null; trigger?: HTMLElement; focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const idBase = useId();
   // Who gets focus back when the menu closes: the trigger, else whatever had focus when it opened.
@@ -479,9 +479,10 @@ export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, 
           aria-label={label}
           aria-labelledby={undefined}
           aria-describedby={described || undefined}
-          side={above ? 'top' : 'bottom'}
-          align={alignEnd ? 'end' : 'start'}
-          sideOffset={trigger ? 4 : 0}
+          // Beside: past the sidebar's edge, level with what opened it, using the window's height (a row's menu).
+          side={beside ? 'right' : above ? 'top' : 'bottom'}
+          align={alignEnd && !beside ? 'end' : 'start'}
+          sideOffset={beside && trigger && sidebar ? Math.max(4, sidebar.right + 6 - anchor.left - anchor.width) : trigger ? 4 : 0}
           collisionPadding={{ top: 8, right: 8, bottom: 8, left: (sidebar?.left ?? 0) + 8 }}
           loop
           // Focus goes back to the opener in the cleanup above, and only when nothing else claimed it.
@@ -569,7 +570,7 @@ export const MenuTriggers = createContext<(key?: string) => MenuTriggerProps>((k
  * tells apart the buttons that share one hook). primitives.css draws that button pressed in while its menu is up.
  */
 export function useMenu() {
-  const [menu, setMenu] = useState<{ key: number; x: number; y: number; items: MenuItems; label?: string; trigger?: HTMLElement; owner?: string; alignEnd?: boolean; returnTo?: HTMLElement | null; focusLast?: boolean; above?: boolean; portalOwner?: string } | null>(null);
+  const [menu, setMenu] = useState<{ key: number; x: number; y: number; items: MenuItems; label?: string; trigger?: HTMLElement; owner?: string; alignEnd?: boolean; returnTo?: HTMLElement | null; focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string } | null>(null);
   const close = useCallback(() => setMenu(null), []);
   // The same function until another trigger's menu opens or it closes, so what is handed it (MenuTriggers, which every
   // Layers row reads) changes only then, and a row a selection change leaves alone stays so.
@@ -579,7 +580,7 @@ export function useMenu() {
   const closeIfTriggerGone = useCallback(() => setMenu((m) => (m?.trigger && !m.trigger.isConnected ? null : m)), []);
   const node = menu ? (() => {
     const { key, owner: _owner, ...props } = menu;
-    return <Menu key={key} {...props} returnTo={menu.trigger ?? menu.returnTo} onClose={close} />;
+    return <Menu key={key} {...props} returnTo={menu.returnTo ?? menu.trigger} onClose={close} />;
   })() : null;
   return {
     node,
@@ -588,16 +589,20 @@ export function useMenu() {
     /** The props for a button that opens this menu with `openAt`. */
     triggerProps,
     closeIfTriggerGone,
-    /** Open at a point (right-click); focus returns to `returnTo` (the row) on close. */
-    open: (x: number, y: number, items: MenuItems, label?: string, returnTo?: HTMLElement | null) => setMenu({ key: ++menuKey, x, y, items, label, returnTo }),
+    /** Open at a point (right-click); focus returns to `returnTo` (the row) on close. With `beside`, the point is the
+     *  menu's top left and it shifts up to fit rather than flipping. */
+    open: (x: number, y: number, items: MenuItems, label?: string, returnTo?: HTMLElement | null, opts?: { beside?: boolean }) => setMenu({ key: ++menuKey, x, y, items, label, returnTo, beside: opts?.beside }),
     /** Open below a trigger button; small icon triggers align the menu's right edge with theirs. With
      *  `focusLast` (Up arrow on the trigger), a keyboard-opened menu starts on its last item. With `above`, it opens
-     *  over the trigger instead (a control at the foot of a panel, so the menu does not cover what sits under it). */
-    openAt: (el: HTMLElement, items: MenuItems, label?: string, opts?: { focusLast?: boolean; above?: boolean; portalOwner?: string }) => {
+     *  over the trigger instead (a control at the foot of a panel, so the menu does not cover what sits under it). With
+     *  `beside`, it opens past the sidebar's edge, level with the trigger (a sidebar row's menu, which can then use the
+     *  window's whole height and covers none of the rows it acts on). `returnTo` takes focus back instead of the
+     *  trigger (a button that hides once its menu closes). */
+    openAt: (el: HTMLElement, items: MenuItems, label?: string, opts?: { focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string; returnTo?: HTMLElement | null }) => {
       if (menu?.trigger === el) return setMenu(null);
       const r = el.getBoundingClientRect();
       const narrow = r.width < 48;
-      setMenu({ key: ++menuKey, x: narrow ? r.right : r.left, y: r.bottom + 4, items, label, trigger: el, owner: el.dataset.menuTrigger, alignEnd: narrow, focusLast: opts?.focusLast, above: opts?.above, portalOwner: opts?.portalOwner });
+      setMenu({ key: ++menuKey, x: narrow ? r.right : r.left, y: r.bottom + 4, items, label, trigger: el, owner: el.dataset.menuTrigger, alignEnd: narrow, focusLast: opts?.focusLast, above: opts?.above, beside: opts?.beside, portalOwner: opts?.portalOwner, returnTo: opts?.returnTo });
     }
   };
 }
@@ -2788,8 +2793,9 @@ export function useRovingTabStop(ref: React.RefObject<HTMLElement | null>, role:
     if (!el) return;
     const rows = [...el.querySelectorAll<HTMLElement>(`[role="${role}"]`)];
     if (!rows.length) return;
-    // Of several selected rows, the one marked as the selection itself (data-primary) keeps the tab stop.
-    const keep = rows.find((r) => r.dataset.primary === 'true') ?? rows.find((r) => r.getAttribute('aria-selected') === 'true') ?? rows.find((r) => r.contains(document.activeElement)) ?? rows[0];
+    // The focused row keeps the tab stop while focus is in the list (focus moved alone, Cmd/Ctrl+arrows); otherwise,
+    // of several selected rows, the one marked as the selection itself (data-primary), then any selected.
+    const keep = rows.find((r) => r.contains(document.activeElement)) ?? rows.find((r) => r.dataset.primary === 'true') ?? rows.find((r) => r.getAttribute('aria-selected') === 'true') ?? rows[0];
     for (const r of rows) r.tabIndex = r === keep ? 0 : -1;
   });
 }

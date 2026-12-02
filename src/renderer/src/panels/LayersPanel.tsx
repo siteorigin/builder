@@ -1,6 +1,6 @@
 import './LayersPanel.css';
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Lock, LockOpen, ArrowDown, ArrowUp, ArrowUpDown, BookmarkPlus, Box, Download, ChevronDown, ChevronRight, Columns3, Component, Copy, CornerDownRight, CornerLeftUp, Ellipsis, Eye, EyeOff, FileInput, FileText, Image, LayoutGrid, Link2, Minus, Monitor, PanelBottom, PanelRight, PanelTop, Pencil, Plus, Repeat, Rows3, Shapes, Smartphone, Sparkles, Split, Square, SquareDashed, Tablet, Trash2, Type, Unlink, X, LayoutTemplate } from 'lucide-react';
+import { Lock, LockOpen, ArrowDown, ArrowUp, ArrowUpDown, BookmarkPlus, Box, Download, ChevronDown, ChevronRight, Columns3, Component, Copy, CornerDownRight, CornerLeftUp, Ellipsis, Eye, EyeOff, FileInput, FileText, Group as GroupGlyph, Image, LayoutGrid, Link2, Minus, Monitor, PanelBottom, PanelRight, PanelTop, Pencil, Plus, Repeat, Rows3, Shapes, Smartphone, Sparkles, Split, Square, SquareDashed, Tablet, Trash2, Type, Unlink, X, LayoutTemplate } from 'lucide-react';
 import type { EditOperation } from '@shared/ops';
 import type { ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { refKey, sameRef, slotChildren, slotFallback } from '@shared/types';
@@ -18,11 +18,11 @@ import { openInsertSearch } from '../lib/insert-focus';
 import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, focusSelectedRow, groupCount, heldByLock, inspectElement, liveGroup, moveLayers, moveLayersInto, moveSelection, moveToPage, otherPages, planLayers, selectPage, ungroupLayers, wrapLayers, WRAP_NAMES, type LayersPlan } from '../lib/actions';
 import { lockCommand, selectionLock, structuralLockWhy, treeLocks } from '../lib/locks';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
-import { withSeparator, wrapItems } from './WrapItems';
+import { wrapItems } from './WrapItems';
 import { copySelection, pasteFromMenu } from '../lib/clipboard';
 import { copyPasteItems, PasteHere } from './CopyPaste';
 import { groupStyleItems, styleCopyItems } from './StylePaste';
-import { clip, contentText, everySizeEdits, eyeAction, eyeFace, hiddenAncestor, hideHereEdits, holdsSelection, isSelectedRow, layerLabel, rowVisibility, selectionKeysOf, showHereEdits, sizesText, type HiddenBy, type RowVisibility, type Size, type VisibilityEdit } from '../lib/layers';
+import { clip, contentText, slotHiddenBy, everySizeEdits, eyeAction, eyeFace, hiddenAncestor, hideHereEdits, holdsSelection, isSelectedRow, layerLabel, rowVisibility, selectionKeysOf, showHereEdits, sizesText, type HiddenBy, type RowVisibility, type Size, type VisibilityEdit } from '../lib/layers';
 import { besideOf, cannotGroup, extendTo, inGroup, layerRef, NOT_SIBLINGS, toggle, type Group } from '../lib/layer-set';
 import { createComponentTarget, refExists, resolveRef, treeFor } from '../lib/model';
 import { repeatAsListTarget } from '../lib/repeat-as-list';
@@ -32,7 +32,7 @@ import { describeConditions } from '../lib/conditions';
 import { OutlinePanel } from './OutlinePanel';
 import { templateOwner } from '../lib/template-view';
 import { layerSlots, placeOps } from '../lib/layer-drop';
-import { sameSlotTarget, type SlotTarget } from '../lib/slot-target';
+import { sameSlotTarget, shownSlots, type SlotTarget } from '../lib/slot-target';
 import { askAiHint } from '../lib/ask-ai-key';
 import { perfCount } from '../lib/perf';
 import { pageMenuItems } from '../lib/page-switch';
@@ -122,16 +122,15 @@ function dragBadge(e: React.DragEvent, text: string) {
 const sizeIcon = (size: Size) => (size === 'phone' ? <Smartphone /> : size === 'tablet' ? <Tablet /> : <Monitor />);
 
 /**
- * The sizes a layer hides itself at, as a tag: "Phone" after a closed eye, or in a narrow sidebar the sizes' own
- * icons. A tag of its own while another size is previewed; the face of the layer's pressed eye while one of its
- * sizes is.
+ * The sizes a layer hides itself at, as a tag: "Phone" after a closed eye, at every width (the phone and tablet icons
+ * are too alike to stand for the words in a row). A tag of its own while another size is previewed; the face of the
+ * layer's pressed eye while one of its sizes is.
  */
-function SizesTag({ text, sizes }: { text: string; sizes: string[] }) {
+function SizesTag({ text }: { text: string }) {
   return (
     <>
       <EyeOff className="layer-sizes-eye" />
-      <span className="layer-sizes-text">{text}</span>
-      {sizes.length < 3 && <span className="layer-sizes-icons">{sizes.map((z) => <Fragment key={z}>{sizeIcon(z as Size)}</Fragment>)}</span>}
+      {text && <span className="layer-sizes-text">{text}</span>}
     </>
   );
 }
@@ -158,6 +157,11 @@ function applyVisibility(owner: OwnerRef, nodeId: string, edits: VisibilityEdit[
   if (!edits.length) return;
   void applyOps(edits.map((e) => ({ type: 'node.setStyle' as const, owner, nodeId, ...(e.partId ? { partId: e.partId } : {}), scope: e.scope, property: 'hidden', value: e.value })), label);
 }
+
+/** What the dot on a component's glyph means. */
+const MADE_HERE = 'Made in this project';
+/** About as many characters as a destination's label shows in a menu before the menu cuts it. */
+const MENU_FITS = 34;
 
 /** The sizes a layer hides itself at, for its tag: "Phone", "Tablet, Desktop". */
 const sizesTagText = (sizes: string[]) => sizes.map((z) => z[0].toUpperCase() + z.slice(1)).join(', ');
@@ -244,9 +248,10 @@ const TOP: string[] = [];
 const IN_HEADER = ['Shared header'];
 const IN_FOOTER = ['Shared footer'];
 
-/** The row to keep as the tree's one tab stop: the selection's (of several selected together), any selected, the focused one, else the first. */
+/** The row to keep as the tree's one tab stop: the focused one while focus is in the tree (moved alone with
+ *  Cmd/Ctrl+arrows, Tab leaves from there), else the selection's (of several selected together), any selected, the first. */
 const tabStop = (rows: HTMLElement[]) =>
-  rows.find((r) => r.dataset.primary === 'true') ?? rows.find((r) => r.getAttribute('aria-selected') === 'true') ?? rows.find((r) => r.contains(document.activeElement)) ?? rows[0];
+  rows.find((r) => r.contains(document.activeElement)) ?? rows.find((r) => r.dataset.primary === 'true') ?? rows.find((r) => r.getAttribute('aria-selected') === 'true') ?? rows[0];
 
 export function LayersPanel() {
   const snap = useStore((s) => s.snapshot);
@@ -398,55 +403,86 @@ export function LayersPanel() {
     hadGroup.current = groupNow && snap ? { rev: snap.revision, owner: `${groupNow.owner.kind}:${groupNow.owner.id}`, ids: groupNow.ids } : null;
   });
   // A row keyboard focus lands on (arrows, Cmd/Ctrl+arrows, or Tab into the tree) whose name is cut short shows its
-  // full name and place in an expansion label across the panel, below it, or above it in the lower part of the
-  // panel so it never runs off the bottom. It follows the row as the tree scrolls; Esc, a click or focus leaving
-  // takes it away.
-  const [peek, setPeek] = useState<{ lines: string[]; x: number; w: number; top: number; bottom: number; above: boolean } | null>(null);
+  // full name and place in a card beside the sidebar, level with the row (as Pages does), so the rows the next arrow
+  // goes to stay in view. It follows the row as the tree scrolls; Esc, a click or focus leaving takes it away.
+  const [peek, setPeek] = useState<{ lines: string[]; x: number; top: number } | null>(null);
   const peekRef = useRef<HTMLDivElement>(null);
   const followRef = useRef<() => void>(() => {});
-  // Measured once drawn: one that would run past the tree's edge opens on the other side of its row when it fits there.
+  // The row whose label Esc closed: it stays closed while focus stays there, through scrolling and resizing.
+  const dismissed = useRef<HTMLElement | null>(null);
+  // Measured once drawn: one that would run past the window's bottom moves up until it fits.
   useLayoutEffect(() => {
-    const box = treeRef.current?.getBoundingClientRect();
     const h = peekRef.current?.offsetHeight;
-    if (!peek || !box || !h) return;
-    if (!peek.above && peek.bottom + 2 + h > box.bottom && peek.top - 2 - h >= box.top) setPeek({ ...peek, above: true });
-    else if (peek.above && peek.top - 2 - h < box.top && peek.bottom + 2 + h <= box.bottom) setPeek({ ...peek, above: false });
+    if (!peek || !h) return;
+    const fit = Math.max(8, Math.min(peek.top, window.innerHeight - 8 - h));
+    if (fit !== peek.top) setPeek({ ...peek, top: fit });
   }, [peek]);
   // Layout can move a focused row without focus moving (the selection bar appearing, a reorder): the label follows.
   useEffect(() => {
     const id = requestAnimationFrame(() => followRef.current());
     return () => cancelAnimationFrame(id);
   }, [groupNow?.ids.join(), snap?.revision, view]);
+  // The selection bar takes the tree's bottom rows when it appears: the row focus is on stays in view.
+  useEffect(() => {
+    if (!groupNow) return;
+    const id = requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (at instanceof HTMLElement && treeRef.current?.contains(at)) at.closest('[role="treeitem"]')?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [!!groupNow]);
   useEffect(() => {
     const el = treeRef.current;
     if (!el) return;
     const place = (row: HTMLElement | null) => {
       const label = row?.querySelector<HTMLElement>('.layer-name');
-      if (!row || !label || !(el.hasAttribute('data-keys') || row.matches(':focus-visible')) || label.scrollWidth <= label.clientWidth + 1) return setPeek(null);
+      // A component made in this project shows it too, name cut short or not: its dot's words are otherwise the pointer's.
+      const custom = !!row?.classList.contains('is-custom');
+      if (!row || !label || row === dismissed.current || !(el.hasAttribute('data-keys') || row.matches(':focus-visible')) || (label.scrollWidth <= label.clientWidth + 1 && !custom)) return setPeek(null);
       const box = el.getBoundingClientRect();
       const r = row.getBoundingClientRect();
       if (r.bottom < box.top || r.top > box.bottom) return setPeek(null);
-      const above = r.bottom > box.top + box.height * 0.62;
-      const lines = (label.dataset.peek || label.textContent || '').split('\n').slice(0, 2);
-      setPeek({ lines, x: box.left + 6, w: el.clientWidth - 12, top: r.top, bottom: r.bottom, above });
+      const all = (label.dataset.peek || label.textContent || '').split('\n');
+      const lines = [...all.slice(0, 2), ...(custom && !all.slice(0, 2).includes(MADE_HERE) ? [MADE_HERE] : [])];
+      // Beside the sidebar (past its resize seam), its top level with the row's.
+      const side = el.closest('.side-panel')?.getBoundingClientRect().right ?? box.right;
+      setPeek({ lines, x: side + 10, top: r.top - 2 });
     };
-    const show = (e: FocusEvent) => place((e.target as HTMLElement).closest<HTMLElement>('[role="treeitem"]'));
+    const show = (e: FocusEvent) => {
+      const row = (e.target as HTMLElement).closest<HTMLElement>('[role="treeitem"]');
+      if (row !== dismissed.current) dismissed.current = null;
+      place(row);
+    };
     const follow = () => {
       const row = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.layers-tree [role="treeitem"]') ?? null;
       if (row) place(row);
     };
     const hide = () => setPeek(null);
+    // Focus leaving the tree: the selection is the way back in, and a label Esc closed may show again next time.
+    const leave = (e: FocusEvent) => {
+      hide();
+      if (e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) return;
+      dismissed.current = null;
+      const rows = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+      const keep = rows.find((r) => r.dataset.primary === 'true') ?? rows.find((r) => r.getAttribute('aria-selected') === 'true') ?? rows.find((r) => r.tabIndex === 0) ?? rows[0];
+      if (keep) for (const r of rows) r.tabIndex = r === keep ? 0 : -1;
+    };
+    // Scrolled: the Layers | Headings band draws its bottom edge, where rows go under it.
+    const mark = () => el.toggleAttribute('data-scrolled', el.scrollTop > 0);
+    mark();
     followRef.current = follow;
     const ro = new ResizeObserver(follow);
     ro.observe(el);
     el.addEventListener('focusin', show);
-    el.addEventListener('focusout', hide);
+    el.addEventListener('focusout', leave);
     el.addEventListener('scroll', follow);
+    el.addEventListener('scroll', mark);
     el.addEventListener('pointerdown', hide);
     return () => {
       el.removeEventListener('focusin', show);
-      el.removeEventListener('focusout', hide);
+      el.removeEventListener('focusout', leave);
       el.removeEventListener('scroll', follow);
+      el.removeEventListener('scroll', mark);
       el.removeEventListener('pointerdown', hide);
       ro.disconnect();
       followRef.current = () => {};
@@ -470,29 +506,28 @@ export function LayersPanel() {
   shownPage.current = defOwner || layout ? null : pageId;
 
   /** The page a section (or the sections selected together) can be moved to, at its end; the moved ones are selected there. */
-  const pageMenu = (anchor: { x: number; y: number }, plan: LayersPlan | null, pages: Array<{ id: string; title: string }>, what: string, returnTo: HTMLElement | null) =>
+  const pageMenu = (anchor: Anchor, plan: LayersPlan | null, pages: Array<{ id: string; title: string }>, what: string, returnTo: HTMLElement | null) =>
     plan &&
     menu.open(
       anchor.x,
       anchor.y,
       [{ heading: `Move ${what} to the end of` }, ...pages.map((p) => ({ label: p.title, icon: <FileText />, onSelect: () => reported(moveToPage(p.id, plan, true), `Moved ${what} to the end of ${p.title}`) }))],
       `Move ${what} to another page`,
-      returnTo
+      returnTo,
+      { beside: anchor.beside }
     );
 
   /** A Move into destination as a result names it: "the page", "the component", or its full path. */
   const landing = (d: { parentId: string | null; full: string }) => (d.parentId !== null ? d.full : defOwner ? 'the component' : layout ? 'the layout' : 'the page');
   /** Where focus goes when a follow-on menu is dismissed: back to what opened the first menu (a row, its ⋯, Actions). */
-  const openerOf = (el: HTMLElement | { x: number; y: number; returnTo?: HTMLElement }, fallback: string) => (el instanceof HTMLElement ? el : (el.returnTo ?? rowFor(fallback)));
-  /** A follow-on menu (Move within…, Move into…, Move to page…) opens under the row or the selection bar it came from, never over the canvas. */
-  const anchorFor = (el: HTMLElement | { x: number; y: number; returnTo?: HTMLElement }) => () => {
-    if (!(el instanceof HTMLElement)) return el;
-    const r = (el.closest<HTMLElement>('.layer-row, .layers-picked') ?? el).getBoundingClientRect();
-    return { x: r.left + 8, y: r.bottom + 4 };
-  };
+  // A row's ⋯ hides once its menu closes: the row itself takes focus back.
+  const openerOf = (el: HTMLElement | { x: number; y: number; returnTo?: HTMLElement }, fallback: string) => (el instanceof HTMLElement ? (el.closest<HTMLElement>('[role="treeitem"]') ?? el) : (el.returnTo ?? rowFor(fallback)));
+  /** A follow-on menu (Move within…, Move into…, Move to page…, Wrap in…) opens where the menu it came from did: beside
+   *  the sidebar level with the row or the selection bar, or at the pointer. */
+  const anchorFor = (el: HTMLElement | { x: number; y: number; returnTo?: HTMLElement }) => (): Anchor => (el instanceof HTMLElement ? besideRow(el) : el);
 
   /** "Move … to the end of": every container and slot it can go into, each with its kind's icon. */
-  const destinationMenu = (anchor: { x: number; y: number }, tree: NodeTree, owner: OwnerRef, what: string, dests: ReturnType<typeof moveDestinations>, pick: (d: ReturnType<typeof moveDestinations>[number]) => void, returnTo: HTMLElement | null) =>
+  const destinationMenu = (anchor: Anchor, tree: NodeTree, owner: OwnerRef, what: string, dests: ReturnType<typeof moveDestinations>, pick: (d: ReturnType<typeof moveDestinations>[number]) => void, returnTo: HTMLElement | null) =>
     menu.open(
       anchor.x,
       anchor.y,
@@ -500,13 +535,38 @@ export function LayersPanel() {
         { heading: `Move ${what} to the end of` },
         ...dests.map((d) => ({
           label: d.label,
+          // Cut short to fit, it names itself in full under the label, so two that differ at the end can be told apart.
+          description: d.whole !== d.label || d.label.length > MENU_FITS ? d.whole : undefined,
           icon: d.parentId === null ? owner.kind === 'component' ? <Component /> : <FileText /> : d.slot ? <SquareDashed /> : tree.nodes[d.parentId] ? kindIcon(tree.nodes[d.parentId]) : <Box />,
           onSelect: () => pick(d)
         }))
       ],
       `Move ${what}`,
-      returnTo
+      returnTo,
+      { beside: anchor.beside }
     );
+
+  /**
+   * Wrap in Stack, Row and Grid as one "Wrap in…" row that opens the three in a follow-on menu (Ungroup stays beside it),
+   * so a layer's menu spends one row on wrapping rather than three. One wrap on offer stays as it is.
+   */
+  const foldWraps = (items: MenuItem[], what: string, anchorOf: () => Anchor, returnTo: HTMLElement | null): MenuItem[] => {
+    const wraps = items.filter((i) => i.label?.startsWith('Wrap'));
+    if (wraps.length < 2) return items;
+    const follow: MenuItem[] = [{ heading: `Wrap ${what} in` }, ...wraps.map((w) => ({ ...w, label: w.label?.split(' ').pop() }))];
+    return [
+      {
+        label: 'Wrap in…',
+        icon: <GroupGlyph />,
+        onSelect: () =>
+          setTimeout(() => {
+            const a = anchorOf();
+            menu.open(a.x, a.y, follow, `Wrap ${what}`, returnTo, { beside: a.beside });
+          }, 0)
+      },
+      ...items.filter((i) => !wraps.includes(i))
+    ];
+  };
 
   /** The menu for several layers selected together: each command is one change for all of them, planned now. */
   const openGroupMenu = (el: HTMLElement | { x: number; y: number; returnTo?: HTMLElement }, g: Group) => {
@@ -524,7 +584,7 @@ export function LayersPanel() {
     const fixed = heldByLock(st, null, g);
     const destinations = fixed ? [] : moveDestinations(st, tree, g.owner, g.ids);
     const pages = !fixed && g.owner.kind === 'page' && g.parentId === null ? otherPages(st, g.owner.id) : [];
-    const moveTo = (anchor: { x: number; y: number }) =>
+    const moveTo = (anchor: Anchor) =>
       destinationMenu(
         anchor,
         tree,
@@ -547,13 +607,13 @@ export function LayersPanel() {
     const where = listName(st, layerRef(g.owner, g.ids[0])) ?? 'this list';
     // Layers with the same name are told apart by their order ("Before Image (2 of 2)").
     const fullNames = places.map((p) => (p.before && tree.nodes[p.before] ? layerLabel(st, tree.nodes[p.before]).label : ''));
-    const placeNames = fullNames.map((n) => clip(n || 'layer', 32));
-    const within = (anchor: { x: number; y: number }) =>
+    const placeNames = fullNames.map((n) => clip(n || 'layer', 28));
+    const within = (anchor: Anchor) =>
       menu.open(
         anchor.x,
         anchor.y,
         [
-          { heading: `Move ${count} within ${clip(where, 32)}` },
+          { heading: `Move ${count} within ${clip(where.replace(/^the top level of /, ''), 24)}` },
           ...places.map((p, i) => {
             const at = p.before ? tree.nodes[p.before] : undefined;
             const total = placeNames.filter((x) => x === placeNames[i]).length;
@@ -561,6 +621,7 @@ export function LayersPanel() {
             const named = p.before ? `${placeNames[i]}${total > 1 ? ` (${nth} of ${total})` : ''}` : '';
             return {
               label: p.before ? `Before ${named}` : 'To the end',
+              description: p.before && fullNames[i] && (fullNames[i] !== placeNames[i] || named.length > MENU_FITS - 7) ? fullNames[i] : undefined,
               icon: at ? kindIcon(at) : <CornerDownRight />,
               onSelect: () =>
                 void applyOps(p.ops, `Move ${count} ${placeWords(st, g.owner)}`, undefined, plan.snap.revision).then((r) => {
@@ -572,54 +633,62 @@ export function LayersPanel() {
           })
         ],
         `Move ${count} within ${where}`,
-        openerOf(el, primary)
+        openerOf(el, primary),
+        { beside: anchor.beside }
       );
+    // Grouped by what the commands do, Delete last on its own. Opened from the selection bar, the menu needs no
+    // heading: the bar right above it says how many are selected.
+    const fromBar = el instanceof HTMLElement && !!el.closest('.layers-picked');
     const items = [
-      { heading: `${count} selected` },
-      // The chat about all of them, which stay selected (#2064): planned again as it is chosen, so a change to which
-      // layers are selected while the menu is open says so instead of asking about others.
-      // A collection layout's request is about the whole layout, as one of its layers' is: it is never offered as about these alone.
-      ...(g.owner.kind === 'template' || g.owner.kind === 'archive' || !editWithAiOffered(getState())
-        ? []
-        : [{ label: `Edit ${count} with AI…`, icon: <Sparkles />, shortcut: askAiHint(), onSelect: asPlanned(plan, async (p) => void (p?.selection && askAiAbout(p.selection, true))) }, ...(fixed ? [] : [{ separator: true }])]),
-      ...(fixed
-        ? []
-        : [
-            { label: 'Move up', icon: <ArrowUp />, shortcut: '⇧⌘↑', disabled: g.indexes[0] === 0, onSelect: () => reported(moveLayers(-1, plan), `Moved ${count} up`) },
-            { label: 'Move down', icon: <ArrowDown />, shortcut: '⇧⌘↓', disabled: g.indexes[g.indexes.length - 1] >= g.list.length - 1, onSelect: () => reported(moveLayers(1, plan), `Moved ${count} down`) }
-          ]),
-      ...(places.length ? [{ label: 'Move within…', icon: <ArrowUpDown />, onSelect: () => setTimeout(() => within(anchorOf()), 0) }] : []),
-      ...(destinations.length ? [{ label: 'Move into…', icon: <CornerDownRight />, onSelect: () => setTimeout(() => moveTo(anchorOf()), 0) }] : []),
-      ...(pages.length ? [{ label: 'Move to page…', icon: <FileInput />, onSelect: () => setTimeout(() => pageMenu(anchorOf(), plan, pages, count, openerOf(el, primary)), 0) }] : []),
-      ...withSeparator(wrapItems(plan, { wrap: (k) => void wrapLayers(k, plan, true).then((ok) => ok && announce(`Wrapped ${count} in a ${WRAP_NAMES[k]}`)), ungroup: () => void ungroupLayers(plan, true).then((ok) => ok && announce(`Ungrouped ${count}`)) })),
-      // The copied style onto all of them, reviewed together (#2306): for the layers the menu was opened on.
-      ...withSeparator(groupStyleItems(plan.group.ids.map((id) => layerRef(plan.group.owner, id)), count, (open) => asPlanned(plan, async () => open()))),
-      { separator: true },
-      ...copyPasteItems({ copy: g.owner.kind === 'page' ? () => copySelection(plan) && announce(`Copied ${count}`) : null, paste: g.owner.kind === 'shell' ? null : asPlanned(plan, async () => pasteFromMenu(true)) }),
-      { label: 'Duplicate', icon: <Copy />, shortcut: '⌘D', onSelect: () => reported(duplicateLayers(plan, true), `Duplicated ${count}`) },
-      ...(fixed
-        ? []
-        : [
-            { separator: true },
-            { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => {
-              const first = rowFor(g.ids[0]);
-              const at = first ? treeRows(first).indexOf(first) : -1;
-              recoverAt.current = at >= 0 ? at : null;
-              reported(
-                deleteLayers(plan).then(() => {
-                  focusTree(at);
-                  setTimeout(() => (recoverAt.current = null), 400);
-                }),
-                `Deleted ${count}`
-              );
-            } }
-          ])
+      ...(fromBar ? [] : [{ heading: `${count} selected` }]),
+      ...joinGroups([
+        // The chat about all of them, which stay selected (#2064): planned again as it is chosen, so a change to which
+        // layers are selected while the menu is open says so instead of asking about others.
+        // A collection layout's request is about the whole layout, as one of its layers' is: it is never offered as about these alone.
+        g.owner.kind === 'template' || g.owner.kind === 'archive' || !editWithAiOffered(getState())
+          ? []
+          : [{ label: `Edit ${count} with AI…`, icon: <Sparkles />, shortcut: askAiHint(), onSelect: asPlanned(plan, async (p) => void (p?.selection && askAiAbout(p.selection, true))) }],
+        [
+          ...(fixed
+            ? []
+            : [
+                { label: 'Move up', icon: <ArrowUp />, shortcut: '⇧⌘↑', disabled: g.indexes[0] === 0, onSelect: () => reported(moveLayers(-1, plan), `Moved ${count} up`) },
+                { label: 'Move down', icon: <ArrowDown />, shortcut: '⇧⌘↓', disabled: g.indexes[g.indexes.length - 1] >= g.list.length - 1, onSelect: () => reported(moveLayers(1, plan), `Moved ${count} down`) }
+              ]),
+          ...(places.length ? [{ label: 'Move within…', icon: <ArrowUpDown />, onSelect: () => setTimeout(() => within(anchorOf()), 0) }] : []),
+          ...(destinations.length ? [{ label: 'Move into…', icon: <CornerDownRight />, onSelect: () => setTimeout(() => moveTo(anchorOf()), 0) }] : []),
+          ...(pages.length ? [{ label: 'Move to page…', icon: <FileInput />, onSelect: () => setTimeout(() => pageMenu(anchorOf(), plan, pages, count, openerOf(el, primary)), 0) }] : []),
+          ...foldWraps(wrapItems(plan, { wrap: (k) => void wrapLayers(k, plan, true).then((ok) => ok && announce(`Wrapped ${count} in a ${WRAP_NAMES[k]}`)), ungroup: () => void ungroupLayers(plan, true).then((ok) => ok && announce(`Ungrouped ${count}`)) }), count, anchorOf, openerOf(el, primary))
+        ],
+        [
+          ...copyPasteItems({ copy: g.owner.kind === 'page' ? () => copySelection(plan) && announce(`Copied ${count}`) : null, paste: g.owner.kind === 'shell' ? null : asPlanned(plan, async () => pasteFromMenu(true)) }),
+          // The copied style onto all of them, reviewed together (#2306): for the layers the menu was opened on.
+          ...groupStyleItems(plan.group.ids.map((id) => layerRef(plan.group.owner, id)), count, (open) => asPlanned(plan, async () => open())),
+          { label: 'Duplicate', icon: <Copy />, shortcut: '⌘D', onSelect: () => reported(duplicateLayers(plan, true), `Duplicated ${count}`) }
+        ],
+        fixed
+          ? []
+          : [
+              { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => {
+                const first = rowFor(g.ids[0]);
+                const at = first ? treeRows(first).indexOf(first) : -1;
+                recoverAt.current = at >= 0 ? at : null;
+                reported(
+                  deleteLayers(plan).then(() => {
+                    focusTree(at);
+                    setTimeout(() => (recoverAt.current = null), 400);
+                  }),
+                  `Deleted ${count}`
+                );
+              } }
+            ]
+      ])
     ];
     const label = `Actions for ${count}`;
     if (el instanceof HTMLElement && el.getAttribute('role') === 'treeitem') {
-      const r = el.getBoundingClientRect();
-      menu.open(r.left + 24, r.bottom, items, label, el);
-    } else if (el instanceof HTMLElement) menu.openAt(el, items, label);
+      const a = besideRow(el);
+      menu.open(a.x, a.y, items, label, el, { beside: true });
+    } else if (el instanceof HTMLElement) menu.openAt(el, items, label, { beside: true, returnTo: el.closest<HTMLElement>('[role="treeitem"]') });
     else menu.open(el.x, el.y, items, label, el.returnTo ?? (document.activeElement as HTMLElement | null));
   };
 
@@ -654,7 +723,7 @@ export function LayersPanel() {
     // menu names (a change landing while it is open can move the selection elsewhere).
     const pages = editable && here?.parentId === null && ref.owner.kind === 'page' && !ref.instancePath.length ? otherPages(st, ref.owner.id) : [];
     const plan = planLayers();
-    const moveTo = (anchor: { x: number; y: number }) =>
+    const moveTo = (anchor: Anchor) =>
       destinationMenu(anchor, tree, ref.owner, name, destinations, (d) =>
         // The row remounts under its new parent; keyboard focus follows it there.
         void applyOps([{ type: 'node.move', owner: ref.owner, nodeId: ref.nodeId, parentId: d.parentId, slot: d.slot, index: d.index }], `Move ${name} ${placeWords(st, ref.owner)}`).then((r) => {
@@ -682,6 +751,9 @@ export function LayersPanel() {
         const who = `${name} ${placeWords(st, ref.owner)}`;
         edit(showHereEdits(st, node, size), `Show ${who} on ${size}`, `Show on ${size}`, sizeIcon(size));
         edit(everySizeEdits(st, node, false), `Show ${who}`, 'Show at every size', <Eye />);
+        // Hidden here by itself and by a layer above: showing it is not enough on its own, and the menu says why.
+        const above = vis.hiddenHere && !vis.hiddenBy && !part ? hiddenAncestor(st, tree, node.id, size) : null;
+        if (above) out.push({ heading: `Also hidden on ${size} by ${above.name}` }, { label: `Select ${above.target}`, icon: <CornerLeftUp />, onSelect: () => selectHider(ref.owner, above) });
         // Already hidden here by a layer above: these add the layer's own setting, and say so.
         const also = vis.hiddenBy ? 'Also hide' : 'Hide';
         edit(hideHereEdits(st, node, size), `Hide ${who} on ${size}`, `${also} on ${size} only`, sizeIcon(size));
@@ -708,49 +780,57 @@ export function LayersPanel() {
     const slot = turnIntoSlotTarget(getState().snapshot, ref);
     const slotItems = slot ? [{ ...turnIntoSlotItem(slot, (ref) => setState({ modal: { kind: 'turn-into-slot' as const, ref, workspaceKey: getState().snapshot?.workspaceKey } })), icon: <SquareDashed /> }] : [];
     const kept = definitionMode ? undefined : placedDefinition(st, ref, !!getState().settings?.developerMode);
+    const lockRow: MenuItem[] = lockCmd ? [{ label: lockCmd.label, icon: lockCmd.locked ? <LockOpen /> : <Lock />, onSelect: () => void lockCmd.run().then((ok) => ok && announce(`${lockCmd.locked ? 'Unlocked' : 'Locked'} ${name}`)) }] : [];
+    // Grouped by what the commands do: the layer itself, where it sits, whether it shows (and Lock, which keeps it as
+    // it is), copies, what it becomes, and Delete last on its own.
     const items = [
       { heading: name },
-      ...(onRename && structure && !lockCmd?.locked ? [{ label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: onRename }] : []),
-      { label: 'Inspect', icon: <PanelRight />, onSelect: () => inspectElement(ref) },
-      // Never about a row that has gone while the menu was open: the chat would fall back to editing the whole page.
-      ...(editWithAiOffered(shown) ? [{ label: 'Edit with AI…', icon: <Sparkles />, shortcut: askAiHint(), onSelect: () => { const now = getState().snapshot?.state; if (now && refExists(now, ref)) askAiAbout(ref); } }] : []),
-      ...(editable && !fixed && here
-        ? [
-            { separator: true },
-            { label: 'Move up', icon: <ArrowUp />, shortcut: '⇧⌘↑', disabled: here.index === 0, onSelect: () => void moveSelection(-1) },
-            { label: 'Move down', icon: <ArrowDown />, shortcut: '⇧⌘↓', disabled: here.index >= here.list.length - 1, onSelect: () => void moveSelection(1) },
-            ...(destinations.length ? [{ label: 'Move into…', icon: <CornerDownRight />, onSelect: () => setTimeout(() => moveTo(anchorOf()), 0) }] : []),
-            ...(pages.length ? [{ label: 'Move to page…', icon: <FileInput />, onSelect: () => setTimeout(() => pageMenu(anchorOf(), plan, pages, name, openerOf(el, ref.nodeId)), 0) }] : []),
-            ...withSeparator(wrapItems(plan, { wrap: (k) => void wrapLayers(k, plan, true).then((ok) => ok && announce(`Wrapped ${name} in a ${WRAP_NAMES[k]}`)), ungroup: () => void ungroupLayers(plan, true).then((ok) => ok && announce(`Ungrouped ${name}`)) }))
-          ]
-        : []),
-      ...(visibility.length ? [{ separator: true }, ...visibility] : []),
-      ...(styleItems.length ? [{ separator: true }, ...styleItems] : []),
-      ...(editable
-        ? [
-            { separator: true },
-            ...copyPasteItems({ copy: ref.owner.kind === 'page' && !definitionMode ? () => void copySelection(plan) : null, paste: pasteAfter }),
-            ...(within ? [] : [{ label: 'Duplicate', icon: <Copy />, shortcut: '⌘D', onSelect: () => void duplicateSelection() }]),
-            ...(create && !fixed ? [{ label: 'Create component…', icon: <Component />, onSelect: () => setState({ modal: { kind: 'create-component' as const, ref: create } }) }] : []),
-            ...(repeat && !fixed ? [{ label: 'Repeat as list…', icon: <Repeat />, onSelect: () => setState({ modal: { kind: 'repeat-as-list' as const, ref: repeat, workspaceKey: getState().snapshot?.workspaceKey } }) }] : []),
-            ...(fixed ? [] : slotItems),
-            ...(!definitionMode && !fixed && detachable(st, ref) ? [{ label: 'Detach component', icon: <Unlink />, onSelect: () => void detachPlacement(ref) }] : []),
-            // Kept for every project, or sent as a file (#372).
-            ...(kept ? [{ label: 'Save to personal library', icon: <BookmarkPlus />, onSelect: () => void saveToLibrary(kept) }, { label: 'Export component…', icon: <Download />, onSelect: () => void exportComponentFile(kept) }] : []),
-            ...(fixed ? [] : [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deleteSelection() }])
-          ]
-        : // The component being edited everywhere takes a paste inside itself, though it is not copied or removed here.
-          structure && isDefRoot
-          ? [{ separator: true }, ...copyPasteItems({ copy: null, paste: pasteAfter }), ...slotItems]
-          : []),
-      // Lock it against every change, or unlock it (#2404): inside a locked layer, that layer is unlocked by name.
-      ...(lockCmd ? [{ separator: true }, { label: lockCmd.label, icon: lockCmd.locked ? <LockOpen /> : <Lock />, onSelect: () => void lockCmd.run().then((ok) => ok && announce(`${lockCmd.locked ? 'Unlocked' : 'Locked'} ${name}`)) }] : [])
+      ...joinGroups([
+        [
+          ...(onRename && structure && !lockCmd?.locked ? [{ label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: onRename }] : []),
+          { label: 'Inspect', icon: <PanelRight />, onSelect: () => inspectElement(ref) },
+          // Never about a row that has gone while the menu was open: the chat would fall back to editing the whole page.
+          ...(editWithAiOffered(shown) ? [{ label: 'Edit with AI…', icon: <Sparkles />, shortcut: askAiHint(), onSelect: () => { const now = getState().snapshot?.state; if (now && refExists(now, ref)) askAiAbout(ref); } }] : [])
+        ],
+        editable && !fixed && here
+          ? [
+              { label: 'Move up', icon: <ArrowUp />, shortcut: '⇧⌘↑', disabled: here.index === 0, onSelect: () => void moveSelection(-1) },
+              { label: 'Move down', icon: <ArrowDown />, shortcut: '⇧⌘↓', disabled: here.index >= here.list.length - 1, onSelect: () => void moveSelection(1) },
+              ...(destinations.length ? [{ label: 'Move into…', icon: <CornerDownRight />, onSelect: () => setTimeout(() => moveTo(anchorOf()), 0) }] : []),
+              ...(pages.length ? [{ label: 'Move to page…', icon: <FileInput />, onSelect: () => setTimeout(() => pageMenu(anchorOf(), plan, pages, name, openerOf(el, ref.nodeId)), 0) }] : []),
+              ...foldWraps(wrapItems(plan, { wrap: (k) => void wrapLayers(k, plan, true).then((ok) => ok && announce(`Wrapped ${name} in a ${WRAP_NAMES[k]}`)), ungroup: () => void ungroupLayers(plan, true).then((ok) => ok && announce(`Ungrouped ${name}`)) }), name, anchorOf, openerOf(el, ref.nodeId))
+            ]
+          : [],
+        // Lock it against every change, or unlock it (#2404): inside a locked layer, that layer is unlocked by name.
+        [...visibility, ...lockRow],
+        editable
+          ? [
+              ...copyPasteItems({ copy: ref.owner.kind === 'page' && !definitionMode ? () => void copySelection(plan) : null, paste: pasteAfter }),
+              ...styleItems,
+              ...(within ? [] : [{ label: 'Duplicate', icon: <Copy />, shortcut: '⌘D', onSelect: () => void duplicateSelection() }])
+            ]
+          : // The component being edited everywhere takes a paste inside itself, though it is not copied or removed here.
+            [...(structure && isDefRoot ? copyPasteItems({ copy: null, paste: pasteAfter }) : []), ...styleItems],
+        editable
+          ? [
+              ...(create && !fixed ? [{ label: 'Create component…', icon: <Component />, onSelect: () => setState({ modal: { kind: 'create-component' as const, ref: create } }) }] : []),
+              ...(repeat && !fixed ? [{ label: 'Repeat as list…', icon: <Repeat />, onSelect: () => setState({ modal: { kind: 'repeat-as-list' as const, ref: repeat, workspaceKey: getState().snapshot?.workspaceKey } }) }] : []),
+              ...(fixed ? [] : slotItems),
+              ...(!definitionMode && !fixed && detachable(st, ref) ? [{ label: 'Detach component', icon: <Unlink />, onSelect: () => void detachPlacement(ref) }] : []),
+              // Kept for every project, or sent as a file (#372).
+              ...(kept ? [{ label: 'Save to personal library', icon: <BookmarkPlus />, onSelect: () => void saveToLibrary(kept) }, { label: 'Export component…', icon: <Download />, onSelect: () => void exportComponentFile(kept) }] : [])
+            ]
+          : structure && isDefRoot
+            ? slotItems
+            : [],
+        editable && !fixed ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deleteSelection() }] : []
+      ])
     ];
     // A row (treeitem) is not a menu button: open at the row and return focus to it, without marking it expanded.
     if (el instanceof HTMLElement && el.getAttribute('role') === 'treeitem') {
-      const r = el.getBoundingClientRect();
-      menu.open(r.left + 24, r.bottom, items, `${name} options`, el);
-    } else if (el instanceof HTMLElement) menu.openAt(el, items, `${name} options`);
+      const a = besideRow(el);
+      menu.open(a.x, a.y, items, `${name} options`, el, { beside: true });
+    } else if (el instanceof HTMLElement) menu.openAt(el, items, `${name} options`, { beside: true, returnTo: el.closest<HTMLElement>('[role="treeitem"]') });
     else menu.open(el.x, el.y, items, `${name} options`, el.returnTo ?? (document.activeElement as HTMLElement | null));
   };
   drawnMenu.current = openMenu;
@@ -765,6 +845,7 @@ export function LayersPanel() {
     if (e.key === 'Escape' && peek) {
       e.preventDefault();
       e.stopPropagation();
+      dismissed.current = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[role="treeitem"]') ?? null;
       return setPeek(null);
     }
     // Keys are driving the tree: the focused row shows its ring, even where the browser would not count a
@@ -877,43 +958,6 @@ export function LayersPanel() {
         </div>
       )}
       {outline && visible ? <OutlinePanel pageId={pageId} layout={outlineOf} id="layers-view-outline" /> : <div id="layers-view-outline" role="tabpanel" aria-labelledby="layers-view-outline-tab" hidden />}
-      {/* Layers selected together: how many, their commands (Shift+F10 on one of them has the same menu), and the
-          pointer's way back to one layer (Esc from the keyboard). */}
-      {picked && !outline && (
-        <div className="layers-picked" role="group" aria-label="Layers selected together">
-          {/* "selected" gives way first in a narrow sidebar; the count never truncates. */}
-          <span className="layers-picked-count grow">
-            {groupCount(picked)}
-            <span className="layers-picked-word"> selected</span>
-          </span>
-          {structure && (
-            <Tooltip side="right" state={heldByLock(st, null, picked) ? (picked.owner.kind === 'page' ? 'Copy or duplicate them together' : 'Duplicate them together') : picked.owner.kind === 'page' ? 'Move, copy, duplicate or delete them together' : 'Move, duplicate or delete them together'}>
-            <button className="layers-picked-actions" {...menu.triggerProps('picked')} onClick={(e) => openGroupMenu(e.currentTarget, picked)}>
-              Actions
-              <ChevronDown aria-hidden="true" />
-            </button>
-          </Tooltip>
-          )}
-          {(() => {
-            const tree = treeFor(st, picked.owner);
-            const keep = selection && tree?.nodes[selection.nodeId] ? layerLabel(st, tree.nodes[selection.nodeId]).label : 'one';
-            return (
-              <Tooltip side="right" label={`Keep only ${keep}`} shortcut="stepOut">
-                <button
-                  className="icon-btn sm layers-picked-clear"
-                  aria-label={`Keep only ${keep}`}
-                  onClick={() => {
-                    setState({ layerSet: null });
-                    focusSelectedRow();
-                  }}
-                >
-                  <X />
-                </button>
-              </Tooltip>
-            );
-          })()}
-        </div>
-      )}
       <span className="sr-only" role="status">
         {picked && !outline ? `${groupCount(picked)} selected` : ''}
       </span>
@@ -997,8 +1041,47 @@ export function LayersPanel() {
       </div>
       </MenuTriggers.Provider>
       </Picked.Provider>
+      {/* Layers selected together: how many, their commands (Shift+F10 on one of them has the same menu), and the
+          pointer's way back to one layer (Esc from the keyboard). Under the tree, so no row moves as it appears. */}
+      {picked && !outline && (
+        <div className="layers-foot">
+        <div className="layers-picked" role="group" aria-label="Layers selected together">
+          {/* "selected" gives way first in a narrow sidebar; the count never truncates. */}
+          <span className="layers-picked-count grow">
+            {groupCount(picked)}
+            <span className="layers-picked-word"> selected</span>
+          </span>
+          {structure && (
+            <Tooltip side="right" state={heldByLock(st, null, picked) ? (picked.owner.kind === 'page' ? 'Copy or duplicate them together' : 'Duplicate them together') : picked.owner.kind === 'page' ? 'Move, copy, duplicate or delete them together' : 'Move, duplicate or delete them together'}>
+            <button className="layers-picked-actions" {...menu.triggerProps('picked')} onClick={(e) => openGroupMenu(e.currentTarget, picked)}>
+              Actions
+              <ChevronDown aria-hidden="true" />
+            </button>
+          </Tooltip>
+          )}
+          {(() => {
+            const tree = treeFor(st, picked.owner);
+            const keep = selection && tree?.nodes[selection.nodeId] ? layerLabel(st, tree.nodes[selection.nodeId]).label : 'one';
+            return (
+              <Tooltip side="right" label={`Keep only ${keep}`} shortcut="stepOut">
+                <button
+                  className="icon-btn sm layers-picked-clear"
+                  aria-label={`Keep only ${keep}`}
+                  onClick={() => {
+                    setState({ layerSet: null });
+                    focusSelectedRow();
+                  }}
+                >
+                  <X />
+                </button>
+              </Tooltip>
+            );
+          })()}
+        </div>
+        </div>
+      )}
       {peek && !outline && (
-        <div ref={peekRef} className={`layers-peek${peek.above ? ' above' : ''}`} aria-hidden="true" style={{ left: peek.x, top: peek.above ? peek.top - 2 : peek.bottom + 2, width: peek.w }}>
+        <div ref={peekRef} className="layers-peek" aria-hidden="true" style={{ left: peek.x, top: peek.top }}>
           {peek.lines.map((l, i) => (
             <span key={i} className={i ? 'layers-peek-path' : undefined}>
               {l}
@@ -1009,6 +1092,24 @@ export function LayersPanel() {
       {menu.node}
     </>
   );
+}
+
+/** Where a menu opens: a point (right-click), or beside the sidebar. */
+type Anchor = { x: number; y: number; beside?: boolean };
+
+/**
+ * A row's menu, or the selection bar's, opens beside the sidebar, its top level with the row: it can use the window's
+ * whole height (a long menu never scrolls Delete out of sight) and covers none of the rows it acts on.
+ */
+function besideRow(el: HTMLElement): Anchor {
+  const r = (el.closest<HTMLElement>('.layer-row, .layers-picked') ?? el).getBoundingClientRect();
+  const side = el.closest('.side-panel')?.getBoundingClientRect().right ?? r.right;
+  return { x: side + 6, y: r.top, beside: true };
+}
+
+/** Menu groups in order, a separator between each two that have items. */
+function joinGroups(groups: MenuItem[][]): MenuItem[] {
+  return groups.filter((g) => g.length).flatMap((g, i) => (i ? [{ separator: true }, ...g] : g));
 }
 
 /** A group heading. Hidden from assistive tech itself; its group is labelled by it instead. */
@@ -1070,8 +1171,10 @@ function moveDestinations(st: ProjectState, tree: NodeTree, owner: OwnerRef, ids
       out.push({ path: pathOf(n.id), parentId: n.id, index: slotFallback(n).length });
     } else if (n.kind === 'instance') {
       const slots = st.components[n.definitionId]?.slots ?? {};
+      // Only the slots its design shows, as the tree and a drop offer: never somewhere the content would not appear.
+      const shown = new Set(shownSlots(st, n.definitionId));
       for (const [slot, info] of Object.entries(slots)) {
-        if (here.parentId === n.id && here.slot === slot) continue;
+        if (!shown.has(slot) || (here.parentId === n.id && here.slot === slot)) continue;
         out.push({ path: [...pathOf(n.id), info.label], parentId: n.id, slot, index: n.slots?.[slot]?.length ?? 0 });
       }
     }
@@ -1079,44 +1182,51 @@ function moveDestinations(st: ProjectState, tree: NodeTree, owner: OwnerRef, ids
   // The shortest tail of each path that is unique; identical paths are numbered in page order.
   const labels = out.map((d) => {
     if (d.parentId === null) return d.path[0];
-    // A slot is always named with its component ("Spring 2026 … › Content"), never on its own.
-    for (let k = d.slot ? 2 : 1; k <= d.path.length; k++) {
+    // A slot is always named with its component ("Spring 2026 … › Content"), never on its own; so is a layer known only
+    // by its type ("Gallery wrapper › Row"), which says little about where the layers would land.
+    const generic = !d.slot && !tree.nodes[d.parentId]?.name;
+    for (let k = d.slot || generic ? Math.min(2, d.path.length) : 1; k <= d.path.length; k++) {
       const tail = d.path.slice(-k).join(' › ');
       if (out.filter((o) => o.parentId !== null && o.path.slice(-k).join(' › ') === tail).length < 2) return tail;
     }
     return d.path.join(' › ');
   });
-  // A slot leads with its own name, so a long component name cannot push it out of sight: "Content in Spring 2026 …".
-  // A path longer than the menu shows keeps its two ends ("Spring 2026 … › … › Stack"), so what tells it apart and
-  // any "(2 of 3)" after it stay in view; the result names it in full.
-  const slotFirst = (l: string, slot: boolean) => {
-    if (!slot) return l;
+  // A destination leads with its own name, so a long name above it cannot push it out of sight: "Content in Spring
+  // 2026 …", "Grid in Row". A path longer than the menu shows keeps its two ends ("Stack in Spring 2026 … › … › Grid"),
+  // so what tells it apart and any "(2 of 3)" after it stay in view; the result names it in full.
+  const slotFirst = (l: string, _slot: boolean) => {
     const parts = l.split(' › ');
+    if (parts.length < 2) return l;
     const name = parts.pop();
     return `${name} in ${parts.join(' › ')}`;
   };
   const named = labels.map((l, i) => {
     // Long names are cut short, so the slot, the layer and any "(2 of 3)" after them stay in view.
     const whole = l.split(' › ');
-    const parts = whole.length > 1 ? whole.map((x) => clip(x, 28)) : [clip(whole[0], 46)];
+    // Short enough that the menu never has to cut a label itself: a label cut here shows its whole beneath it.
+    const parts = whole.length > 1 ? whole.map((x) => clip(x, 28)) : [clip(whole[0], 36)];
     l = parts.join(' › ');
-    const short = l.length > 46 && parts.length > 2 ? [parts[0], '…', ...parts.slice(out[i].slot ? -2 : -1)].join(' › ') : l;
+    const short = l.length > 46 && parts.length > 2 ? [parts[0], '…', ...parts.slice(-2)].join(' › ') : l;
     return slotFirst(short, !!out[i].slot);
   });
   return out.map((d, i) => {
     const same = named.filter((l, j) => l === named[i] && j < i).length;
     const total = named.filter((l) => l === named[i]).length;
     const nth = total > 1 ? ` (${same + 1} of ${total})` : '';
-    return { ...d, label: `${named[i]}${nth}`, full: `${slotFirst(d.path.join(' › '), !!d.slot)}${nth}` };
+    // `whole`: the label before it was cut short to fit the menu, which the menu shows beneath a shortened one.
+    return { ...d, label: `${named[i]}${nth}`, whole: `${slotFirst(labels[i], !!d.slot)}${nth}`, full: `${slotFirst(d.path.join(' › '), !!d.slot)}${nth}` };
   });
 }
 
 type MenuFn = (el: HTMLElement | { x: number; y: number; returnTo?: HTMLElement }, ref: ElementRef, top: boolean, onRename?: () => void) => void;
 
 /** A branch's child lists in outline order (an instance's slots in its definition's order). */
+/** A layer's children in outline order, for Move into: only through the slots a component's design shows, so a
+ *  container left in a slot it no longer renders is never offered as somewhere to put more. */
 function childIdsInOrder(state: ProjectState, n: GraphNode): string[][] {
   if (n.kind !== 'instance') return childLists(n).map((l) => l.ids);
-  return Object.keys(state.components[n.definitionId]?.slots ?? {}).map((slot) => slotChildren(n, slot));
+  const shown = new Set(shownSlots(state, n.definitionId));
+  return Object.keys(state.components[n.definitionId]?.slots ?? {}).filter((slot) => shown.has(slot)).map((slot) => slotChildren(n, slot));
 }
 interface ListProps {
   state: ProjectState;
@@ -1179,6 +1289,9 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
   const into = n?.kind === 'instance' ? slotLists.find((l) => l.shown) : undefined;
   const intoSlot = into?.slot;
   const intoLabel = into?.label;
+  // Several slots shown: a drop onto the component's row names which one it goes into. One slot, or a container, needs
+  // no words (the ring says "into").
+  const intoTag = n?.kind === 'instance' && slotLists.filter((l) => l.shown).length > 1 ? intoLabel : undefined;
   // A design's slot outlet holds its fallback, shown while a placement leaves the slot empty.
   const canHold = n?.kind === 'element' || !!intoSlot || (n?.kind === 'slot' && owner.kind === 'component');
   const isDefRoot = owner.kind === 'component' && state.components[owner.id]?.tree?.rootIds[0] === id;
@@ -1213,6 +1326,14 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
   // The names this row's children are shown under: the same array while they are the same, so a child row this row
   // renders again with nothing new for it is left alone.
   const childPath = useMemo(() => [...path, label?.label ?? ''], [path, label?.label]);
+  // Content placed in a component's slot is placed by that slot too ("Spring 2026 … › Content › Row"), as Move into
+  // names it; one array per slot while the slots' names stay the same.
+  const slotNames = n?.kind === 'instance' ? slotLists.map((l) => `${l.slot ?? ''}:${l.label ?? ''}`).join('\n') : '';
+  const slotPaths = useMemo(() => {
+    const m = new Map<string, string[]>();
+    if (n?.kind === 'instance') for (const l of slotLists) if (l.slot && l.label) m.set(l.slot, [...childPath, l.label]);
+    return m;
+  }, [childPath, slotNames]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!n || !label) return null;
   // Open already in the render that first shows the selection inside it (a panel shown again, lib/hideable), not only
   // once the latch above has run.
@@ -1230,7 +1351,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
   // In the design of the component being edited, a node shown or hidden by a rule says so: the rule can hide it
   // on the canvas, where only this row still finds it.
   const conditions = ownerDef && definitionMode?.definitionId === owner.id ? describeConditions(ownerDef, n) : [];
-  const title = [label.full, path.length ? `In ${path.join(' › ')}` : '', custom ? 'Made in this project' : '', sentence(vis.note), ...conditions].filter(Boolean).join('\n');
+  const title = [label.full, path.length ? `In ${path.join(' › ')}` : '', custom ? MADE_HERE : '', sentence(vis.note), ...conditions].filter(Boolean).join('\n');
   // Locked (#2404), inside a locked layer, or holding one: it stays where it is, as it is.
   const locks = treeLocks(tree);
   const lockedHere = locks.locked.has(id);
@@ -1342,7 +1463,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
           if (!dropMove(where)) return setDrop(null);
           e.preventDefault();
           e.dataTransfer.dropEffect = 'move';
-          const next: Drop = { where, depth: where === 'first' ? depth + 1 : depth, label: where === 'inside' ? (intoLabel ? `Into ${intoLabel}` : 'Inside') : undefined };
+          const next: Drop = { where, depth: where === 'first' ? depth + 1 : depth, label: where === 'inside' && intoTag ? `Into ${intoTag}` : undefined };
           if (next.where !== drop?.where || next.depth !== drop?.depth) setDrop(next);
         }}
         onDragLeave={(e) => {
@@ -1449,7 +1570,14 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
         ) : (
           <span className="tree-spacer" />
         )}
-        <span className={`layer-kind${n.kind === 'instance' && owner.kind === 'shell' ? ' shell' : isDefRoot && definitionMode ? ' definition' : ''}`}>{isDefRoot ? GLYPH.instance : kindIcon(n)}</span>
+        {/* A component made in this project carries a dot on its glyph (see the stylesheet); the glyph says so. */}
+        {custom && !isDefRoot ? (
+          <Tooltip side="right" label={MADE_HERE}>
+            <span className={`layer-kind${owner.kind === 'shell' ? ' shell' : ''}`}>{kindIcon(n)}</span>
+          </Tooltip>
+        ) : (
+          <span className={`layer-kind${n.kind === 'instance' && owner.kind === 'shell' ? ' shell' : isDefRoot && definitionMode ? ' definition' : ''}`}>{isDefRoot ? GLYPH.instance : kindIcon(n)}</span>
+        )}
         {renaming ? (
           <input
             className="input inline-edit grow"
@@ -1514,7 +1642,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
         {sizesTag && !renaming && !eyeTag && (
           <Tooltip side="right" label={sentence(`hidden ${sizesText(vis.own.hiddenAt)}`)}>
             <span className={`layer-sizes${hidden ? ' here' : ''}`} aria-hidden="true">
-              <SizesTag text={sizesTag} sizes={vis.own.hiddenAt} />
+              <SizesTag text={sizesTag} />
             </span>
           </Tooltip>
         )}
@@ -1533,15 +1661,10 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
             </span>
           </Tooltip>
         )}
-        {custom && !renaming && (
-          <Tooltip side="right" state="A component made in this project">
-            <span className="badge layer-badge">Custom</span>
-          </Tooltip>
-        )}
         {/* One place says whether the layer shows in this preview. A layer above hides it: a quiet button with the
             menu's "Select Grid" arrow, which selects that layer to show it again there (the row is dimmed, and its
             branch's top says why). */}
-        {vis.hiddenBy && !renaming && (
+        {vis.hiddenBy && !renaming && !member && (
           <Tooltip side="right" label={`Select ${vis.hiddenBy.target}`} state={sentence(`hidden on ${size} by ${vis.hiddenBy.name}, which is hidden ${sizesText(vis.hiddenBy.sizes)}`)}>
             <button
               className="icon-btn sm layer-eye layer-hider"
@@ -1554,7 +1677,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
             </button>
           </Tooltip>
         )}
-        {hidden && !renaming && !canToggleHidden && (
+        {hidden && !renaming && !canToggleHidden && !sizesTag && (
           <Tooltip side="right" label={sentence(vis.note)}>
             <span className="layer-flag">
               <EyeOff aria-hidden="true" />
@@ -1565,7 +1688,15 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
             shown on the row being pointed at, focused, or the selection. A click shows it there again (on this size
             alone when only this size hides it), or hides it at every size. Like the row's other actions it is for the
             pointer: the row's menu (Shift+F10) has each of these for the keyboard. */}
-        {eye && !vis.hiddenBy && !renaming && (
+        {/* Selected together with others, the eye is state only: their shared menu decides what happens to all of them. */}
+        {eye && !vis.hiddenBy && !renaming && member && eye.pressed && (
+          <Tooltip side="right" label={sentence(vis.note)}>
+            <span className="layer-sizes here" aria-hidden="true">
+              <SizesTag text={eyeTag ? sizesTag : ''} />
+            </span>
+          </Tooltip>
+        )}
+        {eye && !vis.hiddenBy && !renaming && !member && (
           <Tooltip side="right" label={eye.action} state={eye.pressed ? `${sentence(vis.note)}${alsoNote}` : undefined}>
             <button
               className={`icon-btn sm layer-eye${eye.pressed ? ' on' : ''}${eyeTag ? ' with-sizes' : ''}`}
@@ -1576,11 +1707,11 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
               onClick={(e) => (e.stopPropagation(), applyVisibility(owner, n.id, eyeAction(state, n, size).edits, eye.action.replace(/^(Show|Hide)/, (verb) => `${verb} ${name} ${placeWords(state, owner)}`)))}
               onDoubleClick={(e) => e.stopPropagation()}
             >
-              {eyeTag ? <SizesTag text={sizesTag} sizes={vis.own.hiddenAt} /> : eye.pressed ? GLYPH.eyeOff : GLYPH.eye}
+              {eyeTag ? <SizesTag text={sizesTag} /> : eye.pressed ? GLYPH.eyeOff : GLYPH.eye}
             </button>
           </Tooltip>
         )}
-        {drop?.where === 'inside' && (
+        {drop?.where === 'inside' && drop.label && (
           <span className="layer-drop-tag" aria-hidden="true">
             {drop.label}
           </span>
@@ -1604,7 +1735,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
       {isOpen && (
         <div id={groupId} className={`layers-children${containsSel ? ' on-path' : ''}`} role="group" aria-label={`Inside ${name}`} style={depthVar(depth)}>
           {/* Everything in this branch is hidden here because this layer is: said once, at its top. */}
-          {hidden && !vis.hiddenBy && <SubLabel depth={depth + 1} label={vis.own.hiddenAt.length === 3 ? `Hidden at every size by ${name}` : `Hidden on ${size} by ${name}`} icon={<EyeOff />} />}
+          {hidden && !vis.hiddenBy && <SubLabel depth={depth + 1} label={`Hidden by ${name}`} tip={vis.own.hiddenAt.length === 3 ? `Hidden at every size by ${name}` : `Hidden on ${size} by ${name}`} icon={<EyeOff />} />}
           {parts.length > 0 && <SubLabel depth={depth + 1} label="Parts" />}
           {parts.map(([pid, p]) => {
             const pref: ElementRef = { owner, instancePath: [id], nodeId: p.nodeId, partId: pid };
@@ -1612,7 +1743,8 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
             const partNode = def?.tree?.nodes[p.nodeId];
             // A part hidden in this preview by this placement's settings, or by the placement or a layer above it.
             const pvis = rowVisibility(state, tree, n, size, pid);
-            const ptag = pvis.own.hiddenAt.length ? (pvis.own.hiddenAt.length < 3 ? sizesTagText(pvis.own.hiddenAt) : 'Hidden') : '';
+            // A part hidden at every size shows the closed eye alone, as a layer does; at some sizes, the eye and their names.
+            const ptag = pvis.own.hiddenAt.length && pvis.own.hiddenAt.length < 3 ? sizesTagText(pvis.own.hiddenAt) : '';
             return (
               <div
                 key={pid}
@@ -1655,11 +1787,24 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
                     {p.label}
                   </span>
                 </Tooltip>
-                {ptag && (
+                {pvis.own.hiddenAt.length > 0 && (
                   <Tooltip side="right" label={sentence(`hidden ${sizesText(pvis.own.hiddenAt)}`)}>
                     <span className={`layer-sizes${pvis.hiddenHere ? ' here' : ''}`} aria-hidden="true">
-                      <SizesTag text={ptag} sizes={pvis.own.hiddenAt} />
+                      <SizesTag text={ptag} />
                     </span>
+                  </Tooltip>
+                )}
+                {pvis.hiddenBy && (
+                  <Tooltip side="right" label={`Select ${pvis.hiddenBy.target}`} state={sentence(`hidden on ${size} by ${pvis.hiddenBy.name}, which is hidden ${sizesText(pvis.hiddenBy.sizes)}`)}>
+                    <button
+                      className="icon-btn sm layer-eye layer-hider"
+                      tabIndex={-1}
+                      aria-label={`Select ${pvis.hiddenBy.target}: ${pvis.hiddenBy.name} hides this on ${size}`}
+                      onClick={(e) => (e.stopPropagation(), selectHider(owner, pvis.hiddenBy!))}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                    >
+                      {GLYPH.hider}
+                    </button>
                   </Tooltip>
                 )}
                 <span className="actions">
@@ -1679,7 +1824,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
                   shows still heads what it holds, which is never seen. */}
               {n.kind === 'instance' && l.slot && l.label ? (
                 l.shown && owner.kind !== 'shell' ? (
-                  <SlotRow state={state} owner={owner} tree={tree} placementId={id} placementName={name} slot={l.slot} label={l.label} ids={l.ids} depth={depth + 1} />
+                  <SlotRow state={state} owner={owner} tree={tree} placementId={id} placementName={name} slot={l.slot} label={l.label} ids={l.ids} depth={depth + 1} dimmed={hidden || !!vis.hiddenBy} />
                 ) : (
                   <SubLabel depth={depth + 1} label={l.shown ? (l.ids.length ? l.label : `${l.label} · Empty`) : `${l.label} · Not in the design`} />
                 )
@@ -1691,10 +1836,10 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
                 const first = !hidden && l.ids[0] ? tree.nodes[l.ids[0]] : undefined;
                 // Asked of the layers above it, so a first layer that also hides itself still finds the part.
                 const by = first ? hiddenAncestor(state, tree, first.id, size) : undefined;
-                return by?.part && by.id === id ? <SubLabel depth={depth + 1} label={`Hidden on ${size} by ${by.name}`} icon={<EyeOff />} /> : null;
+                return by?.part && by.id === id ? <SubLabel depth={depth + 1} label={`Hidden by ${by.name}`} tip={`Hidden on ${size} by ${by.name}`} icon={<EyeOff />} /> : null;
               })()}
               {l.ids.map((cid) => (
-                <LayerRow key={cid} state={state} owner={owner} tree={tree} id={cid} depth={depth + 1} onMenu={onMenu} path={childPath} parentId={id} inSlot={n.kind === 'instance' && slotLists.length > 1 ? l.label : undefined} />
+                <LayerRow key={cid} state={state} owner={owner} tree={tree} id={cid} depth={depth + 1} onMenu={onMenu} path={(l.slot && slotPaths.get(l.slot)) || childPath} parentId={id} inSlot={n.kind === 'instance' && slotLists.length > 1 ? l.label : undefined} />
               ))}
             </Fragment>
           ))}
@@ -1713,9 +1858,13 @@ const SLOT_ALONE = 'A slot is picked on its own, not with layers.';
  * meanwhile, since a slot is not an element (see lib/slot-target). Layers dropped onto it go to its end, as one change
  * the slot's contract can refuse.
  */
-function SlotRow({ state, owner, tree, placementId, placementName, slot, label, ids, depth }: { state: ProjectState; owner: OwnerRef; tree: NodeTree; placementId: string; placementName: string; slot: string; label: string; ids: string[]; depth: number }) {
+function SlotRow({ state, owner, tree, placementId, placementName, slot, label, ids, depth, dimmed }: { state: ProjectState; owner: OwnerRef; tree: NodeTree; placementId: string; placementName: string; slot: string; label: string; ids: string[]; depth: number; dimmed?: boolean }) {
   const target: SlotTarget = { owner, parentId: placementId, slot };
   const selected = useStore((s) => sameSlotTarget(s.slotTarget, target));
+  // A wrapper in the component's design that hides this slot's outlet in the preview hides what goes in it too.
+  const size = useStore((s) => scopeForWidth(s.viewport));
+  const placement = tree.nodes[placementId];
+  const outlet = placement?.kind === 'instance' ? slotHiddenBy(state, placement, slot, size) : null;
   const picked = useContext(Picked);
   const [drop, setDrop] = useState(false);
   const empty = ids.length === 0;
@@ -1730,13 +1879,13 @@ function SlotRow({ state, owner, tree, placementId, placementName, slot, label, 
   };
   return (
     <div
-      className={['list-item', 'layer-row', 'layer-slot', selected && 'selected', empty && 'is-empty', drop && 'drop-inside'].filter(Boolean).join(' ')}
+      className={['list-item', 'layer-row', 'layer-slot', selected && 'selected', empty && 'is-empty', (dimmed || outlet) && 'is-hidden', drop && 'drop-inside'].filter(Boolean).join(' ')}
       data-slot={slot}
       data-placement={placementId}
       data-owner={`${owner.kind}:${owner.id}`}
       data-primary={selected || undefined}
       data-name={label}
-      aria-label={`${label}, slot of ${placementName}, ${empty ? 'empty' : `${ids.length} ${ids.length === 1 ? 'layer' : 'layers'}`}`}
+      aria-label={`${label}, slot of ${placementName}, ${empty ? 'empty' : `${ids.length} ${ids.length === 1 ? 'layer' : 'layers'}`}${outlet ? `, hidden on ${size} by ${outlet.name}` : ''}`}
       style={depthVar(depth)}
       role="treeitem"
       aria-selected={selected}
@@ -1792,19 +1941,14 @@ function SlotRow({ state, owner, tree, placementId, placementName, slot, label, 
         </span>
       </Tooltip>
       {empty && !drop && <span className="layer-slot-empty">Empty</span>}
-      {drop && (
-        <span className="layer-drop-tag" aria-hidden="true">
-          Into {label}
-        </span>
-      )}
     </div>
   );
 }
 
-/** Heads a component's parts, and the content placed in its slot when a branch shows both. */
-function SubLabel({ depth, label, icon }: { depth: number; label: string; icon?: React.ReactNode }) {
+/** Heads a component's parts, and the content placed in its slot when a branch shows both; or says once why a branch is hidden. */
+function SubLabel({ depth, label, icon, tip }: { depth: number; label: string; icon?: React.ReactNode; tip?: string }) {
   return (
-    <Tooltip side="right" label={icon ? label : undefined} clipped>
+    <Tooltip side="right" label={icon ? (tip ?? label) : undefined} clipped={!tip}>
       <div className={`layers-sublabel${icon ? ' with-icon' : ''}`} aria-hidden="true" style={depthVar(depth)}>
         {icon}
         <span className="ellipsis">{label}</span>

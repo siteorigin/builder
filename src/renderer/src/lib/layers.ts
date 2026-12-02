@@ -493,6 +493,12 @@ export function hiddenAncestor(state: ProjectState, tree: NodeTree, nodeId: stri
   return null;
 }
 
+/** The wrapper in a placement's design that hides the outlet of its slot `slot` at this size, if any. */
+export function slotHiddenBy(state: ProjectState, n: InstanceNode, slot: string, size: Size): HiddenBy | null {
+  const slotNode = Object.values(defOf(state, n)?.tree?.nodes ?? {}).find((x) => x.kind === 'slot' && x.slot === slot);
+  return slotNode ? hiddenInPlacement(state, n, slotNode.id, size) : null;
+}
+
 const listJoin = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
 /** "on phone", "on phone and tablet", or "at every size". */
