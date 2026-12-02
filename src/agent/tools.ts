@@ -7,6 +7,7 @@ import { EditOperationSchema, LAYOUT_BINDING, MODEL_BINDING, OPERATION_SCHEMAS, 
 import { BLUR_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, type StylePropDef } from '@shared/styles';
 import { addressSlug, normalizeRoute } from '@shared/routes';
 import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
+import { TEXT_LIMITS } from '@shared/text-limits';
 import { catalogueComponent, searchCatalogue } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
@@ -166,6 +167,11 @@ export const TOOL_ARGS = {
     offset: z.number().int().min(0).optional().describe('With structure: next, from the last read.')
   }),
   search_assets: z.object({ query: z.string().optional(), limit: z.number().int().min(1).max(50).optional(), unusedOnly: z.boolean().optional() }),
+  import_remote_image: z.object({
+    url: z.string().min(1).max(2048).describe("The image's own http:// or https:// address, never a web page's."),
+    filename: z.string().max(200).optional().describe('What to call it, such as "kiln-logo"; its address names it otherwise.'),
+    alt: z.string().max(TEXT_LIMITS.altSuggestion).optional().describe("What the image shows, as the author or the page says (you can't see it), kept as its suggested alt text.")
+  }),
   search_site_content: SEARCH_CONTENT_ARGS,
   replace_site_text: REPLACE_TEXT_ARGS,
   apply_operations: z.object({
@@ -382,6 +388,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     "Search the theme catalog, project components and the author's personal library (components they saved to reuse in every project) by keywords. Returns componentIds or definitionIds you can insert with node.insert; a saved component (savedComponent: true) has a savedId and digest instead, and goes in with insert_saved_component, which brings it into this project.",
   read_component: `${CONTRACT_READ} structure adds how its design is built.`,
   search_assets: 'List images, documents to download, recordings and font files by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
+  import_remote_image:
+    "Bring a JPEG, PNG, WebP, GIF, AVIF or SVG image from the public web (25 MB at most) into the library, by its address, one per call. Returns its assetId, file, mime, width and height (null for an SVG that gives none), to place like any library image. One the library already has comes back as it is (existing: true). Use only addresses the author gave or a page they asked you to work from shows, exactly as written: never one you made up or added anything to. The app asks the author about each address they did not write in this conversation.",
   search_site_content: SEARCH_CONTENT_DESCRIPTION,
   replace_site_text: REPLACE_TEXT_DESCRIPTION,
   apply_operations:
@@ -476,6 +484,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
   read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component.",
+  import_remote_image: 'Bring an image from the web into the library by its exact address, as the author or their page gives it; returns its assetId.',
   search_assets: 'Images, documents (link one as document:<assetId>), videos and fonts by name, each with its kind, assetId and uses (names can repeat). You cannot see images.',
   search_site_content: SEARCH_CONTENT_BRIEF,
   replace_site_text: REPLACE_TEXT_BRIEF,
@@ -860,7 +869,7 @@ export const asksToFindText = (text: string): boolean =>
 
 /** A file the author asked for to save (#1926): offered by toolsForRun when the request asks for one. */
 const DOWNLOAD_TOOLS: ToolName[] = ['create_download'];
-const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SOURCE_CHANGE_TOOLS, ...ENDPOINT_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...WEB_PAGE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'request_tools', 'open_in_editor', 'save_version', 'list_versions', 'review_version', 'restore_version', 'list_review_editions', 'capture_review_edition', ...NOTE_TOOLS, 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
+const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SOURCE_CHANGE_TOOLS, ...ENDPOINT_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...WEB_PAGE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'request_tools', 'open_in_editor', 'save_version', 'list_versions', 'review_version', 'restore_version', 'list_review_editions', 'capture_review_edition', ...NOTE_TOOLS, 'save_component_to_library', 'insert_saved_component', 'import_remote_image', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
 /**
  * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
  * health diagnostics and a build of its components in memory (validate_project), measurements of its pages in the
@@ -870,7 +879,7 @@ const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT
 export const ASK_TOOLS: readonly ToolName[] = ['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'search_site_content', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification'];
 /** inspect_layout as a small model's question has it: the whole page at a width, never chosen elements. */
 const ASK_FOCUSED_INSPECT_BRIEF = 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots.';
-export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'restore_version', 'write_source_converter', ...SOURCE_CHANGE_TOOLS, 'create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'update_project_brief', 'update_project_tasks', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS, 'pin_note', 'resolve_notes']);
+export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'import_remote_image', 'step_history', 'restore_version', 'write_source_converter', ...SOURCE_CHANGE_TOOLS, 'create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'update_project_brief', 'update_project_tasks', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS, 'pin_note', 'resolve_notes']);
 
 /** Below this window a model only gets the focused tools: the general operation schema alone would crowd it out. */
 export { FOCUSED_WINDOW_TOKENS };
@@ -1737,6 +1746,9 @@ export function libraryTools(wanted: { save: boolean; use: boolean }): ToolDefin
   return [...(wanted.save ? [plainTool('save_component_to_library')] : []), ...(wanted.use ? [plainTool('insert_saved_component')] : [])];
 }
 
+/** Importing an image from the web (#3272), offered by the orchestrator as the request asks. */
+export const importImageTool = (): ToolDefinition => plainTool('import_remote_image');
+
 /** read_component for the one design a run edits, with its structure read a part at a time. */
 function definitionRead(definitionId: string): ToolDefinition {
   const schema = z.toJSONSchema(TOOL_ARGS.read_component.omit({ componentId: true }), { unrepresentable: 'any', io: 'input' }) as { properties: Record<string, unknown> };
@@ -1889,6 +1901,12 @@ export interface ToolHost {
    * Absent where the run can't add fonts (a question, a guest's request).
    */
   addLibraryFont?(id: string): Promise<{ ok: true; family: string; stack: string; ops: EditOperation[]; revision: number } | { ok: false; revision: number; error: ToolError }>;
+  /**
+   * Import the picture at a web address into the library (#3272) as one of the run's own changes, once the author allows
+   * an address they did not write. `existing`: the library already had it, and nothing changed. `key`: the call, so a
+   * call made again is answered once. Absent where the run can't add images (a question, a guest's request).
+   */
+  importImage?(image: RemoteImageRequest, key: string): Promise<ImportedImage | { ok: false; revision: number; error: ToolError }>;
   /** What the macro tools remember during a run. */
   macros?: MacroMemory;
   /** The element a selection-scoped run is working on. */
@@ -1969,6 +1987,21 @@ export interface ToolHost {
   developerMode?(): boolean;
   /** Whether the run is a live-session collaborator's (#769): it opens none of the project owner's own controls (#1964). */
   delegated?(): boolean;
+}
+
+/** A picture on the web to import (#3272): where it is, and what it is called and shows, when the model says. */
+export interface RemoteImageRequest {
+  url: string;
+  fileName?: string;
+  alt?: string;
+}
+
+export interface ImportedImage {
+  ok: true;
+  asset: AssetRecord;
+  existing: boolean;
+  ops: EditOperation[];
+  revision: number;
 }
 
 const WIDTHS = { phone: 390, tablet: 834, desktop: 1280 };
@@ -2588,6 +2621,20 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const left = omitted ? ` ${omitted} more matched but did not fit: search with narrower words, or a lower limit.` : '';
       const past = beyond ? ` ${beyond} more matched beyond the limit: raise it (up to 50) or search with narrower words.` : '';
       return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${videos}${recordings}${icons}${fonts}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}${past}` } };
+    }
+    case 'import_remote_image': {
+      const a = args as z.infer<(typeof TOOL_ARGS)['import_remote_image']>;
+      if (!host.importImage) return toolError('SCOPE_MISMATCH', 'Images cannot be imported from this request. The author can add them in Assets.', { recoverable: false });
+      const fileName = a.filename?.trim();
+      const alt = a.alt?.trim();
+      const r = await host.importImage({ url: a.url.trim(), ...(fileName ? { fileName } : {}), ...(alt ? { alt } : {}) }, callId);
+      if (!r.ok) return { ok: false, content: { revision: r.revision, error: r.error } };
+      const { kind: _kind, description: _private, ...said } = assetSummary(r.asset) as Extract<AssetSummary, { kind: 'image' }>;
+      return {
+        ok: true,
+        ...(r.existing ? {} : { mutated: true, ops: r.ops }),
+        content: { ok: true, revision: r.revision, ...said, width: r.asset.width ?? null, height: r.asset.height ?? null, file: r.asset.file, mime: r.asset.mime, ...(r.existing ? { existing: true } : {}) }
+      };
     }
     case 'apply_operations': {
       const a = args as z.infer<(typeof TOOL_ARGS)['apply_operations']>;

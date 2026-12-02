@@ -61,7 +61,7 @@ import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailabl
 import { written } from './project/save-error';
 import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, readState, stateToDocs, type DamagedFile } from './project/documents';
 import { startFreshSite } from '@engine/fresh-site';
-import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, fontName, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewAudioFile, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
+import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, fontName, importAsset, importAssetBatch, importImageBytes, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewAudioFile, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
@@ -185,7 +185,8 @@ import { holdsSecretValue, isSecretName, MIN_SECRET_LENGTH, sourceFingerprint } 
 import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
 import { createAgentEndpoints, staticExportEndpoints } from './project/agent-endpoints';
-import type { AgentFontLibrary, AgentLibrary, AuthorSave } from '@agent/orchestrator';
+import type { AgentFontLibrary, AgentImages, AgentLibrary, AuthorSave } from '@agent/orchestrator';
+import { downloadRemoteImage, remoteImageAddressProblem } from './remote-image';
 import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
 import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable } from '@shared/record-table';
@@ -5285,6 +5286,55 @@ export class Controller {
     const opening = this.workspaceKey;
     if (!opening || !this.openedAs(opening)) return null;
     return { add: (runId, id, signal) => this.addLibraryFont({ source: 'bundled', id }, opening, { id: runId, signal }) };
+  }
+
+  /** How a picture the assistant imports from the web is fetched (#3272): the platform's, or a test's. */
+  remoteImageFetch?: ImageFetcher;
+
+  /**
+   * The asset library, as an AI request on the project open now adds a picture from the web to it (#3272): downloaded,
+   * then imported as a file the author chose is, with its copies made, as one of run `runId`'s own changes, while that
+   * run still holds the project. A picture the library already has is that one, with nothing new. Null with no project open.
+   */
+  agentImages(): AgentImages | null {
+    const opening = this.workspaceKey;
+    const s = opening ? this.openedAs(opening) : null;
+    if (!opening || !s) return null;
+    const closed = { ok: false as const, message: 'the project was closed' };
+    return {
+      problem: remoteImageAddressProblem,
+      add: async (runId, image, signal) => {
+        const held = () => (signal.aborted || this.aiRunId() !== runId ? { ok: false as const, message: 'Canceled' } : this.openedAs(opening) !== s ? closed : s.readOnly ? { ok: false as const, message: s.readOnly.reason } : null);
+        const before = held();
+        if (before) return before;
+        const got = await downloadRemoteImage(image.url, { signal, ...(image.fileName ? { fileName: image.fileName } : {}), ...(this.remoteImageFetch ? { fetchImage: this.remoteImageFetch } : {}) });
+        if (!got.ok) return got;
+        // Its file is written before its record exists, so the session holds off sweeping meanwhile.
+        return this.serialImport(() =>
+          s.withImport(async (): Promise<Awaited<ReturnType<AgentImages['add']>>> => {
+            const now = held();
+            if (now) return now;
+            let made: Awaited<ReturnType<typeof importImageBytes>>;
+            try {
+              // Asked again as its turn to write comes: a run stopped meanwhile writes nothing.
+              const wanted = () => {
+                if (held()) throw new Error('Canceled');
+              };
+              made = await importImageBytes(s.dir, `${got.stem}${got.ext}`, got.bytes, Object.values(s.state.assets.assets), this.writeFence(s, wanted), wanted);
+            } catch (e) {
+              // Its reason alone: the importer's messages begin "{its name} was not imported because …".
+              return held() ?? { ok: false, message: (e as Error).message.replace(/^.*? was not imported(?::| because)\s*/, '') };
+            }
+            if (made.restored) await this.checkAssetFiles(s);
+            if (made.existing) return Object.hasOwn(s.state.assets.assets, made.record.id) ? { ok: true, asset: s.state.assets.assets[made.record.id], existing: true, ops: [] } : { ok: false, message: 'the library changed while it was being added' };
+            const asset: AssetRecord = { ...made.record, ...(image.alt ? { altSuggestion: image.alt } : {}) };
+            const ops: EditOperation[] = [{ type: 'asset.add', asset }];
+            const r = await s.apply({ operations: ops }, { label: 'Import image', source: 'ai', runId, history: false, guard: () => (held() ? { code: 'CANCELLED', message: 'Canceled', recoverable: false } : null) });
+            return r.ok ? { ok: true, asset, existing: false, ops } : { ok: false, message: r.error?.message ?? 'the library could not be saved' };
+          })
+        );
+      }
+    };
   }
 
   /** The files of a font library family to preview it with, and the words to show (#1916). */

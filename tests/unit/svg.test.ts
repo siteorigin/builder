@@ -85,3 +85,23 @@ describe('SVG sanitizer', () => {
     expect(() => sanitizeSvg(Buffer.from('﻿<svg/>', 'utf16le'))).toThrow();
   });
 });
+
+describe('a hostile SVG (#3272)', () => {
+  it('is read once through, however many tags or declarations it leaves open', () => {
+    const read = (text: string) => {
+      const started = performance.now();
+      try {
+        sanitizeSvg(Buffer.from(text));
+      } catch {
+        // Refused or rebuilt: only how long it takes matters here.
+      }
+      return performance.now() - started;
+    };
+    for (const hostile of ['<!DOCTYPE ', '<a ', '<a b ', '<a b="c" ']) expect(read(`<svg>${hostile.repeat(40_000)}`), hostile).toBeLessThan(2000);
+    expect(read(`<svg>${'<!DOCTYPE '.repeat(40_000)}></svg>`)).toBeLessThan(2000);
+  });
+
+  it('is still refused for the entities it declares', () => {
+    for (const bad of ['<!DOCTYPE svg [<!ENTITY a "b">]><svg/>', '<!DOCTYPE svg><!doctype x [ ]><svg/>', '<!DOCTYPE <!DOCTYPE svg [ ]><svg/>']) expect(() => sanitizeSvg(Buffer.from(bad)), bad).toThrow(/XML entities/);
+  });
+});
