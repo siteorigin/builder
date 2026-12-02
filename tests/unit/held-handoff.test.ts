@@ -106,7 +106,7 @@ interface StoreModule {
   applyHeld(id: number, opts?: { replace?: boolean; stopRunId?: string }): Promise<void>;
   saveHeldNow(id: number): Promise<void>;
   discardHeld(id: number): void;
-  commitDraft(base: ProjectSnapshot | null, commit: () => void, text?: string | null, opts?: { check?: boolean; shown?: string; review?: boolean; refused?: () => void }): void;
+  commitDraft(base: ProjectSnapshot | null, commit: () => void, text?: string | null, opts?: { check?: boolean; shown?: string; review?: boolean; refused?: () => void; control?: object; tentative?: boolean }): void;
   commitIfUnchanged(base: ProjectSnapshot, commit: () => unknown, opts?: { checkOnly?: boolean }): Promise<{ kind: string; message?: string }>;
   holdEdit(base: ProjectSnapshot, operations: EditOperation[], label: string, opts?: { text?: string | null; seq?: number }): { id: number | null } | null;
   applyAiEvent(e: AiEvent): void;
@@ -1804,9 +1804,7 @@ describe('a post’s text saved while its fields save as the author pauses (#313
       ['description', 'Come and see the studio'],
       ['slug', 'spring-open-studio'],
       ['author', 'Ana Ruiz'],
-      ['excerpt', 'A short look ahead at spring'],
-      ['seoTitle', 'Spring open studio 2027'],
-      ['description', 'Come and see the studio this spring']
+      ['publishedAt', '2027-03-02']
     ];
     const texts: Array<{ kind: string; message?: string }> = [];
     try {
@@ -1830,8 +1828,56 @@ describe('a post’s text saved while its fields save as the author pauses (#313
     expect(store.getState().heldEdits).toEqual([]);
     const saved = session.state.collections.posts.entries.en_spring as unknown as Record<string, unknown>;
     expect(saved.body).toEqual(body('Draft 4'));
-    expect(saved).toMatchObject({ excerpt: 'A short look ahead at spring', seoTitle: 'Spring open studio 2027', description: 'Come and see the studio this spring', slug: 'spring-open-studio', author: 'Ana Ruiz' });
+    expect(saved).toMatchObject({ excerpt: 'A short look ahead', slug: 'spring-open-studio', author: 'Ana Ruiz', publishedAt: '2027-03-02', seo: { title: 'Spring open studio', description: 'Come and see the studio' } });
     expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+  });
+  it('saves a field left after its pause-save and a save of the text that landed after it, holding nothing', async () => {
+    const { session } = await setup([]);
+    await session.apply(
+      { operations: [{ type: 'collection.create', collectionId: 'posts', name: 'Posts' } as EditOperation, { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring', draft: true } as EditOperation] },
+      { label: 'Add post', source: 'user' }
+    );
+    store.setState({ snapshot: snapshot() });
+    const base = store.getState().snapshot!;
+    const excerpt = (text: string) => ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: text }) as EditOperation;
+    const control = {};
+    // The excerpt saves as the author pauses in it.
+    let paused: Promise<unknown> = Promise.resolve();
+    store.commitDraft(base, () => (paused = store.applyOps([excerpt('A short')], 'Edit post details')), 'A short', { control, tentative: true });
+    await paused;
+    // The text, typed a moment before, saves after it; the window hears of both.
+    const text = [{ type: 'p', spans: [{ text: 'Opening day' }] }];
+    expect(await store.commitIfUnchanged(base, () => store.commitOps([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: text } as EditOperation], 'Edit post text', 'post-text:en_spring:1'))).toMatchObject({ kind: 'applied' });
+    store.setState({ snapshot: snapshot() });
+    // Typing on in the excerpt is still checked from where it began, and left: its own save is all that changed it.
+    let left: Promise<unknown> = Promise.resolve();
+    store.commitDraft(base, () => (left = store.applyOps([excerpt('A short look ahead')], 'Edit post details')), 'A short look ahead', { control });
+    expect(await left).not.toBeNull();
+    expect(store.getState().heldEdits).toEqual([]);
+    expect(session.state.collections.posts.entries.en_spring).toMatchObject({ excerpt: 'A short look ahead', body: text });
+  });
+
+  it('still holds a field left after its pause-save when a change made elsewhere landed after it', async () => {
+    const { session } = await setup([]);
+    await session.apply(
+      { operations: [{ type: 'collection.create', collectionId: 'posts', name: 'Posts' } as EditOperation, { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring', draft: true } as EditOperation] },
+      { label: 'Add post', source: 'user' }
+    );
+    store.setState({ snapshot: snapshot() });
+    const base = store.getState().snapshot!;
+    const excerpt = (text: string) => ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: text }) as EditOperation;
+    const control = {};
+    let paused: Promise<unknown> = Promise.resolve();
+    store.commitDraft(base, () => (paused = store.applyOps([excerpt('A short')], 'Edit post details')), 'A short', { control, tentative: true });
+    await paused;
+    // Another window (or a file saved outside the app) changes the excerpt meanwhile.
+    await session.apply({ operations: [excerpt('Written elsewhere')] }, { label: 'Edit excerpt', source: 'user' });
+    store.setState({ snapshot: snapshot() });
+    let left: Promise<unknown> = Promise.resolve();
+    store.commitDraft(base, () => (left = store.applyOps([excerpt('A short look ahead')], 'Edit post details')), 'A short look ahead', { control });
+    expect(await left).toBeNull();
+    expect(store.getState().heldEdits).toEqual([expect.objectContaining({ phase: 'changed', currentText: 'Written elsewhere' })]);
+    expect(session.state.collections.posts.entries.en_spring).toMatchObject({ excerpt: 'Written elsewhere' });
   });
 });
 
