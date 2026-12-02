@@ -27,4 +27,3 @@ export function isRssPath(path: string): boolean {
 
 /** Whether a collection's entries go in the site's feed: they have pages of their own, and it lists them. */
 export const listedInFeed = (settings: { pages?: unknown; kind?: unknown; rss?: unknown } | undefined): boolean => hasDetailPages(settings) && inSiteFeed(settings);
-

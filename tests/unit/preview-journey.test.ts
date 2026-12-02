@@ -20,7 +20,7 @@ const PAGES: Record<string, string> = {
   '/': PAGE('Home', '<a id="to-about" href="/about/">About</a>'),
   '/about/': PAGE('About', '<a id="to-contact" href="/contact/#studio-hours">Book a call</a> <a id="to-services" href="/services/">Services</a>'),
   '/contact/': PAGE('Contact', '<a id="to-form" href="#form">Write to us</a><div style="height:3000px"></div><h2 id="studio-hours">Hours</h2><h2 id="form">Form</h2><div style="height:3000px"></div>'),
-  '/services/': PAGE('Services', '<p>Services</p> <a id="to-feed" href="/rss.xml">Subscribe</a> <a id="to-feed-tab" href="/rss.xml" target="_blank">Subscribe</a>')
+  '/services/': PAGE('Services', '<p>Services</p> <a id="to-feed" href="/rss.xml">Subscribe</a> <a id="to-feed-tab" href="/rss/posts.xml" target="_blank">Posts</a> <a id="to-xml" href="/legacy/rss.xml" download="rss.xml">Old feed</a>')
 };
 
 interface History {
@@ -92,7 +92,7 @@ describe.skipIf(!browserInstalled)('a visitor’s journey through the preview fr
       window.addEventListener('message', (e) => {
         if (!e.data || e.data.sessionId !== 'so-test') return;
         if (e.data.type === 'history') window.latest = e.data.payload;
-        if (e.data.type === 'externalLink') (window.external_ ??= []).push(e.data.payload.href);
+        if (e.data.type === 'feed' || e.data.type === 'externalLink') (window.feeds ??= []).push(e.data.type + ' ' + JSON.stringify(e.data.payload));
         if (e.data.type === 'runtimeError') window.errors.push(e.data.payload.message), window.errorReports.push(e.data.payload);
         if (e.data.type === 'ready') e.source.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'mode', payload: { mode: window.mode } }, '*');
       });
@@ -142,14 +142,15 @@ describe.skipIf(!browserInstalled)('a visitor’s journey through the preview fr
     expect(services.forward).toBeNull();
   }, 30000);
 
-  it('opens the site’s RSS feed in the browser, staying on the page (#3139)', async () => {
+  it('stays on the page for a link to one of the site’s RSS feeds, and says so (#3139)', async () => {
     await fresh();
     await follow('to-about');
     await reported('/about/');
     await follow('to-services');
     await reported('/services/');
-    for (const id of ['to-feed', 'to-feed-tab']) await follow(id);
-    await expect.poll(() => page.evaluate<string[] | undefined>('window.external_')).toEqual([`${SITE}/rss.xml`, `${SITE}/rss.xml`]);
+    for (const id of ['to-feed', 'to-feed-tab', 'to-xml']) await follow(id);
+    // Another XML file of the site's own is not one of its feeds: it is a download, as before.
+    await expect.poll(() => page.evaluate<string[] | undefined>('window.feeds')).toEqual(['feed {"path":"/rss.xml"}', 'feed {"path":"/rss/posts.xml"}']);
     expect((await latest())!.address).toBe('/services/');
     expect(await frame().evaluate<string>('location.pathname')).toBe('/services/');
   }, 30000);
