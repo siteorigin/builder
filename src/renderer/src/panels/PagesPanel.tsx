@@ -1496,6 +1496,21 @@ function saveIndexOpen(dir: string, collectionId: string, open: boolean) {
 }
 
 /**
+ * Scrolls the list so index settings just opened under `toggle` show as far as there is room (#3100): opened at the foot
+ * of the list they ran on out of sight, under Get started when the card is open. It scrolls no further than keeps the
+ * toggle itself in view at the top, so settings taller than the list show from their start, under what opened them.
+ */
+function revealOpened(toggle: HTMLElement, region: HTMLElement) {
+  const port = region.closest<HTMLElement>('.panel-body');
+  if (!port) return;
+  // The scrollport inside the list's border (a hairline above it while Find shows).
+  const top = port.getBoundingClientRect().top + port.clientTop;
+  const by = Math.min(region.getBoundingClientRect().bottom - (top + port.clientHeight), toggle.getBoundingClientRect().top - top);
+  if (by <= 0) return;
+  port.scrollBy({ top: by, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
+/**
  * How a collection's index and category archives list its published entries: which ready-made layout they take, or the
  * index's own design (with a way to see it in the preview, as visitors get it, and to design it), how many to a page,
  * whether each category has an archive of its own, and what the index tells search engines and link previews
@@ -1616,10 +1631,20 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
     </button>
   );
   const dataNote = <p className="pages-collection-note">Its entries show in lists on other pages, with no pages of their own.</p>;
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  // Set when the author opens the settings, so only that brings them into view, never settings remembered open.
+  const opening = useRef(false);
   const toggle = () => {
+    opening.current = !expanded;
     setExpanded(!expanded);
     saveIndexOpen(dir, id, !expanded);
   };
+  useLayoutEffect(() => {
+    if (!opening.current) return;
+    opening.current = false;
+    const region = document.getElementById(regionId);
+    if (expanded && toggleRef.current && region) revealOpened(toggleRef.current, region);
+  }, [expanded, regionId]);
   return (
     <li className={`pages-collection${open ? ' open' : ''}`} aria-current={open ? 'true' : undefined}>
       <span className="pages-collection-glyph">
@@ -1660,7 +1685,7 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
               Edit layout
             </button>
             {indexed ? (
-              <button className="btn btn-sm btn-ghost pages-collection-toggle" aria-expanded={expanded} aria-controls={regionId} aria-label={`Index settings of ${name}`} onClick={toggle}>
+              <button ref={toggleRef} className="btn btn-sm btn-ghost pages-collection-toggle" aria-expanded={expanded} aria-controls={regionId} aria-label={`Index settings of ${name}`} onClick={toggle}>
                 <ChevronRight aria-hidden="true" />
                 Index settings
               </button>
