@@ -114,6 +114,20 @@ describe('the Endpoints panel', () => {
     expect(await c.staticExportEndpoints(opening)).toEqual({ ok: true, routes: ['/api/search'], complete: true });
   });
 
+  it('says which public variables .env gives a value, for a static website’s publish, with Developer mode off and never a value (#3041)', async () => {
+    await updateSettings({ developerMode: false });
+    const { c, dir, opening } = await opened();
+    // None declared: nothing to review, and .env is not needed.
+    expect(await c.publicEnv(opening)).toEqual({ ok: true, variables: [] });
+    writeFileSync(join(dir, 'src/env-names.json'), JSON.stringify(['CRM_KEY', 'PUBLIC_MAP_KEY', 'PUBLIC_FEED_URL', 'PUBLIC_MADE']));
+    writeFileSync(join(dir, '.env'), 'CRM_KEY=sk_live_secret\nPUBLIC_MAP_KEY=pk_123\nPUBLIC_MADE=${CRM_KEY}\n');
+    const r = await c.publicEnv(opening);
+    // Only the public ones, in order; one made from another variable is never built in, so it has no value here.
+    expect(r).toEqual({ ok: true, variables: [{ name: 'PUBLIC_MAP_KEY', local: true }, { name: 'PUBLIC_FEED_URL', local: false }, { name: 'PUBLIC_MADE', local: false }] });
+    expect(JSON.stringify(r)).not.toMatch(/sk_live_secret|pk_123|CRM_KEY/);
+    expect(await c.publicEnv('another opening')).toEqual({ ok: false, message: 'No project is open.' });
+  });
+
   it('names the project’s own server hook beside the endpoints, never the generated one every site has (#2798)', async () => {
     await updateSettings({ developerMode: false });
     const { c, dir, opening } = await opened();

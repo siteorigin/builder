@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadEnv, resolveConfig } from 'vite';
 import { dotenvNames, ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, isPublicEnvName, LOCAL_ENV_FILE, readEnvNames, setDotenv } from '@shared/endpoint-env';
-import { changeEndpointVariable, publicEnvAlias, readEndpointEnvironment, readLocalEnvValue } from '../../src/main/project/endpoint-env';
+import { changeEndpointVariable, publicEnvAlias, readEndpointEnvironment, readLocalEnvValue, readPublicEnvValues } from '../../src/main/project/endpoint-env';
 import { copyProjectSource } from '../../src/main/export';
 import { snapshotPlace } from '../../src/main/project/snapshot-inventory';
 import { isPrivateFileName } from '../../src/main/project/private-files';
@@ -87,6 +87,27 @@ describe('a variable’s name and value', () => {
     const read = loadEnv('development', dir, '');
     for (const name of ['PRICE', 'TRAIL']) expect(await readLocalEnvValue(dir, name), name).toBe(read[name]);
     for (const name of ['REF', 'BARE']) await expect(readLocalEnvValue(dir, name), name).rejects.toThrow(/made from another variable/);
+  });
+
+  it('reads the public variables a static website is built with, once, and never a private one (#3041)', async () => {
+    const dir = temp();
+    // No public names: .env is not read at all, even one that couldn't be.
+    mkdirSync(join(dir, LOCAL_ENV_FILE));
+    expect(await readPublicEnvValues(dir, ['CRM_KEY'])).toEqual({ values: {}, missing: [] });
+    rmSync(join(dir, LOCAL_ENV_FILE), { recursive: true });
+    // No .env: every public one is missing.
+    expect(await readPublicEnvValues(dir, ['PUBLIC_A', 'CRM_KEY', 'PUBLIC_A'])).toEqual({ values: {}, missing: ['PUBLIC_A'] });
+    writeFileSync(join(dir, LOCAL_ENV_FILE), "CRM_KEY=sk_live\nPUBLIC_A=https://api.example.com/v1\nPUBLIC_COST='cost\\$10'\nPUBLIC_EMPTY=\nPUBLIC_REF=${CRM_KEY}\nPUBLIC_UNASKED=x\n");
+    expect(await readPublicEnvValues(dir, ['CRM_KEY', 'PUBLIC_A', 'PUBLIC_COST', 'PUBLIC_EMPTY', 'PUBLIC_REF', 'PUBLIC_GONE', 'public_a'])).toEqual({
+      values: { PUBLIC_A: 'https://api.example.com/v1', PUBLIC_COST: 'cost$10', PUBLIC_EMPTY: '' },
+      missing: ['PUBLIC_REF', 'PUBLIC_GONE']
+    });
+    // Never through a link.
+    const elsewhere = temp();
+    writeFileSync(join(elsewhere, 'secrets'), 'PUBLIC_A=x\n');
+    rmSync(join(dir, LOCAL_ENV_FILE));
+    symlinkSync(join(elsewhere, 'secrets'), join(dir, LOCAL_ENV_FILE));
+    await expect(readPublicEnvValues(dir, ['PUBLIC_A'])).rejects.toThrow(/link/);
   });
 
   it('never reads a value through a link, or from a .env too large to read', async () => {
