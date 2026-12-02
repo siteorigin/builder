@@ -464,6 +464,27 @@ describe('connecting a collection to an external source', () => {
     expect(await test({ ...base, mapping: { externalId: 'vendor_uuid', title: 'company_title' } })).toMatchObject({ ok: true, total: 4, raw: first });
   });
 
+  it('names the terms the records name that a grouping lacks, never one of the user’s secrets (#3038)', async () => {
+    const dishes = [
+      { id: 1, name: 'Soup', course: 'Starters' },
+      { id: 2, name: 'Pie', course: 'Mains' },
+      { id: 3, name: 'Tart', course: 'starters' },
+      // Past the records a Test shows, and from secrets this source is never sent.
+      { id: 4, name: 'Cake', course: SECRET },
+      { id: 5, name: 'Fudge', course: `Spiced ${SECRET} and more words past what is said whole` },
+      { id: 6, name: 'Salad', course: 'Sides' }
+    ];
+    const api = await server(() => ({ json: dishes }));
+    const { s, test } = await setup();
+    const made = await s.apply({ operations: [{ type: 'collection.createTerm', collectionId: 'team', taxonomyId: 'categories', label: 'Starters' }] as EditOperation[] }, { label: 'Add a course' });
+    expect(made.error?.message).toBeUndefined();
+    const failed = await test({ sourceId: 'menu', name: 'Menu', adapter: 'rest', collectionId: 'team', config: { url: api.origin }, mapping: { externalId: 'id', title: 'name', terms: { categories: 'course' } } });
+    expect(failed).toMatchObject({ ok: false, code: 'invalid', raw: dishes.slice(0, 3) });
+    const message = failed.ok === false ? failed.message : '';
+    expect(message).toBe('“Menu” could not be tested: the source sent records that cannot be entries (the categories grouping is missing “Mains”, “[secret]”, “Sides” and 1 more, named at course from record 2: add them in Content, then sync again).');
+    expect(message).not.toContain(SECRET.slice(0, 8));
+  });
+
   it('never shows the records a failed Test read when they hold one of the user’s secrets (#2247)', async () => {
     for (const echoed of [{ vendor_uuid: 'v-1', [SECRET]: 'echoed as a key' }, { vendor_uuid: 'v-1', note: `echoed ${SECRET} as a value` }]) {
       const api = await server(() => ({ json: [echoed] }));
