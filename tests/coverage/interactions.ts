@@ -2735,6 +2735,21 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'Duplicate as draft and Delete in a post’s menu are never chosen by a test', owner: 'posts' }]
   },
   {
+    id: 'posts.copy-markdown',
+    area: 'posts',
+    intent: 'Copy an article as Markdown with its front matter (#3034)',
+    start: 'A blog with a post open in the writer, a post’s options open in Content',
+    routes: ['item:Posts:Copy as Markdown'],
+    outcome: 'The open post is saved first and copied as it is on screen, or nothing is copied and a notice says why; the copy has YAML front matter in the keys the Markdown folder import reads, links as site paths, pictures as their captions or descriptions, and the notice says image files are not included',
+    scenario: 'unit fixtures · none',
+    proof: [
+      { test: 'tests/unit/post-create-typing-browser.test.ts', kind: 'unit', step: 'saves what is typed in the open post before copying it as Markdown (#3034)' },
+      { test: 'tests/unit/post-create-typing-browser.test.ts', kind: 'unit', step: 'copies nothing while the open post has a change it could not save (#3034)' },
+      { test: 'tests/unit/entry-markdown.test.ts', kind: 'unit' }
+    ],
+    gaps: []
+  },
+  {
     id: 'posts.publish',
     area: 'posts',
     intent: 'Publish a post, backdated if need be, and set how it shows in search and shared links',
