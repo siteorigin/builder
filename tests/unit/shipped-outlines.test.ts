@@ -49,12 +49,10 @@ const LEFT_OUT: Record<string, string[]> = {
  * pages and entries, a featured card, the tabs' labels, and the toggle's prices with their periods' labels.
  */
 const UNMARKED: Record<string, string[]> = {
-  'content.article': ['article.title', 'article.dateLabel', 'article.byline', 'article.excerpt'],
   'features.bento': ['featured.title', 'featured.description', 'featured.linkLabel'],
   'tabs.showcase': ['tabs.label'],
   'pricing.toggle': ['monthlyLabel', 'plans.monthlyPrice', 'plans.monthlyNote', 'annualLabel', 'plans.annualPrice', 'plans.annualNote'],
   'content.pages': ['items.title', 'items.description'],
-  'content.news': ['items.title', 'items.dateLabel', 'items.byline', 'items.excerpt'],
   'blog.featured': ['items.category', 'items.title', 'items.dateLabel', 'items.byline', 'items.excerpt'],
   'blog.grid': ['items.category', 'items.title', 'items.dateLabel', 'items.byline', 'items.excerpt'],
   'blog.list': ['items.category', 'items.title', 'items.dateLabel', 'items.byline', 'items.excerpt']

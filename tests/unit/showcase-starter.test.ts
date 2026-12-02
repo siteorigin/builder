@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AssetRecord, InstanceNode, NodeTree, ProjectState } from '@shared/types';
-import { getTheme, isRetiredComponent, listThemes } from '@catalogue/index';
+import { getTheme, listThemes } from '@catalogue/index';
 import { STARTERS, STARTER_ASSETS, createStarterState, starterProblem, starterTakesSamples } from '@catalogue/starters';
 import { showcaseKind, showcasePages } from '@catalogue/showcase';
 import { validateState } from '@engine/validate';
@@ -46,7 +46,7 @@ describe('Component showcase starter', () => {
   });
 
   for (const theme of shipped)
-    it(`places every component ${theme.name} ships exactly once outside Home, less the retired article sections`, () => {
+    it(`places every component ${theme.name} ships exactly once outside Home`, () => {
       const s = createStarterState('showcase', 'Showcase', false, theme.id);
       const home = s.site.homePageId;
       const outside = [
@@ -56,8 +56,7 @@ describe('Component showcase starter', () => {
         ...componentIds(s, placed(s.site.shell.header)),
         ...componentIds(s, placed(s.site.shell.footer))
       ];
-      // The Article header and News list show dated article pages, which nothing makes any more (#2318).
-      expect(outside.sort()).toEqual(theme.components.map((c) => c.componentId).filter((id) => !isRetiredComponent(id)).sort());
+      expect(outside.sort()).toEqual(theme.components.map((c) => c.componentId).sort());
       // Home has a few of the strongest sections of its own.
       expect(placed(s.pages[home]).length).toBeGreaterThanOrEqual(3);
       expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
@@ -98,14 +97,10 @@ describe('Component showcase starter', () => {
 
   // News is posts (#2318): the showcase's sample news is its sample posts, never dated article pages.
   for (const theme of shipped)
-    it(`makes no dated article page for ${theme.name}, and places neither article section`, () => {
+    it(`makes no dated article page for ${theme.name}, and shows Posts sections alone on its Blog page`, () => {
       const s = createStarterState('showcase', 'Showcase', false, theme.id);
       expect(Object.values(s.pages).filter((p) => p.article)).toEqual([]);
-      expect(Object.values(s.pages).flatMap((p) => componentIds(s, placed(p))).filter((id) => isRetiredComponent(id))).toEqual([]);
-      const shown = showcasePages(theme.id).flatMap((p) => p.components.map((c) => c.componentId));
-      expect(shown).not.toContain('content.news');
-      expect(shown).not.toContain('content.article');
-      expect(shown).toContain('content.text');
+      expect(showcasePages(theme.id).find((p) => p.kind === 'blog')!.components.map((c) => c.componentId)).toEqual(['blog.featured', 'blog.grid', 'blog.list']);
     });
 
   it('fills empty images, galleries and carousels with the sample photos when asked, and generates', () => {
@@ -224,8 +219,7 @@ describe('Component showcase starter', () => {
     expect(kind('shell.header')).toBeNull();
     expect(kind('block.stat')).toBe('blocks');
     expect(kind('layout.split')).toBe('blocks');
-    expect(kind('content.article')).toBe('blog');
-    expect(kind('content.news')).toBe('blog');
+    expect(kind('blog.grid')).toBe('blog');
     expect(kind('pricing.toggle')).toBe('pricing');
     expect(kind('tabs.showcase')).toBe('features');
     expect(kind('content.media')).toBe('content');
