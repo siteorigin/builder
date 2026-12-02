@@ -56,7 +56,7 @@ import { answersUnavailable, CLOUDFLARE_PASSWORD_COST, holdingMode, holdingNoind
 import { answerMaintenanceOnNode, answerMaintenanceOnWorker, builtAppDir, MaintenanceBuildError, unansweredMaintenance } from './maintenance';
 import { firstScriptFile, PASSWORD_CONFIG_FILE, PasswordBuildError, protectNodeServer, SESSION_COOKIE, SESSION_SECONDS, sessionValue, unlockedAddress } from './password-gate';
 import { PAGES_GATE_FILE, PAGES_SERVER_FILES, protectPagesSite, protectWorkerSite, rewriteRule } from './password-gate-worker';
-import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, writeHandoverPublication, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, nameExportedProject, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, sourcePathKept, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, writeHandoverPublication, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, nameExportedProject, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, sourcePathKept, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerEnvNames, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, readState, stateToDocs, type DamagedFile } from './project/documents';
@@ -11389,6 +11389,10 @@ export class Controller {
     if (!(await s.stillOwner())) return { ok: false, message: s.readOnly?.reason ?? READ_ONLY, warnings: [] };
     // Called off meanwhile (#1413, #1891), no build starts; one under way is stopped, its worker ended.
     if ((off = calledOff())) return off;
+    // The variables the site's endpoints declare (#3055), read before the build can touch the staged copy: a Node.js
+    // server names them in its README, its .env.example and the note on how to start it. Names only, never .env. Held,
+    // it has no endpoints of the author's own to read them.
+    const envNames = runsOnNode(live.site) && !opts.deploy && !holding ? await nodeServerEnvNames(project) : [];
     job?.stage({ phase: 'build' });
     // A full site (#2522, #2524) is built with the host's own SvelteKit adapter (hostingServerBuilder) in place of
     // adapter-node, then checked below as every website is, in the folders that adapter writes, and handed over with
@@ -11724,7 +11728,7 @@ export class Controller {
     // packages its server code imports, and their lockfile) are checked as published ones are, for an address with a
     // password or token in it.
     if (node) {
-      const problem = await writeNodeServerFiles(out, live, project, locked);
+      const problem = await writeNodeServerFiles(out, live, project, locked, envNames);
       if (problem) return { ok: false, message: problem, warnings: warnings() };
       for (const name of ['package.json', 'package-lock.json']) {
         const file = join(out, name);
@@ -11768,7 +11772,7 @@ export class Controller {
     if (measured && this.session === s) this.performanceReports.set(s, { report: measured, epoch: snap.epoch });
     // How the host shows the not-found page, or how a Node.js server starts, is guidance, not a warning: it goes beside
     // the notes, never among them.
-    const hosting = node ? nodeServerHostNote(locked) : notFoundHostNote(basePath(state), (holding ? [] : notFoundLanguageSections(state)).map((section) => section.route), rootFiles);
+    const hosting = node ? nodeServerHostNote(locked, envNames) : notFoundHostNote(basePath(state), (holding ? [] : notFoundLanguageSections(state)).map((section) => section.route), rootFiles);
     const exportedAt = new Date().toISOString();
     this.exportPaths.add(dest);
     // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
