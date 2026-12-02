@@ -2920,6 +2920,11 @@ describe('publishing over what a site serves (#2656)', () => {
     theirs(host);
     host.sites.push({ id: 'site-twin', name: 'old-bookshop', accountId: 'team_empty', kind: 'site', url: 'https://old-bookshop-2.netlify.app/' });
     expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
+    // The name and account the note gives, at another address than its own, listed and live: perhaps another site
+    // that took the name since.
+    ({ c, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', accountName: 'Bookshop team', url: 'https://bookshop-before.netlify.app/' }));
+    theirs(host);
+    expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
   });
 
   it('chooses the same site again the other way without asking, as it serves this project’s last publish', async () => {

@@ -9318,7 +9318,7 @@ export class Controller {
         if (!own && o.replaceLive !== live.deployId) {
           // Or the site the handover note names (#3070): what its author published there is this website, handed on
           // without the deploy record, which stays with the folder it was written in. Chosen without asking.
-          const handedOver = await this.handedOverSite(s, access, t as HostingBinding);
+          const handedOver = await this.handedOverSite(s, access, t as HostingBinding, live.url);
           if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
           if (!handedOver) return Controller.liveAsked('live-elsewhere', t.siteName!, live);
         }
@@ -9362,9 +9362,10 @@ export class Controller {
    * Whether `t` is the site the open project's handover note says it was published to (#2655, #3070): the one that note
    * names among the sites the connection reaches now, found as the host's list in the editor finds it (publishedSiteIn),
    * by the host's own names and address rather than what the editor sent. Any doubt (no note, another name, the same
-   * name twice, a list that could not be read) is no.
+   * name twice, an address the note gives that neither the listed site nor what it serves now (`liveUrl`) has, a list
+   * that could not be read) is no.
    */
-  private async handedOverSite(s: ProjectSession, access: { adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; secrets: string[] }, t: Pick<HostingBinding, 'provider' | 'accountId' | 'kind' | 'siteId' | 'siteName'>): Promise<boolean> {
+  private async handedOverSite(s: ProjectSession, access: { adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; secrets: string[] }, t: Pick<HostingBinding, 'provider' | 'accountId' | 'kind' | 'siteId' | 'siteName'>, liveUrl: string | null | undefined): Promise<boolean> {
     const published = handoverPublicationOf(s.state.handover?.published);
     if (!published || published.provider !== t.provider || published.kind !== t.kind || published.siteName !== t.siteName) return false;
     try {
@@ -9372,7 +9373,17 @@ export class Controller {
       const sites = (Array.isArray(listed?.sites) ? listed.sites : []).map((site) => this.shownSite(access.adapter.id, site, access.secrets)).filter((site): site is HostingSite => !!site);
       const accounts = this.shownAccounts(access.adapter.id, listed?.accounts, access.secrets);
       const found = publishedSiteIn(published, t.provider, sites, new Map(accounts.map((a) => [a.id, a.name])));
-      return !!found && found.accountId === t.accountId && found.kind === t.kind && found.id === t.siteId;
+      if (!found || found.accountId !== t.accountId || found.kind !== t.kind || found.id !== t.siteId) return false;
+      // Another address than the note's, listed and live: perhaps another site that took the name since, so it is asked about.
+      const host = (url: string | null | undefined) => {
+        try {
+          return url ? new URL(url).host : '';
+        } catch {
+          return '';
+        }
+      };
+      const now = [host(found.url), host(liveUrl)].filter(Boolean);
+      return !published.url || now.length === 0 || now.includes(host(published.url));
     } catch {
       return false;
     }
