@@ -185,6 +185,11 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   settleGoneNow.current = settleGone;
   const connectedNow = useRef(connected);
   connectedNow.current = connected;
+  // Each time a publish of the way shown is held as refused: a list asked before it says nothing of it (#3073).
+  const refusals = useRef(0);
+  const wasRefused = useRef(false);
+  if (refusedHost && !wasRefused.current) refusals.current++;
+  wasRefused.current = refusedHost;
   const workspace = () => getState().snapshot?.workspaceKey;
 
   useEffect(
@@ -228,6 +233,10 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   /** Read the account's Pages projects and Workers, in place of any read still on its way. */
   const list = useCallback(async () => {
     const n = ++lists.current;
+    const refusalsSeen = refusals.current;
+    // Asked since a publish found the target gone: the target this read is of, as it was asked.
+    const asked = goneAsked.current;
+    const askedOf = bindingNow.current;
     // A token being connected stays the panel's business until it is answered.
     setBusy((b) => (b === null || b === 'list' ? 'list' : b));
     setProblem('');
@@ -250,14 +259,14 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       // try it again, unless Cloudflare still says the token may not use that way's target's kind in its account (the
       // effect below then holds it).
       // Only for targets that publish with the account listed (#2653): another account's say nothing of them.
-      for (const m of HOSTING_PUBLISH_MODES) if (boundNow.current[m]?.connectionId === r.connectionId && !deniedFor(r.accounts, boundNow.current[m])) setRefusedNow(false, m);
+      // Never a refusal held since the read was asked: Cloudflare refused the token after it.
+      if (refusals.current === refusalsSeen) for (const m of HOSTING_PUBLISH_MODES) if (boundNow.current[m]?.connectionId === r.connectionId && !deniedFor(r.accounts, boundNow.current[m])) setRefusedNow(false, m);
       // Read since a publish found the target gone: this list says whether it was deleted, unless the token may not read
       // that kind of target in its account.
-      const asked = goneAsked.current;
-      const deleted = asked && bindingNow.current ? goneFromList(bindingNow.current, r) : null;
-      if (asked && deleted !== null) {
+      const deleted = asked && askedOf && goneAsked.current === asked ? goneFromList(askedOf, r) : null;
+      if (asked && askedOf && deleted !== null) {
         goneAsked.current = null;
-        settleGoneNow.current?.(asked, deleted);
+        settleGoneNow.current?.(asked, deleted, askedOf.id);
       }
       // Both kinds are kept: the way the website goes out picks which are shown.
       setSites(r.sites.filter((s) => s.kind === 'pages' || s.kind === 'worker'));
@@ -297,6 +306,13 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     goneAsked.current = goneReport ?? null;
     if (goneReport && connectedNow.current) void list();
   }, [goneReport, list]);
+  // A publish refused or found its target gone: the account it publishes with is the one shown, with what it can do.
+  const stopped = refusedHost || !!goneReport;
+  useEffect(() => {
+    if (stopped) who.choose('');
+  }, [stopped]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Another account shown: a token typed to replace one is not that account's.
+  useEffect(() => setReplacing(false), [connectionId]);
 
   // Where the handover note says the project was published (#2655): shown first, or said to be missing.
   const handover = useStore((s) => s.snapshot?.state.handover);
@@ -319,6 +335,9 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const staticDenied = deniedFor(accounts, withShown(bindings.static));
   const fullDenied = deniedFor(accounts, withShown(bindings.full));
   const refused = refusedHost && !!binding && !!connectionId && binding.connectionId === connectionId;
+  // Refused for a publish, rather than held while the token may not use the target's kind in its account (whose note
+  // says what to add): said in the account row, with what fixes it. The target's account, not the one shown.
+  const refusedRow = refused && !accounts?.find((a) => a.id === binding.accountId)?.denied?.includes(binding.kind);
   useEffect(() => {
     if (staticDenied) setRefusedNow(true, 'static');
     if (fullDenied) setRefusedNow(true, 'full');
@@ -542,8 +561,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
         title={k.product}
         statusTestId="cloudflare-connection"
         connected={connected && !replacing}
-        refused={refused && !denied}
-        status={!connected ? 'Not connected' : refused && !denied ? `Cloudflare refused the saved ${method === 'oauth' ? 'sign-in' : 'token'}` : who.accounts.length > 1 ? connectedAs(who) : accountName ? (accounts && accounts.length > 1 ? `Connected · ${accounts.length} accounts` : `Connected to ${accountName}`) : 'Connected'}
+        refused={refusedRow}
+        status={!connected ? 'Not connected' : refusedRow ? `Cloudflare refused the saved ${method === 'oauth' ? 'sign-in' : 'token'}` : who.accounts.length > 1 ? connectedAs(who) : accountName ? (accounts && accounts.length > 1 ? `Connected · ${accounts.length} accounts` : `Connected to ${accountName}`) : 'Connected'}
         detail={
           method && signIn && (
             <span className="faint" data-testid="cloudflare-method">
@@ -679,7 +698,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
             </div>
           ) : sites === null ? (
             // Read once on connecting: one that failed keeps the way to read them again beside what it said.
-            problem && !busy ? (
+            problem && !busy && !refusedRow ? (
               <div className="host-panel-actions">
                 <button type="button" className="btn" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && void list()}>
                   <RefreshCw size={13} aria-hidden /> Try again
@@ -710,13 +729,13 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
             </p>
           )}
           {problem && <HostProblem testId="cloudflare-problem">{problem}</HostProblem>}
-          {problem && refusedHere && !(refused && !denied) && (
+          {problem && refusedHere && !refusedRow && (
             <div className="host-connect-links">
               <HostLink url={CLOUDFLARE_TOKEN_URL}>Open API tokens in Cloudflare</HostLink>
             </div>
           )}
           {/* A publish's refusal is said once, in the account row above (#3073), with what fixes it here. */}
-          {refused && !denied && (
+          {refusedRow && (
             <div className="host-panel-actions host-panel-refused">
               {/* A browser sign-in is never replaced by a token: signed out, and signed in again, instead. */}
               {method !== 'oauth' && (

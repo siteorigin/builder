@@ -964,7 +964,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
           done += bySha.get(sha)!.length;
           request.onProgress?.(done, total);
         } catch (e) {
-          fail(e);
+          // A file's upload names no project: one it can't find says nothing of the project being gone (#3073).
+          fail(e instanceof VercelHttpError && e.status === 404 ? new HostingError('failed', 'Vercel could not take a file of the website (error 404). Try again in a few minutes.') : e);
         }
       }
     };

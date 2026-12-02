@@ -183,22 +183,29 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   /** Read the sites; `retry`: Try again, whose answer says whether Netlify takes a token it refused again. */
   const load = useCallback(async (retry = false) => {
     const n = ++reads.current;
+    // Asked since a publish found the target gone: the target this read is of, as it was asked.
+    const asked = goneAsked.current;
+    const askedOf = bindingNow.current;
     setLoading(true);
     const r = await api.project.hostingListSites('netlify', connectionId).catch(() => null);
     if (!mounted.current || n !== reads.current) return;
     setLoading(false);
     if (r?.ok) {
-      // Taken again: a publish with it is no longer held, and nothing of its refusal is left.
-      if (retry && connectionId) refuseFor(connectionId, false);
+      // Taken again: a publish with it to a team it still reads is no longer held, and nothing of its refusal is left.
+      if (retry && connectionId) {
+        for (const m of HOSTING_PUBLISH_MODES) {
+          const b = bindingsNow.current[m];
+          if (b?.connectionId === connectionId && r.accounts.some((a) => a.id === b.accountId)) setRefused(false, m);
+        }
+        setReplacing(false);
+      }
       // Read since a publish found the target gone: this list says whether it was deleted, and a site made here is not
       // kept listed once it is.
-      const asked = goneAsked.current;
-      const b = bindingNow.current;
-      const deleted = asked && b ? goneFromList(b, r) : null;
-      if (asked && deleted !== null) {
+      const deleted = asked && askedOf && goneAsked.current === asked ? goneFromList(askedOf, r) : null;
+      if (asked && askedOf && deleted !== null) {
         goneAsked.current = null;
-        if (deleted) made.current = made.current.filter((m) => m.id !== b!.siteId);
-        settleGoneNow.current?.(asked, deleted);
+        if (deleted) made.current = made.current.filter((m) => m.id !== askedOf.siteId);
+        settleGoneNow.current?.(asked, deleted, askedOf.id);
       }
       // A site made here that the list does not have yet keeps the connection it was made with.
       rowsWith.current = new Map([...made.current.map((s): [string, string | undefined] => [`${s.accountId} ${s.id}`, rowsWith.current.get(`${s.accountId} ${s.id}`)]), ...r.sites.map((s): [string, string | undefined] => [`${s.accountId} ${s.id}`, r.connectionId])].filter((e): e is [string, string] => !!e[1]));
@@ -245,6 +252,13 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     goneAsked.current = goneReport ?? null;
     if (goneReport && connected) void loadRef.current();
   }, [goneReport]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A publish refused or found its target gone: the account it publishes with is the one shown, with what it can do.
+  const stopped = refusedHost || !!goneReport;
+  useEffect(() => {
+    if (stopped) who.choose('');
+  }, [stopped]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Another account shown: a token typed to replace one is not that account's.
+  useEffect(() => setReplacing(false), [connectionId]);
 
   // Where the focus goes once the control that had it is gone, if the author has not moved it elsewhere.
   const root = useRef<HTMLDivElement>(null);

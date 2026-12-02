@@ -16,7 +16,7 @@ import { handoverPublication } from '@shared/handover-note';
 import { websiteFormNotes, websiteTrees } from '@engine/validate';
 import { publishedState } from '@generator/index';
 import { api, getState, useStore } from '../store';
-import { cancelHostingRun, forgetHostingOutcome, heldGone, hostingRunBusy, keepOutcome, keptOutcome, keptRefusal, nextReport, settleHeldGone, publishModeOf, releaseDialogRun, startHostingRun, targetChanges, targetPublishable, type GoneTarget, type HostingRunView, type PublishOutcome, type ShownOutcome } from '../lib/hosting-run';
+import { cancelHostingRun, forgetHostingOutcome, heldGone, hostingRunBusy, keepOutcome, keptOutcome, keptRefusal, nextReport, releaseHeldGone, settleHeldGone, publishModeOf, releaseDialogRun, startHostingRun, targetChanges, targetPublishable, type GoneTarget, type HostingRunView, type PublishOutcome, type ShownOutcome } from '../lib/hosting-run';
 import { openEditorDestination } from '../lib/open-destination';
 import { openSiteSettings, siteSectionShown, siteSettingsGroups, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { Segmented } from '../components/ui';
@@ -84,7 +84,7 @@ export interface HostPanelProps {
    */
   gone?: GoneTarget | null;
   /** Say what a list read since the publish found of the target it stopped at: deleted, or still there. */
-  settleGone?(report: string, deleted: boolean): void;
+  settleGone?(report: string, deleted: boolean, bindingId: string): void;
 }
 
 export type { GoneTarget };
@@ -257,7 +257,7 @@ export interface HostingState {
   dismiss(): void;
   /** The target of the way the website goes out, when a publish found its host no longer has it (#3073): Publish waits. */
   gone: GoneTarget | null;
-  settleGone(report: string, deleted: boolean): void;
+  settleGone(report: string, deleted: boolean, bindingId: string): void;
 }
 
 /**
@@ -439,6 +439,8 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
           setOutcome((o) => (o?.mode && target && o.mode !== target.mode ? o : null));
           forgetHostingOutcome();
           if (target) setRefused(target.provider, false, target.mode);
+          // Chosen again, a target a publish found gone (re-created under the same name, say) is published to (#3073).
+          if (r.binding && releaseHeldGone(r.binding.id)) regone((n) => n + 1);
           // Read again, in place of any read still on its way, which would bring the target as it was.
           void refresh();
         }
@@ -484,8 +486,8 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
    * goes to it again; or deleted, said on the target card where another is chosen, in place of the stop's own message,
    * which could only say it was gone or out of reach.
    */
-  const settleGone = useCallback((report: string, deleted: boolean) => {
-    if (!settleHeldGone(report, deleted)) return;
+  const settleGone = useCallback((report: string, deleted: boolean, bindingId: string) => {
+    if (!settleHeldGone(report, deleted, bindingId)) return;
     regone((n) => n + 1);
     if (!deleted) return;
     setOutcome((o) => (o?.report === report ? null : o));

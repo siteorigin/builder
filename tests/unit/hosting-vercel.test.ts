@@ -369,6 +369,9 @@ describe('Vercel: projects', () => {
     const listed = await adapterFor(net).listSites(TOKEN);
     expect(listed.partial).toBe(true);
     expect(listed.sites.filter((s) => s.accountId === 'team_sam')).toHaveLength(100);
+    // Exactly a hundred pages, the last with nothing after it: every one read.
+    net.projects.team_sam!.pop();
+    expect((await adapterFor(net).listSites(TOKEN)).partial).toBeUndefined();
   });
 
   it('lists every page of projects in every account, with its production address, and every account, projects or not', async () => {
@@ -711,6 +714,11 @@ describe('Vercel: deploying', () => {
     expect(await rejection(adapterFor(refused).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringContaining('File too large') });
     // Nothing was asked for after the refusal: no deployment was made.
     expect(refused.deployments.size).toBe(0);
+
+    // A file Vercel can't find names no project: never said as the project being gone (#3073).
+    const lostFile = fakeVercel();
+    lostFile.intercept = (r) => (r.path === '/v2/files' ? { status: 404, json: { error: { code: 'not_found' } } } : undefined);
+    expect(await rejection(adapterFor(lostFile).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringContaining('error 404') });
   });
 
   it('says a file changed after it was checked, and uploads none of it', async () => {

@@ -12,6 +12,8 @@ const listed = (sites: { id: string; accountId: string; kind: 'worker' | 'pages'
 describe('goneFromList (#3073)', () => {
   it('says deleted when the account is read with the same connection and no longer has the target', () => {
     expect(goneFromList(worker, listed([{ id: 'studio-site', accountId: 'acc-a', kind: 'pages' }]))).toBe(true);
+    // Another Worker in the same account is not it.
+    expect(goneFromList(worker, listed([{ id: 'studio-jobs', accountId: 'acc-a', kind: 'worker' }]))).toBe(true);
   });
 
   it('says still there when the account still has it', () => {

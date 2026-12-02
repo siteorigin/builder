@@ -4016,6 +4016,24 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|rolled/);
     });
 
+    it('keeps a refused token held when a list asked before the refusal answers after it (#3073)', async () => {
+      // The list read on opening, still on its way as the publish is refused.
+      await open({ setup: CF_BOUND + ' window.__cf.hold.list = true;' });
+      await expect.poll(() => page.evaluate('(window.__cf.held.list ?? []).length')).toBe(1);
+      await page.evaluate('window.__cf.hold.list = false');
+      await cfStopped(CF_REFUSED);
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token');
+      await page.evaluate('window.__cf.release.list()');
+      await expect.poll(() => page.evaluate('window.__cf.held.list.length')).toBe(1);
+      // Read before Cloudflare refused it, the list says nothing of the token now.
+      await new Promise((r) => setTimeout(r, 200));
+      expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token');
+      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      // Try again, asked since: it works again.
+      await host().getByRole('button', { name: 'Try again' }).click();
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    });
+
     it('drops a project Cloudflare deleted from the list and from Publish, opening the projects to choose another (#3073)', async () => {
       await open({ setup: CF_BOUND + " window.__cf.sites = [...window.__cf.sites, { id: 'shop-site', name: 'shop-site', accountId: 'acc-a', kind: 'pages', url: 'https://shop-site.pages.dev' }];" });
       await page.evaluate("window.__cf.sites = window.__cf.sites.filter((s) => !(s.accountId === 'acc-a' && s.id === 'studio-site'))");

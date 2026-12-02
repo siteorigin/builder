@@ -79,19 +79,28 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
   const load = useCallback(async (retry = false) => {
     if (!connectionId) return;
     const n = ++reads.current;
+    // Asked since a publish found the target gone: the target this read is of, as it was asked.
+    const asked = goneAsked.current;
+    const askedOf = bindingNow.current;
     setLoading(true);
     setProblem((p) => (p?.at === 'list' ? null : p));
     const r = await api.project.hostingListSites('vercel', connectionId).catch(() => null);
     if (n !== reads.current || !mounted.current) return;
     setLoading(false);
     if (r?.ok) {
-      // Taken again: a publish of each way whose target publishes with it is no longer held, nor its refusal said.
-      if (retry) for (const m of HOSTING_PUBLISH_MODES) if (bindingsNow.current[m]?.connectionId === r.connectionId) refusedNow.current(false, m);
-      const asked = goneAsked.current;
-      const deleted = asked && bindingNow.current ? goneFromList(bindingNow.current, r) : null;
-      if (asked && deleted !== null) {
+      // Taken again: a publish of each way whose target publishes with it, to a team it still reads (Vercel leaves out
+      // a team that refuses it), is no longer held, nor its refusal said.
+      if (retry) {
+        for (const m of HOSTING_PUBLISH_MODES) {
+          const b = bindingsNow.current[m];
+          if (b?.connectionId === r.connectionId && r.accounts.some((a) => a.id === b.accountId)) refusedNow.current(false, m);
+        }
+        setReplacing(false);
+      }
+      const deleted = asked && askedOf && goneAsked.current === asked ? goneFromList(askedOf, r) : null;
+      if (asked && askedOf && deleted !== null) {
         goneAsked.current = null;
-        settleGoneNow.current?.(asked, deleted);
+        settleGoneNow.current?.(asked, deleted, askedOf.id);
       }
       rowsWith.current = new Map(r.sites.map((s) => [`${s.accountId} ${s.id}`, r.connectionId]));
       setListed({ accounts: r.accounts, sites: r.sites });
@@ -108,6 +117,13 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
     goneAsked.current = goneReport ?? null;
     if (goneReport) void loadRef.current();
   }, [goneReport]);
+  // A publish refused or found its target gone: the account it publishes with is the one shown, with what it can do.
+  const stopped = refusedHost || !!goneReport;
+  useEffect(() => {
+    if (stopped) who.choose('');
+  }, [stopped]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Another account shown: a token typed to replace one is not that account's.
+  useEffect(() => setReplacing(false), [connectionId]);
   // Another account (or none): nothing listed with the one before is shown, and its projects are read.
   useEffect(() => {
     reads.current++;
@@ -169,8 +185,9 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
         setReplacing(false);
         focusNext.current = 'scope';
         setVerified('The token works.');
-        // A token Vercel had refused for a publish, replaced: the site can be published to again.
-        setRefused(false);
+        // A token Vercel had refused for a publish, replaced: a target that publishes with it can be published to again.
+        // Another account connected beside it says nothing of it.
+        for (const m of HOSTING_PUBLISH_MODES) if (r.connectionId && bindingsNow.current[m]?.connectionId === r.connectionId) refusedNow.current(false, m);
       }
       // Publish stays held until the shell shows the connection as it is now.
       await refresh();

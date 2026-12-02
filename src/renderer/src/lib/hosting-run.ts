@@ -101,16 +101,20 @@ const goneTargets = new Map<string, GoneTarget>();
 /** The target `bindingId` names, while a publish found it gone and nothing since found it still there. */
 export const heldGone = (bindingId: string | undefined): GoneTarget | null => (bindingId ? (goneTargets.get(bindingId) ?? null) : null);
 
-/** What a list read since the publish that stopped at `report` found of its target: deleted, or still there (let go). */
-export function settleHeldGone(report: string, deleted: boolean): boolean {
-  for (const [id, g] of goneTargets) {
-    if (g.report !== report) continue;
-    if (!deleted) goneTargets.delete(id);
-    else if (!g.deleted) goneTargets.set(id, { ...g, deleted: true });
-    return true;
-  }
-  return false;
+/**
+ * What a list read since the publish that stopped at `report` found of its target, `bindingId`: deleted, or still there
+ * (let go). A list read for another target says nothing of it.
+ */
+export function settleHeldGone(report: string, deleted: boolean, bindingId: string): boolean {
+  const g = goneTargets.get(bindingId);
+  if (!g || g.report !== report) return false;
+  if (!deleted) goneTargets.delete(bindingId);
+  else if (!g.deleted) goneTargets.set(bindingId, { ...g, deleted: true });
+  return true;
 }
+
+/** The target `bindingId` names, chosen again (re-created under the same name, say): no longer held. */
+export const releaseHeldGone = (bindingId: string): boolean => goneTargets.delete(bindingId);
 
 /** Connections and targets being changed, by a dialog open now or one closed since: no publish starts meanwhile. */
 export const targetChanges = new Set<Promise<void>>();

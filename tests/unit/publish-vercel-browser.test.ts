@@ -388,6 +388,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await page.getByTestId('publish-outcome').count()).toBe(0);
     expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
     expect(await card().innerText()).not.toContain('revoked');
+    expect(await button('Try again').count()).toBe(1);
     // A new token takes the refused one's place, for the same account: nothing of the refusal is left.
     await button('Replace token').click();
     await card().getByLabel('Access token').fill(TOKEN);

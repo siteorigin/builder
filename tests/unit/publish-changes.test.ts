@@ -434,12 +434,27 @@ describe('Publish changes', () => {
     await until(() => store.getState().modal !== null);
     expect(store.getState().modal).toEqual({ kind: 'export', focus: 'target' });
     expect(host.publishes).toHaveLength(1);
-    // A list read since still has it: published to again in one click.
-    expect(run.settleHeldGone(stopped.report, false)).toBe(true);
+    // A list read for another target says nothing of it.
+    expect(run.settleHeldGone(stopped.report, false, 'hb_ffffffffffffffffffffffff')).toBe(false);
+    expect(run.heldGone(BINDING.id)).not.toBeNull();
+    // Deleted: still held, and said so.
+    expect(run.settleHeldGone(stopped.report, true, BINDING.id)).toBe(true);
+    expect(run.heldGone(BINDING.id)).toMatchObject({ deleted: true });
+    // Chosen again (made again under the same name, say): published to in one click.
+    expect(run.releaseHeldGone(BINDING.id)).toBe(true);
     expect(run.heldGone(BINDING.id)).toBeNull();
     open();
     changes.publishChanges();
     await until(() => host.publishes.length === 2);
+    host.settle!({ ok: false, code: 'not-found', message: 'Netlify no longer has bookshop.', warnings: [] });
+    await until(() => !run.hostingRunBusy());
+    // A list read since still has it: published to again in one click.
+    const again = store.getState().hostingRun!.outcome!;
+    expect(run.settleHeldGone(again.report, false, BINDING.id)).toBe(true);
+    expect(run.heldGone(BINDING.id)).toBeNull();
+    open();
+    changes.publishChanges();
+    await until(() => host.publishes.length === 3);
   });
 
   it('names the account and the site it publishes to (#2653)', async () => {
