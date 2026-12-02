@@ -1204,6 +1204,7 @@ function registerIpc() {
   // A full site's variables on its host (#2522): names and whether each is set, never a value, which goes one way only.
   handle('project:hostingEnv', (bindingId: unknown) => controller.hostingEnv(bindingId));
   handle('project:hostingSetEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetEnv(request)));
+  handle('project:hostingRemoveEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingRemoveEnv(request)));
   // The author's own domains on the target (#2645): listed by anyone, changed only by the editor holding the project. A
   // check is a change too: Netlify adds a domain waiting for its TXT record again when it is asked after it.
   handle('project:hostingDomains', (bindingId: unknown) => controller.hostingDomains(bindingId));

@@ -153,7 +153,7 @@ interface Track {
 }
 
 interface CallOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   json?: unknown;
   bytes?: Buffer;
   /** The caller's signal (and deadline): it stops the call, and waiting to try again. */
@@ -806,6 +806,54 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       } catch (e) {
         throw envSetFailure(e, name, track);
       }
+    },
+
+    async removeEnv(token, target, name, signal) {
+      const { account, site } = envPath(target);
+      if (typeof name !== 'string' || !name) throw new HostingError('invalid', 'A variable needs a name.');
+      const key = encodeURIComponent(name);
+      const keyPath = `/accounts/${account}/env/${key}?site_id=${site}`;
+      // The ID of the value the published site reads (its production context), or null when it has none. Only a value
+      // for production alone is removed: one for every context ('all') is the deploy previews' and branch deploys' too.
+      const production = async (): Promise<string | null> => {
+        let got: unknown;
+        try {
+          got = await api(token, keyPath, signal);
+        } catch (e) {
+          if (!(e instanceof NetlifyHttpError && e.status === 404)) throw e;
+          // No such variable, as long as the site is still there: its list says so.
+          const list = await api(token, `/accounts/${account}/env?site_id=${site}`, signal);
+          if (!Array.isArray(list)) throw new HostingError('failed', MESSAGES.noEnv);
+          if (list.some((v) => isRecord(v) && v.key === name)) throw new HostingError('failed', MESSAGES.noEnv);
+          return null;
+        }
+        if (!isRecord(got) || got.key !== name || !Array.isArray(got.values) || !got.values.every(isRecord)) throw new HostingError('failed', MESSAGES.noEnv);
+        if (Array.isArray(got.scopes) && !got.scopes.includes('functions'))
+          throw new HostingError('invalid', `${name} is kept at Netlify for other uses than the site’s functions, so it is left as it is. Remove it in the site’s settings at Netlify.`);
+        const values = got.values as Record<string, unknown>[];
+        if (values.some((v) => v.context === 'all')) throw new HostingError('unsupported-target', `Netlify has ${name} for every deploy context, so removing it would take it from deploy previews and branch deploys too. Remove it in the site’s settings at Netlify instead.`);
+        const own = values.filter((v) => v.context === 'production');
+        if (!own.length) return null;
+        if (own.length > 1 || !str(own[0].id)) throw new HostingError('failed', MESSAGES.noEnv);
+        return own[0].id as string;
+      };
+      const track: Track = { sent: false, ambiguous: false };
+      try {
+        const id = await production();
+        if (id === null) return;
+        try {
+          // The production value alone, by its ID, even when it is the variable's only one: a value for another context
+          // added since it was read is left as it is. Sent once; only a refusal for too many requests is sent again.
+          await call(token, `/accounts/${account}/env/${key}/value/${encodeURIComponent(id)}?site_id=${site}`, { signal, timeoutMs: requestMs, attempts: 1, once429: true, track, statusOnly: true, method: 'DELETE' });
+        } catch (e) {
+          if (!(e instanceof NetlifyHttpError && e.status === 404)) throw e;
+          // Gone since it was read, or the site with it: read again to tell which, and a value made in its place since is
+          // not removed unseen.
+          if ((await production()) !== null) throw new HostingError('failed', `${name} changed at Netlify while it was being removed, so nothing was removed. Try again.`);
+        }
+      } catch (e) {
+        throw envSetFailure(e, name, track, true);
+      }
     }
   };
 
@@ -985,19 +1033,20 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
   }
 
   /**
-   * Why setting `name` failed, never with its value: definite when Netlify refused it or it was never sent, and
-   * `outcome-unknown` when it was sent and no answer, a timeout or Netlify's server error came back.
+   * Why setting `name` failed, or removing it (`removing`), never with its value: definite when Netlify refused it or it
+   * was never sent, and `outcome-unknown` when it was sent and no answer, a timeout or Netlify's server error came back.
    */
-  function envSetFailure(e: unknown, name: string, track: Track): HostingError {
+  function envSetFailure(e: unknown, name: string, track: Track, removing = false): HostingError {
     if (e instanceof HostingError) return e;
     const mayHave = track.sent && (track.ambiguous || !track.refused);
-    if (e instanceof Stopped) return mayHave ? unknownEnv(name) : new HostingError('cancelled', `${name} was not set on Netlify.`);
+    const unknown = () => (removing ? new HostingError('outcome-unknown', `Netlify may or may not still have ${name}. Check the site’s variables at Netlify, or remove it again.`) : unknownEnv(name));
+    if (e instanceof Stopped) return mayHave ? unknown() : new HostingError('cancelled', `${name} was not ${removing ? 'removed from' : 'set on'} Netlify.`);
     if (e instanceof NetlifyHttpError) {
-      if (e.status === 408 || e.status >= 500) return unknownEnv(name);
+      if (e.status === 408 || e.status >= 500) return unknown();
       if (e.status === 401 || e.status === 403 || e.status === 404 || e.status === 429) return failure(e);
-      return new HostingError('failed', `Netlify did not set ${name} (error ${e.status}). Try again, or set it in the site’s settings at Netlify.`);
+      return new HostingError('failed', removing ? `Netlify did not remove ${name} (error ${e.status}). Try again, or remove it in the site’s settings at Netlify.` : `Netlify did not set ${name} (error ${e.status}). Try again, or set it in the site’s settings at Netlify.`);
     }
-    return mayHave ? unknownEnv(name) : failure(e);
+    return mayHave ? unknown() : failure(e);
   }
 
   /** See provider.ts for what each way it ends means. */

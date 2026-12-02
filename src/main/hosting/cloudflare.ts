@@ -617,6 +617,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     readProductionUrl,
     listEnv: workers.listEnv,
     setEnv: workers.setEnv,
+    removeEnv: workers.removeEnv,
     checkTarget,
     // Each by the kind of target: a Worker's domains are its own, a Pages project's its own.
     addDomain: (token, target, name, signal) => domainsOf(target).addDomain(token, target, name, signal),

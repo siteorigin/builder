@@ -677,6 +677,41 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       } catch (e) {
         throw envFailure(e, track.sent ? name : null);
       }
+    },
+
+    async removeEnv(token, target, name, signal) {
+      const project = envProject(target);
+      if (typeof name !== 'string' || !name) throw new HostingError('invalid', 'A variable needs a name.');
+      const track: Track = { sent: false };
+      try {
+        const scope = await scopeOf(token, target.accountId, signal);
+        // Production's records of the name, as setEnv reads them: one whose environments could not be read is not guessed at.
+        const production = async () => {
+          const named = (await envRecords(token, project, scope, signal)).filter((e) => e.key === name);
+          if (named.some((e) => e.target === null)) throw new HostingError('failed', MESSAGES.unreadable);
+          return named.filter(onProduction);
+        };
+        const records = await production();
+        // Nothing production reads: removed already. A preview's or a branch's record of the name is left as it is.
+        if (!records.length) return;
+        // A record production shares with other environments is theirs too: deleting it would take it from every preview.
+        if (records.length > 1 || !productionOnly(records[0])) throw new HostingError('unsupported-target', ENV_SHARED_REMOVE);
+        const own = records[0];
+        // One Vercel provides itself is never the author's to remove.
+        if (own.type === 'system') throw new HostingError('failed', 'Vercel provides this variable itself, so it cannot be removed. Rename it in the site’s endpoints.', { remedy: true });
+        if (!own.id) throw new HostingError('failed', MESSAGES.unreadable);
+        try {
+          // Sent once, by the record's own ID, so no other record of the name is touched.
+          await api(token, withScope(`/v9/projects/${encodeURIComponent(project)}/env/${encodeURIComponent(own.id)}`, scope), signal, { attempts: 1, track, method: 'DELETE' });
+        } catch (e) {
+          if (!(e instanceof VercelHttpError && e.status === 404)) throw e;
+          // Gone since it was read, or the project with it: read again to tell which. Another made for production in
+          // its place meanwhile is not removed unseen.
+          if ((await production()).length) throw new HostingError('failed', ENV_CHANGED_REMOVE);
+        }
+      } catch (e) {
+        throw envFailure(e, track.sent ? name : null, ENV_REMOVE_UNKNOWN);
+      }
     }
   };
 
@@ -723,20 +758,20 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
    * words could quote the value. `sentName` is the variable being set once its request was sent, when anything short of
    * Vercel's refusal leaves it open whether Vercel took the value.
    */
-  function envFailure(e: unknown, sentName: string | null): HostingError {
+  function envFailure(e: unknown, sentName: string | null, unknown = ENV_UNKNOWN): HostingError {
     if (e instanceof HostingError) return e;
     if (e instanceof VercelHttpError) {
       if (e.status === 401) return new HostingError('auth-rejected', MESSAGES.authRejected);
       if (e.status === 403) return new HostingError('auth-rejected', MESSAGES.envForbidden);
       if (e.status === 404) return new HostingError('not-found', MESSAGES.projectGone);
       if (e.status === 429) return new HostingError('failed', MESSAGES.rateLimited);
-      if (e.status >= 500 && sentName) return new HostingError('outcome-unknown', ENV_UNKNOWN);
+      if (e.status >= 500 && sentName) return new HostingError('outcome-unknown', unknown);
       const { code } = errorOf(e.body);
       if (e.status === 402 || code === 'payment_required' || code === 'feature_blocked') return new HostingError('failed', 'Vercel refused because of the team’s plan or its limits.');
       return new HostingError('failed', `Vercel could not do that (error ${e.status}). Try again in a few minutes.`);
     }
-    if (e instanceof Stopped) return e.by === 'caller' && !sentName ? new HostingError('cancelled', 'Called off before Vercel was asked.') : new HostingError('outcome-unknown', ENV_UNKNOWN);
-    if (e instanceof VercelTransportError) return sentName ? new HostingError('outcome-unknown', ENV_UNKNOWN) : new HostingError('failed', e.timedOut ? MESSAGES.slow : MESSAGES.unreachable);
+    if (e instanceof Stopped) return e.by === 'caller' && !sentName ? new HostingError('cancelled', 'Called off before Vercel was asked.') : new HostingError('outcome-unknown', unknown);
+    if (e instanceof VercelTransportError) return sentName ? new HostingError('outcome-unknown', unknown) : new HostingError('failed', e.timedOut ? MESSAGES.slow : MESSAGES.unreachable);
     return new HostingError('failed', MESSAGES.unreadable);
   }
 
@@ -1117,6 +1152,12 @@ interface EnvRecord {
 const ENV_CHANGED = 'The variable changed at Vercel while it was being set, so nothing was set. Try again.';
 /** Vercel's codes for a variable that is there already. */
 const ENV_EXISTS_CODES = new Set(['ENV_ALREADY_EXISTS', 'env_already_exists', 'ENV_CONFLICT', 'env_conflict', 'conflict']);
+
+const ENV_REMOVE_UNKNOWN = 'Vercel stopped answering while the variable was removed, so it may or may not still have it. Check it in the project’s settings at Vercel, or remove it again.';
+
+const ENV_CHANGED_REMOVE = 'The variable changed at Vercel while it was being removed, so nothing was removed. Try again.';
+
+const ENV_SHARED_REMOVE = 'Vercel has this variable for production together with Preview, Development or another environment, so removing it would take it from them too. Remove it in the project’s settings at Vercel instead.';
 
 const ENV_SHARED = 'Vercel has this variable for production together with Preview, Development or another environment, so a new value would reach them too. Give production its own variable in the project’s settings at Vercel, then set it here.';
 

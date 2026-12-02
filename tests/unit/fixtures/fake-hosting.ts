@@ -135,6 +135,7 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
     verified: [] as string[],
     /** Every variable the host was asked to set, by name: never asserted on for its value outside the host. */
     envSets: [] as string[],
+    envRemoves: [] as string[],
     /** Each target the host was asked about before a publish built anything (checkTarget), in order. */
     checked: [] as Array<{ accountId: string; kind: HostingTargetKind; siteId: string }>,
     /** Runs as the target is checked, before the host answers: a test holds or fails the check here. */
@@ -259,6 +260,13 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
       const key = targetKey(target);
       if (!variables.has(key)) variables.set(key, new Map());
       variables.get(key)!.set(name, value);
+    };
+    host.adapter.removeEnv = async (token, target, name, signal) => {
+      authorized(token);
+      targetOf(target, target.kind);
+      host.envRemoves.push(name);
+      await host.duringEnv?.({ name, value: null, signal });
+      variables.get(targetKey(target))?.delete(name);
     };
   }
   if (opts.domains !== false) {
