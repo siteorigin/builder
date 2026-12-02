@@ -1,0 +1,52 @@
+{
+  "data": {
+    "localization": {
+      "country": {
+        "isoCode": "US",
+        "name": "",
+        "currency": {
+          "isoCode": "USD",
+          "name": "US Dollar",
+          "symbol": "$"
+        },
+        "availableLanguages": [
+          {
+            "isoCode": "EN",
+            "name": "English",
+            "endonymName": "English"
+          }
+        ]
+      },
+      "language": {
+        "isoCode": "EN",
+        "name": "English",
+        "endonymName": "English"
+      },
+      "availableCountries": [
+        {
+          "isoCode": "US",
+          "name": "",
+          "currency": {
+            "isoCode": "USD",
+            "name": "US Dollar",
+            "symbol": "$"
+          },
+          "availableLanguages": [
+            {
+              "isoCode": "EN",
+              "name": "English",
+              "endonymName": "English"
+            }
+          ]
+        }
+      ],
+      "availableLanguages": [
+        {
+          "isoCode": "EN",
+          "name": "English",
+          "endonymName": "English"
+        }
+      ]
+    }
+  }
+}

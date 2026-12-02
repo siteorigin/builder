@@ -1,0 +1,82 @@
+{
+  "data": {
+    "search": {
+      "totalCount": 6,
+      "productFilters": [],
+      "pageInfo": {
+        "hasNextPage": true,
+        "endCursor": "fixture-search-end"
+      },
+      "nodes": [
+        {
+          "id": "gid://shopify/Product/4444",
+          "handle": "deep-orange-soy-candle",
+          "title": "Deep Orange Soy Candle",
+          "vendor": "Amber & Aura",
+          "availableForSale": true,
+          "featuredImage": {
+            "id": "gid://shopify/ProductImage/10948",
+            "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227",
+            "altText": "A product shot featuring a deep orange soy candle from Artisan Glow, perfectly centered on a minimalistic background. The...",
+            "width": 768,
+            "height": 1344
+          },
+          "priceRange": {
+            "minVariantPrice": {
+              "amount": "25.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "26.25",
+              "currencyCode": "USD"
+            }
+          },
+          "compareAtPriceRange": {
+            "minVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            }
+          }
+        },
+        {
+          "id": "gid://shopify/Product/4445",
+          "handle": "rust-red-campfire-candle",
+          "title": "Rust Red Campfire Candle",
+          "vendor": "Amber & Aura",
+          "availableForSale": true,
+          "featuredImage": {
+            "id": "gid://shopify/ProductImage/10951",
+            "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/f65ac3b17248f2c344a72801b01a23b7.png?v=14944839",
+            "altText": "Rust Red Campfire Candle, Three-quarter angle as default for candles and diffusers: shows label, vessel texture, and...",
+            "width": 768,
+            "height": 1344
+          },
+          "priceRange": {
+            "minVariantPrice": {
+              "amount": "38.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "39.9",
+              "currencyCode": "USD"
+            }
+          },
+          "compareAtPriceRange": {
+            "minVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
