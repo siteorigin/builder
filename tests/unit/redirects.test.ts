@@ -15,7 +15,7 @@ import { validateState } from '@engine/validate';
 import { generateExternalRedirect, generateProject, generateRedirect, liveRedirects, publishedState, redirectFile } from '@generator/index';
 import { publicationPlan } from '@generator/checks';
 import { GenerationCache } from '@generator/cache';
-import { BASELINE_SECURITY_HEADERS, generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { BASELINE_SECURITY_HEADERS, generateHostHeaders, generateHostRedirects, generateHtaccess, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, HTACCESS_FILE, IMMUTABLE_CACHE_CONTROL, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { resolveRedirects } from '@shared/redirects';
 import { archivePages, termArchiveAwaiter } from '@shared/archives';
 import { validateRoute } from '@shared/routes';
@@ -259,7 +259,11 @@ describe('following redirects', () => {
     expect(files.get(HOST_REDIRECTS_FILE)).toBe(
       [
         '# Old addresses of this website, each sent on to where it is now with a permanent redirect (HTTP 301).',
-        '# Written for Cloudflare Pages by SiteOrigin Builder from siteorigin/site.json.',
+        '# Written for Cloudflare Pages and Netlify by SiteOrigin Builder from siteorigin/site.json. Netlify follows the',
+        '# first rule that matches, a forced one (301!) ahead of any page there; Cloudflare Pages skips those and reads',
+        '# the plain ones after them.',
+        '/old-winter/ /blog/winter-workshop/ 301!',
+        '/archive/ /blog/ 301!',
         '/old-winter/ /blog/winter-workshop/ 301',
         '/old-winter /blog/winter-workshop/ 301',
         '/archive/ /blog/ 301',
@@ -326,8 +330,14 @@ describe('host redirect rules', () => {
   };
   const withPage = (s: ProjectState) => run(s, { type: 'page.create', title: 'お知らせ', route: '/お知らせ/' });
 
-  it('writes Cloudflare Pages rules by default: both forms of each old address, escaped as browsers send them', () => {
-    expect(generateHostRedirects(withPage(moved()))!.split('\n').slice(2)).toEqual([
+  it('writes one _redirects for Cloudflare Pages and Netlify: every forced rule first, then both forms of each address, escaped as browsers send them', () => {
+    const text = generateHostRedirects(withPage(moved()))!;
+    expect(text.split('\n')[1]).toBe('# Written for Cloudflare Pages and Netlify by SiteOrigin Builder from siteorigin/site.json. Netlify follows the');
+    expect(text.split('\n').filter((l) => l && !l.startsWith('#'))).toEqual([
+      '/team/ /about/ 301!',
+      '/%E3%81%8A%E5%95%8F%E3%81%84%E5%90%88%E3%82%8F%E3%81%9B/ /contact/ 301!',
+      '/studio/old-kiln/ /%E3%81%8A%E7%9F%A5%E3%82%89%E3%81%9B/ 301!',
+      '/home-again/ / 301!',
       '/team/ /about/ 301',
       '/team /about/ 301',
       '/%E3%81%8A%E5%95%8F%E3%81%84%E5%90%88%E3%82%8F%E3%81%9B/ /contact/ 301',
@@ -335,25 +345,16 @@ describe('host redirect rules', () => {
       '/studio/old-kiln/ /%E3%81%8A%E7%9F%A5%E3%82%89%E3%81%9B/ 301',
       '/studio/old-kiln /%E3%81%8A%E7%9F%A5%E3%82%89%E3%81%9B/ 301',
       '/home-again/ / 301',
-      '/home-again / 301',
-      ''
+      '/home-again / 301'
     ]);
+    expect(text.endsWith('/home-again / 301\n')).toBe(true);
+    const mounted = generateHostRedirects(run(withPage(moved()), { type: 'site.update', baseUrl: 'https://example.com/studio' }))!;
+    expect(mounted).toContain('\n/studio/team/ /studio/about/ 301!\n');
+    expect(mounted).toContain('\n/studio/team /studio/about/ 301\n');
   });
 
-  it('forces Netlify’s rules past the page each old address keeps, one rule for both forms', () => {
-    const s = run(withPage(moved()), { type: 'site.update', redirectHost: 'netlify' });
-    expect(s.site.redirectHost).toBe('netlify');
-    const text = generateHostRedirects(s)!;
-    expect(text.split('\n')[1]).toBe('# Written for Netlify by SiteOrigin Builder from siteorigin/site.json.');
-    expect(text.split('\n').slice(2)).toEqual(['/team/ /about/ 301!', '/%E3%81%8A%E5%95%8F%E3%81%84%E5%90%88%E3%82%8F%E3%81%9B/ /contact/ 301!', '/studio/old-kiln/ /%E3%81%8A%E7%9F%A5%E3%82%89%E3%81%9B/ 301!', '/home-again/ / 301!', '']);
-    expect(generateVercelConfig(s)).toBeNull();
-    expect(generateHostRedirects(run(s, { type: 'site.update', baseUrl: 'https://example.com/studio' }))!.split('\n')[2]).toBe('/studio/team/ /studio/about/ 301!');
-    // Back to the default stores nothing.
-    expect(run(s, { type: 'site.update', redirectHost: 'cloudflare' }).site.redirectHost).toBeUndefined();
-  });
-
-  it('writes vercel.json with HTTP 301 rules once the host is Vercel, under the site’s sub-path', () => {
-    const s = run(withPage(moved()), { type: 'site.update', redirectHost: 'vercel', baseUrl: 'https://example.com/studio.v2' });
+  it('writes vercel.json with HTTP 301 rules beside it, under the site’s sub-path, with no setting changed', () => {
+    const s = run(withPage(moved()), { type: 'site.update', baseUrl: 'https://example.com/studio.v2' });
     const config = JSON.parse(generateVercelConfig(s)!);
     const contact = '/%E3%81%8A%E5%95%8F%E3%81%84%E5%90%88%E3%82%8F%E3%81%9B';
     const news = '/studio.v2/%E3%81%8A%E7%9F%A5%E3%82%89%E3%81%9B/';
@@ -373,16 +374,18 @@ describe('host redirect rules', () => {
       { source: '/studio.v2/_app/immutable/(.*)', headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] },
       { source: '/studio.v2(/.*)?', headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
     ]);
-    // _redirects is still written, as Cloudflare Pages reads it, with no character escaped twice.
+    // _redirects is written beside it, with no character escaped twice.
     expect(generateHostRedirects(s)).toContain('/studio.v2/team/ /studio.v2/about/ 301\n');
     expect(generateHostRedirects(s)).not.toContain('%25');
     const files = generateProject(s);
     expect(files.get(VERCEL_CONFIG_FILE)).toBe(generateVercelConfig(s));
     expect(files.get(HOST_REDIRECTS_FILE)).toBe(generateHostRedirects(s));
+    expect(files.get(HTACCESS_FILE)).toBe(generateHtaccess(s));
+    expect(files.get(HTACCESS_FILE)).toContain('RedirectMatch 301 "^/studio[.]v2/team/?$" "/studio.v2/about/"');
   });
 
   it('writes no redirect rules while the site keeps no old address, and Vercel its caching rule alone', () => {
-    const s = run(site(), { type: 'site.update', redirectHost: 'vercel' });
+    const s = site();
     const files = generateProject(s);
     expect(files.has(HOST_REDIRECTS_FILE)).toBe(false);
     expect(JSON.parse(files.get(VERCEL_CONFIG_FILE)!)).toEqual({
@@ -391,11 +394,10 @@ describe('host redirect rules', () => {
         { source: '/(.*)', headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
       ]
     });
-    expect(generateProject(run(s, { type: 'site.update', redirectHost: 'cloudflare' })).has(VERCEL_CONFIG_FILE)).toBe(false);
-    // With redirects, vercel.json is written only for Vercel.
-    const kept = run(site(), { type: 'redirect.add', from: '/team/', to: '/about/' });
-    expect(generateProject(kept).has(VERCEL_CONFIG_FILE)).toBe(false);
-    expect(generateProject(run(kept, { type: 'site.update', redirectHost: 'netlify' })).has(VERCEL_CONFIG_FILE)).toBe(false);
+    expect(files.get(HTACCESS_FILE)).not.toContain('RedirectMatch');
+    // A site built as a Node.js server answers its old addresses itself: no host's files.
+    const node = generateProject(run(s, { type: 'redirect.add', from: '/team/', to: '/about/' }, { type: 'site.update', deployTarget: 'node' }));
+    for (const path of [HOST_REDIRECTS_FILE, VERCEL_CONFIG_FILE, HTACCESS_FILE, HOST_HEADERS_FILE]) expect(node.has(path), path).toBe(false);
   });
 
   it('makes the rules again when a redirect in the middle of a chain changes, from the cache as from scratch', () => {
@@ -423,23 +425,21 @@ describe('host redirect rules', () => {
 });
 
 describe('caching rules for the host (#1487)', () => {
-  it('let every site’s host keep the built files named by their contents for a year, whatever host it names', () => {
-    for (const host of ['cloudflare', 'netlify', 'vercel'] as const) {
-      const s = run(site(), { type: 'site.update', redirectHost: host });
-      const text = generateProject(s).get(HOST_HEADERS_FILE)!;
-      expect(text, host).toBe(generateHostHeaders(s));
-      expect(text.split('\n').filter((l) => !l.startsWith('#'))).toEqual([
-        '/_app/immutable/*',
-        `  Cache-Control: ${IMMUTABLE_CACHE_CONTROL}`,
-        '',
-        '/*',
-        '  X-Content-Type-Options: nosniff',
-        '  Referrer-Policy: strict-origin-when-cross-origin',
-        '  X-Frame-Options: SAMEORIGIN',
-        '  Permissions-Policy: camera=(), microphone=(), geolocation=()',
-        ''
-      ]);
-    }
+  it('let every site’s host keep the built files named by their contents for a year', () => {
+    const s = site();
+    const text = generateProject(s).get(HOST_HEADERS_FILE)!;
+    expect(text).toBe(generateHostHeaders(s));
+    expect(text.split('\n').filter((l) => !l.startsWith('#'))).toEqual([
+      '/_app/immutable/*',
+      `  Cache-Control: ${IMMUTABLE_CACHE_CONTROL}`,
+      '',
+      '/*',
+      '  X-Content-Type-Options: nosniff',
+      '  Referrer-Policy: strict-origin-when-cross-origin',
+      '  X-Frame-Options: SAMEORIGIN',
+      '  Permissions-Policy: camera=(), microphone=(), geolocation=()',
+      ''
+    ]);
     // Only the built files: the media library keeps a file of the author's own at the name they gave it.
     expect(generateHostHeaders(site())).not.toContain('/assets/');
     expect(IMMUTABLE_CACHE_CONTROL).toBe('public, max-age=31536000, immutable');
@@ -449,18 +449,18 @@ describe('caching rules for the host (#1487)', () => {
     const s = run(site(), { type: 'site.update', baseUrl: 'https://example.com/studio.v2' });
     expect(generateHostHeaders(s)).toContain('\n/studio.v2/_app/immutable/*\n  Cache-Control: ');
     expect(generateHostHeaders(s)).toContain('\n/studio.v2/*\n  X-Content-Type-Options: nosniff');
-    const vercel = JSON.parse(generateVercelConfig(run(s, { type: 'site.update', redirectHost: 'vercel' }))!);
+    const vercel = JSON.parse(generateVercelConfig(s)!);
     expect(vercel.headers[0].source).toBe('/studio.v2/_app/immutable/(.*)');
     expect(vercel.redirects).toBeUndefined();
   });
 
-  it('are explained in the exported README for the host the site names', () => {
-    for (const host of ['cloudflare', 'netlify', 'vercel'] as const) {
-      const readme = projectReadme('Studio', false, undefined, false, host);
-      expect(readme, host).toContain('### Caching');
-      expect(readme, host).toContain(`Cache-Control: ${IMMUTABLE_CACHE_CONTROL}`);
-    }
-    expect(projectReadme('Studio', false, undefined, false, 'vercel')).toContain('the `headers` of `vercel.json`');
+  it('are explained in the exported README for every host', () => {
+    const readme = projectReadme('Studio');
+    expect(readme).toContain('### Caching');
+    expect(readme).toContain(`Cache-Control: ${IMMUTABLE_CACHE_CONTROL}`);
+    expect(readme).toContain('the `headers` of `vercel.json`');
+    expect(readme).toContain('`static/_redirects`, for Cloudflare Pages and Netlify');
+    expect(readme).toContain('`static/.htaccess`, for Apache and LiteSpeed');
   });
 });
 
@@ -711,7 +711,6 @@ describe('redirects in the project session', () => {
     expect(readFileSync(rules, 'utf8')).toContain('/team/ /about/ 301\n');
     expect(readFileSync(join(dir, 'src/routes/team/+page.svelte'), 'utf8')).toContain('const to = resolve("/about/");');
     await ok([{ type: 'redirect.update', from: '/team/', to: '/contact/' }]);
-    await ok([{ type: 'site.update', redirectHost: 'vercel' }]);
     expect(JSON.parse(readFileSync(join(dir, VERCEL_CONFIG_FILE), 'utf8')).redirects[0]).toEqual({ source: '/team/', destination: '/contact/', statusCode: 301 });
     await ok([{ type: 'redirect.remove', from: '/team/' }]);
     expect(existsSync(rules)).toBe(false);
@@ -727,9 +726,9 @@ describe('redirects in the project session', () => {
       { source: '/team', destination: '/contact/', statusCode: 301 }
     ]);
     await s.undo();
-    await s.undo();
     expect(s.state.site.redirects).toEqual([{ from: '/team/', custom: true, to: '/about/' }]);
-    expect(existsSync(join(dir, VERCEL_CONFIG_FILE))).toBe(false);
+    expect(JSON.parse(readFileSync(join(dir, VERCEL_CONFIG_FILE), 'utf8')).redirects[0]).toEqual({ source: '/team/', destination: '/about/', statusCode: 301 });
+    expect(readFileSync(join(dir, HTACCESS_FILE), 'utf8')).toContain('RedirectMatch 301 "^/team/?$" "/about/"');
     await s.undo();
     expect(s.state.site.redirects).toBeUndefined();
     expect(existsSync(rules)).toBe(false);
@@ -744,7 +743,7 @@ describe('redirects in the project session', () => {
     const s = await ProjectSession.create(dir, createStarterState('business', 'Persist', false));
     s.settleMs = 0;
     const ok = async (operations: EditOperation[]) => expect((await s.apply({ operations }, { label: 'Redirects' })).ok).toBe(true);
-    await ok([{ type: 'site.update', redirectHost: 'netlify' }, { type: 'redirect.add', from: '/sale/', to: '/contact/' }]);
+    await ok([{ type: 'redirect.add', from: '/sale/', to: '/contact/' }]);
     const rules = join(dir, HOST_REDIRECTS_FILE);
     const edited = readFileSync(rules, 'utf8') + '/shop/ https://shop.example/ 301!\n';
     writeFileSync(rules, edited);
@@ -761,22 +760,21 @@ describe('redirects in the project session', () => {
     await s.close();
   });
 
-  it('names an edited vercel.json once the host is no longer Vercel, for its caching rule as well as its redirects (#1487)', async () => {
+  it('names an edited vercel.json once the site is built as a Node.js server, for its caching rule as well as its redirects (#1487)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-redirects-'));
     dirs.push(dir);
     const s = await ProjectSession.create(dir, createStarterState('business', 'Persist', false));
     s.settleMs = 0;
     const ok = async (operations: EditOperation[]) => expect((await s.apply({ operations }, { label: 'Host' })).ok).toBe(true);
     // No redirect: the file holds the caching rule alone.
-    await ok([{ type: 'site.update', redirectHost: 'vercel' }]);
     const config = join(dir, VERCEL_CONFIG_FILE);
     const edited = readFileSync(config, 'utf8').replace('"headers"', '"cleanUrls": true,\n\t"headers"');
     writeFileSync(config, edited);
-    await ok([{ type: 'site.update', redirectHost: 'netlify' }]);
+    await ok([{ type: 'site.update', deployTarget: 'node' }]);
     expect(readFileSync(config, 'utf8')).toBe(edited);
     const conflict = s.conflicts.find((c) => c.path === VERCEL_CONFIG_FILE)!;
     expect(conflict).toMatchObject({ kind: 'generated', builderMissing: true });
-    expect(conflict.reason).toMatch(/^This vercel\.json was edited outside SiteOrigin Builder, and the website is no longer published on Vercel/);
+    expect(conflict.reason).toMatch(/^This vercel\.json was edited outside SiteOrigin Builder, and the website, now built as a Node\.js server, no longer has one/);
     await s.close();
   });
 });
@@ -792,7 +790,7 @@ describe('vercel.json in an exported website', () => {
 
   it('goes beside the website only when SiteOrigin Builder generated it, and never over a file already there', async () => {
     const project = temp();
-    const live = run(site(), { type: 'site.update', redirectHost: 'vercel' });
+    const live = site();
     const manifest = (files: Record<string, string>) => writeFileSync(join(project, 'siteorigin/generated-manifest.json'), JSON.stringify({ files }));
     mkdirSync(join(project, 'siteorigin'));
     writeFileSync(join(project, VERCEL_CONFIG_FILE), '{"redirects":[]}\n');
@@ -802,18 +800,19 @@ describe('vercel.json in an exported website', () => {
     expect(await deliverVercelConfig(project, out, live)).toBeNull();
     expect(existsSync(join(out, VERCEL_CONFIG_FILE))).toBe(false);
     manifest({ [VERCEL_CONFIG_FILE]: 'hash' });
-    expect(await deliverVercelConfig(project, out, run(live, { type: 'site.update', redirectHost: 'netlify' }))).toBeNull();
+    // A publish straight to another host never carries it.
+    expect(await deliverVercelConfig(project, out, live, 'netlify')).toBeNull();
     expect(existsSync(join(out, VERCEL_CONFIG_FILE))).toBe(false);
     expect(await deliverVercelConfig(project, out, live)).toBeNull();
     expect(readFileSync(join(out, VERCEL_CONFIG_FILE), 'utf8')).toBe('{"redirects":[]}\n');
     writeFileSync(join(out, VERCEL_CONFIG_FILE), '{"own":true}');
-    expect(await deliverVercelConfig(project, out, live)).toBe('static/vercel.json takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, or choose another host in Site settings under Redirects, then export again.');
+    expect(await deliverVercelConfig(project, out, live)).toBe('static/vercel.json takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then export again.');
     expect(readFileSync(join(out, VERCEL_CONFIG_FILE), 'utf8')).toBe('{"own":true}');
   });
 
   it('gives way to the author’s own static/vercel.json while it only tunes caching (#1487)', async () => {
     const project = temp();
-    const live = run(site(), { type: 'site.update', redirectHost: 'vercel' });
+    const live = site();
     mkdirSync(join(project, 'siteorigin'));
     writeFileSync(join(project, 'siteorigin/generated-manifest.json'), JSON.stringify({ files: { [VERCEL_CONFIG_FILE]: 'hash' } }));
     writeFileSync(join(project, VERCEL_CONFIG_FILE), generateVercelConfig(live)!);
@@ -828,7 +827,7 @@ describe('the author’s own host files (#1487)', () => {
   const dirs: string[] = [];
   afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-  it('keep their place without a conflict where the generated one only tunes caching, and redirects still name theirs', async () => {
+  it('keep their place without a conflict where the generated one only tunes caching or configures one host, and _redirects still names theirs (#3101)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-host-files-'));
     dirs.push(dir);
     await (await ProjectSession.create(dir, createStarterState('business', 'Persist', false))).close();
@@ -840,6 +839,7 @@ describe('the author’s own host files (#1487)', () => {
     const nojekyll = join(dir, NOJEKYLL_FILE);
     delete manifest.files[HOST_HEADERS_FILE];
     delete manifest.files[NOJEKYLL_FILE];
+    delete manifest.files[VERCEL_CONFIG_FILE];
     writeFileSync(manifestPath, JSON.stringify(manifest));
     writeFileSync(headers, '/*\n  X-Frame-Options: DENY\n');
     writeFileSync(nojekyll, 'kept by hand\n');
@@ -847,16 +847,27 @@ describe('the author’s own host files (#1487)', () => {
     const s = await ProjectSession.open(dir, 'test');
     s.settleMs = 0;
     const ok = async (operations: EditOperation[]) => expect((await s.apply({ operations }, { label: 'Host' })).ok).toBe(true);
-    await ok([{ type: 'site.update', redirectHost: 'vercel' }]);
+    await ok([{ type: 'site.update', name: 'Persist again' }]);
     expect(readFileSync(headers, 'utf8')).toBe('/*\n  X-Frame-Options: DENY\n');
     expect(readFileSync(vercel, 'utf8')).toBe('{"cleanUrls":true}\n');
     expect(readFileSync(nojekyll, 'utf8')).toBe('kept by hand\n');
     expect(s.conflicts.filter((c) => c.path === HOST_HEADERS_FILE || c.path === VERCEL_CONFIG_FILE || c.path === NOJEKYLL_FILE)).toEqual([]);
-    // With a redirect, vercel.json carries rules the website needs: the author's file is named, never replaced.
+    // With a redirect too: vercel.json configures the author's Vercel project, which a publish straight to Vercel
+    // never uploads, carrying the generated rules instead (deliverVercelConfig).
     await ok([{ type: 'redirect.add', from: '/team/', to: '/about/' }]);
     expect(readFileSync(vercel, 'utf8')).toBe('{"cleanUrls":true}\n');
-    expect(s.conflicts).toContainEqual(expect.objectContaining({ path: VERCEL_CONFIG_FILE, kind: 'generated' }));
-    expect(s.conflicts.some((c) => c.path === HOST_HEADERS_FILE)).toBe(false);
+    expect(s.conflicts.filter((c) => c.path === HOST_HEADERS_FILE || c.path === VERCEL_CONFIG_FILE)).toEqual([]);
     await s.close();
+    // A _redirects of the author's own is named, never replaced: Cloudflare Pages and Netlify would otherwise answer an
+    // old address as a page that is there.
+    const again = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    delete again.files[HOST_REDIRECTS_FILE];
+    writeFileSync(manifestPath, JSON.stringify(again));
+    writeFileSync(join(dir, HOST_REDIRECTS_FILE), '/team/ /elsewhere/ 302\n');
+    const reopened = await ProjectSession.open(dir, 'test');
+    reopened.settleMs = 0;
+    expect((await reopened.apply({ operations: [{ type: 'redirect.add', from: '/crew/', to: '/about/' }] }, { label: 'Host' })).ok).toBe(true);
+    expect(reopened.conflicts).toContainEqual(expect.objectContaining({ path: HOST_REDIRECTS_FILE, kind: 'generated' }));
+    await reopened.close();
   });
 });

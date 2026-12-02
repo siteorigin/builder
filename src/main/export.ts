@@ -40,7 +40,7 @@ import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
 import { hasFeedEntries, isRssPath, xmlText } from '@generator/rss';
 import type { HostingProviderId } from '@shared/hosting';
-import { generateHostRedirects, generateVercelConfig, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
+import { generateHostRedirects, generateVercelConfig, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, tunesCachingOnly, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, MANIFEST_FILE, sourceDocPath, storedSourceDoc } from './project/documents';
@@ -2073,7 +2073,7 @@ export async function deliverVercelConfig(project: string, out: string, live: Pr
     const made = generateVercelConfig(live);
     if (made === null) return null;
     const there = join(out, VERCEL_CONFIG_FILE);
-    if (existsSync(there) && yieldsToOwnFile(VERCEL_CONFIG_FILE, made)) return null;
+    if (existsSync(there) && tunesCachingOnly(made)) return null;
     if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then publish again.`;
     await fs.writeFile(there, made);
     return null;
@@ -2089,7 +2089,7 @@ export async function deliverVercelConfig(project: string, out: string, live: Pr
   const config = await readExportFile(join(project, VERCEL_CONFIG_FILE));
   const there = join(out, VERCEL_CONFIG_FILE);
   // One of the author's own (from static/) takes the place of a vercel.json that only tunes caching.
-  if (existsSync(there) && yieldsToOwnFile(VERCEL_CONFIG_FILE, config.toString('utf8'))) return null;
+  if (existsSync(there) && tunesCachingOnly(config.toString('utf8'))) return null;
   if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then export again.`;
   await fs.writeFile(there, config);
   return null;

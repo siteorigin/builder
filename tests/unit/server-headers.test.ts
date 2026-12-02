@@ -130,7 +130,7 @@ describe('the _headers of a site with a server', () => {
   });
 
   it('gives way to a file of the author’s own, is one a standalone sync may write, and is held in a saved version', () => {
-    expect(yieldsToOwnFile(SERVER_HEADERS_FILE, '/*\n  X-Frame-Options: DENY\n')).toBe(true);
+    expect(yieldsToOwnFile(SERVER_HEADERS_FILE)).toBe(true);
     expect(isGeneratedPath(SERVER_HEADERS_FILE)).toBe(true);
     expect(SNAPSHOT_ROOT_FILES).toContain(SERVER_HEADERS_FILE);
   });

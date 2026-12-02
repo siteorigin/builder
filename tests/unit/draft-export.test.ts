@@ -215,7 +215,7 @@ describe('exporting a project with a draft', () => {
     const stand = /^“Home” \(\/\) was built without a language/;
     expect(r.warnings.filter((w) => !stand.test(w))).toEqual([]);
     expect((r.notes ?? []).filter((n) => !stand.test(n.message))).toEqual([]);
-    expect(r.hosting).toMatch(/^Addresses your site does not have show its not-found page, 404\.html\. Cloudflare Pages, Netlify and Vercel .* set the 404 error document to \/404\.html /);
+    expect(r.hosting).toMatch(/^Addresses your site does not have show its not-found page, 404\.html\. Cloudflare Pages, Netlify and Vercel .* set the 404 error document to \/404\.html\. /);
     expect((c.snapshot()!.recentExports[0].notes ?? []).filter((n) => /404\.html/.test(n.message))).toEqual([]);
   });
 
@@ -227,7 +227,7 @@ describe('exporting a project with a draft', () => {
     const c = await open(dir);
     const r = await c.buildStaticTo(join(temp('out'), 'site'));
     expect(r.ok).toBe(true);
-    expect(r.hosting).toContain('Cloudflare Pages reads _headers only at the root of what it publishes: when the website goes into /handbook/ there');
+    expect(r.hosting).toContain('Cloudflare Pages and Netlify read _headers only at the root of what they publish: when the website goes into /handbook/ there');
     expect(r.hosting).toContain('Crawlers read robots.txt only at the root of the domain (/robots.txt)');
     expect(r.hosting).not.toContain('_redirects');
     expect(readFileSync(join(r.path!, 'robots.txt'), 'utf8')).toBe('User-agent: *\nAllow: /handbook$\nAllow: /handbook/\nAllow: /handbook?\n\nSitemap: https://books.example/handbook/sitemap.xml\n');
@@ -473,8 +473,7 @@ describe('exporting a project with a draft', () => {
       { type: 'page.update', pageId: 'pg_winter01', draft: true },
       { type: 'redirect.add', from: '/winter-stock-preview/', pageId: 'pg_winter01' },
       { type: 'redirect.add', from: '/teaser/', to: '/winter-stock-preview/' },
-      { type: 'redirect.add', from: '/team/', pageId: about },
-      { type: 'site.update', redirectHost: 'vercel' }
+      { type: 'redirect.add', from: '/team/', pageId: about }
     ]).state;
     await (await ProjectSession.create(dir, state)).close();
     const c = await open(dir);
@@ -485,10 +484,10 @@ describe('exporting a project with a draft', () => {
     env.pick = async () => out;
     const r = await c.exportStatic('folder', shown);
     expect(r).toMatchObject({ ok: true });
-    // #817: the hosting guidance is for the host the Redirects setting names, and is not a warning.
-    expect(r.hosting).toBe('Addresses your site does not have show its not-found page, 404.html. Vercel uses it automatically when it publishes the exported website as it is.');
+    // #817, #3101: the hosting guidance names every host the rules are written for, and is not a warning.
+    expect(r.hosting).toContain('Cloudflare Pages, Netlify and Vercel use it automatically when they publish the exported website as it is.');
     expect([...r.warnings, ...(r.notes ?? []).map((n) => n.message)].filter((w) => /404\.html/.test(w))).toEqual([]);
-    expect(readFileSync(join(r.path!, '_redirects'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#'))).toEqual(['/team/ /about/ 301', '/team /about/ 301']);
+    expect(readFileSync(join(r.path!, '_redirects'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#'))).toEqual(['/team/ /about/ 301!', '/team/ /about/ 301', '/team /about/ 301']);
     expect(JSON.parse(readFileSync(join(r.path!, 'vercel.json'), 'utf8'))).toEqual({
       headers: [
         { source: '/_app/immutable/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
@@ -637,7 +636,7 @@ describe('exporting a project with a draft', () => {
     expect(ok.ok).toBe(true);
     expect(readFileSync(join(ok.path!, '404.html'), 'utf8')).toContain('so-not-found__heading');
     // #817: how the host shows the page is guidance beside the notes, never one of them.
-    expect(ok.hosting).toMatch(/^Addresses your site does not have show its not-found page, 404\.html\. Cloudflare Pages, Netlify and Vercel .* set the 404 error document to \/404\.html /);
+    expect(ok.hosting).toMatch(/^Addresses your site does not have show its not-found page, 404\.html\. Cloudflare Pages, Netlify and Vercel .* set the 404 error document to \/404\.html\. /);
     expect([...ok.warnings, ...(ok.notes ?? []).map((n) => n.message)].filter((w) => /not-found page, 404\.html\.|error document/.test(w))).toEqual([]);
     mkdirSync(join(dir, 'static'), { recursive: true });
     writeFileSync(join(dir, 'static/404.html'), '<p>Our old page</p>');

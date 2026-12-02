@@ -25,6 +25,9 @@
     .export-dialog .export-choice .export-source-group > .export-card[aria-disabled='true'] { box-shadow: 0 0 0 1px var(--border); }
     .export-dialog .export-choice .export-source-group > .export-card.is-running[aria-disabled='true'] { box-shadow: 0 0 0 1px var(--border-strong); }
     .export-dialog .export-source-group > .export-source-options { grid-column: 1 / -1; padding: 2px 2px 0; border-top: 0; }
+    /* The website card's Cloudflare Pages switch (#3101) runs under both cards, after the project's options, so the two
+       cards keep their row. */
+    .export-dialog .export-choice > .export-pages-gate { grid-column: 1 / -1; order: 1; }
   }
   /* The body is the one strip that scrolls. Where
      the header, that strip and the footer don't all fit (zoomed in), the whole dialog scrolls too. */
@@ -117,6 +120,8 @@
   .export-private-notes { display: flex; align-items: flex-start; gap: 8px; padding: 0; font-size: 12px; line-height: 1.45; cursor: pointer; }
   .export-private-notes > input { flex: none; margin-top: 1px; }
   .export-private-notes-hint { color: var(--text-3); }
+  /* The password check for Cloudflare Pages (#3101), under the website card it applies to. */
+  .export-pages-gate { padding: 0 2px; }
   /* Content mode (#2403), beside the editable project it travels with. */
   .export-content-mode { display: flex; flex-direction: column; gap: 8px; padding: 0; }
   .export-choice-head { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }

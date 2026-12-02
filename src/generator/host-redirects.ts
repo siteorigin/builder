@@ -338,15 +338,21 @@ export function generateServerHeaders(state: ProjectState): string {
 }
 
 /**
- * Whether a generated file only tunes caching (#1487) or the host's build, so that a file of the author's own at its
- * path takes its place without a word: `_headers`, `.nojekyll`, and a `vercel.json` with no redirect in it. Redirect rules are not given up that way,
- * since an old address would then answer as a page that is there.
+ * Whether a file of the author's own at a generated file's path takes its place without a word: one that only tunes
+ * caching (#1487) or the host's build (`_headers`, `.nojekyll`), or one host's whole configuration, which every static
+ * website carries whatever host it goes to (#3101): `.htaccess`, which an author keeps for their Apache server, and
+ * `vercel.json` beside package.json, which configures their Vercel project. A publish straight to Vercel still carries
+ * the generated rules (deliverVercelConfig). `_redirects` is never given up that way: Cloudflare Pages and Netlify would
+ * then answer an old address as a page that is there.
  */
-export function yieldsToOwnFile(path: string, content: string | Uint8Array): boolean {
-  if (path === HOST_HEADERS_FILE || path === SERVER_HEADERS_FILE || path === NOJEKYLL_FILE) return true;
-  if (path !== VERCEL_CONFIG_FILE || typeof content !== 'string') return false;
+export function yieldsToOwnFile(path: string): boolean {
+  return path === HOST_HEADERS_FILE || path === SERVER_HEADERS_FILE || path === NOJEKYLL_FILE || path === HTACCESS_FILE || path === VERCEL_CONFIG_FILE;
+}
+
+/** Whether a `vercel.json` only tunes caching, with no redirect in it, so one of the author's own may take its place. */
+export function tunesCachingOnly(config: string): boolean {
   try {
-    return !Object.hasOwn(JSON.parse(content) as object, 'redirects');
+    return !Object.hasOwn(JSON.parse(config) as object, 'redirects');
   } catch {
     return false;
   }

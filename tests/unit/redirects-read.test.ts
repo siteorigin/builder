@@ -55,7 +55,8 @@ describe('read_project redirects', () => {
 
     const out = (await tool(h, 'read_project', { sections: ['redirects'] })).content as unknown as { ok: boolean; redirects: ReturnType<typeof redirectsRead> };
     expect(out.ok).toBe(true);
-    expect(out.redirects.redirectHost).toBe('cloudflare');
+    // Every host's rules are written (#3101): the read names none.
+    expect('redirectHost' in out.redirects).toBe(false);
     expect(out.redirects.redirects).toEqual(
       expect.arrayContaining([
         { from: '/old-about/', pageId: about.id, source: 'author', leadsTo: '/about/', title: about.title },
@@ -63,9 +64,10 @@ describe('read_project redirects', () => {
       ])
     );
     expect(out.redirects.count).toBe(2);
-    // The summary says how many there are and which host they are written for, with every read, but not the rules.
+    // The summary says how many there are, with every read, but not the rules.
     const summary = (await tool(h, 'read_project', {})).content as unknown as { site: { seo: Record<string, unknown> } };
-    expect(summary.site.seo).toMatchObject({ redirectCount: 2, redirectHost: 'cloudflare' });
+    expect(summary.site.seo).toMatchObject({ redirectCount: 2 });
+    expect('redirectHost' in summary.site.seo).toBe(false);
     expect('redirects' in summary).toBe(false);
     // The rules are read alone, and offset only goes on reading them.
     expect((await tool(h, 'read_project', { sections: ['redirects', 'tokens'] })).content).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
@@ -111,7 +113,7 @@ describe('read_project redirects', () => {
     s.published = { pages: { '/our-story/': about.id }, entries: {} };
     const read = redirectsRead(s);
     expect(read.redirects).toContainEqual({ from: '/our-story/', pageId: about.id, source: 'published', leadsTo: '/about/', title: about.title });
-    expect(projectSummary(s, 1).site.seo).toMatchObject({ redirectCount: 1, redirectHost: 'cloudflare' });
+    expect(projectSummary(s, 1).site.seo).toMatchObject({ redirectCount: 1 });
   });
 
   it('reads a long list a part at a time, each part at most a hundred and as much as one result holds', () => {
@@ -252,7 +254,7 @@ describe('read_project redirects with collection entries and drafts', () => {
 
 describe('read_project redirects in a long conversation', () => {
   it('lets a later read of a part stand in only for an earlier read of the same part', () => {
-    const part = (offset: number) => JSON.stringify({ revision: 1, redirects: { redirectHost: 'cloudflare', count: 300, offset, redirects: [{ from: `/x-${offset}/`, to: '/', source: 'author', leadsTo: '/', title: 'Home', pad: 'x'.repeat(6000) }] } });
+    const part = (offset: number) => JSON.stringify({ revision: 1, redirects: { count: 300, offset, redirects: [{ from: `/x-${offset}/`, to: '/', source: 'author', leadsTo: '/', title: 'Home', pad: 'x'.repeat(6000) }] } });
     const summary = JSON.stringify({ revision: 1, site: { name: 'Riverside' }, pages: [], pad: 'y'.repeat(6000) });
     const read = (callId: string, args: Record<string, unknown>, content: string): CanonicalItem[] => [
       { kind: 'assistant', text: '', toolCalls: [{ id: callId, name: 'read_project', arguments: JSON.stringify(args) }] },
@@ -265,20 +267,14 @@ describe('read_project redirects in a long conversation', () => {
   });
 });
 
-describe('update_site_seo redirectHost', () => {
-  it('sets the host a small model’s whole-site run writes redirect rules for', async () => {
+describe('update_site_seo with no host to choose (#3101)', () => {
+  it('offers no redirect host, and refuses one, since every host’s rules are written', async () => {
     const session = await sessionFor();
     const h = hostFor(session);
     const small = toolsForRun({ state: session.state, selection: null, capabilities: { toolCalling: 'constrained-json', contextWindowTokens: 8000 }, codeEnabled: false, definitionOps: false });
     expect(small.focused).toBe(true);
-    expect(JSON.stringify(small.tools.find((t) => t.name === 'update_site_seo')!.parameters)).toContain('netlify');
-    expect((await tool(h, 'update_site_seo', { redirectHost: 'netlify' })).content).toMatchObject({ ok: true });
-    expect(session.state.site.redirectHost).toBe('netlify');
-    // Chosen, the host shows in the summary even before the site keeps any old address.
-    expect(projectSummary(session.state, session.revision).site.seo).toEqual({ socialImageSet: expect.any(Boolean), faviconSet: expect.any(Boolean), redirectHost: 'netlify' });
-    expect((await tool(h, 'update_site_seo', { redirectHost: 'github' })).content).toMatchObject({ ok: false });
-    // Back to the default, the choice is gone, and the summary says nothing of a host while no old address is kept.
-    expect((await tool(h, 'update_site_seo', { redirectHost: 'cloudflare' })).content).toMatchObject({ ok: true });
+    expect(JSON.stringify(small.tools.find((t) => t.name === 'update_site_seo')!.parameters)).not.toContain('redirectHost');
+    expect((await tool(h, 'update_site_seo', { redirectHost: 'netlify' })).content).toMatchObject({ ok: false });
     expect('redirectHost' in session.state.site).toBe(false);
     expect('redirectHost' in projectSummary(session.state, session.revision).site.seo).toBe(false);
   });

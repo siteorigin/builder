@@ -3598,9 +3598,9 @@ export class ProjectSession extends EventEmitter {
       }
       if (!initial && diskHash !== null && !known(path)) {
         // A file we never wrote already lives here: never overwrite someone's own work. One that only tunes caching
-        // (the host's _headers, a vercel.json with no redirect) gives way to it unnamed.
+        // (the host's _headers), or one host's own configuration (.htaccess, vercel.json), gives way to it unnamed.
         delete nextFiles[path];
-        if (yieldsToOwnFile(path, content)) continue;
+        if (yieldsToOwnFile(path)) continue;
         this.conflicts.push({ path, reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.', kind: 'generated' });
         continue;
       }

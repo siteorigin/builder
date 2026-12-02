@@ -365,7 +365,7 @@ describe('the source stays with the project', () => {
     writeFileSync(join(dir, 'src/routes/+page.svelte'), '<img src="/assets/team-1a2b3c4d.jpg" alt="" />');
     expect(await editSourceFiles(dir, state)).toEqual([]);
     // The handoff's README says where the originals are, and that an opening puts them back.
-    const readme = projectReadme('Kept', false, undefined, false, 'cloudflare', false, null, false, true);
+    const readme = projectReadme('Kept', false, undefined, false, false, null, false, true);
     expect(readme).toContain('## Originals of cropped images');
     expect(isGeneratedReadme(readme)).toBe(true);
     expect(projectReadme('Kept')).not.toContain('Originals of cropped images');

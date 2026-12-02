@@ -36,7 +36,7 @@ export const SITE_VISIBILITY_HINTS: Record<SiteVisibilityMode, string> = {
  * Where the author sets the site's password (#2618). It is hashed here (shared/site-visibility.ts hashSitePassword) and
  * only the hash goes into the project; the field is emptied once it is set, and nothing keeps what was typed.
  */
-function SitePasswordField({ isSet, onChange, opening, readOnly }: { isSet: boolean; onChange: Props['onChange']; opening?: string; readOnly?: boolean }) {
+function SitePasswordField({ isSet, node, onChange, opening, readOnly }: { isSet: boolean; node: boolean; onChange: Props['onChange']; opening?: string; readOnly?: boolean }) {
   const id = useId();
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -77,7 +77,7 @@ function SitePasswordField({ isSet, onChange, opening, readOnly }: { isSet: bool
     }
   };
   return (
-    <Field label="Password" controlId={`${id}-password`} hint={short ? `At least ${PASSWORD_MIN} characters.` : isSet ? 'A password is set. Enter a new one to change it.' : 'No password is set yet: the site can’t be exported until one is.'} error={error ?? undefined}>
+    <Field label="Password" controlId={`${id}-password`} hint={short ? `At least ${PASSWORD_MIN} characters.` : isSet ? 'A password is set. Enter a new one to change it.' : node ? 'No password is set yet: the site can’t be exported until one is.' : 'No password is set yet: the site can’t be published to Cloudflare, or exported for Cloudflare Pages, until one is.'} error={error ?? undefined}>
       <div className="ss-password-row" data-testid="site-password">
         <input
           id={`${id}-password`}
@@ -142,7 +142,7 @@ export function SiteVisibilityFields({ site, onChange, opening, readOnly }: Prop
           <div className="ss-group-label" id="site-holding-page">
             {locked ? 'Lock page' : 'Holding page'}
           </div>
-          {locked && <SitePasswordField isSet={sitePassword(site) !== null} onChange={onChange} opening={opening} readOnly={readOnly} />}
+          {locked && <SitePasswordField isSet={sitePassword(site) !== null} node={site.deployTarget === 'node'} onChange={onChange} opening={opening} readOnly={readOnly} />}
           <Field label="Title" controlId="site-holding-title">
             <DraftInput id="site-holding-title" limit={HOLDING_TITLE_MAX} quietCount keep="site:holdingTitle" value={own.title} placeholder={defaults.title} onCommit={(v) => onChange({ holdingTitle: v }, locked ? 'Change the lock page title' : 'Change the holding page title')} />
           </Field>

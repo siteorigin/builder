@@ -795,57 +795,51 @@ describe('exporting the not-found page', () => {
 
   it('tells the author where to point a host that needs an error-document setting', () => {
     expect(notFoundPath('')).toBe('/404.html');
-    expect(notFoundHostNote('', 'cloudflare')).toBe(
-      'Addresses your site does not have show its not-found page, 404.html. Cloudflare Pages, Netlify and Vercel use it automatically when they publish the exported website as it is. On another host, set the 404 error document to /404.html (on Apache: ErrorDocument 404 /404.html).'
-    );
-    expect(notFoundHostNote('/studio', 'cloudflare')).toContain('set the 404 error document to /studio/404.html (on Apache: ErrorDocument 404 /studio/404.html).');
-    expect(notFoundHostNote('/a/b-c', 'cloudflare')).toContain('ErrorDocument 404 /a/b-c/404.html');
+    expect(notFoundHostNote('').startsWith(
+      'Addresses your site does not have show its not-found page, 404.html. Cloudflare Pages, Netlify and Vercel use it automatically when they publish the exported website as it is. The .htaccess beside it, which Apache and LiteSpeed read, sets it as the 404 error document (ErrorDocument 404 /404.html). On another host, set the 404 error document to /404.html. On cPanel hosting,'
+    )).toBe(true);
+    expect(notFoundHostNote('/studio')).toContain('have the host show /studio/404.html for missing addresses under /studio/. The .htaccess beside it, which Apache and LiteSpeed read, sets it as the 404 error document (ErrorDocument 404 /studio/404.html).');
+    expect(notFoundHostNote('/a/b-c')).toContain('ErrorDocument 404 /a/b-c/404.html');
   });
 
   it('#1910: says the page changes language under a translated Home, so the host must show it at the missing address', () => {
-    expect(notFoundHostNote('/exchange', 'netlify', ['/ar/', '/ur/'])).toBe(
-      `${notFoundHostNote('/exchange', 'netlify')} At a missing address under a translated Home (/exchange/ar/…, /exchange/ur/…), the page changes to that Home’s language once it has started in the browser, so the host must show it at the missing address itself, never redirect to it.`
-    );
-    expect(notFoundHostNote('', 'cloudflare', [])).toBe(notFoundHostNote('', 'cloudflare'));
+    const language = ' At a missing address under a translated Home (/exchange/ar/…, /exchange/ur/…), the page changes to that Home’s language once it has started in the browser, so the host must show it at the missing address itself, never redirect to it.';
+    expect(notFoundHostNote('/exchange', ['/ar/', '/ur/'])).toContain(language);
+    expect(notFoundHostNote('/exchange', ['/ar/', '/ur/']).replace(language, '')).toBe(notFoundHostNote('/exchange'));
+    expect(notFoundHostNote('', [])).toBe(notFoundHostNote(''));
     expect(projectReadme('Studio')).toContain('the page reads in the language of the translated Home that a missing address is under');
   });
 
-  it('#817: says only what applies to the host the Redirects setting names', () => {
-    const netlify = notFoundHostNote('', 'netlify');
-    expect(netlify).toBe('Addresses your site does not have show its not-found page, 404.html. Netlify uses it automatically when it publishes the exported website as it is.');
-    const vercel = notFoundHostNote('/studio', 'vercel');
-    expect(vercel).toBe('Addresses your site does not have show its not-found page, 404.html. The website is built to be served under /studio/, where Vercel does not find it on its own: have it show /studio/404.html for missing addresses under /studio/.');
-    const netlifyStudio = notFoundHostNote('/studio', 'netlify');
-    expect(netlifyStudio).toContain('where Netlify does not find it on its own: have it show /studio/404.html');
-    for (const note of [netlify, vercel, netlifyStudio]) expect(note).not.toMatch(/Cloudflare|GitHub|error document|Apache/);
-    expect(netlify).not.toMatch(/Vercel/);
-    expect(vercel).not.toMatch(/Netlify/);
-    expect(notFoundHostNote('', 'cloudflare')).not.toMatch(/GitHub/);
+  it('#3101: names every host the website carries rules for, and never claims one finds the page under a sub-path', () => {
+    const root = notFoundHostNote('');
+    for (const host of ['Cloudflare Pages', 'Netlify', 'Vercel', 'Apache and LiteSpeed', 'cPanel']) expect(root).toContain(host);
+    expect(root).not.toMatch(/GitHub/);
     // Under a sub-path no host finds the page on its own: the note never says one does.
-    for (const host of ['cloudflare', 'netlify', 'vercel'] as const) expect(notFoundHostNote('/studio', host)).not.toMatch(/automatically/);
+    expect(notFoundHostNote('/studio')).not.toMatch(/automatically/);
+    expect(notFoundHostNote('/studio')).toContain('where Cloudflare Pages, Netlify and Vercel don’t find it on their own');
   });
 
   it('#2291: under a sub-path, says the host rules and robots.txt work only at a root', () => {
     const all = ['_headers', '_redirects', 'vercel.json', 'robots.txt'];
     const robots = 'Crawlers read robots.txt only at the root of the domain (/robots.txt): put it there, or merge its lines into the domain’s own robots.txt and give each crawler group the domain’s own rules for that crawler too.';
-    expect(notFoundHostNote('/handbook', 'cloudflare', [], ['_headers', 'robots.txt'])).toBe(
-      `${notFoundHostNote('/handbook', 'cloudflare')} Cloudflare Pages reads _headers only at the root of what it publishes: when the website goes into /handbook/ there, move it up to that root, or add its lines to the file already there, ahead of any catch-all rule (the rules SiteOrigin Builder writes there already name /handbook/). ${robots}`
+    const headers = notFoundHostNote('/handbook', [], ['_headers', 'robots.txt']);
+    expect(headers).toContain(
+      ` Cloudflare Pages and Netlify read _headers only at the root of what they publish: when the website goes into /handbook/ there, move it up to that root, or add its lines to the file already there, ahead of any catch-all rule (the rules SiteOrigin Builder writes there already name /handbook/). ${robots} On cPanel hosting,`
     );
     // _redirects is named only when the site keeps old addresses, so only when the build has it.
-    const netlify = notFoundHostNote('/docs/handbook', 'netlify', [], ['_headers', '_redirects']);
-    expect(netlify).toContain('Netlify reads _headers and _redirects only at the root of what it publishes: when the website goes into /docs/handbook/ there, move them up to that root, or add their lines to the files already there, ahead of any catch-all rule (the rules SiteOrigin Builder writes there already name /docs/handbook/).');
-    expect(netlify).not.toContain('robots.txt');
-    // Vercel reads vercel.json, never _headers or _redirects, and its JSON is added to, never merged line by line.
-    const vercel = notFoundHostNote('/handbook', 'vercel', [], all);
-    expect(vercel).toContain('Vercel reads vercel.json only at the root of what you deploy: when the website goes into /handbook/ there, put the file at that root, or add its headers and redirects to the vercel.json already there');
-    expect(vercel.endsWith(robots)).toBe(true);
-    expect(vercel).not.toMatch(/_headers|_redirects|Netlify|Cloudflare/);
-    expect(notFoundHostNote('/handbook', 'vercel', [], ['_headers', '_redirects', 'robots.txt'])).toBe(`${notFoundHostNote('/handbook', 'vercel')} ${robots}`);
+    const both = notFoundHostNote('/docs/handbook', [], ['_headers', '_redirects']);
+    expect(both).toContain('Cloudflare Pages and Netlify read _headers and _redirects only at the root of what they publish: when the website goes into /docs/handbook/ there, move them up to that root, or add their lines to the files already there, ahead of any catch-all rule (the rules SiteOrigin Builder writes there already name /docs/handbook/).');
+    expect(both).not.toContain('robots.txt');
+    expect(both).not.toContain('vercel.json');
+    // Vercel reads vercel.json, and its JSON is added to, never merged line by line.
+    const every = notFoundHostNote('/handbook', [], all);
+    expect(every).toContain('Vercel reads vercel.json only at the root of what you deploy: when the website goes into /handbook/ there, put the file at that root, or add its headers and redirects to the vercel.json already there');
+    expect(every).toContain(robots);
     // After the language note, which still says the page changes language.
-    expect(notFoundHostNote('/handbook', 'netlify', ['/ar/'], all).endsWith(`never redirect to it. ${notFoundHostNote('/handbook', 'netlify', [], all).slice(notFoundHostNote('/handbook', 'netlify').length + 1)}`)).toBe(true);
+    expect(notFoundHostNote('/handbook', ['/ar/'], all)).toContain(`never redirect to it. Cloudflare Pages and Netlify read _headers and _redirects`);
     // At the root of the domain every file is already where it is read.
-    expect(notFoundHostNote('', 'cloudflare', [], all)).toBe(notFoundHostNote('', 'cloudflare'));
-    expect(notFoundHostNote('/handbook', 'cloudflare', [], [])).toBe(notFoundHostNote('/handbook', 'cloudflare'));
+    expect(notFoundHostNote('', [], all)).toBe(notFoundHostNote(''));
+    expect(notFoundHostNote('/handbook', [], [])).toBe(notFoundHostNote('/handbook'));
   });
 
   it('#2291: lists the files a built website has that are read only at a root', () => {

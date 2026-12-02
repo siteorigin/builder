@@ -11,7 +11,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, generateSiteHandle, liveRedirects, nodeRedirectAnswer, publishedState, redirectFile } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
-import { generateHostRedirects, generateVercelConfig, HOST_REDIRECTS_FILE } from '@generator/host-redirects';
+import { generateHostRedirects, generateHtaccess, generateVercelConfig, HOST_REDIRECTS_FILE } from '@generator/host-redirects';
 import { redirectTargetProblem } from '@shared/redirects';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -75,9 +75,9 @@ describe('a temporary redirect', () => {
     expect(liveRedirects(s).map((r) => [r.from, r.to, r.temporary])).toEqual([['/latest/', '/pricing/', true], ['/older/', '/pricing/', true], ['/gone/', '/docs/', false]]);
     const rules = generateHostRedirects(s)!;
     expect(rules).toContain('permanent (HTTP 301) or temporary (HTTP 302)');
-    expect(rules).toContain('\n/latest/ /pricing/ 302\n/latest /pricing/ 302\n/older/ /pricing/ 302\n/older /pricing/ 302\n/gone/ /docs/ 301\n');
-    expect(generateHostRedirects(run(s, { type: 'site.update', redirectHost: 'netlify' }))).toContain('/older/ /pricing/ 302!\n');
-    const vercel = JSON.parse(generateVercelConfig(run(s, { type: 'site.update', redirectHost: 'vercel' }))!);
+    expect(rules).toContain('\n/latest/ /pricing/ 302!\n/older/ /pricing/ 302!\n/gone/ /docs/ 301!\n/latest/ /pricing/ 302\n/latest /pricing/ 302\n/older/ /pricing/ 302\n/older /pricing/ 302\n/gone/ /docs/ 301\n');
+    expect(generateHtaccess(s)).toContain('  RedirectMatch 302 "^/older/?$" "/pricing/"\n');
+    const vercel = JSON.parse(generateVercelConfig(s)!);
     expect(vercel.redirects.map((r: { statusCode: number }) => r.statusCode)).toEqual([302, 302, 302, 302, 301, 301]);
   });
 
@@ -136,8 +136,8 @@ describe('a redirect to an address with a query or a section', () => {
     expect(rules).toContain('/studio/annual-gpu-plans/ /studio/pricing/?term=annual 301\n');
     expect(rules).toContain('/studio/docs/auth/ /studio/docs/#Authentication 301\n');
     expect(rules).toContain('/studio/x/ /studio/docs/?label=A%26B#%C3%BCber 301\n');
-    expect(generateHostRedirects(run(s, { type: 'site.update', redirectHost: 'netlify' }))).toContain('/studio/x/ /studio/docs/?label=A%26B#%C3%BCber 301!\n');
-    const vercel = JSON.parse(generateVercelConfig(run(s, { type: 'site.update', redirectHost: 'vercel' }))!);
+    expect(rules).toContain('/studio/x/ /studio/docs/?label=A%26B#%C3%BCber 301!\n');
+    const vercel = JSON.parse(generateVercelConfig(s)!);
     expect(vercel.redirects).toContainEqual({ source: '/studio/x', destination: '/studio/docs/?label=A%26B#%C3%BCber', statusCode: 301 });
   });
 
@@ -235,7 +235,8 @@ describe('a redirect to an address with a query or a section', () => {
     const from = `/${'a'.repeat(60)}/${'b'.repeat(60)}/`;
     const s = run(site(), { type: 'redirect.add', from: '/next/', to: `/docs/#${long}` }, { type: 'redirect.add', from, to: `/next/?q=${long}` });
     expect(validateState(s).filter((d) => d.code === 'REDIRECT_TOO_LONG').map((d) => d.site)).toEqual([`redirect:${from}`]);
-    expect(validateState(run(s, { type: 'site.update', redirectHost: 'netlify' })).filter((d) => d.code === 'REDIRECT_TOO_LONG')).toEqual([]);
+    // A Node.js server answers it itself, with no host's line to fit.
+    expect(validateState(run(s, { type: 'site.update', deployTarget: 'node' })).filter((d) => d.code === 'REDIRECT_TOO_LONG')).toEqual([]);
   });
 
   it('follows a collection that moves, and a replaced entry keeps its redirect temporary', () => {

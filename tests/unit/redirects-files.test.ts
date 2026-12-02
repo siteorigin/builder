@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, generateSiteHandle, publishedState, redirectFile, redirectModuleFile } from '@generator/index';
-import { generateHostRedirects, generateVercelConfig } from '@generator/host-redirects';
+import { CLOUDFLARE_RULES_MAX, EXCESS_RULES_MESSAGE, excessHostRules, generateHostRedirects, generateHtaccess, generateVercelConfig, HOST_REDIRECTS_FILE, hostRuleMessages, HTACCESS_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { publicationPlan } from '@generator/checks';
 import { resolveRedirects } from '@shared/redirects';
 import { runSeoAudit } from '@engine/seo-audit';
@@ -113,26 +113,26 @@ describe('a file as an old address', () => {
     expect(validateState(later).filter((d) => d.code.startsWith('REDIRECT_')).map((d) => [d.code, d.severity, d.site])).toEqual([['REDIRECT_SHADOWED', 'warning', 'redirect:/assets/brochure-1a2b.pdf']]);
   });
 
-  it('gets one exact rule on each host', () => {
+  it('gets one exact rule in each host’s file, all written for every static site (#3101)', () => {
     const s = published(site(), { baseUrl: 'https://example.com/studio/' });
     const state = withRedirects(s, [
       { from: '/s/Wedding Pricing.pdf', to: '/about/' },
       { from: '/about.html', to: 'https://shop.example.com/' },
       { from: '/team/', to: '/about/' }
     ]);
+    // One _redirects for Cloudflare Pages and Netlify: every forced rule first (Netlify's, ahead of the page an old
+    // address keeps), then the plain ones Cloudflare Pages reads, a page's with and without its trailing slash.
     const rules = (st: ProjectState) => generateHostRedirects(st)!.split('\n').filter((l) => l && !l.startsWith('#'));
     expect(rules(state)).toEqual([
+      '/studio/s/Wedding%20Pricing.pdf /studio/about/ 301!',
+      '/studio/about.html https://shop.example.com/ 301!',
+      '/studio/team/ /studio/about/ 301!',
       '/studio/s/Wedding%20Pricing.pdf /studio/about/ 301',
       '/studio/about.html https://shop.example.com/ 301',
       '/studio/team/ /studio/about/ 301',
       '/studio/team /studio/about/ 301'
     ]);
-    expect(rules(published(state, { redirectHost: 'netlify' }))).toEqual([
-      '/studio/s/Wedding%20Pricing.pdf /studio/about/ 301!',
-      '/studio/about.html https://shop.example.com/ 301!',
-      '/studio/team/ /studio/about/ 301!'
-    ]);
-    const vercel = JSON.parse(generateVercelConfig(published(state, { redirectHost: 'vercel' }))!) as { redirects: unknown[] };
+    const vercel = JSON.parse(generateVercelConfig(state)!) as { redirects: unknown[] };
     expect(vercel.redirects).toEqual(
       [
         ['/studio/s/Wedding%20Pricing.pdf', '/studio/about/'],
@@ -141,6 +141,37 @@ describe('a file as an old address', () => {
         ['/studio/team', '/studio/about/']
       ].map(([source, destination]) => ({ source, destination, statusCode: 301 }))
     );
+    expect(generateHtaccess(state)!.split('\n').filter((l) => l.includes('RedirectMatch'))).toEqual([
+      '  RedirectMatch 301 "^/studio/s/Wedding Pricing[.]pdf$" "/studio/about/"',
+      '  RedirectMatch 301 "^/studio/about[.]html$" "https://shop.example.com/?#"',
+      '  RedirectMatch 301 "^/studio/team/?$" "/studio/about/"'
+    ]);
+    expect(generateHtaccess(state)).toContain('ErrorDocument 404 /studio/404.html\n');
+    const files = generateProject(state);
+    expect(files.get(HOST_REDIRECTS_FILE)).toBe(generateHostRedirects(state));
+    expect(files.get(VERCEL_CONFIG_FILE)).toBe(generateVercelConfig(state));
+    expect(files.get(HTACCESS_FILE)).toBe(generateHtaccess(state));
+  });
+
+  it('warns in Project health and the export once _redirects holds more rules than Cloudflare Pages reads', () => {
+    const at = (pages: number) => {
+      const state = withRedirects(site(), [...Array.from({ length: pages }, (_, n) => ({ from: `/old-${n}/`, to: '/about/' })), { from: '/s/brochure.pdf', to: '/about/' }]);
+      return { state, lines: generateHostRedirects(state)!.split('\n').filter((l) => l && !l.startsWith('#')).length };
+    };
+    // A page's old address takes three rules (forced, with and without its slash), a file's two: 666 and 1 fill 2,000.
+    const full = at(666);
+    expect(full.lines).toBe(CLOUDFLARE_RULES_MAX);
+    expect(excessHostRules(full.state)).toBeNull();
+    expect(validateState(full.state).filter((d) => d.code === 'REDIRECT_TOO_MANY_RULES')).toEqual([]);
+    const over = at(667);
+    expect(over.lines).toBe(2003);
+    expect(excessHostRules(over.state)).toBe(2003);
+    expect(validateState(over.state).filter((d) => d.code === 'REDIRECT_TOO_MANY_RULES').map((d) => [d.severity, d.message, d.site])).toEqual([['warning', EXCESS_RULES_MESSAGE, 'redirect:']]);
+    expect(hostRuleMessages(over.state)).toContain(EXCESS_RULES_MESSAGE);
+    // The whole file is still written, for Netlify, which reads every rule.
+    expect(generateHostRedirects(over.state)).toContain('/old-666/ /about/ 301\n');
+    // A Node.js server answers its old addresses itself.
+    expect(excessHostRules(published(over.state, { deployTarget: 'node' }))).toBeNull();
   });
 
   it('has no page or route module, on a static site or a Node.js server', () => {

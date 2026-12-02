@@ -21,7 +21,6 @@ import { openEditorDestination } from '../lib/open-destination';
 import { openSiteSettings, siteSectionShown, siteSettingsGroups, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { Segmented } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
-import { announceHostingTarget } from '../lib/hosting-target-event';
 import { BuildDetails } from './BuildDetails';
 import { CloudflarePanel } from './CloudflarePanel';
 import { HostMark } from '../components/HostMark';
@@ -425,7 +424,6 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       const release = hold();
       try {
         const r = options ? await api.project.hostingSetBinding(target, options) : await api.project.hostingSetBinding(target);
-        if (r.ok) announceHostingTarget();
         if (live.current !== at) return r;
         // A site serving what this project did not put there waits on the author, named with what it serves (#2656).
         if (!r.ok && r.code === 'live-elsewhere' && target) setPendingTarget({ target, live: r.live, message: r.message });

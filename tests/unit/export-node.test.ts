@@ -138,6 +138,8 @@ const { applyOperations } = await import('@engine/apply');
 const { hashSitePassword } = await import('@shared/site-visibility');
 type PageCheck = import('../../src/main/page-check').PageCheck;
 
+/** A website export for Cloudflare Pages, which carries its password check (#3101). */
+const PAGES = { cloudflarePages: true };
 const dirs: string[] = [];
 const controllers: Array<InstanceType<typeof Controller>> = [];
 const temp = (name: string) => {
@@ -165,7 +167,7 @@ async function site(target: 'static' | 'node', opts: { base?: string; endpoint?:
   const dir = temp('project');
   let state = createStarterState('business', 'Harbour Lane', false);
   if (opts.base) state.site.baseUrl = `https://harbour.example${opts.base}`;
-  state = applyOperations(state, [{ type: 'site.update', deployTarget: target, ...(opts.vercel ? { redirectHost: 'vercel' as const } : {}) }, ...(opts.vercel ? [{ type: 'redirect.add' as const, from: '/old/', to: '/contact/' }] : [])]).state;
+  state = applyOperations(state, [{ type: 'site.update', deployTarget: target }, ...(opts.vercel ? [{ type: 'redirect.add' as const, from: '/old/', to: '/contact/' }] : [])]).state;
   if (opts.visibility) state = applyOperations(state, [{ type: 'site.update', visibility: opts.visibility }]).state;
   if (opts.password) state = applyOperations(state, [{ type: 'site.update', password: await hashSitePassword(opts.password) }]).state;
   if (opts.draft) state = applyOperations(state, [{ type: 'page.create', pageId: 'pg_staff001', title: 'Staff', route: '/staff/' }, { type: 'page.update', pageId: 'pg_staff001', draft: true }]).state;
@@ -342,24 +344,24 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     }
   });
 
-  it('stops, delivering nothing, while no password is set, on a Node.js server or a static website written for Cloudflare', async () => {
+  it('stops, delivering nothing, while no password is set, on a Node.js server or a static website exported for Cloudflare Pages', async () => {
     env.handoff = true;
     const unset = await site('node', { visibility: 'password' });
     const dest = join(temp('out'), 'server');
     expect(await unset.c.buildStaticTo(dest)).toMatchObject({ ok: false, message: 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.' });
     expect(existsSync(dest)).toBe(false);
     for (const ctl of controllers.splice(0)) await ctl.close();
-    // A static website written for another host is left to that host's own protection (#2620), below.
+    // A static website exported for any host is left to that host's own protection (#2620), below.
     const plain = await site('static', { visibility: 'password' });
     const files = join(temp('out'), 'site');
-    expect(await plain.c.buildStaticTo(files)).toMatchObject({ ok: false, message: 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.' });
+    expect(await plain.c.buildStaticTo(files, 'folder', undefined, undefined, PAGES)).toMatchObject({ ok: false, message: 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.' });
     expect(existsSync(files)).toBe(false);
   });
 
-  it('exports a static website written for Cloudflare with the check Pages runs in front of it (#2619)', async () => {
+  it('exports a static website for Cloudflare Pages with the check Pages runs in front of it (#2619, #3101)', async () => {
     const { c } = await site('static', { visibility: 'password', password: 'harbour-pass' });
     const dest = join(temp('out'), 'site');
-    const r = await c.buildStaticTo(dest);
+    const r = await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES);
     expect(r).toMatchObject({ ok: true });
     expect(existsSync(join(dest, 'index.html'))).toBe(true);
     const gate = readFileSync(join(dest, PAGES_GATE_FILE), 'utf8');
@@ -410,16 +412,19 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'password', password: await hashSitePassword('harbour-pass') }] })).ok).toBe(true);
     // The author's own file beside the website, which an update in place keeps.
     writeFileSync(join(dest, '_routes.json'), '{"version":1,"include":[],"exclude":["/*"]}');
-    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, message: expect.stringContaining('this folder holds _routes.json') });
+    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({ ok: false, message: expect.stringContaining('this folder holds _routes.json') });
     expect(existsSync(join(dest, PAGES_GATE_FILE))).toBe(false);
     rmSync(join(dest, '_routes.json'));
     // Nor a _redirects of its own, which the website has none to replace, that would show a private file at a lock page file's address.
     expect(existsSync(join(dest, '_redirects'))).toBe(false);
     writeFileSync(join(dest, '_redirects'), '/favicon.svg /private.pdf 200\n');
-    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, message: expect.stringContaining('this folder’s _redirects has a rule that shows one address’s content at another') });
+    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({ ok: false, message: expect.stringContaining('this folder’s _redirects has a rule that shows one address’s content at another') });
     rmSync(join(dest, '_redirects'));
-    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
+    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
     expect(isWorkerGate(readFileSync(join(dest, PAGES_GATE_FILE), 'utf8'))).toBe(true);
+    // Updated for any host, the check goes, with the password's hash and the session key it holds (#3101).
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
+    expect(existsSync(join(dest, PAGES_GATE_FILE))).toBe(false);
   });
 
   it('stops, delivering nothing, when the server is not built as adapter-node builds it', async () => {
@@ -430,24 +435,24 @@ describe('a Node.js server that is Password protected (#2618)', () => {
   });
 });
 
-describe('a Password protected static website written for another host (#2620)', () => {
+describe('a Password protected static website exported for any host (#2620, #3101)', () => {
   it('is exported whole with no gate, a password it kept from a Node.js server left out, saying the host must check one', async () => {
     const { c } = await site('static', { vercel: true, visibility: 'password', password: 'harbour-pass' });
     const dest = join(temp('out'), 'files');
     const r = await c.buildStaticTo(dest);
     expect(r).toMatchObject({ ok: true });
     const note = r.notes!.find((n) => n.message.startsWith('Password protected is on'))!;
-    expect(note).toEqual({ message: 'Password protected is on, but these files check no password: anyone who can reach them can open the site. A static website is plain files, so it can’t check a password. Turn on password protection at your host, or build the site as a Node.js server.', destination: { kind: 'site', field: 'visibility' } });
+    expect(note).toEqual({ message: 'Password protected is on, but these files check no password: anyone who can reach them can open the site. A static website is plain files, so it can’t check a password. Turn on password protection at your host, export the website for Cloudflare Pages, or build the site as a Node.js server.', destination: { kind: 'site', field: 'visibility' } });
     const files = filesIn(dest);
     expect(files.some((f) => f.endsWith('about/index.html'))).toBe(true);
     expect(files.filter((f) => /adapter-node|siteorigin-password|_worker\.js|middleware/.test(f))).toEqual([]);
     const { hash } = c.snapshot()!.state.site.password!;
     expect(files.filter((f) => readFileSync(join(dest, f), 'utf8').includes(hash))).toEqual([]);
-    // Written for another host than Vercel too, with no password set at all.
-    for (const redirectHost of ['netlify', 'apache'] as const) {
-      expect((await c.apply({ operations: [{ type: 'site.update', redirectHost, password: null }] })).ok).toBe(true);
-      expect(await c.buildStaticTo(join(temp('out'), redirectHost))).toMatchObject({ ok: true });
-    }
+    // Every host's rules go with it (#3101), .htaccess among them.
+    expect(files).toEqual(expect.arrayContaining(['_redirects', '_headers', '.htaccess', 'vercel.json']));
+    // With no password set at all, too.
+    expect((await c.apply({ operations: [{ type: 'site.update', password: null }] })).ok).toBe(true);
+    expect(await c.buildStaticTo(join(temp('out'), 'unset'))).toMatchObject({ ok: true });
     // Updated in place as any website folder is: no server is expected there.
     expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
   });

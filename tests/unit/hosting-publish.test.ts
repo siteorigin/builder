@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOSTING_CANCELLED, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_OUTCOME_UNKNOWN, NETLIFY_AUTHORIZED_APPS_URL, type HostingLiveDeployment } from '@shared/hosting';
 import { SCHEMA_VERSION, type HandoverPublication, type ProjectState } from '@shared/types';
-import { BASELINE_SECURITY_HEADERS, generateHostRedirects, onHost } from '@generator/host-redirects';
+import { BASELINE_SECURITY_HEADERS, generateHostRedirects } from '@generator/host-redirects';
 import { websiteForms } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
 import { installComponent, makeInstance } from '@engine/install';
@@ -1403,10 +1403,10 @@ describe('what the Publish dialog is told of Netlify (#2500)', () => {
 describe('each host’s own redirect and header files (#2642)', () => {
   /**
    * A static site keeping a page's old address (/old/ to /contact/) and a file's (/brochure.pdf to /about/), and one
-   * leading to a draft (/winter-preview/), which visitors never get; its Redirects setting naming `setting`, bound to a
-   * static target at a fake `provider`. `before` changes the project's folder before it is opened.
+   * leading to a draft (/winter-preview/), which visitors never get, bound to a static target at a fake `provider`.
+   * `before` changes the project's folder before it is opened.
    */
-  async function boundTo(provider: 'netlify' | 'vercel' | 'cloudflare', setting: 'netlify' | 'vercel' | 'cloudflare' | 'apache', before?: (dir: string) => void) {
+  async function boundTo(provider: 'netlify' | 'vercel' | 'cloudflare', before?: (dir: string) => void) {
     const dir = temp('project');
     let state = createStarterState('business', 'Bookshop', false);
     state.site.baseUrl = 'https://books.example';
@@ -1415,8 +1415,7 @@ describe('each host’s own redirect and header files (#2642)', () => {
       { type: 'redirect.add', from: '/brochure.pdf', to: '/about/' },
       { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview', route: '/winter/' },
       { type: 'page.update', pageId: 'pg_winter01', draft: true },
-      { type: 'redirect.add', from: '/winter-preview/', pageId: 'pg_winter01' },
-      { type: 'site.update', redirectHost: setting }
+      { type: 'redirect.add', from: '/winter-preview/', pageId: 'pg_winter01' }
     ]).state;
     await (await ProjectSession.create(dir, state)).close();
     before?.(dir);
@@ -1431,22 +1430,37 @@ describe('each host’s own redirect and header files (#2642)', () => {
     if (!set.ok || !set.binding) throw new Error('not bound');
     return { ...at, host };
   }
+  /** A file of the author's own at `path`, never written by SiteOrigin Builder, which has always written one there (#3101). */
+  const ownFile = (d: string, path: string, text: string) => {
+    const manifestPath = join(d, 'siteorigin/generated-manifest.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    delete manifest.files[path];
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    writeFileSync(join(d, path), text);
+  };
   /** A file handed to the host, as text, or undefined when it was not handed over. */
   const delivered = (host: ReturnType<typeof fakeHost>, path: string) => host.deploys.at(-1)!.files.find((f) => f.path === path)?.bytes.toString('utf8');
   const rules = (text: string | undefined) => (text ?? '').split('\n').filter((l) => l && !l.startsWith('#'));
+  /** The one _redirects Cloudflare Pages and Netlify both read (#3101), without the draft's rule. */
+  const COMBINED = ['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!', '/old/ /contact/ 301', '/old /contact/ 301', '/brochure.pdf /about/ 301'];
 
-  it('publishes to Netlify with forced rules, whatever the Redirects setting names', async () => {
-    const { c, dir, host } = await boundTo('netlify', 'cloudflare');
-    expect(await publish(c, 'p')).toMatchObject({ ok: true });
-    expect(rules(delivered(host, '_redirects'))).toEqual(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!']);
-    expect(delivered(host, '_headers')).toContain('/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n');
-    expect(delivered(host, 'vercel.json')).toBeUndefined();
-    // The project itself keeps the rules its setting names, for Export files and Git publishing (the draft's too, for the preview).
-    expect(rules(readFileSync(join(dir, 'static/_redirects'), 'utf8'))).toEqual(expect.arrayContaining(['/old/ /contact/ 301', '/old /contact/ 301', '/brochure.pdf /about/ 301', '/winter-preview/ /winter/ 301']));
-  });
+  for (const provider of ['netlify', 'cloudflare'] as const)
+    it(`publishes to ${provider} the one _redirects both hosts read, and no other host’s files (#3101)`, async () => {
+      const { c, dir, host } = await boundTo(provider);
+      expect(await publish(c, 'p')).toMatchObject({ ok: true });
+      expect(rules(delivered(host, '_redirects'))).toEqual(COMBINED);
+      expect(delivered(host, '_headers')).toContain('/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n');
+      // Apache's and Vercel's files stay out: this host would serve them as public files.
+      expect(delivered(host, '.htaccess')).toBeUndefined();
+      expect(delivered(host, 'vercel.json')).toBeUndefined();
+      // The project itself keeps every host's rules, for Export files and Git publishing (the draft's too, for the preview).
+      expect(rules(readFileSync(join(dir, 'static/_redirects'), 'utf8'))).toEqual(expect.arrayContaining([...COMBINED, '/winter-preview/ /winter/ 301']));
+      expect(readFileSync(join(dir, 'static/.htaccess'), 'utf8')).toContain('RedirectMatch 301 "^/old/?$" "/contact/"');
+      expect(existsSync(join(dir, 'vercel.json'))).toBe(true);
+    });
 
-  it('publishes to Vercel with vercel.json at the website’s root, whatever the Redirects setting names', async () => {
-    const { c, dir, host } = await boundTo('vercel', 'cloudflare');
+  it('publishes to Vercel with vercel.json at the website’s root, and no .htaccess (#3101)', async () => {
+    const { c, host } = await boundTo('vercel');
     expect(await publish(c, 'p')).toMatchObject({ ok: true });
     expect(JSON.parse(delivered(host, 'vercel.json') ?? 'null')).toEqual({
       headers: [
@@ -1459,57 +1473,32 @@ describe('each host’s own redirect and header files (#2642)', () => {
         { source: '/brochure.pdf', destination: '/about/', statusCode: 301 }
       ]
     });
-    expect(existsSync(join(dir, 'vercel.json'))).toBe(false);
-  });
-
-  it('publishes to Cloudflare Pages with exact rules, whatever the Redirects setting names', async () => {
-    const { c, dir, host } = await boundTo('cloudflare', 'netlify');
-    expect(await publish(c, 'p')).toMatchObject({ ok: true });
-    expect(rules(delivered(host, '_redirects'))).toEqual(['/old/ /contact/ 301', '/old /contact/ 301', '/brochure.pdf /about/ 301']);
-    expect(delivered(host, '_headers')).toContain('/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n');
-    expect(delivered(host, 'vercel.json')).toBeUndefined();
-    expect(rules(readFileSync(join(dir, 'static/_redirects'), 'utf8'))).toEqual(expect.arrayContaining(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!', '/winter-preview/ /winter/ 301!']));
-  });
-
-  it('publishes to Netlify without the .htaccess an Apache setting writes, which the project keeps (#2643)', async () => {
-    const { c, dir, host } = await boundTo('netlify', 'apache');
-    expect(await publish(c, 'p')).toMatchObject({ ok: true });
     expect(delivered(host, '.htaccess')).toBeUndefined();
-    expect(rules(delivered(host, '_redirects'))).toEqual(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!']);
-    expect(delivered(host, '_headers')).toContain('/_app/immutable/*');
-    // The project keeps the Apache rules for Export files, and no _headers or _redirects beside them.
-    expect(readFileSync(join(dir, 'static/.htaccess'), 'utf8')).toContain('RedirectMatch 301 "^/old/?$" "/contact/"');
-    expect(existsSync(join(dir, 'static/_redirects'))).toBe(false);
-    expect(existsSync(join(dir, 'static/_headers'))).toBe(false);
   });
 
-  it('leaves an .htaccess of the author’s own out of a publish to Cloudflare Pages, and says so, keeping it in the project (#2643)', async () => {
+  it('leaves an .htaccess of the author’s own out of a publish to Cloudflare Pages, keeping it in the project (#2643)', async () => {
     const own = 'Options -Indexes\n';
-    const { c, dir, host } = await boundTo('cloudflare', 'cloudflare', (d) => {
-      mkdirSync(join(d, 'static'), { recursive: true });
-      writeFileSync(join(d, 'static/.htaccess'), own);
-    });
-    const r = await publish(c, 'p');
-    expect(r).toMatchObject({ ok: true });
+    const { c, dir, host } = await boundTo('cloudflare', (d) => ownFile(d, 'static/.htaccess', own));
+    expect(await publish(c, 'p')).toMatchObject({ ok: true });
     expect(delivered(host, '.htaccess')).toBeUndefined();
-    expect(JSON.stringify(r)).toContain('static/.htaccess was left out of the website: only Apache and LiteSpeed read it, and Cloudflare Pages would serve it as a public file.');
     expect(readFileSync(join(dir, 'static/.htaccess'), 'utf8')).toBe(own);
   });
 
-  it('names the bound host in an editable export’s handover, which keeps the rules its setting names', async () => {
-    const { c } = await boundTo('vercel', 'netlify');
+  it('names the bound host in an editable export’s handover, which keeps every host’s rules', async () => {
+    const { c } = await boundTo('vercel');
     const r = await c.exportSourceTo(join(temp('out'), 'handoff'));
     expect(r).toMatchObject({ ok: true });
     const readme = readFileSync(join(r.path!, 'README.md'), 'utf8');
     expect(readme).toContain('- Published to: Vercel, the site `bookshop`, with that host’s own redirect and caching rules\n');
-    expect(readme).toContain('- Redirect and caching rules in this folder, for a build of its own, are written for Netlify\n');
-    expect(rules(readFileSync(join(r.path!, 'static/_redirects'), 'utf8'))).toEqual(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!']);
-    expect(existsSync(join(r.path!, 'vercel.json'))).toBe(false);
+    expect(readme).toContain('- Redirect and caching rules in this folder, for a build of its own, are written for Cloudflare Pages, Netlify, Vercel and Apache or LiteSpeed (cPanel hosting)\n');
+    expect(rules(readFileSync(join(r.path!, 'static/_redirects'), 'utf8'))).toEqual(COMBINED);
+    expect(existsSync(join(r.path!, 'vercel.json'))).toBe(true);
+    expect(existsSync(join(r.path!, 'static/.htaccess'))).toBe(true);
   });
 
   it('publishes to Vercel with its rules beside a vercel.json of the author’s own, which stays theirs (#2642)', async () => {
     const own = '{ "cleanUrls": false }\n';
-    const { c, dir, host } = await boundTo('vercel', 'cloudflare', (d) => writeFileSync(join(d, 'vercel.json'), own));
+    const { c, dir, host } = await boundTo('vercel', (d) => ownFile(d, 'vercel.json', own));
     expect(await publish(c, 'p')).toMatchObject({ ok: true });
     const config = JSON.parse(delivered(host, 'vercel.json') ?? 'null');
     expect(config.headers).toEqual([
@@ -1525,7 +1514,7 @@ describe('each host’s own redirect and header files (#2642)', () => {
   });
 
   it('stops a publish to Vercel whose rules a static/vercel.json of the author’s own would take the place of, uploading nothing', async () => {
-    const { c, host } = await boundTo('vercel', 'cloudflare', (d) => {
+    const { c, host } = await boundTo('vercel', (d) => {
       mkdirSync(join(d, 'static'), { recursive: true });
       writeFileSync(join(d, 'static/vercel.json'), '{ "redirects": [] }\n');
     });
@@ -1534,7 +1523,7 @@ describe('each host’s own redirect and header files (#2642)', () => {
   });
 
   it('stops a publish to Netlify whose rules a static/_redirects of the author’s own would take the place of, uploading nothing', async () => {
-    const { c, host } = await boundTo('netlify', 'vercel', (d) => {
+    const { c, host } = await boundTo('netlify', (d) => {
       mkdirSync(join(d, 'static'), { recursive: true });
       writeFileSync(join(d, 'static/_redirects'), '/old/ /elsewhere/ 302\n');
     });
@@ -1546,7 +1535,7 @@ describe('each host’s own redirect and header files (#2642)', () => {
 
   it('reads the staged _redirects as the app’s only when it is listed as generated, or waits to be with its own bytes', async () => {
     const project = temp('staged');
-    const live = onHost(applyOperations(createStarterState('business', 'Bookshop', false), [{ type: 'redirect.add', from: '/old/', to: '/contact/' }]).state, 'netlify');
+    const live = applyOperations(createStarterState('business', 'Bookshop', false), [{ type: 'redirect.add', from: '/old/', to: '/contact/' }]).state;
     mkdirSync(join(project, 'static'), { recursive: true });
     mkdirSync(join(project, 'siteorigin'), { recursive: true });
     const rules = generateHostRedirects(live)!;
@@ -1554,25 +1543,19 @@ describe('each host’s own redirect and header files (#2642)', () => {
     const listed = (manifest: object) => writeFileSync(join(project, 'siteorigin/generated-manifest.json'), JSON.stringify(manifest));
     const hash = createHash('sha256').update(rules).digest('hex');
     listed({ files: {} });
-    expect(await hostRulesStop(project, live)).toBe('The website has its own static/_redirects, which would take the place of the redirect rules SiteOrigin Builder writes for Netlify, so nothing was published. Delete or rename it, then publish again.');
+    expect(await hostRulesStop(project, live, 'netlify')).toBe('The website has its own static/_redirects, which would take the place of the redirect rules SiteOrigin Builder writes for Netlify, so nothing was published. Delete or rename it, then publish again.');
     listed({ files: {}, pending: { 'static/_redirects': 'f'.repeat(64) } });
-    expect(await hostRulesStop(project, live)).toMatch(/has its own static\/_redirects/);
+    expect(await hostRulesStop(project, live, 'netlify')).toMatch(/has its own static\/_redirects/);
     listed({ files: {}, pending: { 'static/_redirects': hash } });
-    expect(await hostRulesStop(project, live)).toBeNull();
+    expect(await hostRulesStop(project, live, 'netlify')).toBeNull();
     listed({ files: { 'static/_redirects': hash } });
-    expect(await hostRulesStop(project, live)).toBeNull();
-    // Vercel's go with the website, and a site keeping no old address needs none.
+    expect(await hostRulesStop(project, live, 'netlify')).toBeNull();
+    // Vercel's go with the website, the author's own web server reads none, and a site keeping no old address needs none.
     listed({ files: {} });
-    expect(await hostRulesStop(project, onHost(live, 'vercel'))).toBeNull();
-    expect(await hostRulesStop(project, onHost(createStarterState('business', 'Bookshop', false), 'netlify'))).toBeNull();
-  });
-
-  it('drops the vercel.json the setting asks for when the site is published to another host', async () => {
-    const { c, dir, host } = await boundTo('netlify', 'vercel');
-    expect(existsSync(join(dir, 'vercel.json'))).toBe(true);
-    expect(await publish(c, 'p')).toMatchObject({ ok: true });
-    expect(delivered(host, 'vercel.json')).toBeUndefined();
-    expect(rules(delivered(host, '_redirects'))).toEqual(['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!']);
+    expect(await hostRulesStop(project, live, 'vercel')).toBeNull();
+    expect(await hostRulesStop(project, live, 'web-server')).toBeNull();
+    expect(await hostRulesStop(project, createStarterState('business', 'Bookshop', false), 'netlify')).toBeNull();
+    expect(await hostRulesStop(project, live, 'cloudflare')).toMatch(/writes for Cloudflare Pages/);
   });
 });
 
