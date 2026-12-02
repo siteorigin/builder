@@ -327,6 +327,27 @@ describe('heading outline', () => {
     expect(headingOutline(r, pageAt(r, '/about/').id).filter((h) => h.owner.kind === 'shell' && h.owner.id === 'footer').map((h) => h.text)).toEqual(['Contact']);
   });
 
+  it('reads the heading of every column of the release’s footer that has links, in column order (#3274)', () => {
+    const s = fresh();
+    const [placed] = s.site.shell.footer.rootIds;
+    const owner = { kind: 'shell' as const, id: 'footer' };
+    const link = (id: string, label: string, column: string) => ({ id, label, link: { type: 'url', target: `https://example.com/${id}` }, column });
+    const r = applyOperations(s, [
+      { type: 'instance.setProp', owner, nodeId: placed, prop: 'links', value: [link('a', 'Policies link', '4'), link('b', 'About', '1'), link('c', 'Ledger', '2')] },
+      { type: 'instance.setProp', owner, nodeId: placed, prop: 'linksHeading', value: 'Company' },
+      { type: 'instance.setProp', owner, nodeId: placed, prop: 'links2Heading', value: 'Products' },
+      { type: 'instance.setProp', owner, nodeId: placed, prop: 'links3Heading', value: 'Account' },
+      { type: 'instance.setProp', owner, nodeId: placed, prop: 'links4Heading', value: 'Policies' }
+    ]).state;
+    // Account heads no links, so the footer shows no heading for it.
+    expect(headingOutline(r, pageAt(r, '/about/').id).filter((h) => h.owner.kind === 'shell' && h.owner.id === 'footer').map((h) => [h.level, h.text])).toEqual([
+      [2, 'Company'],
+      [2, 'Products'],
+      [2, 'Policies'],
+      [2, 'Contact']
+    ]);
+  });
+
   it('leaves out a heading whose words are cleared, as the site does', () => {
     const { s, pageId, heroId } = contactWithHero();
     const r = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: heroId, prop: 'heading', value: '' }]).state;

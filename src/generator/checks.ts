@@ -1874,6 +1874,26 @@ export function expiredHeaderNotices(state: ProjectState, today: string): Diagno
   return out;
 }
 
+/** The Foundation footer's column headings, by the column (`links` item field `column`, '1' to '4') each heads. */
+const FOOTER_COLUMN_HEADINGS = ['linksHeading', 'links2Heading', 'links3Heading', 'links4Heading'] as const;
+
+/**
+ * The headings of the Foundation footer's link columns that have links, in column order, as its markup shows them: a
+ * link without a column of its own (or with another value) is in the first. Links that are not a stored list (a
+ * binding) are taken as the first column's.
+ */
+export function footerColumnHeadings(links: unknown): Array<(typeof FOOTER_COLUMN_HEADINGS)[number]> {
+  if (!Array.isArray(links)) return ['linksHeading'];
+  const used = new Set(
+    links.map((item) => {
+      const column = (item as { column?: unknown } | null)?.column;
+      const at = typeof column === 'string' ? FOOTER_COLUMN_HEADINGS.findIndex((_, i) => String(i + 1) === column) : -1;
+      return at < 0 ? 0 : at;
+    })
+  );
+  return FOOTER_COLUMN_HEADINGS.filter((_, i) => used.has(i));
+}
+
 /**
  * What a shipped code component shows visitors, as property names (and `list.field` for list items), read from its
  * markup: the header's name only while it shows (not beside a logo set to show alone) and its action only with both
@@ -1889,7 +1909,9 @@ function shippedCodeShows(state: ProjectState, which: string, props: Record<stri
   }
   if (which === 'intro.page') return new Set(['eyebrow', 'heading', 'lead']);
   if (which === 'contact.details') return new Set(['eyebrow', 'heading', 'lead', 'items.label', 'items.value', 'items.link', ...(words(props.actionLabel) ? ['actionLabel', 'actionLink'] : [])]);
-  if (which === 'shell.footer') return new Set(['siteName', 'tagline', 'linksHeading', 'links.label', 'links.link', 'contactHeading', 'contact.label', 'contact.link', 'copyright', 'legal.label', 'legal.link', 'social.label', 'social.link']);
+  // The first column's heading always names the footer's navigation (its one-row layout's too); the others show over
+  // their columns' links.
+  if (which === 'shell.footer') return new Set(['siteName', 'tagline', 'linksHeading', ...footerColumnHeadings(props.links), 'links.label', 'links.link', 'contactHeading', 'contact.label', 'contact.link', 'copyright', 'legal.label', 'legal.link', 'social.label', 'social.link']);
   // The grid's words of its own; its products are the store's, and its filters are in its slot.
   if (which === 'shop.product-grid') return new Set(['heading', 'lead', 'moreLabel', 'quickAddLabel', 'emptyMessage', 'loadingMessage', 'errorMessage', 'retryLabel']);
   if (isFormContract(which)) return new Set(['eyebrow', 'heading', 'lead', 'fields.label', 'fields.placeholder', 'fields.hint', 'privacyNotice', 'submitLabel', 'successMessage', 'errorMessage']);
@@ -4395,12 +4417,12 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
           if (!level || typeof text !== 'string' || !text.trim()) return;
           add({ level, text: text.replace(/\s+/g, ' ').trim(), owner, nodeId: reportId, ...(inDef ? { direct: false } : {}), ...extra }, scope);
         };
-        // The footer's two column headings, each shown with its words over a column that has something in it. Its
-        // one-row layout hides both at every size.
+        // The footer's column headings: each column of links that has some, then the contact details', each shown with
+        // its words. Its one-row layout hides them all at every size.
         if (which === 'shell.footer') {
           const layout = n.variants?.layout;
           if ((isBinding(layout) ? evaluate(layout, scope) : layout) === 'minimal') return;
-          if (shown(props.links, state)) heading(props.linksHeading, 2);
+          if (shown(props.links, state)) for (const prop of footerColumnHeadings(props.links)) heading(props[prop], 2);
           if (shown(props.contact, state)) heading(props.contactHeading, 2);
           return;
         }

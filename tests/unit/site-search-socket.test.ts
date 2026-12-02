@@ -340,7 +340,7 @@ describe('what the website tells services that index it', () => {
     expect(layout).toMatch(/<a class="so-skip-link"[^>]* data-search-ignore>/);
     const sources = [...files.entries()].filter(([k]) => k.endsWith('.svelte')).map(([, v]) => v);
     expect(sources.some((v) => /<header class=\{\['so-header'[^>]* data-search-ignore /.test(v))).toBe(true);
-    expect(sources.some((v) => /<footer class=\{\['footer'[^>]* data-search-ignore>/.test(v))).toBe(true);
+    expect(sources.some((v) => /<footer class=\{\['footer'[^\n]*\]\}[^>\n]* data-search-ignore>/.test(v))).toBe(true);
     expect(sources.some((v) => v.includes('<div class="so-search__body" data-search-ignore>'))).toBe(true);
   });
 
