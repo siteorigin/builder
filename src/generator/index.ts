@@ -6108,6 +6108,11 @@ export const ARTICLE_RULES = `	:global(.so-rich.so-article-body > :is(p, h2, h3,
 		margin-block: var(--so-space-md, 1rem);
 		max-inline-size: 100%;
 		overflow-x: auto;
+		/* The box takes its column's width and never asks for its table's: a table of whole words wider than the column
+		   scrolls here, and can't widen a row or grid the entry's text sits in. Where the text sizes to its content (a
+		   stack that doesn't grow, a fit-content box), the box asks for 16rem, narrower than any phone's column. */
+		contain: inline-size;
+		contain-intrinsic-inline-size: 16rem;
 	}
 	:global(.so-article-body .so-rich__table table) {
 		border-collapse: collapse;
@@ -6117,6 +6122,7 @@ export const ARTICLE_RULES = `	:global(.so-rich.so-article-body > :is(p, h2, h3,
 		padding: 0.5em 0.75em;
 		text-align: start;
 		vertical-align: top;
+		overflow-wrap: break-word;
 		border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 	}
 	:global(.so-article-body .so-rich__table th) {
