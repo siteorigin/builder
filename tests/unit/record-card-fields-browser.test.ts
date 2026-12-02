@@ -154,7 +154,7 @@ describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#27
 
   it('lock the picture of a deleted record whose unsaved text the writer still holds', async () => {
     await mount('projects', 'en_hall');
-    await page.getByRole('textbox', { name: 'Project text' }).click();
+    await page.getByRole('textbox', { name: 'Text', exact: true }).click();
     await page.keyboard.type('Unsaved words. ');
     const gone = site();
     delete gone.collections.projects.entries.en_hall;

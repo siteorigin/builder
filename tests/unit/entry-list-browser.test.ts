@@ -197,8 +197,8 @@ describe.skipIf(!browserInstalled)("an entry's list in the Content form (#2940)"
     await mount(site(ROWS, { required: true }));
     await page.getByRole('button', { name: /Add question/i }).click();
     expect(await sets()).toEqual([]);
-    // The new row is open, its Question first.
-    const fields = page.locator('.list-editor-body:not([hidden]) input').first();
+    // The new row is open, its Question a wrapping text box (#3036).
+    const fields = page.locator('.list-editor-body:not([hidden])').getByRole('textbox', { name: /^Question/ });
     await fields.fill('Is there a warranty?');
     await fields.press('Tab');
     const [saved] = await sets();
@@ -221,12 +221,12 @@ describe.skipIf(!browserInstalled)("an entry's list in the Content form (#2940)"
     await mount(site(ROWS, { required: true }));
     await hold('refuse');
     await page.getByRole('button', { name: /Add question/i }).click();
-    const fields = page.locator('.list-editor-body:not([hidden]) input').first();
+    const fields = page.locator('.list-editor-body:not([hidden])').getByRole('textbox', { name: /^Question/ });
     await fields.fill('Too long a question');
     await fields.press('Tab');
     expect(await sets()).toHaveLength(1);
     // Refused: the row is still there with its words, and a later fix saves it again.
-    await expect(page.locator('.list-editor-body:not([hidden]) input').first().inputValue()).resolves.toBe('Too long a question');
+    await expect(fields.inputValue()).resolves.toBe('Too long a question');
     expect(await page.getByRole('button', { name: /Remove Too long a question/ }).count()).toBe(1);
   });
 
