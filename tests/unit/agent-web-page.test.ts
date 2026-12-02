@@ -14,6 +14,7 @@ import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { applyContextBudget, collapseOldestAttached } from '@agent/budget';
 import { MAX_RESULT_CHARS } from '@agent/result';
+import { wireOrder } from '@agent/tools';
 import { newWebRoom, runFetchWebPage, webPageRoom, type WebPage, type WebPageHost } from '@agent/web-page-tool';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
@@ -154,13 +155,19 @@ describe('fetch_web_page in a run (#3270)', () => {
 
   it('asks an earlier address with a query again only to carry its request on', async () => {
     for (const unfinished of [true, false]) {
-      const env = await setup([() => (unfinished ? [{ type: 'error', code: 'server', message: 'Overloaded' } as ModelEvent] : finish('Done.')), () => call('f1', 'fetch_web_page', { url: 'http://acme.com/draft?token=abc' })]);
-      await env.run('What is on http://acme.com/draft?token=abc ?', { mode: 'ask' });
-      env.requests.length = 0;
-      await env.run('Go on', { mode: 'ask' });
-      // A question is never carried on, finished or not.
-      expect(env.reads).toEqual([]);
+      const env = await setup([() => finish('Done.'), () => call('f1', 'fetch_web_page', { url: 'http://acme.com/draft?token=abc' })]);
+      await env.run('Use the words of http://acme.com/draft?token=abc');
+      // As a request that stopped part way, having changed nothing, leaves its turn.
+      if (unfinished) env.orch.conversation!.messages.at(-1)!.result!.incomplete = true;
+      await env.run('Continue');
+      expect(resultOf(env.requests.at(-1)!, 'f1').ok, unfinished ? 'unfinished' : 'finished').toBe(unfinished);
+      expect(env.reads).toEqual(unfinished ? ['acme.com/draft?token=abc'] : []);
     }
+  });
+
+  it('is sent after the tools that stay as they are, since an answer can bring it part way', () => {
+    const tool = (name: string) => ({ name, description: '', parameters: {} });
+    expect(wireOrder([tool('fetch_web_page'), tool('read_project')])).toMatchObject({ tools: [{ name: 'read_project' }, { name: 'fetch_web_page' }], stableTools: 1 });
   });
 
   it('is never lost to a question saved in a form that cannot be read', async () => {
