@@ -926,9 +926,13 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
   const from = was.route;
   const keepArchive = moved && from !== undefined && route !== undefined ? () => keepArchiveAddresses(state, c.settings.id, from, route, archivesBefore, foldersBefore, archivesAtStart) : undefined;
   if (op.archiveTemplate !== undefined) {
-    // The archive pages' own layout, a fresh one to design, or back to the ready-made cards.
+    // The archive pages' own layout, or back to the ready-made cards. A fresh one to design is seeded below, once the
+    // rest of the change has settled what its cards show (its fields, their facts, whether entries have text).
     if (op.archiveTemplate === null) delete c.settings.archiveTemplate;
-    else setArchiveLayout(state, c, op.archiveTemplate);
+    else if (op.archiveTemplate === 'start') {
+      delete c.settings.archiveTemplate;
+      if (op.archivePreset) fail(`The ${c.settings.name} index has a layout of its own, which a ready-made layout would replace. Replacing it needs "archiveTemplate": null in the same change.`);
+    } else setArchiveLayout(state, c, op.archiveTemplate);
   }
   // After it, so one change can let a layout of its own go and choose the ready-made one that takes its place.
   if (op.archivePreset === null) delete c.settings.archivePreset;
@@ -1051,6 +1055,8 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
   }
   keepArchive?.();
   if (op.language !== undefined) setCollectionLanguage(c.settings, op.language);
+  // Seeded from the cards it shows now, as the rest of the change leaves them (its fields, their facts, its language).
+  if (op.archiveTemplate === 'start') setArchiveLayout(state, c, 'start');
   if (op.linkTranslationTo === null) leaveCollectionTranslations(state, c);
   else if (op.linkTranslationTo !== undefined) linkCollectionTranslation(state, c, op.linkTranslationTo);
   return { collectionId: c.settings.id, ...(c.settings.route !== undefined ? { route: c.settings.route } : {}) };
@@ -2200,5 +2206,5 @@ function setArchivePreset(c: Collection, preset: ArchivePreset): void {
 
 /** A collection's archive layout as `collection.create` or `collection.update` sets it. */
 export function setArchiveLayout(state: ProjectState, c: Collection, value: NonNullable<Op<'collection.update'>['archiveTemplate']>): void {
-  c.settings.archiveTemplate = value === 'start' ? starterArchiveLayout(c) : archiveLayoutOf(state, c.settings.id, value);
+  c.settings.archiveTemplate = value === 'start' ? starterArchiveLayout(state, c) : archiveLayoutOf(state, c.settings.id, value);
 }

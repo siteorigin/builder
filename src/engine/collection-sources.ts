@@ -16,7 +16,11 @@ import { galleryFitProblem } from '@shared/gallery-field';
 import { acceptedTypes, bindingProblem, bindingSlots } from './schema';
 import { requiredGap } from '@shared/required';
 import { formDestinationLookup, type FormDestinationLookup } from './form-destinations';
-import { termNamed } from '@shared/entry-feed';
+import { RECORD_CARD_FACTS, chosenCardFields, isFactField, termNamed } from '@shared/entry-feed';
+import { resolveArchivePreset } from '@shared/archive-presets';
+import { collectionKind } from '@shared/collections';
+import { collectionDirection, collectionLanguage } from '@shared/languages';
+import { visitorTextFor } from '@shared/visitor-text';
 import { allTrees, childLists, displayName, fail, getNode } from './tree';
 import { newId } from '@shared/ids';
 
@@ -538,23 +542,89 @@ export function nodeSetRepeatSource(state: ProjectState, tree: NodeTree, op: { o
 }
 
 /**
- * A collection's first archive layout: a section whose collection loop shows each entry the page lists as a linked
- * title, its date and its excerpt (the ones a collection has), which the author designs from there.
+ * A collection's first archive layout (#3095): a section whose collection loop shows each entry the page lists as a
+ * card, seeded from the ready-made layout the collection has chosen, so designing the index starts from what it already
+ * shows: its columns, its picture cropped to the shape chosen (none for Text only), and the parts it shows. A record's
+ * card shows its facts (the ones its cards are set to show) where an article's shows its date and author. The author
+ * designs from there.
  */
-export function starterArchiveLayout(collection: Collection): NodeTree {
-  const id = () => newId('n');
-  const [section, loop, card, title, date, excerpt] = [id(), id(), id(), id(), id(), id()];
-  const has = (f: string) => !!rowFieldSchema(collection, f);
-  const nodes: Record<string, GraphNode> = {
-    [section]: { id: section, kind: 'element', tag: 'section', name: 'Entries', children: [loop], styles: { base: { layout: 'stack', gap: { token: 'space.xl' }, paddingBlock: { token: 'space.2xl' }, paddingInline: { token: 'space.lg' } } } },
-    // The loop renders no element of its own: the section around it spaces the entries.
-    [loop]: { id: loop, kind: 'repeat', name: `${collection.settings.name} on this page`, list: { $archive: true }, children: [card] },
-    [card]: { id: card, kind: 'element', tag: 'article', name: 'Entry', children: [title, ...(has('publishedAt') ? [date] : []), ...(has('excerpt') ? [excerpt] : [])], styles: { base: { layout: 'stack', gap: { token: 'space.xs' } } } },
-    [title]: { id: title, kind: 'link', name: 'Title', link: { $item: 'entryLink' }, label: { $item: 'title' }, appearance: 'link' } as unknown as GraphNode
+export function starterArchiveLayout(state: ProjectState, collection: Collection): NodeTree {
+  const preset = resolveArchivePreset(collection.settings);
+  const nodes: Record<string, GraphNode> = {};
+  const add = (n: Record<string, unknown>): string => {
+    const id = newId('n');
+    nodes[id] = { ...n, id } as unknown as GraphNode;
+    return id;
   };
-  if (has('publishedAt')) nodes[date] = { id: date, kind: 'text', tag: 'p', name: 'Date', text: { $item: 'publishedAt' }, datetime: { $item: 'publishedAt' }, when: { $item: 'publishedAt' }, styles: { base: { color: { token: 'color.muted' } } } } as unknown as GraphNode;
-  if (has('excerpt')) nodes[excerpt] = { id: excerpt, kind: 'text', tag: 'p', name: 'Excerpt', text: { $item: 'excerpt' }, when: { $item: 'excerpt' } } as unknown as GraphNode;
+  const has = (f: string) => !!rowFieldSchema(collection, f);
+  const muted = { base: { color: { token: 'color.muted' } } };
+  const records = collectionKind(collection.settings) === 'structured';
+  const { layout, show } = preset;
+  const pictured = layout !== 'text' && has('featuredImage');
+  // Beside the text from tablets; on a phone the picture stays on top. Alternating starts each where reading starts.
+  const side = pictured && (layout === 'image-left' || layout === 'image-right' || layout === 'alternating');
+  const atEnd = side && layout !== 'alternating' && (layout === 'image-right') !== (collectionDirection(state, collection.settings) === 'rtl');
+
+  const text: string[] = [];
+  if (show.categories && own(collection.settings.taxonomies, 'categories')) text.push(add({ kind: 'text', tag: 'p', name: 'Categories', text: { $item: 'categories' }, when: { $item: 'categories' }, styles: { base: { textStyle: { token: 'text.small' }, color: { token: 'color.muted' } } } }));
+  text.push(add({ kind: 'link', name: 'Title', link: { $item: 'entryLink' }, label: { $item: 'title' }, appearance: 'link' }));
+  if (show.date && has('publishedAt')) text.push(add({ kind: 'text', tag: 'p', name: 'Date', text: { $item: 'publishedAt' }, datetime: { $item: 'publishedAt' }, when: { $item: 'publishedAt' }, styles: muted }));
+  if (show.author && has('author')) text.push(add({ kind: 'text', tag: 'p', name: 'Author', text: { $item: 'author' }, when: { $item: 'author' }, styles: muted }));
+  if (records) {
+    const facts = recordFactFields(collection).map((name) => {
+      const f = collection.settings.fields![name];
+      const label = typeof f.label === 'string' && f.label.trim() ? f.label.trim() : name;
+      const bound = { $item: `field.${name}` };
+      const term = add({ kind: 'text', tag: 'dt', name: `${label} label`, text: label, styles: muted });
+      const value = add({ kind: 'text', tag: 'dd', name: label, text: bound, ...(f.type === 'date' ? { datetime: bound } : {}), styles: { base: { marginInline: '0' } } });
+      return add({ kind: 'element', tag: 'div', name: label, children: [term, value], when: bound });
+    });
+    if (facts.length) text.push(add({ kind: 'element', tag: 'dl', name: 'Facts', children: facts, collapseEmpty: true, styles: { base: { layout: 'stack', gap: { token: 'space.xs' } } } }));
+  }
+  if (layout === 'full' && has('body')) {
+    text.push(add({ kind: 'text', tag: 'div', name: 'Text', rich: true, text: { $item: 'body' }, when: { $item: 'body' } }));
+    // An entry with no text yet still says what it is about.
+    if (has('excerpt')) text.push(add({ kind: 'text', tag: 'p', name: 'Excerpt', text: { $item: 'excerpt' }, when: { $item: 'excerpt' }, unless: { $item: 'body' } }));
+  } else if (show.excerpt && has('excerpt')) text.push(add({ kind: 'text', tag: 'p', name: 'Excerpt', text: { $item: 'excerpt' }, when: { $item: 'excerpt' } }));
+  if (show.readMore) text.push(add({ kind: 'text', tag: 'span', name: 'Read more', text: visitorTextFor(state.site, collectionLanguage(state, collection.settings)).archiveReadMore, styles: { base: { fontWeight: '600' } } }));
+
+  const image = pictured
+    ? add({
+        kind: 'image',
+        name: 'Featured image',
+        image: { $item: 'featuredImage' },
+        when: { $item: 'featuredImage' },
+        // Masonry and Full post leave each picture its own shape.
+        styles: { base: { width: 'fill', ...(preset.shape && layout !== 'masonry' ? { aspectRatio: preset.shape, objectFit: 'cover' } : {}) } }
+      })
+    : undefined;
+  let card: string;
+  if (side) {
+    const media = add({ kind: 'element', tag: 'div', name: 'Picture', children: [image!], when: { $item: 'featuredImage' }, styles: { base: { width: '40%', flexShrink: 0, ...(atEnd ? { order: 1 } : {}) }, phone: { width: 'fill', order: 0 } } });
+    const words = add({ kind: 'element', tag: 'div', name: 'Text', children: text, styles: { base: { layout: 'stack', gap: { token: 'space.xs' }, flexGrow: 1, minWidth: '0' } } });
+    card = add({ kind: 'element', tag: 'article', name: 'Entry', children: [media, words], styles: { base: { layout: 'row', align: 'start', gap: { token: 'space.lg' } }, phone: { layout: 'stack', gap: { token: 'space.sm' } } } });
+  } else {
+    card = add({ kind: 'element', tag: 'article', name: 'Entry', children: [...(image ? [image] : []), ...text], styles: { base: { layout: 'stack', gap: { token: 'space.xs' } } } });
+  }
+  // The loop renders no element of its own: the section around it lays out the entries, in columns or one under another.
+  const loop = add({ kind: 'repeat', name: `${collection.settings.name} on this page`, list: { $archive: true }, children: [card] });
+  const spacing = { paddingBlock: { token: 'space.2xl' }, paddingInline: { token: 'space.lg' } };
+  const columns = layout === 'grid' || layout === 'masonry' || layout === 'featured';
+  const sectionStyles = columns
+    ? { base: { layout: 'grid', columns: preset.columns, gap: { token: 'space.xl' }, ...spacing }, ...(preset.columns > 2 ? { tablet: { columns: 2 } } : {}), phone: { columns: 1 } }
+    : { base: { layout: 'stack', gap: { token: 'space.xl' }, ...spacing } };
+  const section = add({ kind: 'element', tag: 'section', name: 'Entries', children: [loop], styles: sectionStyles });
   return { rootIds: [section], nodes };
+}
+
+/**
+ * The fields a record's card shows its facts from, as its ready-made card does: those its cards are set to show, or
+ * the collection's first few facts.
+ */
+function recordFactFields(collection: Collection): string[] {
+  const { fields, cardFields } = collection.settings;
+  const chosen = cardFields === undefined ? Object.keys(fields ?? {}).filter((name) => isFactField(fields![name])) : chosenCardFields(fields, cardFields);
+  return chosen.slice(0, RECORD_CARD_FACTS);
 }
 
 /**
