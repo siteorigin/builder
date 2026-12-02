@@ -8,7 +8,7 @@ import https from 'node:https';
 import { isIP, type LookupFunction } from 'node:net';
 import { pipeline, Readable } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
-import { isLocalAddress } from './sources/protocol';
+import { isPublicAddress, onOwnNetwork } from './web-page/address';
 import { systemLookup, type Lookup } from './sources/fetch-image';
 
 const DECODERS: Readonly<Record<string, () => NodeJS.ReadWriteStream>> = { gzip: createGunzip, 'x-gzip': createGunzip, deflate: createInflate, br: createBrotliDecompress };
@@ -21,11 +21,14 @@ const OTHER_SERVICES = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 
 const webPort = (port: string) => !port || port === '80' || port === '443' || (Number(port) >= 1024 && !OTHER_SERVICES.has(Number(port)));
 
 export const createCheckedFetch =
-  (resolve: Lookup = systemLookup, isLocal: (ip: string) => boolean = isLocalAddress): typeof fetch =>
+  (resolve: Lookup = systemLookup, isLocal: (ip: string) => boolean = (ip) => !isPublicAddress(ip) || onOwnNetwork(ip)): typeof fetch =>
   (input, init) =>
     new Promise<Response>((done, fail) => {
       const url = new URL(String(input));
       if (!webPort(url.port)) return fail(new Error('not a port the web uses'));
+      // An address written as numbers is connected to without a lookup.
+      const literal = url.hostname.replace(/^\[|\]$/g, '');
+      if (isIP(literal) && isLocal(literal)) return fail(new Error('not a public address'));
       const lookup: LookupFunction = (host, opts, cb) => {
         resolve(host).then(
           (found) => {
