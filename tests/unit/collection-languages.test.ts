@@ -14,7 +14,7 @@ import { collectionAlternates, collectionVersions, entryFile, generateProject, g
 import { languageSwitch } from '@generator/language-switcher';
 import { archiveFile } from '@generator/archive';
 import { archiveWords } from '@shared/archives';
-import { formatArticleDate } from '@shared/articles';
+import { formatCalendarDate } from '@shared/dates';
 import { collectionDirection, collectionLanguage } from '@shared/languages';
 import { entryFieldValue } from '@shared/entry-fields';
 import { buildSearchIndex } from '@generator/search';
@@ -127,7 +127,7 @@ describe("a collection's pages in its language", () => {
   it('write dates and the site’s own words in its language', () => {
     const { s } = bilingual();
     const files = generateProject(s);
-    const arabicDate = formatArticleDate('2026-11-29', 'ar');
+    const arabicDate = formatCalendarDate('2026-11-29', 'ar');
     expect(arabicDate).not.toBe('November 29, 2026');
     const entry = files.get(entryFile('/ar/news/open-studio/'))!;
     expect(entry).toContain(arabicDate);

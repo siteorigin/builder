@@ -30,7 +30,7 @@ import {
   underArchiveFolder,
   type RouteOwner
 } from '@shared/collections';
-import { isArticleDate, todayArticleDate } from '@shared/articles';
+import { isCalendarDate, todayDate } from '@shared/dates';
 import { archivePages, archivePathTail, archiveRoute, type ArchivePage } from '@shared/archives';
 import { customFieldName, entryFieldLabel, entryFieldSchema, linkedTermsGrouping } from '@shared/entry-fields';
 import { cellFills, cellFitProblem, entryListField, listBindingMap } from '@shared/entry-list-binding';
@@ -504,7 +504,7 @@ function normalizeField(name: string, raw: Record<string, unknown>, state: Proje
   const base = { label: words(raw.label, 80) ?? name, ...(description ? { description } : {}), ...(group ? { group } : {}) };
   if (type === 'date') {
     const d = raw.default ?? '';
-    if (d !== '' && !(typeof d === 'string' && isArticleDate(d))) fail(`${what}: its default must be a calendar date written YYYY-MM-DD, or "" for none.`);
+    if (d !== '' && !(typeof d === 'string' && isCalendarDate(d))) fail(`${what}: its default must be a calendar date written YYYY-MM-DD, or "" for none.`);
     return { type: 'date', ...base, default: d as string };
   }
   if (type === 'gallery') {
@@ -594,7 +594,7 @@ export function fieldValue(state: ProjectState, schema: CollectionFieldSchema, v
   const unchanged = stored !== undefined && JSON.stringify(v) === JSON.stringify(stored);
   switch (schema.type) {
     case 'date':
-      if (v !== '' && !(typeof v === 'string' && isArticleDate(v))) fail(`${label}: ${JSON.stringify(v)?.slice(0, 40)} is not a calendar date written YYYY-MM-DD.`);
+      if (v !== '' && !(typeof v === 'string' && isCalendarDate(v))) fail(`${label}: ${JSON.stringify(v)?.slice(0, 40)} is not a calendar date written YYYY-MM-DD.`);
       return v as string;
     case 'reference':
       return referenceValue(state, schema, v, label);
@@ -1393,7 +1393,7 @@ type EntryFields = Partial<
 >;
 
 function date(v: string, what: string): string {
-  if (!isArticleDate(v)) fail(`${what} "${v}" is not a calendar date written YYYY-MM-DD.`);
+  if (!isCalendarDate(v)) fail(`${what} "${v}" is not a calendar date written YYYY-MM-DD.`);
   return v;
 }
 
@@ -1591,7 +1591,7 @@ export function entryCreate(state: ProjectState, op: Op<'entry.create'>, sync?: 
   const id = op.entryId ?? newId('en');
   if (findEntry(state, id)) fail(`An entry with the ID "${id}" already exists.`);
   const title = op.title.trim() || fail('An entry needs a title.');
-  const entry: EntryDoc = { schemaVersion: SCHEMA_VERSION, id, slug: '', title, publishedAt: todayArticleDate(), draft: true, terms: {}, values: {}, body: [] };
+  const entry: EntryDoc = { schemaVersion: SCHEMA_VERSION, id, slug: '', title, publishedAt: todayDate(), draft: true, terms: {}, values: {}, body: [] };
   // Added, with its address, before anything else, so its own text can link to it.
   c.entries[id] = entry;
   if (op.slug !== undefined) {
@@ -1847,8 +1847,8 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
       const sourceProblem = e.source !== undefined ? entrySourceProblem(e.source) : null;
       if (sourceProblem) out.push({ severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: `${what}: ${sourceProblem}`, owner: eo, site: 'source' });
       if (e.imported !== undefined && entryImportProblem(e.imported)) out.push({ severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: `${what}: where it was imported from is damaged, so importing from the same source again brings it as a new post.`, owner: eo, site: 'imported' });
-      if (!isArticleDate(e.publishedAt)) out.push({ severity: 'warning', code: 'ENTRY_DATE_INVALID', message: `${what}: its publication date is not a calendar date written YYYY-MM-DD.`, owner: eo });
-      if (e.updatedAt !== undefined && !isArticleDate(e.updatedAt)) out.push({ severity: 'warning', code: 'ENTRY_DATE_INVALID', message: `${what}: its revision date is not a calendar date written YYYY-MM-DD.`, owner: eo, site: 'updatedAt' });
+      if (!isCalendarDate(e.publishedAt)) out.push({ severity: 'warning', code: 'ENTRY_DATE_INVALID', message: `${what}: its publication date is not a calendar date written YYYY-MM-DD.`, owner: eo });
+      if (e.updatedAt !== undefined && !isCalendarDate(e.updatedAt)) out.push({ severity: 'warning', code: 'ENTRY_DATE_INVALID', message: `${what}: its revision date is not a calendar date written YYYY-MM-DD.`, owner: eo, site: 'updatedAt' });
       if (e.featuredImage !== undefined) {
         const a = typeof e.featuredImage === 'string' ? own(assets, e.featuredImage) : undefined;
         if (!a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${what}: its featured image is not in the library.`, owner: eo, site: 'featuredImage' });
@@ -1952,7 +1952,7 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
               : f.type === 'boolean'
                 ? typeof v === 'boolean'
                 : f.type === 'date'
-                  ? v === '' || (typeof v === 'string' && isArticleDate(v))
+                  ? v === '' || (typeof v === 'string' && isCalendarDate(v))
                   : f.options?.some((o) => o.value === v);
         if (!fits) out.push({ severity: 'warning', code: 'FIELD_VALUE_INVALID', message: `${what}: its ${f.label} is not a value the field takes.`, owner: eo, site: `values|${k}` });
       }
@@ -2078,7 +2078,7 @@ function fieldDamaged(state: ProjectState, f: CollectionFieldSchema | undefined)
   if (f.type === 'enum') return !Array.isArray(f.options) || !f.options.length || !f.options.every((o) => typeof o?.value === 'string');
   // A reference names no entry by default (see normalizeField): one that did would escape the guard on removing it.
   if (f.type === 'reference') return typeof f.collection !== 'string' || !Object.hasOwn(state.collections, f.collection) || JSON.stringify(f.default) !== JSON.stringify(f.multiple ? [] : '');
-  if (f.type === 'date') return f.default !== '' && !(typeof f.default === 'string' && isArticleDate(f.default));
+  if (f.type === 'date') return f.default !== '' && !(typeof f.default === 'string' && isCalendarDate(f.default));
   // A gallery holds no photo by default (see normalizeField).
   if (f.type === 'gallery') return !Array.isArray(f.default) || f.default.length > 0;
   // Nor does a list, whose rows hold single values (see engine/list-field.ts).

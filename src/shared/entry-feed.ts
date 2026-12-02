@@ -10,7 +10,6 @@
 import type { Collection, CollectionFieldSchema, EntryDoc, ImageValue, LinkValue, ListProp, PropSchema, ProjectState } from './types';
 import { POSTS_COLLECTION_ID, collectionKind, compareSameDayEntries, entryTitleKey, isDraftEntry, siteEntries } from './collections';
 import { entryFieldPresent, entryFieldValue, type EntryReadContext } from './entry-fields';
-import { ARTICLE_ROW_FIELDS, articleRows, feedLimit } from './articles';
 
 /** The properties a placement of an entry feed chooses its entries with. */
 export const ENTRY_QUERY_PROPS = ['collection', 'category', 'tag', 'count'] as const;
@@ -27,10 +26,8 @@ export interface EntryQuery {
   count?: number;
 }
 
-/** Where a computed list renders. */
+/** Where an entry feed renders. */
 export interface FeedPlace {
-  /** The page whose own content it is (news lists, an article's header); absent in the shared header and footer and on an entry's page. */
-  pageId?: string;
   /** The entry whose page it is on (a collection's layout): an entry feed defaults to its collection and leaves it out. */
   entry?: { collectionId: string; entryId: string };
   /** For an entry feed: what the placement chose. */
@@ -300,20 +297,22 @@ export function hasCollections(state: Pick<ProjectState, 'collections'>): boolea
 /** The query an entry feed uses without a placement of its own: every entry of the default collection. */
 export const NO_QUERY: EntryQuery = { collection: '', category: '', tag: '' };
 
+/** A computed list's own limit: a whole number of rows, or none (Infinity) for anything else a document holds. */
+export function feedLimit(schema: { max?: unknown }): number {
+  return typeof schema.max === 'number' && Number.isInteger(schema.max) && schema.max >= 0 ? schema.max : Infinity;
+}
+
 /**
- * The rows any computed list holds where it is placed, at most its own limit: the site's articles or the page itself
- * (see shared/articles.ts), or a collection's entries as the placement chose them. A feed this version does not know
- * holds nothing.
+ * The rows a computed list holds where it is placed, at most its own limit: a collection's entries as the placement
+ * chose them. A feed this version does not know holds nothing.
  */
 export function feedRows(state: ProjectState, schema: Pick<ListProp, 'feed' | 'max'>, place: FeedPlace): Array<Record<string, unknown>> {
+  if (schema.feed !== 'entries') return [];
   const limit = feedLimit(schema);
-  const max = Number.isFinite(limit) ? limit : undefined;
-  if (schema.feed === 'entries') return entryRows(state, place.query ?? NO_QUERY, place, max) as unknown as Array<Record<string, unknown>>;
-  if (schema.feed === 'articles' || schema.feed === 'currentPage') return articleRows(state, schema.feed, place.pageId, max) as unknown as Array<Record<string, unknown>>;
-  return [];
+  return entryRows(state, place.query ?? NO_QUERY, place, Number.isFinite(limit) ? limit : undefined) as unknown as Array<Record<string, unknown>>;
 }
 
 /** The field names a computed list's rows fill, with the property type each needs, by feed. */
 export function feedRowFields(feed: unknown): Readonly<Record<string, string>> {
-  return feed === 'entries' ? ENTRY_ROW_FIELDS : feed === 'articles' || feed === 'currentPage' ? ARTICLE_ROW_FIELDS : {};
+  return feed === 'entries' ? ENTRY_ROW_FIELDS : {};
 }

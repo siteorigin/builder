@@ -284,17 +284,6 @@ const IMAGE_EDIT = z.object({
   crop: z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative(), width: z.number().int().positive(), height: z.number().int().positive() }).optional()
 });
 
-/** A dated article's details, as page.create and page.update take them (see shared/articles.ts). */
-const ARTICLE_FIELDS = {
-  articleDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional()
-    .describe('Publication date, YYYY-MM-DD (a past date backdates the piece). Makes the page a dated article: News lists show articles newest first.'),
-  byline: limited(TEXT_LIMITS.byline).optional().describe('Articles only: who wrote it, shown as written ("By Ana Ruiz"). Empty removes it.'),
-  excerpt: limited(TEXT_LIMITS.excerpt).optional().describe('Articles only: a short summary shown in News lists and under the article\'s title. Empty removes it.')
-};
-
 /** A collection's settings, as collection.create and collection.update take them (see shared/collections.ts). */
 /** How a collection query is described to callers (see shared/collection-query.ts). */
 const COLLECTION_QUERY_TEXT =
@@ -541,10 +530,8 @@ export const OPERATION_SCHEMAS = {
       ),
     addToNavigation: z.boolean().optional().describe('Also add a link to the new page to the shared header navigation (a child page\'s link goes under its parent\'s) and, for a page at the top level, to the end of the shared footer\'s links. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter).'),
     draft: z.boolean().optional().describe('true makes the new page a draft: editable and previewed, but left out of the exported website. An old address kept working at its route keeps sending visitors on until it is published.'),
-    language: z.string().max(20).optional().describe('The language the page is written in ("es"), as page.update language; its menu links go to that language\'s own header and footer. Omitted: the site\'s.'),
-    ...ARTICLE_FIELDS,
-    newsHidden: z.boolean().optional().describe('Articles only. true keeps the new article out of every News list while the page is published.')
-  }),
+    language: z.string().max(20).optional().describe('The language the page is written in ("es"), as page.update language; its menu links go to that language\'s own header and footer. Omitted: the site\'s.')
+  }).strict(),
   'page.update': z.object({
     type: z.literal('page.update'),
     pageId: z.string(),
@@ -571,12 +558,9 @@ export const OPERATION_SCHEMAS = {
       .literal(true)
       .optional()
       .describe('Only once the author has checked this page against the newer changes of its versions in other languages: marks it up to date, clearing its translation review.'),
-    ...ARTICLE_FIELDS,
-    article: z.literal(false).optional().describe('false makes a dated article an ordinary page again: its date, byline and excerpt are removed and News lists no longer show it.'),
-    newsHidden: z.boolean().optional().describe('Articles only. true leaves this article out of every News list while the page stays published; false lists it again.'),
     structuredData: STRUCTURED_DATA_PATCH.optional().describe('What the page is for search engines: one of the publisher\'s own services, products or events, with its facts. Only from facts the author gave or the page shows, never invented. Only the fields given change; "" clears one.'),
     importedFrom: z.string().regex(/^pg_wp[0-9a-f]{24}$/).optional().describe('Internal: the WordPress page a posts import filled this page with.')
-  }),
+  }).strict(),
   'page.duplicate': z.object({ type: z.literal('page.duplicate'), pageId: z.string(), title: z.string().optional(), draft: z.boolean().optional() }),
   'page.reorder': z.object({ type: z.literal('page.reorder'), pageIds: z.array(z.string()) }),
   'page.remove': z.object({

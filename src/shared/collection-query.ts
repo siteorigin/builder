@@ -32,7 +32,7 @@ import type { Collection, EntryDoc, ProjectState, RichText } from './types';
 import { compareSameDayEntries, entryTitleKey, hasDetailPages, isDraftEntry, siteEntries } from './collections';
 import { entryFieldSchema, entryFieldValue, isEntryDateField, type EntryReadContext } from './entry-fields';
 import { termNamed } from './entry-feed';
-import { todayArticleDate } from './articles';
+import { todayDate } from './dates';
 import { isRichBlock, richTextToPlain } from './richtext';
 
 /** The collection whose entry's page a query is on. */
@@ -412,7 +412,7 @@ export function queryEntries(state: ProjectState, raw: unknown, rawPlace: QueryP
   // The place is read only when the query reads it.
   const place = query.collectionId === CURRENT_COLLECTION || query.excludeCurrent ? normalizePlace(rawPlace) : {};
   try {
-    return evaluate(state, query, place, mayReadToday(query) ? (opts.today ?? todayArticleDate()) : TODAY);
+    return evaluate(state, query, place, mayReadToday(query) ? (opts.today ?? todayDate()) : TODAY);
   } catch {
     // Documents damaged past what the readers expect (rich text holding no words where words go) find nothing,
     // rather than stopping whatever asked.

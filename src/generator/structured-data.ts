@@ -16,7 +16,7 @@
 import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { isBindingRef } from '@shared/types';
 import type { EffectiveSeo, SeoSubject } from '@shared/seo';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { partsShown, showsPart, type ShellPart } from '@shared/page-shell';
 import { isHomeVersion, pageLanguage, sameLanguage, siteLanguage, translationGroup } from '@shared/languages';
 import { pageShell } from '@engine/tree';
@@ -43,7 +43,7 @@ const revised: GraphContributor = ({ state, meta, ids }) => {
   if (meta.subject.kind !== 'entry') return null;
   const { collectionId, entryId } = meta.subject;
   const updatedAt = state.collections[collectionId]?.entries[entryId]?.updatedAt;
-  return isArticleDate(updatedAt) ? { extend: [{ id: ids.webpage, set: { dateModified: updatedAt } }] } : null;
+  return isCalendarDate(updatedAt) ? { extend: [{ id: ids.webpage, set: { dateModified: updatedAt } }] } : null;
 };
 
 /**

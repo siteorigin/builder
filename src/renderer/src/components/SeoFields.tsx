@@ -1,6 +1,6 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { checkCanonicalUrl } from '@shared/seo';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { DraftInput, Field, useLockedFields, type DraftProblem } from './ui';
 
 /** Why typed text can't be a canonical URL, or null when it can (empty text clears it). */
@@ -77,7 +77,7 @@ export function RevisionDateField({ id: explicitId, label, hint, info, value, on
     <Field label={label} hint={hint} info={info} controlId={id}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         {/* Empty, the browser draws its yyyy/mm/dd mask in the text's own ink: it takes a placeholder's, so it never reads as a date. */}
-        <DraftInput id={id} type="date" className={value ? 'input' : 'input date-empty'} aria-describedby={[hint ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined} value={value ?? ''} onCommit={(v) => (isArticleDate(v) ? (v !== value ? onSet(v) : undefined) : v || value ? refuse() : undefined)} />
+        <DraftInput id={id} type="date" className={value ? 'input' : 'input date-empty'} aria-describedby={[hint ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined} value={value ?? ''} onCommit={(v) => (isCalendarDate(v) ? (v !== value ? onSet(v) : undefined) : v || value ? refuse() : undefined)} />
         {value && !locked && (
           <button type="button" className="link-btn" aria-label={`Clear ${label.toLowerCase()}`} onClick={() => void onClear()}>
             Clear

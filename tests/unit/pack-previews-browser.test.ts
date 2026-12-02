@@ -1,8 +1,8 @@
 /**
  * Insert's theme thumbnails, drawn as a pack build draws them (scripts/packs/previews.ts), in a real browser
  * (#905): a block such as a Stat card is shown at the width of the column it goes in and framed around what it
- * paints, and an article header is shown with an article's date, byline and excerpt, so each fills its tile
- * rather than leaving a speck of content in the corner of a whole desktop window.
+ * paints, and a list of posts is shown with a few published posts, so each fills its tile rather than leaving a
+ * speck of content in the corner of a whole desktop window.
  */
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,6 @@ import { generateProject, pageFile } from '@generator/index';
 import { packFileInfo } from '../../src/main/packs/files';
 import { frameOf, inkBoundsSource, previewHtml, previewProject, renderPreviews } from '../../scripts/packs/previews';
 import { restorePacks } from './fixtures/packs';
-import { ARTICLE_HEADER, ARTICLE_LIST, ARTICLES_THEME, registerArticlesTheme } from './fixtures/articles-designs';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const dirs: string[] = [];
@@ -51,22 +50,15 @@ async function coverage(webp: Buffer): Promise<{ width: number; height: number }
 }
 
 describe('the pages theme thumbnails are drawn from', () => {
-  it('give an article header an article to show, kept out of the post lists beside it', () => {
-    // Foundation ships no section that reads the article feeds (#2319): a theme with an article list and header does.
-    registerArticlesTheme();
-    const { state, cases } = previewProject(findTheme(ARTICLES_THEME)!);
-    const header = cases.find((c) => c.componentId === ARTICLE_HEADER && !c.axis)!;
-    expect(state.pages[header.pageId].article).toMatchObject({ byline: expect.any(String), excerpt: expect.any(String), hidden: true });
-    const html = generateProject(state).get(pageFile(state.pages[header.pageId]))!;
-    expect(html).toContain('By the studio team');
+  it('mark blocks to be shown at a column’s width, and give post sections a few published posts to list', () => {
+    const { state, cases } = previewProject(findTheme('foundation')!);
     // Blocks are marked so they are shown at a column's width; sections are not.
     expect(cases.find((c) => c.componentId === 'block.stat')?.block).toBe(true);
-    expect(header.block).toBe(false);
-    // Post sections list a few published posts, and article lists a few listed articles.
     const list = cases.find((c) => c.componentId === 'blog.list' && !c.axis)!;
+    expect(list.block).toBe(false);
+    // The page a case is drawn on is an ordinary page: pages are never dated articles (#2320).
+    expect(state.pages[list.pageId]).not.toHaveProperty('article');
     expect(generateProject(state).get(pageFile(state.pages[list.pageId]))).toContain('How we plan a first visit');
-    const news = cases.find((c) => c.componentId === ARTICLE_LIST && !c.axis)!;
-    expect(generateProject(state).get(pageFile(state.pages[news.pageId]))).toContain('A season of new projects');
   });
 });
 

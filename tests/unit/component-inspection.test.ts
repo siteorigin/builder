@@ -34,7 +34,7 @@ const card = (): ComponentDefinition =>
       more: { type: 'link', label: 'More link', default: NONE },
       cta: { type: 'object', label: 'Button', fields: { label: { type: 'string', label: 'Label', default: 'Book' }, link: { type: 'link', label: 'Link', default: LINK } }, default: { label: 'Book', link: LINK } },
       items: { type: 'list', label: 'Points', itemLabel: 'Point', min: 1, max: 4, fields: { title: { type: 'string', label: 'Title', default: 'Point' } }, default: [{ id: 'p1', title: 'Fast' }, { id: 'p2', title: 'Kind' }] },
-      latest: { type: 'list', label: 'Latest', itemLabel: 'Article', feed: 'articles', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [] }
+      latest: { type: 'list', label: 'Latest', itemLabel: 'Article', feed: 'entries', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [] }
     },
     parts: { root: { nodeId: 'r', label: 'Card' }, title: { nodeId: 'h', label: 'Title' }, actions: { nodeId: 'row', label: 'Actions' } },
     variantAxes: {

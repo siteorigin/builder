@@ -292,7 +292,7 @@ await pause(500);
 await shot('long-name', `.insp-name h3[title="${LONG_NAME}"]`, LIGHT);
 await clearSelection();
 
-// A page with everything on: a draft, dated article with a language and a translation.
+// A page with everything on: a draft with a language and a translation.
 const pageIds = await win.evaluate(async () => {
   const { state } = await window.builder.project.snapshot();
   const by = (title) => Object.values(state.pages).find((p) => p.title === title)?.id;
@@ -301,20 +301,20 @@ const pageIds = await win.evaluate(async () => {
 if (!pageIds.about || !pageIds.contact) throw new Error('the starter has no About and Contact pages');
 await applyOps(
   [
-    { type: 'page.update', pageId: pageIds.about, draft: true, articleDate: '2026-11-02', byline: 'By Ana Ruiz', excerpt: 'How a small harbour studio plans a season of open days.', language: 'fr' },
+    { type: 'page.update', pageId: pageIds.about, draft: true, language: 'fr' },
     { type: 'page.update', pageId: pageIds.about, linkTranslationTo: pageIds.contact }
   ],
-  'Seed article page'
+  'Seed dressed page'
 );
 await openRail('Pages');
 await win.locator('[data-page]', { hasText: 'About' }).first().click();
 await frame.locator('h1').first().waitFor({ timeout: 30000 });
 await pause(1000);
 await clearSelection();
-await shot('page-article', '.insp-head', BOTH);
+await shot('page-dressed', '.insp-head', BOTH);
 await win.locator('#dock-panel-inspect .panel-body.insp').evaluate((el) => el.scrollTo(0, el.scrollHeight));
 await pause(250);
-await shot('page-article-end', '.insp-goto', LIGHT);
+await shot('page-dressed-end', '.insp-goto', LIGHT);
 
 // The narrowest the dock goes.
 await win.locator('#dock-panel-inspect .panel-body.insp').evaluate((el) => el.scrollTo(0, 0));

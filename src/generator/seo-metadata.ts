@@ -18,7 +18,7 @@ import { publicUrl } from '@shared/public-url';
 import { crawlerPathClosed, crawlerRules } from '@shared/crawler-policy';
 import { routeUrl } from '@shared/routes';
 import { collectionLanguage, pageLanguage } from '@shared/languages';
-import { isArticleDate, pageArticle } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { entryRoute, isDraftEntry, siteEntries } from '@shared/collections';
 import { entryTermLabels } from '@shared/entry-fields';
 import { archiveNoindex, archiveWords, type ArchivePage } from '@shared/archives';
@@ -39,7 +39,7 @@ const own = <T>(record: Record<string, T> | undefined, key: unknown): T | undefi
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 /** Text the author set, when there is any beyond spaces; else nothing, so the fallback is used. */
 const set = (v: unknown) => (typeof v === 'string' && v.trim() ? v : '');
-const day = (v: unknown) => (isArticleDate(v) ? (v as string) : null);
+const day = (v: unknown) => (isCalendarDate(v) ? (v as string) : null);
 
 /** The public URL of a library file, as the generated pages write it; none for a record without a file (hand-edited). */
 const fileUrl = (base: string, asset: AssetRecord) => (typeof asset.file === 'string' && asset.file ? `${base}/${asset.file.replace(/^static\//, '')}` : null);
@@ -84,7 +84,6 @@ export function pageMetadata(state: ProjectState, pageOrId: PageDoc | string): S
   const base = publicUrl(site) ?? null;
   const sharing = pageSharing(state, page);
   const url = urlOf(base, page.route);
-  const article = pageArticle(page);
   return {
     subject: { kind: 'page', pageId },
     route: page.route,
@@ -99,9 +98,9 @@ export function pageMetadata(state: ProjectState, pageOrId: PageDoc | string): S
     imageSource: sharing.source === 'page' ? 'own' : sharing.source,
     imageUrl: base && sharing.image ? fileUrl(base, sharing.image) : null,
     imageAlt: libraryAlt(sharing.image),
-    published: article ? article.date : null,
+    published: null,
     modified: day(page.updatedAt),
-    author: article ? text(article.byline).trim() : '',
+    author: '',
     section: '',
     tags: [],
     draft: isDraftPage(state, page),
@@ -213,7 +212,7 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
     searchHidden: false,
     // Site search finds a collection's landing page, never its later pages or a category's or tag's archive. The files for
     // AI agents list only a collection's index (generator/llms.ts), as long as robots.txt lets crawlers there.
-    visibility: { website: true, indexable: !noindex, sitemap: !!base && !noindex && !routeClosed(state, archive.route), siteSearch: !archive.term && archive.page === 1, jsonLd: !!base && !noindex, llms: !noindex && !routeClosed(state, archive.route), news: false }
+    visibility: { website: true, indexable: !noindex, sitemap: !!base && !noindex && !routeClosed(state, archive.route), siteSearch: !archive.term && archive.page === 1, jsonLd: !!base && !noindex, llms: !noindex && !routeClosed(state, archive.route) }
   };
 }
 
@@ -238,7 +237,7 @@ export function createSeoResolver(state: ProjectState): SeoResolver {
   const cache = new Map<string, EffectiveSeo | null>();
 
   /** Where a document is published, and what that means for each output. */
-  const visibility = (on: boolean, meta: SeoMetadata, news: boolean): SeoVisibility => {
+  const visibility = (on: boolean, meta: SeoMetadata): SeoVisibility => {
     const indexable = on && !meta.noindex;
     // Listed at its public URL, so only once the site has one.
     const listed = indexable && !!base;
@@ -247,21 +246,20 @@ export function createSeoResolver(state: ProjectState): SeoResolver {
     const own = sameAddress(meta.canonical, meta.url);
     // robots.txt keeps every crawler off a closed path, so neither the sitemap nor the files for AI agents send them there.
     const open = !crawlerPathClosed(rules, routeUrl(meta.route));
-    return { website: on, indexable, sitemap: listed && own && open, siteSearch: on && !meta.searchHidden, jsonLd: listed, llms: indexable && own && open, news: on && news };
+    return { website: on, indexable, sitemap: listed && own && open, siteSearch: on && !meta.searchHidden, jsonLd: listed, llms: indexable && own && open };
   };
 
   const resolvePage = (pageId: string): EffectiveSeo | null => {
     const meta = pageMetadata(state, pageId);
     if (!meta) return null;
-    const article = pageArticle(state.pages[pageId]);
-    return { ...meta, visibility: visibility(onSite().pages.has(pageId), meta, !!article && article.hidden !== true) };
+    return { ...meta, visibility: visibility(onSite().pages.has(pageId), meta) };
   };
 
   const resolveEntry = (collectionId: string, entryId: string): EffectiveSeo | null => {
     const key = `${collectionId}\n${entryId}`;
     const meta = entryMetadata(state, collectionId, entryId, onSite().entries.get(key));
     if (!meta) return null;
-    return { ...meta, visibility: visibility(onSite().entries.has(key), meta, false) };
+    return { ...meta, visibility: visibility(onSite().entries.has(key), meta) };
   };
 
   const resolve = (subject: SeoSubject): EffectiveSeo | null => {

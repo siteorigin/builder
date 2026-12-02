@@ -214,7 +214,6 @@ function pageChanges(a: Obj | null, b: Obj | null, state: ProjectState, names: R
   const out = PAGE_FIELDS.map(([name, read]) => valueChange(owner, name, read(a), read(b))).filter((c): c is StepChange => !!c);
   const seo = (p: Obj) => (isObj(p.seo) ? { ...p.seo, title: undefined, description: undefined } : p.seo);
   if (!same(seo(a), seo(b))) out.push({ owner, property: 'Sharing and search', change: 'changed' });
-  if (!same(a.article, b.article)) out.push({ owner, property: 'Article details', change: 'changed' });
   if (!same(a.rootIds, b.rootIds) || !same(a.nodes, b.nodes)) out.push(...treeChanges(owner, a as unknown as NodeTree, b as unknown as NodeTree, state));
   return out;
 }

@@ -12,7 +12,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent, listThemes, registerPacks } from '@catalogue/index';
 import { foundationDesign, projectDesign, restorePacks } from './fixtures/packs';
-import { addArticleList } from './fixtures/articles-designs';
+import { addEntryList } from './fixtures/entry-list-design';
 import { formFieldKey } from '@shared/form-contract';
 import { applyOperations } from '@engine/apply';
 import { planSwap, swapTarget } from '@engine/swap';
@@ -508,11 +508,10 @@ describe('instance.swapComponent', () => {
     const contact = editorHero(s, 'hero.contact', 'Contact hero', { anchor: 'contact' }, split);
     expect(() => swap(s, id, { definitionId: contact.id })).toThrow(/would drop Anchor #studio \(the new design gives the section its own anchor, #contact\)/);
     expect(inst(swap(s, id, { definitionId: contact.id }, true).state, id).anchor).toBeUndefined();
-    // A news list the site fills from its articles has no place in a services grid.
+    // A list the site fills from its posts has no place in a services grid.
     const withList = structuredClone(s);
-    const news = applyOperations(withList, [{ type: 'node.insert', owner: owner(s), newNodeId: 'n_news', definitionId: addArticleList(withList) }]).state;
-    expect(() => swap(news, 'n_news', { componentId: 'features.grid' })).toThrow(/would drop Articles \(the new design does not fill it from the site's dated articles\)/);
-    expect(() => swap(news, 'n_news', { componentId: 'blog.list' })).toThrow(/would drop Articles/);
+    const news = applyOperations(withList, [{ type: 'node.insert', owner: owner(s), newNodeId: 'n_news', definitionId: addEntryList(withList) }]).state;
+    expect(() => swap(news, 'n_news', { componentId: 'features.grid' })).toThrow(/would drop Posts \(the new design does not fill it from the site's published posts\)/);
   });
 
   it('gives form fields keys of their own when a list becomes a form’s fields', () => {

@@ -27,8 +27,7 @@ import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report'
 import type { PerformanceStatus } from '@shared/performance';
 import { getTree, findParent, displayName, instancesOf, subtreeIds } from '@engine/tree';
 import { lockableOwner, lockedAt } from '@engine/locks';
-import { NEWS_IS_POSTS } from './retired-articles';
-import { newMacroMemory, RETIRED_PAGE_ARGS, runUpsert, slotBlockNames, supersedeDraft, UPSERT_ARGS, UPSERT_BLOCKS_BRIEF, UPSERT_BLOCKS_DESCRIPTION, UPSERT_BRIEF, UPSERT_DESCRIPTION, upsertToolSchema, type MacroMemory } from './macros';
+import { newMacroMemory, runUpsert, slotBlockNames, supersedeDraft, UPSERT_ARGS, UPSERT_BLOCKS_BRIEF, UPSERT_BLOCKS_DESCRIPTION, UPSERT_BRIEF, UPSERT_DESCRIPTION, upsertToolSchema, type MacroMemory } from './macros';
 import { addLibraryFontsFor, BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, BRAND_FOCUSED_DESCRIPTION, brandToolSchema, runBrand } from './brand';
 import { DELETE_PAGE_ARGS, DELETE_PAGE_BRIEF, DELETE_PAGE_DESCRIPTION, MANAGE_PAGES_ARGS, MANAGE_PAGES_BRIEF, MANAGE_PAGES_DESCRIPTION, MANAGE_REDIRECTS_ARGS, MANAGE_REDIRECTS_BRIEF, MANAGE_REDIRECTS_DESCRIPTION, runDeletePage, runManagePages, runManageRedirects } from './page-tools';
 import { ARCHIVE_SEO_ARGS, ARCHIVE_SEO_BRIEF, ARCHIVE_SEO_DESCRIPTION, archiveSeoToolSchema, PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION, pageSeoToolSchema, runArchiveSeo, runPageSeo, runSiteSeo, SITE_SEO_ARGS, SITE_SEO_BRIEF, SITE_SEO_DESCRIPTION, SITE_SEO_FOCUSED_DESCRIPTION, siteSeoToolSchema } from './seo-tools';
@@ -728,9 +727,6 @@ const MODEL_PAGE_STARTER = z
   .optional()
   .describe('"intro" adds a page introduction section. News, announcements and blog posts are entries of the "posts" collection, never pages.');
 
-/** A dated article's fields, which no run sets any more (#2318): news, announcements and blog posts are posts. */
-const RETIRED_PAGE_FIELDS = { articleDate: true, byline: true, excerpt: true, newsHidden: true } as const;
-
 /**
  * The operation union the model is shown for a run; the app still checks every operation it receives. `only` narrows it.
  * `layout`: a run limited to a collection's layout binds its elements there: to the entry its page is for (`entry`, the
@@ -741,7 +737,7 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
     .filter((t) => !NEVER_OFFERED.has(t) && (codeEnabled || !CODE_OPERATIONS.has(t)) && (definitionOps || !DEFINITION_OPERATIONS.has(t) || (layout && t === 'node.setBinding')) && (!only || only.has(t)))
     .map((t) =>
       t === 'page.create'
-        ? OPERATION_SCHEMAS[t].omit({ pageId: true, ...RETIRED_PAGE_FIELDS }).extend({ starter: MODEL_PAGE_STARTER })
+        ? OPERATION_SCHEMAS[t].omit({ pageId: true }).extend({ starter: MODEL_PAGE_STARTER })
         : t === 'node.insert'
           ? OPERATION_SCHEMAS[t].omit({ newNodeId: true })
           : t === 'node.duplicate'
@@ -760,7 +756,7 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
               : t === 'page.update'
                 ? // A run limited to a page changes its own settings: a new route or translation reaches other pages.
                   // Marking a translation up to date is the author's word that it was checked (#2127).
-                  OPERATION_SCHEMAS[t].omit({ ...RETIRED_PAGE_FIELDS, article: true, translationUpToDate: true, ...(only ? { route: true, linkTranslationTo: true } : {}) })
+                  OPERATION_SCHEMAS[t].omit({ translationUpToDate: true, ...(only ? { route: true, linkTranslationTo: true } : {}) })
               : t === 'node.setBinding'
                 ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
                 : OPERATION_SCHEMAS[t]
@@ -996,7 +992,7 @@ const INDEX_LAYOUT_ASKED = new RegExp(String.raw`\b${INDEX_LAYOUT}\b[^.?!\n]{0,4
  * what one entry is called, "Add a Role field to Team"), or by an address one of them holds ("/properties/", #1408).
  */
 export function asksForCollection(text: string, state?: ProjectState): boolean {
-  // News and announcements are posts too (#2318), never dated article pages.
+  // News and announcements are posts too.
   if (/\b(?:collections?|entries|entry|team members?|staff|directory|records?|loop|blogs?|blogging|news|announcements?)\b/i.test(text)) return true;
   if (/\b(?:write|draft|publish)\s+(?:\S+\s+){0,3}?posts?\b/i.test(text)) return true;
   // A page for each item of a list (#2536): a collection is one of its two answers, so a small run is offered one.
@@ -2377,9 +2373,6 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
   // Its own checks name each problem by its path, and keep the call for a repair that sends only what was wrong.
   if (name === 'upsert_managed_component') return runManagedComponent(parsed, host, callId, (host.macros ??= newMacroMemory()));
   const schema = TOOL_ARGS[name as ToolName];
-  // A dated article's fields, which parsing would drop and so make a plain page of a request for news (#2318).
-  const retired = name === 'upsert_page_with_sections' && parsed && typeof parsed === 'object' ? RETIRED_PAGE_ARGS.filter((k) => Object.hasOwn(parsed as object, k)) : [];
-  if (retired.length) return toolError('INVALID_ARGUMENT', `${retired.join(', ')}: dated article pages are no longer made, so the page tool takes none of these. ${NEWS_IS_POSTS} Nothing was changed.`);
   const r = schema.safeParse(parsed);
   if (!r.success && name === 'upsert_page_with_sections' && host.macros) supersedeDraft(host.state(), host.macros, parsed);
   if (!r.success) return toolError('INVALID_ARGUMENT', r.error.issues.slice(0, 8).map((i) => `${i.path.join('.') || 'arguments'}: ${i.message}`).join('; '));

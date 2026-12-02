@@ -123,7 +123,7 @@ function longList(schema: ListProp, key?: string): ListItem[] | undefined {
 /**
  * The sample property values to preview `def` with (undefined for its starting content): long copy makes every text
  * longer and lists fuller, within each property's limits; empty clears every text, rich text, image and link and keeps
- * lists to their fewest items, cleared the same way. Lists that fill themselves from the site's pages are left as
+ * lists to their fewest items, cleared the same way. Lists that fill themselves from a collection's entries are left as
  * they are.
  */
 export function studioSampleProps(def: ComponentDefinition, sample: StudioSample): Record<string, unknown> | undefined {

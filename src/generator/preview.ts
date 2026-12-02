@@ -129,7 +129,7 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec): Comp
     if (own) {
       // A hand-edited list (rows without IDs) is settled as the starting content's is, so each row is its own.
       node.props = settleRows(def, { ...node.props, ...structuredClone(own.props) });
-      // A list connected to a collection shows the entries it finds, and computed lists are worked out for its page.
+      // A list connected to a collection shows the entries it finds, and a breadcrumb its page's trail.
       if (own.listSources) node.listSources = structuredClone(own.listSources);
       pageId = own.pageId;
     }

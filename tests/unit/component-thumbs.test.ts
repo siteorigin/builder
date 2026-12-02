@@ -17,7 +17,7 @@ import { installComponent } from '@engine/install';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { generateGlobalCss } from '@generator/index';
 import { brandFingerprint, brandParts, colourProjection, ComponentThumbs, readThumb, thumbCrop, thumbKey, writeThumb, writeThumbReads, type CaptureResult, type ThumbHost } from '../../src/main/runtime/component-thumbs';
-import { addArticleList } from './fixtures/articles-designs';
+import { addEntryList, addPosts } from './fixtures/entry-list-design';
 
 const apply = (state: ProjectState, operations: unknown[]) => applyOperations(state, operations as Parameters<typeof applyOperations>[1]);
 
@@ -104,22 +104,20 @@ describe('a thumbnail’s key', () => {
     expect(thumbKey(rtl, card)).not.toBe(key);
   });
 
-  it('changes when a font of the project’s own is replaced, and when an article a list shows changes', () => {
+  it('changes when a font of the project’s own is replaced, and when a post a list shows changes', () => {
     const { state, card } = withCard();
     const fonts = structuredClone(state);
     fonts.assets.assets.f1 = { id: 'f1', name: 'House', file: 'house.woff2', mime: 'font/woff2', bytes: 10, hash: 'one', kind: 'font', createdAt: '2026-01-01T00:00:00.000Z' };
     const before = thumbKey(fonts, card);
     fonts.assets.assets.f1.hash = 'two';
     expect(thumbKey(fonts, card)).not.toBe(before);
-    // An article list shows the site's articles as they are now.
-    const news = structuredClone(state);
-    const list = addArticleList(news);
-    const made = apply(news, [{ type: 'page.create', title: 'Opening night', articleDate: '2026-01-02' }]);
-    const article = made.results[0].pageId as string;
-    const listed = thumbKey(made.state, list);
-    expect(thumbKey(apply(made.state, [{ type: 'page.update', pageId: article, title: 'Opening night, again' }]).state, list)).not.toBe(listed);
-    // A component that shows no articles is not drawn again for one.
-    expect(thumbKey(apply(made.state, [{ type: 'page.update', pageId: article, title: 'Opening night, again' }]).state, card)).toBe(thumbKey(made.state, card));
+    // A list of posts shows the collection's posts as they are now.
+    const news = addPosts(structuredClone(state), [{ entryId: 'en_opening', title: 'Opening night', publishedAt: '2026-01-02' }]);
+    const list = addEntryList(news);
+    const retitled = apply(news, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_opening', title: 'Opening night, again' }]).state;
+    expect(thumbKey(retitled, list)).not.toBe(thumbKey(news, list));
+    // A component that shows no posts is not drawn again for one.
+    expect(thumbKey(retitled, card)).toBe(thumbKey(news, card));
   });
 
   it('is null for a component the project does not have', () => {

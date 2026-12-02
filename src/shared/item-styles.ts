@@ -51,8 +51,8 @@ export function repeatedPartList(def: ComponentDefinition, partId: string): stri
   }
   if (repeats !== 1 || !list) return undefined;
   const schema = own(def.properties, list);
-  // A computed list (a News list's articles) keeps no items of its own: its rows are worked out from the site's
-  // pages wherever it is placed, so its parts are styled for every row together.
+  // A computed list (a list of posts) keeps no items of its own: its rows are worked out from a collection's
+  // entries wherever it is placed, so its parts are styled for every row together.
   return schema?.type === 'list' && !schema.feed ? list : undefined;
 }
 

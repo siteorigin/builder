@@ -133,8 +133,8 @@ describe('binding a section list to a list field', () => {
     const optional = run(studio(), { type: 'collection.update', collectionId: 'services', fields: { facts: { ...FACTS, fields: { ...FACTS.fields, name: { type: 'string', label: 'Name' }, answer: { type: 'string', label: 'Answer' } } } } } as unknown as EditOperation);
     const p = placed('block.facts', optional);
     expect(refusal(p.s, bind(p.id, 'items', { $entry: 'field.facts', fields: { label: 'name' } }))).toMatch(/“Label” is required, but “Name” can be empty/);
-    // A list that fills itself from the site's pages takes no rows.
-    expect(listBindingProblem(FACTS as never, { type: 'list', label: 'Posts', itemLabel: 'Post', fields: {}, default: [], feed: 'articles' } as never, {})).toMatch(/fills itself/);
+    // A list that fills itself from a collection's entries takes no rows.
+    expect(listBindingProblem(FACTS as never, { type: 'list', label: 'Posts', itemLabel: 'Post', fields: {}, default: [], feed: 'entries' } as never, {})).toMatch(/fills itself/);
   });
 
   it('works out a map from the cells named as the item fields, where they fit', () => {

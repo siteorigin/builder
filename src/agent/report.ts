@@ -5,7 +5,6 @@ import type { EditOperation } from '@shared/ops';
 import type { AltReview, GraphNode, ImageValue, OwnerRef, PageDoc, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
 import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-presets';
-import { pageArticle } from '@shared/articles';
 import { findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { normalizeCollectionQuery } from '@shared/collection-query';
@@ -64,7 +63,7 @@ const SITE_SECTIONS: Partial<Record<string, SiteSettingsSection>> = {
   privacyConsent: 'site-integrations',
   verification: 'site-verification'
 };
-const PAGE_FIELDS = { title: 'title', route: 'address', navLabel: 'menu label', seoTitle: 'search title', description: 'description', noindex: 'search visibility', searchHidden: 'site search visibility', draft: 'draft status', showHeader: 'shared header', showFooter: 'shared footer', preferStaticHtml: 'static HTML preference', socialImage: 'sharing image', canonical: 'canonical URL', updatedAt: 'revision date', language: 'language', linkTranslationTo: 'translations', articleDate: 'publication date', byline: 'byline', excerpt: 'excerpt', newsHidden: 'news list visibility', article: 'article status', structuredData: 'structured data' } as const;
+const PAGE_FIELDS = { title: 'title', route: 'address', navLabel: 'menu label', seoTitle: 'search title', description: 'description', noindex: 'search visibility', searchHidden: 'site search visibility', draft: 'draft status', showHeader: 'shared header', showFooter: 'shared footer', preferStaticHtml: 'static HTML preference', socialImage: 'sharing image', canonical: 'canonical URL', updatedAt: 'revision date', language: 'language', linkTranslationTo: 'translations', structuredData: 'structured data' } as const;
 type PageField = keyof typeof PAGE_FIELDS;
 
 /** The normalized value a page holds for one `page.update` field, for comparing before and after a run. */
@@ -103,16 +102,6 @@ function pageFieldValue(state: ProjectState, page: PageDoc, field: PageField): u
       return page.language || undefined;
     case 'linkTranslationTo':
       return translationPeers(state, page).map((p) => p.id).sort();
-    case 'articleDate':
-      return pageArticle(page)?.date;
-    case 'byline':
-      return pageArticle(page)?.byline;
-    case 'excerpt':
-      return pageArticle(page)?.excerpt;
-    case 'newsHidden':
-      return pageArticle(page)?.hidden === true;
-    case 'article':
-      return Boolean(pageArticle(page));
     case 'structuredData':
       return seo?.structuredData;
   }
@@ -152,23 +141,6 @@ function applyPageUpdateSnapshot(page: PageDoc, op: Extract<EditOperation, { typ
     if (next.ok) {
       if (next.value) page.seo.structuredData = next.value;
       else delete page.seo.structuredData;
-    }
-  }
-  if (op.article === false) delete page.article;
-  else if (op.articleDate !== undefined) page.article = { ...(page.article && typeof page.article === 'object' ? page.article : {}), date: op.articleDate };
-  const article = pageArticle(page);
-  if (article) {
-    if (op.byline !== undefined) {
-      if (op.byline.trim()) article.byline = op.byline.trim();
-      else delete article.byline;
-    }
-    if (op.excerpt !== undefined) {
-      if (op.excerpt.trim()) article.excerpt = op.excerpt.trim();
-      else delete article.excerpt;
-    }
-    if (op.newsHidden !== undefined) {
-      if (op.newsHidden) article.hidden = true;
-      else delete article.hidden;
     }
   }
 }
@@ -367,15 +339,6 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         if (createdId && !pageIn(before, createdId)) {
           const finalPage = pageIn(after, createdId);
           const language = op.language?.trim();
-          const articleDate = op.articleDate;
-          const article = articleDate
-            ? {
-                date: articleDate,
-                ...(op.byline?.trim() ? { byline: op.byline.trim() } : {}),
-                ...(op.excerpt?.trim() ? { excerpt: op.excerpt.trim() } : {}),
-                ...(op.newsHidden ? { hidden: true } : {})
-              }
-            : undefined;
           createdPages.set(createdId, {
             schemaVersion: 1,
             id: createdId,
@@ -387,8 +350,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
             rootIds: [],
             nodes: {},
             ...(op.draft ? { draft: true } : {}),
-            ...(language ? { language } : {}),
-            ...(article ? { article } : {})
+            ...(language ? { language } : {})
           });
         }
         return plain(op, `Added page ${quoted(op.title)}${res.route ? ` (${res.route})` : ''}`, res.pageId && after.pages[res.pageId] ? { owner: { kind: 'page', id: res.pageId }, pageId: res.pageId } : {});
@@ -449,8 +411,6 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           delete copy.translationReview;
           delete copy.importedFrom;
           if (title !== src.title) delete copy.navLabel;
-          if (pageArticle(src)) delete copy.updatedAt;
-          delete copy.article;
           createdPages.set(copyId, copy);
         }
         return plain(op, `Duplicated page ${where({ kind: 'page', id: op.pageId })}`, res.pageId && after.pages[res.pageId] ? { owner: { kind: 'page', id: res.pageId }, pageId: res.pageId } : {});
@@ -1030,12 +990,9 @@ export function inspectionChecks(ok: boolean, content: unknown, onPage = ''): Ch
 
 /**
  * The pages an edit can change the look of: the page it is on, or every page for what they share (header,
- * footer, components, site styles and settings, the theme, the image library). A new page changes no other, unless
- * it is an article, which News lists elsewhere show.
+ * footer, components, site styles and settings, the theme, the image library). A new page changes no other.
  */
 export function pagesTouched(ops: EditOperation[], state?: ProjectState): Set<string> | 'all' {
-  // Whether a page is (or, without the project to tell, may be) an article, which News lists elsewhere show.
-  const article = (pageId: string) => !state || !!pageArticle(Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined);
   const pages = new Set<string>();
   for (const op of ops) {
     if (op.type === 'node.copy' || op.type === 'node.paste') {
@@ -1046,8 +1003,8 @@ export function pagesTouched(ops: EditOperation[], state?: ProjectState): Set<st
       if (op.owner.kind !== 'page') return 'all';
       pages.add(op.owner.id);
     } else if (op.type === 'page.create') {
-      // A new article joins the News lists on other pages.
-      if (op.addToNavigation || op.articleDate !== undefined) return 'all';
+      // A new page's menu links show on other pages.
+      if (op.addToNavigation) return 'all';
     } else if (op.type === 'page.setHeaderMenu') {
       // The header is on every page.
       return 'all';
@@ -1060,18 +1017,8 @@ export function pagesTouched(ops: EditOperation[], state?: ProjectState): Set<st
     } else if (op.type === 'page.remove' || (op.type === 'page.update' && (op.title !== undefined || op.description !== undefined || op.socialImage !== undefined))) {
       // Page lists elsewhere show a page's title, description and sharing image, and drop its card when it goes.
       return 'all';
-    } else if (op.type === 'page.update' && (['articleDate', 'byline', 'excerpt', 'newsHidden', 'article'] as const).some((k) => op[k] !== undefined)) {
-      // News lists elsewhere show an article's date, byline and excerpt, and only while it is listed.
-      return 'all';
-    } else if (op.type === 'page.update' && op.language !== undefined && article(op.pageId)) {
-      // An article in another language leaves the News lists of its old language's pages for its new one's (#2212).
-      return 'all';
-    } else if (op.type === 'page.update' && op.draft !== undefined) {
-      // Publishing or drafting an article changes the News lists elsewhere.
-      if (article(op.pageId)) return 'all';
-      pages.add(op.pageId);
     } else if (op.type === 'page.duplicate') {
-      // A copy is an ordinary page, even of an article (#2318): no other page lists it.
+      // A copy is an ordinary page: no other page lists it.
     } else if (op.type === 'page.update') pages.add(op.pageId);
     else if (op.type === 'page.reorder') {
       // A header menu that follows the pages moves with them, on every page.

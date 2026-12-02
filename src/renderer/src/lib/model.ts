@@ -1,8 +1,7 @@
 /** Read-only helpers over the project state for the editor UI. */
 import type { ComponentDefinition, ElementRef, GraphNode, InstanceNode, ListProp, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { propBindingValue } from '@shared/bindings';
-import { feedLimit } from '@shared/articles';
-import { entryQuery, feedRows } from '@shared/entry-feed';
+import { entryQuery, feedLimit, feedRows } from '@shared/entry-feed';
 import { isBinding, isEntryBinding, refKey } from '@shared/types';
 import { displayName, enclosingRepeatProp, findParent, isEmptyLayout } from '@engine/tree';
 import { definitionRole } from '@engine/insert-role';
@@ -184,7 +183,7 @@ export function placedFeedRows(
     const limit = Math.min(feedLimit(schema), query.count ?? Infinity);
     return feedRows(state, { feed: 'entries' }, { entry, query: { ...query, count: Number.isFinite(limit) ? limit + 1 : undefined } });
   }
-  return feedRows(state, schema, { pageId: owner?.kind === 'page' ? owner.id : undefined, query });
+  return feedRows(state, schema, { query });
 }
 
 /** What a layout's placement `nodeId` chose, as the layout is shown on entry `entryId`: its reads of the entry read for it. */
@@ -301,7 +300,7 @@ function codePartRef(state: ProjectState, owner: OwnerRef, path: string[], place
  * The text a code placement's marked element shows, as the canvas types over it (see shared/code-text.ts): a text
  * property of a code placement in the owner's own tree, or one field of an item its list property stores. Null for
  * anything the page cannot be typed into there: a marker naming nothing the component declares (or no longer
- * declares), a value the placement reads from a collection entry, a list worked out from the site's pages or filled
+ * declares), a value the placement reads from a collection entry, a list that fills itself or is filled
  * from a collection, an item the placement does not have, or a placement inside another component's design.
  */
 export function codeTextTarget(state: ProjectState, d: Pick<BridgeDesc, 'ctx' | 'node' | 'bind'>): CodeTextTarget | null {

@@ -80,8 +80,8 @@ describe('required properties: what counts as empty', () => {
 
   it('refuses the flag where a value comes from elsewhere: a computed list, and page-list fields that follow the page', () => {
     const s = project();
-    expect(() => normalizePropSchema({ type: 'list', label: 'News', itemLabel: 'Article', feed: 'articles', required: true, fields: { title: { type: 'string', label: 'Title' } } }, s, 'news')).toThrow(/computed list cannot be required/);
-    expect(() => normalizePropSchema({ type: 'list', label: 'News', itemLabel: 'Article', feed: 'articles', fields: { title: { type: 'string', label: 'Title', default: 'A', required: true } } }, s, 'news')).toThrow(/field "title" of a computed list cannot be required/);
+    expect(() => normalizePropSchema({ type: 'list', label: 'News', itemLabel: 'Article', feed: 'entries', required: true, fields: { title: { type: 'string', label: 'Title' } } }, s, 'news')).toThrow(/computed list cannot be required/);
+    expect(() => normalizePropSchema({ type: 'list', label: 'News', itemLabel: 'Article', feed: 'entries', fields: { title: { type: 'string', label: 'Title', default: 'A', required: true } } }, s, 'news')).toThrow(/field "title" of a computed list cannot be required/);
     const pages = { type: 'list', label: 'Pages', itemLabel: 'Card', pageTeaser: { link: 'link', title: 'title' }, fields: { link: { type: 'link', label: 'Link' }, title: { type: 'string', label: 'Title' }, note: { type: 'string', label: 'Note', default: 'New', required: true } } };
     expect(normalizePropSchema(pages, s, 'pages').type).toBe('list');
     expect(() => normalizePropSchema({ ...pages, fields: { ...pages.fields, title: { type: 'string', label: 'Title', default: 'T', required: true } } }, s, 'pages')).toThrow(/"title" shows the linked page's title while it is empty, so it cannot be required/);

@@ -5,7 +5,7 @@
  * alone, so nothing is claimed that the page doesn't carry; an entity or a value no section knows is still listed.
  */
 import type { GraphNode, JsonValue, SeoGraph } from '@generator/seo-graph';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { PRODUCT_AVAILABILITY_LABELS } from '@shared/page-structured-data';
 import { BUSINESS_TYPES } from '@shared/site-identity';
 
@@ -45,7 +45,7 @@ const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', ye
 /** A date or time as the graph writes it, in words, with its time and offset kept as written (never moved to another zone). */
 export function writtenDate(value: string): string {
   const m = DAY_TIME.exec(value);
-  if (!m || !isArticleDate(m[1])) return value;
+  if (!m || !isCalendarDate(m[1])) return value;
   const day = DAY.format(new Date(`${m[1]}T00:00:00Z`));
   if (!m[2]) return day;
   return `${day} at ${m[2]}${!m[3] ? '' : m[3] === 'Z' ? ' UTC' : ` (UTC${m[3]})`}`;

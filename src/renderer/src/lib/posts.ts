@@ -8,7 +8,7 @@ import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionKind, entryRoute, hasDetailPages, isSyncedCollection, keptPublishedAddresses, orderedEntries, siteEntries } from '@shared/collections';
 import { newId } from '@shared/ids';
 import { listFieldRows } from '@shared/list-field';
-import { formatArticleDate, isArticleDate } from '@shared/articles';
+import { formatCalendarDate, isCalendarDate } from '@shared/dates';
 import { fold, folded } from './fold';
 import { richTextToPlain } from '@shared/richtext';
 import { entryLinkUses } from '@engine/page-links';
@@ -455,7 +455,7 @@ export interface FuturePublishQuestion {
 
 /** Whether `publishedAt` is a calendar date after `today`. Days compare as YYYY-MM-DD text, which orders them. */
 function isFutureDay(publishedAt: unknown, today: string): publishedAt is string {
-  return isArticleDate(publishedAt) && isArticleDate(today) && publishedAt > today;
+  return isCalendarDate(publishedAt) && isCalendarDate(today) && publishedAt > today;
 }
 
 /**
@@ -464,7 +464,7 @@ function isFutureDay(publishedAt: unknown, today: string): publishedAt is string
  */
 export function futureDateWarning(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, noun: string, language: string | undefined, today: string): string | null {
   if (entry.draft !== false || !isFutureDay(entry.publishedAt, today)) return null;
-  return `This ${noun} is published, so it is still in the next export, dated ${formatArticleDate(entry.publishedAt, language)}.`;
+  return `This ${noun} is published, so it is still in the next export, dated ${formatCalendarDate(entry.publishedAt, language)}.`;
 }
 
 /**
@@ -484,7 +484,7 @@ export function futureDraftNote(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, 
  */
 export function futurePublishQuestion(publishedAt: unknown, noun: string, language: string | undefined, today: string): FuturePublishQuestion | null {
   if (!isFutureDay(publishedAt, today)) return null;
-  const day = formatArticleDate(publishedAt, language);
+  const day = formatCalendarDate(publishedAt, language);
   return {
     title: `Publish this ${noun} dated ${day}?`,
     body: `This ${noun} is dated ${day}, which has not come yet. Nothing holds it back until then: published now, it is included in the next export.`,

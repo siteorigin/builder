@@ -8,7 +8,7 @@ import type { ProjectState } from '@shared/types';
 import { P } from '@catalogue/dsl';
 import { projectDesign } from './packs';
 
-/** The fields a feed's rows fill (shared/articles.ts, shared/entry-feed.ts), as a list's item fields. */
+/** The fields a feed's rows fill (shared/entry-feed.ts), as a list's item fields. */
 const rowFields = () => ({ pageLink: P.link('Entry'), title: P.str('Title', ''), date: P.str('Date', ''), dateLabel: P.str('Date as shown', ''), byline: P.str('Byline', ''), excerpt: P.text('Excerpt', '') });
 
 /** Add the designs to the project; returns each one's definition ID. */
@@ -103,28 +103,6 @@ export function markdownDesigns(state: ProjectState) {
         ])
       ])
   });
-  // The site's dated articles, filled in when the site is generated, each row a link to its article.
-  const news = projectDesign(state, {
-    componentId: 'md.news',
-    name: 'News list',
-    properties: { heading: P.str('Heading', 'Latest news'), items: P.list('Articles', 'Article', rowFields(), [], { titleField: 'title', min: 0, max: 12, feed: 'articles' }) },
-    parts: { root: { nodeId: 'root', label: 'Section', styleControls: [] } },
-    build: (b) =>
-      b.el('root', 'section', { name: 'Section' }, [
-        b.text('heading', 'h2', { $prop: 'heading' }, { name: 'Heading', when: { $prop: 'heading' } }),
-        b.el('grid', 'ul', { name: 'Card grid', collapseEmpty: true }, [
-          b.repeat('cards', 'items', [
-            b.el('card-item', 'li', { name: 'Card item', when: { $item: 'pageLink' } }, [
-              b.el('card', 'article', { name: 'Card' }, [
-                b.link('card-title', { $item: 'pageLink' }, { $item: 'title' }, 'plain', { name: 'Title' }),
-                b.text('card-date', 'p', { $item: 'dateLabel' }, { name: 'Date', datetime: { $item: 'date' }, when: { $item: 'dateLabel' } }),
-                b.text('card-text', 'p', { $item: 'excerpt' }, { name: 'Excerpt', when: { $item: 'excerpt' } })
-              ])
-            ])
-          ])
-        ])
-      ])
-  });
   // A collection's newest entries, read by the entry feed from the placement's collection, category, tag and count.
   const posts = projectDesign(state, {
     componentId: 'md.posts',
@@ -153,5 +131,5 @@ export function markdownDesigns(state: ProjectState) {
         ])
       ])
   });
-  return { text: text.id, faq: faq.id, testimonials: testimonials.id, cta: cta.id, pages: pages.id, news: news.id, posts: posts.id };
+  return { text: text.id, faq: faq.id, testimonials: testimonials.id, cta: cta.id, pages: pages.id, posts: posts.id };
 }

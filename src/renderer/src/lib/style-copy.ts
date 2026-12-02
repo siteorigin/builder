@@ -63,7 +63,7 @@ export interface RepeatReach {
   listLabel: string;
   /** The section the part is in. */
   parent: string;
-  /** How many cards the list shows; none for a list worked out from the site's pages or filled from a collection. */
+  /** How many cards the list shows; none for a list that fills itself or is filled from a collection. */
   count?: number;
   /** The card a paste onto one card goes to, as the inspector names it. */
   itemName?: string;

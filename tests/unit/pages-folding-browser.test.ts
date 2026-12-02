@@ -622,9 +622,8 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
   it('keeps each row to two lines at the default width, with the fold before the page icon', () =>
     withPanel(async (page) => {
       await page.evaluate(`document.getElementById('editor-sidebar').style.width = '260px'`);
-      // Marcus carries every mark a row can: a draft article from another year, behind its translation, with a long
-      // title and address.
-      const dressed = { title: 'A very long article title that cannot fit on one line of the sidebar', route: '/about/a-very-long-address-for-one-article/', draft: true, article: { date: '2025-03-14' }, language: 'de', translationGroup: 'tg_one', translationReview: { [idOf('Contact')]: 'pending' } };
+      // Marcus carries every mark a row can: a draft, behind its translation, with a long title and address.
+      const dressed = { title: 'A very long article title that cannot fit on one line of the sidebar', route: '/about/a-very-long-address-for-one-article/', draft: true, language: 'de', translationGroup: 'tg_one', translationReview: { [idOf('Contact')]: 'pending' } };
       await page.evaluate(`window.store.setState((s) => { const pages = s.snapshot.state.pages; return { snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...pages, ${json(idOf('Marcus'))}: { ...pages[${json(idOf('Marcus'))}], ...${json(dressed)} }, ${json(idOf('Contact'))}: { ...pages[${json(idOf('Contact'))}], translationGroup: 'tg_one' } }} } }; })`);
       const marcus = row(page, 'Marcus');
       await marcus.locator('.page-review').waitFor();
@@ -640,10 +639,10 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
         expect(r.icon - r.depth * 14, at).toBeCloseTo(rows[0].icon, 0);
         if (r.fold !== null) expect(r.fold, at).toBeLessThanOrEqual(r.icon + 0.5);
       }
-      // The long address keeps a part of its line, and the date and every mark are on it too.
+      // The long address keeps a part of its line, and every mark is on it too.
       expect(rows[4].route).toBeGreaterThan(30);
       const line = (await marcus.locator('.page-meta').boundingBox())!;
-      for (const mark of ['.page-draft', '.page-review', '.page-date']) {
+      for (const mark of ['.page-draft', '.page-review']) {
         const box = (await marcus.locator(mark).boundingBox())!;
         expect(box.width, mark).toBeGreaterThan(8);
         expect(box.y + box.height / 2, mark).toBeCloseTo(line.y + line.height / 2, 0);
@@ -653,18 +652,12 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await row(page, 'Journal').focus();
       await page.keyboard.press('ArrowUp');
       await page.keyboard.press('ArrowUp');
-      await expect.poll(() => page.locator('.list-peek').innerText()).toMatch(/2025/);
-      expect(await marcus.getAttribute('aria-label')).toMatch(/article dated .*2025.*translation needs review/);
+      await expect.poll(() => page.locator('.list-peek').innerText()).toMatch(/cannot fit on one line of the sidebar/);
+      expect(await marcus.getAttribute('aria-label')).toMatch(/draft, left out of the website, translation needs review/);
       // Home says so to a screen reader, with no note to see.
       expect(await row(page, 'Home').getAttribute('aria-label')).toBe('Home, home page');
       expect(await row(page, 'Home').innerText()).not.toMatch(/home page/i);
       expect(await row(page, 'Home').locator('.page-glyph svg.lucide-house').count()).toBe(1);
-      // A draft article from another year shows its whole date, however long its address.
-      const dated = { title: 'Journal', route: '/journal/a-very-long-address-for-one-article/', draft: true, article: { date: '2025-03-14' } };
-      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], ...${json(dated)} } } } } }))`);
-      await row(page, 'Journal').locator('.page-date').waitFor();
-      expect(await page.evaluate<number>(`(() => { const el = document.querySelector('[data-page="${idOf('Journal')}"] .page-date'); return el.scrollWidth - el.clientWidth; })()`)).toBeLessThanOrEqual(0);
-      expect((await row(page, 'Journal').locator('.page-route').boundingBox())!.width).toBeGreaterThan(30);
       // A folded section's count sits on its title line, and the row stays two lines.
       await row(page, 'About').locator('.page-fold').click();
       expect((await measure())[1].text).toBeLessThanOrEqual(36.5);
@@ -722,12 +715,12 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(long.dirCut).toBe(true);
       expect(long.dirWidth).toBeGreaterThan(10);
       expect(long.leafWidth).toBeGreaterThan(100);
-      // Crowded by a draft badge and a date, a short folder and a long page segment keep their ellipsis in view and
-      // leave every mark on the line.
-      const crowded = { route: '/fr/a-page-whose-own-segment-is-far-too-long-for-any-sidebar-line/', draft: true, article: { date: '2025-03-14' } };
+      // Crowded by a draft badge, a short folder and a long page segment keep their ellipsis in view and leave the
+      // badge on the line.
+      const crowded = { route: '/fr/a-page-whose-own-segment-is-far-too-long-for-any-sidebar-line/', draft: true };
       await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], ...${json(crowded)} } } } } }))`);
       const journal = row(page, 'Journal');
-      await journal.locator('.page-date').waitFor();
+      await journal.locator('.page-draft').waitFor();
       long = await parts('Journal');
       expect(long.overflow).toBe(false);
       expect(long.leafCut).toBe(true);
@@ -738,7 +731,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(leaf.x + leaf.width).toBeLessThanOrEqual(route.x + route.width + 0.5);
       expect(route.width).toBeGreaterThan(30);
       const line = (await journal.locator('.page-meta').boundingBox())!;
-      for (const mark of ['.page-draft', '.page-date']) {
+      for (const mark of ['.page-draft']) {
         const box = (await journal.locator(mark).boundingBox())!;
         expect(box.width, mark).toBeGreaterThan(8);
         expect(box.x + box.width, mark).toBeLessThanOrEqual(line.x + line.width + 0.5);

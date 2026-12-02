@@ -95,11 +95,10 @@ describe('Component showcase starter', () => {
     expect(Object.values(s.collections.posts.entries).filter((e) => !e.draft)).toHaveLength(3);
   });
 
-  // News is posts (#2318): the showcase's sample news is its sample posts, never dated article pages.
+  // News is posts (#2318): the showcase's sample news is its sample posts.
   for (const theme of shipped)
-    it(`makes no dated article page for ${theme.name}, and shows Posts sections alone on its Blog page`, () => {
+    it(`shows Posts sections alone on the Blog page for ${theme.name}`, () => {
       const s = createStarterState('showcase', 'Showcase', false, theme.id);
-      expect(Object.values(s.pages).filter((p) => p.article)).toEqual([]);
       expect(showcasePages(theme.id).find((p) => p.kind === 'blog')!.components.map((c) => c.componentId)).toEqual(['blog.featured', 'blog.grid', 'blog.list']);
       const blog = Object.values(s.pages).find((p) => p.route === '/blog/')!;
       expect(componentIds(s, placed(blog))).toEqual(['blog.featured', 'blog.grid', 'blog.list']);

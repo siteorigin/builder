@@ -6,7 +6,7 @@
  */
 import type { EntryDoc, ProjectState } from '@shared/types';
 import { CURRENT_COLLECTION, collectionQueryKey, mayReadToday, normalizeCollectionQuery, normalizePlace, queryCollection, queryEntries, type CollectionQuery, type QueryPlace } from '@shared/collection-query';
-import { todayArticleDate } from '@shared/articles';
+import { todayDate } from '@shared/dates';
 import { derived } from './cache';
 
 /** A query read once, the place it reads (none when it reads none), the date `today` names in it, and the key all are named by. */
@@ -17,7 +17,7 @@ interface Detached {
   key: string;
 }
 
-const thisDay = (): string => todayArticleDate();
+const thisDay = (): string => todayDate();
 
 /**
  * The date a generator run lists entries on, where a query compares a date with `today`: this computer's, worked out

@@ -184,7 +184,7 @@ describe('a list that passes its items on to a contact form', () => {
    * "Office forms": a design whose `offices` list repeats a contact form per office, each sending to the office's
    * inbox under the office's name. With `feed`, the list fills itself from the site's entries.
    */
-  function offices(feed?: 'entries' | 'articles' | 'teaser') {
+  function offices(feed?: 'entries' | 'teaser') {
     const { state, home } = posts();
     const s = structuredClone(state);
     const form = makeInstance(s.components[FORM], { provider: 'endpoint', endpoint: { $item: 'excerpt' }, heading: { $item: 'title' } });
@@ -230,11 +230,9 @@ describe('a list that passes its items on to a contact form', () => {
     expect(formDestinationProblems(hand).map((p) => p.nodeId)).toEqual([node]);
   });
 
-  it('never fills itself from the site’s entries or pages', () => {
+  it('never fills itself from the site’s entries', () => {
     const { s, home } = offices('entries');
     expect(refusal(s, [{ type: 'node.insert', owner: home, parentId: null, definitionId: 'project.offices' } as EditOperation])).toMatch(/fills where it sends what visitors write \(“Offices”\) from the site's entries; .*never read from an entry/);
-    const { s: pages, home: pagesHome } = offices('articles');
-    expect(refusal(pages, [{ type: 'node.insert', owner: pagesHome, parentId: null, definitionId: 'project.offices' } as EditOperation])).toMatch(/fills where it sends what visitors write \(“Offices”\) from the site's pages; .*never read from a page/);
   });
 
   it('never takes what its items leave empty from the pages they link to', () => {

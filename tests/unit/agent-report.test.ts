@@ -235,34 +235,6 @@ describe('change descriptions', () => {
       'Changed the shared header of page お問い合わせ copy'
     ]);
 
-    // An article made with a date reports redating and removing its article status.
-    const articleRedate = run(state, [
-      () => [{ type: 'page.create', pageId: 'pg_news', title: 'Update', route: '/update/', articleDate: '2026-06-01' }],
-      () => [{ type: 'page.update', pageId: 'pg_news', articleDate: '2025-01-15' }]
-    ]);
-    expect(articleRedate.changes.map((c) => c.label)).toEqual([
-      'Added page “Update” (/update/)',
-      'Changed the publication date of page Update'
-    ]);
-
-    const articleClear = run(state, [
-      () => [{ type: 'page.create', pageId: 'pg_news', title: 'Update', route: '/update/', articleDate: '2026-06-01' }],
-      () => [{ type: 'page.update', pageId: 'pg_news', article: false }]
-    ]);
-    expect(articleClear.changes.map((c) => c.label)).toEqual([
-      'Added page “Update” (/update/)',
-      'Changed the article status of page Update'
-    ]);
-
-    const articleDetails = run(state, [
-      () => [{ type: 'page.create', pageId: 'pg_news', title: 'Update', route: '/update/', articleDate: '2026-06-01', byline: 'Studio', excerpt: 'Brief', newsHidden: true }],
-      () => [{ type: 'page.update', pageId: 'pg_news', byline: 'Studio', excerpt: 'Longer brief', newsHidden: true }]
-    ]);
-    expect(articleDetails.changes.map((c) => c.label)).toEqual([
-      'Added page “Update” (/update/)',
-      'Changed the excerpt of page Update'
-    ]);
-
     // Descendant moves omit reverted addresses and removed children, and do not add route to a child's description edit.
     const treeBase = applyOperations(state, [
       { type: 'page.create', pageId: 'pg_parent', title: 'Work', route: '/work/' },

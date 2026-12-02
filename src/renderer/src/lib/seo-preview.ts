@@ -13,7 +13,7 @@ import { seoText, siteNoindex, type SeoFinding, type SeoSubject } from '@shared/
 import { lengthStatus, rangeFor, serpAddress, serpLength, serpSnippet, type SerpAddress, type SerpDevice, type SerpResult } from '@shared/serp';
 import { publicUrl } from '@shared/public-url';
 import { agentDiscovery, LLMS_TXT_FILE } from '@shared/llms';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { entryStructuredDataFinding, pageStructuredDataFinding, SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@engine/seo-rules';
 import { archiveMetadata, createSeoResolver, entryMetadata, pageMetadata, routeClosed, sameAddress, type SeoMetadata } from '@generator/seo-metadata';
 import type { ArchivePage } from '@shared/archives';
@@ -81,7 +81,7 @@ export function ownSettings(state: ProjectState, subject: SeoSubject): { title: 
 
 /** A publication date as a dated search result opens its description with ("2 Mar 2027 — "). */
 export function resultDate(date: string | null, language: string): string | null {
-  if (!date || !isArticleDate(date)) return null;
+  if (!date || !isCalendarDate(date)) return null;
   const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' };
   let f: Intl.DateTimeFormat;
   try {

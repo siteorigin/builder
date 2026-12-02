@@ -307,10 +307,10 @@ describe('checking a batch', () => {
   it('lets a collaborator rename, move and lay out a page, but not publish, hide or redirect it', () => {
     expect(
       checkEditBatch('collaborator', {
-        operations: [{ type: 'page.update', pageId: 'pg_about', title: 'About us', route: '/about-us/', navLabel: 'About', showHeader: false, showFooter: true, socialImage: 'img_1', byline: 'By Ana Ruiz', excerpt: 'Spring workshop dates' }]
+        operations: [{ type: 'page.update', pageId: 'pg_about', title: 'About us', route: '/about-us/', navLabel: 'About', showHeader: false, showFooter: true, socialImage: 'img_1' }]
       })
     ).toMatchObject({ ok: true });
-    for (const field of [{ draft: false }, { draft: true }, { noindex: true }, { searchHidden: true }, { canonical: 'https://elsewhere.example/' }, { newsHidden: true }, { structuredData: { type: 'WebPage' } }, { articleDate: '2026-01-01' }, { article: false }])
+    for (const field of [{ draft: false }, { draft: true }, { noindex: true }, { searchHidden: true }, { canonical: 'https://elsewhere.example/' }, { structuredData: { type: 'WebPage' } }])
       expect(checkEditBatch('collaborator', { operations: [{ type: 'page.update', pageId: 'pg_about', title: 'About', ...field }] }), Object.keys(field)[0]).toMatchObject({
         ok: false,
         error: { code: 'PERMISSION_DENIED', message: expect.stringContaining(Object.keys(field)[0]), operationIndex: 0 }
@@ -328,10 +328,17 @@ describe('checking a batch', () => {
     expect(checkEditBatch('collaborator', { operations: [{ type: 'page.duplicate', pageId: 'pg_about', draft: true }] })).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringContaining('Only the host') } });
   });
 
-  it('lets a collaborator add a page, but not date it, keep it out of News, or make it a draft', () => {
-    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'Workshops', route: '/workshops/', starter: 'services', addToNavigation: true, byline: 'By Ana Ruiz', excerpt: 'Spring dates' }] })).toMatchObject({ ok: true });
-    for (const field of [{ articleDate: '2026-01-01' }, { newsHidden: true }, { newsHidden: false }, { draft: true }, { draft: false }])
+  it('lets a collaborator add a page, but not make it a draft', () => {
+    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'Workshops', route: '/workshops/', starter: 'services', addToNavigation: true }] })).toMatchObject({ ok: true });
+    for (const field of [{ draft: true }, { draft: false }])
       expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'News', ...field }] }), Object.keys(field)[0]).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
+  });
+
+  it('refuses a page operation carrying the article details pages no longer have (#2320)', () => {
+    for (const role of ['collaborator'] as const)
+      for (const field of [{ articleDate: '2026-01-01' }, { byline: 'By Ana Ruiz' }, { excerpt: 'Spring dates' }, { newsHidden: false }, { article: false }])
+        for (const op of [{ type: 'page.create', title: 'News', ...field }, { type: 'page.update', pageId: 'pg_about', ...field }])
+          expect(checkEditBatch(role, { operations: [op] }), `${role} ${op.type} ${Object.keys(field)[0]}`).toMatchObject({ ok: false, error: { operationIndex: 0, message: expect.stringContaining(Object.keys(field)[0]) } });
   });
 
   it('takes a copy editor’s text and property edits, and refuses every structural one before anything runs', () => {

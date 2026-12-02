@@ -273,7 +273,7 @@ describe('a list property added to a placed component', () => {
   it('stores nothing for a computed list, and still edits a placement showing the defaults it never stored', () => {
     const p = placedNote(1);
     const [a] = p.nodeIds;
-    const feed = applyOperations(p.s, [{ type: 'component.setPropSchema', definitionId: p.noteId, prop: 'news', schema: { type: 'list', label: 'News', itemLabel: 'Story', feed: 'articles', fields: { title: { type: 'string', label: 'Title' } } } }]).state;
+    const feed = applyOperations(p.s, [{ type: 'component.setPropSchema', definitionId: p.noteId, prop: 'news', schema: { type: 'list', label: 'News', itemLabel: 'Story', feed: 'entries', fields: { title: { type: 'string', label: 'Title' } } } }]).state;
     expect(Object.hasOwn(placement(feed, a).props, 'news')).toBe(false);
     // Once it stores items, every placement gets the defaults, even one that held an empty list the feed ignored.
     const held = a;

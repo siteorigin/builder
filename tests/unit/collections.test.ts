@@ -16,7 +16,7 @@ import { entryLinkUses, pageLinkUses } from '@engine/page-links';
 import { validateState } from '@engine/validate';
 import { entryPickerLabel, orderedEntries, routeOwners } from '@shared/collections';
 import { byPublication } from '@shared/entry-feed';
-import { todayArticleDate } from '@shared/articles';
+import { todayDate } from '@shared/dates';
 import { featuredPicture } from '@shared/entry-fields';
 import { publishedState, resolveLink } from '@generator/index';
 import { linkFromTarget, linkToTarget, parseRichText, richTextToMarkdown } from '@shared/richtext';
@@ -105,7 +105,7 @@ describe('collections', () => {
     const { entryId, slug, route } = r.results[0] as { entryId: string; slug: string; route: string };
     expect(entryId).toMatch(/^en_[a-z0-9]{8}$/);
     expect({ slug, route }).toEqual({ slug: 'hello-world', route: '/blog/hello-world/' });
-    expect(r.state.collections.posts.entries[entryId]).toEqual({ schemaVersion: SCHEMA_VERSION, id: entryId, slug: 'hello-world', title: 'Hello, World!', publishedAt: todayArticleDate(), draft: true, terms: {}, values: {}, body: [] });
+    expect(r.state.collections.posts.entries[entryId]).toEqual({ schemaVersion: SCHEMA_VERSION, id: entryId, slug: 'hello-world', title: 'Hello, World!', publishedAt: todayDate(), draft: true, terms: {}, values: {}, body: [] });
     const two = apply(r.state, [{ type: 'entry.create', collectionId: 'posts', title: 'Again' }]);
     expect(two.results[0].entryId).not.toBe(entryId);
     expect(Object.keys(two.state.collections.posts.entries)).toHaveLength(2);

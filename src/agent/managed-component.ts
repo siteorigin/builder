@@ -621,7 +621,7 @@ function compile(state: ProjectState, args: ManagedComponentArgs): Compiled {
   const nodes = args.nodes ?? [];
   if (!nodes.length) issues.push({ field: 'nodes', message: 'a component needs its design: at least one node, its root' });
 
-  // A rebuild keeps what this tool cannot say about a property or slot it keeps (a list filled from the site's pages,
+  // A rebuild keeps what this tool cannot say about a property or slot it keeps (a list filled from a collection's entries,
   // a page list's card fields, a rich text's list kind, an Inspector group, the categories a slot takes), rather than
   // dropping it unseen.
   const was = args.definitionId !== undefined && Object.hasOwn(state.components, args.definitionId) ? state.components[args.definitionId] : undefined;
@@ -647,8 +647,8 @@ function compile(state: ProjectState, args: ManagedComponentArgs): Compiled {
     try {
       props.set(p.name, { at: i, schema: normalizePropSchema(kept, state, p.name) });
     } catch (e) {
-      // What it kept no longer fits the fields this call gives it: said, never dropped unseen (a list filled from the
-      // site's pages would become an empty list on every placement).
+      // What it kept no longer fits the fields this call gives it: said, never dropped unseen (a list filled from a
+      // collection's entries would become an empty list on every placement).
       const why = carried.length ? ` It keeps ${carried.join(' and ')} from the component as it is, which this tool cannot change: keep the fields that needs, or give the property a new name.` : '';
       issues.push({ field: propertyField(p, at, (e as Error).message), message: `${(e as Error).message}${why}` });
     }

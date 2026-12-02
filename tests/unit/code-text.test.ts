@@ -197,12 +197,12 @@ describe('the editor names the text a marked element shows', () => {
     none('heading', bound);
     (bound.pages[owner.id].nodes[node] as InstanceNode).props.featured = { $entry: 'title' } as never;
     none('featured.title', bound);
-    // A list filled from a collection, or worked out from the site's pages.
+    // A list filled from a collection, or worked out from a collection's entries.
     const connected = structuredClone(s);
     (connected.pages[owner.id].nodes[node] as InstanceNode).listSources = { features: { collection: 'posts' } } as never;
     none(`features.title#${ids[1]}`, connected);
     const fed = structuredClone(s);
-    ((fed.components[(fed.pages[owner.id].nodes[node] as InstanceNode).definitionId] as ComponentDefinition).properties.features as { feed?: string }).feed = 'articles';
+    ((fed.components[(fed.pages[owner.id].nodes[node] as InstanceNode).definitionId] as ComponentDefinition).properties.features as { feed?: string }).feed = 'entries';
     none(`features.title#${ids[1]}`, fed);
   });
 

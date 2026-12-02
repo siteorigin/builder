@@ -1935,19 +1935,6 @@ describe('a duplicated page says which page it is, not the original (#1942)', ()
     expect(r.state.pages[r.results[0].pageId as string].navLabel).toBeUndefined();
   });
 
-  it('makes a copy of an article an ordinary page, leaving the original its details (#2318)', () => {
-    const { s, about } = calibres();
-    about.article = { date: '2020-03-14', byline: 'Ana Ruiz', excerpt: 'A new movement.' };
-    about.updatedAt = '2021-06-01';
-    const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about.id }]);
-    const copy = r.state.pages[r.results[0].pageId as string];
-    // Dated articles are no longer made: the copy takes no date, byline or excerpt.
-    expect(copy.article).toBeUndefined();
-    // Its revision date was the original's, from before the copy was published.
-    expect(copy.updatedAt).toBeUndefined();
-    expect(r.state.pages[about.id].article?.date).toBe('2020-03-14');
-    expect(r.state.pages[about.id].updatedAt).toBe('2021-06-01');
-  });
 });
 
 describe('making another page Home keeps its old address working (#37)', () => {

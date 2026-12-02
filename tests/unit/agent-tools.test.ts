@@ -341,7 +341,7 @@ describe('upsert_page_with_sections', () => {
     expect(schema.required).not.toContain('language');
   });
 
-  it('refuses to make or edit a dated article page (#2318)', async () => {
+  it('refuses a page call carrying article details, naming them (#2318, #2320)', async () => {
     const home = (s: ProjectState) => s.site.homePageId;
     const { session, adapter, run } = await setup(
       [
@@ -355,15 +355,14 @@ describe('upsert_page_with_sections', () => {
     );
     const before = structuredClone(session.state);
     await run('Post the winter hours and list news on Home');
-    // Nothing of any call was applied: no page, no article details.
+    // Nothing of any call was applied: the details are never dropped to make the rest go through.
     expect(session.state.pages).toEqual(before.pages);
     const result = (id: string) => adapter.requests.flatMap((r) => r.items).find((i) => i.kind === 'tool_result' && i.callId === id) as { content: string; isError: boolean };
     for (const id of ['a1', 'a4', 'a5']) {
       expect(result(id).isError, id).toBe(true);
-      // Each refusal says where news goes instead.
-      expect(result(id).content, id).toMatch(/posts\W+collection/);
+      expect(result(id).content, id).toMatch(/Unrecognized key.*articleDate/);
     }
-    expect(result('a1').content).toMatch(/articleDate, excerpt/);
+    expect(result('a1').content).toMatch(/articleDate.*excerpt/);
     // The page tool offers no article field.
     const schema = upsertToolSchema(session.state) as { properties: Record<string, unknown> };
     for (const k of ['articleDate', 'byline', 'excerpt', 'newsHidden']) expect(schema.properties).not.toHaveProperty(k);

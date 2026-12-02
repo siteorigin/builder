@@ -16,7 +16,6 @@ import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { PreparedComponentPreview } from '@shared/component-preview';
 import type { ComponentThumb } from '@shared/component-thumbs';
 import { siteDirection, siteLanguage } from '@shared/languages';
-import { articleRows } from '@shared/articles';
 import { entryRow, listsEntries, publishedEntries } from '@shared/entry-feed';
 import { getTheme } from '@catalogue/index';
 import { codeNeeds, directDependencies } from '@engine/definitions';
@@ -129,8 +128,8 @@ export function brandFingerprint(state: ProjectState | BrandParts, reads?: reado
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 
-/** Whether a definition shows rows worked out from the site's pages (a list of articles), which its picture then shows too. */
-const readsPages = (d: ComponentDefinition) => Object.values(d.properties).some((p) => p.type === 'list' && !!p.feed) || (d.kind === 'code' && /\bso_pages\b/.test(d.source ?? ''));
+/** Whether a definition shows a collection's entries (a list of posts, or code reading the rows its page hands it), which its picture then shows too. */
+const readsEntries = (d: ComponentDefinition) => listsEntries(d) || (d.kind === 'code' && /\bso_pages\b/.test(d.source ?? ''));
 
 /**
  * The key of a project component's thumbnail as the project is now, or null when the project has no such
@@ -162,11 +161,9 @@ export function keyContent(state: ProjectState, definitionId: string): string | 
     .filter((a) => json.includes(JSON.stringify(a.id)) || json.includes(JSON.stringify(`asset:${a.id}`)))
     .map((a) => [a.id, a.file, a.hash, a.mime, a.variants ?? []])
     .sort((a, b) => (a[0] < b[0] ? -1 : 1));
-  // A list of articles shows the articles as they are now: their titles, dates and pictures.
-  const rows = defs.some(readsPages) ? articleRows(state, 'articles', undefined) : null;
   // A list of posts shows each collection's published entries as they are now, whichever its placements choose: every
   // one's details, categories and tags, with its picture's file.
-  const posts = defs.some(listsEntries)
+  const posts = defs.some(readsEntries)
     ? Object.keys(state.collections ?? {})
         .sort()
         .map((id) => [
@@ -174,7 +171,7 @@ export function keyContent(state: ProjectState, definitionId: string): string | 
           publishedEntries(state, state.collections[id]).map((e) => [entryRow(state, state.collections[id], e), e.terms ?? null, e.featuredImage ? (state.assets.assets[e.featuredImage]?.hash ?? null) : null])
         ])
     : null;
-  return JSON.stringify([RECIPE, definitionId, siteLanguage(state.site), siteDirection(state.site), json, assets, rows, ...(posts ? [posts] : [])]);
+  return JSON.stringify([RECIPE, definitionId, siteLanguage(state.site), siteDirection(state.site), json, assets, ...(posts ? [posts] : [])]);
 }
 
 /** A box on the preview's page, in CSS pixels. */

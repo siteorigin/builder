@@ -7,7 +7,7 @@ import { collectionRoutes, findEntry, isArchiveGrouping, isTermId } from '@share
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
 import { newId } from '@shared/ids';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { fail, topLevelCount } from './tree';
 import { ICONS } from '@shared/icons';
 import { unknownIconMessage } from '@shared/icon-suggest';
@@ -578,7 +578,7 @@ function scalarValue(schema: ScalarPropSchema, v: unknown, state: ProjectState, 
       const max = schema.maxLength ?? DEFAULT_TEXT_MAX;
       if (s.length > max) fail(`${label}: text is longer than ${max} characters.`);
       if (schema.format === 'date') {
-        if (s.trim() && !isArticleDate(s.trim())) fail(`${label}: expected a date written as YYYY-MM-DD, or "" for none.`);
+        if (s.trim() && !isCalendarDate(s.trim())) fail(`${label}: expected a date written as YYYY-MM-DD, or "" for none.`);
         return s.trim();
       }
       return schema.multiline ? s : s.replace(/\s*\n\s*/g, ' ');
@@ -684,13 +684,8 @@ export function normalizeProp(schema: PropSchema, v: unknown, state: ProjectStat
   if (schema.type === 'list') {
     if (!Array.isArray(v)) fail(`${label}: expected a list.`);
     if (schema.feed) {
-      // Its items are the site's pages, worked out where it is placed; there is nothing to store.
-      if (v.length)
-        fail(
-          schema.feed === 'entries'
-            ? `${label} fills itself from a collection's published entries; choose which with its collection, category, tag and count instead of items.`
-            : `${label} fills itself from the site's ${schema.feed === 'articles' ? 'dated articles' : 'page'}, so it takes no items; new news is written as posts.`
-        );
+      // Its items are a collection's entries, worked out where it is placed; there is nothing to store.
+      if (v.length) fail(`${label} fills itself from a collection's published entries; choose which with its collection, category, tag and count instead of items.`);
       return [];
     }
     if (schema.max !== undefined && v.length > schema.max) fail(`${label}: at most ${schema.max} items.`);

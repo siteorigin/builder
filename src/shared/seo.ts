@@ -45,8 +45,6 @@ export interface SeoVisibility {
    * settings decide which of those files there are.
    */
   llms: boolean;
-  /** News lists show it: a published page that is a dated article not hidden from them. Entries have feeds of their own. */
-  news: boolean;
 }
 
 /** Where a document's sharing image comes from: a page's own choice, an entry's featured image, the site's, or nowhere. */
@@ -81,11 +79,11 @@ export interface EffectiveSeo {
   imageUrl: string | null;
   /** What that image shows, for people who cannot see it: the library's suggested description, else its own. */
   imageAlt: string;
-  /** The publication date (YYYY-MM-DD) of an entry or a dated article; null for anything else. */
+  /** The publication date (YYYY-MM-DD) of an entry; null for anything else. */
   published: string | null;
   /** When it was last revised (YYYY-MM-DD), as the author states it; null when no valid date is given. */
   modified: string | null;
-  /** Who wrote it, as written: an entry's author or a dated article's byline. Empty when nobody is named. */
+  /** Who wrote it, as written: an entry's author. Empty when nobody is named, and for pages. */
   author: string;
   /** The label of an entry's first category: the section of the site it belongs to. Empty for pages. */
   section: string;

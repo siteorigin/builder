@@ -9,7 +9,7 @@ import { NEW_STUDIO, StudioLoads, placementOption, studioContent, studioContentC
 import { applyOperations } from '@engine/apply';
 import { defFile, generateProject } from '@generator/index';
 import { mediaBlock, servicesGrid } from './fixtures/component-studio-designs';
-import { addArticleHeader } from './fixtures/articles-designs';
+import { addEntryList, addPosts } from './fixtures/entry-list-design';
 
 const starter = () => createStarterState('blank', 'Studio Test', false);
 const own = (id: string) => ({ kind: 'component' as const, id });
@@ -284,22 +284,22 @@ describe('Component Studio: the content of a real placement (#1147)', () => {
     for (const n of [0, 1, 2]) expect(module).toContain(`"id":"preview-item-${n}"`);
   });
 
-  it('works a computed list out for the page the placement is on', () => {
-    const state = starter();
-    const id = addArticleHeader(state);
+  it('works a computed list out from the collection it lists', () => {
+    const state = addPosts(starter(), [{ entryId: 'en_only', title: 'A post title only this post has', publishedAt: '2099-01-02' }]);
+    const id = addEntryList(state);
     const def = state.components[id];
     const home = state.site.homePageId;
-    state.pages[home].title = 'A page title only this page has';
     const n = makeInstance(def);
     state.pages[home].nodes[n.id] = n;
     state.pages[home].rootIds.push(n.id);
     const view = { ...NEW_STUDIO, placement: { owner: { kind: 'page' as const, id: home }, nodeId: n.id } };
     // The item positions offered are the rows the preview shows, not the none the feed saves.
-    expect(studioContent(state, def, view)?.article).toHaveLength(1);
-    expect((studioContent(state, def, view)?.article as Array<{ title?: unknown }>)[0].title).toBe('A page title only this page has');
+    const rows = studioContent(state, def, view)?.items as Array<{ id?: unknown; title?: unknown }>;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows[0]).toMatchObject({ id: 'en_only', title: 'A post title only this post has' });
     const out = generateComponentPreview(state, studioSpec(def, view, null, state));
     if ('error' in out) throw new Error(out.error);
-    expect(out.files.get(PREVIEW_MODULE)).toContain('A page title only this page has');
+    expect(out.files.get(PREVIEW_MODULE)).toContain('A post title only this post has');
     // A hand-damaged row in another list never reaches the rows worked out for the item positions.
     def.properties.extra = structuredClone(state.components[installComponent(state, 'features.grid')].properties.items);
     n.props = { ...n.props, extra: [null] };

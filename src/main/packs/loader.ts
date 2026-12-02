@@ -8,7 +8,7 @@ import { promises as fs, type Stats } from 'node:fs';
 import { join, relative, sep, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import type { ComponentDefinition, GraphNode, ProjectState } from '@shared/types';
-import { COMPONENT_CATEGORIES, SCHEMA_VERSION, SLOT_PRIMITIVES, conditionRef, isBinding, isStateRef, slotChildren } from '@shared/types';
+import { COMPONENT_CATEGORIES, LIST_FEEDS, SCHEMA_VERSION, SLOT_PRIMITIVES, conditionRef, isBinding, isStateRef, slotChildren } from '@shared/types';
 import { slotDecl, slotDeclProblem, slotFill } from '@engine/slots';
 import { BUNDLED_PACK_IDS, PACK_FILE_RE, PACK_FORMAT, PACK_ID_RE, PACK_MANIFEST, PACK_VERSION_RE, type PackManifest, type ThemePack } from '@catalogue/pack';
 import { FONT_FAMILY_RE } from '@shared/fonts';
@@ -296,6 +296,9 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
     if (def.kind === 'managed' && designHasMedia(def)) refuse(`${where} sets a background image, which can only name a picture in a project's own library.`);
     for (const [name, p] of Object.entries(def.properties)) {
       const prop = p as { type: string; fields?: unknown; default?: unknown; options?: unknown; tokenGroup?: unknown; sampleDefault?: unknown; feed?: unknown };
+      // A computed list fills itself from a feed this version has: a collection's entries.
+      if (prop.type === 'list' && prop.feed !== undefined && !(LIST_FEEDS as readonly unknown[]).includes(prop.feed))
+        refuse(`${where}: the list property "${name}" fills itself from ${JSON.stringify(prop.feed)?.slice(0, 40)}, which this app does not have. A computed list's feed is ${LIST_FEEDS.map((f) => `"${f}"`).join(' or ')}.`);
       // A mark of sample content (shared/sample-defaults.ts) is kept as written, so it must be one the app reads.
       const sample = sampleDefaultProblem(prop);
       if (sample) refuse(`${where}: the property "${name}" is marked wrongly: ${sample}.`);

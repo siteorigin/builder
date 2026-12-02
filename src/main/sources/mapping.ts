@@ -9,7 +9,7 @@ import type { LinkValue, RichText, SourceListMapping, SourceMapping } from '@sha
 import { readPath } from '@shared/source-paths';
 import { isListMapping } from '@shared/sources';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { contentfulRichText, htmlRichText, isPortableText, isStrapiBlocks, markdownRichText, plainRichText, portableText, strapiBlocks, type LinkRead } from './richtext';
 import { withoutArticleForms } from '@shared/richtext';
 import { decodeEntities } from '@shared/html-entities';
@@ -57,7 +57,7 @@ export function calendarDay(v: unknown): string | undefined {
   if (typeof v === 'number' && Number.isFinite(new Date(v).getTime())) return new Date(v).toISOString().slice(0, 10);
   const t = text(v);
   const m = t ? DAY.exec(t.trim()) : null;
-  return m && isArticleDate(m[1]) ? m[1] : undefined;
+  return m && isCalendarDate(m[1]) ? m[1] : undefined;
 }
 
 /** How a date is said to be written, where one cannot be read. */

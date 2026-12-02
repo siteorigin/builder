@@ -12,6 +12,7 @@ import { continueContext } from '../../src/renderer/src/lib/result';
 import type { ChatContext } from '@shared/api';
 import { P, item, prop } from '@catalogue/dsl';
 import { foundationDesign, type DesignSpec } from './fixtures/packs';
+import { addPosts } from './fixtures/entry-list-design';
 
 const page = (id: string): OwnerRef => ({ kind: 'page', id });
 const at = (owner: OwnerRef, nodeId: string, more: Partial<ElementRef> = {}): ElementRef => ({ owner, instancePath: [], nodeId, ...more });
@@ -43,12 +44,12 @@ const CARDS: DesignSpec = {
     ])
 };
 
-/** A News list built in the editor: one card per dated article of the site, newest first, filled when it is shown. */
+/** A News list built in the editor: one card per published post, newest first, filled when it is shown. */
 const NEWS: DesignSpec = {
   componentId: 'test.news',
   name: 'News list',
   properties: {
-    items: P.list('Articles', 'Article', { pageLink: P.link('Article'), title: P.str('Title', ''), excerpt: P.text('Excerpt', '') }, [], { titleField: 'title', min: 0, max: 12, feed: 'articles' })
+    items: P.list('Posts', 'Post', { pageLink: P.link('Post'), title: P.str('Title', ''), excerpt: P.text('Excerpt', '') }, [], { titleField: 'title', min: 0, max: 12, feed: 'entries' })
   },
   parts: {
     root: { nodeId: 'root', label: 'Section' },
@@ -201,12 +202,11 @@ describe('a selection the project no longer has is let go when the project chang
     expect(refExists(numbered, title(['7']))).toBe(true);
   });
 
-  it('a News card goes when its article leaves the list, and stays while it is listed', () => {
-    let s = createStarterState('business', 'Riverside Market', false);
-    s = applyOperations(s, [
-      { type: 'page.create', pageId: 'pg_spring', title: 'Spring makers announced', articleDate: '2027-03-02' },
-      { type: 'page.create', pageId: 'pg_winter', title: 'Winter opening hours', articleDate: '2026-11-14' }
-    ]).state;
+  it('a News card goes when its post leaves the list, and stays while it is listed', () => {
+    const s = addPosts(createStarterState('business', 'Riverside Market', false), [
+      { entryId: 'en_spring', title: 'Spring makers announced', publishedAt: '2099-03-02' },
+      { entryId: 'en_winter', title: 'Winter opening hours', publishedAt: '2098-11-14' }
+    ]);
     const home = s.site.homePageId;
     // A news list built in the editor, whose cards are picked one by one.
     const newsId = install(s, NEWS);
@@ -215,27 +215,27 @@ describe('a selection the project no longer has is let go when the project chang
     const def = r.state.components[(r.state.pages[home].nodes[news] as InstanceNode).definitionId];
     // Each card's title, inside the list's repeat.
     expect(listPropFor(def, def.parts.cardTitle.nodeId)).toBe('items');
-    const card: ElementRef = { owner: page(home), instancePath: [news], nodeId: def.parts.cardTitle.nodeId, partId: 'cardTitle', itemPath: ['pg_spring'] };
+    const card: ElementRef = { owner: page(home), instancePath: [news], nodeId: def.parts.cardTitle.nodeId, partId: 'cardTitle', itemPath: ['en_spring'] };
     expect(refExists(r.state, card)).toBe(true);
-    expect(refExists(r.state, { ...card, itemPath: ['pg_winter'] })).toBe(true);
+    expect(refExists(r.state, { ...card, itemPath: ['en_winter'] })).toBe(true);
     // Its excerpt, the other text of each card, the same.
     expect(refExists(r.state, { ...card, nodeId: def.parts.cardText.nodeId, partId: 'cardText' })).toBe(true);
-    const hidden = applyOperations(r.state, [{ type: 'page.update', pageId: 'pg_spring', newsHidden: true }]).state;
+    const hidden = applyOperations(r.state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true }]).state;
     expect(refExists(hidden, card)).toBe(false);
-    expect(refExists(hidden, { ...card, itemPath: ['pg_winter'] })).toBe(true);
-    // A list that shows one article shows the newest: the older one's card is not there to select.
+    expect(refExists(hidden, { ...card, itemPath: ['en_winter'] })).toBe(true);
+    // A list that shows one post shows the newest: the older one's card is not there to select.
     const one = structuredClone(r.state);
     (one.components[def.id].properties.items as { max?: number }).max = 1;
     expect(refExists(one, card)).toBe(true);
-    expect(refExists(one, { ...card, itemPath: ['pg_winter'] })).toBe(false);
-    // In the shared footer, the list shows the same articles on every page.
+    expect(refExists(one, { ...card, itemPath: ['en_winter'] })).toBe(false);
+    // In the shared footer, the list shows the same posts on every page.
     const footer: OwnerRef = { kind: 'shell', id: 'footer' };
     const inFooter = applyOperations(r.state, [{ type: 'node.insert', owner: footer, parentId: null, definitionId: newsId } as EditOperation]);
     const footerCard: ElementRef = { ...card, owner: footer, instancePath: [inFooter.results[0].nodeId as string] };
     expect(refExists(inFooter.state, footerCard)).toBe(true);
-    const hiddenThere = applyOperations(inFooter.state, [{ type: 'page.update', pageId: 'pg_spring', newsHidden: true }]).state;
+    const hiddenThere = applyOperations(inFooter.state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true }]).state;
     expect(refExists(hiddenThere, footerCard)).toBe(false);
-    expect(refExists(hiddenThere, { ...footerCard, itemPath: ['pg_winter'] })).toBe(true);
+    expect(refExists(hiddenThere, { ...footerCard, itemPath: ['en_winter'] })).toBe(true);
   });
 
   it('a part the component no longer declares goes; a code component’s declared parts stay', () => {

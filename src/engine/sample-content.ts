@@ -3,8 +3,8 @@
  * design marks as sample content (shared/sample-defaults.ts), a basic element's words as it was inserted
  * (shared/element-stubs.ts), and the Business starter's own copy and photos. Each finding leads to the field or element
  * that holds it, and the author can keep one as it is: that value at that place stops being named, and nothing else
- * does (withoutKeptSamples). Only what the published site shows counts: drafts, values a list's collection or the
- * site's pages fill in, words the site leaves out (a button with nowhere to go, text a section shows only in another
+ * does (withoutKeptSamples). Only what the published site shows counts: drafts, values a list's collection fills
+ * in, words the site leaves out (a button with nowhere to go, text a section shows only in another
  * state), and fields only code reads, whose markup decides, are left out. The sample contact details and images not
  * chosen yet are reviewed elsewhere, so none of these names them.
  */
@@ -422,12 +422,12 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
   }
   return out;
 
-  /** Where a picture at `path` of a node is fixed, and its names; null when a collection or the site's pages fill it. */
+  /** Where a picture at `path` of a node is fixed, and its names; null when a collection fills it. */
   function pictureAt(nodeId: string, n: (typeof tree.nodes)[string], path: Array<string | number>): { at: SamplePlace; where: string; what: string } | null {
     const p = n.kind === 'instance' && path[0] === 'props' ? placed(nodeId) : null;
     const prop = p ? String(path[1]) : undefined;
     const schema = own(p?.def.properties, prop);
-    // A list its collection fills, or the site's pages, shows their pictures, not the ones it keeps.
+    // A list its collection fills shows the entries' pictures, not the ones it keeps.
     if (p && prop && (Object.hasOwn(p.n.listSources ?? {}, prop) || (schema?.type === 'list' && schema.feed))) return null;
     let at: SamplePlace = { kind: 'element', nodeId };
     const named = typeof n.name === 'string' && n.name.trim() ? n.name.trim() : '';

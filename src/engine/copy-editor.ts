@@ -90,7 +90,7 @@ export function copyEditableLookup(state: ProjectState): CopyEditableLookup {
   };
   /**
    * One field of the items of a list a section Foundation ships stores (#2191), exactly as the app ships it: a list of
-   * its own (never one worked out from the site's pages or filled from a collection) whose field it shows as copy.
+   * its own (never one that fills itself or is filled from a collection) whose field it shows as copy.
    */
   const itemQualifies = (definitionId: string, prop: string, field: string): boolean => {
     const def = own(state.components, definitionId);

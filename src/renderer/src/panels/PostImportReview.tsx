@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Download, FileDown, TriangleAlert } from 'lucide-react';
 import { NOT_IN_FOLDER } from '@shared/api';
 import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult } from '@shared/api';
-import { formatArticleDate } from '@shared/articles';
+import { formatCalendarDate } from '@shared/dates';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { api, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal } from '../components/ui';
@@ -69,7 +69,7 @@ const oldOf = (p: PostImportPreviewPost) => [...(p.redirectFrom ? [p.redirectFro
 function PostMeta({ p, language }: { p: PostImportPreviewPost; language?: string }) {
   return (
     <span className="import-review-meta">
-      {[p.dateAssigned ? `Dated on import, ${formatArticleDate(p.date, language)}` : formatArticleDate(p.date, language), p.route, oldOf(p).length ? `was ${oldOf(p).join(', ')}` : '', p.pictures ? plural(p.pictures, 'picture', 'pictures') : ''].filter(Boolean).join(' · ')}
+      {[p.dateAssigned ? `Dated on import, ${formatCalendarDate(p.date, language)}` : formatCalendarDate(p.date, language), p.route, oldOf(p).length ? `was ${oldOf(p).join(', ')}` : '', p.pictures ? plural(p.pictures, 'picture', 'pictures') : ''].filter(Boolean).join(' · ')}
     </span>
   );
 }
@@ -116,7 +116,7 @@ function PlainPostRow({ p, language, full }: { p: PostImportPreviewPost; languag
         </span>
       ) : (
         <span className="import-review-meta">
-          {p.dateAssigned ? `Dated on import, ${formatArticleDate(p.date, language)}` : formatArticleDate(p.date, language)} · {p.route}
+          {p.dateAssigned ? `Dated on import, ${formatCalendarDate(p.date, language)}` : formatCalendarDate(p.date, language)} · {p.route}
         </span>
       )}
     </li>

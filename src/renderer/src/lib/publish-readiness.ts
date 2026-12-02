@@ -8,7 +8,7 @@ import { searchSocketNote, websiteFormNotes } from '@engine/validate';
 import { hostFormNotes, withHostFormNotes } from '@engine/website-forms';
 import type { HostingProviderId } from '@shared/hosting';
 import { holdingMode, type HoldingMode } from '@shared/site-visibility';
-import { todayArticleDate } from '@shared/articles';
+import { todayDate } from '@shared/dates';
 import { isSyncedCollection } from '@shared/collections';
 import type { ExportNote, ProjectSnapshot } from '@shared/api';
 import type { ProjectState } from '@shared/types';
@@ -190,7 +190,7 @@ export function contentFacts(r: ReadinessContent, kept: readonly string[]): Pick
  * What stands in a publish's way now, from the store as it is (Publish changes asks once the edits are saved), going
  * to `host` when it is known.
  */
-export function publishStopsNow(s: State, host?: HostingProviderId, today = todayArticleDate()): PublishStop[] {
+export function publishStopsNow(s: State, host?: HostingProviderId, today = todayDate()): PublishStop[] {
   const state = s.snapshot?.state;
   if (!state) return [];
   return publishStops({ ...storeFacts(s), ...contentFacts({ ...websiteReadiness(state, today, host), sourceSyncs: failedSourceSyncs(state, s.snapshot?.sourceSyncStatus) }, s.keptSamples) });

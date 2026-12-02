@@ -11,7 +11,7 @@ import { Search, X } from 'lucide-react';
 import type { Collection, CollectionFieldSchema, DateFieldSchema, EntryDoc, GalleryFieldSchema, ListFieldSchema, ListItem, ProjectState, ReferenceFieldSchema, ScalarPropSchema } from '@shared/types';
 import { MAX_LIST_FIELD_ROWS } from '@shared/types';
 import { isDraftEntry, orderedEntries } from '@shared/collections';
-import { formatArticleDate, isArticleDate } from '@shared/articles';
+import { formatCalendarDate, isCalendarDate } from '@shared/dates';
 import { MAX_REFERENCES } from '@engine/collections';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { AutosaveFields, DraftInput, Field, LockedFields } from '../components/ui';
@@ -272,7 +272,7 @@ function DateValue({ schema, value, onSet, refuse }: { schema: DateFieldSchema; 
   // The field putting its saved date back (after a refusal, or Escape) says so here: the error goes with it. Stable,
   // and returning nothing, since the field calls it from an effect.
   const redrawn = useCallback(() => void requestAnimationFrame(() => setPartial((p) => p && unfinished())), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const error = partial ? (shown ? `Finish the date or clear it. ${formatArticleDate(shown, undefined)} is still saved.` : 'Finish the date or clear it.') : undefined;
+  const error = partial ? (shown ? `Finish the date or clear it. ${formatCalendarDate(shown, undefined)} is still saved.` : 'Finish the date or clear it.') : undefined;
   return (
     <Field label={schema.label} hint={schema.description} error={error}>
       <DraftInput
@@ -285,7 +285,7 @@ function DateValue({ schema, value, onSet, refuse }: { schema: DateFieldSchema; 
         onCommit={(v) => {
           if (unfinished()) return (setPartial(true), refuse());
           setPartial(false);
-          return v === shown ? undefined : v === '' || isArticleDate(v) ? onSet(v) : refuse();
+          return v === shown ? undefined : v === '' || isCalendarDate(v) ? onSet(v) : refuse();
         }}
       />
     </Field>
@@ -316,7 +316,7 @@ function namesFor(entries: EntryDoc[], language: string | undefined): Map<string
   for (const e of entries) {
     const twins = byTitle.get(key(e))!;
     const sameDay = twins.filter((t) => t.publishedAt === e.publishedAt).length > 1;
-    const which = twins.length > 1 ? (sameDay ? e.slug : formatArticleDate(e.publishedAt, language)) : '';
+    const which = twins.length > 1 ? (sameDay ? e.slug : formatCalendarDate(e.publishedAt, language)) : '';
     const draft = isDraftEntry(e);
     out.set(e.id, { id: e.id, title: e.title, which, more: [which, draft ? 'Draft' : ''].filter(Boolean).join(' · '), draft, gone: false });
   }
@@ -370,7 +370,7 @@ function ReferenceValue({ state, schema, value, self, disabled, onSet }: { state
   const many = options.length > MANY_ENTRIES;
   const needle = find.trim().toLowerCase();
   // Found by the words each row shows (its title, and what tells it apart: a date, Draft), and by its address and author.
-  const shown = many && needle ? options.filter((o) => `${o.title} ${named(o.id).more} ${o.publishedAt} ${formatArticleDate(o.publishedAt, state.site.language)} ${o.slug} ${o.author ?? ''}`.toLowerCase().includes(needle)) : options;
+  const shown = many && needle ? options.filter((o) => `${o.title} ${named(o.id).more} ${o.publishedAt} ${formatCalendarDate(o.publishedAt, state.site.language)} ${o.slug} ${o.author ?? ''}`.toLowerCase().includes(needle)) : options;
   const findBox = many && (
     <div className="post-terms-add entry-ref-find">
       <Search className="post-terms-find" aria-hidden="true" />

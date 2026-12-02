@@ -11,7 +11,7 @@ import { propBindingSchema } from '@shared/bindings';
 import type { Op } from '@shared/ops';
 import { newId } from '@shared/ids';
 import { richTextToPlain, toRichText } from '@shared/richtext';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { COPYRIGHT_PROP, shownCopyright } from '@shared/site-name';
 import { containerVisibilityKept, flattenContainers, flattenStates, flattenStyles, hasStylePropRef, isStylePropRef, linkOf, styleBindingProblem, type StyleLayer } from '@shared/styles';
 import { groupLookup, partInInteractionGroup, withoutGroupStates } from '@shared/interaction-groups';
@@ -79,7 +79,7 @@ export function detachInstance(state: ProjectState, op: Op<'component.detachInst
   if (loopMembers(tree).has(inst.id) && readsItem(inst)) fail(`“${label}” shows each entry’s fields in the list it is repeated in, which elements detached from it would not keep. Unbind them first, or use Make unique to change its design on this page alone.`);
   if (Object.keys(def.state ?? {}).length) fail(`“${label}” has UI state its buttons change, which elements on a page would not keep. Remove its UI state first.`);
   // Nor can they filter themselves: a list whose category buttons show here would lose them.
-  const placedScope: Scope = { props: withObjectFields(def, effectiveProps(state, def, inst, { props: {} }, op.owner.id)) };
+  const placedScope: Scope = { props: withObjectFields(def, effectiveProps(state, def, inst, { props: {} })) };
   const filtering = Object.values(def.tree.nodes).find((n) => n?.kind === 'repeat' && n.filter !== undefined && !repeatFilterProblem(def, n) && filterShowsAt(state, def, n, placedScope));
   if (filtering?.kind === 'repeat')
     fail(`“${label}” filters its items by category here, which elements on a page would not keep. ${filtering.filter!.when ? 'Turn its filter off' : 'Give its items one category between them, or none,'} first.`);
@@ -92,7 +92,7 @@ export function detachInstance(state: ProjectState, op: Op<'component.detachInst
   const designAnchor = design.nodes[rootId].anchor;
   const rootAnchor = inst.anchor ?? (designAnchor && !anchors.has(designAnchor) ? designAnchor : undefined);
   if (rootAnchor) anchors.add(rootAnchor);
-  const render = placementRenderer(state, { owner: op.owner, tree, inst, def: def as RenderedDesign, label, anchors, pageId: op.owner.id }, copy);
+  const render = placementRenderer(state, { owner: op.owner, tree, inst, def: def as RenderedDesign, label, anchors }, copy);
   const { emit, added, slotUses } = render;
   {
     const before = groupLookup(tree);
@@ -105,7 +105,7 @@ export function detachInstance(state: ProjectState, op: Op<'component.detachInst
   }
 
   // An object shows its defaults for fields the placement stores none for, in what it renders and what it decides.
-  const props = withObjectFields(def, effectiveProps(state, def, inst, { props: {} }, op.owner.id));
+  const props = withObjectFields(def, effectiveProps(state, def, inst, { props: {} }));
   const roots = emit(rootId, { scope: { props }, items: {}, repeats: [] });
   if (!roots.length) fail(`“${label}” shows nothing with its current settings, so there is nothing to detach. Delete it instead, or change its settings first.`);
   for (const slot of Object.keys(inst.slots ?? {})) {
@@ -164,8 +164,8 @@ function withChosenTokens(def: ComponentDefinition, node: GraphNode | undefined,
  * Where rendering a placement's design starts: its values, an object's fields filled as the generator fills them,
  * outside every list.
  */
-export function placementStart(state: ProjectState, def: ComponentDefinition, inst: InstanceNode, pageId?: string): At {
-  return { scope: { props: withObjectFields(def, effectiveProps(state, def, inst, { props: {} }, pageId)) }, items: {}, repeats: [] };
+export function placementStart(state: ProjectState, def: ComponentDefinition, inst: InstanceNode): At {
+  return { scope: { props: withObjectFields(def, effectiveProps(state, def, inst, { props: {} })) }, items: {}, repeats: [] };
 }
 
 /** A managed design with its tree, as a placement renders it. */
@@ -182,8 +182,6 @@ export interface RenderedPlacement {
   label: string;
   /** The anchors the tree (and those shown with it) already uses; each anchor a rendered node keeps is added. */
   anchors: Set<string>;
-  /** The page the placement shows on, for values that follow the page; none for the shared header and footer. */
-  pageId?: string;
   /**
    * A design node's anchor that `anchors` already holds: without it, the rendered node goes without the anchor (an
    * earlier node on the page keeps it); it can refuse instead.
@@ -375,7 +373,7 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
         if (n.datetime !== undefined) {
           const date = text(value(n.datetime, at)).trim();
           // A value that is not a date renders as ordinary text.
-          if (date && isArticleDate(date)) n.datetime = date;
+          if (date && isCalendarDate(date)) n.datetime = date;
           else delete n.datetime;
         }
         break;
@@ -465,7 +463,7 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
       // Group states no group shows stay out: the generator writes none for them, so they win nothing here either.
       const rootGrouped = lookupIn(d)(r) !== null;
       // The values this placement gives the design: its rules that follow a property show the token chosen here.
-      const given = withObjectFields(d, effectiveProps(state, d, placed, scope, place.pageId));
+      const given = withObjectFields(d, effectiveProps(state, d, placed, scope));
       const level: StyleLayer[] = designLayers(d, r, chosen).map((l) => ({ ...l, styles: shownHere(withChosenTokens(d, next, l.styles, given), rootGrouped), strength: l.strength + tie(d.id) }));
       levels.push(level);
       if (next?.kind === 'instance' && next.overrides?.root)

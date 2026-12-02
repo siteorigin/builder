@@ -469,7 +469,7 @@ describe('Turn into slot refuses (#659)', () => {
     const owner: OwnerRef = { kind: 'component', id: t.defId };
     const paragraph = (t.s.components[t.defId].tree!.nodes[t.side] as ElementNode).children[1];
     const fed = run(t.s, [
-      { type: 'component.setPropSchema', definitionId: t.defId, prop: 'news', schema: { type: 'list', label: 'News', itemLabel: 'Story', feed: 'articles', fields: { title: { type: 'string', label: 'Title' } } } },
+      { type: 'component.setPropSchema', definitionId: t.defId, prop: 'news', schema: { type: 'list', label: 'News', itemLabel: 'Story', feed: 'entries', fields: { title: { type: 'string', label: 'Title' } } } },
       { type: 'node.setBinding', owner, nodeId: paragraph, field: 'when', binding: { $prop: 'news' } }
     ]).state;
     expect(refused(fed, toSlot(t.defId, t.side, 'placements'))).toBe('“Side column” shows “News”, which the site fills in wherever “Split” is placed, so a fixed copy of it can’t stand in each placement. Keep it as the slot’s default content instead.');

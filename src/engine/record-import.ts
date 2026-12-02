@@ -21,7 +21,7 @@ import { validateOperation } from '@shared/ops';
 import { archiveRouteOwner, assignedTermIds, isSyncedCollection, orderedEntries, pagesPrefix, routeOwners, termIdFor } from '@shared/collections';
 import { addressSlug, normalizeRoute, numberedSlug, validateSegment } from '@shared/routes';
 import { DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, linkToTarget, richTextToMarkdown } from '@shared/richtext';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { CURRENCY_CODES } from '@shared/page-structured-data';
 import { columnName, recordName, type RecordTable } from '@shared/record-table';
 import { applyOperations } from './apply';
@@ -434,7 +434,7 @@ function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unk
     }
     case 'date': {
       const m = DAY.exec(s);
-      if (!m || !isArticleDate(m[1])) return refuse(`“${s.slice(0, 40)}” is not a date written YYYY-MM-DD, such as 2026-11-18`);
+      if (!m || !isCalendarDate(m[1])) return refuse(`“${s.slice(0, 40)}” is not a date written YYYY-MM-DD, such as 2026-11-18`);
       return m[1];
     }
     case 'link':
@@ -483,7 +483,7 @@ function draftValue(cell: unknown, column: string): boolean {
 function dayValue(cell: unknown): string {
   const s = textCell(cell, 'a date is one value');
   const m = DAY.exec(s);
-  if (!m || !isArticleDate(m[1])) return refuse(`“${s.slice(0, 40)}” is not a date written YYYY-MM-DD, such as 2026-11-18`);
+  if (!m || !isCalendarDate(m[1])) return refuse(`“${s.slice(0, 40)}” is not a date written YYYY-MM-DD, such as 2026-11-18`);
   return m[1];
 }
 

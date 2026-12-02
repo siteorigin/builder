@@ -55,7 +55,6 @@ import { validateRoute } from '@shared/routes';
 import { checkVideoValue, isVideoContract, videoFieldNotes } from '@shared/video';
 import { MAP_PLACE_PROPS, isMapContract, mapFieldNotes, pastedMapProps, type MapPlaceProp } from '@shared/map';
 import { embedFieldNotes, isEmbedContract } from '@shared/embed';
-import { pageArticle } from '@shared/articles';
 import { findEntry } from '@shared/collections';
 import { entryQuery, listsEntries } from '@shared/entry-feed';
 import { postAt, postShown } from '../lib/posts';
@@ -98,7 +97,7 @@ import { itemReachKey, reachByItem, showReach } from '../lib/item-reach';
 import { designGridRef, isGridChild } from '../lib/grid-child';
 import { TagField } from './TagField';
 import { codePartTextProps } from '../../../shared/code-text';
-import { ContactMismatch, FEED_QUERY_PICKS, FeedQueryField, FieldGroups, groupFields, ImageEditor, LinkEditor, openPageSettings, PropField, ScalarField, IconPicker, useRevealedItem, type FeedQueryPick, type ListFill, type ListItemNote, type ListOp } from './PropEditors';
+import { ContactMismatch, FEED_QUERY_PICKS, FeedQueryField, FieldGroups, groupFields, ImageEditor, LinkEditor, PropField, ScalarField, IconPicker, useRevealedItem, type FeedQueryPick, type ListFill, type ListItemNote, type ListOp } from './PropEditors';
 import { asCodeTakes } from '../lib/richtext';
 import { StyleControls } from './StyleControls';
 import { ConditionControls } from './ConditionControls';
@@ -2291,7 +2290,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
           {linkPair && pairedItem && itemId && (
             <ContactMismatch text={pairedItem[linkPair.text]} link={pairedItem[linkPair.link]} onRepair={(link, label, revision) => applyListOp(instOwner, instNodeId, listProp!, { kind: 'repair', itemId, field: linkPair.link, value: link, label, revision }, label)} />
           )}
-          {feedRows && perItem && <ComputedItemNote state={state} pageId={itemId && feedRows.some((r) => r.id === itemId) ? itemId : undefined} listLabel={listLabel} />}
+          {feedRows && perItem && <ComputedItemNote state={state} entryId={itemId && feedRows.some((r) => r.id === itemId) ? itemId : undefined} listLabel={listLabel} />}
           {listSchema && !feedRows && perItem && !itemId && <p className="muted insp-note">Each {itemLabel} has its own text. {everywhere ? (Array.isArray(ownList) ? 'Open the list to edit them.' : `Each placement of ${everywhere.name} fills them in.`) : 'Click one on the page to change it, or open the list to edit them all.'}</p>}
           {listSchema && !feedRows && Array.isArray(ownList) && (
             <button className="btn btn-sm insp-inline-btn" onClick={() => openList(parent, listProp!, itemId ?? (listItems[0]?.id as string | undefined), !!itemId)}>
@@ -3868,29 +3867,17 @@ function PageLanguageField({ page, state }: { page: PageDoc; state: ProjectState
   );
 }
 
-/** What a part of a computed list shows, and where to change it: the article page, or the post, it comes from. */
-function ComputedItemNote({ state, pageId, listLabel }: { state: ProjectState; pageId?: string; listLabel: string }) {
-  const post = pageId ? findEntry(state, pageId) : undefined;
-  if (post)
-    return (
-      <>
-        <p className="muted insp-note">
-          From “{post.entry.title}” in {post.collection.settings.name}, and follows it: its title, date, author, excerpt, featured image and categories are changed there, and every feed shows the change.
-        </p>
-        <button className="btn btn-sm insp-inline-btn" onClick={() => void openPost(post.collection.settings.id, post.entry.id)}>
-          Edit {post.entry.title}
-        </button>
-      </>
-    );
-  const page = pageId ? state.pages[pageId] : undefined;
-  if (!page) return <p className="muted insp-note">The {listLabel} come from the site’s pages or posts. Click one on the page to see where it comes from.</p>;
+/** What a part of a computed list shows, and where to change it: the post it comes from. */
+function ComputedItemNote({ state, entryId, listLabel }: { state: ProjectState; entryId?: string; listLabel: string }) {
+  const post = entryId ? findEntry(state, entryId) : undefined;
+  if (!post) return <p className="muted insp-note">The {listLabel} come from a collection’s entries. Click one on the page to see where it comes from.</p>;
   return (
     <>
       <p className="muted insp-note">
-        From {page.title}, and follows it: its title is changed in its page settings.{pageArticle(page) ? ' It is a dated article page; those are no longer made, so new news is written as posts.' : ''}
+        From “{post.entry.title}” in {post.collection.settings.name}, and follows it: its title, date, author, excerpt, featured image and categories are changed there, and every feed shows the change.
       </p>
-      <button className="btn btn-sm insp-inline-btn" onClick={() => openPageSettings(page.id)}>
-        Edit {page.title}
+      <button className="btn btn-sm insp-inline-btn" onClick={() => void openPost(post.collection.settings.id, post.entry.id)}>
+        Edit {post.entry.title}
       </button>
     </>
   );

@@ -35,7 +35,7 @@
 import type { AudioValue, Collection, CollectionFieldSchema, EntryDoc, ImageValue, LinkValue, ListFieldSchema, ListItem, PropSchema, ProjectState, ReferenceFieldSchema, RichText } from './types';
 import { collectionHasBody, hasDetailPages } from './collections';
 import { libraryAlt } from './asset-alt';
-import { formatArticleDate, isArticleDate } from './articles';
+import { formatCalendarDate, isCalendarDate } from './dates';
 import { collectionLanguage } from './languages';
 import { richTextToPlain, isRichBlock } from './richtext';
 import { visitorTextFor } from './visitor-text';
@@ -366,7 +366,7 @@ function linkedReferenceValue(state: Pick<ProjectState, 'collections'>, schema: 
 export function entryFieldValue(ctx: EntryReadContext, field: string, form: EntryValueForm = 'shown'): unknown {
   const { state, collection, entry, neighbours } = ctx;
   if (typeof field !== 'string') return undefined;
-  const date = (d: unknown) => (typeof d === 'string' && isArticleDate(d) ? (form === 'raw' ? d : formatArticleDate(d, collectionLanguage(state, collection.settings))) : '');
+  const date = (d: unknown) => (typeof d === 'string' && isCalendarDate(d) ? (form === 'raw' ? d : formatCalendarDate(d, collectionLanguage(state, collection.settings))) : '');
   switch (field) {
     case 'title':
       return str(entry.title);

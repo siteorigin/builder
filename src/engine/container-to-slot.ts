@@ -211,7 +211,6 @@ export function containerToSlot(state: ProjectState, op: Op<'component.container
     // tree before the next is rendered, so a later copy on the same page sees the anchors an earlier one kept.
     for (const { owner, node: inst, label: where } of instancesOf(state, def.id)) {
       const placed = getTree(state, owner);
-      const pageId = owner.kind === 'page' ? owner.id : undefined;
       const anchors = anchorsInUse(state, owner);
       const render = placementRenderer(
         state,
@@ -222,13 +221,12 @@ export function containerToSlot(state: ProjectState, op: Op<'component.container
           def: design,
           label: inst.name ?? def.name,
           anchors,
-          pageId,
           anchorTaken: (anchor, src) =>
             fail(`${where} already uses the anchor “${anchor}”, which “${displayName(state, src, def)}” would take there. Rename one of them first, or choose an empty slot.`)
         },
         copy
       );
-      const start = placementStart(state, design, inst, pageId);
+      const start = placementStart(state, design, inst);
       const roots = children.flatMap((c) => render.emit(c, start));
       for (const n of render.added) placed.nodes[n.id] = n;
       if (!roots.length) continue;

@@ -180,8 +180,8 @@ await pause(300);
   await pause(200);
 }
 
-// A long site, built the way an owner builds one: sections with their pages under them, two drafts, two dated
-// articles, legal pages at the end, and one page whose section is elsewhere in the order.
+// A long site, built the way an owner builds one: sections with their pages under them, drafts, legal pages at the
+// end, and one page whose section is elsewhere in the order.
 {
   const outline = [
     ['Our team', '/about/team/'],
@@ -194,8 +194,8 @@ await pause(300);
     ['Kōwhai Street apartment', '/portfolio/kowhai-street-apartment/'],
     ['Harbourside café refit', '/portfolio/harbourside-cafe/'],
     ['Journal', '/journal/'],
-    ['Choosing paint for a north-facing room', '/journal/north-facing-paint/', { article: '2026-10-02' }],
-    ['We’re opening a Wellington studio', '/journal/wellington-studio/', { article: '2026-11-18', draft: true }]
+    ['Choosing paint for a north-facing room', '/journal/north-facing-paint/'],
+    ['We’re opening a Wellington studio', '/journal/wellington-studio/', { draft: true }]
   ];
   const tail = [
     ['Frequently asked questions', '/faq/'],
@@ -204,7 +204,7 @@ await pause(300);
     ['Gift vouchers', '/services/gift-vouchers/']
   ];
   const create = async (title, route, opts = {}, afterPageId) => {
-    const op = { type: 'page.create', title, route, starter: 'intro', ...(opts.article ? { articleDate: opts.article } : {}), ...(afterPageId ? { afterPageId } : {}) };
+    const op = { type: 'page.create', title, route, starter: 'intro', ...(afterPageId ? { afterPageId } : {}) };
     const r = await apply([op], `Add ${title}`);
     if (!r?.ok) throw new Error(`could not add page ${title}: ${JSON.stringify(r?.error)}`);
     const id = r.results?.[0]?.pageId;

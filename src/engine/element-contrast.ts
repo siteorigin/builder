@@ -902,7 +902,7 @@ function treeContrast(
     const slotPath = new Set(pagePath).add(inst.id);
     const rootId = design.rootIds[0];
     const label = inst.name ?? def.name;
-    const start = placementStart(state, def, inst, owner.kind === 'page' ? owner.id : undefined);
+    const start = placementStart(state, def, inst);
     const chosen = selectedVariants(def, inst.variants);
     // Only a declared part's changes reach the markup, as the class it is given (the generator's classExpr).
     const partNode = (pid: string) => (Object.hasOwn(def.parts ?? {}, pid) ? def.parts[pid]?.nodeId : undefined);

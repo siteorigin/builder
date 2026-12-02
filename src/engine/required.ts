@@ -24,7 +24,7 @@ export interface RequiredProblem {
 
 /** Each place a value of `schema` is empty though required: a message with `label` as its path, and a key telling it apart within the value. */
 export function requiredValueProblems(schema: PropSchema, v: unknown, label: string): Array<{ key: string; message: string }> {
-  // A computed list's items are the site's pages, whatever is stored.
+  // A computed list's items are a collection's entries, whatever is stored.
   if (schema.type === 'list' && schema.feed) return [];
   const out: Array<{ key: string; message: string }> = [];
   if (schema.type === 'object' && v && typeof v === 'object' && !Array.isArray(v)) {

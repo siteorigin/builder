@@ -3,7 +3,7 @@
  * and offers keeping it as a draft. A post dated today or earlier publishes without a question.
  */
 import { describe, expect, it } from 'vitest';
-import { todayArticleDate } from '@shared/articles';
+import { todayDate } from '@shared/dates';
 import { futureDateWarning, futureDraftNote, futurePublishChoice, futurePublishQuestion } from '../../src/renderer/src/lib/posts';
 
 const today = '2026-11-27';
@@ -56,9 +56,9 @@ describe('publishing a future-dated post', () => {
   it('compares calendar days on this computer: today is the local day, not the UTC one', () => {
     // 23:30 local time on the 27th is still the 27th, whatever UTC says.
     const late = new Date(2026, 10, 27, 23, 30);
-    expect(todayArticleDate(late)).toBe('2026-11-27');
-    expect(futurePublishQuestion('2026-11-27', 'post', 'en', todayArticleDate(late))).toBeNull();
-    expect(futurePublishQuestion('2026-11-28', 'post', 'en', todayArticleDate(late))).not.toBeNull();
+    expect(todayDate(late)).toBe('2026-11-27');
+    expect(futurePublishQuestion('2026-11-27', 'post', 'en', todayDate(late))).toBeNull();
+    expect(futurePublishQuestion('2026-11-28', 'post', 'en', todayDate(late))).not.toBeNull();
   });
 
   it('publishes on Publish now, keeps the draft on Keep as draft, and does nothing when the question is dismissed', () => {

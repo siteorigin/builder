@@ -73,13 +73,7 @@ const PAGE_FIELDS: Record<string, string[]> = {
   socialImage: ['seo', 'socialImage'],
   canonical: ['seo', 'canonical'],
   updatedAt: ['updatedAt'],
-  language: ['language'],
-  articleDate: ['article', 'date'],
-  byline: ['article', 'byline'],
-  excerpt: ['article', 'excerpt'],
-  newsHidden: ['article', 'hidden'],
-  // Turning an article back into a page clears all of it: any change to the article meanwhile is a conflict.
-  article: ['article']
+  language: ['language']
 };
 const SITE_FIELDS = ['name', 'language', 'direction', 'description', 'baseUrl', 'favicon', 'socialImage', 'notFoundSearch', 'notFoundLinks', 'noindex', 'visibility', 'llmsTxt', 'llmsFull', 'markdownMirrors', 'llmsSummary', 'webmcp', 'languageSelector', 'redirectHost', 'deployTarget', 'headerMenuOrder', 'languageSwitcher', 'headCode', 'globalCss'];
 
@@ -207,9 +201,6 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       const page = has(state.pages, op.pageId);
       if (!page) return gone('page');
       const keys = Object.keys(PAGE_FIELDS).filter((k) => (op as Record<string, unknown>)[k] !== undefined);
-      // A byline, excerpt or news-list choice belongs to an article: once the page is no longer one, it has gone.
-      // An edit that also dates the page makes it an article itself.
-      if (!page.article && !keys.includes('articleDate') && keys.some((k) => k === 'byline' || k === 'excerpt' || k === 'newsHidden')) return gone('article');
       // A fact belongs to a type: once the page is no type that states it, it has gone. An edit choosing the type has not.
       if (op.structuredData && op.structuredData.type === undefined) {
         const type = structuredTypeRead(page);

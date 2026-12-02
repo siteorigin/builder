@@ -18,7 +18,7 @@ import type { PageDoc, ProjectState } from '@shared/types';
 import { agentDiscovery, LLMS_FULL_FILE, markdownMirrorRoute, oneLine } from '@shared/llms';
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
-import { isArticleDate } from '@shared/articles';
+import { isCalendarDate } from '@shared/dates';
 import { entryRoute, isDraftEntry } from '@shared/collections';
 import { derived, isTracked } from './cache';
 import { archiveMetadata, createSeoResolver } from './seo-metadata';
@@ -244,7 +244,7 @@ export function documentMarkdown(state: ProjectState, subject: ListedSubject, fr
   else {
     const collection = state.collections[subject.collectionId];
     const entry = collection.entries[subject.entryId];
-    if (isArticleDate(entry.publishedAt)) lines.push('', `Published: ${entry.publishedAt}${isArticleDate(entry.updatedAt) && entry.updatedAt !== entry.publishedAt ? ` · Updated: ${entry.updatedAt}` : ''}`);
+    if (isCalendarDate(entry.publishedAt)) lines.push('', `Published: ${entry.publishedAt}${isCalendarDate(entry.updatedAt) && entry.updatedAt !== entry.publishedAt ? ` · Updated: ${entry.updatedAt}` : ''}`);
     // What its page shows on the website: its collection's layout read for it, with its fields, its byline and
     // groupings, and its text where the layout places it. Read in the published projection, so a field naming a draft
     // entry shows nothing of it. The tree itself, as entryArticle makes it, so its feeds know which entry's page it is.

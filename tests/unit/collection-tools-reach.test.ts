@@ -653,7 +653,7 @@ describe('a request for a page for each item of a list (#2536)', () => {
     expect(selectionHasList(connected, target(connected, grid))).toBe(true);
     // A feed (posts filling a section by themselves) is no list of items to move, whatever rows it stored.
     const fed = structuredClone(state);
-    fed.components['foundation.team.grid'].properties.people = { ...fed.components['foundation.team.grid'].properties.people, feed: 'articles' } as never;
+    fed.components['foundation.team.grid'].properties.people = { ...fed.components['foundation.team.grid'].properties.people, feed: 'entries' } as never;
     expect(selectionHasList(fed, target(fed, grid))).toBe(false);
   });
 

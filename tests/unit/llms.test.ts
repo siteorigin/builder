@@ -598,19 +598,18 @@ describe('Markdown copies', () => {
     expect(files(listed).get('static/index.html.md')).toContain(`### Explore\n\n- [Services](https://example.com/studio/services/)\n  Hidden ${SECRET}`);
   });
 
-  it('lists the posts and articles of news lists that agents are told of, and leaves out the rest', () => {
-    const { state, home, services, d } = designedSite();
-    let s = discovery(run(state, { type: 'page.update', pageId: services, articleDate: '2027-01-05', excerpt: `Classes ${SECRET}` } as never));
+  it('lists the posts of feeds that agents are told of, and leaves out the rest', () => {
+    const { state, home, d } = designedSite();
+    let s = discovery(run(state, { type: 'entry.create', collectionId: 'posts', entryId: 'en_kilnday', title: 'Kiln day', slug: 'kiln-day', publishedAt: '2027-01-05', draft: false, excerpt: `Classes ${SECRET}` }));
     s = insert(s, home, d.posts, { heading: 'Latest posts' }).state;
-    s = insert(s, home, d.news, { heading: 'Studio news' }).state;
     const md = files(s).get('static/index.html.md')!;
     expect(md).toContain(`[Spring pottery classes](https://example.com/studio${postRoute(s)})`);
-    expect(md).toContain(`### Studio news\n\n- [Services](https://example.com/studio/services/)\n  January 5, 2027\n  Classes ${SECRET}`);
-    // Hidden from search engines, the article leaves the list: nothing of it is shown.
-    const hidden = files(run(s, { type: 'page.update', pageId: services, noindex: true })).get('static/index.html.md')!;
-    expect(hidden).toContain('### Studio news');
+    expect(md).toContain(`- **[Kiln day](https://example.com/studio/blog/kiln-day/)**\n  Classes ${SECRET}`);
+    // Hidden from search engines, the post leaves the list: nothing of it is shown.
+    const hidden = files(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_kilnday', noindex: true })).get('static/index.html.md')!;
+    expect(hidden).toContain('### Latest posts');
     expect(hidden).not.toContain(SECRET);
-    expect(hidden).not.toContain('services');
+    expect(hidden).not.toContain('kiln-day');
     // The post keeps its own copy.
     expect(files(s).has(`static${postRoute(s)}index.html.md`)).toBe(true);
   });

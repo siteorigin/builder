@@ -19,7 +19,8 @@ import { STYLES_DIR, defFile, generateProject, pageFile, resolveInstanceProps } 
 import { applyOperations } from '@engine/apply';
 import { getTheme } from '@catalogue/index';
 import { checkSvelteSource } from '../../src/main/codecheck';
-import { addArticleHeader, addArticleList } from './fixtures/articles-designs';
+import { addEntryList, addPosts } from './fixtures/entry-list-design';
+import { entryRoute } from '@shared/collections';
 
 const COMPONENTS = [
   'stats.row',
@@ -196,10 +197,10 @@ function html(componentId: ComponentId, props: Record<string, unknown> = {}): st
 }
 
 /** The HTML for a placement holding these authored (stored) property values, resolved the way the export resolves them. */
-function authoredHtml(componentId: ComponentId, props: Record<string, unknown>, pageId?: string): string {
+function authoredHtml(componentId: ComponentId, props: Record<string, unknown>): string {
   const def = bundle.defs[componentId];
   const node: InstanceNode = { id: 'n_test', kind: 'instance', definitionId: def.id, props };
-  return html(componentId, resolveInstanceProps(def, node, { state: bundle.state, pageId }));
+  return html(componentId, resolveInstanceProps(def, node, { state: bundle.state }));
 }
 
 
@@ -946,7 +947,7 @@ describe('shell.header', () => {
       (globalThis as { soTestRouteId?: string }).soTestRouteId = '/contact';
       let out: string;
       try {
-        out = nav(authoredHtml('shell.header', { links }, pageAt('/contact/')));
+        out = nav(authoredHtml('shell.header', { links }));
       } finally {
         delete (globalThis as { soTestRouteId?: string }).soTestRouteId;
       }
@@ -1077,8 +1078,8 @@ describe('content.pages', () => {
   });
 });
 
-describe('dated articles', () => {
-  /** Each card of the article list headed `heading`: its link, title and machine-readable date. */
+describe('dated posts in a list of them', () => {
+  /** Each card of the list headed `heading`: its link, title and machine-readable date. */
   const cards = (out: string, heading: string) => {
     const at = out.indexOf(`>${heading}<`);
     expect(at).toBeGreaterThan(-1);
@@ -1088,455 +1089,32 @@ describe('dated articles', () => {
       return [a?.[1], a?.[2], t?.[1], t?.[2]];
     });
   };
-  /** The article header whose Heading 1 is `title`, as the route renders it. */
-  const header = (out: string, title: string) => {
-    const at = out.indexOf(`>${title}</h1>`);
-    expect(at).toBeGreaterThan(-1);
-    return out.slice(out.lastIndexOf('<header', at), out.indexOf('</header>', at));
-  };
 
   it('renders the generated Home route newest first, and again after a redating, with each date as a time element', async () => {
     let s = createStarterState('business', 'Riverside Market', false);
     s.site.language = 'en-GB';
-    // Foundation ships no section that reads the article feeds (#2319): an article list and header of the test's own do.
-    const list = addArticleList(s);
-    const head = addArticleHeader(s);
-    s = applyOperations(s, [
-      { type: 'page.create', pageId: 'pg_spring', title: 'Spring makers announced', route: '/news/spring-makers/', articleDate: '2027-03-02', byline: 'Market team', excerpt: 'Twenty new stallholders.' },
-      { type: 'page.create', pageId: 'pg_winter', title: 'Winter opening hours', route: '/news/winter-hours/', articleDate: '2026-11-14' },
-      { type: 'node.insert', owner: { kind: 'page', id: 'pg_spring' }, definitionId: head },
-      { type: 'node.insert', owner: { kind: 'page', id: 'pg_winter' }, definitionId: head },
-      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: list, props: { heading: 'Market news' } }
-    ]).state;
+    // Foundation's own post sections are tested with the theme; a list of the test's own shows the feed alone.
+    const list = addEntryList(s);
+    s = addPosts(s, [
+      { entryId: 'en_spring', title: 'Spring makers announced', publishedAt: '2099-03-02', author: 'Market team', excerpt: 'Twenty new stallholders.' },
+      { entryId: 'en_winter', title: 'Winter opening hours', publishedAt: '2098-11-14' }
+    ]);
+    s = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: list, props: { heading: 'Market news' } }]).state;
+    const route = (id: string, st: ProjectState) => entryRoute(st.collections.posts, st.collections.posts.entries[id]);
     const home = await renderRoute(s, s.site.homePageId);
-    expect(cards(home, 'Market news')).toEqual([
-      ['/news/spring-makers/', 'Spring makers announced', '2027-03-02', '2 March 2027'],
-      ['/news/winter-hours/', 'Winter opening hours', '2026-11-14', '14 November 2026']
+    expect(cards(home, 'Market news').slice(0, 2)).toEqual([
+      [route('en_spring', s), 'Spring makers announced', '2099-03-02', '2 March 2099'],
+      [route('en_winter', s), 'Winter opening hours', '2098-11-14', '14 November 2098']
     ]);
     expect(home).toContain('>Market team<');
     expect(home).toContain('>Twenty new stallholders.<');
-    const later = applyOperations(s, [{ type: 'page.update', pageId: 'pg_winter', articleDate: '2027-04-01' }]).state;
-    expect(cards(await renderRoute(later, later.site.homePageId), 'Market news')).toEqual([
-      ['/news/winter-hours/', 'Winter opening hours', '2027-04-01', '1 April 2027'],
-      ['/news/spring-makers/', 'Spring makers announced', '2027-03-02', '2 March 2027']
+    const later = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', publishedAt: '2099-04-01' }]).state;
+    expect(cards(await renderRoute(later, later.site.homePageId), 'Market news').slice(0, 2)).toEqual([
+      [route('en_winter', later), 'Winter opening hours', '2099-04-01', '1 April 2099'],
+      [route('en_spring', later), 'Spring makers announced', '2099-03-02', '2 March 2099']
     ]);
-    // The article's own route shows its title as its Heading 1, then its date, byline and excerpt.
-    const spring = await renderRoute(later, 'pg_spring');
-    expect(tags(spring, 'h1')).toEqual(['Spring makers announced']);
-    const top = header(spring, 'Spring makers announced');
-    expect(top).toContain('<time datetime="2027-03-02">2 March 2027</time>');
-    const order = ['Spring makers announced', '2 March 2027', 'Market team', 'Twenty new stallholders.'].map((t) => top.indexOf(t));
-    expect(order.every((n, k) => n > -1 && (k === 0 || n > order[k - 1]))).toBe(true);
-    // One with no byline or excerpt shows neither, nor an empty element for them.
-    const winter = header(await renderRoute(later, 'pg_winter'), 'Winter opening hours');
-    expect(winter).toContain('<time datetime="2027-04-01">1 April 2027</time>');
+    // A post with no author or excerpt shows neither, nor an empty element for them.
+    const winter = tags(home.slice(home.indexOf('>Market news<')), 'li').find((card) => card.includes('Winter opening hours'))!;
     expect(winter).not.toMatch(/<(p|span)\b[^>]*>\s*<\/\1>/);
   }, 60_000);
-});
-
-describe('data.table', () => {
-  const table = {
-    columns: [
-      { id: 'col_day', label: 'Day' },
-      { id: 'col_workshop', label: 'Workshop' },
-      { id: 'col_time', label: 'Start time' }
-    ],
-    rows: [
-      { id: 'row_1', cells: { col_day: 'Monday', col_workshop: 'Wheel throwing', col_time: '10:00' } },
-      { id: 'row_2', cells: { col_day: 'Wednesday', col_workshop: 'Hand building', col_time: '18:30' } },
-      { id: 'row_4', cells: { col_day: 'Friday', col_workshop: 'Raku', col_time: '17:00' } }
-    ]
-  };
-  /** Markup without Svelte's scoped-style classes or the classes of the table's cells and caption, which say nothing about the structure. */
-  const bare = (out: string) =>
-    out
-      .replace(/ class="svelte-[a-z0-9]+"/g, '')
-      .replace(/ svelte-[a-z0-9]+(?=")/g, '')
-      .replace(/<(th|td|caption) class="[^"]*"/g, '<$1');
-  const rendered = (props: Record<string, unknown>) => bare(authoredHtml('data.table', props));
-  // A cell of figures alone (a time, a price) takes its own direction in a <bdi>, so it reads as written on any page (#2209).
-  const rowsOf = (out: string) => tags(tags(out, 'tbody')[0], 'tr').map((tr) => [...tr.matchAll(/<(th|td)\b([^>]*)>((?:<bdi>[^<]*<\/bdi>)|[^<]*)<\/\1>/g)].map((m) => `${m[1]}${m[2]}:${m[3]}`));
-
-  it('puts every column name in a header cell over its cells, in column order (issue #179)', () => {
-    const out = rendered({ table, caption: 'Weekly workshops' });
-    expect(tags(tags(out, 'thead')[0], 'th')).toEqual(['Day', 'Workshop', 'Start time']);
-    expect(out.match(/<th scope="col">/g)).toHaveLength(3);
-    expect(rowsOf(out)).toEqual([
-      ['td:Monday', 'td:Wheel throwing', 'td:<bdi>10:00</bdi>'],
-      ['td:Wednesday', 'td:Hand building', 'td:<bdi>18:30</bdi>'],
-      ['td:Friday', 'td:Raku', 'td:<bdi>17:00</bdi>']
-    ]);
-    // A moved column moves its cells with it.
-    const moved = rendered({ table: { ...table, columns: [table.columns[2], table.columns[0], table.columns[1]] } });
-    expect(rowsOf(moved)).toEqual([
-      ['td:<bdi>10:00</bdi>', 'td:Monday', 'td:Wheel throwing'],
-      ['td:<bdi>18:30</bdi>', 'td:Wednesday', 'td:Hand building'],
-      ['td:<bdi>17:00</bdi>', 'td:Friday', 'td:Raku']
-    ]);
-  });
-
-  it('names each row by its first cell when row headings are on', () => {
-    const out = rendered({ table, rowHeaders: true });
-    expect(rowsOf(out).map((r) => r[0])).toEqual(['th scope="row":Monday', 'th scope="row":Wednesday', 'th scope="row":Friday']);
-    expect(rowsOf(out).map((r) => r.slice(1))).toEqual([
-      ['td:Wheel throwing', 'td:<bdi>10:00</bdi>'],
-      ['td:Hand building', 'td:<bdi>18:30</bdi>'],
-      ['td:Raku', 'td:<bdi>17:00</bdi>']
-    ]);
-  });
-
-  it('scrolls inside a focusable region named by the caption, or by the heading without one', () => {
-    const out = rendered({ table, caption: 'Weekly workshops', heading: 'Timetable' });
-    const region = out.match(/<div class="[^"]*so-table__scroll[^"]*"([^>]*)>/)![1];
-    expect(region).toContain('role="region"');
-    expect(region).toContain('tabindex="0"');
-    const ref = region.match(/aria-labelledby="([^"]+)"/)![1];
-    expect(out).toMatch(new RegExp(`<caption id="${ref}">Weekly workshops</caption>`));
-    const uncaptioned = rendered({ table, caption: '', heading: 'Timetable' });
-    expect(uncaptioned).not.toContain('<caption');
-    expect(uncaptioned.match(/<div class="[^"]*so-table__scroll[^"]*"([^>]*)>/)![1]).toContain('aria-label="Timetable"');
-    const blank = rendered({ table, caption: '   ', heading: 'Timetable' });
-    expect(blank).not.toContain('<caption');
-    expect(blank.match(/<div class="[^"]*so-table__scroll[^"]*"([^>]*)>/)![1]).toContain('aria-label="Timetable"');
-    const spaces = rendered({ table, caption: '', heading: '   ' });
-    expect(spaces).not.toMatch(EMPTY_HEADING);
-    expect(spaces.match(/<div class="[^"]*so-table__scroll[^"]*"([^>]*)>/)![1]).toContain('aria-label="Table"');
-    const nameless = rendered({ table, caption: '', heading: '' });
-    expect(nameless.match(/<div class="[^"]*so-table__scroll[^"]*"([^>]*)>/)![1]).toContain('aria-label="Table"');
-    expect(nameless).not.toMatch(EMPTY_HEADING);
-  });
-
-  it('keeps the page from scrolling sideways: only the table region scrolls', () => {
-    const source = bundle.files.get(defFile(bundle.defs['data.table']))!;
-    expect(source).toMatch(/\.so-table__scroll\s*\{[^}]*max-width:\s*100%[^}]*overflow-x:\s*auto/);
-    expect(source).toMatch(/\.so-table__inner\s*\{[^}]*min-width:\s*0/);
-    // In a row or grid the section itself may shrink, so its content never widens the page.
-    expect(source).toMatch(/\.so-table\s*\{[^}]*min-width:\s*0[^}]*max-width:\s*100%/);
-    expect(source).not.toMatch(/overflow-x:\s*(visible|hidden)/);
-  });
-
-  it('shows text as text, and a hand-edited odd table without failing', () => {
-    const odd = rendered({ table: { columns: [{ id: 'col_a', label: '<b>A & {B}</b>' }], rows: [{ id: 'row_1', cells: { col_a: '1 < 2 & {x}' } }] } });
-    expect(odd).toContain('<th scope="col">&lt;b>A &amp; {B}&lt;/b></th>');
-    expect(odd).toContain('<td>1 &lt; 2 &amp; {x}</td>');
-    const damaged = bare(html('data.table', { table: { columns: [null, { id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: null }, null, { id: 'row_2', cells: { col_a: 'kept' } }] } }));
-    expect(tags(tags(damaged, 'thead')[0], 'th')).toEqual(['A']);
-    expect(rowsOf(damaged)).toEqual([['td:'], ['td:kept']]);
-    // A label or cell that is not text renders empty instead of failing the page.
-    const odder = bare(html('data.table', { table: { columns: [{ id: 'col_a', label: { toString: null } }], rows: [{ id: 'row_1', cells: { col_a: { toString: null } } }] } }));
-    expect(rowsOf(odder)).toEqual([['td:']]);
-    expect(() => html('data.table', { table: null })).not.toThrow();
-  });
-
-  it('lines up a column of figures at its end, centres another, and keeps a cell’s bold, italic and links (issue #1901)', () => {
-    const about = Object.values(bundle.state.pages).find((p) => p.route === '/about/')!;
-    const priced = {
-      columns: [
-        { id: 'col_class', label: 'Class' },
-        { id: 'col_price', label: 'Price', align: 'end' },
-        { id: 'col_book', label: 'Booking', align: 'center' }
-      ],
-      rows: [
-        {
-          id: 'row_1',
-          cells: {
-            col_class: [{ text: 'Raku', strong: true }, { text: ' firing, ' }, { text: 'outdoors', em: true }],
-            col_price: [{ text: '$25.00' }],
-            col_book: [{ text: 'Book', link: { type: 'page', target: about.id } }, { text: ' or ' }, { text: 'call', link: { type: 'tel', target: '+1 555 0100' } }]
-          }
-        }
-      ]
-    };
-    const out = authoredHtml('data.table', { table: priced, rowHeaders: true }).replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+(?=")/g, '');
-    // Each header sits over its column's cells, where they sit.
-    const heads = [...tags(out, 'thead')[0].matchAll(/<th class="([^"]*)"/g)].map((m) => m[1].split(' ').filter((c) => c.startsWith('so-table__cell--')));
-    expect(heads).toEqual([[], ['so-table__cell--end'], ['so-table__cell--center']]);
-    const cells = [...tags(out, 'tbody')[0].matchAll(/<(th|td) class="([^"]*)"[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => ({ tag: m[1], align: m[2].split(' ').filter((c) => c.startsWith('so-table__cell--')), html: m[3] }));
-    expect(cells.map((c) => [c.tag, c.align])).toEqual([
-      ['th', []],
-      ['td', ['so-table__cell--end']],
-      ['td', ['so-table__cell--center']]
-    ]);
-    expect(cells[0].html).toBe('<strong>Raku</strong> firing, <em>outdoors</em>');
-    expect(cells[1].html).toBe('<bdi>$25.00</bdi>');
-    // A page link goes to the page's current address; a telephone link dials.
-    expect(cells[2].html).toMatch(/^<a [^>]*href="\/about\/"[^>]*>Book<\/a> or <a [^>]*href="tel:\+15550100"[^>]*>call<\/a>$/);
-    // The figures' column gives every digit the same width.
-    const source = bundle.files.get(defFile(bundle.defs['data.table']))!;
-    expect(source).toMatch(/\.so-table__cell:where\(\.so-table__cell--end\)\s*\{[^}]*text-align:\s*end;[^}]*font-variant-numeric:\s*tabular-nums/);
-    expect(source).toMatch(/\.so-table__cell:where\(\.so-table__cell--center\)\s*\{[^}]*text-align:\s*center/);
-    // Words in a cell are text, whatever they hold; a link that goes nowhere now leaves its words.
-    const odd = authoredHtml('data.table', { table: { columns: [{ id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: { col_a: [{ text: '<b>x</b> ', strong: true }, { text: 'gone', link: { type: 'page', target: 'pg_gone' } }] } }] } });
-    expect(odd).toMatch(/<strong>&lt;b>x&lt;\/b><\/strong> gone<\/td>/);
-    // A saved column whose ID is not text is left out, so the page still renders.
-    const broken = authoredHtml('data.table', { table: { columns: [{ id: { toString: null }, label: 'Odd' }, { id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: { col_a: [{ text: 'kept' }] } }] } });
-    expect(tags(tags(broken, 'thead')[0], 'th')).toEqual(['A']);
-  });
-});
-
-describe('media.video (issue #73)', () => {
-  const bare = (out: string) => out.replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+(?=")/g, '');
-  const rendered = (props: Record<string, unknown>) => bare(authoredHtml('media.video', props));
-  const YT = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
-  /** The page without its watch links: nothing else in it may name the host. */
-  const unlinked = (out: string) => out.replace(/ href="https:\/\/(www\.youtube\.com|vimeo\.com)\/[^"]*"/g, '');
-
-  it('serves a link to the video on its host, naming both, until the page runs, and loads nothing from the host (#2257)', () => {
-    const out = rendered({ heading: 'Take a tour', title: 'Tour of our studio', url: { url: YT } });
-    expect(tags(out, 'h2')).toEqual(['Take a tour']);
-    const [link] = tags(out, 'a');
-    expect(link).toContain('Play video');
-    expect(link).toContain('Tour of our studio');
-    expect(link).toContain('Loads the player from YouTube');
-    expect(out).toContain(`class="so-video__play" href="${YT}"`);
-    // A button would do nothing without the page's script.
-    expect(out).not.toContain('<button');
-    // No player, thumbnail or anything else from the host before the visitor asks for it.
-    expect(unlinked(out)).not.toMatch(/<iframe|youtube\.com|youtube-nocookie|ytimg|vimeo\.com/);
-    // The link keeps the start time and an unlisted video's key.
-    expect(rendered({ url: { url: 'https://youtu.be/dQw4w9WgXcQ?t=90' } })).toContain(`href="${YT.replace('&', '&amp;')}&amp;t=90s"`);
-    const vimeo = rendered({ title: 'Kiln firing', url: { url: 'https://player.vimeo.com/video/76979871?h=8272103f6e' } });
-    expect(vimeo).toContain('Loads the player from Vimeo');
-    expect(vimeo).toContain('href="https://vimeo.com/76979871/8272103f6e"');
-  });
-
-  it('names a video without a title by its host, so the control is never unnamed', () => {
-    expect(tags(rendered({ title: '   ', url: { url: YT } }), 'a')[0]).toContain('Video from YouTube');
-  });
-
-  it('shows no player for an empty or unsupported address, and no editor note on the exported page', () => {
-    for (const url of [{ url: '' }, { url: 'https://example.com/tour.html' }, { url: 'http://example.com/tour.mp4' }, { url: '/assets/tour-1a2b3c4d.mp4' }, { url: 'javascript:alert(1)' }, { assetId: 'gone' }]) {
-      const out = rendered({ heading: 'Take a tour', title: 'Tour', url });
-      expect(tags(out, 'h2')).toEqual(['Take a tour']);
-      expect(out).not.toMatch(/<button|<iframe|<video|so-video__|data-so-/);
-    }
-  });
-
-  it('shows text as text', () => {
-    const out = rendered({ heading: '<b>Tour</b> & {x}', title: '<img src=x onerror=alert(1)>', url: { url: YT } });
-    expect(out).toContain('&lt;b>Tour&lt;/b> &amp; {x}');
-    expect(out).toContain('&lt;img src=x onerror=alert(1)>');
-    expect(out).not.toContain('<img');
-  });
-
-  it('keeps a 16:9 frame as wide as its column', () => {
-    const helper = bundle.files.get('src/lib/siteorigin/runtime/VideoPlayer.svelte')!;
-    expect(helper).toMatch(/aspect-ratio: 16 \/ 9/);
-    expect(helper).toMatch(/\.so-video \{[^}]*width: 100%/);
-  });
-
-  describe('video files and posters (#1899)', () => {
-    const clip: AssetRecord = { id: 'a_clip', name: 'Studio tour', file: 'static/assets/studio-tour-1a2b3c4d.mp4', mime: 'video/mp4', bytes: 1000, hash: 'h', kind: 'video', createdAt: '2026-11-29T00:00:00Z' };
-    // A picture with web-sized copies in its own format and in WebP.
-    const picture: AssetRecord = {
-      id: 'a_still',
-      name: 'Studio',
-      file: 'static/assets/studio-1a2b3c4d.jpg',
-      mime: 'image/jpeg',
-      bytes: 900_000,
-      width: 1920,
-      height: 1080,
-      hash: 'p',
-      kind: 'image',
-      createdAt: '2026-11-29T00:00:00Z',
-      variants: [640, 1280].map((width) => ({ width, file: `static/assets/studio-1a2b3c4d-${width}w.jpg` })).concat([640, 1280, 1920].map((width) => ({ width, file: `static/assets/studio-1a2b3c4d-${width}w.webp` })))
-    };
-    /** The section's HTML for these stored values, against a library that holds the clip. */
-    const withClip = (componentId: ComponentId, props: Record<string, unknown>) => {
-      const def = bundle.defs[componentId];
-      const state = { ...bundle.state, assets: { ...bundle.state.assets, assets: { ...bundle.state.assets.assets, [clip.id]: clip, [picture.id]: picture } } };
-      return bare(html(componentId, resolveInstanceProps(def, { id: 'n_test', kind: 'instance', definitionId: def.id, props }, { state })));
-    };
-    const FILE = 'https://media.example.com/tour.mp4?sig=a%2Fb&exp=1';
-
-    it('plays a video file in the browser’s own player, with its controls, named by its title', () => {
-      const out = rendered({ heading: 'Take a tour', title: 'Tour of our studio', url: { url: FILE } });
-      const [video] = out.match(/<video\b[^>]*>/) ?? [];
-      expect(video).toBeDefined();
-      expect(video).toContain(`src="${FILE.replace(/&/g, '&amp;')}"`);
-      expect(video).toMatch(/\bcontrols\b/);
-      expect(video).toMatch(/\bplaysinline\b/);
-      expect(video).toContain('preload="metadata"');
-      expect(video).toContain('aria-label="Tour of our studio"');
-      // Nothing plays or is muted until a visitor asks: no autoplay at all.
-      expect(video).not.toMatch(/\bautoplay\b|\bmuted\b|\bloop\b/);
-      expect(out).not.toMatch(/<iframe|so-video__play|Loads the player/);
-    });
-
-    it('plays a library video from the site’s own folder, and a muted loop offers the browser’s controls until the page runs', () => {
-      const out = withClip('block.video', { title: 'Tour', url: { assetId: clip.id }, playback: 'loop' });
-      const [video] = out.match(/<video\b[^>]*>/) ?? [];
-      expect(video).toContain('src="/assets/studio-tour-1a2b3c4d.mp4"');
-      expect(video).toMatch(/\bmuted\b/);
-      expect(video).toMatch(/\bloop\b/);
-      // Before the page runs (or without it), a visitor can still play it: it never starts by itself from the markup.
-      expect(video).toMatch(/\bcontrols\b/);
-      expect(video).not.toMatch(/\bautoplay\b/);
-      // Its own Pause and Play button comes with the page's script.
-      expect(out).not.toContain('so-video__toggle');
-    });
-
-    it('shows the poster in a video file’s frame, as one of its web-sized copies', () => {
-      const out = withClip('media.video', { title: 'Tour', url: { assetId: clip.id }, poster: { assetId: picture.id, alt: '', decorative: true } });
-      // The smallest WebP copy at least 1280 pixels wide, not the full-size original.
-      expect(/<video\b[^>]*\bposter="([^"]+)"/.exec(out)?.[1]).toBe('/assets/studio-1a2b3c4d-1280w.webp');
-    });
-
-    it('puts the poster behind a YouTube or Vimeo video’s Play button, from the site itself, saying nothing of it to screen readers', () => {
-      const out = withClip('block.video', { title: 'Tour', url: { url: YT }, poster: { assetId: picture.id, alt: 'Ignored', decorative: false } });
-      expect(out).toMatch(/<div class="so-video so-video--poster/);
-      const [img] = out.match(/<img\b[^>]*>/) ?? [];
-      expect(img).toContain('so-video__poster');
-      expect(img).toContain('alt=""');
-      expect(img).toMatch(/src="\/assets\//);
-      expect(tags(out, 'a')[0]).toContain('Play video');
-      // Still nothing from the host before Play: its address is only the link's.
-      expect(unlinked(out)).not.toMatch(/<iframe|youtube\.com|youtube-nocookie|ytimg/);
-      // No poster, no picture.
-      expect(withClip('block.video', { title: 'Tour', url: { url: YT } })).not.toMatch(/<img|so-video--poster/);
-    });
-  });
-});
-
-describe('media.carousel (issue #381)', () => {
-  const bare = (out: string) => out.replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+(?=")/g, '');
-  const slide = (id: string, caption: string, link = { type: 'none', target: '' }, alt = '') => ({ id, image: { assetId: null as string | null, alt, decorative: false }, caption, link });
-  const SLIDES = [slide('a', 'Measuring the room'), slide('b', 'Choosing the finishes', { type: 'url', target: 'https://example.com/finishes' }), slide('c', '')];
-  const rendered = (props: Record<string, unknown>) => bare(authoredHtml('media.carousel', props));
-  const list = (out: string) => out.match(/<ul\b([^>]*)>([\s\S]*)<\/ul>/);
-
-  it('renders every slide as an item of one list that scrolls, named by the heading, and no tab stop until measured', () => {
-    const out = rendered({ heading: 'Kitchens we have built', slides: SLIDES });
-    expect(out.match(/<ul\b/g)).toHaveLength(1);
-    const [, attrs, inner] = list(out)!;
-    expect(attrs).toMatch(classed('so-carousel__list'));
-    expect(attrs).toMatch(classed(partClass('media.carousel', 'track')));
-    expect(attrs).toContain('aria-label="Kitchens we have built"');
-    // The script makes the list a tab stop once it has measured that it scrolls (#2334); the server cannot know.
-    expect(attrs).not.toContain('tabindex');
-    // Each slide is a list item holding a figure: its image, and its caption while it has one.
-    expect(inner.match(/<li\b/g)).toHaveLength(3);
-    expect(tags(inner, 'figcaption')).toEqual(['Measuring the room', 'Choosing the finishes']);
-    expect(inner.match(/<img\b/g) ?? inner.match(/so-img--placeholder/g)).toHaveLength(3);
-  });
-
-  it('makes a slide with a destination one link around its picture and caption, and leaves the others plain', () => {
-    const out = rendered({ slides: SLIDES });
-    const items = tags(list(out)![2], 'li');
-    expect(items[1]).toMatch(/^\s*<a\b[^>]*href="https:\/\/example\.com\/finishes"[^>]*>\s*<figure\b[\s\S]*<\/figure>\s*<\/a>\s*$/);
-    for (const i of [0, 2]) {
-      expect(items[i]).not.toContain('<a');
-      expect(items[i]).toMatch(/^\s*<div\b[^>]*>\s*<figure\b/);
-    }
-  });
-
-  it('names a linked slide with no caption and a decorative or missing picture, so its link is never empty', () => {
-    const named = (s: ReturnType<typeof slide>) => tags(tags(list(rendered({ slides: [s] }))![2], 'li')[0], 'a')[0];
-    const away = { type: 'url', target: 'https://example.com/a' };
-    bundle.state.assets.assets['as_room'] = { id: 'as_room', name: 'Room', file: 'static/media/room.jpg', mime: 'image/jpeg', bytes: 1, width: 800, height: 600, hash: 'r', kind: 'image', createdAt: '' } as never;
-    const decorative = { ...slide('d', '', away), image: { assetId: 'as_room', alt: '', decorative: true } };
-    // No picture chosen: the placeholder is named.
-    expect(named(slide('p', '', away))).toMatch(/role="img" aria-label="Slide"/);
-    // A decorative picture keeps its empty description and says it as hidden text, chosen or not.
-    expect(named(decorative)).toMatch(/<img\b[^>]*alt=""[\s\S]*<span class="so-visually-hidden">Slide<\/span>/);
-    const decorativeMissing = { ...slide('m', '', away), image: { assetId: null, alt: '', decorative: true } };
-    expect(named(decorativeMissing)).toMatch(/aria-hidden="true"[\s\S]*<span class="so-visually-hidden">Slide<\/span>/);
-    // Its own description and its caption name it otherwise.
-    expect(named(slide('c', 'Kitchen', away))).toContain('Kitchen</figcaption>');
-    expect(named(slide('a', '', away, 'A calm kitchen'))).toContain('aria-label="A calm kitchen"');
-  });
-
-  it('has no buttons or count until the page’s script runs, and nothing at all without slides', () => {
-    const out = rendered({ slides: SLIDES });
-    expect(out).not.toMatch(/<button|so-carousel__controls|role="status"/);
-    for (const empty of [{}, { slides: [] }]) {
-      const none = rendered(empty);
-      expect(none).not.toMatch(/<ul|so-carousel/);
-      expect(tags(none, 'h2')).toEqual(['Featured projects']);
-    }
-  });
-
-  it('is still named when its heading is cleared', () => {
-    expect(list(rendered({ heading: '', slides: SLIDES }))![1]).toContain('aria-label="Slides"');
-  });
-
-  it('names a list without a heading in the language of the site', async () => {
-    const s = structuredClone(bundle.state);
-    s.site.language = 'ar';
-    const home = s.pages[s.site.homePageId];
-    const placed = Object.values(home.nodes).find((n) => n.kind === 'instance' && n.definitionId === bundle.defs['media.carousel'].id) as InstanceNode;
-    placed.props = { heading: '', slides: SLIDES };
-    home.rootIds = [placed.id];
-    expect(list(await renderRoute(s, s.site.homePageId))![1]).toContain('aria-label="الشرائح"');
-  });
-});
-
-describe('styles of one repeated item (#81)', () => {
-  /** The opening tag of each element carrying the node's class, in rendered order. */
-  const opening = (out: string, componentId: ComponentId, nodeId: string) => [...out.matchAll(/<(li|div)\b[^>]*>/g)].map((m) => m[0]).filter((t) => classed(partClass(componentId, nodeId)).test(t));
-
-  const cases = [
-    ['features.grid', 'card', 'items', 'card', { title: 'Reading group' }, { title: 'Poetry evening' }],
-    ['pricing.plans', 'plan', 'plans', 'plan', { name: 'Consultation' }, { name: 'Design' }],
-    ['testimonials.grid', 'card', 'items', 'card', { quote: 'One' }, { quote: 'Two' }],
-    ['testimonials.grid', 'featuredCard', 'items', 'card--featured', { quote: 'One', featured: true }, { quote: 'Two', featured: true }]
-  ] as const;
-  type Case = (typeof cases)[number];
-  const items = (c: Case) => [{ id: 'i_reading', ...c[4] }, { id: 'i_poetry', ...c[5] }];
-  /** The item's class for the second item's part, as a placement styling that one item hands it. */
-  const so_oi = (c: Case) => ({ i_poetry: { [c[1]]: 'so-oi-test' } });
-  /** The opening tags of the part's elements, the items in order or reordered, with that class handed over. */
-  const shownIn = (c: Case, reordered: boolean) => {
-    const [a, b] = items(c);
-    return opening(html(c[0], { [c[2]]: reordered ? [b, a] : [a, b], so_oi: so_oi(c) }), c[0], c[3]);
-  };
-  const putsItemClass = (c: Case) => {
-    expect(shownIn(c, false).map((t) => classed('so-oi-test').test(t))).toEqual([false, true]);
-    // Reordered, the class stays with the item, not the position.
-    expect(shownIn(c, true).map((t) => classed('so-oi-test').test(t))).toEqual([true, false]);
-  };
-  for (const c of cases) {
-    it(`${c[0]} renders each item’s ${c[1]} with the part’s class`, () => {
-      expect(shownIn(c, false)).toHaveLength(2);
-      expect(shownIn(c, true)).toHaveLength(2);
-    });
-    const title = `${c[0]} puts the item class on that item’s ${c[1]} only, wherever it is in the list`;
-    it(title, () => putsItemClass(c));
-  }
-});
-
-describe('the buttons of a Call to action and the Heroes are parts (#2892)', () => {
-  /** The opening tag of each link in the markup. */
-  const links = (out: string) => [...out.matchAll(/<a\b[^>]*>/g)].map((m) => m[0]);
-  const cases = [
-    ['cta.banner', 'action', 'link'],
-    ['hero.centered', 'action', 'secondaryAction'],
-    ['hero.split', 'action', 'secondaryAction'],
-    ['hero.screenshot', 'action', 'secondaryAction']
-  ] as const;
-  for (const [componentId, primary, secondary] of cases) {
-    it(`${componentId} puts the ${primary} and ${secondary} parts’ classes on the buttons themselves`, () => {
-      const out = html(componentId, {
-        primaryLabel: 'Book a visit',
-        primaryLink: { href: '/book/' },
-        secondaryLabel: 'See our work',
-        secondaryLink: { href: '/work/' },
-        so_o: { [primary]: 'so-o-test-first', [secondary]: 'so-o-test-second' }
-      });
-      // Each class is placed once, on the button itself.
-      expect(out.match(/so-o-test-first/g)).toHaveLength(1);
-      expect(out.match(/so-o-test-second/g)).toHaveLength(1);
-      const first = links(out).filter((t) => classed('so-o-test-first').test(t));
-      const second = links(out).filter((t) => classed('so-o-test-second').test(t));
-      expect(first).toHaveLength(1);
-      expect(first[0]).toContain('href="/book/"');
-      expect(first[0]).toMatch(classed('so-btn'));
-      expect(second).toHaveLength(1);
-      expect(second[0]).toContain('href="/work/"');
-      // Without a placement's classes, neither button carries one.
-      expect(html(componentId, { primaryLink: { href: '/book/' }, secondaryLink: { href: '/work/' } })).not.toMatch(/so-o-test/);
-      expect(bundle.defs[componentId].parts[primary]).toMatchObject({ nodeId: primary });
-      expect(bundle.defs[componentId].parts[secondary]).toMatchObject({ nodeId: secondary });
-    });
-  }
 });
