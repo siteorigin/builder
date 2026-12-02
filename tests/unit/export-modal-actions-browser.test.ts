@@ -2602,6 +2602,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
     expect(await outcome.innerText()).toContain('Your website is live on Web server.');
     expect(await outcome.getByTestId('publish-backup').innerText()).toContain('The 2 files it replaced were backed up first, to /data/web-server-backups/ftp.example.com-20261201-090000Z-abcdef.');
+    // No own-domain step: a web server has no domain screen, and its address is the one typed into its form (#3287).
+    const next = page.getByTestId('publish-next');
+    expect(await next.getByRole('listitem').allInnerTexts()).toEqual([expect.stringContaining('Look through the live site'), expect.stringContaining('Share your website’s address')]);
+    expect(await next.innerText()).not.toContain('own domain');
+    expect(await next.getByRole('button', { name: 'Set the website’s address in Site settings' }).count()).toBe(0);
   });
 
   it('browses the server’s folders from the account’s home, asks about its identity first, and saves the folder and the identity accepted (#2660)', async () => {
