@@ -165,11 +165,16 @@ export function getShopifyCart() {
 const START = Object.freeze({ ready: false, cart: null, pending: 0, stale: false, checkingOut: false, notice: null, revision: 0 });
 const NOT_YET = Object.freeze({ ok: false, reason: 'failed', messages: [] });
 
-/** Where the browser keeps the cart's ID: in its storage, or for this page alone where storage is refused. */
+/**
+ * Where the browser keeps the cart's ID: in its storage, or for this page alone where storage is refused, or once it
+ * refuses a change (full), so the page never goes back to an ID it has moved on from.
+ */
 function storedId(key) {
 	let kept = null;
+	let own = false;
 	return {
 		get() {
+			if (own) return kept;
 			try {
 				return localStorage.getItem(key);
 			} catch {
@@ -181,7 +186,7 @@ function storedId(key) {
 			try {
 				localStorage.setItem(key, id);
 			} catch {
-				// Storage the browser refuses: the cart lasts for this page.
+				own = true;
 			}
 		},
 		clear() {
@@ -189,7 +194,48 @@ function storedId(key) {
 			try {
 				localStorage.removeItem(key);
 			} catch {
-				// As above.
+				own = true;
+			}
+		}
+	};
+}
+
+/**
+ * How the website's tabs keep to one cart: each piece of the cart's work runs while no other tab runs one (a Web
+ * Lock, where the browser has them), and a change leaves a mark in the browser's storage, a random word with nothing
+ * of the cart in it. Another tab sees the mark change (the storage event) and reads the cart again, and a tab about to
+ * change the cart reads it first when the mark is not the one it last saw.
+ */
+function tabs(key) {
+	const MARK = key + ':changed';
+	const mark = () => {
+		try {
+			return localStorage.getItem(MARK);
+		} catch {
+			return null;
+		}
+	};
+	let seen = mark();
+	const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+	return {
+		mark: MARK,
+		exclusive: locks ? (work) => locks.request(key, work) : undefined,
+		changedElsewhere: () => mark() !== seen,
+		/** Wraps the cart's runner: a change leaves a new mark, and a reading means this tab has seen the latest. */
+		wrap: (run) => async (command) => {
+			const changes = command.type !== 'read' && command.type !== 'checkout';
+			const before = mark();
+			try {
+				return await run(command);
+			} finally {
+				if (changes) {
+					seen = Math.random().toString(36).slice(2);
+					try {
+						localStorage.setItem(MARK, seen);
+					} catch {
+						// No storage: the tab keeps to itself.
+					}
+				} else seen = before;
 			}
 		}
 	};
@@ -250,6 +296,8 @@ export function provideShopifyCart(config) {
 		changeQuantity: (lineId, delta) => call((c) => c.changeQuantity(lineId, delta)),
 		remove: (lineId) => call((c) => c.remove(lineId)),
 		setDiscountCodes: (codes) => call((c) => c.setDiscountCodes(codes)),
+		applyDiscountCode: (code) => call((c) => c.applyDiscountCode(code)),
+		removeDiscountCode: (code) => call((c) => c.removeDiscountCode(code)),
 		setBuyerIdentity: (identity) => call((c) => c.setBuyerIdentity(identity)),
 		refresh: () => call((c) => c.refresh()),
 		checkout: () => call((c) => c.checkout()),
@@ -265,14 +313,15 @@ export function provideShopifyCart(config) {
 		const run = config.endpoint
 			? endpointRunner(config.endpoint)
 			: cartService(createStorefrontClient(config.connection), storedId(config.storageKey), { connection: config.connection, siteHost: location.hostname });
-		controller = cartController({ run, checkout: config.checkout, navigate: (url) => location.assign(url) });
+		const shared = tabs(config.storageKey);
+		controller = cartController({ run: shared.wrap(run), checkout: config.checkout, navigate: (url) => location.assign(url), exclusive: shared.exclusive, changedElsewhere: shared.changedElsewhere });
 		const own = controller;
 		const stop = own.subscribe((s) => (state = s));
 		own.restore();
-		// The cart changed in another tab of the site (a static website's storage says so), or the buyer comes back to
-		// this one: read it again.
+		// The cart changed in another tab of the site (its mark, or a static website's cart ID, changed in storage), or
+		// the buyer comes back to this one: read it again.
 		const stored = (event) => {
-			if (event.key !== null && event.key !== config.storageKey) return;
+			if (event.key !== null && event.key !== shared.mark && event.key !== config.storageKey) return;
 			try {
 				if (event.storageArea !== localStorage) return;
 			} catch {
@@ -287,7 +336,7 @@ export function provideShopifyCart(config) {
 		const returned = (event) => {
 			if (event.persisted) own.resume();
 		};
-		if (!config.endpoint) addEventListener('storage', stored);
+		addEventListener('storage', stored);
 		document.addEventListener('visibilitychange', shown);
 		addEventListener('pageshow', returned);
 		return () => {
@@ -406,8 +455,9 @@ const CLOSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stro
 /**
  * The drawer: a modal dialog the header's Cart button opens, which keeps focus inside it while open (the browser's own
  * modal dialog), closes with Escape, the close button or a press outside it, and gives focus back to what opened it.
- * What the cart says goes to one live region, always on the page, so a buyer adding from a product hears it with the
- * drawer closed. Its contents are drawn only while it is open.
+ * What the cart says goes to one live region: the page's while the drawer is closed, so a buyer adding from a product
+ * hears it, and the drawer's own while it is open (the rest of the page is out of reach then). Its contents are drawn
+ * only while it is open.
  */
 export function cartDrawerSvelte(): string {
   return `<script>
@@ -429,14 +479,22 @@ export function cartDrawerSvelte(): string {
 		} else if (!cart.isOpen && dialog.open) dialog.close();
 	});
 	function closed() {
+		// The close of a drawer opened again meanwhile (an add that opens it) is not the buyer's: it stays open.
+		if (dialog.open) return;
 		cart.hide();
 		const back = opener && opener.isConnected ? opener : document.querySelector('.so-cart-button');
 		opener = null;
 		back?.focus?.();
 	}
-	// A press on the backdrop, outside the panel, closes it.
+	// A press on the backdrop, outside the panel, closes it: one that starts there and ends there, never a drag out of
+	// the panel.
+	let pressedOutside = false;
+	const pressed = (event) => {
+		pressedOutside = event.target === dialog;
+	};
 	const outside = (event) => {
-		if (event.target === dialog) cart.hide();
+		if (event.target === dialog && pressedOutside) cart.hide();
+		pressedOutside = false;
 	};
 	// Another page closes it; the cart stays as it is.
 	afterNavigate(() => cart.hide());
@@ -453,8 +511,9 @@ export function cartDrawerSvelte(): string {
 	});
 </script>
 
-<p class="so-visually-hidden" role="status">{said}</p>
-<dialog bind:this={dialog} id="${CART_DRAWER_ID}" class="so-cart-drawer" aria-labelledby="${CART_DRAWER_ID}-title" onclose={closed} onclick={outside}>
+<p class="so-visually-hidden" role="status">{cart.isOpen ? '' : said}</p>
+<dialog bind:this={dialog} id="${CART_DRAWER_ID}" class="so-cart-drawer" aria-labelledby="${CART_DRAWER_ID}-title" onclose={closed} onpointerdown={pressed} onclick={outside}>
+	<p class="so-visually-hidden" role="status">{cart.isOpen ? said : ''}</p>
 	<div class="so-cart-drawer__panel">
 		<div class="so-cart-drawer__head">
 			<h2 id="${CART_DRAWER_ID}-title" class="so-cart-drawer__title">{text().cart}</h2>
@@ -498,22 +557,23 @@ export function cartContentsSvelte(): string {
 	}
 	const named = (line) => (line.variantTitle ? line.productTitle + ' (' + line.variantTitle + ')' : line.productTitle);
 	let code = $state('');
+	// Each code is added to, or taken from, the codes the cart has when its turn comes, so quick changes keep each other.
 	async function apply(event) {
 		event.preventDefault();
-		const typed = code.trim();
-		if (!typed || !view) return;
-		const codes = view.discountCodes.map((d) => d.code).filter((c) => c.toLowerCase() !== typed.toLowerCase());
-		const outcome = await cart.setDiscountCodes([...codes, typed]);
-		if (outcome.ok) code = '';
+		const sent = code;
+		if (!sent.trim()) return;
+		const outcome = await cart.applyDiscountCode(sent);
+		// Only the code sent is cleared: one typed meanwhile stays.
+		if (outcome.ok && code === sent) code = '';
 	}
-	const drop = (gone) => cart.setDiscountCodes(view.discountCodes.map((d) => d.code).filter((c) => c !== gone));
+	const drop = (gone) => cart.removeDiscountCode(gone);
 </script>
 
 <div class="so-cart" aria-busy={cart.state.pending > 0}>
 	{#if notice}
 		<p class="so-cart__notice">{notice}</p>
 	{/if}
-	{#if cart.state.stale}
+	{#if cart.state.stale || (view && !view.complete)}
 		<button type="button" class="so-cart__retry" onclick={() => cart.refresh()}>{text().cartRetry}</button>
 	{/if}
 	{#if !cart.state.ready}
@@ -630,20 +690,53 @@ export const trailingSlash = 'never';
 
 const CONNECTION = ${JSON.stringify(connection)};
 const COOKIE = ${JSON.stringify(cartCookieName(state))};
-/** The largest command, in characters. */
+/** The largest command, in bytes. */
 const MAX_BODY = 16384;
+/** How long one command may take: less than the page waits (20 seconds), so its next reading starts after this ends. */
+const DEADLINE = 15000;
 /** How long the cookie lasts after the cart's last change: as long as Shopify keeps a cart. */
 const MAX_AGE = 60 * 60 * 24 * 30;
 const HEADERS = { 'cache-control': 'private, no-store' };
 
 const refuse = (status, error) => json({ error }, { status, headers: HEADERS });
 
+/** The request's body as text, read no further than MAX_BODY bytes: null when it is longer. */
+async function body(request) {
+	if (Number(request.headers.get('content-length')) > MAX_BODY) return null;
+	if (!request.body) return '';
+	const reader = request.body.getReader();
+	const chunks = [];
+	let size = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		size += value.byteLength;
+		if (size > MAX_BODY) {
+			reader.cancel().catch(() => {});
+			return null;
+		}
+		chunks.push(value);
+	}
+	const all = new Uint8Array(size);
+	let at = 0;
+	for (const c of chunks) {
+		all.set(c, at);
+		at += c.byteLength;
+	}
+	return new TextDecoder().decode(all);
+}
+
 export async function POST({ request, cookies, url }) {
 	// A page of this website alone: a request from another site never changes the buyer's cart.
 	if (request.headers.get('origin') !== url.origin) return refuse(403, 'origin');
 	if (!/^application\\/json(;|$)/.test(request.headers.get('content-type') ?? '')) return refuse(415, 'type');
-	const text = await request.text();
-	if (text.length > MAX_BODY) return refuse(413, 'size');
+	let text;
+	try {
+		text = await body(request);
+	} catch {
+		return refuse(400, 'body');
+	}
+	if (text === null) return refuse(413, 'size');
 	let command = null;
 	try {
 		command = parseCartCommand(JSON.parse(text));
@@ -659,10 +752,11 @@ export async function POST({ request, cookies, url }) {
 	};
 	const run = cartService(createStorefrontClient(CONNECTION), ids, { connection: CONNECTION, siteHost: url.hostname });
 	try {
-		return json(await run(command), { headers: HEADERS });
+		return json(await run(command, AbortSignal.timeout(DEADLINE)), { headers: HEADERS });
 	} catch (e) {
 		// What kind of failure it was, and nothing of the cart: the page decides whether the change may have been made.
-		return refuse(502, e instanceof StorefrontError ? e.kind : 'server');
+		// One cut short at the deadline may have been made, as one whose answer never came.
+		return refuse(502, e instanceof StorefrontError ? (e.kind === 'aborted' ? 'timeout' : e.kind) : 'server');
 	}
 }
 `;

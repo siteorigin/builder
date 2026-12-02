@@ -19,7 +19,7 @@
  * This file is copied into the website as it is (src/lib/siteorigin/shopify/), so it imports nothing outside its folder.
  */
 import type { CartBuyerIdentityInput, Cart, CartLine, CartMutationResult, SelectedOption, ShopifyImage } from './operations';
-import type { ShopifyConnection } from './connection';
+import { SHOPIFY_COUNTRIES, type ShopifyConnection } from './connection';
 import type { StorefrontClient } from './client';
 import type { MoneyV2 } from './money';
 import { isShopifyGid } from './gid';
@@ -139,7 +139,7 @@ export function parseCartCommand(input: unknown): CartCommand | null {
     case 'buyer': {
       const b = input.buyerIdentity;
       if (!hasOnly(input, ['type', 'buyerIdentity']) || !isRecord(b) || !hasOnly(b, ['countryCode'])) return null;
-      if (b.countryCode !== undefined && (typeof b.countryCode !== 'string' || !/^[A-Z]{2}$/.test(b.countryCode))) return null;
+      if (b.countryCode !== undefined && (typeof b.countryCode !== 'string' || !SHOPIFY_COUNTRIES.has(b.countryCode))) return null;
       return { type: 'buyer', buyerIdentity: b.countryCode === undefined ? {} : { countryCode: b.countryCode } };
     }
     default:
@@ -167,8 +167,8 @@ export interface CartServiceOptions {
 /** The most pages of lines read for one answer (50 lines each): 1,000 lines. */
 const MAX_LINE_PAGES = 20;
 
-/** A cart's ID, as a cart's own text can hold it: anything a message carries is taken out. */
-const CART_GID = /gid:\/\/shopify\/Cart\/[^\s"'<>]*/g;
+/** A cart's ID, as a cart's own text can hold it, plain or in an address's encoding: anything a message carries is taken out. */
+const CART_GID = /gid(?::|%3A)(?:\/|%2F){2}shopify(?:\/|%2F)Cart(?:\/|%2F)[^\s"'<>]*/gi;
 
 /** Shopify's words, without a cart ID in them, cut to a length a buyer reads. */
 const safeText = (text: unknown): string => (typeof text === 'string' ? text.replace(CART_GID, '').replace(/\s+/g, ' ').trim().slice(0, 300) : '');
@@ -211,12 +211,23 @@ export function cartView(cart: Cart, lines: CartLine[] = cart.lines.nodes, compl
   };
 }
 
+/** A host as one name to compare: lower case, its ASCII form, no trailing dot; null when it is not a host. */
+function hostName(host: string | null | undefined): string | null {
+  if (!host || /[\s/\\?#@:]/.test(host)) return null;
+  try {
+    return new URL(`https://${host}`).hostname.replace(/\.$/, '') || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Where to send the buyer to check out, from the address Shopify gave the cart, or null when it is not an address on
  * the store: an https address on the store's own `*.myshopify.com` host or on its primary domain as Shopify named it
- * in the same answer, with no credentials and no port. A store whose primary domain is the website itself (a headless
- * store) has its checkout at its own address, as Shopify advises, so that host is swapped for it. A demo store's
- * checkout is never one to send a buyer to.
+ * in the same answer, with no credentials and no port. A store whose primary domain is the website itself has no
+ * checkout to send the buyer to: Shopify's checkout is not there, and the store's `*.myshopify.com` address sends
+ * them straight back to it. Shopify's way for a store with a website of its own is a checkout subdomain set as the
+ * primary domain (checkout.example.com), which is followed. A demo store's checkout is never one to send a buyer to.
  */
 export function checkoutDestination(url: string, connection: Pick<ShopifyConnection, 'mode' | 'shopDomain'>, primaryDomain: string | null, siteHost?: string | null): string | null {
   if (connection.mode !== 'live') return null;
@@ -227,12 +238,11 @@ export function checkoutDestination(url: string, connection: Pick<ShopifyConnect
     return null;
   }
   if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
-  const host = u.hostname.toLowerCase();
-  const primary = primaryDomain ? primaryDomain.toLowerCase() : null;
-  const own = connection.shopDomain.toLowerCase();
-  if (host === own) return u.href;
-  if (!primary || host !== primary) return null;
-  if (siteHost && host === siteHost.toLowerCase()) u.hostname = own;
+  const host = hostName(u.hostname);
+  if (!host) return null;
+  if (host === hostName(connection.shopDomain)) return u.href;
+  const primary = hostName(primaryDomain);
+  if (!primary || host !== primary || primary === hostName(siteHost)) return null;
   return u.href;
 }
 
@@ -263,7 +273,8 @@ export function cartService(client: StorefrontClient, ids: CartIdStore, opts: Ca
         complete = false;
         break;
       }
-      if (!next) {
+      // A cart gone, or changed since its first page was read, is not one cart across its pages.
+      if (!next || next.updatedAt !== cart.updatedAt) {
         complete = false;
         break;
       }
@@ -296,9 +307,12 @@ export function cartService(client: StorefrontClient, ids: CartIdStore, opts: Ca
     return cart ? { ...r, cart } : null;
   }
 
-  /** A change to the cart with this ID, or `none(true)` when Shopify no longer has it. */
+  /**
+   * A change to the cart with this ID, or `none(true)` when Shopify no longer has it, or its ID is gone (forgotten in
+   * another tab, or its cookie ran out): a change to a cart is never made to none, or to another.
+   */
   async function change(id: string | null, send: (id: string) => Promise<CartMutationResult>, signal?: AbortSignal): Promise<CartResponse> {
-    if (!id) return none();
+    if (!id) return none(true);
     const r = await withCart(id, await send(id), signal);
     if (!r) {
       ids.clear();
@@ -338,7 +352,7 @@ export function cartService(client: StorefrontClient, ids: CartIdStore, opts: Ca
       case 'buyer':
         return change(id, (cart) => client.setBuyerIdentity(cart, command.buyerIdentity as CartBuyerIdentityInput, o), signal);
       case 'checkout': {
-        if (!id) return none();
+        if (!id) return none(true);
         const checkout = await client.getCheckout(id, o);
         if (!checkout) {
           ids.clear();
@@ -387,7 +401,7 @@ export interface CartState {
 /** How a change the buyer asked for came out. */
 export type CartOutcome =
   | { ok: true; warnings: string[] }
-  | { ok: false; reason: 'refused' | 'unconfirmed' | 'failed' | 'expired' | 'invalid' | 'demo' | 'preview'; messages: string[] };
+  | { ok: false; reason: 'refused' | 'unconfirmed' | 'failed' | 'expired' | 'invalid' | 'checking-out' | 'demo' | 'preview'; messages: string[] };
 
 /** How checkout goes: to Shopify's, a demo store's simulated one, or none in the editor's preview. */
 export type CheckoutMode = 'live' | 'demo' | 'preview';
@@ -397,6 +411,13 @@ export interface CartControllerOptions {
   checkout: CheckoutMode;
   /** Sends the whole page to the checkout address (`location.assign`). */
   navigate?: (url: string) => void;
+  /**
+   * Runs one piece of the cart's work while no other tab of the website runs one (a Web Lock), where the browser can:
+   * two tabs never make two carts, or change the same line at once.
+   */
+  exclusive?: <T>(work: () => Promise<T>) => Promise<T>;
+  /** Whether another tab changed the cart since this one last read it: a change then waits for a fresh reading. */
+  changedElsewhere?: () => boolean;
 }
 
 /** A failure that leaves it unknown whether Shopify made the change: the request may have arrived. */
@@ -407,12 +428,21 @@ const held = (cart: CartView | null, merchandiseId: string) => (cart ? cart.line
 const lineOf = (cart: CartView | null, id: string) => cart?.lines.find((l) => l.id === id) ?? null;
 const sameCodes = (a: string[], b: string[]) => a.length === b.length && a.every((c) => b.some((d) => d.toLowerCase() === c.toLowerCase()));
 
+/** Discount codes as the buyer gave them, each once and trimmed; null when there are too many, or one is too long. */
+function codesOf(codes: unknown): string[] | null {
+  const wanted = [...new Set((Array.isArray(codes) ? codes : []).map((c) => (typeof c === 'string' ? c.trim() : '')).filter(Boolean))];
+  return wanted.length > MAX_CODES || wanted.some((c) => c.length > MAX_CODE) ? null : wanted;
+}
+
+const INVALID: CartOutcome = Object.freeze({ ok: false, reason: 'invalid', messages: [] });
+const CHECKING_OUT: CartOutcome = Object.freeze({ ok: false, reason: 'checking-out', messages: [] });
+
 /**
  * The cart for one page of the website: its state, which the page shows, and the changes the buyer makes, each sent
  * once the change before it has its answer. A change is worked out when its turn comes, from the cart as it is then: a
  * second press of + adds to the quantity the first press left. A change Shopify refused leaves the cart as Shopify
  * answered it; one whose answer never came is checked by reading the cart again, and is only sent again where sending
- * it twice cannot add twice.
+ * it twice cannot add twice. Once checkout starts, no change is taken until the buyer is back.
  */
 export function cartController(opts: CartControllerOptions) {
   let state: CartState = { ready: false, cart: null, pending: 0, stale: false, checkingOut: false, notice: null, revision: 0 };
@@ -423,8 +453,20 @@ export function cartController(opts: CartControllerOptions) {
   function set(patch: Partial<CartState>) {
     if (disposed) return;
     state = { ...state, ...patch, revision: state.revision + 1 };
-    for (const l of listeners) l(state);
+    for (const l of listeners) {
+      try {
+        l(state);
+      } catch (e) {
+        // A listener's failure is its own: the cart's bookkeeping goes on, and the error still reaches the page.
+        queueMicrotask(() => {
+          throw e;
+        });
+      }
+    }
   }
+
+  /** The notice a fresh reading keeps: the last one, unless it said the cart was not wholly read. */
+  const kept = () => (state.notice?.kind === 'incomplete' ? null : state.notice);
 
   /** Takes in the service's answer: the cart, and that a cart which expired was replaced or forgotten. */
   function take(r: CartResponse, notice: CartNotice | null): CartNotice | null {
@@ -433,26 +475,36 @@ export function cartController(opts: CartControllerOptions) {
     return told;
   }
 
-  /** Queues `work`: it runs once every change before it has its answer, and the queue goes on whatever it comes to. */
-  function queue<T>(work: () => Promise<T>): Promise<T> {
-    set({ pending: state.pending + 1 });
-    const done = tail.then(work);
+  /** Reads the cart again; null when it cannot be read either. */
+  async function reread(): Promise<CartResponse | null> {
+    try {
+      const r = await opts.run({ type: 'read' });
+      take(r, kept());
+      return r;
+    } catch {
+      set({ stale: true });
+      return null;
+    }
+  }
+
+  /**
+   * Queues `work`: it runs once every change before it has its answer (and, with `exclusive`, while no other tab runs
+   * any), and the queue goes on whatever it comes to. A change waits for a fresh reading when another tab changed the
+   * cart; a reading (`reads`) needs none.
+   */
+  function queue<T>(work: () => Promise<T>, reads = false): Promise<T> {
+    const step = async () => {
+      if (!reads && opts.changedElsewhere?.()) await reread();
+      return work();
+    };
+    const done = tail.then(() => (opts.exclusive ? opts.exclusive(step) : step()));
     tail = done.then(
       () => undefined,
       () => undefined
     );
+    // Counted once the work is in line, so a listener that queues more on hearing of it queues behind it.
+    set({ pending: state.pending + 1 });
     return done.finally(() => set({ pending: state.pending - 1 }));
-  }
-
-  /** Reads the cart again; false when it cannot be read either. */
-  async function reread(): Promise<boolean> {
-    try {
-      take(await opts.run({ type: 'read' }), state.notice);
-      return true;
-    } catch {
-      set({ stale: true });
-      return false;
-    }
   }
 
   /** A change that did not happen; the buyer is told, unless it was never one to send (`invalid`). */
@@ -464,7 +516,8 @@ export function cartController(opts: CartControllerOptions) {
   /**
    * Sends a change and settles how it came out: refused, made (with any warnings), or, when its answer never came,
    * whatever reading the cart again shows (`landed` says whether it shows the change made). `again` sends it once
-   * more when the reading shows it was not, for a change that cannot add twice.
+   * more when the reading shows it was not, for a change that cannot add twice. Only a whole cart shows that: a line
+   * on a page that could not be read is not a line taken out. A cart found gone took the change with it.
    */
   async function send(command: CartCommand, done: CartNotice, landed: (cart: CartView | null) => boolean, again: boolean): Promise<CartOutcome> {
     for (let attempt = 0; ; attempt++) {
@@ -473,8 +526,11 @@ export function cartController(opts: CartControllerOptions) {
         r = await opts.run(command);
       } catch (e) {
         if (!isUnconfirmed(e)) return failed('failed');
-        if (!(await reread())) return failed('unconfirmed');
-        if (landed(state.cart)) {
+        const seen = await reread();
+        if (!seen) return failed('unconfirmed');
+        if (seen.expired && command.type !== 'add') return { ok: false, reason: 'expired', messages: [] };
+        if (seen.cart && !seen.cart.complete) return failed('unconfirmed');
+        if (landed(seen.cart)) {
           set({ notice: done });
           return { ok: true, warnings: [] };
         }
@@ -498,6 +554,7 @@ export function cartController(opts: CartControllerOptions) {
 
   /** A line's new quantity, sent as itself (0 takes the line out); not sent when the line is no longer in the cart. */
   function setLine(id: string, quantity: () => number | null): Promise<CartOutcome> {
+    if (state.checkingOut) return Promise.resolve(CHECKING_OUT);
     return queue(async () => {
       const q = quantity();
       if (q === null || !lineOf(state.cart, id)) return failed('invalid');
@@ -507,17 +564,46 @@ export function cartController(opts: CartControllerOptions) {
     });
   }
 
-  /** Reads the cart again, after every change asked for before it. */
-  function refresh(): Promise<CartOutcome> {
+  /**
+   * Changes the cart's discount codes to what `next` makes of them when the change's turn comes (null: none to send).
+   * Whether each applies is Shopify's to say: the notice names the codes it took and those it did not, unless Shopify
+   * said more of them itself, or the cart was not wholly read.
+   */
+  function discounts(next: (codes: string[]) => string[] | null): Promise<CartOutcome> {
+    if (state.checkingOut) return Promise.resolve(CHECKING_OUT);
     return queue(async () => {
+      if (!state.cart) return failed('invalid');
+      const wanted = next(state.cart.discountCodes.map((d) => d.code));
+      if (!wanted) return failed('invalid');
+      const outcome = await send({ type: 'discounts', codes: wanted }, { kind: 'updated' }, (cart) => !!cart && sameCodes(wanted, cart.discountCodes.map((d) => d.code)), true);
+      if (!outcome.ok || !wanted.length) return outcome;
+      // Each code the buyer gave, as Shopify says of it: a code it does not list, or lists as not applicable, did not apply.
+      const listed = state.cart?.discountCodes ?? [];
+      const applies = (c: string) => listed.some((d) => d.code.toLowerCase() === c.toLowerCase() && d.applicable);
+      const refused = wanted.filter((c) => !applies(c));
+      if (state.notice?.kind === 'updated') set({ notice: refused.length ? { kind: 'discount-refused', codes: refused } : { kind: 'discount-applied', codes: wanted } });
+      return refused.length ? { ok: false, reason: 'refused', messages: outcome.warnings } : outcome;
+    });
+  }
+
+  /** The reading waiting for its turn, which another asked for meanwhile joins. */
+  let waiting: Promise<CartOutcome> | null = null;
+
+  /** Reads the cart again, after every change asked for before it. Readings asked for together are one. */
+  function refresh(): Promise<CartOutcome> {
+    if (waiting) return waiting;
+    const reading = queue(async (): Promise<CartOutcome> => {
+      waiting = null;
       try {
-        take(await opts.run({ type: 'read' }), null);
+        take(await opts.run({ type: 'read' }), kept());
         return { ok: true, warnings: [] };
       } catch {
         set({ ready: true, stale: true });
         return { ok: false, reason: 'failed', messages: [] };
       }
-    });
+    }, true);
+    waiting = reading;
+    return reading;
   }
 
   let restored: Promise<CartOutcome> | null = null;
@@ -543,23 +629,26 @@ export function cartController(opts: CartControllerOptions) {
 
     /** Adds `quantity` of a variant (a ProductVariant ID), making the cart with it when there is none yet. */
     add(merchandiseId: string, quantity = 1): Promise<CartOutcome> {
-      if (!isShopifyGid(merchandiseId, 'ProductVariant') || !isQuantity(quantity, 1)) return Promise.resolve({ ok: false, reason: 'invalid', messages: [] });
+      if (!isShopifyGid(merchandiseId, 'ProductVariant') || !isQuantity(quantity, 1)) return Promise.resolve(INVALID);
+      if (state.checkingOut) return Promise.resolve(CHECKING_OUT);
       return queue(async () => {
-        const before = held(state.cart, merchandiseId);
+        // What the cart held before, when the cart shown is Shopify's: with a reading that failed there is nothing to
+        // compare with, so an answer that never came is never taken for the add made.
+        const before = state.ready && !state.stale ? held(state.cart, merchandiseId) : null;
         // Never sent twice: a reading that shows it missing may come before the change itself lands.
-        return send({ type: 'add', lines: [{ merchandiseId, quantity }] }, { kind: 'added' }, (cart) => held(cart, merchandiseId) >= before + quantity, false);
+        return send({ type: 'add', lines: [{ merchandiseId, quantity }] }, { kind: 'added' }, (cart) => before !== null && held(cart, merchandiseId) >= before + quantity, false);
       });
     },
 
     /** Sets a line's quantity; 0 takes it out. */
     setQuantity(lineId: string, quantity: number): Promise<CartOutcome> {
-      if (!isQuantity(quantity, 0)) return Promise.resolve({ ok: false, reason: 'invalid', messages: [] });
+      if (!isQuantity(quantity, 0)) return Promise.resolve(INVALID);
       return setLine(lineId, () => quantity);
     },
 
     /** Changes a line's quantity by `delta` from what it is when the change's turn comes. */
     changeQuantity(lineId: string, delta: number): Promise<CartOutcome> {
-      if (!Number.isInteger(delta) || delta === 0) return Promise.resolve({ ok: false, reason: 'invalid', messages: [] });
+      if (!Number.isInteger(delta) || delta === 0) return Promise.resolve(INVALID);
       return setLine(lineId, () => {
         const line = lineOf(state.cart, lineId);
         return line ? line.quantity + delta : null;
@@ -570,30 +659,31 @@ export function cartController(opts: CartControllerOptions) {
       return setLine(lineId, () => 0);
     },
 
-    /**
-     * Replaces the cart's discount codes with `codes` (none removes them all). Whether each applies is Shopify's to say:
-     * the notice names the codes it took and those it did not.
-     */
+    /** Replaces the cart's discount codes with `codes` (none removes them all). */
     setDiscountCodes(codes: string[]): Promise<CartOutcome> {
-      const wanted = [...new Set((Array.isArray(codes) ? codes : []).map((c) => (typeof c === 'string' ? c.trim() : '')).filter(Boolean))];
-      if (wanted.length > MAX_CODES || wanted.some((c) => c.length > MAX_CODE)) return Promise.resolve({ ok: false, reason: 'invalid', messages: [] });
-      return queue(async () => {
-        if (!state.cart) return failed('invalid');
-        const outcome = await send({ type: 'discounts', codes: wanted }, { kind: 'updated' }, (cart) => !!cart && sameCodes(wanted, cart.discountCodes.map((d) => d.code)), true);
-        if (!outcome.ok || !wanted.length) return outcome;
-        // Each code the buyer gave, as Shopify says of it: a code it does not list, or lists as not applicable, did not apply.
-        const listed = state.cart?.discountCodes ?? [];
-        const applies = (c: string) => listed.some((d) => d.code.toLowerCase() === c.toLowerCase() && d.applicable);
-        const refused = wanted.filter((c) => !applies(c));
-        set({ notice: refused.length ? { kind: 'discount-refused', codes: refused } : { kind: 'discount-applied', codes: wanted } });
-        return refused.length ? { ok: false, reason: 'refused', messages: [] } : outcome;
-      });
+      const wanted = codesOf(codes);
+      if (!wanted) return Promise.resolve(INVALID);
+      return discounts(() => wanted);
+    },
+
+    /** Adds a discount code to those the cart has when the change's turn comes. */
+    applyDiscountCode(code: string): Promise<CartOutcome> {
+      const c = typeof code === 'string' ? code.trim() : '';
+      if (!c || c.length > MAX_CODE) return Promise.resolve(INVALID);
+      return discounts((now) => codesOf([...now.filter((d) => d.toLowerCase() !== c.toLowerCase()), c]));
+    },
+
+    /** Takes a discount code off, from those the cart has when the change's turn comes. */
+    removeDiscountCode(code: string): Promise<CartOutcome> {
+      if (typeof code !== 'string' || !code) return Promise.resolve(INVALID);
+      return discounts((now) => now.filter((d) => d !== code));
     },
 
     /** Sets the buyer's country, for prices and checkout in it. Never their email or phone: those are checkout's. */
     setBuyerIdentity(identity: { countryCode?: string }): Promise<CartOutcome> {
       const command = parseCartCommand({ type: 'buyer', buyerIdentity: identity });
-      if (!command) return Promise.resolve({ ok: false, reason: 'invalid', messages: [] });
+      if (!command) return Promise.resolve(INVALID);
+      if (state.checkingOut) return Promise.resolve(CHECKING_OUT);
       return queue(async () => {
         if (!state.cart) return failed('invalid');
         return send(command, { kind: 'updated' }, (cart) => identity.countryCode === undefined || cart?.countryCode === identity.countryCode, true);
@@ -602,11 +692,11 @@ export function cartController(opts: CartControllerOptions) {
 
     /**
      * Sends the buyer to Shopify's checkout, once every change before it has its answer: the cart and its checkout
-     * address are read afresh, and only an address on the store itself is followed (checkoutDestination). A demo
-     * store's checkout and the editor's preview say so instead.
+     * address are read afresh, and only an address on the store itself is followed (checkoutDestination). No change is
+     * taken from then on, so none can be left behind. A demo store's checkout and the editor's preview say so instead.
      */
     checkout(): Promise<CartOutcome> {
-      if (state.checkingOut) return Promise.resolve({ ok: false, reason: 'invalid', messages: [] });
+      if (state.checkingOut) return Promise.resolve(INVALID);
       if (opts.checkout !== 'live') {
         set({ notice: { kind: opts.checkout === 'demo' ? 'demo-checkout' : 'preview-checkout' } });
         return Promise.resolve({ ok: false, reason: opts.checkout, messages: [] });
@@ -630,7 +720,12 @@ export function cartController(opts: CartControllerOptions) {
           return failed('failed', r.cart && !r.cart.complete ? 'incomplete' : 'checkout-failed');
         }
         // The page stays held (checkingOut) while the browser leaves it.
-        opts.navigate(r.checkoutUrl);
+        try {
+          opts.navigate(r.checkoutUrl);
+        } catch {
+          set({ checkingOut: false });
+          return failed('failed', 'checkout-failed');
+        }
         return { ok: true, warnings: [] };
       });
     },

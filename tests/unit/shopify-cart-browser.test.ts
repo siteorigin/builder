@@ -234,14 +234,20 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
     await browser?.close();
   });
 
-  async function open(store: ReturnType<typeof memoryStorefront>): Promise<{ page: Page; problems: string[] }> {
-    const context = await browser.newContext();
+  /** A page of the website, in a browser of its own, or as another tab of `beside`'s. */
+  async function open(store: ReturnType<typeof memoryStorefront>, beside?: Page): Promise<{ page: Page; problems: string[] }> {
+    const context = beside ? beside.context() : await browser.newContext();
     const page = await context.newPage();
     const problems: string[] = [];
     page.on('console', (m) => {
       if ((m.type() === 'warning' || m.type() === 'error') && !m.text().startsWith('Failed to load resource')) problems.push(m.text());
     });
     page.on('pageerror', (e) => problems.push(e.message));
+    if (beside) {
+      await page.goto(`${ORIGIN}/`);
+      await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
+      return { page, problems };
+    }
     const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="app"></div><script type="module" src="/app.js"></script></body></html>';
     await context.route('**/*', async (route) => {
       const url = new URL(route.request().url());
@@ -319,11 +325,13 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
     try {
       await page.click('#add-ash');
       await settled(page, 2);
-      // Only the cart's ID is kept, under the site's own key.
-      const kept = await page.evaluate(() => Object.entries(localStorage));
-      expect(kept).toHaveLength(1);
-      expect(kept[0][0]).toMatch(/^so-cart:/);
-      expect(kept[0][1]).toBe('gid://shopify/Cart/hl-1?key=secret');
+      // Only the cart's ID is kept, under the site's own key, with the random mark of the last change beside it.
+      const kept = Object.fromEntries(await page.evaluate(() => Object.entries(localStorage)));
+      const key = Object.keys(kept).find((k) => !k.endsWith(':changed'))!;
+      expect(key).toMatch(/^so-cart:/);
+      expect(kept[key]).toBe('gid://shopify/Cart/hl-1?key=secret');
+      expect(Object.keys(kept).sort()).toEqual([key, `${key}:changed`]);
+      expect(kept[`${key}:changed`]).toMatch(/^[0-9a-z]+$/);
       await page.reload();
       await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
       await settled(page, 2);
@@ -337,6 +345,31 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       expect(problems).toEqual([]);
     } finally {
       await page.context().close();
+    }
+  });
+
+  it('keeps one cart across two tabs that add at once, each showing what the other added', async () => {
+    const store = memoryStorefront();
+    const { page: one, problems } = await open(store);
+    try {
+      const { page: two, problems: more } = await open(store, one);
+      await settled(one, 0);
+      await settled(two, 0);
+      await Promise.all([one.click('#add-sand'), two.click('#add-ash')]);
+      await settled(one, 3);
+      await settled(two, 3);
+      expect(store.quantities()).toEqual({ Sand: 1, Ash: 2 });
+      // One cart: the second tab waited for the first, and added to the cart it made.
+      expect(store.ops.filter((op) => op === 'CreateCart')).toHaveLength(1);
+      expect(store.mostAtOnce()).toBe(1);
+      // Only the cart's ID, and the random mark of the last change, are in the browser's storage.
+      const kept = Object.fromEntries(await one.evaluate(() => Object.entries(localStorage)));
+      expect(Object.values(kept)).toContain('gid://shopify/Cart/hl-1?key=secret');
+      expect(Object.keys(kept)).toHaveLength(2);
+      expect(Object.keys(kept).every((k) => k.startsWith('so-cart:'))).toBe(true);
+      expect([...problems, ...more]).toEqual([]);
+    } finally {
+      await one.context().close();
     }
   });
 });

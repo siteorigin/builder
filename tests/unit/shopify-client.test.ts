@@ -444,6 +444,18 @@ describe('carts', () => {
     expect(await c.getCheckout(CART_ID)).toEqual({ url: 'https://shop.example.com/cart/c/1', primaryDomain: 'shop.example.com' });
     expect(await c.getCheckout(CART_ID)).toEqual({ url: 'https://shop.example.com/cart/c/1', primaryDomain: null });
   });
+
+  it('takes an answer without the field Shopify answers in for an invalid one, never for a cart gone or a change made', async () => {
+    const { c, sent } = client([reply('GetCart', { data: {} }), reply('CreateCart', { data: {} }), reply('AddCartLines', { data: { cartLinesAdd: null } }), reply('GetCheckout', { data: { shop: null } })]);
+    expect((await failure(c.getCart(CART_ID))).kind).toBe('invalid-response');
+    expect((await failure(c.createCart({ lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] }))).kind).toBe('invalid-response');
+    expect((await failure(c.addLines(CART_ID, [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }]))).kind).toBe('invalid-response');
+    expect((await failure(c.getCheckout(CART_ID))).kind).toBe('invalid-response');
+    // Each was asked once: none is sent again for it.
+    expect(sent.map((s) => operationName(s.body.query))).toEqual(['GetCart', 'CreateCart', 'AddCartLines', 'GetCheckout']);
+    // The checkout's question names the store's primary domain, so the address can be checked against it.
+    expect(sent[3].body.query).toMatch(/shop\s*\{\s*primaryDomain\s*\{\s*host/);
+  });
 });
 
 describe('failures', () => {

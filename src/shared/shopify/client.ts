@@ -15,6 +15,7 @@ import { marketProblem, type ShopifyConnection, type ShopifyMarket } from './con
 import {
   DOCUMENTS,
   MUTATIONS,
+  operationName,
   type Cart,
   type CartBuyerIdentityInput,
   type CartInput,
@@ -120,8 +121,13 @@ function quantities<L extends { quantity?: number }>(lines: L[], least: number):
   return lines;
 }
 
-function cartResult(payload: unknown): CartMutationResult {
-  const p = (payload && typeof payload === 'object' ? payload : {}) as Partial<CartMutationResult>;
+/**
+ * A change's result, from the field Shopify answers it in. An answer without that field is not Shopify's answer to the
+ * change, so it is never taken for a change made, or for a cart that is gone.
+ */
+function cartResult(operation: string, payload: unknown): CartMutationResult {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !('cart' in payload)) throw new StorefrontError('invalid-response', operation, `Shopify ${operation}: the answer has no result for the change.`);
+  const p = payload as Partial<CartMutationResult>;
   return { cart: p.cart ?? null, userErrors: Array.isArray(p.userErrors) ? p.userErrors : [], warnings: Array.isArray(p.warnings) ? p.warnings : [] };
 }
 
@@ -132,7 +138,7 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
   const context = market ? { country: market.country, language: market.language } : {};
   const run = <T>(name: OperationName, vars: Record<string, unknown>, opts: RequestOptions = {}) =>
     transport<T>({ document: DOCUMENTS[name], variables: variables({ ...vars, ...(name === 'getCheckout' ? {} : context) }), mutation: MUTATIONS.has(name), signal: opts.signal });
-  const mutate = async (name: OperationName, field: string, vars: Record<string, unknown>, opts?: RequestOptions) => cartResult((await run<Record<string, unknown>>(name, vars, opts))[field]);
+  const mutate = async (name: OperationName, field: string, vars: Record<string, unknown>, opts?: RequestOptions) => cartResult(operationName(DOCUMENTS[name]), (await run<Record<string, unknown>>(name, vars, opts))[field]);
 
   return {
     async listProducts(opts = {}) {
@@ -165,7 +171,10 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
       return (await run<{ localization: Localization }>('getLocalization', {}, opts)).localization;
     },
     async getCart(cartId, opts = {}) {
-      return (await run<{ cart: Cart | null }>('getCart', { cartId, linesAfter: opts.linesAfter ?? undefined }, opts)).cart ?? null;
+      const data = await run<{ cart?: Cart | null }>('getCart', { cartId, linesAfter: opts.linesAfter ?? undefined }, opts);
+      // Only Shopify's own \`cart: null\` says the cart is gone: an answer without the field says nothing of it.
+      if (!('cart' in data)) throw new StorefrontError('invalid-response', 'GetCart', 'Shopify GetCart: the answer has no cart field.');
+      return data.cart ?? null;
     },
     createCart: async (input = {}, opts) => mutate('createCart', 'cartCreate', { input: { ...input, ...(input.lines ? { lines: quantities(input.lines, 1) } : {}) } }, opts),
     addLines: async (cartId, lines, opts) => mutate('addLines', 'cartLinesAdd', { cartId, lines: quantities(lines, 1) }, opts),
@@ -175,7 +184,8 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
     applyDiscounts: (cartId, discountCodes, opts) => mutate('applyDiscounts', 'cartDiscountCodesUpdate', { cartId, discountCodes }, opts),
     setBuyerIdentity: (cartId, buyerIdentity, opts) => mutate('setBuyerIdentity', 'cartBuyerIdentityUpdate', { cartId, buyerIdentity }, opts),
     async getCheckout(cartId, opts = {}) {
-      const data = await run<{ cart: { checkoutUrl?: unknown } | null; shop?: { primaryDomain?: { host?: unknown } | null } | null }>('getCheckout', { cartId }, opts);
+      const data = await run<{ cart?: { checkoutUrl?: unknown } | null; shop?: { primaryDomain?: { host?: unknown } | null } | null }>('getCheckout', { cartId }, opts);
+      if (!('cart' in data)) throw new StorefrontError('invalid-response', 'GetCheckout', 'Shopify GetCheckout: the answer has no cart field.');
       const cart = data.cart;
       if (!cart) return null;
       const url = cart.checkoutUrl;
