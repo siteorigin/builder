@@ -208,7 +208,7 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'formNoChoices', label: 'Question without answers', hint: 'Shown on a form with a choice question that has no answers.' },
       { key: 'formChoose', label: 'Dropdown prompt', hint: 'What a dropdown shows until the visitor picks an answer, on a dropdown without a placeholder of its own.' },
       { key: 'formChooseSome', label: 'No answer ticked', hint: 'Shown under a required group of checkboxes when the visitor sends the form without ticking any.' },
-      { key: 'formHoneypot', label: 'Spam trap', hint: 'The label of the hidden field that catches spam robots. Visitors never see it, but some software that fills in forms reads it, so it should tell people to leave the field empty.' }
+      { key: 'formHoneypot', label: 'Spam trap label', hint: 'The label of the hidden field that catches spam robots, on Contact and Signup forms. Visitors never see it, but software that fills in forms can read it, so it asks to leave the field empty.' }
     ]
   },
   {
