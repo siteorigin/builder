@@ -556,3 +556,22 @@ describe('heldHeading', () => {
     expect(heldHeading('Edit Hero on About', 'Home')).toBe('Edit Hero on About · Home');
   });
 });
+
+describe('held site name and description in another language (#3127)', () => {
+  const set = (language: string, patch: { name?: string; description?: string }): EditOperation => ({ type: 'site.update', siteText: { language, ...patch } });
+
+  it('reads and checks only the piece typed, in its language', () => {
+    const base = apply(fresh(), [set('ar', { name: 'مركز' })]);
+    const op = set('AR', { name: 'المركز' });
+    expect(readFields(base, [op])).toEqual([{ found: true, value: { siteText: 'مركز' } }]);
+    expect(typedText(op)).toBe('المركز');
+    // Another piece, or the same piece in another language, changing meanwhile is no conflict.
+    expect(check(base, apply(base, [set('ar', { description: 'وصف' }), set('he', { name: 'מרכז' })]), [op])).toEqual({ kind: 'apply' });
+    // The piece itself changing is.
+    expect(check(base, apply(base, [set('ar', { name: '' })]), [op])).toEqual({ kind: 'changed', current: [{ siteText: undefined }] });
+    // Each piece in each language is its own field, so an edit of one never replaces one held for another.
+    expect(fieldKey([op])).toBe(fieldKey([set('ar', { name: 'x' })]));
+    expect(fieldKey([op])).not.toBe(fieldKey([set('ar', { description: 'x' })]));
+    expect(fieldKey([op])).not.toBe(fieldKey([set('fr', { name: 'x' })]));
+  });
+});

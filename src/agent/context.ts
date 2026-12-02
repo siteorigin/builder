@@ -489,6 +489,8 @@ export function projectSummary(state: ProjectState, revision: number) {
       name: state.site.name,
       description: state.site.description,
       language: state.site.language,
+      // The site's name and description in its other languages, by lower-case code (site.update siteText).
+      ...(state.site.siteText && typeof state.site.siteText === 'object' && Object.keys(state.site.siteText).length ? { siteText: state.site.siteText } : {}),
       // Which way its text runs, and whether that is the author's choice or follows the language.
       direction: { runs: siteDirection(state.site), automatic: state.site.direction !== 'ltr' && state.site.direction !== 'rtl' },
       // Whether pages with linked translations show visitors a language selector (site.update languageSelector).

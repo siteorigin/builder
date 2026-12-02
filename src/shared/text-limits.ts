@@ -9,6 +9,8 @@ export const TEXT_LIMITS = {
   seoTitle: 120,
   pageDescription: 320,
   siteDescription: 320,
+  /** The site's name, as Site settings and site.update keep it. */
+  siteName: 80,
   /** A placed image's description (its alt text). */
   imageAlt: 300,
   /** A library image's suggested description, which a newly placed copy starts from. */

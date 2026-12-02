@@ -14,7 +14,8 @@ import { SiteImageField } from './PropEditors';
 import { useCropWarning } from './SharingPreview';
 import { directionHint, languageCodeFor, namedLanguage } from './site-details';
 import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
-import { isLanguageCode, siteLanguage, siteLanguageProblem } from '@shared/languages';
+import { directionIn, isLanguageCode, siteLanguage, siteLanguageProblem } from '@shared/languages';
+import { inheritedSiteText, otherSiteLanguages, ownSiteTextFor, siteTextLanguage, SITE_TEXT_LIMITS } from '@shared/site-text';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
 import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
 import { BUSINESS_TYPES, ENTITY_KIND_LABELS, ENTITY_KINDS, IDENTITY_LIMITS, checkCoordinates, checkCuisineList, checkAreaList, checkEmail, checkHoursList, checkProfileUrl, checkProfiles, checkTelephone, checkTwitterHandle, coordinatesText, isBusinessType, isEntityKind, isFoodBusiness, type Checked, type IdentityPatch } from '@shared/site-identity';
@@ -305,6 +306,41 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
   );
 }
 
+/**
+ * The site's name and default search description in each of its other languages: pages in one end their default title
+ * with its name and fall back to its description. A field left empty uses the site's own, which it shows as its placeholder.
+ */
+function LocalizedSiteFields({ state, onPatch }: { state: ProjectState; onPatch: (patch: { language: string; name?: string; description?: string }) => void }) {
+  const languages = otherSiteLanguages(state);
+  if (!languages.length) return null;
+  const site = state.site;
+  return (
+    <>
+      {languages.map((language) => {
+        const own = ownSiteTextFor(site, language);
+        const named = namedLanguage(language) ?? language;
+        const dir = directionIn(site, language);
+        const key = siteTextLanguage(language);
+        // Text a field refused is kept only while the site still has the language to show the field for.
+        const alive = () => {
+          const now = useStore.getState().snapshot?.state;
+          return !!now && otherSiteLanguages(now).some((l) => siteTextLanguage(l) === key);
+        };
+        return (
+          <div key={key} role="group" aria-label={`Site name and description in ${named}`}>
+            <Field label={`Site name in ${named}`} info={`Pages in ${named} end their default title with this name. Left empty, they use the name shown in the field.`}>
+              <DraftInput id={`site-name-${key}`} lang={language} dir={dir} limit={SITE_TEXT_LIMITS.name} quietCount keep={`site:siteText:${key}:name`} keepWhile={alive} value={own.name ?? ''} placeholder={inheritedSiteText(site, language, 'name')} onCommit={(v) => onPatch({ language, name: v })} />
+            </Field>
+            <Field label={`Search description in ${named}`} info={`Pages in ${named} without a description of their own use this one. Left empty, they use the description shown in the field.`}>
+              <DraftInput id={`site-description-${key}`} lang={language} dir={dir} multiline limit={SITE_TEXT_LIMITS.description} quietCount keep={`site:siteText:${key}:description`} keepWhile={alive} value={own.description ?? ''} placeholder={inheritedSiteText(site, language, 'description')} onCommit={(v) => onPatch({ language, description: v })} />
+            </Field>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 /** The Site details group's fields, for the project open now. */
 export function SiteDetailsFields() {
   const snap = useStore((s) => s.snapshot);
@@ -328,6 +364,7 @@ export function SiteDetailsFields() {
           <Field label="Default search description" info={siteDescriptionNote(st)}>
             <DraftInput id="site-description" multiline limit={TEXT_LIMITS.siteDescription} keep="site:description" value={site.description} onCommit={(v) => updSite({ description: v })} />
           </Field>
+          <LocalizedSiteFields state={st} onPatch={(siteText) => updSite({ siteText })} />
           {/* Keyed by the project's opening: text one project refused never shows in the next. */}
           <CheckedField
             key={`url-${snap?.workspaceKey}`}
