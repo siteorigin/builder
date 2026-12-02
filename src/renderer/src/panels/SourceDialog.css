@@ -30,6 +30,12 @@
   .sd-secret-entry { display: flex; gap: 8px; }
   .sd-secret-entry .input { flex: 1; min-width: 0; }
   .sd-secret-entry .btn { flex: none; }
+  /* What it shares its value with (#3045): the endpoint variable, or the one it could share, and why it can't sign in. */
+  .sd-secret-link { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: 12px; }
+  .sd-secret-link .faint { flex: 1 1 200px; min-width: 0; }
+  .sd-secret-link .select { flex: 0 1 220px; min-width: 0; }
+  .sd-secret-link .btn { flex: none; }
+  .sd-secret-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
 
   .sd-map { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
   /* A list field's rows: the list, its key and each cell, across the whole row of the map, set in from its edge. */

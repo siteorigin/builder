@@ -1,7 +1,7 @@
 /**
  * The Endpoints panel through the controller (#1481): only with Developer mode on, only in the opening it was asked
  * in, writing nothing in a project open only to look at, sending test requests to the project's own preview alone,
- * and starting the preview again after its environment changes.
+ * and starting the preview again after its environment changes; and its variables shared with external sources' secrets (#3045).
  */
 import { EventEmitter } from 'node:events';
 import { createServer, type Server } from 'node:http';
@@ -42,6 +42,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { updateSettings } = await import('../../src/main/settings');
+const { createSecretStore } = await import('../../src/main/sources/secrets');
 
 const dirs: string[] = [];
 const controllers: Array<InstanceType<typeof Controller>> = [];
@@ -253,7 +254,7 @@ describe('the Endpoints panel', () => {
     const { c, dir, opening, restarts } = await opened();
     const before = restarts();
     const r = await c.changeEndpointVariable({ name: 'SEARCH_KEY', declare: true, value: 'sk_live_123' }, opening);
-    expect(r).toEqual({ ok: true, environment: { variables: [{ name: 'SEARCH_KEY', local: true, declared: true }], declarations: 'managed' } });
+    expect(r).toEqual({ ok: true, environment: { variables: [{ name: 'SEARCH_KEY', local: true, declared: true }], declarations: 'managed', sourceSecrets: { own: [], linked: [] } } });
     expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('SEARCH_KEY=sk_live_123\n');
     expect(restarts()).toBe(before + 1);
     // Nothing changed, nothing to start again for.
@@ -265,6 +266,83 @@ describe('the Endpoints panel', () => {
     await vi.waitFor(() => expect(restarts()).toBe(before + 2));
     expect(await c.reloadEndpointEnvironment('another opening')).toEqual({ ok: false, message: 'No project is open.' });
     expect(restarts()).toBe(before + 2);
+  });
+
+  it('gives a variable a source secret’s value and links the secret to it, so one rotation changes both and no value is said (#3045)', async () => {
+    await updateSettings({ developerMode: true });
+    const { c, dir, opening, restarts } = await opened();
+    const projectId = c.session!.state.manifest.projectId;
+    const secrets = createSecretStore(() => join(env.userData, 'source-secrets.json')).in(dir);
+    const kept = () => readFileSync(join(env.userData, 'source-secrets.json'), 'utf8');
+    expect((await c.setSourceSecret('cms-token', 'tok-cms-first-1', opening)).ok).toBe(true);
+    expect(await c.endpointEnvironment(opening)).toMatchObject({ ok: true, environment: { sourceSecrets: { own: ['cms-token'], linked: [] } } });
+    const before = restarts();
+    // Copied in the main process: the value is never sent through the editor, and comes back in nothing it is told.
+    const made = await c.changeEndpointVariable({ name: 'CMS_TOKEN', declare: true, fromSourceSecret: 'cms-token' }, opening);
+    expect(made).toEqual({ ok: true, environment: { variables: [{ name: 'CMS_TOKEN', local: true, declared: true }], declarations: 'managed', sourceSecrets: { own: [], linked: [{ name: 'cms-token', env: 'CMS_TOKEN' }] } } });
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('CMS_TOKEN=tok-cms-first-1\n');
+    expect(restarts()).toBe(before + 1);
+    // The credential is kept once, in .env: the source secret names the variable.
+    expect(JSON.parse(kept())).toEqual({ [projectId]: { [dir]: { 'cms-token': { env: 'CMS_TOKEN' } } } });
+    expect(await c.sourceSecretLinks(opening)).toEqual({ links: [{ name: 'cms-token', env: 'CMS_TOKEN', problem: null }], variables: ['CMS_TOKEN'] });
+    expect(await c.sourceSecretNames(opening)).toEqual(['cms-token']);
+    // Rotated in the Endpoints panel: the source signs in with the new value.
+    await c.changeEndpointVariable({ name: 'CMS_TOKEN', value: 'tok-cms-second-2' }, opening);
+    expect(await secrets.resolve(projectId, ['cms-token'])).toEqual({ 'cms-token': 'tok-cms-second-2' });
+    // Rotated in Connect external source: the variable is given it, and the preview starts again to read it.
+    expect(await c.setSourceSecret('cms-token', 'abc', opening)).toEqual({ ok: false, message: 'A secret is at least 4 characters.' });
+    expect((await c.setSourceSecret('cms-token', '  tok-cms-third-3 ', opening)).ok).toBe(true);
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('CMS_TOKEN=tok-cms-third-3\n');
+    expect(restarts()).toBe(before + 3);
+    expect(kept()).not.toContain('tok-cms');
+    // Its value cleared, the link stays, saying why the source cannot sign in, never as a saved secret.
+    await c.changeEndpointVariable({ name: 'CMS_TOKEN', value: null }, opening);
+    expect(await c.sourceSecretLinks(opening)).toEqual({ links: [{ name: 'cms-token', env: 'CMS_TOKEN', problem: expect.stringContaining('which has no value on this computer') }], variables: [] });
+    expect(await c.sourceSecretNames(opening)).toEqual([]);
+    // Linked only to a variable with a value it can sign in with, and only to a name a variable can have.
+    expect((await c.setSourceSecret('api-key', 'tok-api-own-1', opening)).ok).toBe(true);
+    expect(await c.linkSourceSecret('api-key', 'CMS_TOKEN', opening)).toEqual({ ok: false, message: expect.stringContaining('which has no value on this computer') });
+    expect(await c.linkSourceSecret('api-key', 'cms-token', opening)).toMatchObject({ ok: false, message: expect.stringContaining('letters, numbers and underscores') });
+    await c.changeEndpointVariable({ name: 'CMS_TOKEN', value: 'tok-cms-fourth-4' }, opening);
+    expect(await c.linkSourceSecret('api-key', 'CMS_TOKEN', opening)).toEqual({ ok: true });
+    expect(await secrets.resolve(projectId, ['api-key', 'cms-token'])).toEqual({ 'api-key': 'tok-cms-fourth-4', 'cms-token': 'tok-cms-fourth-4' });
+    expect(kept()).not.toContain('tok-api-own-1');
+    const linked = restarts();
+    // Kept apart again: a copy of the value it had, which a later rotation leaves alone. Nothing for the preview to read.
+    expect(await c.linkSourceSecret('api-key', null, opening)).toEqual({ ok: true });
+    await c.changeEndpointVariable({ name: 'CMS_TOKEN', value: 'tok-cms-fifth-5' }, opening);
+    expect(await secrets.resolve(projectId, ['api-key', 'cms-token'])).toEqual({ 'api-key': 'tok-cms-fourth-4', 'cms-token': 'tok-cms-fifth-5' });
+    expect(restarts()).toBe(linked + 1);
+    // A secret already linked has no value of its own to give, and one not saved has none at all.
+    expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'cms-token' }, opening)).toEqual({ ok: false, message: 'The source secret "cms-token" already takes its value from CMS_TOKEN.' });
+    expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'nothing' }, opening)).toMatchObject({ ok: false });
+    expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', fromSourceSecret: 'api-key', value: 'x' } as never, opening)).toMatchObject({ ok: false });
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('CMS_TOKEN=tok-cms-fifth-5\n');
+    // With Developer mode off, nothing is linked and a linked value is not changed from the source, which can still keep a copy.
+    await c.linkSourceSecret('api-key', 'CMS_TOKEN', opening);
+    await updateSettings({ developerMode: false });
+    expect(await c.sourceSecretLinks(opening)).toEqual({ links: [{ name: 'api-key', env: 'CMS_TOKEN', problem: null }, { name: 'cms-token', env: 'CMS_TOKEN', problem: null }], variables: null });
+    expect(await c.linkSourceSecret('other', 'CMS_TOKEN', opening)).toMatchObject({ ok: false, message: expect.stringContaining('Developer mode') });
+    expect(await c.setSourceSecret('cms-token', 'tok-cms-sixth-6', opening)).toMatchObject({ ok: false, message: expect.stringContaining('Developer mode') });
+    expect(await c.linkSourceSecret('cms-token', null, opening)).toEqual({ ok: true });
+    expect(await secrets.resolve(projectId, ['cms-token'])).toEqual({ 'cms-token': 'tok-cms-fifth-5' });
+    // From another opening, nothing.
+    expect(await c.sourceSecretLinks('another opening')).toEqual({ links: [], variables: null });
+    expect(await c.linkSourceSecret('api-key', null, 'another opening')).toEqual({ ok: false, message: 'No project is open.' });
+    expect(JSON.stringify(await c.sourceSecretLinks(opening))).not.toContain('tok-cms');
+  });
+
+  it('links nothing in a project open only to look at (#3045)', async () => {
+    await updateSettings({ developerMode: true });
+    const { c, dir, opening } = await opened();
+    expect((await c.changeEndpointVariable({ name: 'CMS_TOKEN', declare: true, value: 'tok-cms-first-1' }, opening)).ok).toBe(true);
+    await c.close();
+    writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
+    const viewer = await opened(dir);
+    expect(viewer.c.session?.readOnly).toBeTruthy();
+    expect(await viewer.c.sourceSecretLinks(viewer.opening)).toEqual({ links: [], variables: null });
+    expect(await viewer.c.linkSourceSecret('cms-token', 'CMS_TOKEN', viewer.opening)).toMatchObject({ ok: false });
+    expect(existsSync(join(env.userData, 'source-secrets.json'))).toBe(false);
   });
 
   it('sends a test request to the project’s own preview once it is running, and to nothing else', async () => {

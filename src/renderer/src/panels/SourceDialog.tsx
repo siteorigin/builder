@@ -21,8 +21,9 @@ import { tags as t } from '@lezer/highlight';
 import { Check, KeyRound, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { SourceSampleResult, SourceSettingsDraft } from '@shared/api';
 import type { CollectionFieldSchema, ListFieldSchema, SourceDoc } from '@shared/types';
-import { CONVERTER_FILE, SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, sourceFingerprint } from '@shared/sources';
-import { api, getState, shownAt, toast, useStore } from '../store';
+import { CONVERTER_FILE, SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, secretEnvName, sourceFingerprint } from '@shared/sources';
+import { api, confirmDialog, getState, shownAt, toast, useStore } from '../store';
+import { credentialsChanged, onCredentialsChanged } from '../lib/credentials';
 import { syncSavedAction } from '../lib/source-sync';
 import { ChoiceField, Disclosure, Field, Modal } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -86,26 +87,67 @@ function Pairs({ label, addLabel, hint, rows, onChange, namePlaceholder, valuePl
   );
 }
 
-/** A secret the source names: whether this computer keeps it, and a place to keep (or replace) its value. */
-function SecretRow({ id, name, saved, opening, onSaved }: { id: string; name: string; saved: boolean; opening: string; onSaved: () => void }) {
+/** A source secret linked to an endpoint variable (#3045): the variable, and why the source cannot sign in with it now, if it cannot. */
+type SecretLink = { env: string; problem: string | null };
+
+/**
+ * A secret the source names: whether this computer keeps it, and a place to keep (or replace) its value; or the
+ * endpoint variable it shares its value with (#3045), whose value a new one replaces, and a way to keep it apart again.
+ * `variables` are those it can be linked to, null when none can (Developer mode is off). `onSaved` reads the secrets
+ * again, and the row waits for it, so nothing is done to a secret as it was before.
+ */
+function SecretRow({ id, name, saved, link, variables, opening, onSaved }: { id: string; name: string; saved: boolean; link: SecretLink | null; variables: string[] | null; opening: string; onSaved: () => Promise<void> }) {
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
-  const save = async () => {
-    if (!value || busy) return;
+  const [env, setEnv] = useState('');
+  const run = async (task: () => Promise<{ ok: boolean; message?: string }>, failed: string) => {
+    if (busy) return false;
     setBusy(true);
-    const r = await api.project.setSourceSecret(name, value, opening);
+    const r = await task().catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
+    if (r.ok) await onSaved();
     setBusy(false);
-    if (!r.ok) return toast(r.message ?? 'The secret could not be saved.', 'error');
-    setValue('');
-    onSaved();
+    if (!r.ok) toast(r.message ?? failed, 'error');
+    return r.ok;
   };
+  const save = async () => {
+    if (!value) return;
+    if (await run(() => api.project.setSourceSecret(name, value, opening), 'The secret could not be saved.')) setValue('');
+  };
+  // The variable offered first: the one named as the secret is when the sources sync outside the app, if there is one.
+  const offered = variables ?? [];
+  const chosen = offered.includes(env) ? env : offered.includes(secretEnvName(name)) ? secretEnvName(name) : (offered[0] ?? '');
+  const linkTo = async () => {
+    if (!chosen) return;
+    if (saved) {
+      const ok = await confirmDialog({
+        title: `Use ${chosen} for ${name}?`,
+        body: `${name} then signs in with the value ${chosen} has in the project’s .env, and the value saved for it here is forgotten. Changing ${chosen} in the Endpoints panel changes what this source signs in with too.`,
+        subject: name,
+        confirmLabel: `Use ${chosen}`,
+        tone: 'caution'
+      });
+      if (ok !== true) return;
+    }
+    await run(() => api.project.linkSourceSecret(name, chosen, opening), 'The secret could not be linked.');
+  };
+  // A linked value is the variable's, changed in .env: with Developer mode, as the Endpoints panel changes it.
+  const changeable = !link || variables !== null;
   return (
     <div className="sd-secret">
       <label htmlFor={id} className="sd-secret-name">
         <KeyRound aria-hidden="true" />
         <span className="sd-secret-key">{name}</span>
-        <span className={`badge ${saved ? 'green' : 'amber'}`}>{saved ? 'Saved for this folder' : 'Not saved yet'}</span>
+        {link ? (
+          <span className={`badge ${link.problem ? 'amber' : 'green'}`}>{link.problem ? `${link.env} can’t be used` : `Shares ${link.env}’s value`}</span>
+        ) : (
+          <span className={`badge ${saved ? 'green' : 'amber'}`}>{saved ? 'Saved for this folder' : 'Not saved yet'}</span>
+        )}
       </label>
+      {link?.problem && (
+        <p className="sd-secret-note" role="note">
+          {link.problem}
+        </p>
+      )}
       <div className="sd-secret-entry">
         <input
           id={id}
@@ -113,7 +155,8 @@ function SecretRow({ id, name, saved, opening, onSaved }: { id: string; name: st
           type="password"
           autoComplete="off"
           aria-label={`Value of the secret ${name}`}
-          placeholder={saved ? 'A new value replaces the saved one' : 'Its value'}
+          placeholder={link ? `A new value changes ${link.env} for the endpoints too` : saved ? 'A new value replaces the saved one' : 'Its value'}
+          disabled={!changeable}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
@@ -123,10 +166,36 @@ function SecretRow({ id, name, saved, opening, onSaved }: { id: string; name: st
             }
           }}
         />
-        <button type="button" className="btn" disabled={!value || busy} onClick={() => void save()}>
-          Keep on this computer
+        <button type="button" className="btn" disabled={!value || busy || !changeable} onClick={() => void save()}>
+          {link ? 'Change shared value' : 'Keep on this computer'}
         </button>
       </div>
+      {link ? (
+        <div className="sd-secret-link">
+          <span className="faint">{changeable ? `Kept once, in the project’s .env, where the endpoints read ${link.env} too.` : `${link.env}’s value is changed in the Endpoints panel, with Developer mode on.`}</span>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void run(() => api.project.linkSourceSecret(name, null, opening), 'The secret could not be kept apart.')}>
+            Keep a separate copy
+          </button>
+        </div>
+      ) : (
+        offered.length > 0 && (
+          <div className="sd-secret-link">
+            <label className="faint" htmlFor={`${id}-env`}>
+              Or share the value of the endpoint variable
+            </label>
+            <select id={`${id}-env`} className="select" value={chosen} disabled={busy} onChange={(e) => setEnv(e.target.value)}>
+              {offered.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="btn btn-sm" disabled={busy || !chosen} onClick={() => void linkTo()}>
+              Use its value
+            </button>
+          </div>
+        )
+      )}
     </div>
   );
 }
@@ -561,7 +630,11 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   });
   const [form, setForm] = useState<SourceForm | null>(() => kept ?? (snap && collection ? sourceForm(snap.state, collection.settings, startingFrom(drafted, collectionId, existing)) : null));
   const [saved, setSaved] = useState<string[]>([]);
+  /** The secrets linked to an endpoint variable, by name, and the variables one can be linked to (#3045). */
+  const [links, setLinks] = useState<{ links: Record<string, SecretLink>; variables: string[] | null }>({ links: {}, variables: null });
   const [secretsRead, setSecretsRead] = useState(0);
+  /** Rows waiting for the secrets to be read again after a change. */
+  const reread = useRef<Array<() => void>>([]);
   const [busy, setBusy] = useState<'test' | 'save' | null>(null);
   /** The last Test: what it read, and the paths each detail was read from as it ran (by mapping key). */
   const [sample, setSample] = useState<{ key: string; shape: SourceForm['shape']; where: string; asked: string; paths?: Record<string, string>; result: SourceSampleResult } | null>(null);
@@ -581,11 +654,27 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   const uid = useId();
   useEffect(() => {
     let live = true;
-    void api.project.sourceSecretNames(opening).then((names) => live && setSaved(names));
+    void Promise.all([api.project.sourceSecretNames(opening), api.project.sourceSecretLinks(opening).catch(() => null)])
+      .then(([names, linked]) => {
+        if (!live) return;
+        setSaved(names);
+        setLinks({ links: Object.fromEntries((linked?.links ?? []).map((l) => [l.name, { env: l.env, problem: l.problem }])), variables: linked?.variables ?? null });
+      })
+      .catch(() => undefined)
+      .finally(() => live && reread.current.splice(0).forEach((done) => done()));
     return () => {
       live = false;
     };
   }, [opening, secretsRead]);
+  // A credential changed in the Endpoints panel: what each secret shares, and whether it can sign in, may have too.
+  useEffect(() => onCredentialsChanged((origin) => origin !== reread && setSecretsRead((n) => n + 1)), []);
+  /** Read the secrets again after one changed here, and say so to the Endpoints panel: done once they are shown. */
+  const secretChanged = () =>
+    new Promise<void>((done) => {
+      reread.current.push(done);
+      setSecretsRead((n) => n + 1);
+      credentialsChanged(reread);
+    });
   const draft = useMemo(() => (form && collection ? sourceDraft(form, collectionId) : null), [form, collection, collectionId]);
   // A passing Test brings its sample into view, so what it read is seen without hunting for it.
   useEffect(() => {
@@ -1055,7 +1144,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
             {secretNames.length > 0 && (
               <div className="sd-secrets" role="group" aria-label="Secrets">
                 {secretNames.map((name) => (
-                  <SecretRow key={name} id={`${uid}-secret-${name}`} name={name} saved={saved.includes(name)} opening={opening} onSaved={() => setSecretsRead((n) => n + 1)} />
+                  <SecretRow key={name} id={`${uid}-secret-${name}`} name={name} saved={saved.includes(name)} link={links.links[name] ?? null} variables={links.variables} opening={opening} onSaved={secretChanged} />
                 ))}
               </div>
             )}
