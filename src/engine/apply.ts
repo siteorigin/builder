@@ -2161,6 +2161,12 @@ function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult {
   // Its translations stay linked to each other; they are never handed to the replacement page.
   delete state.pages[page.id];
   leaveTranslations(state, page);
+  // Its starter mark goes with it (#3097): a removed page leaves no reference behind.
+  const marks = state.manifest.starterPages;
+  if (marks && typeof marks === 'object' && Object.hasOwn(marks, page.id)) {
+    delete marks[page.id];
+    if (!Object.keys(marks).length) delete state.manifest.starterPages;
+  }
   // The blank Home stands where the removed Home stood in the list.
   state.site.pageOrder = state.site.pageOrder.flatMap((id) => (id !== page.id ? [id] : blank ? [blank.id] : []));
   // Where each removed card was, for the change summary: what this removal did, not what the batch started with.
