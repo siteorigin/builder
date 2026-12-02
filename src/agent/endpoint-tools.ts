@@ -67,6 +67,11 @@ export interface EndpointToolHost {
   create(route: string, language: EndpointLanguage, text: string): Promise<EndpointWriteResult>;
   /** Replace an endpoint's text while it still holds the text whose hash is `expectedHash`, in the run's History step. */
   save(file: string, text: string, expectedHash: string): Promise<EndpointWriteResult>;
+  /**
+   * Delete an endpoint while it still holds the text whose hash is `expectedHash`, in the run's History step (Undo puts
+   * it back); the folders under src/routes/api it leaves empty go with it.
+   */
+  remove(file: string, expectedHash: string): Promise<{ ok: true; file: string; route: string } | { ok: false; message: string; conflict?: boolean }>;
   /** Declare these variables' names (never a value), in the run's History step; the preview then starts again. */
   declare(names: string[]): Promise<{ ok: true; declared: string[]; environment: EndpointEnvironment } | { ok: false; message: string }>;
   /** Send one test request to the preview, checked in the main process against what it expects. */
@@ -99,6 +104,9 @@ export const UPDATE_ENDPOINT_ARGS = z
       .describe('Exact text replacements, in order; each find must match exactly once.'),
     text: z.string().min(1).max(MAX_ENDPOINT_BYTES).optional().describe(`The whole new file, instead of edits. ${SOURCE_NOTE}`)
   })
+  .strict();
+export const DELETE_ENDPOINT_ARGS = z
+  .object({ file, expectedHash: z.string().regex(/^[a-f0-9]{64}$/, 'the hash read_endpoint returned').describe('The hash read_endpoint returned. Changed since: read it again.') })
   .strict();
 export const DECLARE_ENDPOINT_VARIABLES_ARGS = z
   .object({ names: z.array(z.string().min(1).max(128)).min(1).max(10).describe('Variable names, as CRM_API_KEY: private ones, never PUBLIC_ or VITE_.') })
@@ -136,6 +144,9 @@ export const CREATE_ENDPOINT_DESCRIPTION = `Make a new API endpoint at an addres
 export const CREATE_ENDPOINT_BRIEF = `A new endpoint under /api/ with its whole code (or a starter). ${SOURCE_NOTE} The author allows each save.`;
 export const UPDATE_ENDPOINT_DESCRIPTION = `Change an API endpoint's code: exact edits, or its whole new text, from the hash read_endpoint returned (changed since: read it again). ${SAVE_NOTE} It is part of this request's change: Undo takes it back.`;
 export const UPDATE_ENDPOINT_BRIEF = 'Change an endpoint: edits (each find once) or its whole text, from read_endpoint\'s hash. The author allows each save.';
+export const DELETE_ENDPOINT_DESCRIPTION =
+  'Delete an API endpoint the author asked to remove (an obsolete or mistyped one), from the hash read_endpoint returned (changed since: read it again). The author is asked first, shown its route, its file and its code; when they keep it, nothing is deleted: do not ask again unless they say so. Folders under src/routes/api it leaves empty go with it. It is part of this request\'s change: Undo puts it back.';
+export const DELETE_ENDPOINT_BRIEF = 'Delete an endpoint the author asked to remove, from read_endpoint\'s hash. The author allows it first.';
 export const DECLARE_ENDPOINT_VARIABLES_DESCRIPTION =
   'Declare the names of environment variables the endpoints read from $app/env/private (private: never sent to the browser). It never sets or reads a value: a value is the author\'s to type in Site settings > Deployment and API endpoints > API endpoints, on this computer, and the host\'s to set where the site runs. Tell the author which names still need a local value there. The preview starts again to read them.';
 export const DECLARE_ENDPOINT_VARIABLES_BRIEF = 'Declare variable names the endpoints read (never values; the author types those in Site settings > Deployment and API endpoints > API endpoints).';
@@ -166,6 +177,8 @@ function lineChange(before: string, after: string): { added: number; removed: nu
 
 const ALLOW_SAVE = 'Save it';
 const KEEP = 'Don’t save';
+const ALLOW_DELETE = 'Delete it';
+const KEEP_ENDPOINT = 'Keep it';
 const ALLOW_TEST = 'Send it';
 const SKIP_TEST = 'Don’t send';
 
@@ -223,6 +236,29 @@ export function saveQuestion(path: string, route: string, before: string | null,
   return `Save the AI's ${change}? ${sends}${elsewhere}${reads}${others} Endpoint code runs on this computer, with its variable values, whenever a request reaches it: read the code below before you allow it.`;
 }
 
+/** The app's question before an endpoint is deleted: its route and its file, and what deleting it does. */
+export function deleteQuestion(path: string, route: string): string {
+  return `Delete the endpoint ${route} (${path}), as the AI asks? It stops answering in the preview and is left out of the next export; folders under src/routes/api it leaves empty are deleted with it. Undo puts it back. Its code is below.`;
+}
+
+/** The most of one line of an endpoint about to be deleted shown under its question, in characters. */
+const DELETE_LINE_CHARS = 2000;
+
+/** What the author is shown of an endpoint about to be deleted, under its question: its file, and as much of its code as one question holds. */
+export function deleteDetail(path: string, text: string): string {
+  const all = text.replace(/\n$/, '').split('\n');
+  const head = `${path}, ${lines(text)} line${lines(text) === 1 ? '' : 's'}:`;
+  let shown = whole([head, ...all.map((l) => `- ${l}`)]);
+  if (shown.length <= MAX_REVIEW_CHARS) return shown;
+  // Too long to show whole: a very long line (minified code) is cut, so the lines around it still show.
+  const code = all.map((l) => `- ${l.length > DELETE_LINE_CHARS ? `${l.slice(0, DELETE_LINE_CHARS)}…` : l}`);
+  shown = whole([head, ...code]);
+  if (shown.length <= MAX_REVIEW_CHARS) return shown;
+  let kept = code.length;
+  while (kept > 0 && (shown = whole([head, ...code.slice(0, kept), `… ${code.length - kept} more lines`])).length > MAX_REVIEW_CHARS) kept = Math.floor(kept * 0.9);
+  return shown.length <= MAX_REVIEW_CHARS ? shown : head;
+}
+
 /** The app's question before a test request is sent. */
 export function testQuestion(req: EndpointTestRequest): string {
   const body = req.body ? ` with a ${req.contentType === 'form' ? 'form' : req.contentType === 'text' ? 'text' : 'JSON'} body (${req.body.length} characters)` : '';
@@ -246,7 +282,7 @@ export async function runListEndpoints(host: ToolHost): Promise<ToolOutcome> {
       deployTarget: node ? 'node' : 'static',
       ...(node ? {} : { deployNote: 'The site is set to Static site: Publish to web publishes a site whose endpoint answers each request differently with a server by itself, but exporting it as a Node.js server needs Site with server (site.update deployTarget "node"), or the export stops.' }),
       variables: r.environment.variables.map((v) => ({ name: v.name, declared: v.declared, hasLocalValue: v.local })),
-      ...(missing.length ? { missingLocalValues: missing, note: `Ask the author to type a local value for ${missing.join(', ')} in Site settings > Deployment and API endpoints > API endpoints. You never see values.` } : {}),
+      ...(missing.length ? { missingLocalValues: missing, note: `Ask the author to type a local value for ${missing.join(', ')} in Site settings > Deployment and API endpoints > API endpoints (open_in_editor view api_endpoints takes them there when they ask). You never see values.` } : {}),
       ...(r.environment.declarations === 'own' ? { declarations: 'The developer keeps their own src/env.js: a name declared here must also be declared there.' } : {})
     }
   };
@@ -333,6 +369,23 @@ export async function runUpdateEndpoint(a: z.infer<typeof UPDATE_ENDPOINT_ARGS>,
   return written(saved, { changed: true });
 }
 
+export async function runDeleteEndpoint(a: z.infer<typeof DELETE_ENDPOINT_ARGS>, host: ToolHost): Promise<ToolOutcome> {
+  const ep = host.endpoints;
+  if (!ep) return cannot();
+  const r = await ep.read(a.file);
+  if (!r.ok) return toolError('INVALID_ARGUMENT', r.message);
+  if (r.hash !== a.expectedHash) return toolError('STALE_REVISION', `${a.file} changed since you read it. Read it again with read_endpoint before deleting it.`);
+  const listed = await ep.list();
+  const route = listed.ok ? listed.endpoints.find((e) => e.file === a.file)?.route : undefined;
+  if (!route) return toolError('INVALID_ARGUMENT', listed.ok ? `${a.file} is not one of the site's endpoints: name it as list_endpoints gives it.` : listed.message);
+  const answer = await confirm(host, deleteQuestion(a.file, route), [ALLOW_DELETE, KEEP_ENDPOINT], deleteDetail(a.file, r.text));
+  if (host.signal?.aborted) return toolError('CANCELLED', 'Canceled', { recoverable: false });
+  if (!allows(answer, ALLOW_DELETE)) return toolError('SCOPE_MISMATCH', 'The author kept the endpoint: nothing was deleted. Do not delete it again unless they ask.', { recoverable: false });
+  const removed = await ep.remove(a.file, a.expectedHash);
+  if (!removed.ok) return toolError(removed.conflict ? 'STALE_REVISION' : 'INVALID_ARGUMENT', removed.message);
+  return { ok: true, mutated: true, ops: [], content: { deleted: removed.file, route: removed.route, note: 'Deleted as part of this request: Undo puts it back.' } };
+}
+
 export async function runDeclareEndpointVariables(a: z.infer<typeof DECLARE_ENDPOINT_VARIABLES_ARGS>, host: ToolHost): Promise<ToolOutcome> {
   const ep = host.endpoints;
   if (!ep) return cannot();
@@ -353,7 +406,7 @@ export async function runDeclareEndpointVariables(a: z.infer<typeof DECLARE_ENDP
       declared: r.declared,
       ...(names.length > r.declared.length ? { alreadyDeclared: names.filter((n) => !r.declared.includes(n)) } : {}),
       variables: vars.map((v) => ({ name: v.name, hasLocalValue: v.local })),
-      ...(missing.length ? { missingLocalValues: missing, note: `Tell the author to type a local value for ${missing.join(', ')} in Site settings > Deployment and API endpoints > API endpoints (and set ${missing.length === 1 ? 'it' : 'them'} with their host where the site runs). You never see or set values.` } : {}),
+      ...(missing.length ? { missingLocalValues: missing, note: `Tell the author to type a local value for ${missing.join(', ')} in Site settings > Deployment and API endpoints > API endpoints (and set ${missing.length === 1 ? 'it' : 'them'} with their host where the site runs); open_in_editor view api_endpoints takes them there when they ask. You never see or set values.` } : {}),
       ...(r.environment.declarations === 'own' ? { declarations: 'The developer keeps their own src/env.js, which is left as it is: tell the author to declare these names there too.' } : {})
     }
   };

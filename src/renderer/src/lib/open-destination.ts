@@ -1,6 +1,6 @@
 import type { ChatChangeView, EditorDestination, SiteStylesSection } from '@shared/api';
 import { isSiteDetailsField, SITE_SETTINGS_SECTION_NAMES } from '@shared/site-settings';
-import { openProjectSettings, openSiteSettings, SITE_SECTION_CONTROLS, SITE_TYPE_CONTROL, siteSectionShown } from './site-settings';
+import { openApiEndpoints as openEndpointsSection, openProjectSettings, openSiteSettings, SITE_SECTION_CONTROLS, SITE_TYPE_CONTROL, siteSectionShown } from './site-settings';
 import type { ElementRef, GraphNode, ProjectState } from '@shared/types';
 import { getState, inspectorFocusRequest, saveSettings, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { claimDialogFocus, openSection } from '../components/ui';
@@ -204,6 +204,11 @@ export function openChangeView(view: ChatChangeView, opening: string) {
  */
 export function openRedirects() {
   openSiteSettings(null, { section: 'site-redirects', control: '.so-redirect-form input, #site-redirects-add' });
+}
+
+/** Site settings' API endpoints, at their environment variables, read again (#3062). For Chat. */
+export function openApiEndpoints() {
+  openEndpointsSection();
 }
 
 /**

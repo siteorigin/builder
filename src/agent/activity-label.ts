@@ -33,7 +33,7 @@ export const UNKNOWN_TOOL_LABEL = 'Trying a step that is not available';
 const FALLBACK_LABEL = 'Working on the request';
 
 /** The editor's views as the activity line names them (open_in_editor, #1406). */
-const EDITOR_VIEW_NAMES: Record<string, string> = { site_styles: 'Site styles', site_settings: 'Site settings', seo: 'the SEO view', content: 'Content', pages: 'Pages', layers: 'Layers', insert: 'Insert', assets: 'Assets', settings: 'Settings', project_health: 'Project health', history: 'History', versions: 'Versions', project_brief: 'the Project brief', export: 'Publish', client_review: 'Client review pages', share: 'Share', redirects: 'Redirects', code_workspace: 'the code workspace', find_replace: 'Find and replace' };
+const EDITOR_VIEW_NAMES: Record<string, string> = { site_styles: 'Site styles', site_settings: 'Site settings', seo: 'the SEO view', content: 'Content', pages: 'Pages', layers: 'Layers', insert: 'Insert', assets: 'Assets', settings: 'Settings', project_health: 'Project health', history: 'History', versions: 'Versions', project_brief: 'the Project brief', export: 'Publish', client_review: 'Client review pages', share: 'Share', redirects: 'Redirects', api_endpoints: 'API endpoints', code_workspace: 'the code workspace', find_replace: 'Find and replace' };
 
 const text = (v: unknown, max = 80): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 /** An API endpoint by its route, as the author knows it: `the /api/search endpoint`. */
@@ -288,6 +288,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     return `Making ${route ? `the ${route} endpoint` : 'an API endpoint'}`;
   },
   update_endpoint: (a) => `Changing ${endpointNamed(a.file) ?? 'an API endpoint'}`,
+  delete_endpoint: (a) => `Deleting ${endpointNamed(a.file) ?? 'an API endpoint'}`,
   declare_endpoint_variables: (a) => {
     const names = Array.isArray(a.names) ? a.names.filter((n): n is string => typeof n === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(n)) : [];
     return names.length === 1 ? `Declaring the ${names[0]} variable` : names.length ? `Declaring ${names.length} variables` : 'Declaring variables';

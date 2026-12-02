@@ -208,6 +208,8 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
   const dir = session.dir;
   /** What the run did, in the card's words, by file or variable: the first word of a file's stays (made, then changed, is made). */
   const done = new Map<string, string>();
+  /** Whether each file the run touched was there before the run touched it, so the card says what it did overall. */
+  const existed = new Map<string, boolean>();
   const canceled = { ok: false as const, message: 'Canceled' };
 
   const apiEndpoints = async (): Promise<EndpointFile[]> => (await listEndpoints(dir)).filter((e) => isApiEndpointFile(e.file));
@@ -257,7 +259,9 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       if (signal.aborted) return canceled;
       const w = await session.writeRunFiles(runId, [{ path: file, expected: null, next: text }], deps.stillAllowed);
       if (!w.ok) return writeFailed(w);
-      done.set(file, `Made the ${route} endpoint (${file})`);
+      if (!existed.has(file)) existed.set(file, false);
+      // One the run deleted and made again was there all along: changed, if anything.
+      done.set(file, existed.get(file) ? `Changed the ${route} endpoint (${file})` : `Made the ${route} endpoint (${file})`);
       return { ok: true, hash: endpointHash(text), endpoint: { file, route, language, methods: endpointMethods(text) } };
     },
 
@@ -284,8 +288,36 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       const w = await session.writeRunFiles(runId, [{ path: file, expected: now, next: text }], deps.stillAllowed);
       if (!w.ok) return writeFailed(w);
       const route = endpointRoute(file);
+      if (!existed.has(file)) existed.set(file, true);
       if (!done.has(file)) done.set(file, `Changed the ${route} endpoint (${file})`);
       return { ok: true, hash: endpointHash(text), endpoint: { file, route, language: endpointLanguage(file), methods: endpointMethods(text) } };
+    },
+
+    async remove(file, expectedHash) {
+      const no = await deps.blocked(true);
+      if (no) return { ok: false, message: no };
+      if (!isApiEndpointFile(file)) return { ok: false, message: 'Name an endpoint under src/routes/api/, as list_endpoints gives it.' };
+      const refused = await endpointRefusal(dir, file);
+      if (refused) return { ok: false, message: refused };
+      let now: string | null;
+      try {
+        // Named as the project spells it, as list_endpoints gives it: another spelling of the same file is not it.
+        if (!(await apiEndpoints()).some((e) => e.file === file)) return { ok: false, message: `${file} is not one of the site's endpoints: name it as list_endpoints gives it.` };
+        now = await readRunFile(dir, file);
+      } catch (e) {
+        return { ok: false, message: message(e) };
+      }
+      if (now === null) return { ok: false, conflict: true, message: `${file} is not there any more.` };
+      if (endpointHash(now) !== expectedHash) return { ok: false, conflict: true, message: `${file} changed since it was read. Read it again.` };
+      if (signal.aborted) return canceled;
+      const w = await session.writeRunFiles(runId, [{ path: file, expected: now, next: null }], deps.stillAllowed);
+      if (!w.ok) return { ok: false, message: w.message, ...(w.conflict ? { conflict: true as const } : {}) };
+      const route = endpointRoute(file);
+      if (!existed.has(file)) existed.set(file, true);
+      // One this run made and then deleted leaves the site as it was: the card names neither.
+      if (existed.get(file)) done.set(file, `Deleted the ${route} endpoint (${file})`);
+      else done.delete(file);
+      return { ok: true, file, route };
     },
 
     async declare(names) {

@@ -40,7 +40,7 @@ export function namedIn(text: string): (name: unknown) => boolean {
  * "find the phone number and replace it", "change the layout of the hero"), never a place.
  */
 const VIEW_NAMES =
-  /\b(?:site\s+styles?|site\s+settings|styles\s+panel|theme\s+settings|seo(?:\s+(?:view|panel|mode))?|search\s+(?:&|and)\s+sharing|content\s+(?:panel|tab|list)|pages\s+(?:panel|list|tab)|layers?(?:\s+panel)?|(?:page\s+)?outline|headings?(?:\s+(?:tab|view|list|outline))?|find\s+(?:&|and)\s+replace|insert\s+(?:panel|tab|sidebar|list)|redirects(?:\s+(?:panel|section|list|settings))?|redirect\s+(?:panel|section|list|settings)|client\s+review(?:\s+pages?)?|code\s+workspace|component\s+studio|(?:entry|entries|post|posts|detail|archive|index|collection|item)\s+layouts?|assets?(?:\s+(?:panel|library))?|media\s+library|image\s+library|settings|preferences|project\s+health|health\s+check|history|versions?(?:\s+(?:list|panel|tab))?|saved\s+versions|project\s+(?:brief|summary)|brief|(?:external\s+)?source\s+settings|connect\s+external\s+source|export(?:\s+(?:dialog|panel|window))?|publish(?:\s+(?:dialog|panel|window))?|share(?:\s+(?:menu|popover|panel|button))?|live\s+session)\b/iu;
+  /\b(?:site\s+styles?|site\s+settings|styles\s+panel|theme\s+settings|seo(?:\s+(?:view|panel|mode))?|search\s+(?:&|and)\s+sharing|content\s+(?:panel|tab|list)|pages\s+(?:panel|list|tab)|layers?(?:\s+panel)?|(?:page\s+)?outline|headings?(?:\s+(?:tab|view|list|outline))?|find\s+(?:&|and)\s+replace|insert\s+(?:panel|tab|sidebar|list)|redirects(?:\s+(?:panel|section|list|settings))?|redirect\s+(?:panel|section|list|settings)|api\s+endpoints?(?:\s+(?:panel|section|list|settings))?|deployment\s+(?:(?:and|&)\s+api\s+endpoints|settings)|environment\s+variables?|env\s+vars?|client\s+review(?:\s+pages?)?|code\s+workspace|component\s+studio|(?:entry|entries|post|posts|detail|archive|index|collection|item)\s+layouts?|assets?(?:\s+(?:panel|library))?|media\s+library|image\s+library|settings|preferences|project\s+health|health\s+check|history|versions?(?:\s+(?:list|panel|tab))?|saved\s+versions|project\s+(?:brief|summary)|brief|(?:external\s+)?source\s+settings|connect\s+external\s+source|export(?:\s+(?:dialog|panel|window))?|publish(?:\s+(?:dialog|panel|window))?|share(?:\s+(?:menu|popover|panel|button))?|live\s+session)\b/iu;
 /** "Show the headings on About": a page's outline asked for with the page it is of (#1937). */
 const SHOW_OUTLINE = /\b(?:show|display|list)\s+(?:me\s+)?(?:the\s+)?(?:page(?:'s|’s)?\s+)?(?:outline|headings)\s+(?:on|for|of)\b/iu;
 /** "Open Insert": the panel, named alone right after opening it. */
@@ -65,6 +65,8 @@ const ABOUT_IMPORT = new RegExp(String.raw`${IMPORT_WORD}[^.?!\n]{0,60}?${POSTS_
  * about how it works included (#2796): the run is told what importing again does with what it brought before.
  */
 export const asksAboutImportingPosts = (text: string): boolean => ABOUT_IMPORT.test(text);
+/** The site's API endpoints and the variables they read, named anywhere in a request that asks to be taken somewhere. */
+const ENDPOINT_PLACE = /\bapi\s+endpoints?\b|\benvironment\s+variables?\b|\benv\s+vars?\b|\.env\b/iu;
 /** A question about how to do something asks for directions, not to be taken there. */
 const HOW_TO = /^\s*(?:how|where)\s+(?:do|can|would|should|could)\s+(?:i|we|you)\b/iu;
 /** Words for a placed section, and for being brought to one ("scroll to the testimonials", "select the hero section"). */
@@ -99,6 +101,9 @@ export function asksToOpenInEditor(text: string, state?: ProjectState): boolean 
     if (named(c.settings.name) || named(c.settings.singularName)) return true;
     for (const e of Object.values(c.entries ?? {})) if (named(e?.title)) return true;
   }
+  // Where the endpoints' variables get their values, asked to be taken there after an endpoint step ("declare CRM_KEY
+  // as an environment variable, then take me there", #3062).
+  if (ENDPOINT_PLACE.test(text)) return true;
   // One of the project's own components, named as a component (#1937): it opens in Component Studio.
   if (COMPONENT_WORDS.test(text)) for (const d of Object.values(state?.components ?? {})) if (d?.owner === 'project' && named(d.name)) return true;
   return false;
