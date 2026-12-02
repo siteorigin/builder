@@ -1105,7 +1105,7 @@ const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex
  * on the connection when the caller goes on (to close it, or to reconnect).
  */
 export function inParallel<T, R>(items: readonly T[], limit: number, work: (item: T, index: number) => Promise<R>, budget?: { weight: (item: T) => number; max: number }): Promise<R[]> {
-  const cap = Number.isFinite(limit) && limit >= 1 ? Math.floor(limit) : 1;
+  const cap = limit >= 1 ? Math.floor(limit) : 1;
   const results: R[] = new Array<R>(items.length);
   let next = 0;
   let running = 0;

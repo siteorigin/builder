@@ -42,6 +42,8 @@ export interface FtpsHost {
   received: Map<string, number>;
   /** Control connections that signed in. */
   signIns: number;
+  /** Turn away a control connection beyond this many open at once, as shared hosting limits each address. */
+  maxConnections: number | null;
   /** The most files being received at once, over every connection. */
   peakTransfers: number;
   /** Serve a new certificate from the next connection on; returns its fingerprint. */
@@ -96,6 +98,7 @@ export async function startFtpsHost(opts: { username?: string; password?: string
     received: new Map(),
     signIns: 0,
     peakTransfers: 0,
+    maxConnections: null,
     changeCertificate() {
       pair = certificate(dir);
       context = createSecureContext(pair);
@@ -123,9 +126,16 @@ export async function startFtpsHost(opts: { username?: string; password?: string
     for (const cut of [...cuts]) cut();
   };
   let transfers = 0;
+  let connections = 0;
 
   const control = createServer((raw) => {
     track(raw);
+    if (host.maxConnections !== null && connections >= host.maxConnections) {
+      raw.end('421 Too many connections from your address\r\n');
+      return;
+    }
+    connections++;
+    raw.on('close', () => connections--);
     let socket: Socket = raw;
     let authed = false;
     let user = '';

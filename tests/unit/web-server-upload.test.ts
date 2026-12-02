@@ -9,8 +9,9 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeployFile } from '../../src/main/hosting/provider';
-import { PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, uploadToWebServer, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
+import { inParallel, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, uploadToWebServer, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
+import { sftpParallel } from '../../src/main/hosting/web-server-sftp';
 import { FTPS_HOST_AVAILABLE, startFtpsHost, type FtpsHost } from './ftps-test-server';
 import { startSftpHost, type SftpHost } from './sftp-test-server';
 
@@ -43,6 +44,9 @@ function bytesFor(host: Host, name: string): number {
   for (const [path, n] of counts) if (path.includes(`/.${name}.`)) total += n;
   return total;
 }
+
+/** A site of `pages` pages, each in a folder of its own (as a blog's posts are), with a stylesheet. */
+const blog = (pages: number, text = 'post') => build(Object.fromEntries([['assets/site.css', `body{} /* ${text} */`], ...Array.from({ length: pages }, (_, i) => [`blog/post-${i}/index.html`, `<h1>${text} ${i}</h1>`])]));
 
 /** Every file below `dir`, by relative path. */
 function tree(dir: string, rel = ''): string[] {
@@ -622,9 +626,6 @@ describe('the upload against a folder in memory', () => {
     expect(m.files.has('a.html')).toBe(false);
   });
 
-  /** A site of `pages` pages, each in a folder of its own (as a blog's posts are), with a stylesheet. */
-  const blog = (pages: number, text = 'post') => build(Object.fromEntries([['assets/site.css', `body{} /* ${text} */`], ...Array.from({ length: pages }, (_, i) => [`blog/post-${i}/index.html`, `<h1>${text} ${i}</h1>`])]));
-
   it('sends files and puts them in place several at a time on a far server, never more than it takes (#3290)', async () => {
     const m = memoryFolder({ far: { parallel: 6 } });
     const files = blog(30);
@@ -681,10 +682,188 @@ describe('the upload against a folder in memory', () => {
     expect(m.peak.get('all')).toBeLessThanOrEqual(6);
   });
 
+  it('can be canceled while files go into place several at a time, and the next publish finishes (#3290)', async () => {
+    const m = memoryFolder({ far: { parallel: 6 } });
+    await run(m.remote, blog(12));
+    const controller = new AbortController();
+    const rename = m.remote.rename;
+    const canceling: RemoteFolder = {
+      ...m.remote,
+      rename: async (from, to) => {
+        // Called off as the third page goes into place, with others under way beside it.
+        if (to.startsWith('blog/post-2/')) controller.abort();
+        return rename(from, to);
+      }
+    };
+    const e = (await uploadToWebServer({ target, files: blog(12, 'edited'), signal: controller.signal }, async () => canceling).catch((x: unknown) => x)) as WebServerError;
+    expect(e.code).toBe('outcome-unknown');
+    const before = m.requests.length;
+    const result = await run(m.remote, blog(12, 'edited'));
+    // Those already in place are found so by their bytes; the rest go in place without being sent again.
+    expect(result).toMatchObject({ deleted: 0, kept: [] });
+    expect(result.uploaded + result.unchanged).toBe(13);
+    expect(result.unchanged).toBeGreaterThan(0);
+    expect(m.requests.slice(before).filter((r) => r.startsWith('write ') && !r.includes(PUBLISH_RECORD))).toEqual([]);
+    for (const f of blog(12, 'edited')) expect(m.files.get(f.path)?.bytes.equals(await f.read())).toBe(true);
+    expect([...m.files.keys()].filter((k) => k.includes('.so-'))).toEqual([]);
+    expect(JSON.parse(m.files.get(PUBLISH_RECORD)!.bytes.toString()).pending).toBeUndefined();
+  });
+
   it('sends one request at a time to a server that does not say it takes more', async () => {
     const m = memoryFolder({ far: {} });
     await run(m.remote, blog(10));
     await run(m.remote, blog(4, 'edited'));
     expect(m.peak.get('all')).toBe(1);
+  });
+});
+
+describe('sending several files at a time (#3290)', () => {
+  const targetOf = (host: SftpHost | FtpsHost, protocol: 'sftp' | 'ftps'): WebServerTarget => ({ protocol, host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'site', trustedFingerprint: host.fingerprint });
+  const publish = (host: SftpHost | FtpsHost, protocol: 'sftp' | 'ftps', files: DeployFile[]) => uploadToWebServer({ target: targetOf(host, protocol), files, signal: new AbortController().signal }, connectWebServer);
+  const intact = async (host: SftpHost | FtpsHost, files: DeployFile[]) => {
+    for (const f of files) expect(readFileSync(join(host.root, 'site', f.path)).equals(await f.read()), f.path).toBe(true);
+    expect(tree(join(host.root, 'site')).filter((p) => p.includes('.so-'))).toEqual([]);
+  };
+  const clip = () => {
+    const bytes = Buffer.alloc(600 * 1024);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 7 + (i >> 11)) & 255;
+    return bytes;
+  };
+
+  it('keeps several files under way at once over one SFTP connection, below the handles it takes', async () => {
+    const host = Object.assign(await startSftpHost(), { protocol: 'sftp' as const });
+    hosts.push(host);
+    const files = blog(24);
+    expect(await publish(host, 'sftp', files)).toMatchObject({ uploaded: 25 });
+    await intact(host, files);
+    expect(host.signIns).toEqual(['password']);
+    for (const kind of ['OPEN', 'RENAME']) expect(host.waiting.get(kind), kind).toBeGreaterThan(1);
+    // Each file being sent holds one handle: never more than 16 at once.
+    expect(host.waiting.get('OPEN')).toBeLessThanOrEqual(16);
+  });
+
+  it('sends the pieces of a large file together over SFTP, a few at a time', async () => {
+    const host = Object.assign(await startSftpHost(), { protocol: 'sftp' as const });
+    hosts.push(host);
+    const files = build({ 'media/clip.mp4': clip() });
+    await publish(host, 'sftp', files);
+    await intact(host, files);
+    expect(host.waiting.get('WRITE')).toBeGreaterThan(1);
+    expect(host.waiting.get('WRITE')).toBeLessThanOrEqual(8);
+  });
+
+  it('keeps below half the open handles an SFTP server says it takes', () => {
+    expect(sftpParallel(undefined)).toBe(16);
+    expect(sftpParallel(Infinity)).toBe(16);
+    expect(sftpParallel(100)).toBe(16);
+    expect(sftpParallel(10)).toBe(5);
+    expect(sftpParallel(1)).toBe(1);
+  });
+
+  it.skipIf(!FTPS_HOST_AVAILABLE)('sends several files at once over a few FTPS connections, never more than four', async () => {
+    const host = Object.assign(await startFtpsHost(), { protocol: 'ftps' as const });
+    hosts.push(host);
+    const files = build({ ...Object.fromEntries(blog(24).map((f) => [f.path, `${f.path} `.repeat(40)])), 'media/clip.mp4': clip() });
+    expect(await publish(host, 'ftps', files)).toMatchObject({ uploaded: 26 });
+    await intact(host, files);
+    expect(host.signIns).toBeGreaterThan(1);
+    expect(host.signIns).toBeLessThanOrEqual(4);
+    expect(host.peakTransfers).toBeGreaterThan(1);
+  });
+
+  it.skipIf(!FTPS_HOST_AVAILABLE)('finishes over the FTPS connections it has when the server turns more away', async () => {
+    const host = Object.assign(await startFtpsHost(), { protocol: 'ftps' as const });
+    hosts.push(host);
+    host.maxConnections = 2;
+    const files = blog(16);
+    expect(await publish(host, 'ftps', files)).toMatchObject({ uploaded: 17 });
+    await intact(host, files);
+    expect(host.signIns).toBe(2);
+  });
+});
+
+describe('inParallel (#3290)', () => {
+  /** A task the test settles by hand. */
+  const gate = () => {
+    let open!: () => void;
+    let shut!: (e: Error) => void;
+    const done = new Promise<void>((resolve, reject) => ((open = resolve), (shut = reject)));
+    return { done, open, shut };
+  };
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('runs at most `limit` at once and gives the results in order', async () => {
+    const gates = Array.from({ length: 5 }, gate);
+    const started: number[] = [];
+    const all = inParallel([0, 1, 2, 3, 4], 2, async (i) => {
+      started.push(i);
+      await gates[i].done;
+      return i * 10;
+    });
+    await tick();
+    expect(started).toEqual([0, 1]);
+    gates[1].open();
+    await tick();
+    expect(started).toEqual([0, 1, 2]);
+    for (const g of gates) g.open();
+    expect(await all).toEqual([0, 10, 20, 30, 40]);
+  });
+
+  it('holds no more weight under way than its budget, and runs one item over it alone', async () => {
+    const gates = Array.from({ length: 4 }, gate);
+    const started: number[] = [];
+    const weights = [10, 10, 50, 10];
+    const all = inParallel(
+      [0, 1, 2, 3],
+      8,
+      async (i) => {
+        started.push(i);
+        await gates[i].done;
+      },
+      { weight: (i) => weights[i], max: 25 }
+    );
+    await tick();
+    expect(started).toEqual([0, 1]);
+    gates[0].open();
+    await tick();
+    // The 50 waits for every other to finish, and nothing starts beside it.
+    expect(started).toEqual([0, 1]);
+    gates[1].open();
+    await tick();
+    expect(started).toEqual([0, 1, 2]);
+    gates[2].open();
+    await tick();
+    expect(started).toEqual([0, 1, 2, 3]);
+    gates[3].open();
+    await all;
+  });
+
+  it('starts nothing more after a failure, and throws the first once those under way have settled', async () => {
+    const gates = Array.from({ length: 4 }, gate);
+    const started: number[] = [];
+    let settled = false;
+    const all = inParallel([0, 1, 2, 3], 2, async (i) => {
+      started.push(i);
+      await gates[i].done;
+    }).catch((e: unknown) => ((settled = true), e));
+    await tick();
+    gates[0].shut(new Error('first'));
+    await tick();
+    expect(settled).toBe(false);
+    gates[1].shut(new Error('second'));
+    expect(((await all) as Error).message).toBe('first');
+    expect(started).toEqual([0, 1]);
+  });
+
+  it('runs nothing for no items, and one at a time for a limit below one', async () => {
+    expect(await inParallel([], 4, async () => 1)).toEqual([]);
+    let underWay = 0;
+    let peak = 0;
+    await inParallel([1, 2, 3], 0, async () => {
+      peak = Math.max(peak, ++underWay);
+      await tick();
+      underWay--;
+    });
+    expect(peak).toBe(1);
   });
 });
