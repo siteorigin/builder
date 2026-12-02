@@ -3146,7 +3146,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     // Listed where the starter page was, ahead of the new pages.
     expect(after.site.pageOrder.slice(0, 3)).toEqual(s.site.pageOrder);
     // The menus and the imported page's link lead to it, where it was.
-    const header = Object.values(after.site.shell.header.nodes)[0] as { props: { links: Array<{ label: string; link: { target: string } }> } };
+    const header = Object.values(after.site.shell.header.nodes)[0] as unknown as { props: { links: Array<{ label: string; link: { target: string } }> } };
     expect(header.props.links.find((l) => l.label === 'About')!.link.target).toBe(about.id);
     expect(JSON.stringify(at(after, '/contact-2/')!.nodes)).toContain(`"target":"${about.id}"`);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
