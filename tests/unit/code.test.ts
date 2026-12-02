@@ -137,6 +137,68 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
     expect((await checkSvelteSource(other, ASSISTANT)).map((p) => p.message)).toContainEqual(expect.stringMatching(/may not use network requests/));
   });
 
+  it('allows a query filled in with values encoded in place, after a written path and ? (#3222)', async () => {
+    for (const call of [
+      `fetch('/api/shopify/product?' + new URLSearchParams({ handle }), { redirect: 'error' })`,
+      'fetch(`/api/shopify/product?handle=${encodeURIComponent(handle)}`, { redirect: \'error\' })',
+      `fetch('/api/shopify/product?handle=' + encodeURIComponent(handle) + '&first=' + encodeURIComponent(first), { redirect: 'error' })`,
+      `fetch('/api/shopify/collection?' + String(new URLSearchParams({ handle, first })), { redirect: 'error' })`,
+      `fetch('/api/shopify/collection?' + new URLSearchParams([['handle', handle]]).toString(), { redirect: 'error' })`,
+      'fetch(`/api/shopify/search?q=${encodeURIComponent(handle)}&first=8`, { redirect: \'error\' })',
+      // Through $app/paths' resolve: the whole address, or the written path and then its query.
+      `fetch(resolve('/api/shopify/product?' + new URLSearchParams({ handle })), { redirect: 'error' })`,
+      'fetch(resolve(`/api/shopify/product?handle=${encodeURIComponent(handle)}`), { redirect: \'error\' })',
+      `fetch(resolve('/api/shopify/product') + '?' + new URLSearchParams({ handle }), { redirect: 'error' })`,
+      'fetch(`${resolve(\'/api/shopify/product\')}?handle=${encodeURIComponent(handle)}`, { redirect: \'error\' })'
+    ])
+      expect(await messages(`\tlet { handle = 'candle', first = 4 } = $props();\n\tasync function load() {\n\t\tconst res = await ${call};\n\t\treturn res.status;\n\t}`, '<button type="button" onclick={load}>Load</button>'), call).toEqual([]);
+  });
+
+  it('still refuses an address whose path, host or start is computed, or a value not encoded in place (#3222)', async () => {
+    for (const call of [
+      // The path, not only the query, filled in.
+      'fetch(`/api/${encodeURIComponent(handle)}`)',
+      'fetch(`/api/shopify/${encodeURIComponent(handle)}?x=1`)',
+      `fetch('/api/shopify/' + encodeURIComponent(handle))`,
+      `fetch('/api/shopify/product' + new URLSearchParams({ handle }))`,
+      `fetch(resolve('/api/shopify/product') + encodeURIComponent(handle))`,
+      // Climbing out, another host, another path, a fragment in the written part.
+      'fetch(`/api/../admin?handle=${encodeURIComponent(handle)}`)',
+      `fetch('/api/%2e%2e/admin?' + new URLSearchParams({ handle }))`,
+      'fetch(`//evil.example/api/x?handle=${encodeURIComponent(handle)}`)',
+      'fetch(`https://evil.example/api/x?handle=${encodeURIComponent(handle)}`)',
+      `fetch('/admin?' + new URLSearchParams({ handle }))`,
+      `fetch('/apix/x?' + new URLSearchParams({ handle }))`,
+      'fetch(`/api/x#?handle=${encodeURIComponent(handle)}`)',
+      'fetch(`/api/x?a=${encodeURIComponent(handle)}#frag`)',
+      // Something filled in first.
+      'fetch(`${handle}/api/x?h=${encodeURIComponent(handle)}`)',
+      `fetch(encodeURIComponent(handle) + '/api/x?')`,
+      // Values not encoded in place.
+      'fetch(`/api/shopify/product?handle=${handle}`)',
+      `fetch('/api/shopify/product?handle=' + handle)`,
+      `fetch('/api/shopify/product?' + params)`,
+      `fetch('/api/shopify/product?' + String(handle))`,
+      `fetch('/api/shopify/product?' + encodeURI(handle))`,
+      `fetch('/api/shopify/product?' + encodeURIComponent(...[handle]))`,
+      `fetch('/api/shopify/product?' + encodeURIComponent?.(handle))`,
+      `fetch('/api/shopify/product?' + new URLSearchParams(...[handle]))`,
+      `fetch('/api/shopify/product?' + new URLSearchParams({ handle })?.toString())`,
+      // A resolve inside resolve, or after the start.
+      `fetch(resolve(resolve('/api/x') + '?' + new URLSearchParams({ handle })))`,
+      `fetch('/api/x?' + new URLSearchParams({ handle }) + resolve('/api/y'))`,
+      `fetch(resolve('/x') + '?' + new URLSearchParams({ handle }))`
+    ])
+      expect(await messages(`\tlet { handle = 'candle' } = $props();\n\tconst params = new URLSearchParams({ handle });\n\tasync function load() {\n\t\tconst res = await ${call};\n\t\treturn res.status;\n\t}`, '<button type="button" onclick={load}>Load</button>'), call).toContainEqual(
+        expect.stringMatching(/may not use network requests/)
+      );
+    // Still held to redirect: 'error' and to the browser.
+    expect(await messages(`\tlet { handle = 'candle' } = $props();\n\tonMount(() => { fetch('/api/shopify/product?' + new URLSearchParams({ handle })); });`)).toEqual([expect.stringMatching(/redirect: 'error'/)]);
+    expect(await messages(`\tlet { handle = 'candle' } = $props();\n\tconst res = fetch(\`/api/shopify/product?handle=\${encodeURIComponent(handle)}\`, { redirect: 'error' });`)).toEqual([expect.stringMatching(/onMount|event handler/)]);
+    // Never for strict code without the allowance.
+    expect(await messages(`\tlet { handle = 'candle' } = $props();\n\tonMount(() => { fetch('/api/shopify/product?' + new URLSearchParams({ handle }), { redirect: 'error' }); });`, '<p>x</p>', { strict: true })).toContainEqual(expect.stringMatching(/may not use network requests/));
+  });
+
   it('is the assistant’s alone: other strict code may still make no request', async () => {
     const call = `\tonMount(() => { fetch('/api/interest', { redirect: 'error' }); });`;
     expect(await messages(call, '<p>x</p>', { strict: true })).toContainEqual(expect.stringMatching(/may not use network requests/));
