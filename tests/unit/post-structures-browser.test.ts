@@ -48,7 +48,7 @@ async function writer(content: { body?: RichText; html?: string }, at?: string) 
   el.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'Enter' && !e.shiftKey) {
-      const run = postDom.codeEnter(el) ?? postDom.enterShortcut(el);
+      const run = postDom.codeEnter(el) ?? postDom.enterShortcut(el) ?? postDom.headingEnter(el);
       if (run) return void (e.preventDefault(), run());
     }
     const where = postDom.blockAtCaret(el)?.tagName;
@@ -130,6 +130,31 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     await page.keyboard.type('After');
     // The fence's language stays with the block.
     expect(await read()).toEqual([p('Before'), { type: 'pre', spans: [{ text: 'a();\n  b();' }], lang: 'js' }, p('After')]);
+  });
+
+  it.each([
+    ['h2', '<h2>Title</h2>', 'Title'],
+    ['h3', '<h3>Title</h3>', 'Title'],
+    ['h2 ending in bold', '<h2>A <b>bold</b></h2>', 'bold'],
+    ['h2 ending in a link', '<h2>A <a href="/x">link</a></h2>', 'link'],
+    ['h2 with a trailing line break', '<h2>Title<br></h2>', 'Title']
+  ])('starts a plain paragraph on Enter at the end of a heading (%s)', async (_name, markup, at) => {
+    await writer({ html: markup }, at);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Body');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('More');
+    expect(await html()).toMatch(/^<h[23]>.*<\/h[23]><p>Body<\/p><p>More<\/p>$/);
+  });
+
+  it('splits a heading on Enter inside its words and before a line break of its own', async () => {
+    await writer({ html: '<h2>Title</h2>' }, 'Title');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Enter');
+    expect(await html()).not.toContain('<p>');
+    await writer({ html: '<h2>Title<br><br></h2>' }, 'Title');
+    await page.keyboard.press('Enter');
+    expect(await html()).not.toMatch(/<\/h2><p>/);
   });
 
   it('makes a horizontal rule from --- and Enter, and from the toolbar', async () => {

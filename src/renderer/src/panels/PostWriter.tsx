@@ -38,7 +38,7 @@ import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type Dra
 import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
 import { wordCountLabel } from '../lib/word-count';
-import { articleProblem, articleWords, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, watchWordCount, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
+import { articleProblem, articleWords, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, headingEnter, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, watchWordCount, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
 import { MAX_POST_TITLE, futureDateWarning, futureDraftNote, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
 import { PostTermFields, postTaxonomies } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
@@ -1119,9 +1119,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const el = root.current;
     if (!el || mod || e.altKey) return;
     // Enter in a block of code is a new line (or, on its empty last line, a paragraph after it); in a paragraph of only
-    // "```" or "---", it makes a block of code or a rule.
+    // "```" or "---", it makes a block of code or a rule; at the end of a heading, it starts a plain paragraph.
     if (e.key === 'Enter' && !e.shiftKey) {
-      const run = codeEnter(el) ?? enterShortcut(el);
+      const run = codeEnter(el) ?? enterShortcut(el) ?? headingEnter(el);
       if (run) return void (e.preventDefault(), command(() => void run()));
     }
     // Tab moves between a table's cells and puts a list item inside the one before it; Shift+Tab takes it out again.

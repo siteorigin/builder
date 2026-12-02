@@ -1442,6 +1442,29 @@ export function enterShortcut(root: HTMLElement): (() => boolean) | null {
   };
 }
 
+/**
+ * What Enter does at the end of a heading's words: a new plain paragraph after it, never another heading (or a line
+ * carrying the heading's bold or link). Null anywhere else, so Enter splits a heading's text as it always does.
+ */
+export function headingEnter(root: HTMLElement): (() => boolean) | null {
+  const block = blockAtCaret(root);
+  const sel = root.ownerDocument.getSelection();
+  const text = block?.textContent ?? '';
+  if (!block || !/^H[1-6]$/.test(block.tagName) || !sel?.isCollapsed || !text || caretOffset(block) !== text.length) return null;
+  // Not before a line break of its own (Shift+Enter left one after the words): only the one that holds an empty end open.
+  const after = root.ownerDocument.createRange();
+  after.setStart(sel.focusNode!, sel.focusOffset);
+  after.setEnd(block, block.childNodes.length);
+  if (after.cloneContents().querySelectorAll('br').length > (block.lastChild?.nodeName === 'BR' ? 1 : 0)) return null;
+  return () => {
+    const p = emptyParagraph(root.ownerDocument);
+    block.after(p);
+    caretTo(p, 0);
+    scrollToSelection(p);
+    return true;
+  };
+}
+
 /** The code element `node` is in, within `root`, if it is in one. */
 function codeOf(root: HTMLElement, node: Node | null): HTMLElement | null {
   const code = (node instanceof Element ? node : node?.parentElement)?.closest('code');
