@@ -24,6 +24,7 @@ import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import type { BriefWriteGrant } from '@shared/brief';
 import { taskWriteRefusal, type TaskWriteGrant } from '@shared/tasks';
+import type { ShopifyWriteGrant } from '@shared/shopify-setup';
 
 /** A part selected inside a placement: the run may change only what that part shows. */
 export interface PartAuthority {
@@ -575,7 +576,8 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   // External sources are the editor's only: the session refuses them from an AI run.
   'source.upsert': 'wider',
   'source.remove': 'wider',
-  // So is the Shopify connection (#3218): the session refuses it from an AI run.
+  // So is the Shopify connection (#3218): the session refuses it from an AI run, apart from the one change a Shopify
+  // tool's grant allows (#3222), which a whole-site run alone is offered.
   'shopify.connect': 'wider',
   'shopify.disconnect': 'wider',
   'shopify.remapBinding': 'wider'
@@ -740,6 +742,8 @@ export interface AuthorityGrants {
   /** The to-do list changes update_project_tasks composed (see agent/task-tools.ts): the project refuses every other
    *  task change from a run. */
   taskWrite?: TaskWriteGrant;
+  /** The one change a Shopify tool composed (#3222, agent/shopify-tools.ts), once the store was tested or read. */
+  shopifyWrite?: ShopifyWriteGrant;
 }
 
 /**

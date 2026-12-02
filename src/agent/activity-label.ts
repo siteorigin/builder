@@ -8,6 +8,7 @@ import { displayName } from '@engine/tree';
 import { archiveRouteOwner, collectionRoutes } from '@shared/collections';
 import { normalizeRoute } from '@shared/routes';
 import { endpointRoute, isApiEndpointFile, newEndpointRoute } from '@shared/endpoints';
+import { MOCK_SHOP_STORES } from '@shared/shopify/connection';
 import { pageIdFor } from './context';
 import { withScheme } from './website-tools';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen } from './editor-nav';
@@ -304,6 +305,16 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     const method = typeof a.method === 'string' && /^[A-Z]{3,7}$/.test(a.method) ? a.method : '';
     return path.startsWith('/api/') ? `Testing ${method ? `${method} ` : ''}${path}` : 'Testing an API endpoint';
   },
+  // The store by its demo name only: a model's address, handle or query is no part of an activity line (#3222).
+  connect_shopify_demo: (a) => {
+    const store = MOCK_SHOP_STORES.find((s) => s.domain === a.store);
+    return store ? `Connecting the ${store.name} demo store` : 'Connecting a demo store';
+  },
+  list_shopify_catalogue: (a) => (a.kind === 'collection' ? 'Reading the store’s collections' : 'Reading the store’s products'),
+  bind_shopify_product: () => 'Choosing a product from the store',
+  bind_shopify_collection: () => 'Choosing a collection from the store',
+  inspect_unresolved_shopify_bindings: () => 'Checking the products and collections the site shows',
+  install_shopify_endpoints: () => 'Installing the Shopify endpoints',
   update_project_brief: (a) =>
     a.action === 'set_description' ? 'Updating the project description' : a.action === 'read_notes' ? 'Reading the project brief notes' : a.action === 'replace_note' ? 'Changing a note in the project brief' : a.action === 'remove_note' ? 'Removing a note from the project brief' : 'Adding a note to the project brief',
   update_project_tasks: (a) => {

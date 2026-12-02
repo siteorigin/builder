@@ -258,3 +258,15 @@ export function shopifyAdminUrl(connection: Pick<ShopifyConnection, 'mode' | 'sh
 
 /** Where a new Shopify store is made. */
 export const SHOPIFY_CREATE_STORE_URL = 'https://www.shopify.com/free-trial';
+
+// ---------------------------------------------------------------------------
+// The assistant's Shopify tools (#3222)
+// ---------------------------------------------------------------------------
+
+/**
+ * The one batch an assistant's Shopify tool may write, given by the tool once the main process tested the demo store
+ * or read the product or collection from the connected store: never by the model. `connect`: the one Mock.shop demo
+ * connection tested, over the connection the site had then (`base`, its ID; null for none). `bind`: the one binding
+ * looked up, put in one placement's property.
+ */
+export type ShopifyWriteGrant = { kind: 'connect'; connection: ShopifyConnection; base: string | null } | { kind: 'bind'; binding: { kind: 'product' | 'collection'; connectionId: string; id: string; handle: string } };

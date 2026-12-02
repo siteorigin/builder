@@ -151,7 +151,17 @@ const NETWORK = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 
  * hyphens and underscores (none of them `.` or `..`), with a plain query and nothing encoded, so it can neither climb
  * out of /api/ nor be read as another host.
  */
-const SITE_API_PATH = /^\/api\/[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\/?(?:\?[A-Za-z0-9._~%&=+-]*)?$/;
+const API_PATH = String.raw`\/api\/[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\/?`;
+/** Query text written out in the code: no `#`, space or anything else that could end the query. */
+const QUERY_TEXT = String.raw`[A-Za-z0-9._~%&=+,:@/-]*`;
+const SITE_API_PATH = new RegExp(`^${API_PATH}(?:\\?${QUERY_TEXT})?$`);
+/**
+ * The written start of an address whose query is filled in as the code runs (#3222): its whole path and the `?` that
+ * starts the query, so what comes after can only ever be query, never the path or another host.
+ */
+const SITE_API_QUERY_START = new RegExp(`^${API_PATH}\\?${QUERY_TEXT}$`);
+/** Query text written out between the values filled in. */
+const SITE_API_QUERY_TEXT = new RegExp(`^${QUERY_TEXT}$`);
 /** Constructors that load remote resources or run other scripts. */
 const LOADERS = new Set(['Image', 'Audio', 'Worker', 'SharedWorker']);
 /** Node.js names: server-side rendering runs in Node, so these must never appear in the assistant's code. */
@@ -389,8 +399,9 @@ export interface CheckOptions {
   author?: string;
   /**
    * Under the strict policy, let the code call the site's own API endpoints (#2830): `fetch` called by name, in code that
-   * runs in the browser, with a fixed address under /api/ written in place (SITE_API_PATH), alone or through
-   * `resolve` from $app/paths, which adds the sub-path a site is published under. Only for the assistant's own code,
+   * runs in the browser, with a fixed address under /api/ written in place (SITE_API_PATH), whose query alone may be
+   * filled in with values encoded in place (#3222, siteApiAddress), alone or through `resolve` from $app/paths, which
+   * adds the sub-path a site is published under. Only for the assistant's own code,
    * which the author asked for in a project whose endpoints they allow one by one; never a pack's or a package's.
    */
   siteApi?: boolean;
@@ -730,20 +741,12 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   const siteApiCalls = new Set<Node>();
   /**
    * Does this call fetch one of the site's own endpoints (siteApi)? `fetch` by name, called directly, with an address
-   * under /api/ written in place or passed through $app/paths' resolve (see resolvers). Its options are checked apart
-   * (refusesRedirects).
+   * under /api/ written in place (siteApiAddress: its query may be filled in as the code runs) or passed through
+   * $app/paths' resolve (see resolvers). Its options are checked apart (refusesRedirects).
    */
   const fetchesSiteApi = (call: Node | null, key: string): boolean => {
     if (!opts.siteApi || call?.type !== 'CallExpression' || key !== 'callee' || call.optional) return false;
-    let url = (call.arguments as Node[])[0];
-    if (url?.type === 'CallExpression' && !url.optional) {
-      const callee = url.callee as Node;
-      const args = url.arguments as Node[];
-      if (callee.type !== 'Identifier' || !resolvers.has(callee.name as string) || args.length !== 1) return false;
-      url = args[0];
-    }
-    const text = literalText(url);
-    return text !== null && SITE_API_PATH.test(text);
+    return siteApiAddress((call.arguments as Node[])[0], resolvers);
   };
   /**
    * Whether a call to /api/ says `redirect: 'error'` in options written in place, so it never follows the endpoint's
@@ -2535,6 +2538,93 @@ function literalText(n: Node | undefined): string | null {
   if (n.type === 'Literal' && typeof n.value === 'string') return n.value;
   if (n.type === 'TemplateLiteral' && (n.expressions as Node[]).length === 0) return String(((n.quasis as Node[])[0]?.value as { cooked?: string })?.cooked ?? '');
   return null;
+}
+
+/** Whether `n` is a URLSearchParams made where it is written: `new URLSearchParams(…)` with at most one argument. */
+function searchParamsInPlace(n: Node | undefined): boolean {
+  if (n?.type !== 'NewExpression') return false;
+  const callee = n.callee as Node;
+  const args = n.arguments as Node[];
+  return callee.type === 'Identifier' && callee.name === 'URLSearchParams' && args.length <= 1 && args.every((a) => a.type !== 'SpreadElement');
+}
+
+/**
+ * Whether `n` is a query value encoded where it is written (#3222): `encodeURIComponent(…)` of one value, or a
+ * URLSearchParams made in place, alone, through `String(…)` or with `.toString()`. Either escapes every character that
+ * could end a query; and one only ever follows a written `?` (siteApiAddress), so even a name the code binds again
+ * could fill in nothing but query.
+ */
+function encodedQueryValue(n: Node | undefined): boolean {
+  if (n?.type !== 'CallExpression') return searchParamsInPlace(n);
+  if (n.optional) return false;
+  const callee = n.callee as Node;
+  const args = n.arguments as Node[];
+  if (callee.type === 'Identifier' && callee.name === 'encodeURIComponent') return args.length === 1 && args[0].type !== 'SpreadElement';
+  if (callee.type === 'Identifier' && callee.name === 'String') return args.length === 1 && searchParamsInPlace(args[0]);
+  return callee.type === 'MemberExpression' && !callee.computed && !callee.optional && nameOf(callee.property as Node, false) === 'toString' && args.length === 0 && searchParamsInPlace(callee.object as Node);
+}
+
+/** The parts an address is joined from, in order: each side of `+`, or a template's text and values. */
+function addressParts(n: Node): Array<{ text: string | null } | { value: Node }> {
+  if (n.type === 'BinaryExpression' && n.operator === '+') return [...addressParts(n.left as Node), ...addressParts(n.right as Node)];
+  if (n.type === 'TemplateLiteral' && (n.expressions as Node[]).length > 0) {
+    const quasis = n.quasis as Node[];
+    const values = n.expressions as Node[];
+    return quasis.flatMap((q, i) => [{ text: (q.value as { cooked?: string | null }).cooked ?? null }, ...(i < values.length ? [{ value: values[i] }] : [])]);
+  }
+  const text = literalText(n);
+  return [text !== null ? { text } : { value: n }];
+}
+
+/**
+ * Whether `url` is an address of the site's own endpoints (CheckOptions.siteApi): one written out in place
+ * (SITE_API_PATH), alone or through $app/paths' resolve (a name in `resolvers`); or one whose query is filled in as the
+ * code runs (#3222), as `'/api/shopify/product?' + new URLSearchParams({ handle })` or
+ * `` `/api/shopify/product?handle=${encodeURIComponent(handle)}` ``: its whole path and the `?` written out first (or
+ * a written address passed through resolve, then a written `?`), and after that only written query text and values
+ * encoded in place (encodedQueryValue). The path is never computed, so nothing filled in can climb out of /api/ or name
+ * another host.
+ */
+function siteApiAddress(url: Node | undefined, resolvers: ReadonlySet<string>, inResolve = false): boolean {
+  if (!url) return false;
+  const whole = literalText(url);
+  if (whole !== null) return SITE_API_PATH.test(whole);
+  /** resolve(…) from $app/paths, once (never resolve(resolve(…))): the address it is given. */
+  const resolved = (n: Node): Node | null => {
+    if (inResolve || n.type !== 'CallExpression' || n.optional) return null;
+    const callee = n.callee as Node;
+    const args = n.arguments as Node[];
+    return callee.type === 'Identifier' && resolvers.has(callee.name as string) && args.length === 1 ? args[0] : null;
+  };
+  // resolve('/api/…') puts the site's sub-path before what it is given, which is judged the same way.
+  const inner = resolved(url);
+  if (inner) return siteApiAddress(inner, resolvers, true);
+  // Written text before the first value filled in; null once one is.
+  let written: string | null = '';
+  let filled = false;
+  for (const part of addressParts(url)) {
+    if ('text' in part) {
+      if (part.text === null) return false;
+      if (written !== null) written += part.text;
+      else if (!SITE_API_QUERY_TEXT.test(part.text)) return false;
+      continue;
+    }
+    const v = part.value;
+    // resolve('/api/…') first, then the query: resolve(…) + '?' + new URLSearchParams(…).
+    const path = written === '' ? resolved(v) : null;
+    if (path) {
+      const text = literalText(path);
+      if (text === null || !SITE_API_PATH.test(text)) return false;
+      written = text;
+      continue;
+    }
+    if (!encodedQueryValue(v)) return false;
+    if (written !== null && !SITE_API_QUERY_START.test(written)) return false;
+    written = null;
+    filled = true;
+  }
+  // Written text joined at run time and nothing filled in is not an address written in place.
+  return filled;
 }
 
 /** `el.style` or `document.body.style`: the object whose properties are CSS. */

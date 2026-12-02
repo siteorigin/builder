@@ -273,6 +273,8 @@ import { isShopifyGid } from '@shared/shopify/gid';
 import { StorefrontError } from '@shared/shopify/transport';
 import { draftShopifyConnection, testShopifyConnection } from './shopify-connect';
 import { installShopifyEndpoints, removeShopifyEndpoints, setShopifyEndpointsStore, setShopifyPrivateToken, shopifyEndpointsState } from './project/shopify-endpoints';
+import { createAgentShopify } from './project/agent-shopify';
+import type { ShopifyToolHost } from '@agent/shopify-tools';
 import { isShopifyBinding } from '@engine/shopify-bindings';
 import { perf, perfNow, serializedSize, timed } from './perf';
 import { svelteCompiler } from './lazy-packages';
@@ -6908,6 +6910,41 @@ export class Controller {
         return p ? `http://127.0.0.1:${p.port}` : null;
       },
       stillAllowed: () => current() && !signal.aborted,
+      restartPreview: () => this.restartForEnvironment(s)
+    });
+  }
+
+  /**
+   * The assistant's Shopify tools (#3222) for run `runId` in `session`, the project it started in, ended with `signal`:
+   * null when that is no longer the open project. Each call asks again that it still is, in the same opening; the
+   * endpoints' install also that Developer mode is still on, as it was when the run started. A store test or catalogue
+   * read under way is ended with the project, as Site settings' own are.
+   */
+  agentShopify(session: unknown, runId: string, signal: AbortSignal): ShopifyToolHost | null {
+    const s = this.session;
+    if (!s || s !== session || this.closing) return null;
+    const opening = this.workspaceKey;
+    const epoch = this.codeEpoch;
+    const current = () => this.session === s && !this.closing && this.workspaceKey === opening;
+    return createAgentShopify({
+      session: s,
+      runId,
+      signal,
+      blocked: async (opts = {}) => {
+        if (signal.aborted) return 'Canceled';
+        if (!current()) return 'The project was closed.';
+        if (opts.code) {
+          if (this.codeEpoch !== epoch || !(await loadSettings()).settings.developerMode) return 'The Shopify endpoints are server code, which needs Developer mode, and it was turned off. Tell the author.';
+          if (!current() || this.codeEpoch !== epoch) return 'The project was closed.';
+        }
+        if (opts.write && s.readOnly) return s.readOnly.reason;
+        return null;
+      },
+      stillAllowed: () => current() && this.codeEpoch === epoch && !signal.aborted,
+      track: (abort) => {
+        this.shopifyRuns.add(abort);
+        return () => this.shopifyRuns.delete(abort);
+      },
       restartPreview: () => this.restartForEnvironment(s)
     });
   }

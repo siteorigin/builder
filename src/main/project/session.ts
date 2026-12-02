@@ -10,7 +10,8 @@ import { SCHEMA_VERSION } from '@shared/types';
 import { BRIEF_FILE, briefWriteRefusal, type BriefWriteGrant } from '@shared/brief';
 import { HANDOVER_FILE } from '@shared/handover-note';
 import { isTaskOp, TASKS_FILE, taskWriteRefusal, type TaskWriteGrant } from '@shared/tasks';
-import { isShopifyOp } from '@shared/shopify-setup';
+import { isShopifyOp, type ShopifyWriteGrant } from '@shared/shopify-setup';
+import { shopifyGrantRefusal, unverifiedShopifyBindings } from '@engine/shopify-bindings';
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';
 import { deliveredArchives } from '@shared/archives';
@@ -4244,6 +4245,8 @@ export class ProjectSession extends EventEmitter {
       taskWrite?: TaskWriteGrant;
       sourceSync?: SourceSyncGrant;
       formRouting?: FormRoutingGrant;
+      /** The one change an assistant's Shopify tool composed (#3222), once the store was tested or read. */
+      shopifyWrite?: ShopifyWriteGrant;
       stillWanted?: () => boolean;
       /**
        * The font library's own import of a family it ships, for an AI run that chose it (#2284): only the main process's
@@ -4386,9 +4389,19 @@ export class ProjectSession extends EventEmitter {
               : 'External sources can only be changed in the editor.';
         if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
       }
-      // So is the site's Shopify connection (#3218), saved only once Site settings > Shopify has tested the store.
-      if ((opts.source === 'ai' || opts.runId) && ops.some(isShopifyOp))
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'The site’s Shopify connection can only be changed in Site settings > Shopify.', recoverable: true } };
+      // So is the site's Shopify connection (#3218), saved only once Site settings > Shopify has tested the store, apart
+      // from the one change an assistant's Shopify tool composed once it tested the demo store or read the product (#3222).
+      if ((opts.source === 'ai' || opts.runId) && (ops.some(isShopifyOp) || opts.shopifyWrite)) {
+        const refused = opts.shopifyWrite ? shopifyGrantRefusal(this.state, ops, opts.shopifyWrite) : 'The site’s Shopify connection can only be changed in Site settings > Shopify.';
+        if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+      }
+      // A product or collection an assistant's batch names is one its bind tool read from the store, or one the project
+      // has already (#3222): never one the model made up.
+      if (opts.source === 'ai' || opts.runId) {
+        const made = unverifiedShopifyBindings(this.state, ops, opts.shopifyWrite?.kind === 'bind' ? opts.shopifyWrite.binding : undefined);
+        if (made.length)
+          return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: `The ${made[0].kind} “${made[0].handle.slice(0, 80)}” was not read from the connected Shopify store. Choose it with bind_shopify_${made[0].kind === 'product' ? 'product' : 'collection'}, which looks it up first, or copy one a placement on this site already shows.`, recoverable: true } };
+      }
       // The assistant reaches a collection only through its collection and entry tools, and a layout only from a request
       // sent while it is open or through a whole-site run's layout tool: each grants exactly that batch (see
       // shared/collection-grant). Any other collection change
@@ -7402,14 +7415,15 @@ export class ProjectSession extends EventEmitter {
    * step takes them back and puts them back with them. `conflict` names a file changed meanwhile: nothing more is written.
    * `allowed` is asked as the writes are about to happen (the run may still use these files: Developer mode still on).
    * `refused`, asked first where nothing else writes meanwhile, says why nothing may be written (a new endpoint's route
-   * taken since the run looked), or null.
+   * taken since the run looked), or null. A failure after some files were written names them (`written`): the run's
+   * marker keeps them, as its History step does.
    */
   writeRunFiles(
     runId: string,
     changes: Array<{ path: string; expected: string | null; next: string | null }>,
     allowed: () => boolean = () => true,
     refused?: () => Promise<string | null>
-  ): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }> {
+  ): Promise<{ ok: true } | { ok: false; message: string; conflict?: string; written?: string[] }> {
     return this.serialize(async () => {
       const run = this.activeRun;
       if (!run || run.id !== runId) return { ok: false, message: 'That AI request is no longer running.' };
@@ -7468,8 +7482,9 @@ export class ProjectSession extends EventEmitter {
         // Changed in the moment before it was replaced (or the run may no longer write): it keeps what it holds, as do
         // the files after it, never written, and the marker says so.
         await unwritten(changes.slice(i));
-        if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
-        return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder as it was being saved. Read it again.` };
+        const written = i ? { written: changes.slice(0, i).map((w) => w.path) } : {};
+        if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.', ...written };
+        return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder as it was being saved. Read it again.`, ...written };
       }
       return { ok: true };
     });

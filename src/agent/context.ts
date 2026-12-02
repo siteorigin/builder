@@ -1085,7 +1085,7 @@ export function propSchemaSummary(schema: Record<string, PropSchema>) {
     else if (s.type === 'object')
       out[k] = { type: 'object', label: s.label, fields: Object.fromEntries(Object.entries(s.fields).map(([f, fs]) => [f, propSignature(fs)])), note: 'Send only the fields to change; the others keep their values.' };
     else if (s.type === 'token') out[k] = { type: 'token', label: s.label, tokenGroup: s.tokenGroup, note: `The ID of a ${s.tokenGroup} token (read_project with sections ["tokens"] lists them).` };
-    else if (s.type === 'shopify') out[k] = { type: 'shopify', label: s.label, bindingKind: s.bindingKind, note: `A ${s.bindingKind} of the site's Shopify store, as { kind, connectionId, id, handle }, or null. Never make one up: copy one another placement holds, or leave it for the author to choose in the Inspector.` };
+    else if (s.type === 'shopify') out[k] = { type: 'shopify', label: s.label, bindingKind: s.bindingKind, note: `A ${s.bindingKind} of the site's Shopify store, as { kind, connectionId, id, handle }, or null. Never make one up: choose one with bind_shopify_${s.bindingKind} where it is offered (it looks it up in the store first), copy one another placement holds, or leave it for the author to choose in the Inspector.` };
     else out[k] = { type: s.type, label: s.label };
     // A value the component cannot render without: never sent empty (see shared/required.ts).
     if (s.required) out[k] = { ...(out[k] as object), required: true, requires: requiredHint(s) };

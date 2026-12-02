@@ -275,6 +275,51 @@ describe('after the endpoints are installed', () => {
     expect(await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV)).toBe(PRIVATE_TOKEN);
   });
 
+  it('names the store beside a private token given to endpoints that named none yet, as the assistant installs them (#3222)', async () => {
+    const dir = temp();
+    await installShopifyEndpoints(dir, { domain: DOMAIN }, open);
+    // The assistant's install declares the names and sets no value.
+    await changeEndpointVariable(dir, { name: SHOPIFY_DOMAIN_ENV, value: null }, open);
+    expect(await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV)).toBeNull();
+    expect(await setShopifyPrivateToken(dir, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toEqual({ ok: true, changed: true });
+    expect(await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({ [SHOPIFY_DOMAIN_ENV]: DOMAIN, [SHOPIFY_PRIVATE_TOKEN_ENV]: PRIVATE_TOKEN });
+    // Taking a token away names no store that was not named before it.
+    const other = temp();
+    await installShopifyEndpoints(other, { domain: DOMAIN }, open);
+    await changeEndpointVariable(other, { name: SHOPIFY_DOMAIN_ENV, value: '' }, open);
+    expect(await setShopifyPrivateToken(other, { domain: DOMAIN, token: null }, open)).toMatchObject({ ok: true });
+    expect(await readLocalEnvValue(other, SHOPIFY_DOMAIN_ENV)).toBe('');
+    // An address in other case or with spaces around it names the same store, as the endpoints read it.
+    const spaced = temp();
+    await installShopifyEndpoints(spaced, { domain: DOMAIN }, open);
+    await changeEndpointVariable(spaced, { name: SHOPIFY_DOMAIN_ENV, value: ` ${DOMAIN.toUpperCase()} ` }, open);
+    const written = await readLocalEnvValue(spaced, SHOPIFY_DOMAIN_ENV);
+    expect(written?.trim().toLowerCase()).toBe(DOMAIN);
+    expect(await setShopifyPrivateToken(spaced, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toEqual({ ok: true, changed: true });
+    expect(await readLocalEnvValues(spaced, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({ [SHOPIFY_DOMAIN_ENV]: written, [SHOPIFY_PRIVATE_TOKEN_ENV]: PRIVATE_TOKEN });
+    // The same token again where its store was not named yet names it, and says it changed, so the preview restarts.
+    const retried = temp();
+    await installShopifyEndpoints(retried, { domain: DOMAIN }, open);
+    await changeEndpointVariable(retried, { name: SHOPIFY_DOMAIN_ENV, value: null }, open);
+    await changeEndpointVariable(retried, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: PRIVATE_TOKEN }, open);
+    expect(await setShopifyPrivateToken(retried, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toEqual({ ok: true, changed: true });
+    expect(await readLocalEnvValue(retried, SHOPIFY_DOMAIN_ENV)).toBe(DOMAIN);
+  });
+
+  it('counts an empty private token as none, as the endpoints read it (#3222)', async () => {
+    const dir = temp();
+    await installShopifyEndpoints(dir, { domain: DOMAIN }, open);
+    await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: '' }, open);
+    expect((await shopifyEndpointsState(dir)).local[SHOPIFY_PRIVATE_TOKEN_ENV]).toBe(false);
+    await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: '   ' }, open);
+    expect((await shopifyEndpointsState(dir)).local[SHOPIFY_PRIVATE_TOKEN_ENV]).toBe(false);
+    await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: PRIVATE_TOKEN }, open);
+    expect((await shopifyEndpointsState(dir)).local[SHOPIFY_PRIVATE_TOKEN_ENV]).toBe(true);
+    // One made from another variable is one, as the endpoints read it.
+    writeFileSync(join(dir, '.env'), `SHOPIFY_STORE_DOMAIN=${DOMAIN}\nKEPT_TOKEN=${PRIVATE_TOKEN}\nSHOPIFY_STOREFRONT_PRIVATE_TOKEN=\${KEPT_TOKEN}\n`);
+    expect((await shopifyEndpointsState(dir)).local[SHOPIFY_PRIVATE_TOKEN_ENV]).toBe(true);
+  });
+
   it('changes nothing of names the endpoints did not install, on a switch of store', async () => {
     const dir = temp();
     await changeEndpointVariable(dir, { name: SHOPIFY_DOMAIN_ENV, declare: true, value: 'mine.myshopify.com' }, open);

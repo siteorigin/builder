@@ -380,6 +380,23 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await show(onServer(connected({ ...LIVE, publicToken: 'ffffffffffffffffffffffffffffffff' })));
     await expect.poll(() => button('Point them at this store').count()).toBe(1);
     expect(await page.getByText('The endpoints name candles.mock.shop in .env, not this store, so they answer nothing.').count()).toBe(1);
+    // Installed by the assistant (#3222): no store named and no private token, so they ask the site's store as a
+    // browser would, and nothing needs repairing. A private token with no store named does.
+    await answer('project.shopifyStatus', endpoints({ domain: null, local: { SHOPIFY_STORE_DOMAIN: false, SHOPIFY_STOREFRONT_PRIVATE_TOKEN: false } }));
+    await show(onServer(connected({ ...LIVE, publicToken: 'd'.repeat(32) })));
+    await expect.poll(() => page.getByText('Signs in with the public token: give it a private token to sign in as a server.').count()).toBe(1);
+    expect(await button('Point them at this store').count()).toBe(0);
+    expect(await page.getByText(/answer nothing/).count()).toBe(0);
+    await answer('project.shopifyStatus', endpoints({ domain: null, local: { SHOPIFY_STORE_DOMAIN: false, SHOPIFY_STOREFRONT_PRIVATE_TOKEN: true } }));
+    await show(onServer(connected({ ...LIVE, publicToken: 'c'.repeat(32) })));
+    await expect.poll(() => button('Point them at this store').count()).toBe(1);
+    expect(await page.getByText('The private token in .env names no store, so the endpoints answer nothing.').count()).toBe(1);
+    // The store they name in other case or with spaces around it is this one, as the endpoints read it.
+    await answer('project.shopifyStatus', endpoints({ domain: ` ${LIVE.shopDomain.toUpperCase()} `, local: { SHOPIFY_STORE_DOMAIN: true, SHOPIFY_STOREFRONT_PRIVATE_TOKEN: true } }));
+    await show(onServer(connected({ ...LIVE, publicToken: 'f'.repeat(32) })));
+    await expect.poll(() => page.getByText('Signs in with the private token saved in .env.').count()).toBe(1);
+    expect(await page.getByText(/answer nothing/).count()).toBe(0);
+    expect(await button('Point them at this store').count()).toBe(0);
     // An install that stopped before declaring both variables: offered to finish.
     await answer('project.shopifyStatus', endpoints({ declared: false }));
     await show(onServer(connected({ ...LIVE, publicToken: 'e'.repeat(32) })));

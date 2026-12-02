@@ -373,6 +373,37 @@ describe('the connection’s host', () => {
     expect(await host.connect!({ collectionId: 'team', token: 'api' }, async () => (asked++, true))).toMatchObject({ ok: false, message: expect.stringMatching(/signs in with no token/) });
     expect(asked).toBe(0);
   });
+
+  it('refuses a Shopify store’s API, read only through the Shopify tools, before anything is asked or read (#3222)', async () => {
+    const api = await feed(() => ({ data: { products: { nodes: [] } } }));
+    const p = await project();
+    const host = p.agent(new AbortController().signal, 'run_shop');
+    let asked = 0;
+    const query = 'query { products(first: 5) { nodes { id title } } }';
+    for (const url of [
+      'https://harbour-lane.myshopify.com/api/2026-10/graphql.json',
+      'https://HARBOUR-LANE.MyShopify.com./admin/api/2026-10/products.json',
+      'https://mock.shop/api',
+      'https://candles.mock.shop/api',
+      // A live store on its own domain, by the Storefront API's path, however it is written.
+      'https://shop.harbourlane.example/api/2026-10/graphql.json',
+      'https://shop.harbourlane.example//api/unstable/graphql',
+      'https://shop.harbourlane.example/api/2026-10/graphql%2Ejson',
+      `${api.origin}/api/2026-10/graphql.json`
+    ]) {
+      const r = await host.connect!({ collectionId: 'team', adapter: 'graphql', config: { url, graphql: query, itemsPath: 'data.products.nodes' } }, async () => (asked++, true));
+      expect(r, url).toMatchObject({ ok: false, code: 'shopify', recoverable: false, message: expect.stringMatching(/Shopify tools/) });
+    }
+    const rest = await host.connect!({ collectionId: 'team', adapter: 'rest', config: { url: 'https://harbour-lane.myshopify.com/products.json', itemsPath: 'products' } }, async () => (asked++, true));
+    expect(rest).toMatchObject({ ok: false, code: 'shopify' });
+    expect(asked).toBe(0);
+    expect(api.seen).toEqual([]);
+    expect(p.s.state.sources ?? {}).toEqual({});
+    // An API of another kind at a path that only looks alike is read as any other, once the author allows it.
+    const other = await host.connect!({ collectionId: 'team', adapter: 'graphql', config: { url: `${api.origin}/api/graphql`, graphql: query, itemsPath: 'data.products.nodes' } }, async () => (asked++, false));
+    expect(other).not.toMatchObject({ code: 'shopify' });
+    expect(asked).toBe(1);
+  });
 });
 
 describe('a source asked with POST', () => {

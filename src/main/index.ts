@@ -611,6 +611,7 @@ const orchestrator = new Orchestrator({
   inspectWebsite: (url, opts) => (win && !win.isDestroyed() ? websiteInspector.inspect(url, opts) : Promise.resolve({ ok: false as const, reason: 'stopped' as const, message: 'The editor is closed.' })),
   sources: (signal, runId) => controller.agentSources(signal, runId),
   endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
+  shopify: (session, runId, signal) => controller.agentShopify(session, runId, signal),
   webPages: (signal) => createWebPageHost(signal),
   onBusyChange: (busy) => {
     perf.mark(busy ? 'ai.runStart' : 'ai.runEnd');

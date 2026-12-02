@@ -52,6 +52,9 @@ export async function shopifyEndpointsState(dir: string): Promise<ShopifyEndpoin
   for (const name of SHOPIFY_ENV_NAMES) out.local[name] = !!env?.variables.some((v) => v.name === name && v.local);
   out.declared = SHOPIFY_ENV_NAMES.every((name) => !!env?.variables.some((v) => v.name === name && v.declared));
   out.domain = await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV).catch(() => null);
+  // A private token is one the endpoints sign in with: an empty one, as they read it, is none.
+  // One made from another variable is one; one that can't be read is said not to be.
+  if (out.local[SHOPIFY_PRIVATE_TOKEN_ENV]) out.local[SHOPIFY_PRIVATE_TOKEN_ENV] = await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV).then((v) => !!v?.trim(), (e: unknown) => e instanceof LocalEnvReferenceError);
   return out;
 }
 
@@ -70,6 +73,37 @@ async function privateTokenProblem(dir: string): Promise<string | null> {
 }
 
 /**
+ * What installing the endpoints in the project at `dir` would make (each endpoint not there as it was installed) and
+ * the variables it would declare, or why nothing is installed: declarations the developer keeps themselves, a local file
+ * the preview reads in place of `.env`, a public variable made from the private token, an endpoint changed since it was
+ * installed, a route that has an endpoint or page of the developer's, the two names already used by the developer's own
+ * code (unless these endpoints, installed partway, declared them), or no room for two more names. Shared by Site
+ * settings' install and the assistant's (#3222), which asks it again where nothing else writes.
+ */
+export async function shopifyInstallPlan(dir: string): Promise<{ files: Awaited<ReturnType<typeof endpointFiles>>; declare: string[] } | { message: string }> {
+  const env = await readEndpointEnvironment(dir);
+  if (env.declarations === 'own') return { message: `This project declares its variables itself (in its own src/env.js or src/env.ts), so the endpoints are not installed from here: declare ${SHOPIFY_DOMAIN_ENV} and ${SHOPIFY_PRIVATE_TOKEN_ENV} there first.` };
+  const problem = await privateTokenProblem(dir);
+  if (problem) return { message: problem };
+  const files = await endpointFiles(dir);
+  const changed = files.find((f) => f.is === 'changed');
+  if (changed) return { message: `${changed.file} is not the endpoint Site settings installs. Nothing was installed: remove it first, or keep your own endpoints.` };
+  for (const f of files.filter((x) => x.is === 'missing')) {
+    const taken = await routeTaken(dir, f.endpoint.route);
+    if (taken) return { message: `${taken} Nothing was installed: remove it first, or keep your own endpoints.` };
+  }
+  // The two names are the endpoints' alone: code of the developer's own that reads them keeps them, unless these
+  // endpoints (an install that stopped partway) are what declared them.
+  const ours = files.some((f) => f.is === 'installed');
+  const used = env.variables.filter((v) => SHOPIFY_ENV_NAMES.includes(v.name) && (v.declared || v.local)).map((v) => v.name);
+  if (used.length && !ours) return { message: `${used.join(' and ')} ${used.length > 1 ? 'are' : 'is'} already used by this project’s own code. Nothing was installed: rename ${used.length > 1 ? 'them' : 'it'} in API endpoints first, or keep your own endpoints.` };
+  const declared = env.variables.filter((v) => v.declared).map((v) => v.name);
+  const declare = SHOPIFY_ENV_NAMES.filter((n) => !declared.includes(n));
+  if (declared.length + declare.length > MAX_ENV_NAMES) return { message: `A project can declare at most ${MAX_ENV_NAMES} variables here: remove one you no longer need first.` };
+  return { files, declare };
+}
+
+/**
  * Install the endpoints in the project at `dir`, for the store at `domain`, inside `fence` (the controller's
  * writeFence, whose check sees that the store is still the one asked for): each endpoint not already there as it was
  * installed, made only where nothing is; then a token kept for another store removed, the address, and the private
@@ -79,42 +113,12 @@ export async function installShopifyEndpoints(dir: string, opts: { domain: strin
   let outcome: ShopifyEndpointsResult | null = null;
   try {
     const wrote = await fence(async () => {
-      const env = await readEndpointEnvironment(dir);
-      if (env.declarations === 'own') {
-        outcome = { ok: false, message: `This project declares its variables itself (in its own src/env.js or src/env.ts), so the endpoints are not installed from here: declare ${SHOPIFY_DOMAIN_ENV} and ${SHOPIFY_PRIVATE_TOKEN_ENV} there first.` };
+      const plan = await shopifyInstallPlan(dir);
+      if ('message' in plan) {
+        outcome = { ok: false, message: plan.message };
         return;
       }
-      const problem = await privateTokenProblem(dir);
-      if (problem) {
-        outcome = { ok: false, message: problem };
-        return;
-      }
-      const files = await endpointFiles(dir);
-      const changed = files.find((f) => f.is === 'changed');
-      if (changed) {
-        outcome = { ok: false, message: `${changed.file} is not the endpoint Site settings installs. Nothing was installed: remove it first, or keep your own endpoints.` };
-        return;
-      }
-      for (const f of files.filter((x) => x.is === 'missing')) {
-        const taken = await routeTaken(dir, f.endpoint.route);
-        if (taken) {
-          outcome = { ok: false, message: `${taken} Nothing was installed: remove it first, or keep your own endpoints.` };
-          return;
-        }
-      }
-      // The two names are the endpoints' alone: code of the developer's own that reads them keeps them, unless these
-      // endpoints (an install that stopped partway) are what declared them.
-      const ours = files.some((f) => f.is === 'installed');
-      const used = env.variables.filter((v) => SHOPIFY_ENV_NAMES.includes(v.name) && (v.declared || v.local)).map((v) => v.name);
-      if (used.length && !ours) {
-        outcome = { ok: false, message: `${used.join(' and ')} ${used.length > 1 ? 'are' : 'is'} already used by this project’s own code. Nothing was installed: rename ${used.length > 1 ? 'them' : 'it'} in API endpoints first, or keep your own endpoints.` };
-        return;
-      }
-      const declared = env.variables.filter((v) => v.declared).map((v) => v.name);
-      if (declared.length + SHOPIFY_ENV_NAMES.filter((n) => !declared.includes(n)).length > MAX_ENV_NAMES) {
-        outcome = { ok: false, message: `A project can declare at most ${MAX_ENV_NAMES} variables here: remove one you no longer need first.` };
-        return;
-      }
+      const { files } = plan;
       // The files first: an install that stops after one of them is the endpoints' own to finish.
       const made: string[] = [];
       for (const f of files.filter((x) => x.is === 'missing')) {
@@ -180,7 +184,9 @@ export async function setShopifyPrivateToken(dir: string, opts: { domain: string
         outcome = { ok: false, message: 'Install the Shopify endpoints first: the private token is theirs.' };
         return;
       }
-      if ((await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV)) !== opts.domain) {
+      // As the endpoints read it: an empty address names no store, and case and spaces around it don't count.
+      const named = (await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV))?.trim().toLowerCase() || null;
+      if (named !== null && named !== opts.domain) {
         outcome = { ok: false, message: `The endpoints name another store in .env, so the token was not changed: install them again here to point them at ${opts.domain} first.` };
         return;
       }
@@ -190,7 +196,19 @@ export async function setShopifyPrivateToken(dir: string, opts: { domain: string
         return;
       }
       const r = await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: token }, inline);
-      outcome = r.ok ? { ok: true, changed: r.changed } : r;
+      // Endpoints that named no store yet (the assistant's install, #3222) name this one once its token is in place:
+      // until then a token with no store named answers nothing, so no token is ever beside another store's address.
+      let addressed = false;
+      if (r.ok && named === null && token !== null) {
+        const domain = await changeEndpointVariable(dir, { name: SHOPIFY_DOMAIN_ENV, value: opts.domain }, inline);
+        if (!domain.ok) {
+          outcome = domain;
+          return;
+        }
+        addressed = domain.changed;
+      }
+      // Changed when either was: a retry that only names the store still restarts the preview.
+      outcome = r.ok ? { ok: true, changed: r.changed || addressed } : r;
     });
     if (!wrote) return { ok: false, message: 'The project can’t be changed here now.' };
   } catch (e) {
