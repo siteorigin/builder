@@ -22,7 +22,7 @@ import { MAX_ENV_NAMES } from '@shared/endpoint-env';
 import { SHOPIFY_DOMAIN_ENV, SHOPIFY_ENDPOINTS, SHOPIFY_ENV_NAMES, SHOPIFY_PRIVATE_TOKEN_ENV, shopifyEndpointFile, shopifyEndpointText, type ShopifyEndpointsResult, type ShopifyEndpointsState } from '@shared/shopify-setup';
 import { safeJoin } from './fsutil';
 import { lookPlain, routeTaken } from './endpoints';
-import { changeEndpointVariable, localEnvOverride, publicEnvAlias, readEndpointEnvironment, readLocalEnvValue, readLocalEnvValues } from './endpoint-env';
+import { changeEndpointVariable, localEnvOverride, publicEnvAlias, readEndpointEnvironment, readLocalEnvValue } from './endpoint-env';
 
 type Fence = (write: () => Promise<void>) => Promise<boolean>;
 
@@ -135,9 +135,11 @@ export async function installShopifyEndpoints(dir: string, opts: { domain: strin
       }
       // Then .env, in an order that never leaves a token beside an address it is not for.
       // A token kept where .env does not name this very store (another store, or none) is never kept for this one.
-      const now = await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV]);
+      const before = await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV);
+      // Any value of the token counts as kept, one made from another variable too (which can't be read as a literal).
+      const kept = await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV).then((v) => v !== null, () => true);
       const steps = [
-        ...(now[SHOPIFY_DOMAIN_ENV] !== opts.domain && now[SHOPIFY_PRIVATE_TOKEN_ENV] !== null ? [{ name: SHOPIFY_PRIVATE_TOKEN_ENV, value: null }] : []),
+        ...(before !== opts.domain && kept ? [{ name: SHOPIFY_PRIVATE_TOKEN_ENV, value: null }] : []),
         { name: SHOPIFY_DOMAIN_ENV, declare: true, value: opts.domain },
         { name: SHOPIFY_PRIVATE_TOKEN_ENV, declare: true, ...(opts.privateToken ? { value: opts.privateToken } : {}) }
       ];
