@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom';
 import { CircleAlert, Code, ExternalLink, FilePlus, FolderOpen, PanelBottom, PanelLeft, PanelRight, RefreshCw } from 'lucide-react';
 import type { CodeFileChange, CodeFileEntry, CodeFileList, CodeFileRead, EditorOpenResult, EditorTarget } from '@shared/code-workspace';
 import { codeLanguage, codePathProblem } from '@shared/code-workspace';
+import { isEndpointFile } from '@shared/endpoints';
 import { api, confirmDialog, markDraft, setState, toast, useStore } from '../store';
 import { CODE_DRAFT, hasDraft } from '../lib/pending';
 import { Modal, Spinner } from '../components/ui';
@@ -22,6 +23,7 @@ import { CodeEditor, type CodeEditorHandle } from '../components/CodeEditor';
 import { CodeBadge, CodeTitle, ComponentSourceEditor, SAVE_KEYS, SourceLoading, useFocusKeeper, useSaveKey, type EditorFrame, type LeaveGuard } from './SourceModal';
 import { WorkspacePreview, type PreviewIssue } from './WorkspacePreview';
 import { WorkspaceChecks } from './WorkspaceChecks';
+import { ENDPOINT_TABS_ID, WorkspaceEndpointTools, type EndpointTab } from './WorkspaceEndpoint';
 import { fitPanes, type SidePane } from '../lib/workspace-panes';
 import { Tooltip } from '../components/Tooltip';
 
@@ -76,6 +78,13 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   const panes = { ...fitted, checks: want.checks };
   // Bumped after each save that landed: the preview shows it.
   const [saves, setSaves] = useState(0);
+  // An endpoint open (#3056): the preview's pane tests it and sets the variables it reads, from the tab chosen, which
+  // stays as one endpoint after another is opened.
+  const endpoint = dev && opening && open?.kind === 'file' && isEndpointFile(open.path) ? open.path : null;
+  const [endpointTab, setEndpointTab] = useState<EndpointTab>('request');
+  // The open file's text as last read from disk or saved to it, for the tester's handlers: what the editor itself holds.
+  const [fileText, setFileText] = useState<{ path: string; text: string } | null>(null);
+  const endpointText = endpoint && fileText?.path === endpoint ? fileText.text : null;
   const [issues, setIssues] = useState<PreviewIssue[]>([]);
   const leave: LeaveGuard = useRef(null);
   const code = useMemo(
@@ -219,7 +228,7 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   };
   let editor: ReactElement;
   if (open?.kind === 'component') editor = <ComponentSourceEditor key={open.definitionId} definitionId={open.definitionId} frame={frame} leave={leave} onSaved={saved} />;
-  else if (open?.kind === 'file' && opening && dev) editor = <ProjectFileEditor key={open.path} opening={opening} path={open.path} frame={frame} leave={leave} onSaved={saved} onMoved={moved} />;
+  else if (open?.kind === 'file' && opening && dev) editor = <ProjectFileEditor key={open.path} opening={opening} path={open.path} frame={frame} leave={leave} onSaved={saved} onMoved={moved} onFile={setFileText} />;
   else {
     leave.current = null;
     editor = frame({
@@ -261,7 +270,14 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
             />
           )}
           <div className="cw-editor">{editor}</div>
-          {dev && panes.preview && <WorkspacePreview file={open} saves={saves} onIssues={setIssues} />}
+          {dev && panes.preview && (
+            <WorkspacePreview
+              file={open}
+              saves={saves}
+              onIssues={setIssues}
+              tools={endpoint && opening ? { node: <WorkspaceEndpointTools opening={opening} file={endpoint} text={endpointText} tab={endpointTab} onTab={setEndpointTab} />, page: endpointTab === 'page', pageId: `${ENDPOINT_TABS_ID}-panel-page`, pageTabId: `${ENDPOINT_TABS_ID}-tab-page` } : undefined}
+            />
+          )}
         </div>
         {dev && panes.checks && <WorkspaceChecks opening={opening ?? null} issues={issues} onOpen={choose} own={own} />}
       </div>
@@ -536,7 +552,11 @@ const readResult = (r: unknown): CodeFileRead => {
  * back over it, and only over what was read. A file changed on disk meanwhile is a choice to make (its version, or the
  * edits); one changed while there are no edits is simply shown as it is now.
  */
-function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved }: { opening: string; path: string; frame: (f: EditorFrame) => ReactElement; leave: LeaveGuard; onSaved: () => void; onMoved: (path: string | null, warning?: string) => void }) {
+/**
+ * `onFile`: the file's text each time it is read from disk or saved (#3056): a newer version on disk, while there is a
+ * choice to make about it, since that is the code the preview runs.
+ */
+function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFile }: { opening: string; path: string; frame: (f: EditorFrame) => ReactElement; leave: LeaveGuard; onSaved: () => void; onMoved: (path: string | null, warning?: string) => void; onFile?: (file: { path: string; text: string }) => void }) {
   const [file, setFile] = useState<Extract<CodeFileRead, { ok: true }> | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -605,6 +625,10 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved }: { 
     markDraft(CODE_DRAFT, dirty);
     return () => markDraft(CODE_DRAFT, false);
   }, [dirty]);
+  const fileText = newer?.text ?? file?.text;
+  useEffect(() => {
+    if (fileText !== undefined) onFile?.({ path, text: fileText });
+  }, [fileText, path]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const leaveNow = (then: () => void, closing: boolean) => {
     if (saving || changing) return;

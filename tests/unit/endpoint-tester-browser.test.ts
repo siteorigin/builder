@@ -14,6 +14,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import '../../src/renderer/src/panels/EndpointsPanel.css?raw';
 import '../../src/renderer/src/styles/primitives.css?raw';
 import '../../src/renderer/src/panels/EndpointsPanel.tsx?raw';
+import '../../src/renderer/src/panels/EndpointTools.tsx?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://endpoint-tester.test';
@@ -168,16 +169,16 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
   }
   const method = () => page.getByRole('combobox', { name: 'Method' });
   const path = () => page.getByRole('textbox', { name: 'Address and query' });
-  const headers = () => page.locator('#ep-headers');
-  const body = () => page.locator('#ep-body');
+  const headers = () => page.locator('.ep-headers-text');
+  const body = () => page.locator('.ep-body-text');
 
   it('gives Headers and Body room for several lines', async () => {
     await openPanel();
     await choose('/api/book');
     await method().selectOption('POST');
     await body().waitFor();
-    for (const id of ['ep-headers', 'ep-body']) {
-      const style = (await page.evaluate(`(() => { const el = document.getElementById('${id}'); return { height: el.getBoundingClientRect().height, paddingTop: parseFloat(getComputedStyle(el).paddingTop) }; })()`)) as { height: number; paddingTop: number };
+    for (const field of ['.ep-headers-text', '.ep-body-text']) {
+      const style = (await page.evaluate(`(() => { const el = document.querySelector('${field}'); return { height: el.getBoundingClientRect().height, paddingTop: parseFloat(getComputedStyle(el).paddingTop) }; })()`)) as { height: number; paddingTop: number };
       // A single-line input is 30px with no padding above the text; a multi-line field is taller and padded.
       expect(style.height).toBeGreaterThanOrEqual(64);
       expect(style.paddingTop).toBeGreaterThan(0);
@@ -452,5 +453,13 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     await page.waitForTimeout(800);
     expect(await page.locator('.ep-var-name', { hasText: 'SEARCH_KEY' }).count()).toBe(1);
     expect(await marks.count()).toBe(0);
+  });
+
+  it('reads the variables again when they were changed in the code workspace, and not for its own changes (#3056)', async () => {
+    await openPanel();
+    await page.locator('.ep-env').waitFor();
+    // Declared from the code workspace's copy, which tells the others.
+    await page.evaluate(`window.__declared = [...window.__declared, 'FROM_WORKSPACE']; window.dispatchEvent(new CustomEvent('siteorigin:endpoint-env-changed', { detail: 'another-copy' }))`);
+    await page.locator('.ep-var-name', { hasText: 'FROM_WORKSPACE' }).waitFor();
   });
 });
