@@ -3205,6 +3205,10 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const anchored = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: s.site.homePageId }, nodeId: s.pages[s.site.homePageId].rootIds[0], prop: 'primaryLink', value: { type: 'page', target: about.id, anchor: 'team' } }] as EditOperation[]).state;
     expect(isUntouchedStarterPage(anchored, about.id)).toBe(true);
     expect((await offered(anchored, [aboutPage()])).starterPages).toBeUndefined();
+    // However deep it is kept: in a list's item, beside a plain link to the page, as a page list's card holds one.
+    const carded = structuredClone(s);
+    (carded.site.shell.footer.nodes[carded.site.shell.footer.rootIds[0]] as { props: Record<string, unknown> }).props.cards = [{ id: 'c1', link: { type: 'page', target: about.id }, more: { type: 'page', target: about.id, anchor: 'team' } }];
+    expect((await offered(carded, [aboutPage()])).starterPages).toBeUndefined();
     // Exported before as a page of its own and since undone: it takes its own ID back, and with it the addresses it had.
     const exported = structuredClone(s);
     exported.published = { ...exported.published, pages: { '/about-2/': importedPageId('https://old.example', '11') } } as ProjectState['published'];

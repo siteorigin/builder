@@ -28,7 +28,6 @@ import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
 import { NOT_IN_FOLDER } from '@shared/api';
 import { isUntouchedStarterPage } from '@catalogue/starters';
-import { pageLinkUses } from '@engine/page-links';
 
 /** Groupings an import fills, with the labels a new one gets. */
 const TAXONOMIES = { categories: 'Categories', tags: 'Tags' } as const;
@@ -764,7 +763,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     // Spelled as the starter page's address is, so the address the old site had is the one the website keeps.
     if (!at || at === '/' || claims.get(lower(at)) !== 1 || held?.kind !== 'page' || held.route !== at || [...pageIds.values()].includes(held.pageId) || !isUntouchedStarterPage(state, held.pageId)) return [];
     // A link to one of its sections would lose its place once they go.
-    if (pageLinkUses(state, held.pageId).some((u) => !!u.link.anchor)) return [];
+    if (linksIntoSections(state, held.pageId)) return [];
     // Its text cut short would make it a draft, which can't stand where a published page did.
     if (planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], ...gallerySection } : null, false, widgetPlacer(state, p, media, [])).cut) return [];
     // Known by the imported page and the starter page both: a choice made for one starter page never falls to another.
@@ -1935,6 +1934,21 @@ function pageTextHeadingMax(state: ProjectState): number | null {
   const def = catalogueComponent(state.site.themeId, PAGE_TEXT_SECTION);
   const heading = def ? (state.components[def.id] ?? def).properties.heading : undefined;
   return heading?.type === 'string' ? (heading.maxLength ?? DEFAULT_TEXT_MAX) : null;
+}
+
+/**
+ * Whether anything outside page `pageId` links to one of its sections (a page link with an anchor), wherever the link is
+ * kept: a menu, a section, a page list's card, a component's defaults or an entry's text (#3097).
+ */
+function linksIntoSections(state: ProjectState, pageId: string): boolean {
+  const found = (v: unknown): boolean => {
+    if (!v || typeof v !== 'object') return false;
+    if (Array.isArray(v)) return v.some(found);
+    const o = v as Record<string, unknown>;
+    if (o.type === 'page' && o.target === pageId && typeof o.anchor === 'string' && o.anchor) return true;
+    return Object.values(o).some(found);
+  };
+  return Object.entries(state).some(([k, v]) => (k === 'pages' ? Object.values(state.pages).some((p) => p.id !== pageId && found(p)) : found(v)));
 }
 
 /** The introduction a new page takes, headed by `title`, as the site's design has it; nothing when it has none. */
