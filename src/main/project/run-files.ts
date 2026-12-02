@@ -7,7 +7,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { isApiEndpointFile, MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { atomicWrite, ensureDir, removeDurable, removeEmptyDirs, sha, syncDir } from './fsutil';
@@ -99,6 +99,37 @@ async function createOnly(abs: string, text: string, last: () => Promise<boolean
 }
 
 /**
+ * Remove the file at `abs` only while it holds the text whose hash is `expected` (#3062): moved aside first, in one
+ * step, and checked there, so another editor's save landing after the last look is never what goes. A save made since
+ * is what it moved: put back, unless a newer one has taken its place, and nothing is removed.
+ */
+async function removeChecked(abs: string, expected: string | null, allowed: () => boolean): Promise<boolean> {
+  const aside = join(dirname(abs), `.${basename(abs)}.removing-${randomBytes(6).toString('hex')}`);
+  try {
+    await fs.rename(abs, aside);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw e;
+  }
+  const moved = await fs.readFile(aside, 'utf8').catch(() => null);
+  if (moved !== null && runFileHash(moved) === expected && allowed()) {
+    await removeDurable(aside);
+    return true;
+  }
+  // Back where it was, never over a file saved there since: that one is newer, and stays.
+  try {
+    await fs.link(aside, abs);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') {
+      await fs.rename(aside, abs);
+      return false;
+    }
+  }
+  await removeDurable(aside);
+  return false;
+}
+
+/**
  * Put `next` in run file `path` (null removes it), only while it still holds the text whose hash is `expected` (null:
  * nothing there) and `allowed` says yes, both asked just before it is replaced. Says false, writing nothing, when it
  * does not, or when what is there is someone else's (RUN_FILE_REFUSED); a file that cannot be read just now throws, so
@@ -123,7 +154,7 @@ export async function putRunFile(dir: string, path: string, expected: string | n
   };
   if (!(await unchanged())) return false;
   if (next === null) {
-    await removeDurable(abs);
+    if (!(await removeChecked(abs, expected, allowed))) return false;
     if (isApiEndpointFile(path)) await removeEmptyDirs(dirname(abs), join(dir, 'src', 'routes', 'api'));
     return true;
   }

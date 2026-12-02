@@ -466,8 +466,15 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
   // Each read or change of the environment in turn: only the latest one's answer is shown, so a slow first read can
   // never take back a variable declared since, nor bring back the mark on an endpoint that imports it (#3050).
   const asked = useRef(0);
-  // A change or reload of the author's under way: its own answer is the fresh one, so Chat's read gives way to it.
+  // A change or reload of the author's under way: Chat's read waits for it, then reads again, so neither answer is lost.
   const writing = useRef(0);
+  const readLater = useRef(false);
+  const readNow = useRef<() => void>(() => undefined);
+  const wrote = () => {
+    if (--writing.current || !readLater.current) return;
+    readLater.current = false;
+    readNow.current();
+  };
   useEffect(() => {
     const read = () => {
       const at = opening;
@@ -483,10 +490,12 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
           } else setError(r.message);
         });
     };
+    readNow.current = read;
     read();
     // Read again as Chat brings the author here (#3062): a variable the AI declared since shows, to be given its value.
     const shown = () => {
-      if (!writing.current) read();
+      if (writing.current) readLater.current = true;
+      else read();
     };
     window.addEventListener(ENDPOINTS_SHOWN, shown);
     return () => window.removeEventListener(ENDPOINTS_SHOWN, shown);
@@ -500,7 +509,7 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
       .reloadEndpointEnvironment(at)
       .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
       .finally(() => {
-        writing.current--;
+        wrote();
         setBusy(false);
       });
     if (current.current !== at) return;
@@ -518,7 +527,7 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
       .changeEndpointVariable(c, at)
       .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
       .finally(() => {
-        writing.current--;
+        wrote();
         setBusy(false);
       });
     if (current.current !== at) return false;

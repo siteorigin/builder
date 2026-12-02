@@ -246,13 +246,13 @@ const DELETE_LINE_CHARS = 2000;
 
 /** What the author is shown of an endpoint about to be deleted, under its question: its file, and as much of its code as one question holds. */
 export function deleteDetail(path: string, text: string): string {
-  // A very long line (minified code) is cut, so the lines around it still show.
-  const code = text
-    .replace(/\n$/, '')
-    .split('\n')
-    .map((l) => `- ${l.length > DELETE_LINE_CHARS ? `${l.slice(0, DELETE_LINE_CHARS)}…` : l}`);
+  const all = text.replace(/\n$/, '').split('\n');
   const head = `${path}, ${lines(text)} line${lines(text) === 1 ? '' : 's'}:`;
-  let shown = whole([head, ...code]);
+  let shown = whole([head, ...all.map((l) => `- ${l}`)]);
+  if (shown.length <= MAX_REVIEW_CHARS) return shown;
+  // Too long to show whole: a very long line (minified code) is cut, so the lines around it still show.
+  const code = all.map((l) => `- ${l.length > DELETE_LINE_CHARS ? `${l.slice(0, DELETE_LINE_CHARS)}…` : l}`);
+  shown = whole([head, ...code]);
   if (shown.length <= MAX_REVIEW_CHARS) return shown;
   let kept = code.length;
   while (kept > 0 && (shown = whole([head, ...code.slice(0, kept), `… ${code.length - kept} more lines`])).length > MAX_REVIEW_CHARS) kept = Math.floor(kept * 0.9);

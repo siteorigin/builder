@@ -6,7 +6,7 @@
  * Developer mode, for a live-session guest, or in a run limited to less than the site, nothing is offered.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -15,6 +15,7 @@ import { endpointOrigins, isApiEndpointFile } from '@shared/endpoints';
 import type { AiEvent, ChatMessage } from '@shared/api';
 import { ProjectSession } from '../../src/main/project/session';
 import { createAgentEndpoints } from '../../src/main/project/agent-endpoints';
+import { putRunFile, runFileHash } from '../../src/main/project/run-files';
 import { Orchestrator } from '@agent/orchestrator';
 import { asksForEndpoint, toolsForRun } from '@agent/tools';
 import { CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_ARGS, deleteDetail, MAX_REVIEW_CHARS, saveQuestion, UPDATE_ENDPOINT_ARGS } from '@agent/endpoint-tools';
@@ -482,12 +483,33 @@ describe('the endpoint tools’ host', () => {
     expect(h.changes()).toEqual([`Deleted the /api/search endpoint (${SEARCH})`]);
   });
 
+  it('never removes a save another editor makes after the last look, as the endpoint is deleted (#3062)', async () => {
+    const { dir } = await project();
+    const SEARCH = 'src/routes/api/search/+server.js';
+    put(dir, SEARCH, 'v1');
+    // The run may still write, asked as the file is looked at: the author's editor saves in that moment, after the read.
+    let asked = 0;
+    const saveLate = () => {
+      if (++asked === 2) writeFileSync(join(dir, SEARCH), 'v2 by the author');
+      return true;
+    };
+    expect(await putRunFile(dir, SEARCH, runFileHash('v1'), null, saveLate)).toBe(false);
+    expect(readFileSync(join(dir, SEARCH), 'utf8')).toBe('v2 by the author');
+    // Nothing left beside it, and one that still holds what was read goes.
+    expect(readdirSync(join(dir, 'src/routes/api/search'))).toEqual(['+server.js']);
+    expect(await putRunFile(dir, SEARCH, runFileHash('v2 by the author'), null)).toBe(true);
+    expect(existsSync(join(dir, 'src/routes/api/search'))).toBe(false);
+  });
+
   it('shows the code of an endpoint about to be deleted, a very long line cut so the rest still shows (#3062)', () => {
     const detail = deleteDetail(LEAD, `${'x'.repeat(70_000)}\nexport const GET = () => {};\n`);
     expect(detail.length).toBeLessThan(MAX_REVIEW_CHARS);
     expect(detail).toContain(`${LEAD}, 2 lines:`);
     expect(detail).toContain('- export const GET = () => {};');
     expect(detail).toContain('…');
+    // One that fits is shown whole, its long line too.
+    const fits = `${'y'.repeat(3000)}\nexport const GET = () => {};\n`;
+    expect(deleteDetail(LEAD, fits)).toBe(`${LEAD}, 2 lines:\n- ${'y'.repeat(3000)}\n- export const GET = () => {};`);
   });
 
   it('declares names once, restarting the preview, and leaves the developer’s own declarations', async () => {
