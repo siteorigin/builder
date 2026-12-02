@@ -65,6 +65,9 @@ let idle: IdleCollector | null = null;
  */
 const CATCH_UP_MS = 600;
 
+/** How long a finished build's worker waits for the editor to end it before it goes on its own (see the build message). */
+export const BUILT_EXIT_MS = 30_000;
+
 /**
  * The benchmark's timing marks (scripts/perf/README.md): sent to the main process, which writes them to its trace, only
  * when the main process says its marks are on. Times are epoch ms on the clock the main process's trace uses.
@@ -365,7 +368,10 @@ port.on('message', async (ev) => {
     } else if (m.type === 'release') gate?.release(m.id, Array.isArray(m.files) ? m.files : []);
     else if (m.type === 'build') {
       await build(m.dir);
-      process.exit(0);
+      // The editor ends this worker once it has the result. Exiting here instead could lose it: on Windows the message
+      // is still being written when the process goes, and the build read as one that exited without a word. Only a
+      // worker nobody ended goes on its own, long after.
+      setTimeout(() => process.exit(0), BUILT_EXIT_MS).unref();
     } else if (m.type === 'serve-built') {
       // Run from the folder the main process chose for it (the worker's cwd), never the build being delivered.
       const { url } = await serveBuilt(canonicalDir(m.dir));
