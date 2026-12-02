@@ -265,8 +265,8 @@
   .option-select-about { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 12px; line-height: 1.4; color: var(--text-2); }
   .option-select-detail { flex: 1 1 220px; min-width: 0; text-wrap: pretty; }
   .option-select-about > .option-select-status { font-weight: 500; }
-  .option-select-check { flex: none; display: inline-flex; width: 16px; margin-top: 1px; color: var(--accent-text); }
-  .option-select-check svg { width: 15px; height: 15px; }
+  .option-select-state { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+  .option-select-check { flex: none; width: 15px; height: 15px; color: var(--accent-text); }
   .option-select-option[aria-disabled='true'] { cursor: default; }
   /* Its name and mark are drawn unavailable; its detail is the reason, so it keeps readable ink. */
   .option-select-option[aria-disabled='true'] :is(.option-select-name, .option-select-mark) { color: var(--disabled-ink); }
