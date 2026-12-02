@@ -1,9 +1,10 @@
 /**
  * Updating the live site from Content (#3068): with a host the project publishes to in one click, the writer says the
- * bound site gets a change once it is updated, offers Update live site in its notice and, on a published entry with
- * saved changes the host doesn't have yet, in its bar; nothing is published until one is clicked. Without a host it
- * says the next export, as before; a live session's guest and a read-only opening are offered nothing. The real
- * writer and store run in a real browser, over a stand-in for the preload bridge.
+ * bound site gets a change the next time the site is published to it, and offers to publish it in its notice, named as
+ * the toolbar names that action (Publish changes); the bar says where the post stands there and offers no site publish
+ * of its own. Nothing is published until the notice's action is clicked. Without a host it says the next time the site
+ * is published; a live session's guest and a read-only opening are offered nothing. The real writer and store run in a
+ * real browser, over a stand-in for the preload bridge.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -50,6 +51,8 @@ const ENTRY = [
   '  modal: () => useStore.getState().modal,',
   '  run: () => { const r = useStore.getState().hostingRun; return r ? { busy: r.busy, source: r.source } : null; },',
   "  hostState: (state) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, publishStatus: { ...s.publishStatus, hostTarget: { ...s.publishStatus.hostTarget, state } } } }); }),",
+  // What main says the host lacks of the entries, as it does once a change is saved (#3261 follow-up).
+  "  entries: (entries) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, publishStatus: { ...s.publishStatus, hostTarget: { ...s.publishStatus.hostTarget, entries } } } }); }),",
   '  publishes: () => window.publishes,',
   "  rebind: (bindingId) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, publishStatus: { ...s.publishStatus, hostTarget: { ...s.publishStatus.hostTarget, bindingId } } } }); })",
   '};'
@@ -132,14 +135,16 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
 
   const mount = (state: ProjectState, extra: Record<string, unknown> = {}, remote?: unknown) => page.evaluate(([state, extra, remote]) => (globalThis as unknown as { mount(s: unknown, e: unknown, r: unknown): void }).mount(state, extra, remote), [state, extra, remote] as const);
   const so = <T,>(fn: string, ...args: unknown[]) => page.evaluate(([fn, args]) => (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[fn as string](...(args as unknown[])), [fn, args] as const) as Promise<T>;
-  // The save state is the app header's; the bar's Published badge says when what is changed here reaches the website.
-  const liveWhen = () => page.locator('.post-bar .badge').first().textContent();
+  // The save state is the app header's; the bar's status says where the post stands, and when a change reaches the website.
+  const liveWhen = () => page.getByTestId('post-live').textContent();
   // Move to drafts is behind the bar's More button.
   const moveToDrafts = async () => {
     await page.locator('.post-bar').getByRole('button', { name: 'More post actions' }).click();
     return page.getByRole('menuitem', { name: /^Move to drafts/ });
   };
-  const liveButton = () => page.locator('.post-bar').getByRole('button', { name: 'Update live site', exact: true });
+  // A button of the bar's own that publishes the site: the toolbar's Publish and the notice's action do that, never the bar.
+  const liveButton = () => page.locator('.post-bar').getByRole('button', { name: /^(Update live site|Publish changes|Publish)$/ });
+  const addToNext = () => page.getByRole('button', { name: 'Add to next publish', exact: true });
   const toasts = () => so<Array<{ text: string; kind: string; action: string | null }>>('toasts');
   const published = () => page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === false);
 
@@ -167,82 +172,85 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
     expect(errors).toEqual([]);
   });
 
-  it('says the next export, and offers nothing to update, with no host bound', async () => {
-    await mount(site(PUBLISHED));
-    expect(await liveWhen()).toBe('Published, changes go live at the next export');
+  it('says the next time the site is published, and offers nothing to update, with no host bound', async () => {
+    // Exported from this computer as it is: nothing changed since.
+    await mount(site(PUBLISHED), { unexported: null });
+    expect(await liveWhen()).toBe('Published. In the website as last published, as it is here. Later changes go out the next time you publish the site.');
     expect(await liveButton().count()).toBe(0);
     await (await moveToDrafts()).click();
     await page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === true);
-    await page.getByRole('button', { name: 'Publish post' }).click();
+    await addToNext().click();
     await published();
     expect(await toasts()).toEqual([
-      { text: 'Moved to drafts: it comes off the website at the next export.', kind: 'success', action: null },
-      { text: 'Published: it is on the website from the next export.', kind: 'success', action: null }
+      { text: 'Moved to drafts: it comes off the website the next time you publish the site, with every other saved change.', kind: 'success', action: null },
+      { text: 'Added to the next publish. It is included the next time you publish the site, with every other saved change.', kind: 'success', action: null }
     ]);
   });
 
-  it('names the bound site and offers Update live site once a draft is published, publishing nothing until it is clicked', async () => {
+  it('names the bound site and offers Publish changes once a draft is added to the next publish, publishing nothing until it is clicked', async () => {
     await mount(site(), bound('changes'));
     // A draft has nothing to update yet.
     expect(await liveButton().count()).toBe(0);
-    await page.getByRole('button', { name: 'Publish post' }).click();
+    await addToNext().click();
     await published();
-    expect(await toasts()).toEqual([{ text: `Published: it is on the website once ${SITE_NAME} is updated.`, kind: 'info', action: 'Update live site' }]);
-    expect(await liveWhen()).toBe(`Published, changes go live once ${SITE_NAME} is updated`);
-    // Published, saved, and the host without its changes: the bar offers it too. Nothing has been published.
-    await liveButton().waitFor();
+    expect(await toasts()).toEqual([{ text: `Added to the next publish. It goes live the next time you publish to ${SITE_NAME}, with every other saved change.`, kind: 'info', action: 'Publish changes' }]);
+    // Main says the host doesn't have it yet: the bar says it is in the next publish, and offers no site publish of its own.
+    await so('entries', { en_spring: 'new' });
+    expect(await liveWhen()).toBe(`In next publish. Added: it goes live the next time you publish to ${SITE_NAME}.`);
+    expect(await liveButton().count()).toBe(0);
     expect(await so<unknown[]>('publishes')).toEqual([]);
     expect(await so('run')).toBeNull();
     // Still offered well after a passing notice would have gone.
     await page.waitForTimeout(4_500);
-    expect((await toasts()).map((t) => t.action)).toEqual(['Update live site']);
-    // The notice's action is Publish changes, shown in the toolbar's popover.
-    await page.locator('.toast').getByRole('button', { name: 'Update live site' }).click();
+    expect((await toasts()).map((t) => t.action)).toEqual(['Publish changes']);
+    // The notice's action is the toolbar's Publish changes, shown in the toolbar's popover.
+    await page.locator('.toast').getByRole('button', { name: 'Publish changes' }).click();
     expect(await so('publishOpen')).toBe('focus');
     await page.waitForFunction(() => (globalThis as unknown as { so: { publishes(): unknown[] } }).so.publishes().length === 1);
     expect(await so('modal')).toBeNull();
     expect(await so<Array<{ bindingId: string }>>('publishes')).toEqual([expect.objectContaining({ bindingId: 'hb_0123456789abcdef01234567' })]);
-    // While it is under way the bar offers no second one: the toolbar shows it.
+    // While it is under way neither the bar nor the notice offers a second one: the toolbar shows it.
     expect(await so('run')).toMatchObject({ source: 'toolbar', busy: true });
     expect(await liveButton().count()).toBe(0);
+    await expect.poll(async () => (await toasts()).map((t) => t.action)).toEqual([]);
   });
 
-  it('offers Update live site in the bar of a published entry while the host lacks saved changes, and publishes from it', async () => {
+  it('says where a published entry stands on the bound site as the host’s record changes, offering no site publish of its own', async () => {
     await mount(site(PUBLISHED), bound('live'));
-    expect(await liveWhen()).toBe(`Published, changes go live once ${SITE_NAME} is updated`);
+    expect(await liveWhen()).toBe(`Live. Live on ${SITE_NAME} as it is here.`);
     expect(await liveButton().count()).toBe(0);
     await so('hostState', 'never');
+    expect(await liveWhen()).toBe(`In next publish. Added: it goes live the next time you publish to ${SITE_NAME}.`);
     expect(await liveButton().count()).toBe(0);
+    // Saved changes the host doesn't have, this entry's among them: live as it was, its changes waiting.
     await so('hostState', 'changes');
-    await liveButton().waitFor();
-    await liveButton().hover();
-    await page.getByText(`Publish every saved change to the website on ${SITE_NAME}, this post’s among them`).waitFor();
-    // Set apart from Publish post and the toolbar's main button.
-    expect(await liveButton().getAttribute('class')).toBe('btn btn-sm');
-    await liveButton().click();
-    expect(await so('publishOpen')).toBe('focus');
-    await page.waitForFunction(() => (globalThis as unknown as { so: { publishes(): unknown[] } }).so.publishes().length === 1);
-    expect(await so('modal')).toBeNull();
-    expect(await so('run')).toMatchObject({ source: 'toolbar', busy: true });
-    await liveButton().waitFor({ state: 'detached' });
+    await so('entries', { en_spring: 'changed' });
+    expect(await liveWhen()).toBe(`Live, changes waiting. Live on ${SITE_NAME}, as it was. Your changes since go live the next time you publish.`);
+    await page.getByTestId('post-live').hover();
+    await page.getByText(`Live on ${SITE_NAME}, as it was. Your changes since go live the next time you publish.`, { exact: true }).and(page.locator(':not(.sr-only)')).first().waitFor();
+    expect(await liveButton().count()).toBe(0);
+    // Others' changes waiting, not this entry's: it is live as it is.
+    await so('entries', {});
+    expect(await liveWhen()).toBe(`Live. Live on ${SITE_NAME} as it is here.`);
+    expect(await so<unknown[]>('publishes')).toEqual([]);
   });
 
-  it('says Move to drafts takes it off the bound site once updated, and offers Update live site after it', async () => {
+  it('says Move to drafts takes it off the bound site the next time it is published to, and offers Publish changes after it', async () => {
     await mount(site(PUBLISHED), bound('changes'));
     const item = await moveToDrafts();
-    expect(await item.textContent()).toContain(`Takes the post off the website once ${SITE_NAME} is updated`);
+    expect(await item.textContent()).toContain(`Takes the post off the website the next time you publish to ${SITE_NAME}`);
     await item.click();
     await page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === true);
-    expect(await toasts()).toEqual([{ text: `Moved to drafts: it comes off the website once ${SITE_NAME} is updated.`, kind: 'info', action: 'Update live site' }]);
-    // A draft now: the bar's Update live site goes with Move to drafts.
+    expect(await toasts()).toEqual([{ text: `Moved to drafts: it comes off the website the next time you publish to ${SITE_NAME}, with every other saved change.`, kind: 'info', action: 'Publish changes' }]);
+    // A draft now: the bar offers no site publish of its own.
     expect(await liveButton().count()).toBe(0);
   });
 
-  it('withdraws the notice’s Update live site once the project is bound to another site, publishing nothing', async () => {
+  it('withdraws the notice’s Publish changes once the project is bound to another site, publishing nothing', async () => {
     await mount(site(), bound('changes'));
-    await page.getByRole('button', { name: 'Publish post' }).click();
+    await addToNext().click();
     await published();
-    const inNotice = page.locator('.toast').getByRole('button', { name: 'Update live site' });
+    const inNotice = page.locator('.toast').getByRole('button', { name: 'Publish changes' });
     await inNotice.waitFor();
     // Pointed at, the notice is kept on screen after the store lets it go: its action goes all the same.
     await page.locator('.toast').first().hover();
@@ -251,15 +259,15 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
     expect(await so<unknown[]>('publishes')).toEqual([]);
   });
 
-  it('says on Publish post’s tooltip when the post reaches the bound site', async () => {
+  it('says on Add to next publish’s tooltip when the post reaches the bound site', async () => {
     await mount(site(), bound('changes'));
-    await page.getByRole('button', { name: 'Publish post' }).hover();
-    await page.getByText(`Publishes the post: it is on the website once ${SITE_NAME} is updated`).waitFor();
+    await addToNext().hover();
+    await page.getByText(`Takes the post out of drafts. It goes live the next time you publish to ${SITE_NAME}, with every other saved change`).waitFor();
   });
 
-  it('says a published entry dated ahead is in the bound site’s next update', async () => {
+  it('says a published entry dated ahead is in the next publish to the bound site', async () => {
     await mount(site({ draft: false, publishedAt: '2099-01-01' }), bound('changes'));
-    expect(await page.locator('.post-bar [role="status"].sr-only').innerText()).toBe(`This post is published, so it is still in the next update of ${SITE_NAME}, dated January 1, 2099. A future date doesn’t schedule publishing.`);
+    expect(await page.locator('.post-bar [role="status"].sr-only:not([data-testid="post-live-said"])').innerText()).toBe(`This post isn’t a draft, so it is still in the next publish to ${SITE_NAME}, dated January 1, 2099. A future date doesn’t schedule publishing.`);
   });
 
   it.each([

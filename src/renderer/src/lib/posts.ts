@@ -460,20 +460,87 @@ function isFutureDay(publishedAt: unknown, today: string): publishedAt is string
 }
 
 /**
- * When a change to an entry reaches the website (#3068): with a host the project publishes to in one click
- * (`publishStatus.hostTarget`), once its site (`site`, as the toolbar names it) is updated; without one, at the next
- * export. `from` and `at` end "it is on the website …" and "it comes off the website …"; `inNext` ends "it is included
- * …"; `schedule` says a date ahead holds nothing back.
+ * When a change to an entry reaches the website, in the toolbar's own word for sending it there, Publish: with a host
+ * the project publishes to in one click (`publishStatus.hostTarget`), the next time the site is published to it (`site`,
+ * as the toolbar names it); without one, the next time the site is published at all (to a host, a Git repository or as
+ * exported files, which the Publish dialog offers alike). `from` and `at` end "it goes live …" and "it comes off the
+ * website …"; `inNext` ends "it is included …"; `schedule` says a date ahead holds nothing back.
  */
 export interface WebsiteUpdate {
   from: string;
   at: string;
   inNext: string;
+  /** What adding a post does for it, after "It": goes live there, or, before a host is set up, is included in the next publish (files or Git say nothing of what visitors see). */
+  lands: string;
   schedule: string;
 }
 export function websiteUpdate(site?: string | null): WebsiteUpdate {
-  if (!site) return { from: 'from the next export', at: 'at the next export', inNext: 'in the next export', schedule: 'Static exports don’t schedule publishing.' };
-  return { from: `once ${site} is updated`, at: `once ${site} is updated`, inNext: `in the next update of ${site}`, schedule: 'A future date doesn’t schedule publishing.' };
+  const schedule = 'A future date doesn’t schedule publishing.';
+  if (!site) return { from: 'the next time you publish the site', at: 'the next time you publish the site', inNext: 'in the next site publish', lands: 'is included the next time you publish the site', schedule };
+  return { from: `the next time you publish to ${site}`, at: `the next time you publish to ${site}`, inNext: `in the next publish to ${site}`, lands: `goes live the next time you publish to ${site}`, schedule };
+}
+
+/**
+ * Where a post stands against the website visitors get (#3261 follow-up), at the post rather than the whole site: a
+ * draft, a draft the live site still shows (moved to drafts since the last publish there), waiting for the next site
+ * publish (`queued`: never on the site; `waiting`: on it, but not as it is now), going out in a publish under way, live
+ * as it is, or, with no host to ask, in the last website published from this computer as it is (`published`).
+ */
+export type PostLive = 'draft' | 'draft-unknown' | 'still-live' | 'removing' | 'queued' | 'waiting' | 'publishing' | 'live' | 'published' | 'unknown';
+
+/**
+ * `status` is the project's publish status; `unexported` what changed since the last website export from this computer
+ * (undefined before the first, null when nothing has); `running` whether a publish of this project under way carries
+ * the post as it is (the writer leaves out one edited since it started). A host whose last delivery isn't described
+ * entry by entry says nothing of the post it can't back (`unknown`), and a Git repository is judged as a whole.
+ */
+export function postLive(entryId: string, draft: boolean, status: { by?: 'host' | 'git'; state?: 'live' | 'changes' | 'never'; hostTarget?: { state: 'live' | 'changes' | 'never'; entries?: Record<string, 'new' | 'changed' | 'removed'> } } | null | undefined, unexported: { entries: Array<{ id: string }> } | null | undefined, running: boolean): PostLive {
+  const host = status?.hostTarget;
+  if (draft) {
+    // Published there before, with no record of what that delivery held: whether it is still there can't be said.
+    if (host && !host.entries && host.state === 'changes') return 'draft-unknown';
+    if (!host?.entries || host.entries[entryId] !== 'removed') return 'draft';
+    return running ? 'removing' : 'still-live';
+  }
+  let at: PostLive;
+  if (!host && status?.by === 'git') at = status.state === 'live' ? 'published' : status.state === 'never' ? 'queued' : 'unknown';
+  else if (!host) at = unexported === undefined || unexported?.entries.some((e) => e.id === entryId) ? 'queued' : 'published';
+  else if (host.state === 'never') at = 'queued';
+  else if (!host.entries) at = host.state === 'live' ? 'live' : 'unknown';
+  else at = host.entries[entryId] === 'new' ? 'queued' : host.entries[entryId] ? 'waiting' : 'live';
+  return running && host && (at === 'queued' || at === 'waiting' || at === 'unknown') ? 'publishing' : at;
+}
+
+/** What the post bar's status says of a post, in a word or two. */
+export const POST_LIVE_WORDS: Record<PostLive, string> = {
+  draft: 'Draft',
+  'draft-unknown': 'Draft, may be live',
+  'still-live': 'Draft, still live',
+  removing: 'Coming off site…',
+  queued: 'In next publish',
+  waiting: 'Live, changes waiting',
+  publishing: 'Publishing…',
+  live: 'Live',
+  published: 'Published',
+  unknown: 'Not confirmed'
+};
+
+/** What hovering the status says, and the rest of its accessible name: what it means and what makes it live. */
+export function postLiveDetail(at: PostLive, noun: string, site?: string | null, live = false): string {
+  const where = site ? `on ${site}` : 'on the website';
+  const next = websiteUpdate(site).at;
+  if (at === 'draft') return `Only in the project: the website leaves it out. ${live ? `Publish the ${noun} and site` : 'Add it to the next publish'} when it’s ready.`;
+  if (at === 'draft-unknown') return `A draft here, but whether ${site ?? 'the website'} still has it can’t be told from the last publish. If it was live, it comes off ${next}.`;
+  // The site named once: "…on harbour-lane.netlify.app until the next time you publish".
+  const again = site ? 'the next time you publish' : next;
+  if (at === 'still-live') return `Moved to drafts, but still ${where} until ${again}.`;
+  if (at === 'removing') return `Coming off ${where} with the publish under way.`;
+  if (at === 'queued') return `Added: it ${websiteUpdate(site).lands}.`;
+  if (at === 'unknown') return `Whether ${site ?? 'the website'} has this ${noun} as it is can’t be told from the last publish. It goes out as it is ${next}.`;
+  if (at === 'waiting') return `Live ${where}, as it was. Your changes since go live ${again}.`;
+  if (at === 'publishing') return `Going live ${where} with the publish under way.`;
+  if (at === 'live') return `Live ${where} as it is here.`;
+  return `In the website as last published, as it is here. Later changes go out ${next}.`;
 }
 
 /**
@@ -482,7 +549,7 @@ export function websiteUpdate(site?: string | null): WebsiteUpdate {
  */
 export function futureDateWarning(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, noun: string, language: string | undefined, today: string, site?: string | null): string | null {
   if (entry.draft !== false || !isFutureDay(entry.publishedAt, today)) return null;
-  return `This ${noun} is published, so it is still ${websiteUpdate(site).inNext}, dated ${formatCalendarDate(entry.publishedAt, language)}.`;
+  return `This ${noun} isn’t a draft, so it is still ${websiteUpdate(site).inNext}, dated ${formatCalendarDate(entry.publishedAt, language)}.`;
 }
 
 /**
@@ -492,7 +559,7 @@ export function futureDateWarning(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>
  */
 export function futureDraftNote(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, noun: string, today: string): string | null {
   if (entry.draft === false || !isFutureDay(entry.publishedAt, today)) return null;
-  return `This ${noun} stays a draft until it is published. A future date doesn’t schedule publishing.`;
+  return `This ${noun} stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.`;
 }
 
 /**
@@ -500,14 +567,26 @@ export function futureDraftNote(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, 
  * so a post published now is included in the next export, or the next update of `site` when it publishes to a host
  * (#3068). Null for a post dated today or earlier, or without a valid date.
  */
-export function futurePublishQuestion(publishedAt: unknown, noun: string, language: string | undefined, today: string, site?: string | null): FuturePublishQuestion | null {
+export function futurePublishQuestion(publishedAt: unknown, noun: string, language: string | undefined, today: string, site?: string | null, live = false): FuturePublishQuestion | null {
   if (!isFutureDay(publishedAt, today)) return null;
   const day = formatCalendarDate(publishedAt, language);
   const { inNext } = websiteUpdate(site);
+  // With the project's live setting on (#3069) the answer publishes the site at once, every saved change with it.
+  if (live)
+    return {
+      title: `Publish this ${noun} dated ${day}, and the site?`,
+      body: `This ${noun} is dated ${day}, which has not come yet. Nothing holds it back: it goes live on ${site || 'the live site'} now, with every other saved change to the site.`,
+      confirmLabel: 'Publish anyway',
+      cancelLabel: 'Keep as draft',
+      tone: 'neutral',
+      icon: 'warning',
+      subject: day,
+      details: [{ kind: 'risk', text: `It goes live now, dated ${day}.` }]
+    };
   return {
-    title: `Publish this ${noun} dated ${day}?`,
-    body: `This ${noun} is dated ${day}, which has not come yet. Nothing holds it back until then: published now, it is included ${inNext}.`,
-    confirmLabel: 'Publish now',
+    title: `Add this ${noun} dated ${day}?`,
+    body: `This ${noun} is dated ${day}, which has not come yet. Nothing holds it back until then: added now, it is included ${inNext}.`,
+    confirmLabel: 'Add it now',
     cancelLabel: 'Keep as draft',
     tone: 'neutral',
     icon: 'warning',
@@ -529,7 +608,7 @@ export interface PublishReviewQuestion {
   cancelLabel: string;
   tone: 'neutral';
   /** A warning only when something in it is one; optional suggestions alone ask with Publish's own glyph. */
-  icon: 'warning' | 'publish';
+  icon: 'warning' | 'publish' | 'publish-site';
   subject?: string;
   details: Array<{ kind: 'risk' | 'note'; text: string }>;
 }
@@ -568,20 +647,31 @@ export function publishFindings(state: ProjectState, collection: Collection, ent
  * `today` folded in as one more line, so the author answers once. A date ahead alone asks `futurePublishQuestion` as it
  * always has; nothing to say publishes at once (null). The answers mean what `futurePublishChoice` says.
  */
-export function publishReview(state: ProjectState, collection: Collection, entry: EntryDoc, noun: string, language: string | undefined, today: string, site?: string | null): PublishReviewQuestion | FuturePublishQuestion | null {
-  const future = futurePublishQuestion(entry.publishedAt, noun, language, today, site);
+export function publishReview(state: ProjectState, collection: Collection, entry: EntryDoc, noun: string, language: string | undefined, today: string, site?: string | null, live = false): PublishReviewQuestion | FuturePublishQuestion | null {
+  const future = futurePublishQuestion(entry.publishedAt, noun, language, today, site, live);
   const findings = publishFindings(state, collection, entry, noun);
   if (!findings.length) return future;
   const details: PublishReviewQuestion['details'] = [];
   if (future) details.push({ kind: 'risk', text: `It is dated ${future.subject}, which has not come yet. A future date doesn’t schedule publishing.` });
   details.push(...findings);
   // Said as strongly as what it holds: a risk (a future date, a picture with no description) asks to check it and to
-  // publish anyway; suggestions alone are a note, and Publish keeps its own name. Keep as draft says the other way.
+  // go ahead anyway; suggestions alone are a note, and the action keeps the bar's name for it. Keep as draft says the
+  // other way. With the project's live setting on (#3069) the answer publishes the site too, and says so.
   const risky = details.some((d) => d.kind === 'risk');
+  if (live)
+    return {
+      title: risky ? `Publish this ${noun} and the site as it is?` : `Publish this ${noun} and the site?`,
+      body: `It goes live on ${site || 'the live site'} now, with every other saved change to the site.`,
+      confirmLabel: risky ? 'Publish anyway' : `Publish ${noun} and site`,
+      cancelLabel: 'Keep as draft',
+      tone: 'neutral',
+      icon: risky ? 'warning' : 'publish-site',
+      details
+    };
   return {
-    title: risky ? `Publish this ${noun} as it is?` : `Publish this ${noun}?`,
-    body: `Once published, it goes on the website ${websiteUpdate(site).at}.`,
-    confirmLabel: risky ? 'Publish anyway' : `Publish ${noun}`,
+    title: risky ? `Add this ${noun} as it is?` : `Add this ${noun} to the next publish?`,
+    body: `It ${websiteUpdate(site).lands}.`,
+    confirmLabel: risky ? 'Add anyway' : 'Add to next publish',
     cancelLabel: 'Keep as draft',
     tone: 'neutral',
     icon: risky ? 'warning' : 'publish',

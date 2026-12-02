@@ -1,6 +1,6 @@
 import './PostsPanel.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowLeft, Bold, Check, ChevronDown, ChevronRight, CircleAlert, Ellipsis, Clock, Code, Eye, FileText, FileX, ImageOff, ImagePlus, Info, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, LayoutTemplate, Library, ListOrdered, Maximize2, Minimize2, Minus, Newspaper, Plus, Search, Send, Settings2, Table, TriangleAlert, Unlink, Upload } from 'lucide-react';
+import { ArrowLeft, Bold, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleHelp, Ellipsis, Clock, Code, Eye, FileCheck, FileText, LoaderCircle, FileX, ImageOff, PenLine, ImagePlus, Info, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, LayoutTemplate, Library, ListOrdered, Maximize2, Minimize2, Minus, Newspaper, Plus, Search, Settings2, Table, TriangleAlert, Unlink, Upload } from 'lucide-react';
 import type { Collection, EntryDoc, ImageValue, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
@@ -27,7 +27,7 @@ import { guestHeld, shellRole } from '../lib/remote-session';
 import { canSetPublishPostsLive, liveBinding, publishPostsLive, PUBLISH_POSTS_LIVE_CUE, updateLiveAfterPublish } from '../lib/publish-posts-live';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { RevisionDateField } from '../components/SeoFields';
-import { seoSlugKept, seoSlugUnsaved } from '../lib/post-seo';
+import { seoSlugUnsaved } from '../lib/post-seo';
 import { LinkRelControls } from '../components/LinkRelControls';
 import { entrySeoSummary } from '../lib/sharing';
 import { shortcutLabel } from '../lib/shortcut-keys';
@@ -45,8 +45,8 @@ import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
 import { wordCountLabel } from '../lib/word-count';
 import { articleProblem, articleWords, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, headingEnter, figureElement, fillFigure, indentItem, canIndentItem, canOutdentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, watchWordCount, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
-import { MAX_POST_TITLE, futureDateWarning, futureDraftNote, futurePublishChoice, listedCollection, postAt, publishReview, websiteUpdate } from '../lib/posts';
-import { boundSite, liveUpdateTarget, sayWebsiteChange, updateLiveSite } from '../lib/publish-changes';
+import { MAX_POST_TITLE, POST_LIVE_WORDS, futureDateWarning, futureDraftNote, futurePublishChoice, listedCollection, postAt, postLive, postLiveDetail, publishReview, websiteUpdate, type PostLive } from '../lib/posts';
+import { boundSite, carriedByRun, liveUpdateTarget, sayWebsiteChange } from '../lib/publish-changes';
 import { PostTermFields, postTaxonomies } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
@@ -196,6 +196,21 @@ function unlinkSelection(root: HTMLElement): void {
  * entry. Content goes up to the project's collections and the collection to its entries, each closing the entry open
  * here once it is saved (it stays open when it could not be). The last is where the writer is, and is not a link.
  */
+/**
+ * The mark beside the post's status, in the toolbar's marks for the site's (#2649) where they mean the same (live,
+ * changes waiting, going out) and its own where they don't: a post in the next publish has the mark of the action
+ * that put it there (Add to next publish), apart from a site never published (the toolbar's dashed circle).
+ */
+function PostLiveMark({ at }: { at: PostLive }) {
+  if (at === 'draft') return <PenLine aria-hidden="true" />;
+  if (at === 'live') return <CircleCheck aria-hidden="true" className="is-live" />;
+  if (at === 'publishing' || at === 'removing') return <LoaderCircle aria-hidden="true" className="spin" />;
+  if (at === 'published') return <Check aria-hidden="true" />;
+  if (at === 'queued') return <FileCheck aria-hidden="true" />;
+  if (at === 'unknown' || at === 'draft-unknown') return <CircleHelp aria-hidden="true" />;
+  return <CircleDot aria-hidden="true" />;
+}
+
 function ContentCrumbs({ collection, entryTitle, noun }: { collection?: Collection; entryTitle?: string; noun?: string }) {
   const name = collection?.settings.name;
   const sep = <ChevronRight className="post-crumb-sep" aria-hidden="true" />;
@@ -530,17 +545,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // a copy editor writes only words; nothing while its editing is paused, nor as a viewer.
   const role = useStore(shellRole);
   const guestHolds = useStore(guestHeld);
-  // The site the project publishes to in one click, if any (#3068): what the bar and its notices say a change reaches,
-  // and, over this computer's own project opened to write, the live site Update live site publishes.
+  // The site the project publishes to in one click, if any (#3068): what the bar and its notices say a change reaches.
   const site = useStore(boundSite);
-  const liveTarget = useStore(liveUpdateTarget);
-  const workspaceKey = useStore((s) => s.snapshot?.workspaceKey ?? '');
   const liveRunning = useStore((s) => !!s.hostingRun?.busy && s.hostingRun.opening === s.snapshot?.workspaceKey);
   // Focus writing mode (#3028): the rails and side panels out of sight while this article is written.
   const focusing = useStore(focusWritingShown);
   const focusToggle = useRef<HTMLButtonElement>(null);
   // The bound site Publish and Move to drafts go on to update (#3069), while the project's setting says to.
-  const liveSite = useStore((s) => (liveBinding(s) ? s.snapshot?.publishStatus?.hostTarget?.site || 'the live site' : null));
+  // Not while a publish of the project is under way: the post then goes in the next one, and the bar says so.
+  const liveSite = useStore((s) => (liveBinding(s) && !(s.hostingRun?.busy && s.hostingRun.opening === s.snapshot?.workspaceKey) ? s.snapshot?.publishStatus?.hostTarget?.site || 'the live site' : null));
   // Off, with a live site this computer's own project can update: Publish's tooltip says how to have it update the site
   // too, never on a save. Its notice's action is Update live site (#3068), so the cue is not there.
   const offerSetting = useStore((s) => !!liveUpdateTarget(s) && !publishPostsLive(s.snapshot) && canSetPublishPostsLive(s.snapshot));
@@ -591,18 +604,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const styleMenu = useMenu();
   const barMenu = useMenu();
   const [pressed, setPressed] = useState<{ bold: boolean; italic: boolean; code: boolean; block: string; lang: string; link: boolean; held: boolean; figure: boolean; indent: boolean; outdent: boolean }>({ bold: false, italic: false, code: false, block: 'p', lang: '', link: false, held: false, figure: false, indent: false, outdent: false });
-  /** Changes to the post's fields (title, date…) on their way: Update live site waits for them. */
-  const [fieldsSaving, setFieldsSaving] = useState(0);
   /** Whether a field of the post holds text it could not save (marked invalid beside it), for the bar and the note. */
   const [fieldHeld, setFieldHeld] = useState(false);
-  /** Whether a field of the post (not the text) holds typing it has not committed yet: it commits as it loses focus. */
-  const [fieldEditing, setFieldEditing] = useState(false);
   /** The post's fields save what is typed as the author pauses, as its text does (#2223): one saved with the caret
    *  still in it has nothing left to commit. */
   // Their commits never skip text that looks like what the post holds: a field that saves as the author pauses can be
   // left while that save is on its way, when the post shown here is behind it (text typed back to what it held before
   // is a change then). Nothing changed is no step in History.
-  const autosaveFields = useMemo(() => ({ saved: () => setFieldEditing(false) }), []);
+  const autosaveFields = useMemo(() => ({}), []);
   /** The formatting button that takes Tab into the toolbar: one stop, the arrow keys move between them (roving). */
   const [toolAt, setToolAt] = useState('p');
   const draftKey = `post-text:${post.entryId}`;
@@ -833,11 +842,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   /** Follow a change to the post on its way, so Publish and Save draft wait for it. */
   const track = <T,>(p: Promise<T>): Promise<T> => {
     fieldCommits.current.add(p);
-    setFieldsSaving((n) => n + 1);
-    void p.finally(() => {
-      fieldCommits.current.delete(p);
-      setFieldsSaving((n) => Math.max(0, n - 1));
-    });
+    void p.finally(() => fieldCommits.current.delete(p));
     return p;
   };
   /**
@@ -1412,9 +1417,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const noun = entryNounLower(collection);
     // The project it is published in: a reply landing once another is open says nothing there, nor offers its site.
     const opening = getState().snapshot?.workspaceKey;
-    // The site the bar said Publish would update, as it was clicked (#3069): only that one is published after it.
-    const bound = liveBinding(getState());
-    if (!(await saveAll()) || slugHeld()) return notSaved(draftOn ? `Part of the ${noun} is not saved yet, so it stays as it is.` : `Part of the ${noun} is not saved yet, so it was not published.`);
+    // The site the bar said its action would publish too, as it was clicked (#3069): only that one is published after it.
+    const clicked = getState();
+    // Moved back to drafts before it ever went out: the website has nothing of it to take down, so nothing is published.
+    const queuedOnly = draftOn && standing === 'queued';
+    const bound = queuedOnly || (clicked.hostingRun?.busy && clicked.hostingRun.opening === clicked.snapshot?.workspaceKey) ? null : liveBinding(clicked);
+    // Pressed from the bar's own button, which goes once the post is added: focus stays in the bar, on its … button,
+    // never on the site's Publish, where a second Enter would publish everything.
+    const fromButton = !draftOn && (document.activeElement as HTMLElement | null)?.dataset?.testid === 'post-publish';
+    if (!(await saveAll()) || slugHeld()) return notSaved(draftOn ? `Part of the ${noun} is not saved yet, so it stays as it is.` : `Part of the ${noun} is not saved yet, so it was not added to the next publish.`);
     // Another project open now: nothing of this one is changed, nor anything of that one.
     if (getState().snapshot?.workspaceKey !== opening) return;
     // Publishing is written at the revision whose date was checked: a date changed since (here, in another window, or
@@ -1422,14 +1433,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     let revision: number | undefined;
     if (!draftOn) {
       // What the post is missing (pictures with no description, no excerpt…) and a date after today, which goes on the
-      // website at the next export all the same, are asked about once, before it is published (#1115, #3032), as saved
+      // website at the next site publish all the same, are asked about once, before it is published (#1115, #3032), as saved
       // (the field being typed in committed during saveAll). Nothing to say publishes at once.
       const now = getState().snapshot;
       const saved = now ? postAt(now.state, post) : undefined;
       const from = now && Object.hasOwn(now.state.collections, post.collectionId) ? now.state.collections[post.collectionId] : undefined;
       if (!now || !saved || !from || saved.draft === false) return;
       revision = now.revision;
-      const question = publishReview(now.state, from, saved, entryNounLower(from), now.state.site.language, todayDate(), boundSite(getState()));
+      const question = publishReview(now.state, from, saved, entryNounLower(from), now.state.site.language, todayDate(), boundSite(getState()), !!bound);
       if (question) {
         const choice = futurePublishChoice(await confirmDialog(question));
         if (choice === 'stay') return;
@@ -1440,34 +1451,46 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         // Another project open now: nothing of this one is published, and there is nothing of it to say there.
         if (!after || after.workspaceKey !== now.workspaceKey) return;
         if (choice === 'keep-draft') {
-          if (fresh && fresh.draft !== false) toast(`Kept as a draft: the ${noun} stays off the website.`, 'success');
+          if (fresh && fresh.draft !== false) toast(`Kept as a draft.`, 'success');
           return;
         }
-        if (!fresh) return toast(`The ${noun} was deleted meanwhile, so it was not published.`, 'error');
-        if (fresh.draft === false) return toast(`The ${noun} was published meanwhile.`, 'info');
-        if (fresh.publishedAt !== saved.publishedAt) return toast(`The ${noun}’s date changed meanwhile, so it was not published. Publish it again to check the new date.`, 'error');
-        if (after.revision !== now.revision) return toast(`The project changed meanwhile, so the ${noun} was not published. Publish it again to check it as it is now.`, 'error');
+        if (!fresh) return toast(`The ${noun} was deleted meanwhile, so it was not added to the next publish.`, 'error');
+        if (fresh.draft === false) return toast(`The ${noun} was taken out of drafts meanwhile.`, 'info');
+        if (fresh.publishedAt !== saved.publishedAt) return toast(`The ${noun}’s date changed meanwhile, so it stays a draft. Add it again to check the new date.`, 'error');
+        if (after.revision !== now.revision) return toast(`The project changed meanwhile, so the ${noun} stays a draft. Add it again to check it as it is now.`, 'error');
       }
+    }
+    // Moved to drafts with the live setting on publishes the whole site, not just the post, so it is asked first.
+    if (draftOn && bound) {
+      const site = getState().snapshot?.publishStatus?.hostTarget?.site || 'the live site';
+      const ok = await confirmDialog({ title: `Move this ${noun} to drafts and publish the site?`, body: `It comes off ${site} now. Publishing the site sends every other saved change too.`, confirmLabel: 'Move and publish', cancelLabel: 'Cancel', tone: 'neutral', icon: 'publish-site' });
+      if (ok !== true || getState().snapshot?.workspaceKey !== opening) return;
     }
     // Tracked so Save and leaving wait for it, but not counted as a field's refusal: a stale revision says so itself.
     const op = { type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, draft: draftOn } as never;
-    const r = await track(commitOps([op], draftOn ? `Move ${noun} to drafts` : `Publish ${noun}`, undefined, revision));
+    const r = await track(commitOps([op], draftOn ? `Move ${noun} to drafts` : bound ? `Publish ${noun}` : `Add ${noun} to next publish`, undefined, revision));
     if (!r) return;
+    if (fromButton)
+      requestAnimationFrame(() => {
+        const at = document.activeElement;
+        if (!at || at === document.body) document.querySelector<HTMLElement>('.post-bar .post-bar-more')?.focus();
+      });
     // The project's setting on (#3069): the site is published at once, its progress, any blocker and the result in the
     // toolbar's popover as for Publish changes. The entry's change is saved whatever that publish comes to.
     if (bound && opening && r.workspaceKey === opening) {
       const site = getState().snapshot?.publishStatus?.hostTarget?.site || 'the live site';
-      const live = await updateLiveAfterPublish(opening, bound, r.revision);
-      if (live === 'started') return toast(draftOn ? `Moved to drafts: updating ${site}.` : `Published: updating ${site}.`, 'success');
-      if (live === 'review') return toast(`${draftOn ? 'Moved to drafts' : 'Published'}. ${site} isn’t updated yet: see what the Publish dialog asks first.`, 'info');
-      if (live === 'busy') return toast(`${draftOn ? 'Moved to drafts' : 'Published'}. ${site} is being published already: publish changes again once that finishes, so it has this change too.`, 'info');
+      const went = await updateLiveAfterPublish(opening, bound, r.revision);
+      if (went === 'started') return toast(draftOn ? `Moved to drafts: publishing the site to ${site}.` : `Publishing the site to ${site}, with this ${noun}.`, 'success');
+      if (went === 'review') return toast(`${draftOn ? 'Moved to drafts' : 'Taken out of drafts'}. The site isn’t published to ${site} yet: see what the Publish dialog asks first.`, 'info');
+      if (went === 'busy') return toast(`${draftOn ? 'Moved to drafts' : 'Taken out of drafts'}. A publish to ${site} is already under way without this change: publish again once it finishes.`, 'info');
     }
     // A record without a page of its own is on the website wherever a list of its collection shows it. With a host the
     // project publishes to in one click, it gets there once the live site is updated, which the notice offers (#3068).
     if (!opening || getState().snapshot?.workspaceKey !== opening) return;
+    if (queuedOnly) return toast(`Moved to drafts: it is no longer in the next publish.`, 'success');
     const when = websiteUpdate(boundSite(getState()));
-    const where = hasDetailPages(collection.settings) ? `it is on the website ${when.from}.` : `lists of ${inSentence(collection.settings.name)} show it ${when.from}.`;
-    sayWebsiteChange(draftOn ? `Moved to drafts: it comes off the website ${when.at}.` : `Published: ${where}`, opening);
+    const where = hasDetailPages(collection.settings) ? `It ${when.lands}, with every other saved change.` : `Lists of ${inSentence(collection.settings.name)} show it ${when.from}, with every other saved change.`;
+    sayWebsiteChange(draftOn ? `Moved to drafts: it comes off the website ${when.at}, with every other saved change.` : `Added to the next publish. ${where}`, opening);
   };
   const saveDraft = async () => {
     if ((await saveAll()) && !slugHeld()) toast(entry.draft === false ? 'Saved.' : 'Saved as a draft.', 'success');
@@ -1563,6 +1586,35 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const copyOnly = role === 'copy-editor';
   // Deleted, its unsaved text kept to copy.
   const gone = status.problem?.kind === 'gone';
+  // Where this post stands against the website visitors get (#3261 follow-up): a draft, waiting for the next site
+  // publish, going out in one, or live as it is, read from what the host was last sent, entry by entry.
+  const publishStatus = useStore((s) => s.snapshot?.publishStatus);
+  const unexported = useStore((s) => s.snapshot?.unexported);
+  // A publish under way carries the post as it was when it started: edited since (added, changed, moved to drafts), it
+  // waits for the next one, and says so rather than Publishing….
+  const carried = useStore((s) => carriedByRun(s, post.collectionId, post.entryId, entry));
+  const standing = postLive(entry.id, entry.draft !== false, publishStatus, unexported, carried);
+  // Said to a screen reader when it changes for the post open (not when another is opened): added, going out, live.
+  const [liveSaid, setLiveSaid] = useState('');
+  const liveWas = useRef<{ id: string; at: PostLive } | null>(null);
+  const nounWord = entryNounLower(collection);
+  useEffect(() => {
+    const was = liveWas.current;
+    liveWas.current = { id: entry.id, at: standing };
+    // Said once when it changes; kept (not cleared) while nothing about the post's standing does.
+    if (was && was.id !== entry.id) setLiveSaid('');
+    else if (was && was.at !== standing) setLiveSaid(`${POST_LIVE_WORDS[standing]}. ${postLiveDetail(standing, nounWord, site, !!liveSite)}`);
+  }, [entry.id, standing, nounWord, site, liveSite]);
+  // The bar's own filled action, to take before the site's (Add to next publish on a draft, reviewing text saved
+  // elsewhere, or copying the text of a post deleted meanwhile): the toolbar's Publish shows outlined meanwhile, so one
+  // action is filled at a time. A draft the live site still shows was just moved there: publishing the site is the next
+  // step, not adding it again, so the toolbar keeps its fill; so does a publish under way, as its progress.
+  const postPrimary = !gone && entry.draft !== false && standing !== 'still-live' && standing !== 'removing' && !readOnly && !guest && status.problem?.kind !== 'changed';
+  const writerPrimary = !hidden && (gone || status.problem?.kind === 'changed' || postPrimary);
+  useEffect(() => {
+    if (getState().writerPrimary !== writerPrimary) setState({ writerPrimary });
+  }, [writerPrimary]);
+  useEffect(() => () => void (getState().writerPrimary && setState({ writerPrimary: false })), []);
   // The fieldsets stop the buttons; the lock also stops the picker the thumbnail opens.
   const pictureLocked = copyOnly || readOnly || gone;
   const noun = entryNoun(collection);
@@ -1771,19 +1823,6 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // What needs everything saved first (Publish, Save draft, Move to drafts, Preview) is off while something cannot be,
   // or is not yet (the AI working: the text saves once it finishes).
   const held = !!problem || fieldHeld;
-  // Update live site (#3068): a published entry, everything in it saved, and saved changes the bound host doesn't have
-  // yet. Never to a guest or in a read-only opening (liveUpdateTarget), and gone while a publish is under way, which the
-  // toolbar shows.
-  // A search address the SEO view holds unsaved counts, as it does for Publish: only looked up here, while rendering.
-  const settled = !problem && !fieldHeld && !status.saving && fieldsSaving === 0 && !status.dirty && !fieldEditing && !seoSlugKept(workspaceKey, post, entry.slug);
-  const offerLive = !gone && published && !readOnly && !guest && settled && liveTarget?.state === 'changes' && !liveRunning;
-  /** Typing in a field of the post (not the text, nor a box that only finds something): not settled until it commits. */
-  const typedInField = (e: React.SyntheticEvent) => {
-    const t = e.target as HTMLElement;
-    if (t.closest('.post-body, .post-terms-add, .post-picker') || !t.matches('input, textarea')) return;
-    if ((t as HTMLInputElement).type === 'checkbox' || (t as HTMLInputElement).type === 'radio') return;
-    setFieldEditing(true);
-  };
   // A short scope for the closed details: when, by whom, and what it is filed under. The address is inside.
   const detailsScope = [formatCalendarDate(entry.publishedAt, collectionLanguage(state, collection.settings)), entry.author || '', filedUnder.join(', ')].filter(Boolean).join(' · ');
   const hasFields = Object.keys(collection.settings.fields ?? {}).length > 0;
@@ -1807,26 +1846,24 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const barItems: MenuItem[] = [
     ...(!readOnly && !published && !guest ? [{ label: 'Save draft', disabled: held, onSelect: () => void saveDraft() }] : []),
     ...(!structured ? [{ label: `Go to ${nounLower} details`, onSelect: showDetails }] : []),
-    ...(!readOnly && !guest && published ? [{ separator: true }, { label: 'Move to drafts', description: liveSite ? `Takes the ${nounLower} off the website and updates ${liveSite} now` : `Takes the ${nounLower} off the website ${websiteUpdate(site).at}`, disabled: held, onSelect: () => void publish(true) }] : [])
+    ...(!readOnly && !guest && published ? [{ separator: true }, { label: 'Move to drafts', description: standing === 'queued' ? `Takes the ${nounLower} out of the next publish` : liveSite ? `Takes the ${nounLower} off the website and publishes the site to ${liveSite} now` : `Takes the ${nounLower} off the website ${websiteUpdate(site).at}`, disabled: held, onSelect: () => void publish(true) }] : [])
   ];
   return (
     <>
       <div className="post-bar" role="group" aria-label={`${noun} status and actions`}>
         <ContentCrumbs collection={collection} entryTitle={entry.title} noun={nounLower} />
-        {/* A deleted entry is neither: the band says what it is. Published says, on hover and to a screen reader, when
-            what is changed here reaches the website. */}
-        {!gone &&
-          (published ? (
-            <Tooltip state={paged ? `Changes go live ${websiteUpdate(site).at}` : `Changes show ${websiteUpdate(site).from}`}>
-              <span className="badge">
-                <Check aria-hidden="true" />
-                Published
-                <span className="sr-only">{paged ? `, changes go live ${websiteUpdate(site).at}` : `, changes show ${websiteUpdate(site).from}`}</span>
-              </span>
-            </Tooltip>
-          ) : (
-            <span className="badge">Draft</span>
-          ))}
+        {/* Where the post stands against the website visitors get, in the toolbar's marks for the site (#2649): a draft,
+            in the next publish, live with changes waiting, going out, or live. A deleted entry is none: the band says
+            what it is. Hovering it, and a screen reader, says what it means and what makes it live. */}
+        {!gone && (
+          <Tooltip state={postLiveDetail(standing, nounLower, site, !!liveSite)}>
+            <span className="badge post-live" data-live={standing} data-testid="post-live">
+              <PostLiveMark at={standing} />
+              {POST_LIVE_WORDS[standing]}
+              <span className="sr-only">. {postLiveDetail(standing, nounLower, site, !!liveSite)}</span>
+            </span>
+          </Tooltip>
+        )}
         {!gone && futureDate && (
           <Tooltip state={`${futureDate} ${websiteUpdate(site).schedule}`}>
             <span className="badge amber">
@@ -1838,6 +1875,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         {/* Always there, so a date moved ahead is announced, however it was changed. */}
         <span className="sr-only" role="status">
           {!gone && futureDate ? `${futureDate} ${websiteUpdate(site).schedule}` : ''}
+        </span>
+        <span className="sr-only" role="status" data-testid="post-live-said">
+          {gone ? '' : liveSaid}
         </span>
         {synced && (
           <span className="badge" data-testid="entry-read-only">
@@ -1886,13 +1926,6 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                 </button>
               </Tooltip>
             )}
-            {offerLive && liveTarget && (
-              <Tooltip state={`Publish every saved change to the website on ${liveTarget.site}, this ${nounLower}’s among them`}>
-                <button className="btn btn-sm" data-testid="post-update-live" onClick={() => updateLiveSite(liveTarget.bindingId, workspaceKey)}>
-                  <Upload aria-hidden="true" /> Update live site
-                </button>
-              </Tooltip>
-            )}
             {/* A guest can't publish: saving the draft is theirs to press. */}
             {!readOnly && !published && guest && (
               <button className="btn btn-sm" disabled={held} onClick={() => void saveDraft()}>
@@ -1900,9 +1933,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               </button>
             )}
             {!readOnly && !published && !guest && (
-              <Tooltip state={liveSite ? `Publishes the ${nounLower} and updates ${liveSite} now, with every saved change to the site` : `Publishes the ${nounLower}: it is on the website ${websiteUpdate(site).from}${offerSetting ? `. ${PUBLISH_POSTS_LIVE_CUE}` : ''}`}>
-                <button className="btn btn-sm btn-primary" disabled={held} onClick={() => void publish(false)}>
-                  <Send aria-hidden="true" /> Publish {nounLower}
+              // The post's own step, named apart from the site's Publish above it: it takes the post out of drafts, and it
+              // goes live with the next site publish. With the project's live setting on (#3069) it publishes the site
+              // too, and says so, with the site's own glyph.
+              <Tooltip state={liveSite ? `Publishes the site to ${liveSite} now, with this ${nounLower} and every other saved change` : `Takes the ${nounLower} out of drafts. It ${websiteUpdate(site).lands}, with every other saved change${offerSetting ? `. ${PUBLISH_POSTS_LIVE_CUE}` : ''}`}>
+                <button className={`btn btn-sm${postPrimary && !liveRunning ? ' btn-primary' : ''}`} data-testid="post-publish" disabled={held} onClick={() => void publish(false)}>
+                  {liveSite ? <Upload aria-hidden="true" /> : <FileCheck aria-hidden="true" />} {liveSite ? `Publish ${nounLower} and site` : 'Add to next publish'}
                 </button>
               </Tooltip>
             )}
@@ -1924,7 +1960,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           {problem.kind === 'changed' && (
             <div className="post-problem-actions">
               {/* Keeping the author's text replaces the one saved elsewhere: reading that one first is the way offered. */}
-              <button className="btn btn-sm btn-primary" onClick={() => setReviewing(true)}>
+              <button className={`btn btn-sm${liveRunning ? '' : ' btn-primary'}`} onClick={() => setReviewing(true)}>
                 Review the saved text
               </button>
               <button className="btn btn-sm" onClick={keepMine}>
@@ -1941,7 +1977,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           )}
           {problem.kind === 'gone' && (
             <div className="post-problem-actions">
-              <button className="btn btn-sm btn-primary" onClick={copyText}>
+              <button className={`btn btn-sm${liveRunning ? '' : ' btn-primary'}`} onClick={copyText}>
                 Copy text
               </button>
               <button className="btn btn-sm btn-danger" onClick={() => void discard()}>
@@ -1972,15 +2008,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         <article
           className="post-page"
           ref={pageRef}
-          onInput={typedInField}
           // A field commits as it loses focus (or Escape puts its saved text back): nothing is being edited any more.
           onBlur={(e) => {
             const t = e.target as HTMLElement;
-            if (!t.closest('.post-body') && t.matches('input, textarea')) setFieldEditing(false);
             if (t.matches('.post-title-input')) setTitleBlank(false);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape' && !(e.target as HTMLElement).closest('.post-body')) setFieldEditing(false);
             if (e.key === 'Escape' && (e.target as HTMLElement).matches('.post-title-input')) setTitleBlank(false);
           }}
           // Nothing dropped on a synced or deleted entry is imported either: it would be refused once it was.

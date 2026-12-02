@@ -967,7 +967,23 @@ export interface PublishStatus {
    * and only while that binding is still the one bound. With its own state and last publish there (#2898), which a Git
    * repository published to since leaves as they were.
    */
-  hostTarget?: { bindingId: string; host: string; site: string; /** Its whole address, once published there. */ url?: string; provider: HostingProviderId; state: 'live' | 'changes' | 'never'; publishedAt?: string; checkFailed?: string };
+  hostTarget?: {
+    bindingId: string;
+    host: string;
+    site: string;
+    /** Its whole address, once published there. */
+    url?: string;
+    provider: HostingProviderId;
+    state: 'live' | 'changes' | 'never';
+    publishedAt?: string;
+    checkFailed?: string;
+    /**
+     * The entries the site there doesn't have as they are now, by ID: new to it, changed since, or removed from it (a
+     * draft again, or deleted). Every other published entry is live as it is. Absent while that can't be known (no
+     * record of what was delivered there, or a later delivery it doesn't describe).
+     */
+    entries?: Record<string, 'new' | 'changed' | 'removed'>;
+  };
   /** When it was last published there (ISO 8601): absent before the first. */
   publishedAt?: string;
   /**

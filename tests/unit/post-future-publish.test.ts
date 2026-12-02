@@ -1,6 +1,6 @@
 /**
- * Publishing a future-dated post (#1115): nothing holds it back until its day, so Publish asks first, naming the date,
- * and offers keeping it as a draft. A post dated today or earlier publishes without a question.
+ * Publishing a future-dated post (#1115): nothing holds it back until its day, so Add to next publish asks first,
+ * naming the date, and offers keeping it as a draft. A post dated today or earlier is added without a question.
  */
 import { describe, expect, it } from 'vitest';
 import { todayDate } from '@shared/dates';
@@ -21,11 +21,11 @@ describe('publishing a future-dated post', () => {
   it('asks before publishing a post dated tomorrow, naming the date and both choices', () => {
     const q = ask('2026-11-28');
     expect(q).not.toBeNull();
-    expect(q!.title).toBe('Publish this post dated 28 November 2026?');
+    expect(q!.title).toBe('Add this post dated 28 November 2026?');
     expect(q!.subject).toBe('28 November 2026');
-    expect(q!.body).toContain('published now, it is included in the next export');
-    expect(q!.details.map((d) => d.text)).toEqual(['It is included in the next export, dated 28 November 2026.']);
-    expect(q!.confirmLabel).toBe('Publish now');
+    expect(q!.body).toContain('added now, it is included in the next site publish');
+    expect(q!.details.map((d) => d.text)).toEqual(['It is included in the next site publish, dated 28 November 2026.']);
+    expect(q!.confirmLabel).toBe('Add it now');
     expect(q!.cancelLabel).toBe('Keep as draft');
   });
 
@@ -41,7 +41,7 @@ describe('publishing a future-dated post', () => {
 
   it('names the collection’s own noun and writes the date in the site’s language', () => {
     const q = futurePublishQuestion('2026-11-28', 'event', 'en-US', today);
-    expect(q!.title).toBe('Publish this event dated November 28, 2026?');
+    expect(q!.title).toBe('Add this event dated November 28, 2026?');
     expect(q!.body).toContain('This event');
   });
 
@@ -61,7 +61,7 @@ describe('publishing a future-dated post', () => {
     expect(futurePublishQuestion('2026-11-28', 'post', 'en', todayDate(late))).not.toBeNull();
   });
 
-  it('publishes on Publish now, keeps the draft on Keep as draft, and does nothing when the question is dismissed', () => {
+  it('publishes on Add it now, keeps the draft on Keep as draft, and does nothing when the question is dismissed', () => {
     expect(futurePublishChoice(true)).toBe('publish');
     expect(futurePublishChoice(false)).toBe('keep-draft');
     expect(futurePublishChoice(null)).toBe('stay');
@@ -71,10 +71,10 @@ describe('publishing a future-dated post', () => {
 describe('a published entry dated ahead (#1317)', () => {
   const warn = (publishedAt: string, draft?: boolean) => futureDateWarning({ publishedAt, draft: draft as boolean }, 'event', 'en-GB', today);
 
-  it('says it is still in the next export, naming the date and the collection’s noun', () => {
-    expect(warn('2026-11-28', false)).toBe('This event is published, so it is still in the next export, dated 28 November 2026.');
+  it('says it is still in the next site publish, naming the date and the collection’s noun', () => {
+    expect(warn('2026-11-28', false)).toBe('This event isn’t a draft, so it is still in the next site publish, dated 28 November 2026.');
     // The collection's own noun and the site's own language, whatever they are.
-    expect(futureDateWarning({ publishedAt: '2026-12-03', draft: false }, 'case study', 'en-US', today)).toBe('This case study is published, so it is still in the next export, dated December 3, 2026.');
+    expect(futureDateWarning({ publishedAt: '2026-12-03', draft: false }, 'case study', 'en-US', today)).toBe('This case study isn’t a draft, so it is still in the next site publish, dated December 3, 2026.');
   });
 
   it('says nothing for a date today or earlier, an invalid one, or a draft', () => {
@@ -90,11 +90,11 @@ describe('a published entry dated ahead (#1317)', () => {
 describe('a draft dated ahead (#2808)', () => {
   const note = (publishedAt: string, draft?: boolean) => futureDraftNote({ publishedAt, draft: draft as boolean }, 'event', today);
 
-  it('says the date does not publish it and that it stays a draft until published, naming the collection’s noun', () => {
-    expect(note('2026-11-28', true)).toBe('This event stays a draft until it is published. A future date doesn’t schedule publishing.');
+  it('says the date does not publish it and that it stays a draft until added to the next publish, naming the collection’s noun', () => {
+    expect(note('2026-11-28', true)).toBe('This event stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.');
     // An entry that says nothing about being a draft is one.
-    expect(note('2035-01-15', undefined)).toBe('This event stays a draft until it is published. A future date doesn’t schedule publishing.');
-    expect(futureDraftNote({ publishedAt: '2035-01-15', draft: true }, 'case study', today)).toBe('This case study stays a draft until it is published. A future date doesn’t schedule publishing.');
+    expect(note('2035-01-15', undefined)).toBe('This event stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.');
+    expect(futureDraftNote({ publishedAt: '2035-01-15', draft: true }, 'case study', today)).toBe('This case study stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.');
   });
 
   it('says nothing for a date today or earlier, an invalid one, or an entry already published', () => {
@@ -113,25 +113,36 @@ describe('a draft dated ahead (#2808)', () => {
 });
 
 describe('what Content says a change reaches, with a host bound or not (#3068)', () => {
-  it('says the next export without a host, and the bound site once it is updated with one', () => {
-    expect(websiteUpdate(null)).toEqual({ from: 'from the next export', at: 'at the next export', inNext: 'in the next export', schedule: 'Static exports don’t schedule publishing.' });
+  it('says the next site publish without a host, and the next publish to the bound site with one', () => {
+    expect(websiteUpdate(null)).toEqual({
+      from: 'the next time you publish the site',
+      at: 'the next time you publish the site',
+      inNext: 'in the next site publish',
+      lands: 'is included the next time you publish the site',
+      schedule: 'A future date doesn’t schedule publishing.'
+    });
     expect(websiteUpdate('')).toEqual(websiteUpdate(undefined));
     expect(websiteUpdate('bookshop.netlify.app')).toEqual({
-      from: 'once bookshop.netlify.app is updated',
-      at: 'once bookshop.netlify.app is updated',
-      inNext: 'in the next update of bookshop.netlify.app',
+      from: 'the next time you publish to bookshop.netlify.app',
+      at: 'the next time you publish to bookshop.netlify.app',
+      inNext: 'in the next publish to bookshop.netlify.app',
+      lands: 'goes live the next time you publish to bookshop.netlify.app',
       schedule: 'A future date doesn’t schedule publishing.'
     });
   });
 
-  it('names the bound site in the future-date question and warning, and the next export without one', () => {
+  it('names the bound site in the future-date question and warning, and the next site publish without one', () => {
     const bound = futurePublishQuestion('2026-11-28', 'post', 'en-GB', today, 'bookshop.netlify.app')!;
-    expect(bound.body).toContain('published now, it is included in the next update of bookshop.netlify.app.');
-    expect(bound.details[0].text).toBe('It is included in the next update of bookshop.netlify.app, dated 28 November 2026.');
+    expect(bound.body).toContain('added now, it is included in the next publish to bookshop.netlify.app.');
+    expect(bound.details[0].text).toBe('It is included in the next publish to bookshop.netlify.app, dated 28 November 2026.');
     expect(JSON.stringify(bound)).not.toContain('export');
     expect(futurePublishQuestion('2026-11-28', 'post', 'en-GB', today, null)).toEqual(ask('2026-11-28'));
     const entry = { publishedAt: '2099-01-01', draft: false };
-    expect(futureDateWarning(entry, 'post', 'en-GB', today, 'bookshop.netlify.app')).toBe('This post is published, so it is still in the next update of bookshop.netlify.app, dated 1 January 2099.');
-    expect(futureDateWarning(entry, 'post', 'en-GB', today)).toBe('This post is published, so it is still in the next export, dated 1 January 2099.');
+    expect(futureDateWarning(entry, 'post', 'en-GB', today, 'bookshop.netlify.app')).toBe('This post isn’t a draft, so it is still in the next publish to bookshop.netlify.app, dated 1 January 2099.');
+    expect(futureDateWarning(entry, 'post', 'en-GB', today)).toBe('This post isn’t a draft, so it is still in the next site publish, dated 1 January 2099.');
+    // With the project's live setting on (#3069) the answer publishes the site at once, and says so.
+    const live = futurePublishQuestion('2026-11-28', 'post', 'en-GB', today, 'bookshop.netlify.app', true)!;
+    expect(live).toMatchObject({ title: 'Publish this post dated 28 November 2026, and the site?', confirmLabel: 'Publish anyway', cancelLabel: 'Keep as draft' });
+    expect(live.body).toContain('it goes live on bookshop.netlify.app now, with every other saved change to the site.');
   });
 });

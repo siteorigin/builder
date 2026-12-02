@@ -124,7 +124,7 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
   it.each(['collaborator', 'copy-editor'] as const)('lets a %s save a draft and add one, but never publish, import or change the collection', async (role) => {
     await load(role, 'en_draft1');
     expect(await bar().getByRole('button', { name: 'Save draft' }).count()).toBe(1);
-    expect(await bar().getByRole('button', { name: /Publish/ }).count()).toBe(0);
+    expect(await bar().getByRole('button', { name: /publish/i }).count()).toBe(0);
     expect(await page.getByRole('button', { name: 'New post' }).count()).toBe(1);
     expect(await page.getByRole('button', { name: 'Import posts' }).count()).toBe(0);
     const options = await optionLabels();
@@ -202,7 +202,7 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
 
   it('offers the host everything as before', async () => {
     await load(null, 'en_draft1');
-    expect(await bar().getByRole('button', { name: /Publish/ }).count()).toBe(1);
+    expect(await bar().getByRole('button', { name: /publish/i }).count()).toBe(1);
     expect(await page.getByLabel('Publication date').isDisabled()).toBe(false);
     expect(await optionLabels()).toContain('Collection settings…');
   });

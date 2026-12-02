@@ -147,7 +147,7 @@ export function EndpointsPanel() {
     const draft = open;
     const ok = await confirmDialog({
       title: `Delete ${draft.file}?`,
-      body: `The endpoint ${selected?.route ?? draft.file} stops answering in the preview and is left out of the next export.${dirty ? ' Your unsaved changes to it go too.' : ''} Folders under src/routes/api it leaves empty are deleted with it.`,
+      body: `The endpoint ${selected?.route ?? draft.file} stops answering in the preview and is left out of the website the next time it is published.${dirty ? ' Your unsaved changes to it go too.' : ''} Folders under src/routes/api it leaves empty are deleted with it.`,
       subject: draft.file,
       confirmLabel: 'Delete endpoint',
       cancelLabel: 'Keep it',
