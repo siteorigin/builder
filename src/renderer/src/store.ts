@@ -10,7 +10,8 @@ import { refKey, type ElementRef, type OwnerRef, type StyleScope, type StyleStat
 import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
 import { seoSubjectKey, type SeoFilter, type SeoViewSubject } from './lib/seo-view';
-import { activeWorkspace, canvasCovered, panelAfter, panelAfterSeo, rememberPanelBefore, workspaceFor, type CentreWorkspace } from './lib/workspace';
+import { activeWorkspace, canvasCovered, panelAfter, panelAfterSeo, rememberPanelBefore, workspaceFor, type CentreWorkspace, type Workspace } from './lib/workspace';
+import { renameLabels, type RenameLabel } from './lib/page-navigation';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
@@ -216,6 +217,12 @@ export interface RenameOffer {
   also?: string;
 }
 
+/**
+ * Where a page is renamed and its offer shown: the page editor, with nothing over its canvas (#3107). A post's preview
+ * is on the canvas, with the Pages list beside it, so it counts.
+ */
+const inPageEditor = (s: State) => !canvasCovered(activeWorkspace(s));
+
 /** A rename on its way, for the edit to carry if it is held (see renamePage): its offer, before it is saved. */
 type PendingRename = Omit<RenameOffer, 'revision'>;
 
@@ -229,6 +236,8 @@ export interface Toast {
   kind: 'info' | 'success' | 'error';
   /** What an Undo or Redo said: one at a time, and gone for good once retired (`historyRetired`). */
   history?: true;
+  /** About a choice made in the workspace in front of the author: it goes once they leave that workspace (toastHere). */
+  here?: true;
   /** A notice can outlive what its action is for, so the action is withdrawn once that has gone: `stops` names the
    *  AI request a Stop AI is for, and `opening` the opening of the project whose content the action goes to. */
   action?: { label: string; run: () => void; undoes?: UndoTarget; stops?: string; opening?: string; copies?: { label: string; text: string } };
@@ -322,6 +331,12 @@ export interface State {
    * link went on from the post; null until it reports (the post is on its way). Never saved (see lib/posts postShown).
    */
   postPreviewAt: string | null;
+  /**
+   * While the site is previewed on the canvas: the address a visitor's link took the frame to when it is no page or
+   * entry of the editor's (a collection's index, a category's archive), for the toolbar and Pages to name in place of
+   * the page under it (lib/preview-place). Null on a page or layout, and once the editor asks for one. Never saved.
+   */
+  sitePreviewAt: string | null;
   /**
    * What of the open post's text to bring into view once the writer shows it: a picture (Show in Assets, counted from
    * 1), or words of a paragraph or list item to select (a Find and Replace match, see lib/find-content entryTextAt).
@@ -682,6 +697,7 @@ const live = create<State>((set) => ({
   contentCollection: null,
   postView: 'write',
   postPreviewAt: null,
+  sitePreviewAt: null,
   postReveal: null,
   postOpening: null,
   contentReturn: null,
@@ -1602,6 +1618,17 @@ export function toastWithId(text: string, kind: Toast['kind'] = 'info', action?:
   return id;
 }
 
+/**
+ * An error about a choice made in workspace `at` (one the project moved on from, to make again): it stays while the
+ * author is there, and goes once they leave, never following them into a workspace it says nothing about (#3107). Said
+ * once they have left already, it shows only as long as a passing notice does.
+ */
+export function toastHere(text: string, at: Workspace): void {
+  const id = toastWithId(text, 'error');
+  if (activeWorkspace(getState()) !== at) setTimeout(() => dismissToast(id), 4000);
+  else setState({ toasts: getState().toasts.map((t) => (t.id === id ? { ...t, here: true as const } : t)) });
+}
+
 export function dismissToast(id: number) {
   setState({ toasts: getState().toasts.filter((t) => t.id !== id) });
 }
@@ -1758,6 +1785,8 @@ export async function commitOps(operations: EditOperation[], label: string, coal
   trackApply(new Promise<ApplyOutcome>((r) => (landed = r)));
   const sink = refusalSink;
   const s = getState();
+  // Where the choice was made: a refusal to choose again is said there (toastHere).
+  const at = activeWorkspace(s);
   // A rename being committed goes with its typed edit, so whichever way that edit is held (now, when main answers
   // that the AI has just started, or because the title changed elsewhere) it carries the rename's offer.
   const typed = draft ? { base: draft.base ?? s.snapshot, text: draft.text, seq: ++commitSeq, check: !!draft.check, shown: draft.shown, review: !!draft.review, rename: renaming, control: draft.control, refused: draft.refused, saved: draft.saved, tentative: !!draft.tentative } : null;
@@ -1841,7 +1870,10 @@ export async function commitOps(operations: EditOperation[], label: string, coal
       const claimed = !!r.error && r.error.code !== 'BUSY' && r.error.code !== 'STALE_REVISION' && !!sink?.({ code: r.error.code, message, details: r.error.details });
       // Refused by a live session's host or its pause (#1318): what was typed is offered back to copy, never only dropped.
       const copy = r.error?.code === 'CANCELLED' && typed?.text?.trim() ? copyTextAction(typed.text, label) : undefined;
-      if (r.error?.code !== 'BUSY' && !claimed && !saidElsewhere(r.error)) toast(message, 'error', copy);
+      if (r.error?.code !== 'BUSY' && !claimed && !saidElsewhere(r.error)) {
+        if (r.error?.code === 'STALE_REVISION') toastHere(message, at);
+        else toast(message, 'error', copy);
+      }
       // Not written to the project's folder: what was typed is kept, to copy (or try again), never only put back. One
       // whose documents landed is on the page already.
       const save = saveKind(r.error);
@@ -2347,7 +2379,8 @@ export async function saveHeldNow(id: number): Promise<void> {
 /** A rename held while the AI worked is saved now: its offer shows. */
 function landedRename(heldId: number, revision: number, replaced: unknown): Partial<State> {
   const rename = heldById(heldId)?.rename;
-  if (!rename) return {};
+  // Saved once the author has left the page editor: it is not theirs to answer there.
+  if (!rename || !inPageEditor(getState())) return {};
   // Replacing a title changed elsewhere meanwhile: labels with that title are as old as the ones with the author's.
   const also = typeof replaced === 'string' && replaced && replaced !== rename.from && replaced !== rename.to ? { also: replaced } : {};
   return { renameOffer: { ...rename, revision, ...also } };
@@ -2374,9 +2407,50 @@ export function renamePage(pageId: string, from: string, title: string): Promise
     renaming = null;
   }
   return saved.then((r) => {
-    if (r?.ok && original !== title && r.workspaceKey === opening && getState().snapshot?.workspaceKey === opening) setState({ renameOffer: { ...offer, revision: r.revision } });
+    const s = getState();
+    if (r?.ok && original !== title && r.workspaceKey === opening && s.snapshot?.workspaceKey === opening && inPageEditor(s)) setState({ renameOffer: { ...offer, revision: r.revision } });
   });
 }
+
+/**
+ * Update the labels the author picked on a rename's offer, against the project they were read from (`revision`). One
+ * that has moved on meanwhile (a save landing just before, a field committed by leaving it for the button) is read
+ * again, quietly: the picked labels it still has, saying what they said, are updated there, once, while the page
+ * still has the name offered. Otherwise the card shows what there is now to choose from. True once they are updated.
+ */
+export async function updateRenameLabels(offer: RenameOffer, picked: ReadonlyArray<Pick<RenameLabel, 'key' | 'text' | 'op'>>, revision: number): Promise<boolean> {
+  if (!picked.length || getState().renameOffer !== offer) return false;
+  const label = (n: number) => (n === 1 ? 'Update label to match page title' : 'Update labels to match page title');
+  // Followed until it is answered, so saving or leaving the project waits for the second try too.
+  let done!: (o: ApplyOutcome) => void;
+  trackApply(new Promise<ApplyOutcome>((r) => (done = r)));
+  try {
+    let r = await commitOps(picked.map((l) => l.op), label(picked.length), undefined, revision, { replanStale: true });
+    if (r && !r.ok) {
+      const now = await api.project.snapshot().catch(() => null);
+      const page = now && now.workspaceKey === offer.opening && Object.hasOwn(now.state.pages, offer.pageId) ? now.state.pages[offer.pageId] : undefined;
+      const chose = new Map(picked.map((l) => [l.key, l.text]));
+      // Renamed again, or a label rewritten meanwhile: not what the author said yes to.
+      const still = now && page?.title === offer.to && getState().renameOffer === offer ? renameLabels(now.state, offer.pageId, offer.also ? [offer.from, offer.also] : offer.from).filter((l) => chose.get(l.key) === l.text) : [];
+      r = still.length ? await commitOps(still.map((l) => l.op), label(still.length), undefined, now!.revision, { replanStale: true }) : null;
+    }
+    if (!r?.ok) return false;
+    if (getState().renameOffer === offer) setState({ renameOffer: null });
+    return true;
+  } finally {
+    done({ ok: true });
+  }
+}
+
+// Leaving the page editor (for Site settings, say) puts a rename's offer away, and leaving any workspace puts away a
+// refusal said about a choice made there (#3107).
+useStore.subscribe((s, prev) => {
+  const now = activeWorkspace(s);
+  if (now === activeWorkspace(prev)) return;
+  const offer = s.renameOffer && !inPageEditor(s) ? { renameOffer: null } : {};
+  const toasts = s.toasts.some((t) => t.here) ? { toasts: s.toasts.filter((t) => !t.here) } : {};
+  if ('renameOffer' in offer || 'toasts' in toasts) setState({ ...offer, ...toasts });
+});
 
 /**
  * Apply `operations` after the edits they need first, as one batch and one undo step, against the revision the
@@ -2395,7 +2469,8 @@ export function applyWith(edit: PendingEdit | undefined, operations: EditOperati
  */
 /**
  * Resolves once the editor shows the project at `revision` or later (true), or after a moment without it (false): a
- * change made outside an apply (a design just made, a component imported) is shown before anything acts on it.
+ * change made outside an apply (a design just made, a component imported) is shown before anything acts on it. Another
+ * project open (or none) never shows it: false at once.
  */
 export function shownAt(revision: number, workspaceKey: string, ms = 3000): Promise<boolean> {
   const ok = () => {
@@ -2403,13 +2478,17 @@ export function shownAt(revision: number, workspaceKey: string, ms = 3000): Prom
     return !!s && s.workspaceKey === workspaceKey && s.revision >= revision;
   };
   if (ok()) return Promise.resolve(true);
+  if (getState().snapshot?.workspaceKey !== workspaceKey) return Promise.resolve(false);
   return new Promise((resolve) => {
     const done = (v: boolean) => {
       stop();
       clearTimeout(timer);
       resolve(v);
     };
-    const stop = useStore.subscribe(() => void (ok() && done(true)));
+    const stop = useStore.subscribe(() => {
+      if (ok()) done(true);
+      else if (getState().snapshot?.workspaceKey !== workspaceKey) done(false);
+    });
     const timer = setTimeout(() => done(ok()), ms);
   });
 }

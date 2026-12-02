@@ -12,6 +12,7 @@ import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/Fo
 import { openAddPage, selectPage, setMode } from '../lib/actions';
 import { pageMenuItems } from '../lib/page-switch';
 import { templateOwner } from '../lib/template-view';
+import { previewAddress, previewPlace } from '../lib/preview-place';
 import { ownerLabel } from '../lib/model';
 import { toolbarAnnouncement, useTransitionAnnouncement, type SaveStatus } from '../lib/announce';
 import { VIEWPORT_LIMITS, ZOOM_LEVELS, toolbarTier, TOOLBAR_PUBLISH_STATE_ROOM } from '../lib/layout';
@@ -74,6 +75,8 @@ export function Toolbar() {
   const post = useStore((s) => s.post);
   const listed = useStore((s) => s.contentCollection);
   const postPreviewAt = useStore((s) => s.postPreviewAt);
+  // Previewing the site, a place a visitor's link went to with no page of its own (a collection's index, #3102).
+  const sitePreviewAt = useStore(previewAddress);
   const pending = useStore((s) => s.pendingSave);
   const drafting = useStore((s) => s.drafting > 0);
   const refused = useStore((s) => s.refusedDrafts > 0);
@@ -144,7 +147,10 @@ export function Toolbar() {
   const chrome = useToolbarChrome();
   const session = remoteShell ? 'guest' : hosting ? 'hosting' : 'local';
   const tier = toolbarTier(windowWidth, chrome, session);
-  const roomForState = toolbarTier(windowWidth - TOOLBAR_PUBLISH_STATE_ROOM, chrome, session) === 'full';
+  const roomForState = toolbarTier(windowWidth - TOOLBAR_PUBLISH_STATE_ROOM[session], chrome, session) === 'full';
+  // The overflow tier moves Zoom and Preview colors into More only when the site has both: More holding Zoom alone would
+  // hide the one control it saves room for, so Zoom then stays in the bar.
+  const moreMenu = tier === 'overflow' && hasDarkPalette(snap?.state.tokens);
   // A tier change swaps Zoom and Preview colors for More (or back), and the canvas covered takes its controls away. A
   // menu open from one of them closes, and a keyboard user on the control that left (or in its menu) lands on the one
   // that took its place: at once, or as soon as that menu has closed, before the menu's own focus return looks for
@@ -207,7 +213,7 @@ export function Toolbar() {
   // takes all of them away) the crumbs.
   const replacement = () => {
     const bar = header.current ?? null;
-    if (tier === 'overflow' && !covered) return bar?.querySelector<HTMLElement>('.toolbar-more');
+    if (moreMenu && !covered) return bar?.querySelector<HTMLElement>('.toolbar-more');
     return bar?.querySelector<HTMLElement>('.zoom-btn:not(:disabled)') ?? bar?.querySelector<HTMLElement>('.scheme-btn:not(:disabled)') ?? crumbTarget(bar);
   };
   useLayoutEffect(() => {
@@ -219,7 +225,7 @@ export function Toolbar() {
       else if (active.closest('[role="menu"]')) focusAfterMenu.current = true;
     }
     closeIfTriggerGone();
-  }, [tier, covered, closeIfTriggerGone]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tier, moreMenu, covered, closeIfTriggerGone]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (menu.isOpen) return;
     if (crumbAfterMenu.current) {
@@ -334,11 +340,13 @@ export function Toolbar() {
   // the library before the first collection.
   const shownCollection = shown?.kind === 'post' ? (shown.ref ? state.collections[shown.ref.collectionId] : listedCollection(state, listed, post)) : undefined;
   const EntryGlyph = !shownCollection ? Library : isArticleCollection(shownCollection) ? Newspaper : FileText;
-  const defName = !shown && !ownName && definitionMode ? (state.components[definitionMode.definitionId]?.name ?? 'Component') : null;
+  // The place the site's preview went to is named in place of the page, component or layout under it.
+  const previewed = !shown && !ownName && sitePreviewAt !== null ? previewPlace(state, sitePreviewAt) : null;
+  const defName = !shown && !ownName && !previewed && definitionMode ? (state.components[definitionMode.definitionId]?.name ?? 'Component') : null;
   // A collection's layout open on the canvas covers the page that was open, which is named again once it is left.
-  const layoutName = !shown && !ownName && !definitionMode && templateMode && Object.hasOwn(state.collections, templateMode.collectionId) ? ownerLabel(state, templateOwner(templateMode)) : null;
-  const placeName = seo ? 'SEO' : siteSetting ? 'Site settings' : shown ? (shown.kind === 'post' ? shown.title : shown.kind === 'page' ? (shownPage?.title ?? '') : shown.path) : (defName ?? layoutName ?? page?.title ?? '');
-  const isHome = ownName ? false : shown ? !!shownPage && shownPage.id === state.site.homePageId : !definitionMode && !layoutName && page?.id === state.site.homePageId;
+  const layoutName = !shown && !ownName && !previewed && !definitionMode && templateMode && Object.hasOwn(state.collections, templateMode.collectionId) ? ownerLabel(state, templateOwner(templateMode)) : null;
+  const placeName = seo ? 'SEO' : siteSetting ? 'Site settings' : previewed ? (previewed.kind === 'index' ? previewed.name : previewed.path) : shown ? (shown.kind === 'post' ? shown.title : shown.kind === 'page' ? (shownPage?.title ?? '') : shown.path) : (defName ?? layoutName ?? page?.title ?? '');
+  const isHome = ownName || previewed ? false : shown ? !!shownPage && shownPage.id === state.site.homePageId : !definitionMode && !layoutName && page?.id === state.site.homePageId;
   // The width is a whole number from 240 to 2560. Anything else is not applied: the field says why and
   // keeps focus after Enter so it can be corrected, or goes back to the current width when left.
   const validWidth = (raw: string) => {
@@ -390,7 +398,7 @@ export function Toolbar() {
   moreRows.current = [
     { heading: 'Zoom' },
     ...zoomItems,
-    ...(dualPalette ? [{ heading: 'Preview colors' }, ...schemeItems] : [])
+    ...(dualPalette ? [{ separator: true as const }, { heading: 'Preview colors' }, ...schemeItems] : [])
   ];
   // The toolbar's left end reads App › Project › Page (#2888), each its own menu. The App menu (the mark) is this
   // computer's: its projects, live sessions it joins, and App settings. A guest in another computer's live session
@@ -439,7 +447,7 @@ export function Toolbar() {
   const addsPages = role ? guestCommand('newpage', role, !snap.readOnly) : !contentMode(snap);
   pageRows.current = [
     { heading: 'Pages' },
-    ...pageMenuItems(state, shown ? (shownPage?.id ?? null) : !definitionMode && !layoutName ? pageId : null, (id) => selectPage(id)),
+    ...pageMenuItems(state, shown ? (shownPage?.id ?? null) : !previewed && !definitionMode && !layoutName ? pageId : null, (id) => selectPage(id)),
     ...(addsPages ? [{ separator: true }, { label: 'Add page…', icon: <FilePlus />, disabled: !!snap.readOnly, hint: snap.readOnly ? 'Read-only' : undefined, onSelect: openAddPage }] : [])
   ];
   // In a narrow window the project's name gives way (Toolbar.css), and the App menu carries the project's actions.
@@ -616,18 +624,26 @@ export function Toolbar() {
                 </span>
               )}
             </label>
-            {dualPalette && tier !== 'overflow' && (
+            {dualPalette && !moreMenu && (
               <Tooltip label={`Preview colors: ${schemeLabel.toLowerCase()}`}>
                 <button className="icon-btn scheme-btn" {...menu.triggerProps('scheme')} aria-label={`Preview colors: ${schemeLabel.toLowerCase()}`} onClick={(e) => menu.openAt(e.currentTarget, () => schemeRows.current, 'Preview colors')}>
                   {SCHEMES.find(([id]) => id === previewScheme)![2]}
                 </button>
               </Tooltip>
             )}
-            {tier !== 'overflow' && (
+            {!moreMenu && (
               <Tooltip label="Zoom">
                 <button className="btn btn-sm btn-ghost zoom-btn" {...menu.triggerProps('zoom')} aria-label={`Zoom: ${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}`} onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}>
                   <span>{zoom === 'fit' ? 'Fit' : `${Math.round(zoom * 100)}%`}</span>
                   <ChevronDown size={12} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
+            {/* A narrow window keeps the canvas's Zoom and Preview colors in More, beside the controls they belong with. */}
+            {moreMenu && (
+              <Tooltip key="more" label="More" state={`Zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}), preview colors (${schemeLabel.toLowerCase()})`}>
+                <button className="icon-btn toolbar-more" {...menu.triggerProps('more')} aria-label="More" onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'More')}>
+                  <Ellipsis />
                 </button>
               </Tooltip>
             )}
@@ -659,14 +675,6 @@ export function Toolbar() {
           </button>
         </Tooltip>
         <div className="toolbar-divider" role="presentation" />
-        {/* App settings live in the App menu (#2888); a narrow window keeps the canvas's Zoom and Preview colors here. */}
-        {tier === 'overflow' && !covered && (
-          <Tooltip key="more" label="More" state={`Zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`})${dualPalette ? ', preview colors' : ''}`}>
-            <button className="icon-btn toolbar-more" {...menu.triggerProps('more')} aria-label="More" onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'More')}>
-              <Ellipsis />
-            </button>
-          </Tooltip>
-        )}
         {remoteShell ? (
           // Another computer's live session this app is a guest in (#766): how it is connected, and Leave.
           <RemoteSessionControl compact={tier !== 'full'} />

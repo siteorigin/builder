@@ -51,7 +51,8 @@ const BRIDGE = `
     // Deleting answers as the main process does: refused once on purpose (window.__refuseDelete), else done.
     deleteEndpoint: async (...a) => (window.__refuseDelete ? ((window.__refuseDelete = false), { ok: false, message: file + ' changed outside SiteOrigin Builder since it was opened. Open it again to see the change.', conflict: true }) : (window.__deleted.push(a), { ok: true, removed: ['src/routes/api/pricing-quote'] })),
     readEndpoint: async () => ({ ok: true, text: ${JSON.stringify(TEXT)}, hash: 'h1' }),
-    endpointEnvironment: async () => ({ ok: true, environment: { variables: [] } })
+    endpointEnvironment: async () => ({ ok: true, environment: { variables: [] } }),
+    checkEndpoint: async () => ({ diagnostics: [] })
   };
   const project = new Proxy({}, { get: (_, key) => answers[key] ?? any() });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'on' ? () => () => {} : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any()) });
@@ -111,6 +112,8 @@ describe.skipIf(!browserInstalled)('the API endpoint editor in the right dock (#
     await page.goto(`${SITE}/`);
     await page.getByRole('button', { name: /pricing-quote/ }).first().click();
     await page.locator('.ep-editor .cm-content').waitFor();
+    // Editable code is checked as it is typed (#3050): its strip settles on the check's answer.
+    if (!readOnly) await page.locator('.ep-editor .code-status', { hasText: 'No problems' }).waitFor();
   }
 
   /** The editor's boxes, and every shown piece of the strip: its elements and each run of their text. */
@@ -158,7 +161,7 @@ describe.skipIf(!browserInstalled)('the API endpoint editor in the right dock (#
 
   it.each([PANEL_LIMITS.right.min, PANEL_DEFAULTS.right, PANEL_LIMITS.right.max])('keeps the editor and its status strip whole and still in a %ipx dock', async (dock) => {
     await openEditor(dock);
-    const rest = await expectWhole('at rest', ['TypeScript', '31 lines', 'Wrap', 'Ln 1, Col 1']);
+    const rest = await expectWhole('at rest', ['No problems', 'Wrap', 'Ln 1, Col 1']);
     expect(rest.dock.width).toBe(dock);
     const wrapAt = async () => {
       const b = (await wrapButton().boundingBox())!;
@@ -189,7 +192,7 @@ describe.skipIf(!browserInstalled)('the API endpoint editor in the right dock (#
 
     await page.keyboard.press('Tab');
     await page.locator('.ep-editor .code-status-hint').waitFor({ state: 'detached' });
-    expectStill(await expectWhole('left', ['TypeScript', '31 lines']), 'left');
+    expectStill(await expectWhole('left', ['No problems', 'Wrap']), 'left');
     expect(await wrapAt()).toEqual(wrapRest);
 
     // A wide caret label, with the endpoint unsaved.

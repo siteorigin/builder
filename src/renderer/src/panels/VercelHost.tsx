@@ -14,7 +14,7 @@ import { Spinner } from '../components/ui';
 import { HostSignUp } from '../components/HostPlan';
 import { connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import type { HostPanelProps } from './PublishPanel';
-import { HeadMark, HostHead, HostLink, HostProblem, HostSiteList, HostTokenForm, HostVerified } from './HostPanelParts';
+import { HeadMark, HostHead, HostLink, HostProblem, HostSiteList, HostTokenForm, HostVerified, leadsWithHandedOver } from './HostPanelParts';
 
 /** Where a Vercel account makes its access tokens. */
 export const VERCEL_TOKENS_URL = 'https://vercel.com/account/tokens';
@@ -232,8 +232,14 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
   // Only of the account the target publishes with: another account's projects never have it.
   // A target a publish found deleted is said on the dialog's target card instead (#3073).
   const missing = !gone?.deleted && !!listed && !!binding && binding.connectionId === connectionId && !listed.sites.some((s) => s.id === binding.siteId && s.accountId === binding.accountId);
-  const typed = name ?? vercelProjectName(siteName);
+  // The website's own name until one is typed, unless the site the handover names is shown: that one is to be used instead (#3070).
+  const typed = name ?? (wasPublished && projects.includes(wasPublished) ? '' : vercelProjectName(siteName));
   const off = disabled || !!work;
+  const rows = projects.map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s === wasPublished ? { note: <span data-testid="vercel-was-published">Published here before</span> } : {}) }));
+  // Never one a publish found gone (#3073): it is not where Publish goes.
+  const boundId = projects.find((s) => !gone && !!binding && binding.siteId === s.id && binding.accountId === s.accountId && binding.mode === mode && sameConnection(binding.connectionId, rowsWith.current.get(`${s.accountId} ${s.id}`)))?.id ?? '';
+  // The site the handover names, shown and not yet chosen: its Use this site leads, not Create site (#3070).
+  const handedOver = leadsWithHandedOver(rows, boundId);
 
   const create = (e: FormEvent) => {
     e.preventDefault();
@@ -354,7 +360,7 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
                   <label htmlFor={`${ids}-name`}>Your website’s address</label>
                   <div className="host-panel-row">
                     <input id={`${ids}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={100} value={typed} readOnly={off || readOnly} aria-describedby={`${problem?.at === 'create' ? `${ids}-problem ` : ''}${ids}-name-hint`} onChange={(e) => setName(e.target.value)} />
-                    <button type="submit" className={`btn${!(binding && binding.mode === mode) && !asking ? ' btn-primary' : ''}`} aria-disabled={off || readOnly || undefined}>
+                    <button type="submit" className={`btn${!(binding && binding.mode === mode) && !asking && !handedOver ? ' btn-primary' : ''}`} aria-disabled={off || readOnly || undefined}>
                       Create site
                     </button>
                   </div>
@@ -367,9 +373,8 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
               <HostSiteList
                 headId={`${ids}-projects`}
                 host={listed.accounts.length > 1 ? `Vercel in ${account.name}` : 'Vercel'}
-                rows={projects.map((s) => ({ id: s.id, name: s.name, url: s.url, ...(s === wasPublished ? { note: <span data-testid="vercel-was-published">Published here before</span> } : {}) }))}
-                // Never one a publish found gone (#3073): it is not where Publish goes.
-                boundId={projects.find((s) => !gone && !!binding && binding.siteId === s.id && binding.accountId === s.accountId && binding.mode === mode && sameConnection(binding.connectionId, rowsWith.current.get(`${s.accountId} ${s.id}`)))?.id ?? ''}
+                rows={rows}
+                boundId={boundId}
                 onUse={(id) => {
                   const s = projects.find((x) => x.id === id);
                   if (s && !readOnly) void run('use', () => bind(s));

@@ -884,10 +884,10 @@ const inWords = (items: string[]) => (items.length < 2 ? (items[0] ?? '') : `${i
  * the rest ("Home, About and 4 more"), and `all` names every one, for a tooltip. A draft is marked, since the
  * website leaves it out; a page without a title goes by its address.
  */
-export function shellPageNames(state: ProjectState, part: string, max = 5, nodeId?: string): { text: string; all: string } {
+export function shellPageNames(state: ProjectState, part: string, max = 5, nodeId?: string): { text: string; all: string; listed: string[] } {
   const names = isShellPart(part) ? pagesShowing(state, part, nodeId).map((p) => `${p.title?.trim() || p.route}${isDraftPage(state, p) ? ' (draft)' : ''}`) : [];
   const listed = names.length > max ? [...names.slice(0, max - 1), `${names.length - max + 1} more`] : names;
-  return { text: inWords(listed), all: inWords(names) };
+  return { text: inWords(listed), all: inWords(names), listed };
 }
 
 export function ownerLabel(state: ProjectState, owner: OwnerRef): string {

@@ -87,6 +87,10 @@
   .sd-sample-head > h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
   .sd-sample-head > .link-btn { font-size: 12px; }
   .sd-records { display: flex; flex-direction: column; gap: 8px; }
+  .sd-reply-paths { display: flex; flex-direction: column; gap: 4px; }
+  .sd-reply-paths ul { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+  .sd-reply-paths li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .sd-reply-path { overflow-wrap: anywhere; user-select: text; }
   .sd-record { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
   .sd-fold > .sd-record { padding: 10px 12px 12px; border-top: 1px solid var(--border); }
   .sd-record-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

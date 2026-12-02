@@ -29,7 +29,7 @@ import { AiHandoffButton } from '../components/AiHandoff';
 import { leaveField } from '../lib/leave-field';
 import { LengthMeter, SeoAiAction, SeoPreview, useDocumentPreview, useTypedSeo, type TypedSeoOn } from './SeoPreview';
 import { openSiteSharing } from './SharingPreview';
-import { previewArchive, type DocumentPreview } from '../lib/seo-preview';
+import { previewArchive, resultNoun, type DocumentPreview } from '../lib/seo-preview';
 import { StructuredDataFields } from '../components/StructuredDataFields';
 import { PageSearchFields } from './PageSearchFields';
 import { pageUpdater } from '../lib/page-settings';
@@ -321,7 +321,7 @@ function TextCell({ t, field, listed }: { t: SeoOverviewText; field: 'title' | '
   return (
     <td className="seo-ov-text">
       {/* Clamped to two lines: the whole of it is in the document's previews, a click away. */}
-      {t.text ? <span className="seo-ov-words">{t.text}</span> : null}
+      {t.text ? <span className="seo-ov-words" dir="auto">{t.text}</span> : null}
       {/* A cell with nothing to say about its words says nothing, unless they are borrowed from elsewhere (the site's
           description, an excerpt): the count is in the document's meter. */}
       {note.tone === 'ok' ? (
@@ -468,7 +468,7 @@ function SeoOverview({
                     <button className="seo-ov-open" onFocus={() => onFocusRow(r.key)} onClick={() => onOpen(r)}>
                       <span className="seo-ov-name">
                         {r.home && <House role="img" aria-label="Home page" />}
-                        <span>{r.name}</span>
+                        <span dir="auto">{r.name}</span>
                         {r.draft && <span className="badge amber">Draft</span>}
                       </span>
                       <span className="seo-ov-where ellipsis">{where}</span>
@@ -710,7 +710,7 @@ function SeoViewDocument({ state, doc, subject, shown, locked }: { state: Projec
         {synced && (
           <p className="seo-note seo-doc-lock" role="note">
             <Lock aria-hidden="true" />
-            Read-only: this post is synced from an external source. Change it there, or detach the collection to edit it here.
+            Read-only: this {resultNoun(state, subject)} is synced from an external source. Change it there, or detach the collection to edit it here.
           </p>
         )}
         {(findings.length > 0 || noAddress) && (
@@ -751,7 +751,7 @@ function SeoViewDocument({ state, doc, subject, shown, locked }: { state: Projec
             {noAddress && (
               <li>
                 <Status tone="note">
-                  The site has no public URL yet, so search results and shared links can’t give this {subject.kind === 'page' ? 'page' : 'post'}’s address.{' '}
+                  The site has no public URL yet, so search results and shared links can’t give this {resultNoun(state, subject)}’s address.{' '}
                   <button type="button" className="link-btn seo-finding-go" onClick={() => openSiteSharing('baseUrl')}>
                     {settingsLocked ? 'Show Site details' : 'Set the public URL'}
                   </button>

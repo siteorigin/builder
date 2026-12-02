@@ -4053,6 +4053,55 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     expect(planPostImport(dropped, await read(wxr([post]), dropped), '2026-11-24').posts[0]).not.toHaveProperty('redirectFrom');
   });
 
+  it('keeps an imported page’s WordPress address working when the page moves before any export (#3092)', async () => {
+    const s = site();
+    const about = page(31, { title: 'About us', 'wp:post_name': 'about-us', link: 'https://old.example/about-us/', 'wp:status': 'publish' }, '<p>Words.</p>');
+    const first = commit(s, await read(wxr([about]), s)).after;
+    const id = importedPageId('https://old.example', '31');
+    expect([first.pages[id].route, first.published?.pages ?? {}]).toEqual(['/about-us/', {}]);
+    const kept = (state: ProjectState) => redirectRecords(state).flatMap((r) => (r.pageId === id ? [r.from] : []));
+    const moved = applyOperations(first, [{ type: 'page.update', pageId: id, route: '/our-story/' }] as EditOperation[]).state;
+    expect([moved.pages[id].route, kept(moved)]).toEqual(['/our-story/', ['/about-us/']]);
+    // Moved again, the WordPress address still leads to where it is now, and the passing one is not kept.
+    const again = applyOperations(moved, [{ type: 'page.update', pageId: id, route: '/company/' }] as EditOperation[]).state;
+    expect(kept(again)).toEqual(['/about-us/']);
+  });
+
+  it('keeps no WordPress address the author let go of, nor one a page was never live at (#3092)', async () => {
+    const s = site();
+    const about = page(31, { title: 'About us', 'wp:post_name': 'about-us', link: 'https://old.example/about-us/', 'wp:status': 'publish' }, '<p>Words.</p>');
+    const hidden = page(32, { title: 'Hidden', 'wp:post_name': 'hidden', link: 'https://old.example/hidden/', 'wp:status': 'private' }, '<p>Words.</p>');
+    const first = commit(s, await read(wxr([about, hidden]), s)).after;
+    const id = importedPageId('https://old.example', '31');
+    const priv = importedPageId('https://old.example', '32');
+    expect([first.pages[id].liveAddress, first.pages[priv].liveAddress]).toEqual(['/about-us/', undefined]);
+    const kept = (state: ProjectState) => redirectRecords(state).map((r) => [r.from, r.pageId]);
+    const step = (state: ProjectState, op: object) => applyOperations(state, [op] as EditOperation[]).state;
+    // A page never live where it was imported (private at the source) keeps nothing.
+    expect(kept(step(first, { type: 'page.update', pageId: priv, route: '/secret/' }))).toEqual([]);
+    // Removed, the redirect stays gone, however the page leaves its old address again.
+    const moved = step(first, { type: 'page.update', pageId: id, route: '/our-story/' });
+    const removed = step(moved, { type: 'redirect.remove', from: '/about-us/' });
+    expect(removed.site.droppedAddresses).toEqual([{ from: '/about-us/', pageId: id }]);
+    const back = step(removed, { type: 'page.update', pageId: id, route: '/about-us/' });
+    expect(kept(step(back, { type: 'page.update', pageId: id, route: '/company/' }))).toEqual([]);
+    // Making it Home keeps it too, and a copy was never live anywhere.
+    expect(kept(step(first, { type: 'page.setHome', pageId: id, keepOldAddress: true }))).toEqual([['/about-us/', id]]);
+    const copy = step(first, { type: 'page.duplicate', pageId: id });
+    const copyId = Object.keys(copy.pages).find((k) => !Object.hasOwn(first.pages, k))!;
+    expect([copy.pages[id].liveAddress, copy.pages[copyId].liveAddress]).toEqual(['/about-us/', undefined]);
+  });
+
+  it('marks no page live at an address it was imported away from (#3092)', async () => {
+    const s = site();
+    const about = page(31, { title: 'About us', 'wp:post_name': 'about-us', link: 'https://old.example/about-us/', 'wp:status': 'publish' }, '<p>Words.</p>');
+    // Its address taken here already, it lands elsewhere and was never live where it is.
+    const clash = page(33, { title: 'Clash', 'wp:post_name': 'about', link: 'https://old.example/about/', 'wp:status': 'publish' }, '<p>Words.</p>');
+    const first = commit(s, await read(wxr([about, clash]), s)).after;
+    const clashed = first.pages[importedPageId('https://old.example', '33')];
+    expect([first.pages[importedPageId('https://old.example', '31')].liveAddress, clashed.route === '/about/', clashed.liveAddress]).toEqual(['/about-us/', false, undefined]);
+  });
+
   it('gives an old category address a post already here now has to the category’s archive, skipping or updating it', async () => {
     const s = site();
     const filed = '<category domain="category" nicename="soil"><![CDATA[Soil]]></category>';

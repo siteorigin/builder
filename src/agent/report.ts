@@ -410,6 +410,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           delete copy.translationGroup;
           delete copy.translationReview;
           delete copy.importedFrom;
+          delete copy.liveAddress;
           if (title !== src.title) delete copy.navLabel;
           createdPages.set(copyId, copy);
         }

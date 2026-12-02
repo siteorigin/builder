@@ -30,7 +30,7 @@ import { showAsset } from './place';
 import { endArrival, markArrival } from './arrival';
 import { claimForInsert } from './clip-keys';
 import type { InsertSpec } from './insert-search';
-import { elementWhere, insertAt, insertOps, insertRole, insertSelection, nodeBefore, nodeLabel, slotInsertAt, whereFor, whereText, type InsertAt, type InsertRole, type Where } from './insert-at';
+import { elementWhere, insertAt, insertOps, insertRole, insertSelection, listPlace, nodeBefore, nodeLabel, slotInsertAt, whereFor, whereText, type InsertAt, type InsertRole, type Where } from './insert-at';
 import { SLOT_NO_PLACE } from './slot-contract';
 import { clearSlotOps, moveOutOps, slotTitle } from './slot-overview';
 import { boundaryOf, codeTextFollowsPage, codeTextShown, codeTextTarget, codeTextDesc, computedAt, followsPageAt, inDefinition, keepPagesValid, listPropFor, refExists, refLabel, resolveRef, shownOrDefault, treeFor, type BridgeDesc, type CodeTextTarget } from './model';
@@ -691,7 +691,8 @@ export function insertPlan(spec: InsertSpec, snapshot: ProjectSnapshot | null = 
     return { role: 'element', at: snapshot && owner?.kind === 'component' ? slotInsertAt(snapshot.state, owner.id, getState().selection) : null };
   }
   const role = snapshot ? insertRole(snapshot.state, spec) : spec.primitive ? 'element' : 'section';
-  return { role, at: insertionPoint(role, getState().selection, snapshot, spec.definitionId, getState().slotTarget) };
+  const at = insertionPoint(role, getState().selection, snapshot, spec.definitionId, getState().slotTarget);
+  return { role, at: snapshot ? listPlace(snapshot.state, at, spec) : at };
 }
 
 /**
@@ -1322,6 +1323,12 @@ export function openAddPage() {
   setTimeout(() => window.dispatchEvent(new Event('builder-add-page')), 0);
 }
 
+/** How the canvas takes its frame back to the page the editor shows (Canvas showEditedPage), handed over from there. */
+let shownPageReturn: (() => void) | null = null;
+export function setShownPageReturn(back: () => void) {
+  shownPageReturn = back;
+}
+
 export function selectPage(pageId: string, target?: ElementRef | null) {
   // A page chosen while a post is previewed ends that preview: the canvas goes to the page (see Editor). One chosen
   // while the post writer or the SEO view covers the canvas puts it away, so the page shows and the editor names it
@@ -1339,6 +1346,10 @@ export function selectPage(pageId: string, target?: ElementRef | null) {
   const pageReveal = s.snapshot ? { opening: s.snapshot.workspaceKey, pageId } : null;
   setState({ pageId, pageReveal, selection, definitionMode: null, templateMode: null, previewReturn: null, ...(itself ? { pagePlaces: forgetPlace(s.pagePlaces, pageId) } : {}) });
   saveLocal({ pageId });
+  // The page shown, chosen again while previewing: the frame goes back to it from wherever it went or is on its way to
+  // (a collection's index a visitor's link or View index opened, #3102), as choosing it names it. A page already there
+  // stays as it is. Another page or a layout left is opened by the canvas itself.
+  if (pageId === s.pageId && !s.templateMode && (s.mode === 'preview' || s.sitePreviewAt !== null)) shownPageReturn?.();
 }
 setPageOpener((pageId) => selectPage(pageId));
 

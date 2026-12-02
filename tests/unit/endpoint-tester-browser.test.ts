@@ -2,7 +2,8 @@
  * The API endpoints panel's request tester and Add endpoint form, in a real browser with the app's stylesheets
  * (#3044): the Headers and Body fields are multi-line, choosing an endpoint picks a method it answers, switching
  * endpoints keeps what was typed for each one (and never wipes what is typed while the file loads), and Add endpoint
- * is busy until the new endpoint is made.
+ * is busy until the new endpoint is made. The editor marks what the check finds in an endpoint as it is typed, and
+ * checks it again once the variables it imports are declared (#3050).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -46,6 +47,9 @@ const BRIDGE = `
   window.__hold = (kind) => { window.__holding = kind; };
   const held = (kind) => window.__holding === kind ? new Promise((done) => { window.__holding = null; window.__release = done; }) : Promise.resolve();
   window.__created = 0;
+  window.__declared ??= [];
+  window.__declarations ??= 'managed';
+  window.__checked = [];
   window.__reads = [];
   window.__sent = [];
   const any = () => new Proxy(function () {}, {
@@ -65,7 +69,36 @@ const BRIDGE = `
     deleteEndpoint: async (file) => ((window.__endpoints = window.__endpoints.filter((e) => e.file !== file)), { ok: true, removed: [] }),
     sendEndpointRequest: async (request) => (window.__sent.push(request), { ok: true, status: 200, statusText: 'OK', ms: 1, headers: [], body: '', truncated: false }),
     stopEndpointRequest: async () => undefined,
-    endpointEnvironment: async () => ({ ok: true, environment: { variables: [] } })
+    endpointEnvironment: async () => {
+      const environment = { variables: window.__declared.map((name) => ({ name, local: false, declared: true })), declarations: window.__declarations };
+      if (window.__holdEnv) {
+        window.__holdEnv = false;
+        await new Promise((done) => { window.__releaseEnv = done; });
+      }
+      return { ok: true, environment };
+    },
+    changeEndpointVariable: async (change) => {
+      if (change.declare) window.__declared = [...window.__declared, change.name];
+      if (change.declare === false) window.__declared = window.__declared.filter((n) => n !== change.name);
+      return { ok: true, environment: { variables: window.__declared.map((name) => ({ name, local: false, declared: true })), declarations: window.__declarations } };
+    },
+    // The main process's check (endpointDiagnostics), as far as these tests need it: BROKEN does not parse, and a name
+    // imported from $app/env/private must be among those declared.
+    checkEndpoint: async (text, language, declared) => {
+      window.__checked.push({ language, declared });
+      if (window.__holdCheck) {
+        window.__holdCheck = false;
+        await new Promise((done) => { window.__releaseCheck = done; });
+      }
+      const lines = text.split(String.fromCharCode(10));
+      const diagnostics = [];
+      lines.forEach((line, i) => {
+        if (line.includes('BROKEN')) diagnostics.push({ message: 'Unexpected token', line: i + 1, column: line.indexOf('BROKEN'), severity: 'error' });
+        const named = /^import [{] ([A-Z_]+) [}] from '[$]app[/]env[/]private'/.exec(line);
+        if (named && declared && !declared.includes(named[1])) diagnostics.push({ message: named[1] + ' is not a declared environment variable', line: i + 1, column: 9, severity: 'error' });
+      });
+      return { diagnostics };
+    }
   };
   const project = new Proxy({}, { get: (_, key) => answers[key] ?? any() });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'on' ? () => () => {} : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any()) });
@@ -110,10 +143,12 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     expect(errors).toEqual([]);
   });
 
-  async function openPanel() {
+  /** `before`: script run before the page's own, to set up the bridge. */
+  async function openPanel(before?: string) {
     const context = await browser.newContext({ viewport: { width: 900, height: 1400 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
+    if (before) await page.addInitScript(before);
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) =>
@@ -330,5 +365,92 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     expect(await route.isDisabled()).toBe(false);
     expect(await page.locator('form.ep-new').getAttribute('aria-busy')).toBeNull();
     expect(await page.evaluate('window.__created')).toBe(1);
+  });
+
+  it('marks syntax errors and undeclared $app/env/private imports as the endpoint is typed, and clears them once fixed (#3050)', async () => {
+    await openPanel();
+    await choose('/api/pricing-quote');
+    const editor = page.locator('.ep-editor .cm-content');
+    const marks = page.locator('.ep-editor .cm-lintRange-error');
+    const strip = page.locator('.ep-editor .code-status');
+    await expect.poll(() => strip.innerText()).toContain('No problems');
+    // Checked against the project's declared names, as a TypeScript endpoint.
+    expect(await page.evaluate('window.__checked.at(-1)')).toEqual({ language: 'ts', declared: [] });
+
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('\nconst x = BROKEN');
+    await expect.poll(() => marks.count()).toBe(1);
+    // Underlined where the check says, on the token itself.
+    expect(await marks.first().innerText()).toBe('BROKEN');
+    await expect.poll(() => strip.innerText()).toMatch(/1 error[\s\S]*Line 3[\s\S]*Unexpected token/);
+    expect(await page.locator('.ep-editor .cm-gutter-lint .cm-lint-marker-error').count()).toBe(1);
+    // Fixed: the mark goes as soon as the check reports.
+    for (let i = 0; i < 'BROKEN'.length; i++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('1;');
+    await expect.poll(() => marks.count()).toBe(0);
+    await expect.poll(() => strip.innerText()).toContain('No problems');
+
+    // An import of a variable the project does not declare is marked, naming it.
+    await page.keyboard.type("\nimport { SEARCH_KEY } from '$app/env/private';");
+    await expect.poll(() => marks.count()).toBe(1);
+    expect(await marks.first().innerText()).toBe('SEARCH_KEY');
+    await expect.poll(() => strip.innerText()).toContain('SEARCH_KEY is not a declared environment variable');
+    // Declaring it clears the mark without another keystroke in the editor.
+    await page.getByRole('textbox', { name: 'Variable name' }).fill('SEARCH_KEY');
+    await page.getByRole('button', { name: 'Add variable' }).click();
+    await expect.poll(() => marks.count()).toBe(0);
+    await expect.poll(() => strip.innerText()).toContain('No problems');
+    expect(await page.evaluate('window.__checked.at(-1)')).toEqual({ language: 'ts', declared: ['SEARCH_KEY'] });
+  });
+
+  it('leaves imports to a project that declares its variables itself (#3050)', async () => {
+    await openPanel("window.__declarations = 'own'");
+    await choose('/api/pricing-quote');
+    await expect.poll(() => page.evaluate('window.__checked.length')).toBeGreaterThan(0);
+    expect(await page.evaluate('window.__checked.at(-1)')).toEqual({ language: 'ts', declared: null });
+  });
+
+  it('keeps the marks a newer check found when an older one reports late on the same text (#3050)', async () => {
+    await openPanel("window.__declared = ['SEARCH_KEY']");
+    await choose('/api/pricing-quote');
+    const marks = page.locator('.ep-editor .cm-lintRange-error');
+    const strip = page.locator('.ep-editor .code-status');
+    await page.locator('.ep-editor .cm-content').click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type("import { SEARCH_KEY } from '$app/env/private';");
+    await expect.poll(() => strip.innerText()).toContain('No problems');
+    // A check of the text as it stands is held, as a slow one would be, while the variable is removed.
+    const before = (await page.evaluate('window.__checked.length')) as number;
+    await page.evaluate('window.__holdCheck = true');
+    await page.keyboard.type(' ');
+    await expect.poll(() => page.evaluate('window.__checked.length')).toBe(before + 1);
+    await page.getByRole('button', { name: 'Remove SEARCH_KEY' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+    // The check for the names as they are now marks the import.
+    await expect.poll(() => marks.count()).toBe(1);
+    await expect.poll(() => strip.innerText()).toContain('SEARCH_KEY is not a declared environment variable');
+    // The held check, for the names as they were, reports last: the mark stays.
+    await page.evaluate('window.__releaseCheck()');
+    await page.waitForTimeout(300);
+    expect(await marks.count()).toBe(1);
+    expect(await strip.innerText()).toContain('SEARCH_KEY is not a declared environment variable');
+  });
+
+  it('keeps a variable declared while the first read of the environment is still under way (#3050)', async () => {
+    await openPanel("window.__holdEnv = true");
+    await choose('/api/pricing-quote');
+    const marks = page.locator('.ep-editor .cm-lintRange-error');
+    await page.locator('.ep-editor .cm-content').click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type("import { SEARCH_KEY } from '$app/env/private';");
+    await page.getByRole('textbox', { name: 'Variable name' }).fill('SEARCH_KEY');
+    await page.getByRole('button', { name: 'Add variable' }).click();
+    await page.locator('.ep-var-name', { hasText: 'SEARCH_KEY' }).waitFor();
+    // The first read answers last, with the names as they were before: it is dropped.
+    await page.evaluate('window.__releaseEnv()');
+    await page.waitForTimeout(800);
+    expect(await page.locator('.ep-var-name', { hasText: 'SEARCH_KEY' }).count()).toBe(1);
+    expect(await marks.count()).toBe(0);
   });
 });

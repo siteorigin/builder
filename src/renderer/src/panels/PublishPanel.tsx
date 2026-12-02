@@ -850,7 +850,10 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 ? `Last published ${publishedOn(binding.receipt.publishedAt)}, revision ${binding.receipt.revision}.`
                 : hosting.busy
                   ? 'Publishing now. It goes live once the upload finishes.'
-                  : 'Ready. Nothing is live until you publish.';
+                  : binding.replaces
+                    ? // Live already, from elsewhere or the project's author before a handover (#3070): replaced by the first publish.
+                      'Ready. Publishing replaces what’s live there now.'
+                    : 'Ready. Nothing is live until you publish.';
   const unconfirmed = !!hostPassword && !hostPassword.confirmed;
   const publishOff = locked || unavailable || choice.saving || hosting.held || !hosting.publishable || !!env.saving || (mode === 'static' && staticBlocked) || !!choice.pending || unconfirmed;
   // The way the website goes out now, for a host's choice that lands after it changed (a project made, then chosen).

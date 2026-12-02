@@ -95,7 +95,11 @@
   /* A group of tools (blocks, inline, lists, links, picture, history) wraps as one when the writer is narrow. */
   .post-tools-group { display: inline-flex; flex-wrap: nowrap; gap: 2px; }
   .post-tools-group + .post-tools-group { margin-left: 6px; }
-  .post-block-name { margin-left: auto; font-size: 12px; color: var(--text-3); padding-right: 6px; white-space: nowrap; }
+  /* The block at the caret and the text's length, at the end of the bar; on a line of their own, still at its end, when
+     the tools fill it. */
+  .post-tools-meta { margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; column-gap: 12px; min-width: 0; padding-right: 6px; font-size: 12px; color: var(--text-3); }
+  .post-block-name, .post-word-count { white-space: nowrap; }
+  .post-word-count { font-variant-numeric: tabular-nums; }
   /* The text is a text field too: the house focus outline, drawn clear of its words. Lines never re-break above the caret. */
   /* Selectable even while it cannot be changed (a deleted entry's text, kept to copy): the app turns selection off. */
   .post-body { user-select: text; min-height: 320px; margin: 0 -12px; padding: 4px 12px; border-radius: var(--r-sm); font-size: 18px; line-height: 1.7; color: var(--text); overflow-wrap: break-word; }

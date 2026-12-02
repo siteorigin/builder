@@ -14,6 +14,7 @@ import { resolveArchivePreset } from '@shared/archive-presets';
 import { redirectRecords } from '@shared/redirects';
 import { aiActivity, api, applyOps, commitDraft, commitOps, getState, markDraft, renamePage, setState, toast, undoAction, useStore } from '../store';
 import { PAGE_ADD_DRAFT } from '../lib/pending';
+import { previewAddress, previewPlace } from '../lib/preview-place';
 import { limitNote } from '../lib/kept-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { DraftInput, Field, SwitchRow, keepRefusedText, rovingKeys, useMenu, type MenuItem } from '../components/ui';
@@ -174,6 +175,9 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
 export function PagesPanel() {
   const snap = useStore((s) => s.snapshot);
   const pageId = useStore((s) => s.pageId);
+  // The page the canvas shows: none while the site's preview is somewhere with no page of its own (a collection's
+  // index, #3102), though the page under it stays the one Edit returns to.
+  const openId = useStore((s) => (previewAddress(s) === null ? s.pageId : null));
   const reveal = useStore((s) => s.pageReveal);
   // The pages whose subpages are folded away, kept per project (see readFolded). Read again as the project changes.
   // A live session's guest has no folder of the project: each time it is joined has its own.
@@ -1183,7 +1187,7 @@ export function PagesPanel() {
           >
             {shown.map((id) => {
               const p = st.pages[id];
-              const selected = id === pageId;
+              const selected = id === openId;
               const isHome = id === homeId;
               const draft = isDraftPage(st, p);
               const d = depthOf(id);
@@ -1224,7 +1228,7 @@ export function PagesPanel() {
               const closed = kids > 0 && (finding ? findFolded : folded).has(id);
               // The page open is folded away under this one.
               // (While finding, only when the open page is among what the find shows.)
-              const holdsCurrent = closed && !!pageId && ancestorsOf(place, pageId).includes(id) && (!findRows || findRows.includes(pageId));
+              const holdsCurrent = closed && !!openId && ancestorsOf(place, openId).includes(id) && (!findRows || findRows.includes(openId));
               const siblings = sets.get(setKey(id))!;
               const goesOn = Math.min(d, nextId ? depthOf(nextId) : 0);
               return (
@@ -1241,7 +1245,7 @@ export function PagesPanel() {
                   aria-selected={selected}
                   aria-label={status ? `${p.title}, ${status}` : p.title}
                   // The rows folded away aren't there to be counted, so a collapsed page says how many it holds.
-                  aria-description={[p.route, closed && countOf(kids), holdsCurrent && `${st.pages[pageId!].title} is open, among its subpages`].filter(Boolean).join(', ')}
+                  aria-description={[p.route, closed && countOf(kids), holdsCurrent && `${st.pages[openId!].title} is open, among its subpages`].filter(Boolean).join(', ')}
                   // What a find shows keeps its place: nothing there moves. Browsing alone renames and moves nothing.
                   aria-keyshortcuts={!canEdit ? 'Shift+F10' : finding ? 'F2 Shift+F10' : `F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown`}
                   style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
@@ -1354,7 +1358,7 @@ export function PagesPanel() {
                       </span>
                       {/* How many pages are folded away under this one. */}
                       {closed && (
-                        <Tooltip side="right" label={holdsCurrent ? `${countOf(kids)} folded away, with ${st.pages[pageId!].title} open` : `${countOf(kids)} folded away`}>
+                        <Tooltip side="right" label={holdsCurrent ? `${countOf(kids)} folded away, with ${st.pages[openId!].title} open` : `${countOf(kids)} folded away`}>
                           <span className={`page-fold-count${holdsCurrent ? ' holds-current' : ''}`} aria-hidden="true">
                             {kids}
                           </span>
@@ -1496,6 +1500,21 @@ function saveIndexOpen(dir: string, collectionId: string, open: boolean) {
 }
 
 /**
+ * Scrolls the list so index settings just opened under `toggle` show as far as there is room (#3100): opened at the foot
+ * of the list they ran on out of sight, under Get started when the card is open. It scrolls no further than keeps the
+ * toggle itself in view at the top, so settings taller than the list show from their start, under what opened them.
+ */
+function revealOpened(toggle: HTMLElement, region: HTMLElement) {
+  const port = region.closest<HTMLElement>('.panel-body');
+  if (!port) return;
+  // The scrollport inside the list's border (a hairline above it while Find shows).
+  const top = port.getBoundingClientRect().top + port.clientTop;
+  const by = Math.min(region.getBoundingClientRect().bottom - (top + port.clientHeight), toggle.getBoundingClientRect().top - top);
+  if (by <= 0) return;
+  port.scrollBy({ top: by, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
+/**
  * How a collection's index and category archives list its published entries: which ready-made layout they take, or the
  * index's own design (with a way to see it in the preview, as visitors get it, and to design it), how many to a page,
  * whether each category has an archive of its own, and what the index tells search engines and link previews
@@ -1597,7 +1616,7 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
 }
 
 /** One collection: what it is and where it lives, its layout, and (behind a disclosure) the settings of its index. */
-function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: string; open: 'entry' | 'index' | null; guest: boolean }) {
+function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: string; open: 'entry' | 'index' | 'previewed' | null; guest: boolean }) {
   const c = state.collections[id];
   const name = c.settings.name;
   const dir = useStore((s) => s.snapshot?.dir ?? '');
@@ -1616,10 +1635,20 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
     </button>
   );
   const dataNote = <p className="pages-collection-note">Its entries show in lists on other pages, with no pages of their own.</p>;
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  // Set when the author opens the settings, so only that brings them into view, never settings remembered open.
+  const opening = useRef(false);
   const toggle = () => {
+    opening.current = !expanded;
     setExpanded(!expanded);
     saveIndexOpen(dir, id, !expanded);
   };
+  useLayoutEffect(() => {
+    if (!opening.current) return;
+    opening.current = false;
+    const region = document.getElementById(regionId);
+    if (expanded && toggleRef.current && region) revealOpened(toggleRef.current, region);
+  }, [expanded, regionId]);
   return (
     <li className={`pages-collection${open ? ' open' : ''}`} aria-current={open ? 'true' : undefined}>
       <span className="pages-collection-glyph">
@@ -1641,7 +1670,7 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
             <span className="pages-collection-route">Lists only</span>
           ) : null}
         </span>
-        {open && <span className="pages-collection-open">{open === 'index' ? 'Index design open on the canvas' : 'Layout open on the canvas'}</span>}
+        {open && <span className="pages-collection-open">{open === 'previewed' ? 'Index shown in the preview' : open === 'index' ? 'Index design open on the canvas' : 'Layout open on the canvas'}</span>}
         {guest ? (
           // The layout and settings are the host's: a guest only looks at the index.
           <>
@@ -1660,7 +1689,7 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
               Edit layout
             </button>
             {indexed ? (
-              <button className="btn btn-sm btn-ghost pages-collection-toggle" aria-expanded={expanded} aria-controls={regionId} aria-label={`Index settings of ${name}`} onClick={toggle}>
+              <button ref={toggleRef} className="btn btn-sm btn-ghost pages-collection-toggle" aria-expanded={expanded} aria-controls={regionId} aria-label={`Index settings of ${name}`} onClick={toggle}>
                 <ChevronRight aria-hidden="true" />
                 Index settings
               </button>
@@ -1703,6 +1732,9 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
 function CollectionLayouts({ state }: { state: ProjectState }) {
   const template = useStore((s) => s.templateMode);
   const guest = useStore(isRemoteShell);
+  // The index the site's preview went to is what the canvas shows, whatever layout is open under it (#3102).
+  const previewedAt = useStore(previewAddress);
+  const previewed = previewedAt === null ? null : previewPlace(state, previewedAt);
   const ids = Object.keys(state.collections ?? {}).sort((a, b) => state.collections[a].settings.name.localeCompare(state.collections[b].settings.name) || a.localeCompare(b));
   if (!ids.length) return null;
   return (
@@ -1711,7 +1743,13 @@ function CollectionLayouts({ state }: { state: ProjectState }) {
       {guest && <p className="pages-collections-note">Only the host can change collection layouts and settings.</p>}
       <ul>
         {ids.map((id) => (
-          <CollectionRow key={id} state={state} id={id} open={template?.collectionId === id ? (template.archive ? 'index' : 'entry') : null} guest={guest} />
+          <CollectionRow
+            key={id}
+            state={state}
+            id={id}
+            open={previewed ? (previewed.kind === 'index' && previewed.collectionId === id ? 'previewed' : null) : template?.collectionId === id ? (template.archive ? 'index' : 'entry') : null}
+            guest={guest}
+          />
         ))}
       </ul>
     </section>

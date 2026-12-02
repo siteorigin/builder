@@ -8,7 +8,7 @@ import { forceLinting, linter, lintGutter, type Diagnostic } from '@codemirror/l
 import { svelte } from '@replit/codemirror-lang-svelte';
 import { javascript } from '@codemirror/lang-javascript';
 import { css } from '@codemirror/lang-css';
-import type { Extension } from '@codemirror/state';
+import type { Extension, Text as DocText } from '@codemirror/state';
 import type { CodeLanguage } from '@shared/code-workspace';
 import { tags as t } from '@lezer/highlight';
 import { CircleAlert, CircleCheck, Lock, TriangleAlert, WrapText } from 'lucide-react';
@@ -161,6 +161,14 @@ export interface CodeEditorHandle {
   checking: () => boolean;
 }
 
+/** A finding a check reports: line from 1, column from 0. */
+export interface CheckFinding {
+  message: string;
+  line?: number;
+  column?: number;
+  severity: 'error' | 'warning';
+}
+
 interface Problem {
   line: number;
   column: number;
@@ -225,7 +233,9 @@ export function CodeEditor({
   manifest,
   handle,
   language = 'svelte',
-  checked = language === 'svelte',
+  check,
+  checkKey = '',
+  checked = language === 'svelte' || !!check,
   inDialog = true
 }: {
   value: string;
@@ -251,6 +261,13 @@ export function CodeEditor({
   /** The language the text is in; Svelte by default. */
   language?: CodeLanguage;
   /**
+   * How the text is checked as it is typed, when it is not a code component's source (an endpoint's, #3050): its
+   * findings, line from 1 and column from 0. A check that throws leaves the strip saying the code could not be checked.
+   */
+  check?: (source: string) => Promise<{ diagnostics: CheckFinding[] }>;
+  /** What `check` holds the text to besides the text itself (the variables declared): a change checks it again. */
+  checkKey?: string;
+  /**
    * Whether the text is a code component's source, checked as it is typed as a save would check it. Other files (the
    * project's own code in the code workspace) are only highlighted: the component checks would refuse what they may do.
    */
@@ -262,7 +279,15 @@ export function CodeEditor({
   const live = !readOnly && checked;
   const held = useRef(manifest);
   held.current = manifest;
-  const manifestKey = manifest ? JSON.stringify(manifest) : '';
+  const checker = useRef(check);
+  checker.current = check;
+  const manifestKey = `${manifest ? JSON.stringify(manifest) : ''}\u0000${checkKey}`;
+  const heldKey = useRef(manifestKey);
+  heldKey.current = manifestKey;
+  // The marks last put on the text, with the text and key they were found for. A check that reports late, for a key
+  // since changed, keeps them: CodeMirror shows whatever a run returns on the same text, so an empty answer would
+  // wipe the marks a later run already put there.
+  const marked = useRef<{ doc: DocText | null; key: string; diagnostics: Diagnostic[] }>({ doc: null, key: '', diagnostics: [] });
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const lockSlot = useRef(new Compartment());
@@ -326,19 +351,27 @@ export function CodeEditor({
   };
 
   useEffect(() => {
+    /** What a run that reported late returns: the marks already found for this text as things stand, if any. */
+    const keep = (doc: DocText) => (marked.current.doc?.eq(doc) && marked.current.key === heldKey.current ? marked.current.diagnostics : []);
     const svelteLint = linter(
       async (v) => {
         const doc = v.state.doc;
-        let found: Awaited<ReturnType<typeof api.project.validateSource>>['diagnostics'] = [];
+        let found: CheckFinding[] = [];
         let taken: CodePropsTaken | null = null;
-        const asked = JSON.stringify(held.current ?? null);
+        const asked = heldKey.current;
         try {
-          const checked = await api.project.validateSource(doc.toString(), held.current);
-          found = checked.diagnostics;
-          taken = checked.props ?? null;
+          const own = checker.current;
+          if (own) found = (await own(doc.toString())).diagnostics;
+          else {
+            const checked = await api.project.validateSource(doc.toString(), held.current);
+            found = checked.diagnostics;
+            taken = checked.props ?? null;
+          }
         } catch {
+          if (asked !== heldKey.current) return keep(doc);
           // The check itself failed: say nothing about the code rather than leave "Checking" on screen.
           if (doc.eq(v.state.doc)) {
+            marked.current = { doc, key: asked, diagnostics: [] };
             setLint({ errors: 0, warnings: 0, items: [], failed: true });
             callbacks.current.onErrorCount?.(0);
             callbacks.current.onProps?.(null, doc.toString());
@@ -347,7 +380,7 @@ export function CodeEditor({
           return [];
         }
         // The text or the manifest moved on while this ran; the next run reports on it.
-        if (!doc.eq(v.state.doc) || asked !== JSON.stringify(held.current ?? null)) return [];
+        if (!doc.eq(v.state.doc) || asked !== heldKey.current) return keep(doc);
         const diagnostics = found.map((d): Diagnostic => {
           const line = doc.line(Math.min(Math.max(1, d.line ?? 1), doc.lines));
           const from = Math.min(line.from + (d.column ?? 0), line.to);
@@ -364,6 +397,7 @@ export function CodeEditor({
         callbacks.current.onErrorCount?.(errors.length, errors[0]?.line);
         callbacks.current.onProps?.(taken, doc.toString());
         setChecking(false);
+        marked.current = { doc, key: asked, diagnostics };
         return diagnostics;
       },
       // A change of the manifest checks the code again (see below), though the text stayed the same.

@@ -22,16 +22,23 @@ const ENTRY = [
   `import { SourceDialog } from ${renderer('panels/SourceDialog')};`,
   `import { useStore } from ${renderer('store')};`,
   "flushSync(() => useStore.setState({ screen: 'editor', snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(SourceDialog, { collectionId: 'team', onClose: () => {} })));"
+  // Closing takes the dialog away, as the editor does; __reopen opens a new one, as opening the source's settings again does.
+  "const root = createRoot(document.getElementById('root'));",
+  "let opened = 0;",
+  "const show = () => flushSync(() => root.render(h(SourceDialog, { key: ++opened, collectionId: 'team', draft: window.__draft, onClose: () => { window.__closed = (window.__closed || 0) + 1; flushSync(() => root.render(null)); } })));",
+  'window.__reopen = show;',
+  'window.__store = useStore;',
+  'show();'
 ].join('\n');
 
 /** The preload bridge: a Test answers with `window.__results` and a Save with `window.__saves`, one per call, and every other call answers nothing. */
 const BRIDGE = `
   window.__results = [];
   window.__saves = [];
+  window.__drafts = [];
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
-    apply: () => Promise.resolve(path === 'project.sourceSecretNames' ? [] : path === 'project.testSource' ? window.__results.shift() : path === 'project.saveSource' ? window.__saves.shift() : path === 'on' ? () => {} : undefined)
+    apply: (_, __, args) => (path === 'project.testSource' && window.__drafts.push(args[0]), Promise.resolve(path === 'project.sourceSecretNames' ? [] : path === 'project.testSource' ? window.__results.shift() : path === 'project.saveSource' ? window.__saves.shift() : path === 'on' ? () => {} : undefined))
   });
   window.builder = any('');
 `;
@@ -104,6 +111,7 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     await expect.poll(() => page.getByTestId('source-test').isEnabled()).toBe(true);
   };
   const records = () => page.getByTestId('source-sample-last');
+  const focused = () => page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id);
 
   it('shows them for a mapping, with the keys the details can be read from', async () => {
     await answer(refused(VENDORS));
@@ -114,12 +122,95 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     const text = (await records().textContent()) ?? '';
     for (const word of ['The first 2 records the source sent at this test', 'Record 1', 'Record 2', 'vendor_uuid', 'company_title', 'Globex']) expect(text).toContain(word);
     expect(await note()).not.toContain('earlier settings');
-    // The link beside the mapping takes the person to them.
-    await page.getByRole('button', { name: 'See the records the source sent' }).click();
-    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id)).toBe(await records().getByRole('heading').getAttribute('id'));
+    // The link beside the mapping takes the person to them, and so does the one beside the failure in the footer (#3048).
+    for (const link of [page.locator('fieldset').getByRole('button', { name: 'See the records the source sent' }), page.getByTestId('source-status').getByRole('button', { name: 'See the records the source sent' })]) {
+      await page.getByTestId('source-test').focus();
+      await link.click();
+      await expect.poll(focused).toBe(await records().getByRole('heading').getAttribute('id'));
+    }
     // Read with a mapping, they may not be what a script's fetchAll reads.
     await page.getByRole('radio', { name: 'By a script you write' }).check();
     expect(await note()).toContain('They were read with earlier settings for the source.');
+    expect(errors).toEqual([]);
+  });
+
+  it('takes the person to them from the footer when the mapping could not read them (#3038)', async () => {
+    await answer(refused(VENDORS));
+    await testOnce();
+    await page.getByTestId('source-status').getByRole('button', { name: 'See the records the source sent' }).click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id)).toBe(await records().getByRole('heading').getAttribute('id'));
+    // None when the Test failed before the source answered.
+    await answer(refused());
+    await testOnce();
+    expect(await page.getByTestId('source-status').getByRole('button').count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it('keeps the settings it was closed on while terms a grouping lacks are added in Content (#3038)', async () => {
+    const missing = { ok: false, code: 'invalid', message: '“Vendors” could not be tested: the source sent records that cannot be entries (the categories grouping is missing “Mains”, named at course in record 1: add it in Content, then sync again).', raw: VENDORS };
+    await answer(missing);
+    await page.getByLabel('Name', { exact: true }).fill('Vendors');
+    await testOnce();
+    expect(await page.getByTestId('source-status').textContent()).toContain('Close this to add them: these settings stay as they are until you come back.');
+    await page.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __closed?: number }).__closed)).toBe(1);
+    await page.evaluate(() => (globalThis as unknown as { __reopen: () => void }).__reopen());
+    // Opened again, it is as it was left: nothing typed is lost, and nothing untested can be saved.
+    expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('https://api.example.com/vendors');
+    expect(await page.getByLabel('Name', { exact: true }).inputValue()).toBe('Vendors');
+    expect(await page.getByTestId('source-kept').isVisible()).toBe(true);
+    expect(await page.getByTestId('source-save').isDisabled()).toBe(true);
+    // Escape closes it the same way: still kept.
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __closed?: number }).__closed)).toBe(2);
+    await page.evaluate(() => (globalThis as unknown as { __reopen: () => void }).__reopen());
+    expect(await page.getByLabel('Name', { exact: true }).inputValue()).toBe('Vendors');
+    expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('https://api.example.com/vendors');
+    // Starting over goes back to the settings it was opened on, and closing those keeps nothing.
+    await page.getByTestId('source-kept').getByRole('button', { name: 'Start over from the beginning' }).click();
+    expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('');
+    expect(await page.getByTestId('source-kept').count()).toBe(0);
+    await page.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
+    await page.evaluate(() => (globalThis as unknown as { __reopen: () => void }).__reopen());
+    expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('');
+    expect(await page.getByTestId('source-kept').count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it('keeps an assistant’s draft closed untouched, opening on it in place of what was kept before (#3038)', async () => {
+    const close = async () => {
+      await page.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
+      await page.evaluate((d) => {
+        const g = globalThis as unknown as { __reopen: () => void; __draft?: unknown };
+        g.__draft = d ?? undefined;
+        g.__reopen();
+      }, null);
+    };
+    // The author's own settings are kept, then the assistant drafts others for the same collection.
+    await page.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
+    await page.evaluate(() => {
+      const g = globalThis as unknown as { __reopen: () => void; __draft?: unknown };
+      g.__draft = { sourceId: 'menu', name: 'Menu', adapter: 'rest', collectionId: 'team', config: { url: 'https://assistant.example/menu' } };
+      g.__reopen();
+    });
+    expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('https://assistant.example/menu');
+    expect(await page.getByTestId('source-kept').count()).toBe(0);
+    // Closed untouched, the assistant's draft is what the dialog opens on next, with a way back to the start.
+    await close();
+    expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('https://assistant.example/menu');
+    expect(await page.getByTestId('source-kept').isVisible()).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  it('never opens another opening of the project on settings kept for this one (#3038)', async () => {
+    await page.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
+    await page.evaluate(() => {
+      const g = globalThis as unknown as { __reopen: () => void; __store: { setState: (s: unknown) => void; getState: () => { snapshot: object } } };
+      g.__store.setState({ snapshot: { ...g.__store.getState().snapshot, workspaceKey: 'w2' } });
+      g.__reopen();
+    });
+    expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('');
+    expect(await page.getByTestId('source-kept').count()).toBe(0);
     expect(errors).toEqual([]);
   });
 
@@ -190,6 +281,65 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     expect(await records().count()).toBe(0);
     await testOnce();
     expect(await records().count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+  it('shows the reply a Test found no list of records in, and fills the path from it (#3048)', async () => {
+    const reply = { value: { clinic: { name: 'North', wards: { open: VENDORS } }, departments: [...VENDORS, '(37 more not shown here.)'] }, paths: ['departments', 'clinic.wards.open'], clipped: true };
+    await answer({ ok: false, code: 'invalid', message: '“Vendors” could not be tested: the source sent records that cannot be entries (there is no list of records at the reply).', reply });
+    await testOnce();
+    const shown = page.getByTestId('source-reply');
+    await expect.poll(() => shown.isVisible()).toBe(true);
+    expect(await records().count()).toBe(0);
+    expect(await shown.getByRole('heading').textContent()).toBe('Reply from the source');
+    const text = (await shown.textContent()) ?? '';
+    for (const word of ['Its reply is shortened here.', 'clinic', 'company_title', '37 more not shown here']) expect(text).toContain(word);
+    // The footer takes the person to it.
+    await page.getByTestId('source-status').getByRole('button', { name: 'See the reply from the source' }).click();
+    await expect.poll(focused).toBe(await shown.getByRole('heading').getAttribute('id'));
+    expect(await shown.textContent()).not.toContain('It is from the previous test');
+    // A list it names is a click from being where the records are read, and the next Test reads it there.
+    await shown.getByRole('button', { name: 'Read the records at clinic.wards.open' }).click();
+    const path = page.getByLabel('Where the records are in a reply');
+    expect(await path.inputValue()).toBe('clinic.wards.open');
+    await expect.poll(focused).toBe(await path.getAttribute('id'));
+    // Kept while the path is put right, said as the previous test's, with the path in use said so.
+    expect(await shown.textContent()).toContain('It is from the previous test');
+    expect(await shown.getByRole('button', { name: 'Read the records at clinic.wards.open' }).count()).toBe(0);
+    expect(await shown.getByText('In use').count()).toBe(1);
+    await answer(refused(VENDORS));
+    await testOnce();
+    const sent = await page.evaluate(() => (globalThis as unknown as { __drafts: { config: { itemsPath?: string } }[] }).__drafts.at(-1)?.config.itemsPath);
+    expect(sent).toBe('clinic.wards.open');
+    expect(errors).toEqual([]);
+  });
+
+  it('offers no path from a reply of another address, and the reply a save’s Test found (#3048)', async () => {
+    const reply = { value: { data: { team: [{ id: 1 }] } }, paths: ['data.team'], clipped: false };
+    const message = '“Vendors” could not be tested: there is no list of records at the reply.';
+    await answer({ ok: true, raw: [{ id: 1, title: 'Acme' }], records: [], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 });
+    await answerSave({ ok: false, message, reply });
+    await testOnce();
+    await page.getByTestId('source-save').click();
+    const shown = page.getByTestId('source-reply');
+    await expect.poll(() => shown.isVisible()).toBe(true);
+    expect(await page.getByTestId('source-status').getByRole('button', { name: 'See the reply from the source' }).isVisible()).toBe(true);
+    expect(await shown.getByRole('button', { name: 'Read the records at data.team' }).isVisible()).toBe(true);
+    // Asked somewhere else now, its lists are only where that reply had them.
+    await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/other');
+    expect(await shown.textContent()).toContain('data.team');
+    expect(await shown.getByRole('button', { name: 'Read the records at data.team' }).count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it('shows no reply once a Test reads records', async () => {
+    await answer({ ok: false, code: 'invalid', message: '“Vendors” could not be tested: there is no list of records at the reply.', reply: { value: {}, paths: [], clipped: false } }, refused(VENDORS));
+    await testOnce();
+    const shown = page.getByTestId('source-reply');
+    await expect.poll(() => shown.isVisible()).toBe(true);
+    expect(await shown.textContent()).toContain('No list of records was found in it.');
+    await testOnce();
+    await expect.poll(() => records().isVisible()).toBe(true);
+    expect(await shown.count()).toBe(0);
     expect(errors).toEqual([]);
   });
 });

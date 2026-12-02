@@ -14,7 +14,7 @@ import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOSTING_CANCELLED, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_OUTCOME_UNKNOWN, NETLIFY_AUTHORIZED_APPS_URL, type HostingLiveDeployment } from '@shared/hosting';
-import { SCHEMA_VERSION } from '@shared/types';
+import { SCHEMA_VERSION, type HandoverPublication, type ProjectState } from '@shared/types';
 import { BASELINE_SECURITY_HEADERS, generateHostRedirects, onHost } from '@generator/host-redirects';
 import { websiteForms } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
@@ -748,7 +748,7 @@ describe('publishing straight to a host', () => {
       const unpacked = await unzip('zip', options);
       const note = JSON.parse(readFileSync(join(unpacked, 'siteorigin/handover.json'), 'utf8'));
       expect(note.note).toBe('');
-      expect(note.published).toEqual({ provider: 'netlify', kind: 'site', siteName: 'bookshop', accountName: 'Harbour Team', url: expect.stringMatching(/^https:\/\//) });
+      expect(note.published).toEqual({ provider: 'netlify', kind: 'site', siteName: 'bookshop', accountName: 'Harbour Team', url: expect.stringMatching(/^https:\/\//), deployIds: ['dpl_1'] });
       const text = readFileSync(join(unpacked, 'siteorigin/handover.json'), 'utf8') + readFileSync(join(unpacked, 'README.md'), 'utf8');
       expect(readFileSync(join(unpacked, 'README.md'), 'utf8')).toMatch(/- Published at: Netlify, account Harbour Team, site bookshop \(https:\/\//);
       for (const secret of ['team_books', 'site-1', bindingId.binding.id, TOKEN]) expect(text).not.toContain(secret);
@@ -2881,6 +2881,80 @@ describe('publishing over what a site serves (#2656)', () => {
     expect(JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8'))).toMatchObject({ bindings: { static: { replaces: live } } });
     expect(await publish(c, 'p1')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_1' } });
     expect(host.deploys).toHaveLength(1);
+  });
+
+  /** The business site of site(), handed over with a note that says it was published to `published`: opened as its new owner, with nothing of where it publishes. */
+  async function handedOver(published: HandoverPublication) {
+    const dir = temp('project');
+    const state = createStarterState('business', 'Bookshop', false);
+    state.site.baseUrl = 'https://books.example';
+    state.handover = { schemaVersion: SCHEMA_VERSION, note: 'Hi', published };
+    await (await ProjectSession.create(dir, state)).close();
+    const opened = await open(dir);
+    expect(await opened.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    return opened;
+  }
+
+  it('chooses the site an editable export was published to without asking its next owner, and publishes over it (#3070)', async () => {
+    const { c, host } = await bound();
+    expect((await publish(c, 'p1')).ok).toBe(true);
+    const zip = join(temp('handover'), 'bookshop.zip');
+    expect(await c.exportSourceTo(zip, 'zip')).toMatchObject({ ok: true });
+    const found = await readProjectZip(zip);
+    if (found.kind !== 'project') throw new Error('not a project ZIP');
+    const unpacked = await unpackProject(zip, found, temp('handover-unzipped'), 'bookshop');
+    await c.close();
+    // Opened by its next owner, in a folder of their own: nothing says where it publishes but the note.
+    const next = await open(unpacked, host);
+    expect(await next.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
+    expect(await next.c.hostingBinding()).toMatchObject({ ok: true, binding: null });
+    // Another site is asked about, under its own name or the one the note names.
+    host.sites.push({ id: 'site-other', name: 'other-shop', accountId: 'team_books', kind: 'site', url: 'https://other-shop.netlify.app/' });
+    host.deployElsewhere('site-other', 'dpl_other');
+    expect(await next.c.hostingSetBinding(netlifySite('site-other', 'other-shop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
+    expect(await next.c.hostingSetBinding(netlifySite('site-other', 'bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
+    // The site it was published to, still serving that publish: this website's own, chosen at once.
+    expect(await next.c.hostingSetBinding(netlifySite('site-1', 'bookshop'))).toMatchObject({ ok: true, binding: { siteId: 'site-1', receipt: null, replaces: 'dpl_1' } });
+    // Handed on again before it is published: the next owner finds it as this one did.
+    const again = join(temp('handover-again'), 'bookshop.zip');
+    expect(await next.c.exportSourceTo(again, 'zip')).toMatchObject({ ok: true });
+    const foundAgain = await readProjectZip(again);
+    if (foundAgain.kind !== 'project') throw new Error('not a project ZIP');
+    const unpackedAgain = await unpackProject(again, foundAgain, temp('handover-again-unzipped'), 'bookshop');
+    expect(JSON.parse(readFileSync(join(unpackedAgain, 'siteorigin/handover.json'), 'utf8')).published).toMatchObject({ siteName: 'bookshop', deployIds: ['dpl_1'] });
+    expect(await publish(next.c, 'p2')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
+  });
+
+  it('asks about the named site once it serves something else than the publish the note records, or the note records none (#3070)', async () => {
+    const named = { provider: 'netlify', kind: 'site', siteName: 'old-bookshop', accountName: 'Bookshop team', url: 'https://old-bookshop.netlify.app/' } as const;
+    // Published to again since the note was written (or another site of its name, elsewhere).
+    let { c, host } = await handedOver({ ...named, deployIds: ['dpl_before'] });
+    theirs(host);
+    expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
+    // No publish recorded: only its names, which another site may have.
+    ({ c, host } = await handedOver(named));
+    theirs(host);
+    expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
+    // The publish it records, but under another name than the note's.
+    ({ c, host } = await handedOver({ ...named, siteName: 'bookshop-old', deployIds: ['dpl_theirs'] }));
+    const live = theirs(host);
+    expect(live).toBe('dpl_theirs');
+    expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'live-elsewhere' });
+  });
+
+  it('asks afresh when the handover note changes before the target is saved (#3070)', async () => {
+    const { c, dir, host } = await handedOver({ provider: 'netlify', kind: 'site', siteName: 'old-bookshop', deployIds: ['dpl_old', 'dpl_theirs'] });
+    theirs(host);
+    const session = (c as unknown as { session: { state: ProjectState } }).session;
+    const inner = c as unknown as { writeFence: (s: unknown) => unknown };
+    const fence = inner.writeFence.bind(c);
+    vi.spyOn(inner, 'writeFence').mockImplementationOnce((s) => {
+      // The note says another site now, as History or another window put it back, while the target waits to be saved.
+      session.state = { ...session.state, handover: { ...session.state.handover!, published: { provider: 'netlify', kind: 'site', siteName: 'other-shop' } } };
+      return fence(s);
+    });
+    expect(await c.hostingSetBinding(netlifySite('site-theirs', 'old-bookshop'))).toMatchObject({ ok: false, code: 'busy' });
+    expect(existsSync(join(dir, DEPLOY_STATE_FILE))).toBe(false);
   });
 
   it('chooses the same site again the other way without asking, as it serves this project’s last publish', async () => {

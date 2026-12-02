@@ -60,9 +60,11 @@ function gather(into: unknown[], page: unknown[]) {
 }
 
 /** The list of records in a reply: at `path`, or the reply itself. Anything else stops the read, so nothing is read as gone. */
-function listAt(body: unknown, path: string | undefined, what = path ?? 'the reply'): unknown[] {
+function listAt(body: unknown, path: string | undefined, what = path ?? 'the reply', first = false): unknown[] {
   const v = path ? readPath(body, path) : body;
-  if (!Array.isArray(v)) throw new AdapterError('invalid', `there is no list of records at ${what}`);
+  // The first reply goes with the failure, so a Test can show where its lists are. A later page's has them where the
+  // first had them: its path is not what is wrong.
+  if (!Array.isArray(v)) throw new AdapterError('invalid', `there is no list of records at ${what}`, first ? body : undefined);
   return v;
 }
 
@@ -164,7 +166,7 @@ const rest: SourceAdapter = {
     switch (pagination.type) {
       case 'none': {
         const r = await ask(address({}));
-        gather(out, listAt(r.body, config.itemsPath));
+        gather(out, listAt(r.body, config.itemsPath, undefined, true));
         return out;
       }
       // Read until a page brings nothing: a server may send fewer than asked on every page, not only the last. One that
@@ -178,7 +180,7 @@ const rest: SourceAdapter = {
             throw e;
           });
           if (!r) return out;
-          const page = listAt(r.body, config.itemsPath);
+          const page = listAt(r.body, config.itemsPath, undefined, last === null);
           if (!page.length) return out;
           if (samePage(last, page)) throw new AdapterError('invalid', REPEATS);
           gather(out, page);
@@ -189,7 +191,7 @@ const rest: SourceAdapter = {
         let last: unknown[] | null = null;
         for (let at = 0; ; ) {
           const r = await ask(address({ [pagination.param]: String(at), ...(pagination.limitParam ? { [pagination.limitParam]: String(pagination.limit) } : {}) }));
-          const page = listAt(r.body, config.itemsPath);
+          const page = listAt(r.body, config.itemsPath, undefined, last === null);
           if (!page.length) return out;
           if (samePage(last, page)) throw new AdapterError('invalid', REPEATS);
           gather(out, page);
@@ -202,7 +204,7 @@ const rest: SourceAdapter = {
         let cursor: string | null = null;
         for (;;) {
           const r = await ask(address(cursor !== null ? { [pagination.param]: cursor } : {}));
-          gather(out, listAt(r.body, config.itemsPath));
+          gather(out, listAt(r.body, config.itemsPath, undefined, cursor === null));
           const next = readPath(r.body, pagination.cursorPath);
           if (next === undefined || next === null || next === '' || next === false) return out;
           if (typeof next !== 'string' && typeof next !== 'number') throw new AdapterError('invalid', `the next cursor at ${pagination.cursorPath} is not text`);
@@ -217,7 +219,7 @@ const rest: SourceAdapter = {
         for (;;) {
           seen.add(url);
           const r = await ask(url);
-          gather(out, listAt(r.body, config.itemsPath));
+          gather(out, listAt(r.body, config.itemsPath, undefined, seen.size === 1));
           const next = pagination.path ? readPath(r.body, pagination.path) : linkNext(r.headers.get('link'), r.url);
           // An empty address in the body ends the list. In a Link header it is this page again.
           if (next === undefined || next === null || (pagination.path && next === '')) return out;
@@ -242,7 +244,7 @@ const rest: SourceAdapter = {
 function firstList(body: unknown): string[] {
   const data = readPath(body, 'data');
   if (data && typeof data === 'object' && !Array.isArray(data)) for (const [k, v] of Object.entries(data)) if (Array.isArray(v)) return ['data', k];
-  throw new AdapterError('invalid', 'the reply’s data holds no list of records; say where it is (itemsPath)');
+  throw new AdapterError('invalid', 'the reply’s data holds no list of records; say where it is (itemsPath)', body);
 }
 
 /** A path's steps as one path again: a position as `.n`, which reads as `[n]` does. */
@@ -286,10 +288,11 @@ const graphql: SourceAdapter = {
       // A 400 whose body names no error is no answer to read.
       if (r.status) throw new AdapterError('failed', `the server answered ${r.status}`);
       const list = config.itemsPath ? (pathSteps(config.itemsPath) ?? []) : (inferred ??= firstList(r.body));
+      // Read first: a path with no list at it is the settings' slip, whatever its cursor pages.
+      const page = listAt(r.body, joined(list), config.itemsPath ?? joined(list), cursor === null);
       // The cursor is the connection's that holds the records' list (its pageInfo, its own fields, an edge): one of another
       // connection would read the same records page after page, or end with them.
       if (paging && !startsWith(cursorSteps, list.slice(0, -1))) throw new AdapterError('invalid', `the cursor at ${paging.cursorPath} pages a connection the records at ${joined(list)} are not in`);
-      const page = listAt(r.body, joined(list), config.itemsPath ?? joined(list));
       gather(out, page);
       // A connection that says it has more than one request read, after or before it, is not the whole of the source: at
       // any level above its list, the reply's data itself included, and with no itemsPath any list under data. The one

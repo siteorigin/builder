@@ -428,6 +428,63 @@ const cda = {
   includes: { Asset: [{ sys: { id: 'photo-ana', type: 'Asset' }, fields: { title: 'Ana at the studio', file: { url: '//images.ctfassets.net/space/photo-ana/ana.png', contentType: 'image/png' } } }] }
 };
 
+describe('a reply with no list of records where the settings say (#3048)', () => {
+  const mapping = { title: 'fields.fullName' };
+  const query = 'query Clinic { clinic { team { nodes { id } } } }';
+  type Shown = { reply?: { value: Record<string, unknown>; paths: string[]; clipped: boolean } };
+
+  it('is shown to a REST sample, shortened, with where its lists are, whether the path is empty or wrong', async () => {
+    const departments = people(40);
+    const api = await server((_req, res) => send(res, { clinic: { name: 'North', wards: { open: people(2) } }, departments, note: 'x'.repeat(2000) }));
+    for (const itemsPath of [undefined, 'clinic.departments']) {
+      const sample = await run({ adapter: 'rest', mode: 'sample', config: { url: api.origin, ...(itemsPath ? { itemsPath } : {}) }, mapping });
+      expect(sample).toMatchObject({ ok: false, code: 'invalid', detail: `there is no list of records at ${itemsPath ?? 'the reply'}` });
+      const { reply } = sample as Shown;
+      expect(reply?.paths).toEqual(['departments', 'clinic.wards.open']);
+      expect(reply?.clipped).toBe(true);
+      // A few of each list, and no long text cut where a secret could be left half shown.
+      expect(reply?.value.departments).toEqual([...departments.slice(0, 3), '(37 more not shown here.)']);
+      expect(reply?.value.note).toBe('(Text of 2000 characters, not shown here.)');
+      expect(reply?.value.clinic).toEqual({ name: 'North', wards: { open: people(2) } });
+    }
+    // A sync is never sent it, and records read are shown as records, not as a reply.
+    expect(await run({ adapter: 'rest', config: { url: api.origin }, mapping })).not.toHaveProperty('reply');
+    const unmapped = await run({ adapter: 'rest', mode: 'sample', config: { url: api.origin, itemsPath: 'departments' }, mapping: { title: 'missing' } });
+    expect(unmapped).toMatchObject({ ok: false, code: 'invalid', raw: departments.slice(0, 3) });
+    expect(unmapped).not.toHaveProperty('reply');
+  });
+
+  it('is not shown for a later page, whose path the first already read records at', async () => {
+    const api = await server((req, res) => send(res, ['0', '1'].includes(req.url.searchParams.get('page') ?? '') ? { items: people(2) } : { error: 'gone', other: [{ id: 9 }] }));
+    for (const pagination of [{ type: 'page' as const, param: 'page', size: 2 }, { type: 'offset' as const, param: 'page', limit: 2 }]) {
+      const later = await run({ adapter: 'rest', mode: 'sample', config: { url: api.origin, itemsPath: 'items', pagination }, mapping });
+      expect(later).toMatchObject({ ok: false, code: 'invalid', detail: 'there is no list of records at items' });
+      expect(later).not.toHaveProperty('reply');
+    }
+  });
+
+  it('is shown to a GraphQL sample, its data read for lists with no path, and before its cursor is checked', async () => {
+    const api = await server((_req, res) => send(res, { data: { clinic: { team: { nodes: [{ id: 'n1' }], pageInfo: { endCursor: null } } } } }));
+    const inferred = await run({ adapter: 'graphql', mode: 'sample', config: { url: api.origin, graphql: query }, mapping });
+    expect(inferred).toMatchObject({ ok: false, code: 'invalid', detail: 'the reply’s data holds no list of records; say where it is (itemsPath)' });
+    expect((inferred as Shown).reply?.paths).toEqual(['data.clinic.team.nodes']);
+    // A wrong path with the cursor of the connection the records are really in says the path is wrong, with the reply.
+    const wrong = await run({ adapter: 'graphql', mode: 'sample', config: { url: api.origin, graphql: query, itemsPath: 'data.posts.nodes', pagination: { type: 'cursor', param: 'after', cursorPath: 'data.clinic.team.pageInfo.endCursor' } }, mapping });
+    expect(wrong).toMatchObject({ ok: false, code: 'invalid', detail: 'there is no list of records at data.posts.nodes' });
+    expect((wrong as Shown).reply?.paths).toEqual(['data.clinic.team.nodes']);
+    // An answer with errors is no reply to read records from.
+    const errored = await server((_req, res) => send(res, { errors: [{ message: 'Nope' }], data: { clinic: {} } }));
+    expect(await run({ adapter: 'graphql', mode: 'sample', config: { url: errored.origin, graphql: query }, mapping })).not.toHaveProperty('reply');
+  });
+
+  it('is not shown for a kind of source whose records are always in the same place', async () => {
+    const api = await server((_req, res) => send(res, { posts: [] }));
+    const fixed = await run({ adapter: 'wordpress', mode: 'sample', config: { url: api.origin } });
+    expect(fixed).toMatchObject({ ok: false, code: 'invalid', detail: 'there is no list of records at the reply' });
+    expect(fixed).not.toHaveProperty('reply');
+  });
+});
+
 describe('a Contentful source', () => {
   it('reads every entry of its content type with its token, resolves linked assets and entries, and turns Rich Text into entry text', async () => {
     const api = await server((req, res) => send(res, req.headers.authorization === `Bearer ${SECRET}` ? cda : { sys: { type: 'Error', id: 'AccessTokenInvalid' } }, {}, req.headers.authorization === `Bearer ${SECRET}` ? 200 : 401));

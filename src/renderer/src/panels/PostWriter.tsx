@@ -17,7 +17,7 @@ import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
 import { backFromContent, backLabel } from '../lib/collection-jumps';
-import { api, applyOps, applyWith, commitIfUnchanged, commitOps, confirmDialog, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
+import { api, applyOps, applyWith, claimRefusals, commitIfUnchanged, commitOps, confirmDialog, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow } from '../components/ui';
 import { guestHeld, shellRole } from '../lib/remote-session';
@@ -37,7 +37,8 @@ import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
 import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
-import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
+import { wordCountLabel } from '../lib/word-count';
+import { articleProblem, articleWords, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, watchWordCount, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
 import { MAX_POST_TITLE, futureDateWarning, futureDraftNote, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
 import { PostTermFields, postTaxonomies } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
@@ -549,6 +550,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     agreed.current = entry.body;
     if (focused) placeCaret(el, caret);
   }, [entry.body]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The text's length, counted as the site counts it for its reading time: once the writer shows, then as the text rests
+  // after a change (typing, a paste, a picture, an undo, the saved text shown). Not for text the writer cannot show, nor
+  // while it is put away. Placed after the effects that show the text, so the first count reads it.
+  const countWords = collectionHasBody(collection.settings) && !unreadable;
+  const [words, setWords] = useState<number | null>(null);
+  useEffect(() => {
+    const el = root.current;
+    if (!el || !countWords || hidden) return;
+    return watchWordCount(el, () => articleWords(el, getState().snapshot?.state ?? state), setWords);
+  }, [bodyOn, countWords, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   // Gone from the project: unsaved text stays, with a way to copy it or let it go; with nothing unsaved, the writer lets
   // go of the post. Back again (an Undo of its removal): its text is saved as usual.
   // A save that answered 'gone' for a post that is here (it came back meanwhile) is saved again too.
@@ -688,11 +699,22 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * Change what the post is filed under, worked out from the project at `revision`: an answer that the project has
    * moved on since comes back (not ok) to be worked out again, so no other change to the post is written over.
    */
-  const sendAt = (ops: EditOperation[], label: string, revision: number) =>
-    commitOps(ops, label, undefined, revision, { replanStale: true }).then((r) => {
-      if (!r) fieldRefusedAt.current = performance.now();
-      return r;
+  // A refusal is said beside the box or name it was about (the note the bar above points to), never only in a toast:
+  // the project's own words, claimed from its toast. One said in a toast all the same (the AI working, with its Stop
+  // AI; a save main never answered) is said beside it too, in the toast's words.
+  const sendAt = (ops: EditOperation[], label: string, revision: number) => {
+    let why: string | undefined;
+    const before = Math.max(0, ...getState().toasts.map((t) => t.id));
+    return claimRefusals(
+      (error) => ((why = error.message), true),
+      () => commitOps(ops, label, undefined, revision, { replanStale: true })
+    ).then((r) => {
+      if (r) return r;
+      fieldRefusedAt.current = performance.now();
+      why ??= getState().toasts.findLast((t) => t.id > before && t.kind === 'error')?.text;
+      return { ok: false, revision: getState().snapshot?.revision ?? revision, error: { code: 'REFUSED', message: why ?? 'It was not saved.' } };
     });
+  };
   const refused = () => void (fieldRefusedAt.current = performance.now());
   /** A field's text the writer refuses itself (an empty title, a date that is not one): said, and counted. */
   const refuse = () => {
@@ -1714,9 +1736,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             ))}
               </span>
             ))}
-            <span className="post-block-name" aria-hidden="true">
-              {blockLabel[pressed.block] ?? ''}
-              {pressed.lang ? ` · ${pressed.lang}` : ''}
+            {/* The block at the caret, then the text's length: never announced as it changes (no live region), read
+                when reached. They wrap below the tools together when the writer is narrow. */}
+            <span className="post-tools-meta">
+              <span className="post-block-name" aria-hidden="true">
+                {blockLabel[pressed.block] ?? ''}
+                {pressed.lang ? ` · ${pressed.lang}` : ''}
+              </span>
+              {countWords && words !== null && <span className="post-word-count">{wordCountLabel(words)}</span>}
             </span>
           </div>
           </Hideable>

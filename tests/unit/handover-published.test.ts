@@ -33,6 +33,10 @@ describe('the record of where the site is published', () => {
     expect(handoverPublicationOf({ provider: 'netlify', kind: 'site', siteName: 'x' })).toEqual({ provider: 'netlify', kind: 'site', siteName: 'x' });
     for (const bad of [{ ...PUBLISHED, url: 'https://user:pw@x.test/' }, { ...PUBLISHED, url: 'https://x.test/?sig=abc' }, null, [], 'netlify', { ...PUBLISHED, provider: 'ftp' }, { ...PUBLISHED, kind: 'worker' }, { ...PUBLISHED, siteName: '' }, { ...PUBLISHED, accountName: 7 }, { ...PUBLISHED, url: 'a\nb' }, { ...PUBLISHED, url: 'https://x.test/\nmore' }]) expect(handoverPublicationOf(bad)).toBeNull();
     expect(handoverPublication({ schemaVersion: SCHEMA_VERSION, note: '' })).toBeNull();
+    // The deployments the project put live there (#3070): each once, never more than eight, each a line of text.
+    expect(handoverPublicationOf({ ...PUBLISHED, deployIds: ['dpl_1', 'dpl_2', 'dpl_1'] })).toEqual({ ...PUBLISHED, deployIds: ['dpl_1', 'dpl_2'] });
+    for (const deployIds of ['dpl_1', [7], [''], ['a\nb'], Array.from({ length: 9 }, (_, i) => `dpl_${i}`)]) expect(handoverPublicationOf({ ...PUBLISHED, deployIds })).toBeNull();
+    expect(publicationSummary({ ...PUBLISHED, deployIds: ['dpl_1'] })).not.toContain('dpl_1');
     expect(publicationSummary(PUBLISHED)).toBe('Netlify, account Harbour Team, site harbour-pottery (https://harbour-pottery.netlify.app/)');
     expect(publicationSummary({ provider: 'cloudflare', kind: 'pages', siteName: 'shop' })).toBe('Cloudflare, Pages project shop');
     // The author's own web server (#2659): its folder by its public address, never the server, user or folder path.

@@ -69,7 +69,7 @@ import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, collectionRoute
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 import { collectionIndexRoutes } from '@shared/archives';
 import { externalRedirectProblem, isExternalRedirect, libraryFileAt, loopText, normalizeExternalRedirect, redirectSourceProblem, redirectTargetKey, redirectTargetProblem, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
-import { type AddressOwner, publishedOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
+import { type AddressOwner, keptOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
 import { planPageAddress } from '@shared/page-address';
 import { finishSourceSync, sourceRemove, sourceUpsert, type SourceSyncGrant } from './sources';
 import { POSTS_PRESET_NAME, archivesAtStartOf, collectionCreate, isArchiveAddressOf, collectionRemove, collectionUpdate, entryAddressesInUse, entryCreate, entryRemove, entryReorder, entryUpdate, refuseSyncedHolders, syncedEntryChange, type ArchivesAtStart, type EntryAddress } from './collections';
@@ -1239,10 +1239,10 @@ function keptPublishedAt(state: ProjectState, route: string): SiteRedirect | und
 }
 
 /**
- * Stop keeping `address` working for the page, or the entry's own page, an export delivered it for, should it leave it
- * (or have left it).
+ * Stop keeping `address` working for the page, or the entry's own page, an export delivered it for (or a page was live
+ * at before it was imported, #3092), should it leave it (or have left it).
  */
-function dropAddress(state: ProjectState, address: string, owner: AddressOwner | undefined = publishedOwnerAt(state, address)) {
+function dropAddress(state: ProjectState, address: string, owner: AddressOwner | undefined = keptOwnerAt(state, address)) {
   const live = owner && ('pageId' in owner ? Object.hasOwn(state.pages, owner.pageId) : !!findEntry(state, owner.entryId));
   const dropped = withDroppedAddress(state, address, live ? owner : undefined);
   if (dropped) state.site.droppedAddresses = dropped;
@@ -1425,9 +1425,9 @@ function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, entriesA
   const temporary = (op.temporary ?? was.temporary) ? { temporary: true as const } : {};
   state.site.redirects![i] = { from: was.from, ...(was.custom ? { custom: true } : {}), ...target, ...temporary, ...archiveOf } as SiteRedirect;
   // Sent somewhere else, it never goes back to the page an export delivered it for, should this redirect go later.
-  const recorded = publishedOwnerAt(state, was.from);
+  const recorded = keptOwnerAt(state, was.from, was.pageId !== undefined ? { pageId: was.pageId } : was.entryId !== undefined ? { entryId: was.entryId } : undefined);
   const same = recorded && ('pageId' in recorded ? target.pageId === recorded.pageId : target.entryId === recorded.entryId);
-  if (!same) dropAddress(state, was.from);
+  if (!same) dropAddress(state, was.from, recorded);
   // For the rest of the batch it is an old address of the entry it now sends visitors to, or of none.
   if (target.entryId === undefined) forgetEntryAddress(entriesAtStart, was.from);
   else entriesAtStart?.set(was.from.toLowerCase(), { entryId: target.entryId, old: true });
@@ -1456,7 +1456,7 @@ function redirectRemove(state: ProjectState, input: string, entriesAtStart?: Map
   const i = namedRedirect(state, input);
   const [gone] = state.site.redirects!.splice(i, 1);
   if (!state.site.redirects!.length) delete state.site.redirects;
-  dropAddress(state, gone.from);
+  dropAddress(state, gone.from, keptOwnerAt(state, gone.from, gone.pageId !== undefined ? { pageId: gone.pageId } : gone.entryId !== undefined ? { entryId: gone.entryId } : undefined));
   forgetEntryAddress(entriesAtStart, gone.from);
   return { from: gone.from };
 }
@@ -1484,6 +1484,8 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
   const language = op.language?.trim();
   if (language && !isLanguageCode(language)) fail(LANGUAGE_CODE_ERROR);
   if (language) page.language = language;
+  // An imported page's address, live on the website it came from: kept working once the page moves (#3092).
+  if (op.liveAddress) page.liveAddress = route.toLowerCase();
   // The starter's sections, from the components the theme has (see page-starters).
   if (op.starter) addPageStarter(state, page, op.starter);
   state.pages[id] = page;
@@ -1967,6 +1969,8 @@ function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult 
   delete page.translationGroup;
   // Nor is it the page a WordPress import filled: a later import updates the original.
   delete page.importedFrom;
+  // Nor was it ever live at the original's old address.
+  delete page.liveAddress;
   // Its own browser title and canonical URL say which page it is, so the copy starts without them, as a copied post
   // does: a kept canonical URL would tell search engines the copy is the original. A navigation label names the
   // original's title, so a copy under another title starts without it too.

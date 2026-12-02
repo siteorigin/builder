@@ -8,7 +8,7 @@ import type { ProjectState } from '@shared/types';
 import { runSeoAudit } from '@engine/seo-audit';
 import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@engine/seo-rules';
 import { countSeoOverviews, seoOverview, seoOverviewOnce, seoOverviewProblems, seoTextStatus, type SeoOverviewRow } from '../../src/renderer/src/lib/seo-overview';
-import { copy, run, auditSite } from './fixtures/seo-site';
+import { copy, run, auditSite, POST_BODY } from './fixtures/seo-site';
 import { cpuTime } from './cpu-time';
 
 const x = (n: number) => 'x'.repeat(n);
@@ -209,6 +209,48 @@ describe('seoOverview', () => {
     expect(rows.every((r) => r.image === 'none' && r.problems.includes('image-missing'))).toBe(true);
     // The audit rolls them up into one finding for the site; the overview flags each document it covers.
     expect(runSeoAudit(run(state, { type: 'site.update', socialImage: null })).filter((f) => f.code === 'SEO_SOCIAL_IMAGE_MISSING')).toHaveLength(1);
+  });
+
+  it('counts the same documents without a sharing image as the audit, collection indexes and term archives included (#3099)', () => {
+    const { state, services } = auditSite();
+    const bare = run(state, { type: 'site.update', socialImage: null });
+    // What the audit's one finding counts, and what the overview flags among the documents the website publishes.
+    const counts = (s: ProjectState) => {
+      const message = runSeoAudit(s).find((f) => f.code === 'SEO_SOCIAL_IMAGE_MISSING' && !f.owner)?.message ?? '';
+      const published = seoOverview(s).filter((r) => !r.draft);
+      return { audit: message, overview: [published.filter((r) => r.problems.includes('image-missing')).length, published.length] };
+    };
+    const said = ([missing, total]: number[]) => (missing === total ? 'The site has no sharing image.' : `${missing} of the site’s ${total} pages have no sharing image.`);
+    const variants: ProjectState[] = [
+      // Every page and entry has a picture of its own: only the collection's index is shared without one.
+      run(bare, { type: 'page.update', pageId: services, socialImage: 'img_bowls' }, { type: 'page.update', pageId: state.site.homePageId, socialImage: 'img_bowls' }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', featuredImage: 'img_bowls' }),
+      run(bare, { type: 'page.update', pageId: services, socialImage: 'img_bowls' }),
+      // A category's archive is shared with the site's image too.
+      run(
+        bare,
+        { type: 'collection.update', collectionId: 'posts', taxonomies: { categories: { label: 'Categories', terms: { classes: { label: 'Classes' } } } } },
+        { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['classes'] }, featuredImage: 'img_bowls' }
+      )
+    ];
+    // An index of several pages is listed once, by its first.
+    const paged = run(
+      variants[0],
+      { type: 'collection.update', collectionId: 'posts', pageSize: 1 },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_autumn', title: 'Autumn glazes', publishedAt: '2027-03-03', draft: false, excerpt: 'Autumn glaze workshops: ash, celadon and tenmoku over three Saturdays.', body: POST_BODY, featuredImage: 'img_bowls' }
+    );
+    variants.push(paged);
+    for (const s of variants) {
+      const { audit, overview } = counts(s);
+      expect(overview[0]).toBeGreaterThan(0);
+      expect(audit).toBe(said(overview));
+    }
+    expect(counts(variants[0]).audit).toMatch(/^1 of the site’s \d+ pages have no sharing image\.$/);
+    expect(counts(paged).audit).toBe(counts(variants[0]).audit.replace(/\d+ pages/, (m) => `${parseInt(m) + 1} pages`));
+    // The site's image gone from the library: the same count, said as such.
+    const gone = copy(run(variants[0], { type: 'site.update', socialImage: 'img_share' }));
+    delete gone.assets.assets.img_share;
+    const { overview } = counts(gone);
+    expect(runSeoAudit(gone).find((f) => f.code === 'SEO_SOCIAL_IMAGE_MISSING' && !f.owner)?.message).toBe(`The site’s sharing image is no longer in the library, so ${overview[0]} of its ${overview[1]} pages are shared without one.`);
   });
 
   it('says which documents are hidden from search engines, a problem only on Home', () => {

@@ -10,7 +10,7 @@ import { aiActivity, api, applyHeld, commitDraft, copyTextAction, discardHeld, d
 import { useTransitionAnnouncement } from '../lib/announce';
 import { afterLanding, isLeaving, isSettling, registerUnsent, reportRefused, retainRefused, type Refocusable } from '../lib/pending';
 import { fieldLabel } from '../lib/edit-label';
-import { heldPrompt, type HeldAction } from '../lib/held';
+import { heldHeading, heldPrompt, type HeldAction } from '../lib/held';
 import { dropKeptDraft, goneReport, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, tooLongReport, unsavedReport } from '../lib/kept-drafts';
 import { runPhase } from '../lib/savestate';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
@@ -1246,6 +1246,8 @@ export interface DraftHandle {
   commit: (text: string, opts?: { inPlace?: boolean }) => void;
   /** Commit `text` now as its own undo step (a formatting command's result), checked as typing is when the AI ran. */
   commitNow: (text: string) => unknown;
+  /** Put the saved value back over what was typed and kept, as Escape does: nothing is sent, and the draft is settled. */
+  discard: () => void;
 }
 
 /** Where the fields inside belong in the project, joined to the place around them: a `root` (a node) starts a
@@ -1898,8 +1900,39 @@ function DraftField({
       }, 400)
     );
   };
+  /** Revert: what was typed goes, the saved text is back, and a blur that follows commits nothing. Text kept for being
+   *  too long or refused by the check goes too, with its mark. */
+  const discard = () => {
+    // Text of its place a newer control has taken up is that control's: only this one's own text goes, and the kept
+    // text, its reason and its mark stay with the other.
+    const theirs = !!field && !mine();
+    stopAutosave();
+    inflight.current = null;
+    forget();
+    if (theirs) {
+      kept.current = false;
+      shown.current = null;
+      onProblem?.(null);
+      tooLongRef.current = false;
+      setTooLongState(false);
+    } else {
+      release();
+      if (tooLongRef.current) setTooLong(false);
+    }
+    held.current = false;
+    refusedLast.current = false;
+    projectRefused.current = false;
+    draftRef.current = valueRef.current;
+    setDraft(valueRef.current);
+    const el = input.current;
+    if (focused.current && el) {
+      cancelled.current = true;
+      el.blur();
+    } else if (!theirs) mark(false);
+  };
   if (handle)
     handle.current = {
+      discard,
       commit: (text, opts) => {
         const el = input.current;
         if (!el) return;
@@ -2013,20 +2046,10 @@ function DraftField({
     onKeyDown: (e: React.KeyboardEvent) => {
       if (isImeComposing(e)) return;
       if (e.key === 'Escape') {
-        stopAutosave();
-        inflight.current = null;
-        // Revert: blur must not commit the abandoned draft. The key is spent on the field (a dialog around it
-        // reads that and stays open); the next Escape, with nothing being edited, closes it. Text kept for
-        // being too long goes too: the saved text is back.
+        // The key is spent on the field (a dialog around it reads that and stays open); the next Escape, with nothing
+        // being edited, closes it.
         e.preventDefault();
-        cancelled.current = true;
-        forget();
-        release();
-        refusedLast.current = false;
-        projectRefused.current = false;
-        if (tooLongRef.current) setTooLong(false);
-        setDraft(value);
-        (e.target as HTMLElement).blur();
+        discard();
       }
       if (e.key === 'Enter' && (!multiline || wrap || e.metaKey || e.ctrlKey)) {
         // Blur is the single commit path, so one Enter makes one edit.
@@ -2274,7 +2297,7 @@ function HeldEditRow({ h, aiRunId }: { h: HeldEdit; aiRunId: string | null }) {
       className="toast held"
       role="group"
       tabIndex={-1}
-      aria-label={`Edit not saved: ${h.label}, ${h.place}`}
+      aria-label={`Edit not saved: ${heldHeading(h.label, h.place)}`}
       onFocus={() => (hadFocus.current = true)}
       onBlur={(e) => {
         // Moving out of the row on purpose; a button removed under focus moves nowhere.
@@ -2288,7 +2311,7 @@ function HeldEditRow({ h, aiRunId }: { h: HeldEdit; aiRunId: string | null }) {
       <Pencil />
       <div className="grow held-body">
         <span className="held-where">
-          {h.label} · {h.place}
+          {heldHeading(h.label, h.place)}
         </span>
         {/* Why it waits comes before what was typed. Only what this edit's state says is announced when it changes,
             not the whole row. */}

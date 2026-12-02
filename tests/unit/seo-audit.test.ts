@@ -184,12 +184,12 @@ describe('baseline rules', () => {
     expect(only(none, 'SEO_SOCIAL_IMAGE_MISSING')).toEqual([expect.objectContaining({ severity: 'warning', pillar: 'social', message: 'The site has no sharing image.', destination: { kind: 'site', field: 'socialImage' } })]);
     // A page with its own picture needs none from the site.
     const some = run(none, { type: 'page.update', pageId: services, socialImage: 'img_bowls' });
-    expect(only(some, 'SEO_SOCIAL_IMAGE_MISSING').map((f) => f.message)).toEqual(['2 of the site’s 3 pages have no sharing image.']);
+    expect(only(some, 'SEO_SOCIAL_IMAGE_MISSING').map((f) => f.message)).toEqual(['3 of the site’s 4 pages have no sharing image.']);
     const gone = copy(some);
     delete gone.assets.assets.img_bowls;
     expect(only(gone, 'SEO_SOCIAL_IMAGE_MISSING')).toEqual([
       expect.objectContaining({ owner: { kind: 'page', id: services }, destination: { kind: 'pageSeo', pageId: services, field: 'socialImage' } }),
-      expect.objectContaining({ message: '2 of the site’s 3 pages have no sharing image.' })
+      expect.objectContaining({ message: '3 of the site’s 4 pages have no sharing image.' })
     ]);
     expect(only(gone, 'SEO_SOCIAL_IMAGE_MISSING')[1].owner).toBeUndefined();
     // A page search engines are not to list is still shared.

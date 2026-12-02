@@ -4,6 +4,7 @@
  * fetches. Nothing here is the project's: the worker is given a source's settings and the secrets they name, and
  * nothing else.
  */
+import type { SourceReply } from '@shared/api';
 import type { RichText, SourceConfig, SourceMapping } from '@shared/types';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { checkCanonicalUrl } from '@shared/seo';
@@ -155,8 +156,11 @@ export const DROPPED_LINK_RECORDS = 3;
 
 export type SyncReply =
   | { id: number; ok: true; records: NormalizedRecord[]; images: SyncImage[]; raw?: unknown[]; total?: number; droppedLinks?: DroppedLinks }
-  /** A failed sample's `raw`: the first few records as the source sent them, when it answered before the failure. */
-  | { id: number; ok: false; code: SyncFailure; detail?: string; raw?: unknown[] };
+  /**
+   * A failed sample's `raw`: the first few records as the source sent them, when it answered before the failure. Its
+   * `reply`: a REST or GraphQL reply with no list of records where the settings say, shortened (reply-preview.ts).
+   */
+  | { id: number; ok: false; code: SyncFailure; detail?: string; raw?: unknown[]; reply?: SourceReply };
 
 /**
  * Whether a worker's report of dropped links is one, for a reply of `total` records read by a converter or not: a

@@ -151,7 +151,7 @@ function captionSafe(tree: NodeTree, parentId: string | null | undefined, index:
 
 /**
  * Where something placed as `role` goes in `owner`, relative to `sel` (a node of the owner's own tree, see
- * structuralTarget). An element goes inside a selected container or a placed component's slot, else just after the
+ * structuralTarget). An element goes inside a selected container, repeat or placed component's slot, else just after the
  * selection, in its own list; with nothing selected on a page it goes into the last section that holds content. A
  * section goes after the top-level section that holds the selection. `definitionId`: the component being inserted,
  * whose own selected placement asks for another beside it (a second card), never one inside it. `held`: the slot of
@@ -173,6 +173,8 @@ export function placeFor(state: ProjectState, owner: OwnerRef, role: InsertRole,
     const same = node?.kind === 'instance' && !!definitionId && node.definitionId === definitionId;
     if (role === 'element' && node && !same) {
       if (node.kind === 'element') return { owner, parentId: node.id, ...beforeCaption(tree, node) };
+      // A repeat: into the loop, at the end of what each item shows.
+      if (node.kind === 'repeat') return { owner, parentId: node.id };
       // A design's slot outlet: into its fallback, shown while a placement leaves the slot empty.
       if (node.kind === 'slot' && owner.kind === 'component') return { owner, parentId: node.id };
       const slot = node.kind === 'instance' ? (held ?? slotFor(state, node.definitionId)) : undefined;
@@ -200,6 +202,18 @@ export function placeFor(state: ProjectState, owner: OwnerRef, role: InsertRole,
     if (last?.kind === 'instance') return { owner, parentId: last.id, slot: slotFor(state, last.definitionId) };
   }
   return { owner, parentId: null };
+}
+
+/**
+ * Where `spec` goes for `at`: a list (a collection's, or an entry's rows) never goes inside another, so one put into a
+ * selected repeat goes just after that repeat, in its own list, instead. Anything else, and anywhere else, at itself.
+ */
+export function listPlace(state: ProjectState, at: InsertAt | null, spec: InsertSpec): InsertAt | null {
+  if (spec.loop === undefined && spec.rows === undefined) return at;
+  const tree = at?.parentId ? treeFor(state, at.owner) : undefined;
+  if (!at?.parentId || !tree || own(tree.nodes, at.parentId)?.kind !== 'repeat') return at;
+  const info = findParent(tree, at.parentId);
+  return info ? { owner: at.owner, parentId: info.parentId, slot: info.slot, index: captionSafe(tree, info.parentId, info.index + 1) } : at;
 }
 
 /**

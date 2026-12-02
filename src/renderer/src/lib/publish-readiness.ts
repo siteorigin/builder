@@ -4,7 +4,7 @@
  * them; Publish changes publishes only while there are none, and otherwise opens the dialog at the first of them.
  */
 import { expiredHeaderNotices, publicationPlan, type PublicationPlan } from '@generator/checks';
-import { searchSocketNote, websiteFormNotes } from '@engine/validate';
+import { localUrlDiagnostics, searchSocketNote, websiteFormNotes } from '@engine/validate';
 import { hostFormNotes, withHostFormNotes } from '@engine/website-forms';
 import type { HostingProviderId } from '@shared/hosting';
 import { holdingMode, type HoldingMode } from '@shared/site-visibility';
@@ -33,6 +33,8 @@ export interface WebsiteReadiness {
   samples: SampleContactGroup[];
   /** The header notices shown past their end date on this computer's `today` (#2136), each leading to its End date. */
   noticeNotes: ExportNote[];
+  /** Code component properties that point at a local address no visitor can reach (#3042), each leading to its field. */
+  localUrlNotes: ExportNote[];
 }
 
 /**
@@ -52,8 +54,17 @@ export function websiteReadiness(state: ProjectState, today: string, host?: Host
     noticeNotes: expiredHeaderNotices(state, today).map((d): ExportNote => {
       const destination = destinationForDiagnostic(state, d);
       return destination ? { message: d.message, destination } : { message: d.message };
-    })
+    }),
+    localUrlNotes: localUrlNotes(state)
   };
+}
+
+/** The website's code component properties that use a local address (localUrlDiagnostics), each leading to its field where it can. */
+export function localUrlNotes(state: ProjectState): ExportNote[] {
+  return localUrlDiagnostics(state).map((d): ExportNote => {
+    const destination = destinationForDiagnostic(state, d);
+    return destination ? { message: d.message, destination } : { message: d.message };
+  });
 }
 
 /**
@@ -115,7 +126,7 @@ export const heldBackOf = (snapshot: Pick<ProjectSnapshot, 'conflicts' | 'diagno
  * site's confirmation that the host's own protection is on (#2620); `public-url`: the Public URL is none, or isn't the
  * address the site is served at (#2641); `outcome`: what the last publish came to.
  */
-export type PublishFocus = 'read-only' | 'ai' | 'conflict' | 'tools' | 'endpoints' | 'draft-links' | 'forms' | 'search' | 'samples' | 'notices' | 'source-sync' | 'target' | 'host-password' | 'env' | 'public-url' | 'outcome';
+export type PublishFocus = 'read-only' | 'ai' | 'conflict' | 'tools' | 'endpoints' | 'draft-links' | 'forms' | 'search' | 'local-urls' | 'samples' | 'notices' | 'source-sync' | 'target' | 'host-password' | 'env' | 'public-url' | 'outcome';
 
 /**
  * One thing in a publish's way: a blocker stops it, in the dialog and from the toolbar alike; one to review is worth
@@ -136,6 +147,8 @@ export interface ReadinessFacts {
   draftsStopWebsite: boolean;
   forms: number;
   search: boolean;
+  /** Code component properties using a local address (#3042). */
+  localUrls: number;
   /** Sample contact details not kept on purpose. */
   samples: number;
   notices: number;
@@ -154,6 +167,7 @@ export function publishStops(f: ReadinessFacts): PublishStop[] {
   add(f.draftsStopWebsite, 'draft-links', 'blocker');
   add(f.forms > 0, 'forms', 'review');
   add(f.search, 'search', 'review');
+  add(f.localUrls > 0, 'local-urls', 'review');
   add(f.samples > 0, 'samples', 'review');
   add(f.notices > 0, 'notices', 'review');
   add(f.sourceSyncs > 0, 'source-sync', 'review');
@@ -163,7 +177,7 @@ export function publishStops(f: ReadinessFacts): PublishStop[] {
 /** The first thing that stops a publish, leaving what is only worth checking (#2898). */
 export const firstBlocker = (stops: readonly PublishStop[]): PublishStop | undefined => stops.find((s) => s.kind === 'blocker');
 
-/** What is worth checking, one per kind (forms, search, sample details, notices, a failed source sync), in the dialog's order. */
+/** What is worth checking, one per kind (forms, search, local addresses, sample details, notices, a failed source sync), in the dialog's order. */
 export const worthChecking = (stops: readonly PublishStop[]): PublishStop[] => stops.filter((s) => s.kind === 'review');
 
 /** The facts the dialog reads from the store, as it reads them: an AI question that changes nothing doesn't count. */
@@ -173,17 +187,18 @@ export function storeFacts(s: Pick<State, 'snapshot' | 'runtime' | 'runStatus' |
 }
 
 /** What the content facts are read from: the website's own readiness, and the sources whose last sync failed. */
-export type ReadinessContent = Pick<WebsiteReadiness, 'held' | 'draftsStopWebsite' | 'formNotes' | 'searchNote' | 'samples' | 'noticeNotes'> & { sourceSyncs: readonly FailedSourceSync[] };
+export type ReadinessContent = Pick<WebsiteReadiness, 'held' | 'draftsStopWebsite' | 'formNotes' | 'searchNote' | 'samples' | 'noticeNotes' | 'localUrlNotes'> & { sourceSyncs: readonly FailedSourceSync[] };
 
 /**
  * The facts of the website's content, with the sample details kept on purpose (`kept`) left out. While Coming soon or
- * Maintenance is on (#2616) visitors get the holding page alone, so the whole site's forms, search and notices aren't
+ * Maintenance is on (#2616) visitors get the holding page alone, so the whole site's forms, search, notices and code
+ * components aren't
  * published: only its contact details, which the holding page can show, are still to review.
  */
-export function contentFacts(r: ReadinessContent, kept: readonly string[]): Pick<ReadinessFacts, 'draftsStopWebsite' | 'forms' | 'search' | 'samples' | 'notices' | 'sourceSyncs'> {
+export function contentFacts(r: ReadinessContent, kept: readonly string[]): Pick<ReadinessFacts, 'draftsStopWebsite' | 'forms' | 'search' | 'localUrls' | 'samples' | 'notices' | 'sourceSyncs'> {
   const samples = r.samples.filter((g) => !kept.includes(g.value)).length;
-  if (r.held) return { draftsStopWebsite: false, forms: 0, search: false, samples, notices: 0, sourceSyncs: 0 };
-  return { draftsStopWebsite: r.draftsStopWebsite, forms: r.formNotes.length, search: !!r.searchNote, samples, notices: r.noticeNotes.length, sourceSyncs: r.sourceSyncs.length };
+  if (r.held) return { draftsStopWebsite: false, forms: 0, search: false, localUrls: 0, samples, notices: 0, sourceSyncs: 0 };
+  return { draftsStopWebsite: r.draftsStopWebsite, forms: r.formNotes.length, search: !!r.searchNote, localUrls: r.localUrlNotes.length, samples, notices: r.noticeNotes.length, sourceSyncs: r.sourceSyncs.length };
 }
 
 /**

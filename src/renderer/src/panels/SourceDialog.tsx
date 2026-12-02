@@ -511,6 +511,8 @@ const REQUIRED_WORDS: Record<string, (adapter: SourceForm['adapter']) => string>
 };
 /** Everything that decides which records a Test reads (not how they become entries), with the secrets kept, as one key. */
 const whereOf = ({ mapping: _m, bodyFormat: _b, converter: _c, shape: _s, removal: _r, name: _n, ...where }: SourceForm, secrets: number) => JSON.stringify([where, secrets]);
+/** What the source is asked, whatever the settings say of where its records are in the reply. */
+const askedOf = (form: SourceForm, secrets: number) => whereOf({ ...form, itemsPath: '' }, secrets);
 const isEmpty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
 
 /**
@@ -524,6 +526,14 @@ function startingFrom(draft: SourceSettingsDraft | undefined, collectionId: stri
 }
 
 /**
+ * Settings a dialog was closed on unsaved (#3038), by the project opening and collection they are for, with the saved
+ * settings they were made from: the dialog opens on them again while those are still the saved ones, so leaving it to
+ * add a grouping's terms in Content loses nothing typed. Only in this window's memory, never written anywhere.
+ */
+const keptForms = new Map<string, { form: SourceForm; from: string }>();
+const keptKey = (opening: string, collectionId: string) => JSON.stringify([opening, collectionId]);
+
+/**
  * `opening`: the project it is for (its workspace key; the one open when it mounts, when not given). `draft`: settings
  * to start from in place of the saved ones, as the assistant drafted them (#1964) for the author to enter a secret they
  * name: nothing of them is saved until the author tests and saves them here.
@@ -533,20 +543,33 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   const [opening] = useState(() => openedFor ?? snap?.workspaceKey ?? '');
   const collection = snap && Object.hasOwn(snap.state.collections, collectionId) ? snap.state.collections[collectionId] : undefined;
   const existing = snap ? sourceOfCollection(snap.state, collectionId) : undefined;
-  const [form, setForm] = useState<SourceForm | null>(() => (snap && collection ? sourceForm(snap.state, collection.settings, startingFrom(drafted, collectionId, existing)) : null));
   /** The settings as the dialog was opened on them: Save never writes over a later change. */
   const [base] = useState(() => (existing ? sourceFingerprint(existing) : null));
+  /**
+   * The saved settings a form kept here was made from, and whether the collection was bound to them (a first sync binds
+   * it, locking the kind of source): a form kept from other settings, or before the binding changed, is not opened on.
+   */
+  const [from] = useState(() => JSON.stringify([base, collection?.settings.sourceId ?? null]));
+  /** The form the saved settings make: what “Start over” goes back to, and what closing on keeps nothing. */
+  const [savedForm] = useState<SourceForm | null>(() => (snap && collection ? sourceForm(snap.state, collection.settings, existing) : null));
+  /** Settings left unsaved here before, while the saved ones are still those they were made from; an assistant's draft comes first. */
+  const [kept, setKept] = useState(() => {
+    const k = keptForms.get(keptKey(opening, collectionId));
+    return !drafted && k && k.from === from ? k.form : null;
+  });
+  const [form, setForm] = useState<SourceForm | null>(() => kept ?? (snap && collection ? sourceForm(snap.state, collection.settings, startingFrom(drafted, collectionId, existing)) : null));
   const [saved, setSaved] = useState<string[]>([]);
   const [secretsRead, setSecretsRead] = useState(0);
   const [busy, setBusy] = useState<'test' | 'save' | null>(null);
   /** The last Test: what it read, and the paths each detail was read from as it ran (by mapping key). */
-  const [sample, setSample] = useState<{ key: string; shape: SourceForm['shape']; where: string; paths?: Record<string, string>; result: SourceSampleResult } | null>(null);
+  const [sample, setSample] = useState<{ key: string; shape: SourceForm['shape']; where: string; asked: string; paths?: Record<string, string>; result: SourceSampleResult } | null>(null);
   /** What the source sent at the last Test that passed: kept to read beside a script that then stops on a record. */
   /** The records as the source sent them at the last Test that read any: that Test's result (`of`) and how it read them. */
   const [lastRaw, setLastRaw] = useState<{ raw: unknown[]; where: string; of: SourceSampleResult; passed: boolean; shape: SourceForm['shape']; converter: string } | null>(null);
   /** The last Test stopped inside the script: those records stay on show while it is fixed, until a Test passes. */
   const [checkAgainst, setCheckAgainst] = useState(false);
   const recordsHead = useRef<HTMLHeadingElement>(null);
+  const replyHead = useRef<HTMLHeadingElement>(null);
   const scriptHandle = useRef<ScriptHandle | null>(null);
   const sampleRef = useRef<HTMLElement>(null);
   const sampleHead = useRef<HTMLHeadingElement>(null);
@@ -653,7 +676,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     const tested = key;
     const result = await api.project.testSource(draft, opening).catch((e: Error) => ({ ok: false as const, message: e.message }));
     setBusy(null);
-    setSample({ key: tested ?? '', shape: form.shape, where: whereOf(form, secretsRead), ...(form.shape === 'mapping' ? { paths: pathsNow() } : {}), result });
+    setSample({ key: tested ?? '', shape: form.shape, where: whereOf(form, secretsRead), asked: askedOf(form, secretsRead), ...(form.shape === 'mapping' ? { paths: pathsNow() } : {}), result });
     // A Test that failed once the source answered still has its records to show: what the mapping or the script must
     // read. One that failed before then keeps the records an earlier Test read.
     const raw = 'raw' in result ? result.raw : undefined;
@@ -674,12 +697,13 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     if (!r.ok) {
       // The Test a save runs first may have failed on what the source sends now: those records are shown, as a Test's are.
       const raw = 'raw' in r ? r.raw : undefined;
-      const result: SourceSampleResult = { ok: false, message: r.message, ...(raw ? { raw } : {}) };
+      const result: SourceSampleResult = { ok: false, message: r.message, ...(raw ? { raw } : {}), ...('reply' in r && r.reply ? { reply: r.reply } : {}) };
       if (raw) setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: false, shape: form.shape, converter: form.converter });
       // A script that stopped on them keeps them shown through its repair, as a Test's own failure does.
       if (form.shape === 'converter' && scriptProblems(r.message)?.some((p) => p.ran)) setCheckAgainst(true);
-      return setSample({ key: key ?? '', shape: form.shape, where: whereOf(form, secretsRead), result });
+      return setSample({ key: key ?? '', shape: form.shape, where: whereOf(form, secretsRead), asked: askedOf(form, secretsRead), result });
     }
+    keptForms.delete(keptKey(opening, collectionId));
     onClose();
     // Synced from the toast in one step (#3064), once the editor shows the settings saved: the action syncs only those.
     const { name, sourceId } = draft;
@@ -691,6 +715,21 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     const sources = shown && snapNow.revision === r.revision ? snapNow.state.sources : undefined;
     const saved = sources && Object.hasOwn(sources, sourceId) ? sources[sourceId] : undefined;
     toast(`Saved “${name}”. Sync now to bring its entries in.`, 'info', saved ? syncSavedAction(saved, opening) : undefined);
+  };
+  /** Closing keeps what was typed and not saved, to open on again; settings as they were opened leave nothing to keep. */
+  const close = () => {
+    if (busy) return;
+    // Only this opening's are kept: another's can never be opened on again.
+    for (const k of keptForms.keys()) if ((JSON.parse(k) as string[])[0] !== opening) keptForms.delete(k);
+    // An assistant's draft closed untouched is kept too: it is settings not yet saved, as much as the author's own.
+    if (JSON.stringify(form) === JSON.stringify(savedForm)) keptForms.delete(keptKey(opening, collectionId));
+    else keptForms.set(keptKey(opening, collectionId), { form, from });
+    onClose();
+  };
+  const startOver = () => {
+    if (savedForm) setForm(savedForm);
+    setKept(null);
+    keptForms.delete(keptKey(opening, collectionId));
   };
 
   /**
@@ -740,6 +779,26 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     recordsHead.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
     recordsHead.current?.focus({ preventScroll: true });
   };
+  /**
+   * The reply of the last Test, when it had no list of records where the settings say (#3048): where they are is read
+   * from it, kept on show while the path is put right, until the next Test.
+   */
+  const reply = sample && !sample.result.ok ? sample.result.reply : undefined;
+  /**
+   * Its lists can be read from while the source is asked as it was: a reply from another address, or another kind of
+   * source, only shows where its own were. The reply itself as the list means only that to a REST source.
+   */
+  const pathsApply = !!sample && sample.asked === askedOf(form, secretsRead) && (form.adapter === 'rest' || form.adapter === 'graphql');
+  const replyPaths = reply?.paths.filter((p) => p !== '' || form.adapter === 'rest') ?? [];
+  const seeReply = () => {
+    replyHead.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+    replyHead.current?.focus({ preventScroll: true });
+  };
+  /** Gives the settings the path of a list the reply holds, and takes the person to it. */
+  const usePath = (path: string) => {
+    set({ itemsPath: path });
+    goTo(`${uid}-itemsPath`);
+  };
   const showScript = (line?: number) => {
     if (line) scriptHandle.current?.goTo(line);
     else scriptHandle.current?.focus();
@@ -766,7 +825,28 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
         </button>
       </span>
     ) : sample && failed && !sample.result.ok ? (
-      <span className="field-error">{sample.result.message}</span>
+      // A failure the records it was refused on explain is a click away from them, as a script's is.
+      <span className="field-error">
+        {sample.result.message}
+        {/* Terms a grouping lacks are added in Content: what is typed here waits for the person to come back. */}
+        {/cannot be entries \(the .+ grouping is missing /.test(sample.result.message) && <> Close this to add them: these settings stay as they are until you come back.</>}
+        {reply ? (
+          // The reply is what this failure is about: records an earlier Test read stay a link away beside the script.
+          <>
+            {' '}
+            <button type="button" className="link-btn" onClick={seeReply}>
+              See the reply from the source
+            </button>
+          </>
+        ) : showRecords && freshRecords ? (
+          <>
+            {' '}
+            <button type="button" className="link-btn" onClick={seeRecords}>
+              {recordsLink}
+            </button>
+          </>
+        ) : null}
+      </span>
     ) : sample && current && sample.result.ok ? (
       <span className="sd-status-ok">
         <span className="badge green">
@@ -826,7 +906,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
       wide
       title={existing ? `${existing.name}: source settings` : `Connect ${collection.settings.name} to an external source`}
       icon={<Plug aria-hidden="true" />}
-      onClose={onClose}
+      onClose={close}
       busy={busy !== null}
       dismissOnBackdrop={false}
       footer={
@@ -835,8 +915,8 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
           <div className="sd-status grow" aria-live={failed ? 'assertive' : 'polite'} data-testid="source-status">
             {status}
           </div>
-          <button className="btn" onClick={onClose} disabled={busy !== null}>
-            Cancel
+          <button className="btn" onClick={close} disabled={busy !== null}>
+            Close
           </button>
           <button ref={testButton} className={`btn${tested ? '' : ' btn-primary'}`} disabled={typeof draft !== 'object' || !draft || busy !== null || unknownKind || !!prerequisite} onClick={() => void test()} data-testid="source-test">
             {busy === 'test' ? 'Testing…' : 'Test and fetch a sample'}
@@ -850,6 +930,16 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
       {/* Nothing changes while it is tested or saved: what is saved is what was tested. */}
       <fieldset className="sd" disabled={busy !== null}>
         <p className="sd-intro">Its entries are read from the source and are read-only here. Nothing is ever sent back to it.</p>
+        {kept && (
+          <p className="sd-sample-note" data-testid="source-kept">
+            <span>
+              These are the settings this was closed on, not yet saved.{' '}
+              <button type="button" className="link-btn" onClick={startOver}>
+                Start over from {existing ? 'the saved settings' : 'the beginning'}
+              </button>
+            </span>
+          </p>
+        )}
         {unknownKind && <p className="field-error">This source is of a kind ({existing!.adapter}) this version of the app cannot read, so its settings cannot be changed here.</p>}
 
         <Part title="The source">
@@ -1176,6 +1266,44 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                 </Fold>
               ))}
             </div>
+          </section>
+        )}
+        {reply && (
+          // A reply with no list of records where the settings say: where they are is read from the reply itself.
+          <section className="sd-part sd-sample stale" aria-labelledby={`${uid}-reply`} data-testid="source-reply">
+            <h3 id={`${uid}-reply`} ref={replyHead} tabIndex={-1}>
+              Reply from the source
+            </h3>
+            <p className="sd-sample-stale">
+              <TriangleAlert aria-hidden="true" />
+              <span>
+                The source answered, but its records are not where the settings say. {reply.clipped ? 'Its reply is shortened here.' : 'Here is its reply.'}
+                {!current && ' It is from the previous test: the settings have changed since.'}
+              </span>
+            </p>
+            {replyPaths.length ? (
+              <div className="sd-reply-paths">
+                <span className="field-hint">Lists of records in this reply:</span>
+                <ul>
+                  {replyPaths.map((path) => (
+                    <li key={path}>
+                      {path ? <code className="sd-reply-path">{path}</code> : <span>The reply itself (an empty path)</span>}
+                      {pathsApply &&
+                        (form.itemsPath.trim() === path ? (
+                          <span className="muted">In use</span>
+                        ) : (
+                          <button type="button" className="link-btn" aria-label={path ? `Read the records at ${path}` : 'Read the reply itself as the list'} onClick={() => usePath(path)}>
+                            Use this path
+                          </button>
+                        ))}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="field-hint">No list of records was found in it.</p>
+            )}
+            <Raw value={reply.value} label="The reply from the source, shortened" />
           </section>
         )}
         {sample?.result.ok && (

@@ -3923,7 +3923,7 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
                 )}
                 {underOf[i] && <CornerDownRight size={12} className="list-editor-under" aria-hidden="true" />}
                 <span className="list-editor-text">
-                  <span className={`list-editor-name${untitled ? ' untitled' : ''}`}>
+                  <span className={`list-editor-name${untitled ? ' untitled' : ''}`} dir="auto">
                     {untitled ? `Untitled ${schema.itemLabel.toLowerCase()}` : title}
                     {/* Its place in the list, which its move and remove buttons are named by. */}
                     {untitled && <span className="sr-only">, {title}</span>}

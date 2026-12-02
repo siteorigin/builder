@@ -316,6 +316,8 @@ export interface PublishChecks {
   sampleContacts: number;
   /** A Site search visitors can't use. */
   search: boolean;
+  /** Code component properties using a local address no visitor can reach (#3042). */
+  localUrls?: number;
   /** Header notices past their end date. */
   notices: number;
   /** Collections whose source's last sync failed (#2812). */
@@ -334,7 +336,7 @@ export interface PublishChecks {
  * kinds there are; `text` is both, for a reader that takes one line.
  */
 export function publishChecksText(c: PublishChecks): { kinds: number; lead: string; also: string[]; text: string; reach: boolean } {
-  const reach = [c.forms ? `${count(c.forms, 'form')} visitors can’t send yet` : '', c.sampleContacts ? `${count(c.sampleContacts, 'contact detail')} ${c.sampleContacts === 1 ? 'is' : 'are'} still from the starter` : '', c.search ? 'site search doesn’t work yet' : ''].filter(Boolean);
+  const reach = [c.forms ? `${count(c.forms, 'form')} visitors can’t send yet` : '', c.sampleContacts ? `${count(c.sampleContacts, 'contact detail')} ${c.sampleContacts === 1 ? 'is' : 'are'} still from the starter` : '', c.search ? 'site search doesn’t work yet' : '', c.localUrls ? `${c.localUrls === 1 ? '1 code component setting uses a local address' : `${c.localUrls} code component settings use local addresses`} visitors can’t reach` : ''].filter(Boolean);
   const rest = [c.sourceSyncs ? count(c.sourceSyncs, 'failed source sync') : '', c.notices ? count(c.notices, 'expired header notice') : '', c.tasks ? count(c.tasks, 'open task') : '', c.seo ? count(c.seo, 'search suggestion') : '', c.other ? count(c.other, 'note') : '', c.samples ? `${count(c.samples, 'sample item')} to replace or keep` : ''].filter(Boolean);
   const head = reach.length ? joinAnd(reach) : (rest[0] ?? '');
   const also = reach.length ? rest : rest.slice(1);

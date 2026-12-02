@@ -6,7 +6,7 @@
  * source is where its entries change, and undoing one would only be put back by the next.
  */
 import { MAX_LIST_FIELD_ROWS, type AssetRecord, type ProjectState, type SourceDoc } from '@shared/types';
-import type { SourceDroppedLinks, SourceSampleResult, SourceSettingsDraft, SourceSyncResult } from '@shared/api';
+import type { SourceDroppedLinks, SourceReply, SourceSampleResult, SourceSettingsDraft, SourceSyncResult } from '@shared/api';
 import { converterProblems, converterProblemText } from './converter';
 import { applyOperations } from '@engine/apply';
 import { EngineError } from '@engine/tree';
@@ -21,7 +21,7 @@ import type { ApprovalStore } from './approvals';
 import { SAMPLE_SIZE, type FieldKinds, type NormalizedRecord, type TermNames } from './protocol';
 import { openSpool, type Spool } from './spool';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations, type SyncPlan } from './reconcile';
-import { redactSecrets } from './redact';
+import { REDACTED, redactSecrets } from './redact';
 import { pngTextValues } from '../project/photo-metadata';
 
 /** The project session as a sync uses it. */
@@ -95,6 +95,39 @@ function textOf(v: unknown): string {
   };
   walk(v);
   return out.join('\n');
+}
+
+/**
+ * A reply with no list of records where the settings say (#3048), as a Test shows it: each of the user's secrets in
+ * its text taken out, and any name or path that holds one left out. It is shown only once nothing in it holds a secret
+ * in any way holdsSecret reads one.
+ */
+function redactedReply(reply: SourceReply, values: readonly string[]): { reply?: SourceReply } {
+  let dropped = false;
+  const scrub = (v: unknown): unknown => {
+    if (typeof v === 'string') return redactSecrets(v, values);
+    if (typeof v === 'number' || typeof v === 'boolean') return holdsSecret(String(v), values) ? REDACTED : v;
+    if (Array.isArray(v)) return v.map(scrub);
+    if (v && typeof v === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [k, x] of Object.entries(v)) {
+        if (holdsSecret(k, values)) {
+          dropped = true;
+          continue;
+        }
+        Object.defineProperty(out, k, { value: scrub(x), enumerable: true, writable: true, configurable: true });
+      }
+      return out;
+    }
+    return v;
+  };
+  const value = scrub(reply.value);
+  // A path read without its dots and brackets, and the reply's text with nothing between its names and values: a secret
+  // sent back in halves (one a name, the next its value) is still one.
+  const paths = reply.paths.filter((p) => !holdsSecret(p, values) && !holdsSecret(p.replace(/[.[\]]/g, ''), values));
+  const text = textOf(value);
+  if (holdsSecret(text, values) || holdsSecret(text.replace(/\n/g, ''), values)) return {};
+  return { reply: { value, paths, clipped: reply.clipped || dropped } };
 }
 
 /** Text as an address or a file name made from it reads: accents taken off, lowercased, and words joined by hyphens. */
@@ -246,7 +279,13 @@ export async function sampleSource(deps: Pick<SyncDeps, 'runner' | 'secrets' | '
     } catch {
       // Records too deep to look through are not shown; the reason the Test failed still is.
     }
-    return { ok: false, ...(e instanceof SyncError ? { code: e.code } : {}), message: message.replace('was not synced', 'could not be tested'), ...raw };
+    let reply = {};
+    try {
+      if (e instanceof SyncError && e.reply) reply = redactedReply(e.reply, values);
+    } catch {
+      // A reply that cannot be looked through is not shown either.
+    }
+    return { ok: false, ...(e instanceof SyncError ? { code: e.code } : {}), message: message.replace('was not synced', 'could not be tested'), ...raw, ...reply };
   }
   if (holdsSecret(textOf(result.records), values) || holdsSecret(textOf(result.raw ?? []), values))
     return { ok: false, code: 'secret', message: `“${source.name}” could not be tested: what it sent holds one of your secrets, which is never shown or written into the project.` };

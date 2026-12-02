@@ -155,6 +155,14 @@ describe.skipIf(!browserInstalled)("an entry's list in the Content form (#2940)"
     expect(sent[2]).toBe('Add a question to questions');
   });
 
+  it('lets each row title follow its own text direction (#3124)', async () => {
+    await mount(site(ROWS));
+    const names = page.locator('.list-editor-name');
+    await names.first().waitFor();
+    expect(await names.count()).toBe(3);
+    expect(await page.locator('.list-editor-name[dir="auto"]').count()).toBe(3);
+  });
+
   it('moves, removes and edits a row by its own ID, each as one named change', async () => {
     await mount(site(ROWS));
     await page.getByRole('button', { name: 'Move What does it cost? down' }).click();
