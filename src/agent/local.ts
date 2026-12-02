@@ -1,7 +1,7 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { newId } from '@shared/ids';
 import type { LocalCheck, TokenUsage } from '@shared/api';
-import { checkLocalBaseURL, localContextWindow, localKeyProblem, localModelName, type LocalToolMode, type LocalURLCheck } from '@shared/local';
+import { checkLocalBaseURL, localContextWindow, localKeyProblem, localModelName, localModelNames, type LocalToolMode, type LocalURLCheck } from '@shared/local';
 import type { AdapterNote, AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelCapabilities, ModelErrorCode, ModelEvent, StopReason, ToolCall, ToolDefinition } from './types';
 import type { JsonSchema } from './strict-schema';
 import { redact } from './types';
@@ -1041,7 +1041,7 @@ export async function openLocalAdapter(
 export function listedProblem(r: { ok: boolean; models: string[]; message?: string }, model: string): string | null {
   if (!r.ok) return r.message ?? 'Could not reach the local server.';
   if (!r.models.length) return 'Connected, but the server has no models loaded.';
-  if (model && !r.models.includes(model)) return `Connected, but the server does not list ${localModelName(model)}. Choose one of its models.`;
+  if (model && !r.models.includes(model)) return `Connected, but the server does not list ${localModelNames([model, ...r.models]).get(model) ?? model}. Choose one of its models.`;
   return null;
 }
 

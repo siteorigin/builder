@@ -180,8 +180,9 @@ export function localModelNames(ids: readonly string[]): Map<string, string> {
         continue;
       }
       const folders = parts.slice(0, -1);
-      // The fewest trailing folders that no other path of the group shares; the whole ID when none do.
-      let shown = id;
+      // The fewest trailing folders that no other path of the group shares; its whole folder when every tail is shared
+      // ("/models" beside "/mnt/models").
+      let shown = `${name} (${id.trim().slice(0, id.trim().lastIndexOf(name)).replace(/[\\/]+$/, '') || id})`;
       for (let k = 1; k <= folders.length; k++) {
         const tail = folders.slice(-k).join('/');
         const clash = group.some((o) => o !== id && (modelPath(o)?.slice(0, -1).slice(-k).join('/') ?? null) === tail);
@@ -193,5 +194,9 @@ export function localModelNames(ids: readonly string[]): Map<string, string> {
       names.set(id, shown);
     }
   }
+  // A name made here could still read like another model's ("model.gguf (q4)" listed as it is): those show their ID.
+  const uses = new Map<string, number>();
+  for (const name of names.values()) uses.set(name, (uses.get(name) ?? 0) + 1);
+  for (const [id, name] of names) if ((uses.get(name) ?? 0) > 1 && name !== id) names.set(id, id);
   return names;
 }
