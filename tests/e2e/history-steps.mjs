@@ -24,8 +24,8 @@ const roots = async () => {
 };
 const settle = () => win.waitForTimeout(400);
 const history = win.getByRole('dialog', { name: 'History' });
-const rowFor = (label) => history.locator('.history-step', { has: win.locator('.grow', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });
-const focusedLabel = () => win.evaluate(() => document.activeElement?.closest('.history-step')?.querySelector('.grow')?.textContent ?? null);
+const rowFor = (label) => history.locator('.history-step', { has: win.locator('.history-step-label', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });
+const focusedLabel = () => win.evaluate(() => document.activeElement?.closest('.history-step')?.querySelector('.history-step-label')?.textContent ?? null);
 
 step('edits made with the editor’s own controls');
 const start = (await snapshot()).history.entries.length;
@@ -72,7 +72,7 @@ await win.keyboard.up('Enter');
 await settle();
 assert.equal((await snapshot()).revision, opened, 'the held key undoes nothing');
 assert.deepEqual((await snapshot()).history.entries.slice(start).map((e) => e.applied), [true, true, true, true]);
-const shown = await history.locator('.history-step .grow').allInnerTexts();
+const shown = await history.locator('.history-step .history-step-label').allInnerTexts();
 assert.deepEqual(shown.slice(0, 4), [...made].reverse(), 'the newest change comes first');
 const newest = rowFor('Delete Gallery on Home');
 assert.equal(await newest.getAttribute('aria-current'), 'step', 'the newest change is where History stands');
@@ -102,7 +102,7 @@ assert.deepEqual(back.history.entries.slice(start).map((e) => e.applied), [true,
 assert.deepEqual(await roots(), rootsDuplicated, 'the copy is back where it was made, before it moved');
 assert.match(await pageText(), /Stepped heading/, 'the older text edit stays');
 assert.equal(await focusedLabel(), 'Move Gallery down on Home', 'focus stays on the change chosen');
-await eventually(async () => assert.equal(await history.locator('.history-step[aria-current="step"] .grow').innerText(), 'Duplicate Gallery on Home', 'History now stands at the duplicate'));
+await eventually(async () => assert.equal(await history.locator('.history-step[aria-current="step"] .history-step-label').innerText(), 'Duplicate Gallery on Home', 'History now stands at the duplicate'));
 assert.equal(await rowFor('Move Gallery down on Home').getAttribute('aria-label'), 'Redo “Move Gallery down on Home”', 'the same row now offers to redo it');
 assert.equal(await history.getByRole('button', { name: 'Redo', exact: true }).isEnabled(), true, 'the footer’s Redo is there too');
 

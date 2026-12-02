@@ -251,8 +251,12 @@ describe('layout inspection readability checks', () => {
       <a href="/j/" ${so('dangling')} aria-labelledby="nope"></a>
       <a href="/k/" ${so('refimg')} aria-labelledby="refimg"></a><img id="refimg" alt="Home" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
       <a href="/l/" ${so('imglabel')}><img alt="" aria-label="Home" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a>
-      <a href="/m/" ${so('nested')}><span><b><img alt="Deep" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></b></span></a></nav>`);
-    expect(of(r, 'empty-link').map((i) => i.desc?.node).sort()).toEqual(['bare', 'dangling', 'emptyalt', 'hidden', 'hiddensvgtitle', 'hiddentext']);
+      <a href="/m/" ${so('nested')}><span><b><img alt="Deep" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></b></span></a>
+      <a href="/n/" ${so('cyclic')} id="loop-link" aria-labelledby="loop-label"></a>
+      <span id="loop-label" aria-labelledby="loop-link"></span>
+      <a href="/o/" ${so('cyclicnamed')} id="named-link" aria-labelledby="named-loop valid-label"></a>
+      <span id="named-loop" aria-labelledby="named-link"></span><span id="valid-label">Next page</span></nav>`);
+    expect(of(r, 'empty-link').map((i) => i.desc?.node).sort()).toEqual(['bare', 'cyclic', 'dangling', 'emptyalt', 'hidden', 'hiddensvgtitle', 'hiddentext']);
   }, 30000);
 
   it.skipIf(!browserInstalled)('keeps measuring through form controls that hide the form\'s own properties', async () => {

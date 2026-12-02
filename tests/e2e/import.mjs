@@ -172,6 +172,8 @@ assert.deepEqual([...imported].sort(), [...recordedFiles].sort(), 'the folder ho
 step('remove every unused image: the files stay, and the Assets panel says they are kept for Undo');
 await win.getByRole('button', { name: 'Assets', exact: true }).click();
 const storage = win.getByTestId('asset-storage');
+const breakdown = storage.getByRole('button', { name: /^Storage/ });
+if ((await breakdown.getAttribute('aria-expanded')) === 'false') await breakdown.click();
 await storage.getByText(`${FILES} files · ${mb(importedBytes)}`).waitFor({ timeout: 15000 });
 await win.getByRole('radio', { name: /^Unused/ }).click();
 await win.getByRole('button', { name: `Remove all ${PHOTOS}` }).click();
@@ -265,7 +267,7 @@ else assert.match(heicRow, /Can’t be added: it is a HEIC photo[^]*JPEG/, 'with
 assert.match(scanRow, /field-scan\.png[^]*PNG · 3,000 × 2,000[^]*web-sized copy instead: JPEG · 2,560 × 1,707/, 'the large PNG is offered a web-sized JPEG');
 assert.ok(await rows.filter({ hasText: 'field-scan.png' }).locator('input[type="checkbox"]').isChecked(), 'the web-sized copy is chosen by default');
 assert.match(await win.locator('.import-review-rest').innerText(), /One other file is added as it is/);
-assert.match(await rows.filter({ hasText: 'notes.unsupported' }).innerText(), /Can’t be added: only JPEG, PNG/, 'the unsupported file is named as one that can’t be added');
+assert.match(await rows.filter({ hasText: 'notes.unsupported' }).innerText(), /Can’t be added: it is not an image/, 'the unsupported file is named as one that can’t be added');
 // Nothing is written while the author decides.
 assert.deepEqual(Object.keys((await win.evaluate(() => window.builder.project.snapshot())).state.assets.assets).sort(), [...before].sort(), 'nothing is added before the author confirms');
 await win.locator('[data-testid="import-review-add"]').click();

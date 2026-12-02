@@ -308,17 +308,22 @@ const usableSlot = (def: ComponentDefinition, name: string): SlotDef | undefined
   return decl && !slotDeclProblem(decl) ? decl : undefined;
 };
 
-/** Where a block goes instead of the page's sections: the first theme section with a slot that takes it, as `componentId` and slot. */
+/** Where a block goes instead of the page's sections. Shop blocks and ordinary blocks each prefer their own context. */
 function slotHome(state: ProjectState, block: ComponentDefinition): { componentId: string; slot: string } | null {
+  let fallback: { componentId: string; slot: string } | null = null;
   for (const e of catalogueEntries(state.site.themeId)) {
     const d = sectionDefinition(state, e.componentId)?.def;
-    const slot = d && Object.keys(d.slots ?? {}).find((name) => {
+    if (!d) continue;
+    const slot = Object.keys(d.slots ?? {}).find((name) => {
       const decl = usableSlot(d, name);
       return !decl || (decl.max !== 0 && takesComponent(decl, block));
     });
-    if (slot) return { componentId: e.componentId, slot };
+    if (!slot) continue;
+    const home = { componentId: e.componentId, slot };
+    if ((d.category === 'commerce') === (block.category === 'commerce')) return home;
+    fallback ??= home;
   }
-  return null;
+  return fallback;
 }
 
 /** Why a block cannot be one of the page's sections, and the section slot that takes it instead. */
@@ -1479,6 +1484,11 @@ function formServiceNotes(def: ComponentDefinition, props: JsonSchema): JsonSche
   return { ...props, properties };
 }
 
+/** The focused catalogue can omit uninstalled shop designs while keeping the project's own placements editable. */
+export function shopComponentOffered(state: ProjectState, def: ComponentDefinition | undefined, offerShop: boolean): boolean {
+  return offerShop || def?.category !== 'commerce' || Object.hasOwn(state.components, def.id);
+}
+
 /** Tool schema for one project: each section is typed by its component, with closed props. */
 /** `only`: the route of the one page a run may build; the call then cannot link the page to a translation either. */
 /** `focused`: a small model's run, whose tool lists only what focusedListing keeps. */
@@ -1486,9 +1496,10 @@ function formServiceNotes(def: ComponentDefinition, props: JsonSchema): JsonSche
  * `blocks`: the request calls for blocks (see asksForBlocks), so each section with slots types the blocks they take. Only
  * then: the blocks' schemas are sent with every request, and a run that asks for none keeps that room for the rest.
  */
-export function upsertToolSchema(state: ProjectState, only?: string, focused = false, blocks = false): JsonSchema {
-  // A section that lists a collection's posts shows nothing until the project has a collection: it is offered from then.
-  const offered = (d: ComponentDefinition) => hasCollections(state) || !listsEntries(d);
+export function upsertToolSchema(state: ProjectState, only?: string, focused = false, blocks = false, offerShop = true): JsonSchema {
+  // A section that lists a collection's posts is offered once the project has a collection.
+  // Keep installed shop components addressable when the small tool set omits the rest of the shop catalogue.
+  const offered = (d: ComponentDefinition) => (hasCollections(state) || !listsEntries(d)) && shopComponentOffered(state, d, offerShop);
   const listed = (d: ComponentDefinition): ComponentDefinition[] => {
     const kept = focused ? focusedListing(state, d) : d;
     return kept ? [kept] : [];

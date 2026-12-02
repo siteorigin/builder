@@ -2644,8 +2644,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await browser.getByRole('button', { name: 'Up one folder' }).click();
     await expect.poll(() => browser.getByTestId('web-server-trail').innerText()).toBe('Home / public_html');
     await browser.getByRole('button', { name: 'Use public_html' }).click();
-    expect(await panel.getByLabel('Folder', { exact: true }).inputValue()).toBe('public_html');
+    const folder = panel.getByLabel('Folder', { exact: true });
+    expect(await folder.inputValue()).toBe('public_html');
     expect(await panel.getByTestId('web-server-browser').count()).toBe(0);
+    await folder.and(page.locator(':focus')).waitFor();
     const browses = await page.evaluate('window.__calls.filter((c) => c[0] === "browse").map((c) => c[1])');
     expect(browses).toEqual([
       { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: '.' },

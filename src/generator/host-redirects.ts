@@ -268,6 +268,16 @@ export function hostRuleMessages(state: ProjectState): string[] {
 }
 
 /**
+ * Builder's own files in a web server's target folder (src/main/hosting/web-server.ts), as mod_rewrite patterns
+ * relative to the folder the `.htaccess` is in, which is that folder: the upload record (`.siteorigin-publish.json`)
+ * and its `.part` and `.old` at the root, and each file's `.so-part` and `.so-old` beside it in any folder, named with
+ * the upload's 16-hex id, with any path info after them (a host with `AcceptPathInfo On` would serve the file for
+ * `/.siteorigin-publish.json/x`). The `.htaccess` answers them 404, so visitors can't list the site or the project through them.
+ */
+export const UPLOAD_RECORD_PATTERN = '^\\.siteorigin-publish\\.json(\\.(part|old))?(/|$)';
+export const UPLOAD_TEMP_PATTERN = '(^|/)\\.[^/]+\\.[0-9a-f]{16}\\.so-(part|old)(/|$)';
+
+/**
  * The site's `.htaccess` (see the top of this file), null for a Node.js server: its home page ahead of
  * an `index.php` left in the folder (an old WordPress site's, which Builder never deletes, #2659), its not-found page
  * as the 404 error document, under its sub-path when it has one, and a rule for each old address it keeps, in their
@@ -288,6 +298,10 @@ export function generateHtaccess(state: ProjectState): string | null {
     "# A parent folder's rewrite rules (an old WordPress site's, sending every missing address to its index.php) are not inherited here, so the line above answers.",
     '<IfModule mod_rewrite.c>',
     '  RewriteEngine On',
+    '',
+    "  # Builder's record of the files it uploaded here, and the temporary files an upload leaves while it runs, answer as addresses the website does not have.",
+    `  RewriteRule ${UPLOAD_RECORD_PATTERN} - [NC,R=404,L]`,
+    `  RewriteRule ${UPLOAD_TEMP_PATTERN} - [NC,R=404,L]`,
     '</IfModule>',
     '',
     siteNoindex(state.site) ? '# Baseline browser security and privacy headers for every response, the not-found page too, and the site hidden from search engines.' : '# Baseline browser security and privacy headers for every response, the not-found page too.',

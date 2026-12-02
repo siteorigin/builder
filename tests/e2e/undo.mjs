@@ -252,7 +252,7 @@ const headingField = await eventually(async () => {
   throw new Error('the inspector shows the heading in a text field');
 });
 await headingField.focus();
-await headingField.press('End');
+await headingField.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
 // One character: the field re-renders as it changes, which can split typing into several steps of its history.
 await headingField.pressSequentially('!');
 await textHistory('inspector field', headingField, () => value(headingField), 'Committed heading!', 'Committed heading');

@@ -994,32 +994,38 @@ const pressInWriterWhileTyping = (button) =>
   win.evaluate((name) => {
     const typing = !!document.activeElement?.closest('.seo-view .seo-settings');
     document.querySelector('.rail [data-rail="posts"]').click();
-    [...document.querySelectorAll('.post-writer-holder .post-bar button')].find((b) => b.textContent.trim() === name).click();
+    const bar = document.querySelector('.post-writer-holder .post-bar');
+    const action = name === 'Save draft'
+      ? bar.querySelector('.post-bar-more')
+      : [...bar.querySelectorAll('button')].find((b) => b.textContent.trim() === name);
+    if (!action) throw new Error(`No writer action for ${name}`);
+    action.click();
     return typing;
   }, button);
 // Save draft, pressed before anything saved the description typed in the view, keeps it.
 await viewField('Description').fill('Long nights at the wheel.');
 assert.equal(await pressInWriterWhileTyping('Save draft'), true, 'the description was still being typed in the view');
+await win.getByRole('menuitem', { name: 'Save draft', exact: true }).click();
 await eventually(async () => assert.equal((await entryNow('en_winter')).seo?.description, 'Long nights at the wheel.', 'Save draft keeps what was typed in the view'));
 await eventually(async () => assert.match(await toasts(), /Saved as a draft\./, 'and says it saved'));
 assert.notEqual((await entryNow('en_winter')).draft, false, 'the post is still a draft');
 await eventually(async () => assert.equal(await writerField('Description').inputValue(), 'Long nights at the wheel.', 'the writer shows the description'));
-// Publish post, pressed the same way, publishes the post with the title typed in the view.
+// The writer queues the post for the next website publish with the title typed in the SEO view.
 await rail('seo').click();
 await eventually(async () => assert.equal(await holder.isVisible(), true));
 await viewField('Search title').fill('Winter hours, shorter days');
-assert.equal(await pressInWriterWhileTyping('Publish post'), true, 'the title was still being typed in the view');
-// With no excerpt or featured image, Publish asks first (#3032); the title typed in the view is saved by then.
-const review = win.getByRole('dialog', { name: 'Publish this post as it is?' });
-await eventually(async () => assert.equal(await review.isVisible(), true, 'Publish reviews what is missing'), 20000);
+assert.equal(await pressInWriterWhileTyping('Add to next publish'), true, 'the title was still being typed in the view');
+// The review covers the missing excerpt and featured image, after the title typed in the SEO view is saved (#3032).
+const review = win.getByRole('dialog', { name: 'Add this post to the next publish?', exact: true });
+await eventually(async () => assert.equal(await review.isVisible(), true, 'the review reports what is missing'), 20000);
 assert.equal((await entryNow('en_winter')).seo.title, 'Winter hours, shorter days', 'the title was saved before the question');
-await review.getByRole('button', { name: 'Publish anyway' }).click();
-await eventually(async () => assert.equal((await entryNow('en_winter')).draft, false, 'Publish publishes the post'));
+await review.getByRole('button', { name: 'Add to next publish', exact: true }).click();
+await eventually(async () => assert.equal((await entryNow('en_winter')).draft, false, 'adding to the next publish takes the post out of drafts'));
 assert.equal((await entryNow('en_winter')).seo.title, 'Winter hours, shorter days', 'with the title typed in the view');
 // History names the step once it has recorded it, which can be just after the post itself changed.
 await eventually(async () => {
   const lastSteps = (await snapshot()).history.entries.filter((e) => e.applied).map((e) => e.label).slice(-2);
-  assert.deepEqual(lastSteps, ['Change post browser title', 'Publish post'], 'the view’s change is saved before the post is published');
+  assert.deepEqual(lastSteps, ['Change post browser title', 'Add post to next publish'], 'the view’s change is saved before the post is queued');
 });
 await eventually(async () => assert.equal(await writerField('Search title').inputValue(), 'Winter hours, shorter days'));
 // An address the view refused is still the post’s: Move to drafts waits, and says where to look.
@@ -1031,7 +1037,8 @@ await viewCanonical.press('Tab');
 await eventually(async () => assert.equal(await viewCanonical.getAttribute('aria-invalid'), 'true', 'the view keeps the address it refused'));
 await rail('posts').click();
 await eventually(async () => assert.equal(await writerHolder.isVisible(), true));
-await writerHolder.getByRole('button', { name: 'Move to drafts' }).click();
+await writerHolder.getByRole('button', { name: 'More post actions', exact: true }).click();
+await win.getByRole('menuitem', { name: /^Move to drafts/ }).click();
 await eventually(async () => assert.match(await toasts(), /Part of the post is not saved yet, so it stays as it is\. See its search settings in the SEO view\./, 'Move to drafts says where the unsaved text is'));
 assert.equal((await entryNow('en_winter')).draft, false, 'the post stays published');
 await rail('seo').click();
@@ -1042,7 +1049,8 @@ await eventually(async () => assert.equal(await viewCanonical.getAttribute('aria
 assert.equal(await viewCanonical.inputValue(), '');
 await rail('posts').click();
 await eventually(async () => assert.equal(await writerHolder.isVisible(), true));
-await writerHolder.getByRole('button', { name: 'Move to drafts' }).click();
+await writerHolder.getByRole('button', { name: 'More post actions', exact: true }).click();
+await win.getByRole('menuitem', { name: /^Move to drafts/ }).click();
 await eventually(async () => assert.notEqual((await entryNow('en_winter')).draft, false, 'then it moves to drafts'));
 assert.equal((await entryNow('en_winter')).seo.canonical, undefined, 'and no address was saved');
 // Its notices go before the next step looks at what is painted where the Preview pill sits, which is where they show.

@@ -77,7 +77,7 @@ await openInspector(win);
 const componentSection = inspector.getByRole('button', { name: /^Component\b/ });
 await componentSection.waitFor();
 if ((await componentSection.getAttribute('aria-expanded')) === 'false') await componentSection.click();
-await win.getByRole('button', { name: 'Edit everywhere…' }).click();
+await win.locator('#dock-panel-inspect [data-section="component"]').getByRole('button', { name: 'Edit everywhere…', exact: true }).click();
 await win.getByRole('dialog').getByRole('button', { name: /^Edit (everywhere|design)$/ }).click();
 await win.locator('.mode-band').waitFor();
 const row = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);

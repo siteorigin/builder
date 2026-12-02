@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { compile } from 'svelte/compiler';
+import { compile, compileModule } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -56,8 +56,10 @@ async function render(previews: Array<Map<string, string>>): Promise<Array<{ bod
           if (id === '$app/paths' || id === '$app/state' || id === '$app/navigation') return `\0${id}`;
           const from = importer ? at(importer) : null;
           if (from && id.startsWith('.')) {
-            const path = posix.join(posix.dirname(from.path), id);
-            if (previews[from.i].has(path)) return `${GEN}${from.i}:${path}`;
+            const specifier = posix.join(posix.dirname(from.path), id);
+            const files = previews[from.i];
+            const path = files.has(specifier) ? specifier : `${specifier}.ts`;
+            if (files.has(path)) return `${GEN}${from.i}:${path}`;
           }
           return null;
         },
@@ -70,7 +72,8 @@ async function render(previews: Array<Map<string, string>>): Promise<Array<{ bod
           if (!file) return null;
           if (file.path.endsWith('.css')) return { code: '', moduleType: 'js' };
           const source = previews[file.i].get(file.path)!;
-          if (!file.path.endsWith('.svelte')) return { code: source, moduleType: 'js' };
+          if (file.path.endsWith('.svelte.js')) return { code: compileModule(source, { filename: file.path, generate: 'server' }).js.code, moduleType: 'js' };
+          if (!file.path.endsWith('.svelte')) return { code: source, moduleType: file.path.endsWith('.ts') ? 'ts' : 'js' };
           const compiled = compile(source, { filename: file.path, generate: 'server', runes: true, css: 'external' });
           if (compiled.css?.code) scoped[file.i].push(compiled.css.code);
           return { code: compiled.js.code, moduleType: 'js' };

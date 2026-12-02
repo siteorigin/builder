@@ -278,7 +278,7 @@ try {
   assert.equal((await hosting('hostingStatus')).connections.find((c) => c.provider === 'cloudflare').connected, false, 'the token is forgotten');
   assert.equal(await panel.getByLabel('API token', { exact: true }).count(), 1, 'a token can be connected again');
   await eventually(async () => assert.match(await target.innerText(), /Connect Cloudflare below to publish to this site\./));
-  assert.equal(await target.getByRole('button', { name: /^Publish(?: again)?$/ }).getAttribute('aria-disabled'), 'true');
+  assert.equal(await target.getByRole('button', { name: /^Publish(?: again| changes)?$/ }).getAttribute('aria-disabled'), 'true');
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\nPublish to Cloudflare e2e passed');

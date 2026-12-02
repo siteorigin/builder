@@ -218,6 +218,16 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     expect(await modal()).toEqual({ kind: 'settings', tab: 'ai' });
   });
 
+  it('offers setup when the only other provider has an unchecked local address', async () => {
+    const alternatives = [hosted('openai', false), hosted('anthropic', false), local(true)];
+    await mount(alternatives, 'openai');
+    await page.getByRole('heading', { name: 'Connect an AI provider', exact: true }).waitFor();
+    expect(await page.getByRole('button', { name: 'Use a connected model', exact: true }).count()).toBe(0);
+    const connected: ProviderStatus[] = [...alternatives.slice(0, 2), { ...local(true), check: { ok: true } }];
+    await page.evaluate(`so.providers(${JSON.stringify(connected)})`);
+    await page.getByRole('heading', { name: 'Choose a connected model', exact: true }).waitFor();
+  });
+
   it('switches to a provider that is set up from the chat, while the one in use has no key', async () => {
     await mount([hosted('openai', false), hosted('anthropic', true), local(false)], 'openai');
     // Another provider is connected, so the empty chat leads with switching to it (#3077), and it opens the model menu.

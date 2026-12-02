@@ -102,7 +102,7 @@ try {
   await answered(asked + 2);
   assert.ok(sent(posts()[asked + 1]).includes('"code":"INVALID_ARGUMENT"'));
   assert.match(sent(posts()[asked + 1]), /No page has the ID, route or title \W*pg_nowhere/);
-  await eventually(async () => assert.equal(await win.locator('.ai-column-head .live').count(), 0), 30000);
+  await eventually(async () => assert.equal(await win.locator('.ai-column-head .col-status').count(), 0), 30000);
   assert.match(await title(), /Sofia Rossi/, 'the page shown stays');
   assert.ok(canvasAt('/team/staff/sofia/'));
   const last = await snapshot();

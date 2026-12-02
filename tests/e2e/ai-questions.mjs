@@ -64,7 +64,7 @@ try {
   assert.match(await win.locator('.canvas-notice.ai-run').innerText(), /question for you/);
   if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
   await card().getByText(audience.question).waitFor();
-  assert.equal(await win.locator('.ai-column-head .live').getAttribute('aria-label'), 'Waiting for your answer');
+  assert.equal(await win.locator('.ai-column-head .col-status').innerText(), 'Waiting for your answer');
   assert.equal(await win.locator('.chat .spinner').count(), 0, 'no spinner in the chat while it waits');
   assert.equal(await log().getAttribute('aria-busy'), null, 'the log is ready while the question waits for the author');
   const running = () => win.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations === Infinity).length);

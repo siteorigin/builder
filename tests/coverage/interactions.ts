@@ -2032,7 +2032,7 @@ export const INTERACTIONS: Interaction[] = [
     outcome: 'The zoom menu offers Fit to window and fixed levels with the current one checked; a level draws the preview at that scale and is remembered; in a zoomed-in interface Zoom moves into a labelled More menu',
     scenario: 'Blank and Business starters · none',
     proof: [
-      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface moves Zoom into a labelled More menu, and App settings stay in the App menu' },
+      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface combines Zoom and Preview colors, and App settings stay in the App menu' },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the preview width and zoom are remembered wherever they are chosen' }
     ]
   },
@@ -2262,7 +2262,7 @@ export const INTERACTIONS: Interaction[] = [
     outcome: 'Once the project publishes to a host the toolbar’s main action is Publish changes: one click (or ⇧⌘E, File › Publish Changes, the command menu) runs the dialog’s own checks and publishes to the bound site, its stages, Cancel publish and the live address with Open live site in a popover under the button; anything in the way opens the dialog at it instead and sends nothing; a failure says its message, with View details leading to the dialog at it; ⌘E still opens the dialog',
     scenario: 'Blank starter · fake Netlify (hosting test hook)',
     proof: [
-      { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'with a site chosen at Netlify, the main action is Publish changes, and the menu has it on ⇧⌘E' },
+      { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'with a site chosen at Netlify, Publish can send directly, and the menu offers the shortcut' },
       { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'one click publishes, saying its stages in the popover, without the dialog' },
       { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'a link to a draft stops it: the dialog opens at the link, and nothing is built or sent' },
       { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: '⇧⌘E publishes changes, and Cancel publish calls it off' },
@@ -2800,7 +2800,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'saved as a draft, previewed in the site' },
-      { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'back to writing from the canvas’s own Preview bar, backdated and published' },
+      { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'the queued post in the site preview' },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#393: posts published, one renamed after publishing, and a draft' },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#393: the website has the published posts, keeps the renamed one' },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#393: the sitemap under /studio lists each published post with the day it last changed, and no draft' },
@@ -3003,7 +3003,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'a click on her card selects the grid, which offers Team and each person it shows' },
-      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'the next click selects her card, and Edit Hannah Wells opens her in the writer' },
+      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'step into the grid and then her card, and Edit Hannah Wells opens her in the writer' },
       { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'Back to Home saves her, and finds her card selected, updated and in view' },
       { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'an edit that takes her out of the list returns to the Team section' },
       { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'a double-click on a card’s name types nothing there, and says where it is changed, with the way to it' },
@@ -3027,7 +3027,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/outcomes.mjs', kind: 'driver', step: 'a credential typed into Settings is kept out of the record' },
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'a credential entered through the actions never comes back, nor does a screenshot while it is known' },
       { test: 'tests/e2e/mcp.mjs', kind: 'driver', step: 'once a credential is known, no screenshot comes back, not even one taken before' },
-      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface moves Zoom into a labelled More menu, and App settings stay in the App menu' },
+      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface combines Zoom and Preview colors, and App settings stay in the App menu' },
       { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit', step: 'opens App settings, Version history and Save version from their menus' },
       { test: 'tests/unit/local-key-storage.test.ts', kind: 'unit' },
       { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'ends with Manage providers and keys, which opens the AI assistant settings' }

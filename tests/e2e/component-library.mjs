@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step, withTimeout, openAppSettings } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, withTimeout, openAppSettings, showRightPanel } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('component-library');
 const { app, win, errors } = await launch(WORK);
@@ -116,6 +116,7 @@ const held = win.locator('.held-request', { hasText: 'Create a component called 
 await held.waitFor();
 await held.getByRole('button', { name: 'Discard' }).click();
 await held.waitFor({ state: 'detached' });
+await showRightPanel(win, 'inspect');
 assert.deepEqual(await library(), {}, 'nothing is made');
 
 step('an Exhibitor card made from a group, and a second copy from Insert');
@@ -132,7 +133,7 @@ await win.locator('#dock-panel-inspect .insp-name h3', { hasText: 'Exhibitor car
 
 step('Make unique asks for a name: Cancel changes nothing, a chosen name is kept');
 await componentSection();
-await win.locator('#dock-panel-inspect').getByRole('button', { name: 'Make unique…' }).click();
+await win.locator('#dock-panel-inspect [data-section="component"]').getByRole('button', { name: 'Make unique…', exact: true }).click();
 const nameField = dialog.getByLabel('Name for the copy');
 assert.equal(await nameField.inputValue(), 'Exhibitor card (unique)', 'the dialog suggests a name');
 assert.equal(await nameField.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd)), 'Exhibitor card (unique)', 'the suggestion is selected, so typing replaces it');
@@ -151,7 +152,7 @@ await editedAndBack('Exhibitor card blue');
 step('accepting suggestions twice never stacks "(unique)"');
 for (const expected of ['Exhibitor card blue (unique)', 'Exhibitor card blue (unique 2)']) {
   await componentSection();
-  await win.locator('#dock-panel-inspect').getByRole('button', { name: 'Make unique…' }).click();
+  await win.locator('#dock-panel-inspect [data-section="component"]').getByRole('button', { name: 'Make unique…', exact: true }).click();
   assert.equal(await nameField.inputValue(), expected, 'the suggestion is numbered rather than stacked');
   await dialog.getByRole('button', { name: 'Make unique' }).click();
   await dialog.waitFor({ state: 'detached' });

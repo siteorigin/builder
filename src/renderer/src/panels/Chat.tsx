@@ -614,8 +614,8 @@ export function Chat() {
 
   const provider = providers.find((p) => p.id === settings?.ai.provider);
   const configured = !!provider?.configured;
-  /** Another provider is set up, which the model menu can switch to without Settings. */
-  const anyConfigured = providers.some((p) => p.configured);
+  /** A local address is available to try. Only a successful check makes it a connected alternative. */
+  const anyConnected = providers.some((p) => p.configured && (p.id !== 'local' || p.check?.ok));
   // The local server or model failed the last time anything asked it: Chat says so instead of offering starters.
   const notReady = configured && provider?.id === 'local' && provider.check && !provider.check.ok ? provider.check : null;
   const msgs = conversation?.messages ?? [];
@@ -2189,15 +2189,15 @@ export function Chat() {
             {!notReady && (
             <div className="chat-empty-head">
               <h3>
-                {!configured ? (anyConfigured && !draftFirst ? 'Choose a connected model' : 'Connect an AI provider') : askMode ? 'Ask how your site works' : 'Describe a change to your site'}
+                {!configured ? (anyConnected && !draftFirst ? 'Choose a connected model' : 'Connect an AI provider') : askMode ? 'Ask how your site works' : 'Describe a change to your site'}
               </h3>
-              <p>{!configured ? (anyConfigured && !draftFirst ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t connected. Another provider is.` : 'Then describe a change, or ask how your site works.') : askMode ? 'The AI answers without changing anything.' : 'You can undo anything the AI changes, like your own edits.'}</p>
+              <p>{!configured ? (anyConnected && !draftFirst ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t connected. Another provider is.` : 'Then describe a change, or ask how your site works.') : askMode ? 'The AI answers without changing anything.' : 'You can undo anything the AI changes, like your own edits.'}</p>
             </div>
             )}
             {!configured ? (
               <div className="chat-connect-start">
                 {/* Another provider may be set up already: switching to it is the way on, and leads; Settings follows. */}
-                {!draftFirst && anyConfigured ? (
+                {!draftFirst && anyConnected ? (
                   <>
                     {connectedModelButton(true)}
                     <button className="btn" onClick={openSettings}>
@@ -2894,7 +2894,7 @@ export function Chat() {
       {!configured && !asking && (
         msgs.length > 0 && (
           <div className="chat-connect">
-            {!draftFirst && anyConfigured ? (
+            {!draftFirst && anyConnected ? (
               <>
                 <span>{provider?.label ?? 'This conversation’s provider'} isn’t connected. Continue with a provider that is, or connect it again.</span>
                 <span className="chat-connect-actions">
@@ -3200,7 +3200,16 @@ function Reply({ m, recipient, latest = false, canCompose = false, children }: {
       <span className="reply-icon" aria-hidden="true">
         {head.icon}
       </span>
-      <span className="reply-label">{head.label}</span>
+      <span className="reply-label">
+        <span className="reply-outcome-label">{head.label}</span>
+        {steps.length > 0 && (
+          <>
+            <span aria-hidden="true"> · </span>
+            <span className="sr-only">, </span>
+            {steps.length} {steps.length === 1 ? 'step' : 'steps'}
+          </>
+        )}
+      </span>
     </>
   );
   return (
@@ -3216,19 +3225,7 @@ function Reply({ m, recipient, latest = false, canCompose = false, children }: {
       <div className="reply-foot turn-foot">
         {hasDetails ? (
           <button className="reply-toggle" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}>
-            <span className="reply-icon" aria-hidden="true">
-              {head.icon}
-            </span>
-            <span className="reply-label">
-              {head.label}
-              {steps.length > 0 && (
-                <>
-                  <span aria-hidden="true"> · </span>
-                  <span className="sr-only">, </span>
-                  {steps.length} {steps.length === 1 ? 'step' : 'steps'}
-                </>
-              )}
-            </span>
+            {label}
             <ChevronDown className="caret" aria-hidden="true" />
           </button>
         ) : (

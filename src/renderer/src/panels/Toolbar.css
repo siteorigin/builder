@@ -64,7 +64,7 @@
      slot's reserve beyond what its state needs; then the words of a state that needs the author. The page and the
      chevron never are: the switcher is never narrower than they are. */
   /* A width, not a basis: the group sizes itself from it. */
-  .save-slot { display: flex; flex: 0 1 auto; width: 128px; min-width: min-content; }
+  .save-slot { display: flex; flex: 0 1 auto; width: 124px; min-width: min-content; }
   /* A state that needs the author is wider than the reserve: the slot takes its width. */
   .save-slot:has(.save-state:is(.ask, .wait, .error)) { width: auto; }
   .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-crumbs { min-width: 150px; }

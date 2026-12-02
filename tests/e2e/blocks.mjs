@@ -153,6 +153,11 @@ assert.deepEqual(roots, [first, proof]);
 await inPage(col1).waitFor();
 await inPage(proof).waitFor();
 
+const blockNames = [
+  'Feature card', 'Stat card', 'Testimonial card', 'Callout box', 'Downloads', 'Key facts', 'Signup form',
+  'Compact video', 'Compact audio', 'Compact map', 'Compact embed',
+  'Collection filters', 'Product gallery', 'Variant selector', 'Product price', 'Add to cart'
+];
 step('Insert lists the theme blocks in a Blocks group, right after the column layouts');
 await openInsert();
 await blocksGroup.waitFor();
@@ -161,7 +166,7 @@ assert.equal(groups[groups.indexOf('columns') + 1], 'blocks', `the blocks follow
 assert.equal(await blocksGroup.locator('.insert-head').innerText(), 'Blocks');
 assert.deepEqual(
   await blocksGroup.locator('.insert-tile strong').allInnerTexts(),
-  ['Feature card', 'Stat card', 'Testimonial card', 'Callout box', 'Downloads', 'Key facts', 'Signup form', 'Compact video', 'Compact audio', 'Compact map', 'Compact embed'],
+  blockNames,
   'every block, in the theme’s order'
 );
 
@@ -190,7 +195,7 @@ await win.keyboard.press('Escape');
 await openPlus(addButton('inside', col2), () => pointIn(inPage(col2), 0.5, 0.5));
 /** What the list offers, by name, and the group each is listed under. */
 const offered = () => list.getByRole('option').evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.qi-name')?.textContent ?? '', group: el.dataset.group })));
-for (const name of ['Feature card', 'Stat card', 'Testimonial card', 'Callout box', 'Downloads', 'Key facts', 'Signup form', 'Compact video', 'Compact audio', 'Compact map', 'Compact embed'])
+for (const name of blockNames)
   assert.ok((await offered()).some((o) => o.name === name && o.group === 'Blocks'), `${name} is offered under Blocks`);
 assert.equal(await list.getByRole('group', { name: 'Blocks' }).count(), 1, 'under a Blocks heading');
 assert.equal((await offered()).some((o) => o.name.startsWith('Statistics')), false, 'sections are not offered inside a column');
@@ -267,9 +272,10 @@ await eventually(async () => assert.match(await win.locator('.tip .tip-state').i
 await win.mouse.move(5, 500, { steps: 6 });
 await win.locator('.tip').waitFor({ state: 'detached' });
 // A screen reader hears it too: the tile's description carries the reason as well as where it would go.
-assert.match(await blockTile('Stat card').evaluate((el) => (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')), /Can’t go there\. .*holds at most one item/);
+assert.match(await blockTile('Stat card').evaluate((el) => (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')), /Can’t go here\. .*holds at most one item/);
+assert.equal(await blockTile('Stat card').getAttribute('aria-disabled'), 'true');
 const testimonialAdded = await newest();
-await blockTile('Stat card').click();
+await blockTile('Stat card').click({ force: true });
 await win.waitForTimeout(500);
 assert.deepEqual((await home()).nodes[proof].slots.content, [held], 'nothing more in the slot');
 assert.equal((await newest()).id, testimonialAdded?.id, 'and no change');

@@ -509,6 +509,19 @@ export const WEB_SERVER_PROTOCOL_LABELS: Record<WebServerProtocol, string> = { s
 export const WEB_SERVER_DEFAULT_PORTS: Record<WebServerProtocol, number> = { sftp: 22, ftps: 21 };
 
 /**
+ * The web server form's Port, as a saved server opens in it: empty when the port is its protocol's default, so it shows
+ * as the placeholder and follows a change of protocol, as a new server's does (#3288).
+ */
+export const webServerPortField = (protocol: WebServerProtocol, port: number): string => (port === WEB_SERVER_DEFAULT_PORTS[protocol] ? '' : String(port));
+
+/**
+ * The form's Port once the protocol changes from `from` to `to` (#3288): the old protocol's default is cleared, to read
+ * as the new one's, and any other port stays as typed.
+ */
+export const webServerPortOnProtocol = (port: string, from: WebServerProtocol, to: WebServerProtocol): string =>
+  from !== to && port.trim() !== '' && Number(port.trim()) === WEB_SERVER_DEFAULT_PORTS[from] ? '' : port;
+
+/**
  * A folder on the author's own web server, as its target keeps it (#2659): where it is and who signs in there, never
  * the password or key, which are kept for the target alone in the user's own file (main/hosting/web-server-credentials.ts).
  */

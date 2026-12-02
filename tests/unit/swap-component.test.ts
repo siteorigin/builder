@@ -612,7 +612,12 @@ describe('instance.swapComponent', () => {
       ['Other blocks', 'block.video'],
       ['Other blocks', 'block.audio'],
       ['Other blocks', 'block.map'],
-      ['Other blocks', 'block.embed']
+      ['Other blocks', 'block.embed'],
+      ['Other blocks', 'shop.collection-filters'],
+      ['Other blocks', 'shop.product-gallery'],
+      ['Other blocks', 'shop.variant-selector'],
+      ['Other blocks', 'shop.price'],
+      ['Other blocks', 'shop.purchase']
     ]);
     expect(choices.some((c) => !c.group.endsWith('blocks') && c.group !== 'Your components')).toBe(false);
     // A section is offered sections, as before.

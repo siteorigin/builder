@@ -2764,6 +2764,9 @@ export class Orchestrator {
     const contentAsked = asksToFindText(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksToFindText(requestGate));
     /** The author asks for blocks in a section's slots (#2033): only then does the page tool type the blocks each slot takes. */
     const blockAsked = asksForBlocks(gateText, session.state) || (CONTINUE.test(gateText) && !!requestGate && asksForBlocks(requestGate, session.state));
+    // Shop section schemas take room in a small model's request. New stores can still ask for them directly.
+    const shopWords = /\b(?:shop(?:ify)?|storefront|products?|cart|checkout|online store|collection filters)\b/i;
+    const shopAsked = shopWords.test(gateText) || (CONTINUE.test(gateText) && !!requestGate && shopWords.test(requestGate));
     /** A request about the site's own API endpoints (#1974): only then is a run offered their tools. */
     const endpointAsked = asksForEndpoint(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForEndpoint(requestGate));
     /** A request about the site's shop (#3222): only then is a run offered the Shopify tools. */
@@ -3060,6 +3063,7 @@ export class Orchestrator {
         ...(performanceAsked ? { performanceRequest: true } : {}),
         ...(contentAsked ? { contentRequest: true } : {}),
         ...(blockAsked ? { blockRequest: true } : {}),
+        ...(shopAsked ? { shopRequest: true } : {}),
         ...(endpointHost ? { endpoints: true } : {}),
         ...(endpointAsked ? { endpointRequest: true } : {}),
         ...(shopifyHost ? { shopify: true } : {}),
@@ -3186,7 +3190,8 @@ export class Orchestrator {
     const mentioned = !!ctx?.mentions?.length;
     // A grammar-constrained edit with the selection's own tools is not told how operations it does not have would do it.
     const selection = ctx ? describeSelection(readState(), ctx.selection, { operations: !(constrainedJson && current.focused && !ask), texts: partTexts }) : null;
-    const examples = authority.kind === 'site' && !ask ? retrieveExamples(session.state, userMsg.text, 3, current.focused).map(exampleSection) : [];
+    const offerShop = !current.focused || shopAsked || !!session.state.site.shopify;
+    const examples = authority.kind === 'site' && !ask ? retrieveExamples(session.state, userMsg.text, 3, current.focused, offerShop).map(exampleSection) : [];
     // A component request, with the tool that builds one whole, starts from a worked call or two of that tool.
     const blueprints = current.tools.some((t) => t.name === 'upsert_managed_component') && (componentTask || asksForComponent(requestText)) ? retrieveBlueprints(session.state, requestText).map(blueprintSection) : [];
     /** How the context is written: a grammar-constrained local model reads every byte before its first token, so no indentation for it. */

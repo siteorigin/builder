@@ -34,18 +34,24 @@ const openTerms = async () => {
   await manager.waitFor();
 };
 
-step('three posts: two published, one a draft');
+const unfiled = ['Summer workshops', 'Open studio notes', 'Membership news'];
+const newestFirst = ['Studio plans', 'New kiln', 'Glaze night', ...unfiled];
+step('six posts, enough to show the sidebar filters');
 await apply(
   [
     { type: 'collection.create', collectionId: 'posts' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false, body: ['A bigger kiln.'] },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_glaze', title: 'Glaze night', publishedAt: '2026-03-10', draft: false, body: ['Mix your own.'] },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_plans', title: 'Studio plans', publishedAt: '2026-05-01', body: ['Not yet.'] }
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_plans', title: 'Studio plans', publishedAt: '2026-05-01', body: ['Not yet.'] },
+    ...unfiled.map((title, index) => ({
+      type: 'entry.create', collectionId: 'posts', entryId: `en_unfiled${index}`, title,
+      publishedAt: `2026-02-0${3 - index}`, draft: true
+    }))
   ],
   'Start the blog'
 );
 await win.locator('.rail [aria-label="Content"]').click();
-await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln', 'Glaze night'], 'the list shows every post, newest first'));
+await eventually(async () => assert.deepEqual(await titles(), newestFirst, 'the list shows every post, newest first'));
 
 step('categories and tags added in the manager');
 await openTerms();
@@ -77,7 +83,10 @@ await writerTags.getByLabel('Add a tag to this post').press('Enter');
 await eventually(() => assert.deepEqual(entryFile('en_kiln').terms, { categories: ['studio-news'], tags: ['glaze', 'firing'] }, 'and under both tags, the new one added on the way'));
 await eventually(async () => assert.equal(await writerTags.getByLabel('Firing').isChecked(), true, 'the new tag is ticked'));
 assert.equal(collectionFile().taxonomies.tags.terms.firing.label, 'Firing');
-await eventually(async () => assert.match(await win.locator('.post-details:not(.post-seo, .post-translations) .section-head').innerText(), /Studio news$/, 'the details name its category'));
+const detailsHeading = win.locator('[data-section="post-details"] .section-head');
+await detailsHeading.click();
+await eventually(async () => assert.match(await detailsHeading.locator('.scope').innerText(), /Studio news$/, 'the collapsed details name its category'));
+await detailsHeading.click();
 await win.screenshot({ path: join(SHOTS, 'post-taxonomy-writer.png') });
 await writerTags.getByLabel('Glaze').uncheck();
 await eventually(() => assert.deepEqual(entryFile('en_kiln').terms, { categories: ['studio-news'], tags: ['firing'] }, 'unticking takes the post out of the tag'));
@@ -123,7 +132,7 @@ await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', '
 await byCategory.selectOption({ label: 'Craft' });
 await eventually(async () => assert.deepEqual(await titles(), ['Glaze night'], 'another category narrows to its posts'));
 await byCategory.selectOption({ label: 'All categories and tags' });
-await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln', 'Glaze night']));
+await eventually(async () => assert.deepEqual(await titles(), newestFirst));
 await byCategory.selectOption({ label: 'Studio news' });
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln']));
 await win.screenshot({ path: join(SHOTS, 'post-taxonomy-filtered.png') });
@@ -157,7 +166,7 @@ await eventually(() => {
 assert.equal((await snapshot()).state.pages[home].nodes[gridId].props.category, 'Studio news', 'the list chooses it as it did');
 // The filter on a category Undo took away shows every post again.
 await eventually(async () => assert.equal(await byCategory.inputValue(), '', 'the filter lets go of the category Undo took away'));
-await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln', 'Glaze night']));
+await eventually(async () => assert.deepEqual(await titles(), newestFirst));
 assert.equal((await win.evaluate(() => window.builder.project.redo())).ok, true);
 await eventually(() => {
   assert.deepEqual(Object.keys(categories()), ['workshop-news', 'craft']);

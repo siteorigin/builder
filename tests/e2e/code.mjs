@@ -241,6 +241,9 @@ await eventually(async () => assert.equal(await saveButton.isDisabled(), true, '
 const label = win.getByLabel('prop1 label');
 const savedLabel = await label.inputValue();
 await label.fill('Abandoned');
+// Move away from the Save tooltip before exercising Escape within the field.
+await win.mouse.move(2, 2);
+await win.locator('.tip').waitFor({ state: 'hidden' });
 // Escape reverts and leaves the field, and only that: the dialog stays open, with nothing lost. The field
 // itself spends the key (the dialog's own check reads it), whatever wraps it, so this records the event.
 await win.evaluate(() => {

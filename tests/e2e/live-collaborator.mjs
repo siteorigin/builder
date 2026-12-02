@@ -214,9 +214,9 @@ try {
   const history = hw.getByRole('dialog', { name: 'History' });
   await history.waitFor();
   const row = history.locator('.history-step', { has: hw.locator(`[id="history-meta-${made.entry.id}"]`) });
-  assert.equal(await row.locator('.grow').innerText(), made.entry.label);
-  await eventually(async () => assert.match(await row.locator('.history-step-meta').innerText(), /Ann \(guest\)/, 'the History row says the collaborator made it'));
-  assert.match(await row.locator('.sr-only').innerText(), /^By Ann, a guest/);
+  assert.equal(await row.locator('.history-step-label').innerText(), made.entry.label);
+  await eventually(async () => assert.match(await row.locator('.history-step-when').innerText(), /Ann \(guest\)/, 'the History row says the collaborator made it'));
+  assert.match(await row.locator('.sr-only').innerText(), /^by Ann, a guest/);
   await hw.screenshot({ path: join(SHOTS, 'live-collaborator-history.png') });
   await hw.keyboard.press('Escape');
   await history.waitFor({ state: 'detached' });

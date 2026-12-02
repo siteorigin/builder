@@ -81,7 +81,7 @@ try {
   await scopeIs('Wholesale');
   await win.keyboard.type('Cafés and restaurants can order daily.');
   assert.equal(await composer().inputValue(), 'Cafés and restaurants can order daily.', 'the copy goes straight into the box');
-  await win.getByRole('button', { name: 'Connect an AI provider' }).waitFor();
+  await win.getByRole('button', { name: 'Connect a provider', exact: true }).waitFor();
   await composer().fill('');
 
   step('with a provider connected, Write with AI focuses the message box about the empty page');
@@ -98,7 +98,7 @@ try {
   await scopeIs('Wholesale');
   await win.keyboard.type('Order by 4pm');
   assert.equal(await composer().inputValue(), 'Order by 4pm');
-  assert.equal(await win.getByRole('button', { name: 'Connect an AI provider' }).count(), 0, 'the provider is connected now');
+  assert.equal(await win.getByRole('button', { name: 'Connect a provider', exact: true }).count(), 0, 'the provider is connected now');
   await composer().fill('');
 
   step('a page with only its introduction offers Write with AI in the strip');

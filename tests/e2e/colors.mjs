@@ -235,7 +235,7 @@ await eventually(async () => assert.equal(await win.evaluate(() => document.acti
 await eventually(async () => assert.match(await pairRow('Button text').innerText(), /17\.86:1\s+Readable/, 'the button is readable at rest'));
 assert.match(await pairRow('Button text on hover').innerText(), /1\.63:1\s+Needs 4\.5:1/, 'and the cost to the hover state is shown, not hidden');
 assert.match(await basics().innerText(), /Brand \(strong\)/, 'with the other color to change for it named');
-await eventually(async () => assert.match(await colorRow('Brand (strong)').innerText(), /Button text on hover is hard to read/, 'the hover color\'s own row carries the hover flag'));
+await eventually(async () => assert.match(await colorRow('Brand (strong)').innerText(), /Hard to read in \d+ places\. Worst: .*button text on hover/i, 'the hover color\'s own row carries the hover flag'));
 await eventually(async () => assert.deepEqual(await colorsOf(headerCta), { color: 'rgb(20, 24, 26)', background: 'rgb(255, 255, 255)' }, 'the header button in the preview now reads'), 20000);
 // The editor's overlay catches the pointer, so a real hover is out of reach; the :hover rule paints --so-btn-bg-hover, which is the color the hover ratio is measured on.
 await eventually(async () => assert.equal(await headerCta.evaluate((el) => getComputedStyle(el).getPropertyValue('--so-btn-bg-hover').trim()), '#16443a', 'the preview button hovers to the color the hover ratio is measured on'), 20000);
@@ -321,15 +321,20 @@ await eventually(async () => assert.equal((await customValue('text.custom-callou
 step('a palette made from the brand previews without saving, applies in one step, and one undo puts every color back');
 const colorsHead = section('Colors').locator('button.section-head');
 if ((await colorsHead.getAttribute('aria-expanded')) !== 'true') await colorsHead.click();
-const harmony = section('Colors').locator('.ss-harmony');
+const palette = section('Colors').getByTestId('ss-harmony-fold');
+if ((await palette.getAttribute('open')) === null) await palette.getByText('Make a palette from brand', { exact: true }).click();
+const harmony = palette.locator('.ss-harmony');
 await harmony.waitFor();
+await harmony.getByText('Colors in this palette', { exact: true }).click();
+const proposedColors = harmony.getByRole('list', { name: 'Proposed colors', exact: true });
+await proposedColors.waitFor();
 const overrides = () => win.evaluate(async () => (await window.builder.project.snapshot()).state.tokens.overrides);
 const pageBackground = () => frame.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor);
 const rgbOf = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
 const beforePalette = await overrides();
 const beforeBackground = await pageBackground();
 const atRest = await settled();
-const chips = async () => Object.fromEntries(await harmony.locator('.ss-harmony-chips li').evaluateAll((els) => els.map((el) => [el.dataset.role, el.dataset.value])));
+const chips = async () => Object.fromEntries(await proposedColors.getByRole('listitem').evaluateAll((els) => els.map((el) => [el.dataset.role, el.dataset.value])));
 const drawnPage = () => harmony.locator('.ss-harmony-preview').evaluate((el) => getComputedStyle(el).backgroundColor);
 assert.equal(await harmony.getByRole('radio', { name: 'Neutral', exact: true }).getAttribute('aria-checked'), 'true', 'Neutral is offered first');
 const neutral = await chips();

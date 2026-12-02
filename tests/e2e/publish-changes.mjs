@@ -3,7 +3,7 @@
 // Netlify the test stands in for the provider (src/main/hosting/test-hook.ts), with its stages, Cancel publish and the
 // receipt in a popover under the button. Something in the way (a link to a draft) opens the Publish dialog at it
 // instead, a failure leads to the dialog with View details, ⌘E still opens the dialog, and ⇧⌘E publishes changes. Once
-// the site is up to date, the main action reads Published (#2898).
+// the site is up to date, the Live state is the only publishing control (#2898).
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { MOD, createProject, desktopCursor, desktopIntents, eventually, launch, menuItem, scratch, step, withTimeout } from './harness.mjs';
@@ -69,11 +69,12 @@ try {
   await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
   await dialog.waitFor({ state: 'hidden' });
 
-  step('with a site chosen at Netlify, the main action is Publish changes, and the menu has it on ⇧⌘E');
+  step('with a site chosen at Netlify, Publish can send directly, and the menu offers the shortcut');
   assert.equal((await hosting('hostingConnect', 'netlify', TOKEN)).ok, true, 'Netlify connects');
   const bound = await hosting('hostingSetBinding', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'studio-archive', mode: 'static' });
   assert.equal(bound.ok, true, 'the site is chosen');
-  await eventually(async () => assert.equal((await button.innerText()).trim(), 'Publish changes'));
+  await eventually(async () => assert.equal(await button.getAttribute('data-one-click'), 'true', 'the binding enables one-click publishing'));
+  assert.equal((await button.innerText()).trim(), 'Publish', 'the site has never been published');
   assert.equal(await button.getAttribute('aria-haspopup'), 'dialog');
   const menu = await menuItem(app, 'File', 'Publish Changes');
   assert.ok(menu, 'File › Publish Changes');
@@ -86,19 +87,23 @@ try {
   await button.click();
   await popover.waitFor();
   await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), BUILD, 500), BUILD + 10000, 'The first publish');
-  await eventually(async () => assert.match(await win.getByTestId('publish-popover-stage').innerText(), /Uploading to .*Netlify…/));
+  await eventually(async () => {
+    const progress = await win.getByTestId('publish-popover-stage').innerText();
+    assert.match(progress, /Uploading files…/);
+    assert.match(progress, /\b1 of \d+ files? sent\b/);
+  });
   assert.equal((await button.innerText()).trim(), 'Publishing…');
   assert.equal(await dialog.count(), 0, 'the dialog never opened');
   await release();
   await eventually(async () => assert.equal(await popover.getAttribute('data-outcome'), 'live'), 60000);
-  assert.match(await popover.innerText(), /Your changes are live\./);
+  assert.match(await popover.innerText(), /Your changes are live/);
   assert.equal(await popover.getByTestId('publish-receipt-url').innerText(), LIVE);
   assert.equal((await fake()).deploys, 1, 'one deployment went live');
   const mark = await desktopCursor(app);
-  await popover.getByRole('button', { name: 'View website' }).click();
+  await popover.getByRole('button', { name: 'Open live site' }).click();
   await eventually(async () => assert.deepEqual((await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external').map((x) => x.target), [LIVE], 'the live site opens in the browser'));
   await eventually(async () => assert.equal(await toolbar.getByTestId('publish-state').getAttribute('data-state'), 'live'), 30000);
-  await eventually(async () => assert.equal((await button.innerText()).trim(), 'Published'));
+  await button.waitFor({ state: 'detached' });
   await win.keyboard.press('Escape');
   await popover.waitFor({ state: 'hidden' });
 
@@ -118,6 +123,7 @@ try {
     { type: 'instance.setProp', owner, nodeId: 'n_plan', prop: 'primaryLink', value: { type: 'page', target: 'pg_plan' } }
   ]);
   await eventually(async () => assert.equal(await toolbar.getByTestId('publish-state').getAttribute('data-state'), 'changes'));
+  assert.equal((await button.innerText()).trim(), 'Publish changes', 'the website has edits to publish');
   const uploads = (await fake()).uploads;
   await button.click();
   await dialog.waitFor();

@@ -3,7 +3,7 @@ import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { catalogueComponent, getTheme } from '@catalogue/index';
 import type { AiExample } from '@catalogue/pack';
 import { declaredTokens } from '@engine/tokens';
-import { checkProps, chooseVariants, focusedListing, type FieldIssue } from './macros';
+import { checkProps, chooseVariants, focusedListing, shopComponentOffered, type FieldIssue } from './macros';
 import type { ManagedComponentArgs } from './managed-component';
 import { hasCollections, listsEntries } from '@shared/entry-feed';
 
@@ -28,14 +28,14 @@ export function checkExample(state: ProjectState, ex: AiExample, focused = false
 const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]+/g) ?? []);
 
 /** The most relevant valid examples for a request, at most one per component; `focused` keeps those a small model's page tool can send. */
-export function retrieveExamples(state: ProjectState, request: string, limit = 3, focused = false): AiExample[] {
+export function retrieveExamples(state: ProjectState, request: string, limit = 3, focused = false, offerShop = true): AiExample[] {
   const asked = words(request);
   return (getTheme(state.site.themeId).aiProfile.examples ?? [])
     .map((ex, order) => ({ ex, order, score: ex.keywords.reduce((n, k) => n + (asked.has(k) ? 1 : 0), 0) }))
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || a.order - b.order)
     .filter((x, i, all) => all.findIndex((y) => y.ex.componentId === x.ex.componentId) === i)
-    .filter((x) => !checkExample(state, x.ex, focused).length)
+    .filter((x) => shopComponentOffered(state, catalogueComponent(state.site.themeId, x.ex.componentId), offerShop) && !checkExample(state, x.ex, focused).length)
     // A section that lists posts is suggested once the project has a collection, as the page tool offers it.
     .filter((x) => hasCollections(state) || !listsEntries(catalogueComponent(state.site.themeId, x.ex.componentId) ?? { properties: {} }))
     .slice(0, limit)

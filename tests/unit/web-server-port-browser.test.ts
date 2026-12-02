@@ -1,0 +1,123 @@
+/**
+ * The real web server form in a real browser (#3288): a saved SFTP server on port 22, opened with Change and switched to
+ * FTPS, reads port 21 rather than keeping SSH's 22, while a port the author chose stays as typed.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { HostingBinding, WebServerFolder } from '@shared/hosting';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://web-server-port.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { WebServerPanel } from ${src('renderer/src/panels/WebServerPanel')};`,
+  "window.panel = (binding) => flushSync(() => createRoot(document.getElementById('root')).render(h(WebServerPanel, { binding, mode: 'static', disabled: false, refresh: async () => {}, hold: () => () => {}, setWorking: () => {} })));"
+].join('\n');
+
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: () => (path === 'on' ? () => {} : Promise.resolve(undefined))
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'web-server-port',
+        enforce: 'pre',
+        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The web server panel did not bundle');
+  return chunk.code;
+}
+
+const binding = (server: Partial<WebServerFolder>): HostingBinding =>
+  ({
+    provider: 'web-server',
+    kind: 'folder',
+    id: 'b1',
+    connectionId: 'c1',
+    receipt: null,
+    replaces: null,
+    server: { protocol: 'sftp', host: 'example.com', port: 22, username: 'me', folder: 'public_html', publicUrl: 'https://example.com', auth: 'password', trustedFingerprint: null, ...server }
+  }) as unknown as HostingBinding;
+
+describe.skipIf(!browserInstalled)('the web server form’s Port follows the protocol (#3288)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let page: Page;
+  let errors: string[];
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  beforeEach(async () => {
+    page = await browser.newPage();
+    page.setDefaultTimeout(5_000);
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+    );
+    await page.goto(`${SITE}/`);
+  });
+  afterEach(async () => {
+    await page?.close();
+    expect(errors).toEqual([]);
+  });
+
+  /** Open the saved server with Change, and the Port field. */
+  const change = async (server: Partial<WebServerFolder>) => {
+    await page.evaluate((b) => (globalThis as unknown as { panel(b: unknown): void }).panel(b), binding(server) as unknown);
+    await page.getByRole('button', { name: 'Change', exact: true }).click();
+    return page.getByLabel('Port', { exact: true });
+  };
+  const shown = async (port: ReturnType<Page['getByLabel']>) => ({ value: await port.inputValue(), placeholder: await port.getAttribute('placeholder') });
+
+  it('moves a saved SFTP server on 22 to 21 when FTPS is chosen, and back', async () => {
+    const port = await change({ protocol: 'sftp', port: 22 });
+    expect(await shown(port)).toEqual({ value: '', placeholder: '22' });
+    await page.getByRole('radio', { name: 'FTPS', exact: true }).click();
+    expect(await shown(port)).toEqual({ value: '', placeholder: '21' });
+    await page.getByRole('radio', { name: 'SFTP', exact: true }).click();
+    expect(await shown(port)).toEqual({ value: '', placeholder: '22' });
+  });
+
+  it("clears SFTP's 22 typed by hand when FTPS is chosen", async () => {
+    const port = await change({ protocol: 'sftp', port: 2222 });
+    await port.fill('22');
+    await page.getByRole('radio', { name: 'FTPS', exact: true }).click();
+    expect(await shown(port)).toEqual({ value: '', placeholder: '21' });
+  });
+
+  it('keeps a port the author chose through a change of protocol', async () => {
+    const port = await change({ protocol: 'sftp', port: 2222 });
+    expect(await shown(port)).toEqual({ value: '2222', placeholder: '22' });
+    await page.getByRole('radio', { name: 'FTPS', exact: true }).click();
+    expect(await shown(port)).toEqual({ value: '2222', placeholder: '21' });
+  });
+});

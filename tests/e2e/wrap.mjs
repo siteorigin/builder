@@ -84,7 +84,8 @@ await row(call).click({ modifiers: ['Shift'] });
 await eventually(async () => assert.deepEqual(await selected(), [book, call], 'both buttons are selected together'));
 const applied = (await history()).length;
 await row(call).click({ button: 'right' });
-await menu.getByRole('menuitem', { name: 'Wrap in Row' }).click();
+await menu.getByRole('menuitem', { name: 'Wrap in…', exact: true }).click();
+await menu.getByRole('menuitem', { name: 'Row', exact: true }).click();
 let rowId;
 await eventually(async () => {
   const c = await content();
