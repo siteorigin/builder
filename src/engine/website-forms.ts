@@ -110,10 +110,10 @@ export function sendsNowhereOn(f: Pick<WebsiteForm, 'def' | 'props'>, provider: 
 /**
  * Under a form's Form service menu: why its service can't work on the host the site publishes to (`provider`, the
  * project's bound host), decided as hostFormNotes decides its publish note. Undefined with no host, on Netlify, or for
- * any other service. `props` are the placement's own values.
+ * any other service, or a form whose code doesn't read its service the theme's way. `props` are the placement's own values.
  */
 export function formServiceHostWarning(f: Pick<WebsiteForm, 'def' | 'props'>, provider: string | null | undefined): string | undefined {
-  if (!provider || !sendsNowhereOn(f, provider)) return undefined;
+  if (!provider || !readsFormServices(f.def) || !sendsNowhereOn(f, provider)) return undefined;
   return `This site publishes to ${hostInSentence(provider)}. Netlify Forms can’t receive messages here, so visitors’ messages won’t reach you. Choose another form service.`;
 }
 

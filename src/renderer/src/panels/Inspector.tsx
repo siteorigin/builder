@@ -1540,7 +1540,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   // A contact form shows only the setting its service needs.
   const service = formServiceSetup(def, node.props, state.site);
   // Netlify Forms chosen for a site that publishes elsewhere: said under the menu, as the publish checks say it.
-  const hostWarning = isFormDefinition(def) ? formServiceHostWarning({ def, props: node.props }, host) : undefined;
+  const hostWarning = formServiceHostWarning({ def, props: node.props }, host);
   // Settings that change nothing as the others stand are left out, keeping their values for a switch back: a contact
   // form's unused services, a header's logo size without a logo, an embed's height with an aspect ratio, a video's
   // playback unless it is a file (#2176).
