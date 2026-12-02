@@ -19,6 +19,7 @@ import { assetLabels, sortAssets } from '@shared/asset-order';
 import { backFromContent, backLabel } from '../lib/collection-jumps';
 import { api, applyOps, applyWith, claimRefusals, commitIfUnchanged, commitOps, confirmDialog, getConfirm, onConfirmChange, tentativeCommit, getState, markDraft, projectHistory, setState, toast, toggleFocusWriting, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
 import { focusWritingShown } from '../lib/focus-writing';
+import { holdingWriterPlace } from '../lib/writer-place';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow } from '../components/ui';
 import { guestHeld, shellRole } from '../lib/remote-session';
@@ -1788,8 +1789,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                     if (document.activeElement?.closest('.post-writer-holder')) e.preventDefault();
                   }}
                   onClick={() => {
+                    let on = false;
+                    holdingWriterPlace(() => (on = toggleFocusWriting()));
                     // Focus in a panel that goes out of sight comes here, never left inside a hidden pane.
-                    if (toggleFocusWriting() && !document.activeElement?.closest('.post-writer-holder')) focusToggle.current?.focus();
+                    if (on && !document.activeElement?.closest('.post-writer-holder')) focusToggle.current?.focus();
                   }}
                 >
                   {focusing ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />} Focus writing

@@ -13,6 +13,7 @@ import { entryRoute } from '@shared/collections';
 import { saveOpenPost } from './lib/post-draft';
 import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from './lib/workspace';
 import { focusWritingShown } from './lib/focus-writing';
+import { holdingWriterPlace } from './lib/writer-place';
 import { waitingPreview } from './lib/posts';
 import { followSmallWindowEdits } from './lib/small-window-pages';
 import { entryNounLower, inSentence } from './lib/content';
@@ -709,7 +710,7 @@ export function Editor() {
       // putting its saved text back, a popover or menu (above), a dialog (above).
       if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && !getState().modal && focusWritingShown(getState()) && (e.target as Element | null)?.closest?.('.post-writer-holder')) {
         e.preventDefault();
-        setState({ focusWriting: null });
+        holdingWriterPlace(() => setState({ focusWriting: null }));
         return;
       }
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
