@@ -8,6 +8,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { MAX_URL_IMAGES, type UrlImage } from '@shared/api';
 import { AdapterError } from './sources/registry';
 import { imageAddressProblem } from './sources/protocol';
@@ -32,6 +33,11 @@ const MAX_FILE_BYTES = 25 * MB;
 
 const NOT_A_PICTURE = 'This is not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image.';
 const LOCAL = 'This address leads to this computer or the local network, which images are never imported from.';
+/**
+ * How long an SVG may take to check. One made to be slow to read would hold the whole app, here and again when the
+ * importer reads it, so it is stopped (the limit reaches into a regular expression still running) and refused.
+ */
+const SVG_CHECK_MS = 1000;
 /** An SVG's root, after any declaration, comment or doctype: how one is known where its server gives another type. */
 const SVG_ROOT = /^\uFEFF?\s*(?:<[?!][^>]*>\s*)*<svg[\s/>]/i;
 /**
@@ -80,8 +86,9 @@ function pictureIn(bytes: Buffer, mime: string, url: string): { ext: string } | 
     if (mime !== 'image/svg+xml' && !named && !SVG_ROOT.test(bytes.toString('utf8', 0, 4096))) return { problem: NOT_A_PICTURE };
     if (bytes.length > MAX_FILE_BYTES) return { problem: tooLarge(MAX_FILE_BYTES) };
     try {
-      sanitizeSvg(bytes);
+      runInNewContext('check()', { check: () => void sanitizeSvg(bytes) }, { timeout: SVG_CHECK_MS });
     } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') return { problem: 'This SVG is too complex to import.' };
       return { problem: `This SVG can’t be imported: ${(e as Error).message.replace(/\.$/, '')}.` };
     }
     return { ext: '.svg' };

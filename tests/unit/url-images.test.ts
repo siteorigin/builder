@@ -159,6 +159,8 @@ describe('the images downloaded', () => {
     // Files made to be slow to read are refused at once: doctypes never closed, and a HEIF box that claims millions of brands.
     const started = Date.now();
     expect(await problemOf(url, { [url]: { type: 'image/svg+xml', body: text('<!DOCTYPE'.repeat(300_000)) } })).toMatch(/SVG can’t be imported: it is incomplete/);
+    const slow = SVG.replace('<path ', `<path style="fill:x${' '.repeat(600_000)}x" `);
+    expect(await problemOf(url, { [url]: { type: 'image/svg+xml', body: text(slow) } })).toBe('This SVG is too complex to import.');
     const heif = new Uint8Array(32 * 1024 * 1024);
     heif.set([2, 0, 0, 0, ...text('ftypheic')]);
     expect(await problemOf(url, { [url]: { type: 'image/heic', body: heif } })).toMatch(/incomplete|damaged/);
