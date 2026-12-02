@@ -461,6 +461,97 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     });
   }, 30_000);
 
+  it('lets a component previewed on its own in Component Studio reach the site’s own API endpoint, while a theme form there still practises (#3039)', async () => {
+    await withPreview(async ({ frame, service, results, preview, toFrame, addCustomForm, submitCustom, customResult }) => {
+      await preview();
+      await frame.evaluate(`window.__siteoriginPreview = { key: 'abcdefabcdefabcdef', mounted: true }`);
+      // The editor's canvas says so with each mode.
+      await toFrame('mode', { mode: 'preview', canvas: true });
+      // A theme form that says it sends to the site's own endpoint still practises there, with no submission just
+      // before its send and as it is submitted.
+      await addCustomForm('theme', '/api/contact', `const r = await fetch('/api/contact', { method: 'POST', body: new FormData(form) }); return r.status + ' ' + (await r.text());`, '<input name="q" value="ada@example.com">');
+      await frame.evaluate(`document.getElementById('theme').setAttribute('data-project-endpoint', '')`);
+      expect(await frame.evaluate(`fetch('/api/contact', { method: 'POST', body: 'name=Ada' }).then(async (r) => r.status + ' ' + (await r.text()))`)).toBe('200 {"ok":true}');
+      await submitCustom('theme');
+      await expect.poll(() => customResult('theme'), { timeout: 5000 }).toBe('200 {"ok":true}');
+      expect(service.requests).toHaveLength(0);
+      await frame.evaluate(`document.getElementById('theme').remove()`);
+      await new Promise((r) => setTimeout(r, 50));
+      service.status = 201;
+      // A code component's form, with no method or action, posting the visitor's answers to its own endpoint.
+      await frame.evaluate(`(() => {
+        document.getElementById('app').insertAdjacentHTML('beforeend', '<form id="studio"><input name="q" value="ada@example.com"></form>');
+        const form = document.getElementById('studio');
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const r = await fetch('/api/inquiries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: new FormData(form).get('q') }) });
+          window.customResults = { ...window.customResults, studio: r.status + ' ' + (await r.text()) };
+        });
+        form.requestSubmit();
+      })()`);
+      await expect.poll(() => customResult('studio'), { timeout: 5000 }).toBe('201 {"ok":true}');
+      expect(service.requests.map((r) => [r.method, r.url])).toEqual([['POST', `${SITE}/api/inquiries`]]);
+      expect(service.requests[0].body).toContain('ada@example.com');
+      // By XMLHttpRequest too.
+      service.status = 400;
+      await addCustomForm(
+        'xhr',
+        '/api/inquiries',
+        `return await new Promise((done) => { const x = new XMLHttpRequest(); x.open('POST', '/api/inquiries'); x.onloadend = () => done(x.status + ' ' + x.responseText); x.send(new FormData(form).get('q')); });`,
+        '<input name="q" value="ada@example.com">'
+      );
+      await submitCustom('xhr');
+      await expect.poll(() => customResult('xhr'), { timeout: 5000 }).toBe('400 {"ok":false}');
+      expect(service.requests).toHaveLength(2);
+      // Only the theme form's practices were reported.
+      expect(await results()).toEqual([
+        { kind: 'practice', result: 'sending' },
+        { kind: 'practice', result: 'success' },
+        { kind: 'practice', result: 'sending' },
+        { kind: 'practice', result: 'success' }
+      ]);
+    });
+  }, 30_000);
+
+  it('still practises a component’s send to the site’s own API in a frame the editor only shows or measures it in (#3039)', async () => {
+    await withPreview(async ({ page, frame, service, preview, toFrame }) => {
+      /** Submits a component's form, with no method or action, whose code posts the answers to its own endpoint. */
+      const send = (f: typeof frame) =>
+        f.evaluate(`new Promise((done) => {
+          document.body.insertAdjacentHTML('beforeend', '<form id="studio"><input name="q" value="ada@example.com"></form>');
+          const form = document.getElementById('studio');
+          form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const r = await fetch('/api/inquiries', { method: 'POST', body: new FormData(form).get('q') });
+            form.remove();
+            done(r.status + ' ' + (await r.text()));
+          });
+          form.requestSubmit();
+        })`);
+      // Shown in a frame of the editor's own (Insert, the Inspector): in Preview, but not told it is the canvas. Each
+      // mode says it afresh.
+      await toFrame('mode', { mode: 'preview', canvas: true });
+      await preview();
+      await frame.evaluate(`window.__siteoriginPreview = { key: 'abcdefabcdefabcdef', mounted: true }`);
+      expect(await send(frame)).toBe('200 {"ok":true}');
+      // Measured in a frame of its own.
+      const name = 'so-measure-studio';
+      await page.evaluate(`new Promise((done) => {
+        const frame = document.createElement('iframe');
+        frame.name = '${name}';
+        frame.src = '/contact/';
+        frame.onload = () => done();
+        document.body.appendChild(frame);
+      })`);
+      const measured = page.frame({ name })!;
+      await measured.evaluate(`window.__siteoriginPreview = { key: 'abcdefabcdefabcdef', mounted: true }`);
+      await page.evaluate(`document.querySelector('iframe[name="${name}"]').contentWindow.postMessage({ protocolVersion: 1, sessionId: '${name}', type: 'mode', payload: { mode: 'preview' } }, '*')`);
+      await expect.poll(() => measured.evaluate(`document.documentElement.hasAttribute('data-so-editing')`)).toBe(false);
+      expect(await send(measured)).toBe('200 {"ok":true}');
+      expect(service.requests).toHaveLength(0);
+    });
+  }, 30_000);
+
   it('offers no live test of a form of the page’s own code that posts to the site itself, an API endpoint included', async () => {
     await withPreview(async ({ frame, forms }) => {
       await frame.evaluate(

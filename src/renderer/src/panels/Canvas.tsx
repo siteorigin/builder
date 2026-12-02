@@ -579,7 +579,7 @@ export function Canvas() {
   const zoom = zoomSetting === 'fit' ? Math.min(1, (size.w - 56) / viewport) : zoomSetting;
   // Forms in Preview: the panel stands at the top of the canvas's foot.
   const formsShown = mode === 'preview' && forms.length > 0;
-  // A component previewed on its own (Component Studio) is no form of the website's: it only practises.
+  // A component previewed on its own (Component Studio) is no form of the website's: it is offered no real test.
   const shownForms = studioView ? forms.map((f) => ({ ...f, live: false })) : forms;
   const issueShown = !!frameError && runtime.state === 'ready';
   const runRef = useRef<HTMLDivElement>(null);
@@ -1204,7 +1204,7 @@ export function Canvas() {
           }
           frameTextFocus.active = false;
           endInlineEdit();
-          post('mode', { mode: !studio && studioPending.current ? 'edit' : getState().mode });
+          post('mode', { mode: !studio && studioPending.current ? 'edit' : getState().mode, canvas: true });
           // A new page load knows nothing of the last one's forms or sends.
           setForms([]);
           setLastSend(null);
@@ -1966,7 +1966,7 @@ export function Canvas() {
   }, [ready, typedText, mode, inspectorShown, snapshot?.revision, view?.key, definitionMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (ready) post('mode', { mode: studioPending.current ? 'edit' : mode });
+    if (ready) post('mode', { mode: studioPending.current ? 'edit' : mode, canvas: true });
   }, [mode, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
@@ -3949,13 +3949,13 @@ export function Canvas() {
         </p>
         {/* Said once when a page with forms opens, for an author whose focus stays in the page and never meets the panel. */}
         <p className="sr-only" role="status">
-          {formsShown ? `Form sends are practice in Preview. ${practiceSentNote(shownForms, studioView ? null : origin)}` : ''}
+          {formsShown ? `Form sends are practice in Preview. ${practiceSentNote(forms, origin, !!studioView)}` : ''}
         </p>
         {formsShown && (
           <FormPractice
             key={formsView}
             forms={shownForms}
-            sentNote={practiceSentNote(shownForms, studioView ? null : origin)}
+            sentNote={practiceSentNote(forms, origin, !!studioView)}
             practice={practice}
             onPractice={setPractice}
             last={lastSend}

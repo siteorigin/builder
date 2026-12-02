@@ -1997,6 +1997,11 @@ let lastSubmit = null;
 let liveTest = null;
 /** Bumped when the mode or the page changes: a practice reply from before no longer describes what is shown. */
 let formEpoch = 0;
+/**
+ * Whether the editor's canvas shows this page, as it says with each mode: the frame the author uses. A component shown
+ * in Insert or the Inspector, or measured, is only looked at, and nothing its code sends after a submission is real.
+ */
+let canvasFrame = false;
 /** Form ids from an earlier page load never match a form of this one. */
 const loadId = Math.random().toString(36).slice(2, 8);
 const formNumbers = new WeakMap();
@@ -2155,7 +2160,9 @@ function carriesAnswers(submit, url, body) {
  * A write to one of the site's own API endpoints (/api/…), which the preview's server runs, reaches that endpoint, so
  * the page gets its real reply (#2828). Only a theme form that says it sends there (data-project-endpoint), just
  * submitted, keeps its practice send and confirmed live test (#1879). A component previewed on its own in Component
- * Studio is not the website's, and sends nothing real.
+ * Studio's canvas reaches those endpoints too, as its GETs there already do, so its code gets the reply it will get
+ * on the site (#3039); its other sends still practise, and it is offered no live test. A component only shown in a
+ * frame of the editor's own (Insert, the Inspector, a measurement) practises them.
  */
 function sendingForm(url, method, body, beacon = false) {
   const write = method !== 'GET' && method !== 'HEAD';
@@ -2163,7 +2170,7 @@ function sendingForm(url, method, body, beacon = false) {
   // Still counted once the form has left the page or the visitor has moved on: its code may be sending yet.
   const recent = lastSubmit && Date.now() - lastSubmit.at < SUBMIT_WINDOW ? lastSubmit : null;
   // A beacon has no reply for the page to read, and one from a form is still dropped.
-  if (write && !beacon && mode === 'preview' && !window.__siteoriginPreview && ownApi(to)) {
+  if (write && !beacon && mode === 'preview' && ownApi(to) && (!window.__siteoriginPreview || canvasFrame)) {
     const declares = (form) => postsForm(form) && Element.prototype.hasAttribute.call(form, 'data-project-endpoint') && postsTo(form) === to;
     if (recent) return declares(recent.form) ? recent.form : null;
     // With no submission just made, a theme form that sends there still owns the send (its code may have waited).
@@ -2324,7 +2331,7 @@ if (navigator.sendBeacon) {
  */
 function liveTestForm(id, target, requestId) {
   const reply = (result) => send('formResult', { id, requestId, kind: 'live', result });
-  // No real message leaves a component previewed on its own: it is not a form of the website's.
+  // No live test of a component previewed on its own: it is not a form of the website's.
   const form = mode === 'preview' && !window.__siteoriginPreview ? formsOnPage().find((f) => formIdOf(f) === id) : null;
   // The form must still be there with the settings the author confirmed (its id changes with them), sending where
   // the author was told it would.
@@ -5717,6 +5724,7 @@ window.addEventListener('message', async (e) => {
     }
     case 'mode':
       mode = m.payload.mode === 'preview' ? 'preview' : 'edit';
+      canvasFrame = m.payload.canvas === true;
       formEpoch++;
       // Preview shows the page as it is saved, where the visitor scrolls it.
       if (mode === 'preview') {

@@ -97,9 +97,12 @@ export interface SiteAddress {
 /**
  * What leaves the page in Preview, after "Form sends are practice in Preview.": only a confirmed real test, and a send
  * to one of the site's own API endpoints (/api/…), which the preview's server runs and answers for real (#2828) unless
- * the form is one a real test is offered for. In Component Studio (`origin` null) nothing of the site's own is reached.
+ * the form is one a real test is offered for. Component Studio (`studio`) offers no real test, and reaches the site's
+ * own API from a component's code too (#3039): a form there that is not one a real test would be offered for may
+ * send there from its code, whatever its action says (a form of a code component often has none).
  */
-export function practiceSentNote(forms: PreviewForm[], origin: string | null | undefined): string {
+export function practiceSentNote(forms: PreviewForm[], origin: string | null | undefined, studio = false): string {
+  if (studio) return forms.some((f) => !f.live) ? 'A send from its code to the site’s own API is real.' : 'Nothing is sent.';
   const live = forms.some((f) => f.live);
   const ownApi = forms.some((f) => !f.live && f.service === 'endpoint' && (siteRoute(f.destination, { origin }) ?? '').startsWith('/api/'));
   if (ownApi) return live ? 'Only a real test, and a send to the site’s own API, is sent.' : 'Only a send to the site’s own API is sent.';

@@ -132,9 +132,24 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
       expect(practiceSentNote([FORM, code], PREVIEW)).toBe('Only a real test, and a send to the site’s own API, is sent.');
       // An /api/ address on another site is a service's, practised like any other.
       expect(practiceSentNote([{ ...code, destination: 'https://forms.example/api/interest' }], PREVIEW)).toBe('Nothing is sent.');
-      // A page of the site's own, or no preview origin (Component Studio), sends nothing real.
+      // A page of the site's own, or no preview origin, sends nothing real.
       expect(practiceSentNote([{ ...code, destination: `${PREVIEW}/contact/` }], PREVIEW)).toBe('Nothing is sent.');
       expect(practiceSentNote([code], null)).toBe('Nothing is sent.');
+    });
+
+    it('says Component Studio’s canvas sends to the site’s own API for real, offers no real test, and practises the theme’s form there (#3039)', () => {
+      const code: PreviewForm = { ...OWN, id: 'own', live: false };
+      const REAL = 'A send from its code to the site’s own API is real.';
+      expect(practiceSentNote([code], PREVIEW, true)).toBe(REAL);
+      // A form whose code sends where its action does not say (or with no action at all), as a code component's does.
+      expect(practiceSentNote([{ ...code, service: 'none', destination: '' }], PREVIEW, true)).toBe(REAL);
+      expect(practiceSentNote([{ ...code, destination: 'https://forms.example/api/interest' }], PREVIEW, true)).toBe(REAL);
+      // No real test is offered in Studio, so a theme's form a real test would be offered for elsewhere says nothing of one.
+      expect(practiceSentNote([FORM], PREVIEW, true)).toBe('Nothing is sent.');
+      // The theme's form that says it sends to the site's own API (#1879) still practises in Studio.
+      expect(practiceSentNote([OWN], PREVIEW, true)).toBe('Nothing is sent.');
+      expect(practiceSentNote([OWN, code], PREVIEW, true)).toBe(REAL);
+      expect(practiceSentNote([code, FORM], PREVIEW, true)).toBe(REAL);
     });
   });
 });
