@@ -578,6 +578,10 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const collection = op.source ? String((op.source.query as { collectionId?: unknown }).collectionId ?? '') : '';
         return plain(op, op.source ? `Showed ${quoted(collection)} in the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}` : `Showed the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)} from its own items again`, linkTo(op.owner, op.nodeId));
       }
+      case 'instance.setChoiceSource': {
+        const collection = op.source ? String((op.source.query as { collectionId?: unknown }).collectionId ?? '') : '';
+        return plain(op, op.source ? `Offered the entries of ${quoted(collection)} as choices in ${name(op.owner, op.nodeId)} on ${where(op.owner)}` : `Gave a question of ${name(op.owner, op.nodeId)} on ${where(op.owner)} its own choices again`, linkTo(op.owner, op.nodeId));
+      }
       case 'node.setRepeatSource': {
         const key = `loop:${ownerKey(op.owner)}:${op.nodeId}`;
         const wasList = sourceBefore(key, () => {
