@@ -3683,9 +3683,10 @@ async function copyNodeTarballs(out: string, project: string, dependencies: Reco
  * package.json that runs it as the ES modules it is (`npm start`), with the Node.js it needs, and a README that says
  * how. A project whose server code imports packages at run time (its own `dependencies`, which adapter-node leaves out
  * of its bundle) gives them with its lockfile, the manifest listing what the lockfile does, so `npm ci --omit=dev`
- * installs exactly the versions the build used. `project` is the staged project it was built from.
+ * installs exactly the versions the build used. `project` is the staged project it was built from; `envNames`, the
+ * variables its endpoints declare (nodeServerEnvNames), named in the README and a .env.example (#3055).
  */
-export async function writeNodeServerFiles(out: string, live: ProjectState, project: string, locked = false): Promise<string | null> {
+export async function writeNodeServerFiles(out: string, live: ProjectState, project: string, locked = false, envNames: readonly string[] = []): Promise<string | null> {
   let own: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse((await readExportText(join(project, 'package.json'))) ?? '{}');
@@ -3714,7 +3715,6 @@ export async function writeNodeServerFiles(out: string, live: ProjectState, proj
   };
   await fs.writeFile(join(out, 'package.json'), JSON.stringify(manifest, null, '\t') + '\n');
   if (lock !== null) await fs.writeFile(join(out, 'package-lock.json'), lock);
-  const envNames = await nodeServerEnvNames(project);
   await fs.writeFile(join(out, 'README.md'), nodeServerReadme(live.site.name, deps ? (lock !== null ? 'locked' : 'unlocked') : false, locked, envNames));
   // A template only when there is something to fill in: a site whose endpoints read nothing goes without one.
   if (envNames.length) await fs.writeFile(join(out, NODE_ENV_EXAMPLE_FILE), nodeServerEnvExample(envNames));

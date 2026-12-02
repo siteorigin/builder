@@ -15,7 +15,7 @@ import { deployTarget, pickedDeployTarget, publishDeployTarget, runsOnNode, sett
 import { validateOperation } from '@shared/ops';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
-import { cleanBuiltSite, explainBuildFailure, isGeneratedReadme, nodeServerHostNote, nodeServerReadme, nodeUncleanedMessage, projectReadme, writeNodeServerFiles } from '../../src/main/export';
+import { cleanBuiltSite, explainBuildFailure, isGeneratedReadme, nodeServerEnvNames, nodeServerHostNote, nodeServerReadme, nodeUncleanedMessage, projectReadme, writeNodeServerFiles } from '../../src/main/export';
 import { geotaggedJpeg } from './fixtures/photos';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -259,7 +259,9 @@ describe('what a Node.js server goes out with', () => {
     // Only valid names are written: one SvelteKit or the server keeps for itself is dropped as the panel drops it.
     writeFileSync(join(project, 'src', 'env-names.json'), JSON.stringify(['SEARCH_API_KEY', 'MAIL_TOKEN', 'PORT', 'not a name']));
     writeFileSync(join(project, '.env'), 'SEARCH_API_KEY=sk-live-secret\nMAIL_TOKEN=tok-secret\nLOCAL_ONLY=x\n');
-    expect(await writeNodeServerFiles(out, starter(), project)).toBeNull();
+    const names = await nodeServerEnvNames(project);
+    expect(names).toEqual(['SEARCH_API_KEY', 'MAIL_TOKEN']);
+    expect(await writeNodeServerFiles(out, starter(), project, false, names)).toBeNull();
     const readme = readFileSync(join(out, 'README.md'), 'utf8');
     const environment = readme.slice(readme.indexOf('## Environment'), readme.indexOf('See [adapter-node'));
     expect(environment).toContain('- `SEARCH_API_KEY`');
@@ -288,7 +290,7 @@ describe('what a Node.js server goes out with', () => {
       writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'harbour' }));
       if (names !== null) writeFileSync(join(project, 'src', 'env-names.json'), names);
       writeFileSync(join(project, '.env'), 'STRAY=value\n');
-      expect(await writeNodeServerFiles(out, starter(), project)).toBeNull();
+      expect(await writeNodeServerFiles(out, starter(), project, false, await nodeServerEnvNames(project))).toBeNull();
       expect(existsSync(join(out, '.env.example'))).toBe(false);
       const readme = readFileSync(join(out, 'README.md'), 'utf8');
       expect(readme).toContain('such as API keys its endpoints read');

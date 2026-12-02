@@ -11389,6 +11389,9 @@ export class Controller {
     if (!(await s.stillOwner())) return { ok: false, message: s.readOnly?.reason ?? READ_ONLY, warnings: [] };
     // Called off meanwhile (#1413, #1891), no build starts; one under way is stopped, its worker ended.
     if ((off = calledOff())) return off;
+    // The variables the site's endpoints declare (#3055), read before the build can touch the staged copy: a Node.js
+    // server names them in its README, its .env.example and the note on how to start it. Names only, never .env.
+    const envNames = runsOnNode(live.site) && !opts.deploy ? await nodeServerEnvNames(project) : [];
     job?.stage({ phase: 'build' });
     // A full site (#2522, #2524) is built with the host's own SvelteKit adapter (hostingServerBuilder) in place of
     // adapter-node, then checked below as every website is, in the folders that adapter writes, and handed over with
@@ -11723,10 +11726,8 @@ export class Controller {
     // A Node.js server goes out ready to start: the package file that runs it, and how. Its package files (the
     // packages its server code imports, and their lockfile) are checked as published ones are, for an address with a
     // password or token in it.
-    // The variables its endpoints declare (#3055), named in its README, .env.example and the note on how to start it.
-    const envNames = node ? await nodeServerEnvNames(project) : [];
     if (node) {
-      const problem = await writeNodeServerFiles(out, live, project, locked);
+      const problem = await writeNodeServerFiles(out, live, project, locked, envNames);
       if (problem) return { ok: false, message: problem, warnings: warnings() };
       for (const name of ['package.json', 'package-lock.json']) {
         const file = join(out, name);
