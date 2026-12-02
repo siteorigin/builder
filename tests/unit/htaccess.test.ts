@@ -3,6 +3,9 @@
  * page as the 404 error document and an anchored RedirectMatch for each old address, under its sub-path, written for
  * no other host.
  */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ProjectState, SiteRedirect } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
@@ -56,7 +59,9 @@ describe('.htaccess for Apache and LiteSpeed', () => {
         '  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"',
         '',
         '  # Files the build names by their contents, which browsers may keep for a year without asking again (set, not always set: a missing file is never kept).',
-        '  SetEnvIf Request_URI "^/_app/immutable/" siteorigin_immutable',
+        '  <IfModule mod_setenvif.c>',
+        '    SetEnvIf Request_URI "^/_app/immutable/" siteorigin_immutable',
+        '  </IfModule>',
         '  Header set Cache-Control "public, max-age=31536000, immutable" env=siteorigin_immutable',
         '</IfModule>',
         '',
@@ -184,12 +189,23 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     const readme = projectReadme('Riverside Studio', false, undefined, false, 'apache');
     expect(readme).toContain('The rules are in `static/.htaccess`, written for Apache and LiteSpeed');
     expect(readme).not.toContain('static/_headers');
-    expect(readme).toContain('SiteOrigin Builder writes no caching rule for Apache and LiteSpeed');
+    expect(readme).toContain('`.htaccess` sets that header on `_app/immutable/`');
   });
 
-  it('reports no caching rule for Apache, which reads no _headers', async () => {
-    const cache = await exportCachePolicy('/nowhere', 'apache', '', '_app/immutable/entry.js');
-    expect(cache.status).toBe('none');
-    expect(cacheFinding(cache)!.message).toContain('Apache and LiteSpeed take it from a mod_headers rule');
+  it('reports the caching rule .htaccess sets for Apache, and none when the file is missing or has none', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'htaccess-cache-'));
+    try {
+      expect((await exportCachePolicy(dir, 'apache', '', '_app/immutable/entry.js')).status).toBe('none');
+      writeFileSync(join(dir, '.htaccess'), generateHtaccess(apache(site()))!);
+      const cache = await exportCachePolicy(dir, 'apache', '', '_app/immutable/entry.js');
+      expect(cache.value).toBe('public, max-age=31536000, immutable');
+      expect(cache.status).not.toBe('none');
+      expect(cache.file).toBe('.htaccess');
+      writeFileSync(join(dir, '.htaccess'), 'ErrorDocument 404 /404.html\n');
+      expect((await exportCachePolicy(dir, 'apache', '', '_app/immutable/entry.js')).status).toBe('none');
+      expect(cacheFinding(cache)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

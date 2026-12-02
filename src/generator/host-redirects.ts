@@ -277,7 +277,9 @@ export function generateHtaccess(state: ProjectState): string | null {
     ...routeHeaders(state.site).map(([key, value]) => `  Header always set ${key} "${value}"`),
     '',
     '  # Files the build names by their contents, which browsers may keep for a year without asking again (set, not always set: a missing file is never kept).',
-    `  SetEnvIf Request_URI "^${regexLiteral(mount + IMMUTABLE_DIR)}" siteorigin_immutable`,
+    '  <IfModule mod_setenvif.c>',
+    `    SetEnvIf Request_URI "^${regexLiteral(mount + IMMUTABLE_DIR)}" siteorigin_immutable`,
+    '  </IfModule>',
     `  Header set Cache-Control "${IMMUTABLE_CACHE_CONTROL}" env=siteorigin_immutable`,
     '</IfModule>'
   ];
