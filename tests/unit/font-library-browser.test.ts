@@ -60,14 +60,14 @@ const BRIDGE = `
       return { ok: true, sample: 'The quick brown fox', files: [{ file: 'a.woff2', bytes: Uint8Array.from(atob('${PREVIEW_FONT}'), (c) => c.charCodeAt(0)) }] };
     },
     fontsourceFamilies: async () => ({ ok: true, families: [
-      { id: 'alpha-serif', family: 'Alpha Serif', category: 'serif', subsets: ['latin'], italic: true },
-      { id: 'zeta-sans', family: 'Zeta Sans', category: 'sans-serif', subsets: ['latin'], italic: false },
-      { id: 'noto-sans-jp', family: 'Noto Sans JP', category: 'sans-serif', subsets: ['japanese', 'latin'], italic: false },
-      { id: 'source-code-pro', family: 'Source Code Pro', category: 'monospace', subsets: ['latin', 'greek'], italic: true },
-      { id: 'fira-code', family: 'Fira Code', category: 'monospace', subsets: ['latin', 'latin-ext'], italic: false },
-      { id: 'hand-script', family: 'Hand Script', category: 'handwriting', subsets: ['latin'], italic: false },
-      { id: 'inter', family: 'Inter', category: 'sans-serif', subsets: ['latin', 'cyrillic'], italic: true },
-      { id: 'lora', family: 'Lora', category: 'serif', subsets: ['latin'], italic: true },
+      { id: 'alpha-serif', family: 'Alpha Serif', category: 'serif', subsets: ['latin'], italic: true, weights: [400] },
+      { id: 'zeta-sans', family: 'Zeta Sans', category: 'sans-serif', subsets: ['latin'], italic: false, weights: [400] },
+      { id: 'noto-sans-jp', family: 'Noto Sans JP', category: 'sans-serif', subsets: ['japanese', 'latin'], italic: false, weights: [400] },
+      { id: 'source-code-pro', family: 'Source Code Pro', category: 'monospace', subsets: ['latin', 'greek'], italic: true, weights: [400] },
+      { id: 'fira-code', family: 'Fira Code', category: 'monospace', subsets: ['latin', 'latin-ext'], italic: false, weights: [400] },
+      { id: 'hand-script', family: 'Hand Script', category: 'handwriting', subsets: ['latin'], italic: false, weights: [400] },
+      { id: 'inter', family: 'Inter', category: 'sans-serif', subsets: ['latin', 'cyrillic'], italic: true, weights: [400] },
+      { id: 'lora', family: 'Lora', category: 'serif', subsets: ['latin'], italic: true, weights: [400] },
       ...(window.extraFamilies ?? [])
     ] })
   };
@@ -248,8 +248,8 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await dialog.getByRole('searchbox', { name: 'Search fonts' }).fill('');
     await dialog.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'All' }).click();
     // A shipped family whose included copy has every script Fontsource lists is the app's own, offline.
-    await expect.poll(() => dialog.locator('[data-font-library="fira-code"] .font-library-detail').textContent()).toContain('included, works offline');
-    expect(await dialog.locator('[data-font-library="source-code-pro"] .font-library-detail').textContent()).toContain('more scripts than the included copy');
+    await expect.poll(() => dialog.locator('[data-font-library="fira-code"] .font-library-detail').textContent()).toContain('Included, works offline');
+    expect(await dialog.locator('[data-font-library="source-code-pro"] .font-library-detail').textContent()).toContain('More scripts than included');
     // The theme's own Inter is in the project's fonts already: choosing it uses the theme's stack and adds nothing.
     await expect.poll(() => dialog.locator('[data-font-library="inter"] .badge').textContent()).toBe('In your fonts');
     await dialog.locator('[data-font-library="inter"]').click();
@@ -349,11 +349,11 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
 
   it('chooses and focuses the first family Show more lists (#2285)', async () => {
     await open();
-    await page.evaluate("window.extraFamilies = Array.from({ length: 130 }, (_, i) => ({ id: 'bulk-' + (i + 100), family: 'Bulk ' + (i + 100), category: 'display', subsets: ['latin'], italic: false }))");
+    await page.evaluate("window.extraFamilies = Array.from({ length: 130 }, (_, i) => ({ id: 'bulk-' + (i + 100), family: 'Bulk ' + (i + 100), category: 'display', subsets: ['latin'], italic: false, weights: [400] }))");
     await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
     const dialog = page.getByRole('dialog', { name: 'Font library' });
     await dialog.getByRole('radio', { name: 'All of Fontsource' }).click();
-    const more = dialog.getByRole('button', { name: /^Show 18 more of 18$/ });
+    const more = dialog.getByRole('button', { name: /^Show 18 more$/ });
     await more.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => dialog.locator('[data-font-library]').count()).toBe(138);

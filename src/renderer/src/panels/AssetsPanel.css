@@ -148,40 +148,52 @@
   .font-families, .font-faces { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
   .font-families { gap: 10px; }
   .font-family { border-radius: var(--r-sm); background: var(--panel-2); }
-  .font-family-head { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px 6px; border-radius: var(--r-sm); }
+  /* An open family is bounded as an open Docs item is, so its hairlines end at an edge. */
+  .font-family[data-open] { box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .font-family-head { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px 10px 6px; border-radius: var(--r-sm); }
   .font-family-head:hover { background: var(--hover); }
-  .font-family-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-  .font-family-title h4 { margin: 0; min-width: 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
+  /* The name has the card's whole width: a family name wraps between its words, and inside one only when a word is wider than the card. */
+  /* A family of one weight is drawn as it is, never thickened into a bold it doesn't have. */
+  .font-family-head h4 { margin: 0; min-width: 0; font-size: 16px; font-weight: 600; line-height: 22px; font-synthesis: none; }
+  .font-family[data-open] .font-family-head { border-radius: var(--r-sm) var(--r-sm) 0 0; }
   /* The family's name, drawn in the family itself, is the button that opens it: a closed card is one line of the inventory. */
-  .font-family-toggle { display: flex; align-items: flex-start; gap: 4px; min-width: 0; min-height: 24px; padding: 1px 4px 1px 0; border: 0; border-radius: var(--r-xs); background: none; color: var(--text); font: inherit; text-align: left; overflow-wrap: anywhere; }
-  /* The whole header (name, badge and uses) is the button's target; only the name carries its focus ring. */
+  .font-family-toggle { display: flex; align-items: flex-start; gap: 4px; min-width: 0; min-height: 24px; padding: 1px 4px 1px 0; border: 0; border-radius: var(--r-xs); background: none; color: var(--text); font: inherit; text-align: left; overflow-wrap: break-word; max-width: 100%; }
+  .font-family-toggle > span { min-width: 0; }
+  /* The whole header (name, status and uses) is the button's target; only the name carries its focus ring. */
   .font-family-toggle::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-sm); }
   /* The house mark (DisclosureMark) on the family name's first line. */
-  .font-family-toggle > .disclosure-mark { margin-top: 4px; }
-  .font-family-title .badge { flex: none; position: relative; pointer-events: none; }
-  .font-family-meta { margin: 0 0 0 18px; font-size: 12px; line-height: 16px; color: var(--text-2); }
+  .font-family-toggle > .disclosure-mark { margin-top: 3px; }
+  /* Whether the site uses it, its files and their size; where it is used on a line of its own. */
+  .font-family-meta { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin: 0 0 0 18px; font-size: 12px; line-height: 18px; color: var(--text-2); font-variant-numeric: tabular-nums; pointer-events: none; }
+  .font-family-meta > span { white-space: nowrap; }
+  .font-family-meta .badge { height: 18px; }
+  .font-family-meta > .font-family-where { flex-basis: 100%; white-space: normal; }
   .font-family-body[hidden] { display: none; }
-  .font-family-name { padding: 0 10px 12px; }
-  .font-family-name .field-hint { line-height: 1.4; }
+  /* Renaming is rarer than reading the files, so it follows them. */
+  .font-family-name { padding: 10px 10px 12px; border-top: 1px solid var(--border); }
+  .font-family-name .field-hint { line-height: 16px; }
   /* Faces are rows of the family, split by hairlines, never cards inside the card. */
   .font-face { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-top: 1px solid var(--border); }
-  .font-face-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; min-height: 24px; }
-  .font-face-title { min-width: 0; font-size: 12px; font-weight: 600; color: var(--text); }
+  .font-face-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; min-width: 0; min-height: 24px; }
+  .font-face-title { min-width: 0; padding-block: 4px; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--text); }
   /* Each part keeps its separator, so a narrow row breaks between parts, never after a dangling dot. */
   .font-face-title > span { white-space: nowrap; }
-  .font-face-size { font-weight: 400; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .font-face-part { font-weight: 400; color: var(--text-2); }
   .font-face-head .font-remove { flex: none; margin-right: -4px; }
-  .font-face-file { font-family: var(--mono); font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
-  .font-face-sample { font-size: 22px; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
-  .font-face-sample.muted { font-size: 12px; line-height: 1.6; color: var(--text-3); }
-  /* Weight takes the wider share: "400 Regular" is longer than "Upright". */
-  .font-face-edit { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); gap: 8px; margin-top: 2px; }
-  .font-face-edit .field { gap: 3px; min-width: 0; }
-  .font-face-weight { display: flex; align-items: center; height: 26px; font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }
-  /* A narrow sidebar stacks Weight over Style, so neither value is cut to "It…". */
-  @container (max-width: 230px) { .font-face-edit { grid-template-columns: minmax(0, 1fr); } }
-  /* A wide one keeps the two controls at a readable width rather than stretching one word across the panel. */
-  @container (min-width: 340px) { .font-face-edit { grid-template-columns: minmax(0, 160px) minmax(0, 130px); } }
+  /* The sample holds its line while its file loads, so the row doesn't jump when it draws. */
+  /* Drawn only as the file draws it: a wrong Weight or Style shows, never a faked one. */
+  .font-face-sample { min-height: 28px; font-synthesis: none; font-size: 22px; line-height: 28px; color: var(--text); overflow-wrap: anywhere; }
+  .font-face-sample.muted { display: flex; align-items: center; font-size: 12px; line-height: 18px; color: var(--text-3); }
+  /* The file's facts, quietly: its weights when they are a range and its size, then its file name on a line of its own. */
+  .font-face-meta { display: flex; flex-wrap: wrap; gap: 2px 4px; min-width: 0; margin: 0; font-size: 12px; line-height: 16px; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .font-face-meta > span { flex: none; }
+  /* The whole file name, wrapping, as a Docs file's: two files of one face differ only there. */
+  .font-face-meta > .font-face-file { flex: 1 0 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; color: var(--text-3); }
+  .font-face > .asset-note { margin: 0; overflow-wrap: anywhere; }
+  /* Each correction is one row, its label beside its control, so a file costs a line for it, not two. */
+  .font-face-edit { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+  .font-face-edit .field { display: grid; grid-template-columns: 48px minmax(0, 170px); align-items: center; gap: 8px; min-width: 0; }
+  .font-face-edit .field > label { margin: 0; }
   /* A font select with its own Import button beside it (Site styles). */
   .font-select { display: flex; align-items: center; gap: 4px; min-width: 0; }
   /* An imported font of no known kind, with its fallback chosen below it (#1490). */
@@ -190,31 +202,74 @@
   .font-select-fallback .select { flex: 1; min-width: 0; }
   .font-select .select { flex: 1; min-width: 0; }
   .font-select-status { margin: 0; font-size: 12px; }
-  /* The font library (#1916): families on the left, the chosen one previewed in itself on the right. */
-  .font-library { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
-  .font-library-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .font-library-categories { display: flex; flex-wrap: wrap; gap: 6px; }
-  .font-library-category { padding: 3px 10px; border: 1px solid var(--border-control); border-radius: 999px; background: none; color: var(--text-2); font-size: 12px; cursor: pointer; }
-  .font-library-category:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-  .font-library-category[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
-  .font-library-category:disabled { cursor: default; opacity: 0.6; }
-  .font-library-body { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; min-height: 0; }
-  .font-library-list { list-style: none; margin: 0; padding: 0; max-height: 380px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-  .font-library-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); text-align: left; cursor: pointer; }
-  .font-library-row:hover { background: var(--hover); }
-  .font-library-row[aria-pressed='true'] { background: var(--accent-soft); }
+  /* The font library (#1916): families on the left, each name drawn in itself; the chosen one as a specimen on the
+   * right. The body keeps one height whatever the list holds, so searching never moves the footer under the pointer. */
+  .font-library { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .font-library-tools, .font-library-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .font-library-search.search { flex: 1 1 220px; min-width: 0; margin: 0; }
+  .font-library-search .input::-webkit-search-cancel-button { display: none; }
+  .font-library-order { width: auto; margin-left: auto; }
+  .font-library-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 8px; height: min(430px, calc(100vh - 300px)); min-height: 240px; }
+  .font-library-body[data-empty] { grid-template-columns: minmax(0, 1fr); }
+  /* A thumb on no track, the 3:1 control edge, as the panels draw their scrollbars. */
+  .font-library-column { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .font-library-list { flex: 1; list-style: none; margin: 0; padding: 0 4px 0 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; scrollbar-gutter: stable; scroll-padding-block: 4px; }
+  /* One height a row, whatever its words: the name drawn in its family on one line, what it is on the next. */
+  /* The two lines sit together in the middle of the row, so a detail reads with its own name, not the next one. */
+  .font-library-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; align-content: center; column-gap: 6px; row-gap: 2px; width: 100%; height: 52px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); text-align: left; cursor: pointer; }
+  .font-library-row:hover:not(:disabled) { background: var(--hover); }
+  /* The pick is marked as the app's selected rows are: the accent tint and a 1px accent ring, never a tint alone. */
+  .font-library-row[aria-pressed='true'] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+  /* While a family is added the other rows cannot be chosen, and look it. */
+  .font-library-row:disabled { cursor: default; }
+  .font-library-row:disabled:not([aria-pressed='true']) { color: var(--disabled-ink); }
+  .font-library-row:disabled:not([aria-pressed='true']) .font-library-detail { color: var(--disabled-ink); }
   /* Inside the list's scroll box, so the ring is drawn within the row rather than clipped at the box's edge. */
   .font-library-row:focus-visible { outline-offset: -2px; }
-  .font-library-error { margin: 0; font-size: 12px; line-height: 1.5; color: var(--red-ink); overflow-wrap: anywhere; }
-  .font-library-name { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
-  .font-library-detail { font-size: 12px; color: var(--text-2); }
-  .font-library-state { padding: 6px 8px; font-size: 12px; }
-  .font-library-preview { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-  .font-library-preview h3 { margin: 0; font-size: 15px; }
+  .font-library-name { min-width: 0; overflow: hidden; font-size: 17px; line-height: 24px; white-space: nowrap; text-overflow: ellipsis; }
+  .font-library-row .badge { height: 18px; }
+  .font-library-detail { grid-column: 1 / -1; min-width: 0; overflow: hidden; font-size: 12px; line-height: 16px; color: var(--text-2); white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  /* Its bar takes what is left under seven whole rows (430 − 7 × 52 − 6 × 2), so no row is cut across its letters. */
+  .font-library-more { flex: none; display: flex; align-items: center; justify-content: center; height: 54px; border-top: 1px solid var(--border); }
+  /* A theme font's Add stays focusable to say why it adds nothing; it looks and points as unavailable. */
+  .font-library-add[aria-disabled='true'] { cursor: default; }
+  /* The shared field error (its icon says it is one, not only its colour), as a line above the lists. */
+  .font-library-error { margin: 0; line-height: 18px; color: var(--red-ink); }
+  /* Nothing to list: the app's no-match state, centred where the list was, with the way out under it. */
+  .font-library-none { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px 16px; border-radius: var(--r-md); background: var(--panel-2); text-align: center; font-size: 12px; line-height: 18px; color: var(--text-2); }
+  .font-library-none > svg { width: 22px; height: 22px; color: var(--text-3); margin-bottom: 2px; }
+  .font-library-none strong { font-size: 13px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .font-library-none-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+  /* The specimen: the family's name in itself, what it has, then the words at display, weight and body sizes. */
+  /* A hairline parts the list from the family it shows. */
+  .font-library-preview { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding-left: 16px; border-left: 1px solid var(--border); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
+  .font-library-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  /* The family's name is never cut short: a long one wraps. */
+  .font-library-head h3 { min-width: 0; margin: 0; font-size: 22px; font-weight: 400; line-height: 30px; overflow-wrap: break-word; }
+  .font-library-head .badge { flex: none; }
   .font-library-preview p { margin: 0; }
-  .font-library-sample { font-size: 32px; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
-  .font-library-note { font-size: 12px; line-height: 1.5; }
-  @media (max-width: 640px) { .font-library-body { grid-template-columns: minmax(0, 1fr); } }
+  /* Two lines kept for the facts and description, so stepping through families doesn't move the specimen under them. */
+  .font-library-about { display: flex; flex-direction: column; gap: 2px; min-height: 38px; }
+  .font-library-facts { margin: 0; font-size: 12px; line-height: 18px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .font-library-facts > span:not(.font-library-scripts) { white-space: nowrap; }
+  .font-library-description { margin: 0; font-size: 13px; line-height: 18px; color: var(--text); }
+  /* The specimen keeps room for a line of display type and the weights however short the window. */
+  .font-library-specimen { flex: 1 0 auto; min-height: 110px; display: flex; flex-direction: column; gap: 14px; margin-top: 4px; padding: 16px 16px 14px; border-radius: var(--r-md); background: var(--panel-2); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
+  .font-library-sample { font-size: 36px; line-height: 44px; color: var(--text); overflow-wrap: break-word; }
+  .font-library-weights { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 20px; line-height: 28px; color: var(--text); }
+  .font-library-body-sample { font-size: 15px; line-height: 24px; color: var(--text); overflow-wrap: break-word; }
+  /* Characters of the author's words the family hasn't, said rather than passed off as its own. */
+  .font-library-missing { margin: 0; font-size: 12px; line-height: 18px; color: var(--text-2); }
+  .font-library-preview-state { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--text-2); }
+  .font-library-words { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .font-library-words label { flex: none; font-size: 12px; font-weight: 500; color: var(--text-2); }
+  .font-library-words-field { position: relative; flex: 1; min-width: 0; }
+  .font-library-words-field .input { width: 100%; }
+  .font-library-words-field.has-text .input { padding-right: 28px; }
+  .font-library-words-field .icon-btn { position: absolute; right: 1px; top: 50%; transform: translateY(-50%); color: var(--text-3); }
+  .font-library-words-field .icon-btn:hover:not(:disabled) { color: var(--text); }
+  .font-library-note { font-size: 12px; line-height: 18px; color: var(--text-2); }
+  @media (max-width: 640px) { .font-library-body { grid-template-columns: minmax(0, 1fr); height: auto; } .font-library-preview { padding-left: 0; border-left: 0; } }
   /* Removing a used file: the choices are the app's option cards in a fieldset whose legend asks the question. */
   .font-remove-uses { margin: -4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; line-height: 1.45; }
   .font-remove-choices { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -286,6 +341,8 @@
   .asset-drop b { color: var(--text); font-size: 13px; font-weight: 600; }
   .asset-drop small { margin-top: 8px; color: var(--text-3); font-size: 12px; line-height: 16px; }
   .asset-drop:hover:not(:disabled), .asset-drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  /* The empty Fonts tab: the library, where most fonts come from, above the drop area for the author's own files. */
+  .font-empty-library { width: 100%; justify-content: center; margin-top: 6px; }
   /* Covers the whole panel body (search, grid and scrollbar), with the drop frame inset inside it. */
   .asset-drop-overlay { position: absolute; inset: 0; z-index: 2; display: flex; padding: 2px 10px 10px; background: var(--panel); pointer-events: none; }
   .asset-drop-overlay > div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: var(--r-md); border: 1.5px dashed var(--accent); background: var(--accent-soft); color: var(--text-2); font-size: 12px; }

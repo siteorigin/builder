@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, AudioLines, Check, ChevronRight, Component, Crop, FileDown, FilePlus, FileSearch, FileText, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, Library, MapPin, Newspaper, PanelTop, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Type, Upload } from 'lucide-react';
+import { ArrowLeft, AudioLines, Check, ChevronRight, Component, Crop, FileDown, FilePlus, FileSearch, FileText, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, Library, MapPin, Newspaper, PanelTop, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
 import { collectionAssetValues, isDocumentLink } from '@engine/apply';
 import { orderedEntries } from '@shared/collections';
@@ -2233,7 +2233,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   );
   const add =
     section === 'fonts'
-      ? { label: 'Add fonts', icon: <Type />, run: () => void addFonts(), title: 'Choose WOFF2, WOFF, TTF or OTF font files' }
+      ? { label: 'Add font files', icon: <FilePlus />, run: () => void addFonts(), title: 'Choose WOFF2, WOFF, TTF or OTF font files, or drop them anywhere on this panel' }
       : section === 'documents'
         ? { label: 'Add documents', icon: <FilePlus />, run: () => void addDocuments(), title: 'Choose PDFs or other files for visitors to download' }
         : section === 'videos'
@@ -2302,21 +2302,32 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 label: <>Fonts {tabCount(fonts.length)}</>,
                 icon: lostFonts ? <TriangleAlert className="asset-tab-warn" role="img" aria-label={`${plural(lostFonts, 'font is', 'fonts are')} missing ${lostFonts === 1 ? 'its file' : 'their files'}:`} /> : undefined,
                 panel: () => (
-                  <div className="panel-body">
+                  <div className={`panel-body${fonts.length ? '' : ' asset-body-empty'}`}>
                     {fonts.length > 0 ? (
                       <FontList fonts={fonts} usage={usage} missingOf={missingOf} reveal={shownFont} onRevealed={fontRevealed} />
                     ) : (
-                      <p className="asset-section-note">
-                        No fonts yet. Add families from the{' '}
-                        <button className="link-btn" onClick={() => setFontLibrary(true)}>
-                          font library
-                        </button>{' '}
-                        or WOFF2, WOFF, TTF or OTF files, then choose them for headings or body text in{' '}
-                        <button className="link-btn" onClick={() => openSiteStyles()}>
-                          Site styles
+                      // As the other empty tabs: the shared drop area for the author's own files, and beside it the
+                      // library, which is where most fonts come from.
+                      <div className="asset-empty font-empty">
+                        <button className={`btn font-empty-library`} onClick={() => setFontLibrary(true)} disabled={importing}>
+                          <Library aria-hidden="true" /> Browse the font library
                         </button>
-                        .
-                      </p>
+                        <button className={`asset-drop${over ? ' over' : ''}`} onClick={() => void addFonts()} disabled={importing}>
+                          <span className="asset-drop-icon">
+                            <FilePlus aria-hidden="true" />
+                          </span>
+                          <b>Add font files</b>
+                          <span>Drop files here, or click to choose</span>
+                          <small>WOFF2, WOFF, TTF or OTF</small>
+                        </button>
+                        <p>
+                          Fonts you add are copied into this project, so your site serves them itself. Use them for headings or body text in{' '}
+                          <button className="link-btn" onClick={() => openSiteStyles()}>
+                            Site styles
+                          </button>
+                          .
+                        </p>
+                      </div>
                     )}
                   </div>
                 )
