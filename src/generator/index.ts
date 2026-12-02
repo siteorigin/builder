@@ -146,6 +146,7 @@ import { storefrontPath } from '@shared/storefront/routes';
 import { customTemplate, TEMPLATE_KINDS, withStorefrontTemplates } from '@engine/storefront-templates';
 import { addStorefront, CART_LOADER, CART_LOADER_FILE, listsStorefront, STOREFRONT_SITEMAP, STOREFRONT_TEXT_PREFIX, storefrontPaths } from './storefront';
 import { CART_CONTENTS_FILE, CART_DRAWER_FILE, CART_ENDPOINT_FILE, CART_PAGE_FILE, CART_TEXT_KEYS, SHOPIFY_CART_CSS, SHOPIFY_CART_FILE, SHOPIFY_CART_JS, cartConfigJs, cartContentsSvelte, cartDrawerSvelte, cartEndpointJs, cartPageSvelte, keepsCartOnServer, sellsOnline } from './shopify-cart';
+import { MARKET_ENDPOINT_FILE, MARKET_SELECTOR_FILE, SHOPIFY_MARKET_CSS, SHOPIFY_MARKET_FILE, SHOPIFY_MARKET_JS, marketConfigJs, marketEndpointJs, marketSelectorSvelte } from './shopify-market';
 import { isShopifyConnection, shopifyBindingProblem, type ShopifyBinding, type ShopifyConnection } from '@shared/shopify/connection';
 import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
@@ -1991,7 +1992,7 @@ export function generateSiteCss(state: ProjectState): string {
   // The visitor's language selector, while some page shows it.
   const selector = usesLanguageSelector(state) ? `\n${LANGUAGE_SELECTOR_CSS}` : '';
   // The buyer's cart, its header button and drawer, while the site sells from a Shopify store.
-  const cart = sellsOnline(state) ? `\n${SHOPIFY_CART_CSS}` : '';
+  const cart = sellsOnline(state) ? `\n${SHOPIFY_CART_CSS}${SHOPIFY_MARKET_CSS}` : '';
   // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS).
   return withScrimProperty(`/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}`);
 }
@@ -5325,9 +5326,12 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // The buyer's cart, made once here for every page, with its Cart button in the shared header while the page shows
   // it, and its drawer after the footer (see generator/shopify-cart.ts).
   const sells = sellsOnline(state);
-  const cartImport = sells ? `\n\timport { provideShopifyCart, startCartButton } from '../lib/siteorigin/runtime/${SHOPIFY_CART_FILE}';\n\timport ShopifyCartDrawer from '../lib/siteorigin/runtime/${CART_DRAWER_FILE}';` : '';
+  const cartImport = sells
+    ? `\n\timport { provideShopifyCart, startCartButton } from '../lib/siteorigin/runtime/${SHOPIFY_CART_FILE}';\n\timport ShopifyCartDrawer from '../lib/siteorigin/runtime/${CART_DRAWER_FILE}';\n\timport { provideShopifyMarket } from '../lib/siteorigin/runtime/${SHOPIFY_MARKET_FILE}';\n\timport ShopifyMarketSelector from '../lib/siteorigin/runtime/${MARKET_SELECTOR_FILE}';`
+    : '';
+  // The buyer's market (./shopify-market), beside the cart: the cart asks in it, and moves to a new one first.
   const cartStart = sells
-    ? `\n\t// The buyer's cart, which every page shares, and its Cart button in the shared header while the page shows it.\n\tconst shopifyCart = provideShopifyCart(${cartConfigJs(state, !!opts.instrument, !cartAddressTaken(state))});\n\t$effect(() => {\n\t\tif (!showHeader) return;\n\t\treturn startCartButton(shopifyCart, (n) => (n ? text().cart + ', ' + (n === 1 ? text().cartItemsOne : fill(text().cartItemsMany, { count: n })) : text().cart));\n\t});`
+    ? `\n\t// The buyer's cart, which every page shares, and its Cart button in the shared header while the page shows it.\n\tconst shopifyCart = provideShopifyCart(${cartConfigJs(state, !!opts.instrument, !cartAddressTaken(state), '() => shopifyMarket.current()')});\n\t// The buyer's market (country and language), which every price is asked in, with its selector after the footer.\n\tconst shopifyMarket = provideShopifyMarket(${marketConfigJs(state, !!opts.instrument, runsOnNode(state.site))}, shopifyCart);\n\t$effect(() => {\n\t\tif (!showHeader) return;\n\t\treturn startCartButton(shopifyCart, (n) => (n ? text().cart + ', ' + (n === 1 ? text().cartItemsOne : fill(text().cartItemsMany, { count: n })) : text().cart));\n\t});`
     : '';
   const cartDrawer = sells ? '<ShopifyCartDrawer cart={shopifyCart} />\n' : '';
   // The page says its scripts run (SCRIPTS_CLASS) before any of it is drawn, as a classic script in its head, after the
@@ -5419,7 +5423,7 @@ ${header}
 	{@render children()}
 </main>
 {#if showFooter}
-${footer}
+${footer}${sells ? '\n<ShopifyMarketSelector market={shopifyMarket} />' : ''}
 {/if}
 ${cartDrawer}${consentSettings}`
   );
@@ -7305,6 +7309,8 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
     put(`${RUNTIME_DIR}/${SHOPIFY_CART_FILE}`, () => SHOPIFY_CART_JS);
     put(`${RUNTIME_DIR}/${CART_CONTENTS_FILE}`, () => cartContentsSvelte());
     put(`${RUNTIME_DIR}/${CART_DRAWER_FILE}`, () => cartDrawerSvelte());
+    put(`${RUNTIME_DIR}/${SHOPIFY_MARKET_FILE}`, () => SHOPIFY_MARKET_JS);
+    put(`${RUNTIME_DIR}/${MARKET_SELECTOR_FILE}`, () => marketSelectorSvelte());
   }
   // The entrance observer, while a page of the site can show an entrance (see generator/appear.ts); the layout that
   // starts it is written after it. Like search, asked of the plain state: it decides only whether the file exists.
@@ -7452,7 +7458,10 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
     files.set(CART_PAGE_FILE, cartPageSvelte());
     if (runsOnNode(state.site)) files.set(CART_LOADER_FILE, CART_LOADER);
   }
-  if (keepsCartOnServer(state, !!opts.instrument)) files.set(CART_ENDPOINT_FILE, file('cart-endpoint', cartEndpointJs));
+  if (keepsCartOnServer(state, !!opts.instrument)) {
+    files.set(CART_ENDPOINT_FILE, file('cart-endpoint', cartEndpointJs));
+    files.set(MARKET_ENDPOINT_FILE, file('market-endpoint', marketEndpointJs));
+  }
   // A page served as plain HTML says so in a route module beside its file (see ./static-pages): only one whose file
   // nothing written above took over. The editor's preview runs its scripts. Which pages those are decides only which
   // files exist, so it is asked of the plain state, as for search; the layout reads the module's data, not the list.

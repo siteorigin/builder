@@ -1,5 +1,5 @@
+/* Site settings > Shopify (#3218). */
 @layer components {
-  /* Site settings > Shopify (#3218). */
   .shopify-settings {
     display: flex;
     flex-direction: column;

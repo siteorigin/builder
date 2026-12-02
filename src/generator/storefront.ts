@@ -21,6 +21,8 @@ import { siteLanguage } from '@shared/languages';
 import { siteNoindex } from '@shared/seo';
 import { hasStorefront, storefrontTemplate } from '@engine/storefront-templates';
 import { STOREFRONT_LIBRARY } from './shopify-files.generated';
+import { marketCookieName } from './shopify-cart';
+import { MARKET_DEPENDENCY } from './shopify-market';
 
 export const STOREFRONT_DIR = 'src/lib/siteorigin/storefront';
 /** The storefront's own sitemap, beside the site's: its addresses are the store's, known only once it is asked. */
@@ -59,6 +61,10 @@ export const SITE = ${JSON.stringify(own, null, '\t')};
 
 /** How many seconds a server keeps a catalogue answer; 0 asks Shopify on every visit. */
 export const KEEP_SECONDS = ${typeof seconds === 'number' && seconds >= 0 ? seconds : CACHE_SECONDS};
+
+/** The cookie the buyer's market is kept in (runtime/shopify-market.svelte.js), and what the pages' data depends on. */
+export const MARKET_COOKIE = ${js(marketCookieName(state))};
+export const MARKET_DEPENDENCY = ${js(MARKET_DEPENDENCY)};
 `;
 }
 
@@ -139,7 +145,8 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 		again(stop.signal).then(
 			(now) => (asked = { of, now, failed: false }),
 			() => {
-				if (!stop.signal.aborted && !of.storefront) asked = { of, now: null, failed: true };
+				// A page built in another market than the buyer's never keeps showing that market's prices.
+				if (!stop.signal.aborted && (!of.storefront || of.foreign)) asked = { of, now: null, failed: true };
 			}
 		);
 	});
@@ -207,7 +214,8 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 const ASK_JS = `${NOTE}import { building } from '$app/env';
 import { error } from '@sveltejs/kit';
 import { createStorefrontClient } from '../shopify/client';
-import { CONNECTION } from './config.js';
+import { marketFromCookies, sameMarket } from '../shopify/market';
+import { CONNECTION, MARKET_COOKIE, MARKET_DEPENDENCY } from './config.js';
 import { loadCollection, loadProduct, loadSearch, loadShop } from './pages';
 
 // The handles the build makes pages of, in the build alone: a browser's code never holds them.
@@ -219,9 +227,15 @@ const LISTED = import.meta.env.SSR && typeof __SO_CATALOG__ !== 'undefined' ? __
  */
 export const replayed = !building && typeof document !== 'undefined' && !!document.querySelector('script[data-sveltekit-fetched]');
 
-/** What the store says of one page now, or null for a product or collection it does not have. */
-export function ask(kind, { handle, url, fetch, signal }) {
-	const client = createStorefrontClient(CONNECTION, { fetch });
+/** The page the visitor arrived at, which the build made in the site's own market. */
+let arrived = replayed ? location.pathname : null;
+
+/** The market a page asks in: the site's own while it is built, else the buyer's when they chose one (runtime/shopify-market.svelte.js). */
+const marketNow = () => (building || typeof document === 'undefined' ? CONNECTION.market : (marketFromCookies(document.cookie, MARKET_COOKIE) ?? CONNECTION.market));
+
+/** What the store says of one page now, in \`market\` (the buyer's), or null for a product or collection it does not have. */
+export function ask(kind, { handle, url, fetch, signal, market = marketNow() }) {
+	const client = createStorefrontClient(CONNECTION, { fetch, market });
 	// While it is built, a page has no query: the browser reads its own.
 	const query = building ? new URLSearchParams() : url.searchParams;
 	const list = { after: query.get('after'), signal };
@@ -235,20 +249,28 @@ export function ask(kind, { handle, url, fetch, signal }) {
  * A page's data. One the store does not answer for while the site is built is left for the browser to ask: the build
  * goes on without the store.
  */
-export async function page(kind, { params, url, fetch }) {
+export async function page(kind, { params, url, fetch, depends }) {
+	depends(MARKET_DEPENDENCY);
 	const about = { handle: params.handle, url, fetch };
 	if (building) {
 		// Only the pages the build was told to make, whatever links to others: those are made in the visitor's browser.
 		if ((kind === 'product' || kind === 'collection') && !LISTED?.[kind + 's'].includes(params.handle)) error(404, 'Not built ahead');
 		return { storefront: await ask(kind, about).catch(() => null) };
 	}
-	const storefront = await ask(kind, about).catch(() => undefined);
+	// The page the visitor arrived at starts with what the build was answered, in the site's own market, as its HTML
+	// shows it; once it has started it asks again in the buyer's (StorefrontPage's \`again\`). Every later page asks in theirs.
+	const replay = arrived !== null && url.pathname === arrived;
+	if (replay) arrived = null;
+	const buyer = marketNow();
+	const market = replay ? CONNECTION.market : buyer;
+	const storefront = await ask(kind, { ...about, market }).catch(() => undefined);
 	if (storefront === undefined) return { storefront: null, failed: true };
-	// A page built while the store had no such product replays that answer: only the store's word now is the last one.
-	const now = storefront ?? (replayed ? await ask(kind, { handle: params.handle, url }).catch(() => undefined) : null);
-	if (now === undefined) return { storefront: null, failed: true };
-	if (now === null) error(404, 'Not found');
-	return { storefront: now };
+	// A page built while the store had no such product starts as its HTML does; once it has started it asks again, in the
+	// buyer's market (which may sell what the site's own does not), and the store's word then is the last one.
+	if (storefront === null && replay) return { storefront: null };
+	if (storefront === null) error(404, 'Not found');
+	// Whether what this page shows first is another market's than the buyer's: never left on screen should asking again fail.
+	return { storefront, foreign: replay && market !== buyer && !sameMarket(market, buyer) };
 }
 `;
 
@@ -257,7 +279,8 @@ const SERVER_JS = `${NOTE}import * as env from '$app/env/private';
 import { error } from '@sveltejs/kit';
 import { createServerStorefrontClient } from '../shopify/client.server';
 import { createStorefrontClient } from '../shopify/client';
-import { CONNECTION, KEEP_SECONDS } from './config.js';
+import { parseMarketText } from '../shopify/market';
+import { CONNECTION, KEEP_SECONDS, MARKET_COOKIE, MARKET_DEPENDENCY } from './config.js';
 import { catalogueCache } from './cache';
 import { catalogueHandles, loadCollection, loadProduct, loadSearch, loadShop } from './pages';
 
@@ -268,19 +291,24 @@ const kept = catalogueCache(KEEP_SECONDS);
 // it. Without it the server asks with the store's public token.
 const TOKEN = ${js(PRIVATE_TOKEN_VARIABLE)};
 
-function client(event) {
+/** The buyer's market, as their cookie keeps it (runtime/shopify-market.svelte.js), else the site's own. */
+const marketOf = (event) => parseMarketText(event.cookies.get(MARKET_COOKIE)) ?? CONNECTION.market;
+
+/** A client asking in \`market\`, with the store's private token where the host has one. */
+function client(event, market) {
 	const privateToken = env[TOKEN] || globalThis.process?.env?.[TOKEN];
-	if (!privateToken || CONNECTION.mode === 'mock') return createStorefrontClient(CONNECTION);
+	if (!privateToken || CONNECTION.mode === 'mock') return createStorefrontClient(CONNECTION, { market });
 	let buyerIp;
 	try {
 		buyerIp = event.getClientAddress();
 	} catch {
 		// A host that does not say who asks.
 	}
-	return createServerStorefrontClient(CONNECTION, { privateToken, buyerIp });
+	return createServerStorefrontClient(CONNECTION, { privateToken, buyerIp, market });
 }
 
-const scope = (operation, variables) => ({ shop: CONNECTION.shopDomain, apiVersion: CONNECTION.apiVersion, market: CONNECTION.market, operation, variables });
+/** What a kept answer is kept under: the store, its API version, the market it was asked in, and the question. */
+const scope = (market, operation, variables) => ({ shop: CONNECTION.shopDomain, apiVersion: CONNECTION.apiVersion, market, operation, variables });
 
 /** What the store says, or the page that says it cannot be reached: never what it answered, which may name the store's setup. */
 async function answer(event, load) {
@@ -294,15 +322,19 @@ async function answer(event, load) {
 }
 
 export async function page(kind, event) {
+	event.depends(MARKET_DEPENDENCY);
 	const { handle } = event.params;
 	const after = event.url.searchParams.get('after')?.slice(0, 1000) || null;
+	// One market for the whole answer: the client asks in it, and the answer is kept under it, so a price asked for one
+	// country is never shown in another.
+	const market = marketOf(event);
 	if (kind === 'search') {
-		const storefront = await answer(event, () => loadSearch(client(event), event.url.searchParams.get('q') ?? '', { after }));
+		const storefront = await answer(event, () => loadSearch(client(event, market), event.url.searchParams.get('q') ?? '', { after }));
 		event.setHeaders({ 'cache-control': 'private, no-store' });
 		return { storefront };
 	}
-	const load = { product: () => loadProduct(client(event), handle), collection: () => loadCollection(client(event), handle, { after }), shop: () => loadShop(client(event), { after }) }[kind];
-	const storefront = await answer(event, () => kept.read(scope(kind, kind === 'product' ? { handle } : { handle, after }), load));
+	const load = { product: () => loadProduct(client(event, market), handle), collection: () => loadCollection(client(event, market), handle, { after }), shop: () => loadShop(client(event, market), { after }) }[kind];
+	const storefront = await answer(event, () => kept.read(scope(market, kind, kind === 'product' ? { handle } : { handle, after }), load));
 	if (!storefront) {
 		// Never kept on the way: the product may be published a moment later.
 		event.setHeaders({ 'cache-control': 'private, no-store' });
@@ -313,8 +345,8 @@ export async function page(kind, event) {
 	return { storefront };
 }
 
-/** Every product and collection, for the storefront's sitemap. */
-export const handles = (event, limit) => answer(event, () => kept.read(scope('handles', { limit }), () => catalogueHandles(client(event), limit)));
+/** Every product and collection, for the storefront's sitemap: in the site's own market, whatever the visitor chose. */
+export const handles = (event, limit) => answer(event, () => kept.read(scope(CONNECTION.market, 'handles', { limit }), () => catalogueHandles(client(event, CONNECTION.market), limit)));
 `;
 
 /** What a static website's build makes pages of: in a server module, so the list is never sent to a browser. */

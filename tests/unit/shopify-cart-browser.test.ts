@@ -35,7 +35,8 @@ const PRICES: Record<string, number> = { [SAND]: 2500, [ASH]: 1050, [COAL]: 325 
 const NAMES: Record<string, string> = { [SAND]: 'Sand', [ASH]: 'Ash', [COAL]: 'Coal' };
 
 const APP_STATE = "export const page = { route: { id: '/' }, data: {}, state: {}, url: new URL(location.href) }; export const navigating = { type: null };\n";
-const NAVIGATION = 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async () => {}; export const goto = async () => {}; export const snapshot = () => {};';
+// What is asked for again (invalidate) is kept on the page, for a test to see.
+const NAVIGATION = 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async () => {}; export const goto = async () => {}; export const snapshot = () => {}; export const invalidate = async (what) => { (window.invalidated ??= []).push(String(what)); };';
 const PATHS = 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";';
 const ENV = 'export const dev = false; export const browser = true;';
 
@@ -135,9 +136,14 @@ function memoryStorefront() {
   let inFlight = 0;
   let mostAtOnce = 0;
   const ops: string[] = [];
+  const sent: Array<{ op: string; variables: Record<string, any> }> = [];
   const CART_ID = 'gid://shopify/Cart/hl-1?key=secret';
-  const money = (cents: number) => ({ amount: (cents / 100).toFixed(2), currencyCode: 'USD' });
-  const total = () => lines.reduce((n, l) => n + PRICES[l.merchandiseId] * l.quantity, 0);
+  /** The cart's country (#3223): Canada prices it in Canadian dollars, Sand dearer, and sells no Ash. */
+  let country: string | null = null;
+  const canada = () => country === 'CA';
+  const price = (id: string) => (canada() && id === SAND ? 3400 : PRICES[id]);
+  const money = (cents: number) => ({ amount: (cents / 100).toFixed(2), currencyCode: canada() ? 'CAD' : 'USD' });
+  const total = () => lines.reduce((n, l) => n + price(l.merchandiseId) * l.quantity, 0);
   const cart = () =>
     made
       ? {
@@ -146,14 +152,14 @@ function memoryStorefront() {
           totalQuantity: lines.reduce((n, l) => n + l.quantity, 0),
           cost: { subtotalAmount: money(total()), totalAmount: money(total()), subtotalAmountEstimated: false, totalAmountEstimated: false },
           discountCodes: [],
-          buyerIdentity: { countryCode: null },
+          buyerIdentity: { countryCode: country },
           lines: {
             pageInfo: { hasNextPage: false, endCursor: null },
             nodes: lines.map((l) => ({
               id: l.id,
               quantity: l.quantity,
-              merchandise: { id: l.merchandiseId, title: NAMES[l.merchandiseId], availableForSale: true, selectedOptions: [{ name: 'Colour', value: NAMES[l.merchandiseId] }], price: money(PRICES[l.merchandiseId]), image: null, product: { id: 'gid://shopify/Product/1', handle: 'candle', title: 'Candle' } },
-              cost: { totalAmount: money(PRICES[l.merchandiseId] * l.quantity), subtotalAmount: money(PRICES[l.merchandiseId] * l.quantity), amountPerQuantity: money(PRICES[l.merchandiseId]), compareAtAmountPerQuantity: null }
+              merchandise: { id: l.merchandiseId, title: NAMES[l.merchandiseId], availableForSale: !(canada() && l.merchandiseId === ASH), selectedOptions: [{ name: 'Colour', value: NAMES[l.merchandiseId] }], price: money(price(l.merchandiseId)), image: null, product: { id: 'gid://shopify/Product/1', handle: 'candle', title: 'Candle' } },
+              cost: { totalAmount: money(price(l.merchandiseId) * l.quantity), subtotalAmount: money(price(l.merchandiseId) * l.quantity), amountPerQuantity: money(price(l.merchandiseId)), compareAtAmountPerQuantity: null }
             }))
           }
         }
@@ -172,6 +178,7 @@ function memoryStorefront() {
     const op = operationName(body.query);
     const v = body.variables;
     ops.push(op);
+    sent.push({ op, variables: v });
     const mutation = body.query.startsWith('mutation');
     if (mutation) mostAtOnce = Math.max(mostAtOnce, ++inFlight);
     await new Promise((r) => setTimeout(r, 40 + Math.floor(Math.random() * 40)));
@@ -179,9 +186,22 @@ function memoryStorefront() {
     switch (op) {
       case 'CreateCart':
         made = true;
+        country = v.input.buyerIdentity?.countryCode ?? null;
         add(v.input.lines);
         data = result('cartCreate');
         break;
+      case 'SetCartBuyerIdentity':
+        country = v.buyerIdentity.countryCode;
+        data = result('cartBuyerIdentityUpdate');
+        break;
+      case 'GetLocalization': {
+        // The store sells in the US, in English, and in Canada, in English and French.
+        const language = (isoCode: string, name: string) => ({ isoCode, name, endonymName: name });
+        const us = { isoCode: 'US', name: 'United States', currency: { isoCode: 'USD', name: 'US Dollar', symbol: '$' }, availableLanguages: [language('EN', 'English')], defaultLanguage: language('EN', 'English') };
+        const ca = { isoCode: 'CA', name: 'Canada', currency: { isoCode: 'CAD', name: 'Canadian Dollar', symbol: '$' }, availableLanguages: [language('EN', 'English'), language('FR', 'Français')], defaultLanguage: language('EN', 'English') };
+        data = { data: { localization: { country: v.country === 'CA' ? ca : us, language: language(v.language ?? 'EN', v.language === 'FR' ? 'Français' : 'English'), availableCountries: [us, ca], availableLanguages: [language('EN', 'English'), language('FR', 'Français')] } } };
+        break;
+      }
       case 'AddCartLines':
         add(v.lines);
         data = result('cartLinesAdd');
@@ -215,6 +235,8 @@ function memoryStorefront() {
   return {
     answer,
     ops,
+    sent,
+    country: () => country,
     quantities: () => Object.fromEntries(lines.map((l) => [NAMES[l.merchandiseId], l.quantity])),
     total: () => `$${(total() / 100).toFixed(2)}`,
     totalQuantity: () => lines.reduce((n, l) => n + l.quantity, 0),
@@ -435,6 +457,57 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       expect([...problems, ...more]).toEqual([]);
     } finally {
       await one.context().close();
+    }
+  });
+
+  it('moves the cart to the market chosen in the Market Selector, says what that changed, and asks for the pages and every later change in it (#3223)', async () => {
+    const store = memoryStorefront();
+    const { page, problems } = await open(store);
+    try {
+      await page.click('#add-sand');
+      await page.click('#add-ash');
+      await settled(page, 3);
+      // The store sells in two countries, so the selector shows, after the footer, with the site's market chosen.
+      const selector = page.locator('form.so-market');
+      await expect.poll(() => selector.count()).toBe(1);
+      expect(await page.evaluate("!!document.querySelector('footer ~ form.so-market, footer + form.so-market')")).toBe(true);
+      const countrySelect = selector.getByLabel('Country or region');
+      expect(await countrySelect.inputValue()).toBe('US');
+      expect(await selector.getByRole('button', { name: 'Update' }).isDisabled()).toBe(true);
+      await countrySelect.selectOption('CA');
+      // Canada is sold in French too: the language list comes with it.
+      await selector.getByLabel('Language').selectOption('FR');
+      await selector.getByRole('button', { name: 'Update' }).click();
+      await expect.poll(() => store.country()).toBe('CA');
+      await settled(page, 3);
+      // The cart moved first, then the market was kept and the pages asked for again in it.
+      const moved = store.sent.find((x) => x.op === 'SetCartBuyerIdentity')!;
+      expect(moved.variables).toMatchObject({ buyerIdentity: { countryCode: 'CA' } });
+      await expect.poll(() => page.evaluate('document.cookie')).toMatch(/(^|; )so-market-[a-z0-9]+=CA-FR(;|$)/);
+      await expect.poll(() => page.evaluate('window.invalidated ?? []')).toEqual(['siteorigin:market']);
+      // The cart's lines are read again in French, the new language.
+      await expect.poll(() => store.sent.filter((x) => x.op === 'GetCart').some((x) => x.variables.country === 'CA' && x.variables.language === 'FR')).toBe(true);
+      // The buyer is told at once, the cart opening by itself since the move took something out: its prices are Canadian
+      // dollars now, and Ash is not sold there.
+      const drawer = page.locator('dialog.so-cart-drawer');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(1);
+      await expect.poll(() => drawer.locator('.so-cart__notice').textContent()).toBe('Your cart is now priced in CAD. Candle (Ash) can’t be bought in your new country.');
+      await expect.poll(() => drawer.locator('.so-cart__total dd').textContent()).toBe('CA$55.00');
+      await page.keyboard.press('Escape');
+      // A later change is asked in the new market.
+      await page.click('#add-sand');
+      await settled(page, 4);
+      expect(store.sent.filter((x) => x.op === 'AddCartLines').at(-1)!.variables).toMatchObject({ country: 'CA', language: 'FR' });
+      // A reload keeps the choice, and the cart already in it is not moved again.
+      await page.reload();
+      await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
+      await settled(page, 4);
+      await expect.poll(() => page.locator('form.so-market').getByLabel('Country or region').inputValue()).toBe('CA');
+      expect(store.sent.filter((x) => x.op === 'SetCartBuyerIdentity')).toHaveLength(1);
+      expect(store.sent.filter((x) => x.op === 'GetCart').at(-1)!.variables).toMatchObject({ country: 'CA', language: 'FR' });
+      expect(problems).toEqual([]);
+    } finally {
+      await page.context().close();
     }
   });
 });

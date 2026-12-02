@@ -6,7 +6,7 @@
 	 */
 	import { onDestroy } from 'svelte';
 	import { isSalePrice } from '../shopify/index';
-	import { addToCart, cartAround, picture, productHref, quickAdd } from './shop.svelte.js';
+	import { addToCart, cartAround, marketAround, picture, productHref, quickAdd } from './shop.svelte.js';
 	import ShopPrice from './ShopPrice.svelte';
 	import { visitorText } from './visitor-text.js';
 	let {
@@ -28,6 +28,7 @@
 	} = $props();
 	const text = visitorText();
 	const cart = cartAround();
+	const market = marketAround();
 	const range = $derived(product.priceRange);
 	const least = $derived(range?.minVariantPrice);
 	const image = $derived(picture(product.featuredImage, featured ? '(min-width: 768px) 50vw, 100vw' : '(min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw'));
@@ -47,7 +48,7 @@
 		message = text().shopAdding;
 		let found;
 		try {
-			found = await quickAdd(product.id, control.signal);
+			found = await quickAdd(product.id, control.signal, market?.active);
 		} catch {
 			if (!control.signal.aborted) ((state = ''), (message = text().shopAddFailed));
 			return;
