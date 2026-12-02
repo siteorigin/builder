@@ -1,14 +1,14 @@
 // Design capture for the Pages panel (the left sidebar's Pages tab). Opt-in only, never part of
 // `npm run test:e2e`:
 //
-//   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/pages-panel.mjs
+//   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] [DESIGN_CAPTURE_SCALE=2] node tests/e2e/design/pages-panel.mjs
 //
 // Drives the real (built) app and writes `{state}--{theme}.png`. Panel states are cropped to the rail and
 // sidebar so the rows are legible; `context` is the whole window. Every capture checks its state on
 // screen after it settles and throws rather than writing a wrong image.
 import { _electron as electron } from 'playwright';
 import { MOD } from '../harness.mjs';
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -24,6 +24,8 @@ const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-pages-')));
 const BOTH = ['light', 'dark'];
 const LIGHT = ['light'];
 
+// DESIGN_CAPTURE_SCALE=2 renders at Retina density, so fine strokes (guides, glyph tiles) read as they do on a Mac.
+const SCALE = Number(process.env.DESIGN_CAPTURE_SCALE) || 1;
 const app = await electron.launch({
   args: ['.'],
   env: { ...process.env, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' }
@@ -33,6 +35,14 @@ const errors = [];
 win.on('pageerror', (e) => errors.push(String(e)));
 await win.setViewportSize({ width: 1440, height: 900 });
 await win.waitForSelector('.welcome');
+// Playwright's own screenshots stay at 1x, so a scaled capture sets the density and takes the picture through CDP.
+const cdp = SCALE !== 1 ? await win.context().newCDPSession(win) : null;
+if (cdp) await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: SCALE, mobile: false });
+async function screenshot(path, clip) {
+  if (!cdp) return win.screenshot({ path, ...(clip ? { clip } : {}) });
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...(clip ?? { x: 0, y: 0, width: 1440, height: 900 }), scale: 1 } });
+  writeFileSync(path, Buffer.from(data, 'base64'));
+}
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system' }));
 const frame = win.frameLocator('.frame-box iframe');
 const pause = (ms) => win.waitForTimeout(ms);
@@ -70,7 +80,7 @@ async function shot(state, check, themes = BOTH, { full = false, keepPointer = f
     const visible = await win.locator(check).first().isVisible().catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
-    await win.screenshot({ path, ...(full ? {} : { clip: await panelClip() }) });
+    await screenshot(path, full ? null : await panelClip());
     written.push(path);
     console.log('wrote', path);
   }
@@ -218,7 +228,8 @@ await pause(300);
 
   // Keyboard focus on a row whose title is cut short: its whole title and address show in a card under it.
   await row('Kōwhai Street apartment').focus();
-  for (let i = 0; i < 4; i++) await win.keyboard.press('ArrowUp');
+  await win.keyboard.press('ArrowDown');
+  await win.keyboard.press('ArrowUp');
   await pause(300);
   await shot('peek', '.list-peek', LIGHT, { keepPointer: true });
   await win.keyboard.press('Escape');
@@ -314,6 +325,55 @@ await pause(2500);
 if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Pages"]').click();
 await pause(300);
 await shot('single', '[data-page]', LIGHT);
+
+// A small site with one section: About and the three pages under it, with About open (the usual nested outline).
+{
+  let after = await win.locator('.side-panel [data-page]').first().getAttribute('data-page');
+  for (const [title, route] of [
+    ['About', '/about/'],
+    ['Hannah Wells', '/about/hannah-wells/'],
+    ['Marcus Lee', '/about/marcus-lee/'],
+    ['Sofia Alvarez', '/about/sofia-alvarez/'],
+    ['Contact', '/contact/']
+  ]) {
+    const r = await apply([{ type: 'page.create', title, route, starter: 'intro', afterPageId: after }], `Add ${title}`);
+    if (!r?.ok) throw new Error(`could not add page ${title}: ${JSON.stringify(r?.error)}`);
+    after = r.results?.[0]?.pageId;
+  }
+  await pause(600);
+  await row('About').click();
+  await frame.locator('h1').first().waitFor({ timeout: 30000 });
+  await pause(900);
+  // Something on the canvas selected, so the page row shows as it usually does while editing.
+  await frame.locator('h1').first().click({ force: true, timeout: 5000 }).catch(() => {});
+  await pause(600);
+  await shot('nested', '[data-page][aria-selected="true"]:has-text("About")', BOTH);
+  await shot('nested-hover', '[data-page]:hover', LIGHT, { hover: row('Marcus Lee') });
+  // A subpage open: the section's row is its parent, the open page sits under it.
+  await row('Marcus Lee').click();
+  await pause(900);
+  await frame.locator('h1').first().click({ force: true, timeout: 5000 }).catch(() => {});
+  await pause(500);
+  await shot('nested-child', '[data-page][aria-selected="true"]:has-text("Marcus Lee")', BOTH);
+  // The section folded away, with the open page inside it.
+  await row('About').locator('.page-fold').click();
+  await pause(400);
+  await shot('nested-folded', '.page-fold[aria-expanded="false"]', LIGHT);
+  await row('About').locator('.page-fold').click();
+  await pause(300);
+
+  // Finding among nested pages: a subpage by its name, then a section by its name (its pages match by address).
+  const find = panel.locator('.pages-find input');
+  await find.click();
+  await win.keyboard.type('marcus');
+  await pause(300);
+  await shot('nested-find', '.pages-list mark', LIGHT);
+  await find.fill('about');
+  await pause(300);
+  await shot('nested-find-section', '.pages-list mark', LIGHT);
+  await win.keyboard.press('Escape');
+  await pause(200);
+}
 
 await app.close();
 rmSync(WORK, { recursive: true, force: true });
