@@ -280,7 +280,7 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     const bind = (provider: string | null) => page.evaluate((p) => (globalThis as unknown as { bindHost: (p: string | null) => void }).bindHost(p), provider);
     const warning = () => page.locator('.field-warning', { hasText: 'This site publishes to' });
     // Said under the menu, as its description.
-    const said = () => page.getByLabel('Form service').evaluate((el) => (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' '));
+    const said = async () => (await Promise.all(((await page.getByLabel('Form service').getAttribute('aria-describedby')) ?? '').split(' ').filter(Boolean).map((id) => page.locator(`[id="${id}"]`).innerText()))).join(' ');
     // Still a choice, saying where it works.
     expect(await page.getByLabel('Form service').innerText()).toContain('Netlify Forms (Netlify hosting only)');
     // No host chosen yet: nothing is said of one.

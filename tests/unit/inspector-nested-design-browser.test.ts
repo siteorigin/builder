@@ -237,7 +237,7 @@ describe.skipIf(!browserInstalled)('a form in a component’s design set to Netl
     const menu = () => page.getByLabel('Form service', { exact: true });
     await show('cloudflare');
     await menu().waitFor();
-    const said = () => menu().evaluate((el) => (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' '));
+    const said = async () => (await Promise.all(((await menu().getAttribute('aria-describedby')) ?? '').split(' ').filter(Boolean).map((id) => page.locator(`[id="${id}"]`).innerText()))).join(' ');
     await expect.poll(said).toContain('This site publishes to Cloudflare. Netlify Forms can’t receive messages here');
     await show('netlify');
     await expect.poll(said).not.toContain('This site publishes to');
