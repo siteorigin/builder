@@ -1,0 +1,342 @@
+/**
+ * The cart in a real headless browser (#3221): the generated layout of a site connected to a Shopify store, with a
+ * collection page and a product page that add to the cart through getShopifyCart() as the store's product components
+ * do, swapped under the layout as SvelteKit's client-side navigation swaps them. A buyer adds rapidly, moves to the
+ * product page while those adds are still on their way, switches variant, adds again, then changes quantities in the
+ * drawer: the cart ends as the store has it, with its exact totals, no change ever sent while another was on its way,
+ * one Cart button and one drawer, and not one error or warning from Svelte (an effect loop among them). The cart
+ * survives a reload, and Checkout sends the whole page to the store's checkout. The store is in memory, answering the
+ * Storefront API's requests as Shopify would.
+ */
+import { existsSync } from 'node:fs';
+import { posix } from 'node:path';
+import { compile, compileModule } from 'svelte/compiler';
+import { chromium, type Browser, type Page, type Route } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { generateProject } from '@generator/index';
+import type { ShopifyConnection } from '@shared/shopify/connection';
+import { operationName } from '@shared/shopify/operations';
+import type { ProjectState } from '@shared/types';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const ORIGIN = 'https://harbour-lane.example';
+const SHOP = 'harbour-lane.myshopify.com';
+const STOREFRONT = `https://${SHOP}/api/2026-10/graphql.json`;
+const CHECKOUT = `https://${SHOP}/cart/c/hl-1?key=secret`;
+const GEN = '\0gen:';
+const LIVE: ShopifyConnection = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: SHOP, apiVersion: '2026-10' };
+
+const SAND = 'gid://shopify/ProductVariant/1001';
+const ASH = 'gid://shopify/ProductVariant/1002';
+const COAL = 'gid://shopify/ProductVariant/1003';
+const PRICES: Record<string, number> = { [SAND]: 2500, [ASH]: 1050, [COAL]: 325 };
+const NAMES: Record<string, string> = { [SAND]: 'Sand', [ASH]: 'Ash', [COAL]: 'Coal' };
+
+const APP_STATE = "export const page = { route: { id: '/' }, data: {}, state: {}, url: new URL(location.href) }; export const navigating = { type: null };\n";
+const NAVIGATION = 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async () => {}; export const goto = async () => {}; export const snapshot = () => {};';
+const PATHS = 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";';
+const ENV = 'export const dev = false; export const browser = true;';
+
+/** The collection page: two products added from their cards. */
+const COLLECTION = `<script>
+	import { getShopifyCart } from './src/lib/siteorigin/runtime/shopify-cart.svelte.js';
+	const cart = getShopifyCart();
+</script>
+<h1>Candles</h1>
+<button id="add-sand" onclick={() => cart.add(${JSON.stringify(SAND)})}>Add Sand</button>
+<button id="add-ash" onclick={() => cart.add(${JSON.stringify(ASH)}, 2)}>Add two Ash</button>
+`;
+
+/** The product page: a variant chosen, added, and the drawer opened once it is in. */
+const PRODUCT = `<script>
+	import { getShopifyCart } from './src/lib/siteorigin/runtime/shopify-cart.svelte.js';
+	const cart = getShopifyCart();
+	let variant = $state(${JSON.stringify(SAND)});
+	async function add() {
+		const outcome = await cart.add(variant);
+		if (outcome.ok) cart.show();
+	}
+</script>
+<h1>Candle</h1>
+<label>Colour <select id="variant" bind:value={variant}><option value=${JSON.stringify(SAND)}>Sand</option><option value=${JSON.stringify(COAL)}>Coal</option></select></label>
+<button id="add" onclick={add}>Add to cart</button>
+`;
+
+/** The layout, with the page the visitor is on under it, as SvelteKit's client swaps pages under a kept layout. */
+const HARNESS = `<script>
+	import Layout from './src/routes/+layout.svelte';
+	import Collection from './Collection.svelte';
+	import Product from './Product.svelte';
+	let at = $state('collection');
+	window.go = (where) => (at = where);
+</script>
+<Layout>
+	{#if at === 'collection'}<Collection />{:else}<Product />{/if}
+</Layout>
+`;
+
+function site(): ProjectState {
+  const s = createStarterState('business', 'Harbour Lane', false);
+  return { ...s, site: { ...s.site, shopify: LIVE } } as ProjectState;
+}
+
+/** The site, bundled for the browser with the harness as its entry. */
+async function bundle(files: Map<string, string>): Promise<Map<string, string>> {
+  const all = new Map([...files, ['app/paths.js', PATHS], ['app/navigation.js', NAVIGATION], ['app/state.js', APP_STATE], ['app/env.js', ENV], ['Harness.svelte', HARNESS], ['Collection.svelte', COLLECTION], ['Product.svelte', PRODUCT]]);
+  const entry = `import { mount } from 'svelte';\nimport Harness from ${JSON.stringify(GEN + 'Harness.svelte')};\nmount(Harness, { target: document.getElementById('app') });\nwindow.mounted = true;`;
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [
+      {
+        name: 'generated-site',
+        enforce: 'pre',
+        resolveId(id, importer) {
+          if (id === '\0entry' || id.startsWith(GEN)) return id;
+          if (id.startsWith('$app/')) return GEN + id.slice(1) + '.js';
+          if (id.startsWith('#lib/')) return GEN + 'src/lib/' + id.slice('#lib/'.length);
+          if (importer?.startsWith(GEN) && id.startsWith('.')) {
+            const path = posix.join(posix.dirname(importer.slice(GEN.length)), id);
+            for (const p of [path, `${path}.ts`, `${path}.js`]) if (all.has(p)) return GEN + p;
+          }
+          return null;
+        },
+        load(id) {
+          if (id === '\0entry') return entry;
+          if (!id.startsWith(GEN)) return null;
+          const path = id.slice(GEN.length);
+          if (path.endsWith('.css')) return { code: '', moduleType: 'js' };
+          const source = all.get(path);
+          if (source === undefined) throw new Error(`Not generated: ${path}`);
+          if (path.endsWith('.svelte')) return { code: compile(source, { filename: path, generate: 'client', runes: true, dev: true }).js.code, moduleType: 'js' };
+          if (path.endsWith('.svelte.js')) return { code: compileModule(source, { filename: path, generate: 'client', dev: true }).js.code, moduleType: 'js' };
+          return { code: source, moduleType: path.endsWith('.ts') ? 'ts' : 'js' };
+        }
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: { app: '\0entry' }, output: { format: 'esm', entryFileNames: '[name].js', chunkFileNames: '[name].js' } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunks = new Map<string, string>();
+  for (const o of (Array.isArray(out) ? out[0] : out).output) if (o.type === 'chunk') chunks.set(o.fileName, o.code);
+  return chunks;
+}
+
+/**
+ * Shopify's Storefront API, in memory: one cart, lines merged by variant, totals in exact cents. Each answer comes a
+ * little later, so changes would overlap if anything let them; how many were ever on their way at once is kept.
+ */
+function memoryStorefront() {
+  type Line = { id: string; merchandiseId: string; quantity: number };
+  let lines: Line[] = [];
+  let made = false;
+  let ids = 0;
+  let inFlight = 0;
+  let mostAtOnce = 0;
+  const ops: string[] = [];
+  const CART_ID = 'gid://shopify/Cart/hl-1?key=secret';
+  const money = (cents: number) => ({ amount: (cents / 100).toFixed(2), currencyCode: 'USD' });
+  const total = () => lines.reduce((n, l) => n + PRICES[l.merchandiseId] * l.quantity, 0);
+  const cart = () =>
+    made
+      ? {
+          id: CART_ID,
+          checkoutUrl: CHECKOUT,
+          totalQuantity: lines.reduce((n, l) => n + l.quantity, 0),
+          cost: { subtotalAmount: money(total()), totalAmount: money(total()), subtotalAmountEstimated: false, totalAmountEstimated: false },
+          discountCodes: [],
+          buyerIdentity: { countryCode: null },
+          lines: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: lines.map((l) => ({
+              id: l.id,
+              quantity: l.quantity,
+              merchandise: { id: l.merchandiseId, title: NAMES[l.merchandiseId], availableForSale: true, selectedOptions: [{ name: 'Colour', value: NAMES[l.merchandiseId] }], price: money(PRICES[l.merchandiseId]), image: null, product: { id: 'gid://shopify/Product/1', handle: 'candle', title: 'Candle' } },
+              cost: { totalAmount: money(PRICES[l.merchandiseId] * l.quantity), subtotalAmount: money(PRICES[l.merchandiseId] * l.quantity), amountPerQuantity: money(PRICES[l.merchandiseId]), compareAtAmountPerQuantity: null }
+            }))
+          }
+        }
+      : null;
+  const add = (more: Array<{ merchandiseId: string; quantity: number }>) => {
+    for (const l of more) {
+      const same = lines.find((x) => x.merchandiseId === l.merchandiseId);
+      if (same) same.quantity += l.quantity;
+      else lines.push({ id: `gid://shopify/CartLine/${++ids}?cart=hl-1`, merchandiseId: l.merchandiseId, quantity: l.quantity });
+    }
+  };
+  const result = (field: string) => ({ data: { [field]: { cart: cart(), userErrors: [], warnings: [] } } });
+
+  async function answer(route: Route) {
+    const body = JSON.parse(route.request().postData() ?? '{}') as { query: string; variables: Record<string, any> };
+    const op = operationName(body.query);
+    const v = body.variables;
+    ops.push(op);
+    const mutation = body.query.startsWith('mutation');
+    if (mutation) mostAtOnce = Math.max(mostAtOnce, ++inFlight);
+    await new Promise((r) => setTimeout(r, 40 + Math.floor(Math.random() * 40)));
+    let data: unknown;
+    switch (op) {
+      case 'CreateCart':
+        made = true;
+        add(v.input.lines);
+        data = result('cartCreate');
+        break;
+      case 'AddCartLines':
+        add(v.lines);
+        data = result('cartLinesAdd');
+        break;
+      case 'UpdateCartLines':
+        for (const l of v.lines) {
+          const line = lines.find((x) => x.id === l.id)!;
+          if (l.quantity === 0) lines = lines.filter((x) => x !== line);
+          else line.quantity = l.quantity;
+        }
+        data = result('cartLinesUpdate');
+        break;
+      case 'RemoveCartLines':
+        lines = lines.filter((x) => !v.lineIds.includes(x.id));
+        data = result('cartLinesRemove');
+        break;
+      case 'GetCart':
+        data = { data: { cart: v.cartId === CART_ID ? cart() : null } };
+        break;
+      case 'GetCheckout':
+        data = { data: { cart: made ? { checkoutUrl: CHECKOUT } : null, shop: { primaryDomain: { host: 'harbour-lane.example' } } } };
+        break;
+      default:
+        data = { errors: [{ message: `not here: ${op}` }] };
+    }
+    if (mutation) inFlight--;
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(data) });
+  }
+
+  return {
+    answer,
+    ops,
+    quantities: () => Object.fromEntries(lines.map((l) => [NAMES[l.merchandiseId], l.quantity])),
+    total: () => `$${(total() / 100).toFixed(2)}`,
+    totalQuantity: () => lines.reduce((n, l) => n + l.quantity, 0),
+    mostAtOnce: () => mostAtOnce
+  };
+}
+
+describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
+  let browser: Browser;
+  let chunks: Map<string, string>;
+
+  beforeAll(async () => {
+    chunks = await bundle(generateProject(site()));
+    browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+  }, 120_000);
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  async function open(store: ReturnType<typeof memoryStorefront>): Promise<{ page: Page; problems: string[] }> {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const problems: string[] = [];
+    page.on('console', (m) => {
+      if ((m.type() === 'warning' || m.type() === 'error') && !m.text().startsWith('Failed to load resource')) problems.push(m.text());
+    });
+    page.on('pageerror', (e) => problems.push(e.message));
+    const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="app"></div><script type="module" src="/app.js"></script></body></html>';
+    await context.route('**/*', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.href === STOREFRONT) {
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST' } });
+        return store.answer(route);
+      }
+      if (url.href === CHECKOUT) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Checkout</title><h1>Shopify checkout</h1>' });
+      if (url.origin !== ORIGIN) return route.abort();
+      if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
+      const name = url.pathname.slice(1);
+      if (chunks.has(name)) return route.fulfill({ contentType: 'text/javascript', body: chunks.get(name)! });
+      return route.fulfill({ status: 404, body: '' });
+    });
+    await page.goto(`${ORIGIN}/`);
+    await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
+    return { page, problems };
+  }
+
+  /** Waits until no change to the cart is waiting (the cart is not busy), and the Cart button's name says the count Shopify answered with. */
+  async function settled(page: Page, count: number) {
+    await expect.poll(() => page.locator('.so-cart[aria-busy="true"]').count(), { timeout: 10_000 }).toBe(0);
+    await expect.poll(() => page.locator('.so-cart-button').getAttribute('aria-label'), { timeout: 10_000 }).toBe(count ? `Cart, ${count} ${count === 1 ? 'item' : 'items'}` : 'Cart');
+  }
+
+  it('keeps one cart through rapid adds, a move to the product page, a variant switch and quantity changes, ending with Shopify’s totals', async () => {
+    const store = memoryStorefront();
+    const { page, problems } = await open(store);
+    try {
+      await expect.poll(() => page.locator('.so-cart-button').count()).toBe(1);
+      await settled(page, 0);
+      // Four presses as fast as the buyer can, then off to the product page while they are still on their way.
+      await page.click('#add-sand');
+      await page.click('#add-sand');
+      await page.click('#add-ash');
+      await page.click('#add-sand');
+      await page.evaluate('window.go("product")');
+      await page.selectOption('#variant', COAL);
+      await page.click('#add');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(1);
+      await settled(page, 6);
+      expect(store.quantities()).toEqual({ Sand: 3, Ash: 2, Coal: 1 });
+      await expect.poll(() => page.locator('.so-cart-button__count').textContent()).toBe('6');
+      // In the drawer: two quick presses of + on Sand, and − on Coal, which takes it out.
+      const drawer = page.locator('dialog.so-cart-drawer');
+      await drawer.getByRole('button', { name: 'Add one more Candle (Sand)' }).click();
+      await drawer.getByRole('button', { name: 'Add one more Candle (Sand)' }).click();
+      await drawer.getByRole('button', { name: 'Remove one Candle (Coal)' }).click();
+      await settled(page, 7);
+      expect(store.quantities()).toEqual({ Sand: 5, Ash: 2 });
+      await expect.poll(() => drawer.locator('.so-cart__total dd').textContent()).toBe(store.total());
+      expect(store.total()).toBe('$146.00');
+      await expect.poll(() => drawer.locator('.so-cart__line').count()).toBe(2);
+      // Never two changes on their way at once.
+      expect(store.mostAtOnce()).toBe(1);
+      expect(store.ops.filter((op) => op === 'CreateCart')).toHaveLength(1);
+      // Escape closes the drawer and gives focus back to what opened it.
+      await page.keyboard.press('Escape');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(0);
+      await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe('add');
+      // Back and forth between pages: still one button, one drawer, the same cart.
+      for (const where of ['collection', 'product', 'collection']) await page.evaluate(`window.go(${JSON.stringify(where)})`);
+      await expect.poll(() => page.locator('.so-cart-button').count()).toBe(1);
+      await expect.poll(() => page.locator('dialog.so-cart-drawer').count()).toBe(1);
+      await settled(page, 7);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('finds the cart again after a reload, and sends the whole page to the store’s checkout', async () => {
+    const store = memoryStorefront();
+    const { page, problems } = await open(store);
+    try {
+      await page.click('#add-ash');
+      await settled(page, 2);
+      // Only the cart's ID is kept, under the site's own key.
+      const kept = await page.evaluate(() => Object.entries(localStorage));
+      expect(kept).toHaveLength(1);
+      expect(kept[0][0]).toMatch(/^so-cart:/);
+      expect(kept[0][1]).toBe('gid://shopify/Cart/hl-1?key=secret');
+      await page.reload();
+      await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
+      await settled(page, 2);
+      await page.locator('.so-cart-button').click();
+      const checkout = page.locator('dialog.so-cart-drawer').getByRole('button', { name: 'Check out' });
+      await expect.poll(() => checkout.isEnabled()).toBe(true);
+      await checkout.click();
+      await page.waitForURL(CHECKOUT);
+      expect(page.url()).toBe(CHECKOUT);
+      expect(store.ops.slice(-2)).toEqual(['GetCheckout', 'GetCart']);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  });
+});
