@@ -321,7 +321,7 @@ function TextCell({ t, field, listed }: { t: SeoOverviewText; field: 'title' | '
   return (
     <td className="seo-ov-text">
       {/* Clamped to two lines: the whole of it is in the document's previews, a click away. */}
-      {t.text ? <span className="seo-ov-words">{t.text}</span> : null}
+      {t.text ? <span className="seo-ov-words" dir="auto">{t.text}</span> : null}
       {/* A cell with nothing to say about its words says nothing, unless they are borrowed from elsewhere (the site's
           description, an excerpt): the count is in the document's meter. */}
       {note.tone === 'ok' ? (
@@ -468,7 +468,7 @@ function SeoOverview({
                     <button className="seo-ov-open" onFocus={() => onFocusRow(r.key)} onClick={() => onOpen(r)}>
                       <span className="seo-ov-name">
                         {r.home && <House role="img" aria-label="Home page" />}
-                        <span>{r.name}</span>
+                        <span dir="auto">{r.name}</span>
                         {r.draft && <span className="badge amber">Draft</span>}
                       </span>
                       <span className="seo-ov-where ellipsis">{where}</span>
