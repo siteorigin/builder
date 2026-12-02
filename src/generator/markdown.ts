@@ -18,7 +18,7 @@
 import type { ComponentDefinition, GraphNode, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, TableValue } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
-import { fenceToMarkdown, isImageBlock, isListBlock, isTableBlock, toRichText, type RichBlock, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
+import { fenceToMarkdown, isImageBlock, isListBlock, isTableBlock, toRichText, type RichBlock, type RichImageBlock, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
 import { findEntry } from '@shared/collections';
 import { cellSpans, columnAlign } from '@shared/table-cells';
 import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkRendered, type Scope } from './checks';
@@ -44,6 +44,10 @@ export interface MarkdownContext {
   listedEntry: (collectionId: string, entryId: string) => boolean;
   /** A path of the site ("/contact/#hours", "/guide.pdf") as a link of this output writes it. */
   href: (path: string) => string;
+  /** A destination outside the site ("https://…", "mailto:…") as a link writes it, or null to keep only its words. Absent: as it is. */
+  external?: (href: string) => string | null;
+  /** The words a picture of an article's text is written as, or null for none. Absent: its caption in italics. */
+  image?: (block: RichImageBlock) => string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -120,7 +124,8 @@ export function markdownHref(ctx: MarkdownContext, link: LinkValue | null | unde
   const { href } = resolved;
   // A link within the page goes to that place on the page, not in its Markdown.
   if (href.startsWith('#')) return ctx.href(ctx.route + href);
-  return href.startsWith('/') ? ctx.href(href) : href;
+  if (href.startsWith('/')) return ctx.href(href);
+  return ctx.external ? ctx.external(href) : href;
 }
 
 /** Code within a line: between runs of backticks longer than any it holds, padded when it starts or ends with one. */
@@ -172,6 +177,10 @@ function richBlockMarkdown(ctx: MarkdownContext, b: RichBlock, columns: ListColu
   // Anything but a list ends the lists before it.
   if (!isListBlock(b)) columns.length = 0;
   if (isImageBlock(b)) {
+    if (ctx.image) {
+      const words = ctx.image(b);
+      return words ? { text: `*${inline(words)}*` } : null;
+    }
     const caption = typeof b.caption === 'string' ? b.caption.trim() : '';
     return caption ? { text: `*${inline(caption)}*` } : null;
   }
