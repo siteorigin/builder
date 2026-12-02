@@ -135,11 +135,14 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
       const box = (sel) => document.querySelector(sel).getBoundingClientRect();
       const holder = box('.post-writer-holder');
       const pg = box('.post-page');
+      // The prose's room: the scroller's content box, without its scrollbar's gutter (a classic scrollbar on Linux).
+      const sc = document.querySelector('.post-writer-holder .post-scroll');
+      const room = { left: sc.getBoundingClientRect().left + sc.clientLeft, right: sc.getBoundingClientRect().left + sc.clientLeft + sc.clientWidth };
       return {
         leftRail: drawn('.rail:not(.rail-right)'), rightRail: drawn('.rail-right'), sidebar: drawn('#editor-sidebar'), ai: drawn('#editor-ai'),
         seams: drawn('.seam'), toolbar: drawn('.toolbar'), bar: drawn('.post-bar'),
         holder: { left: Math.round(holder.left), right: Math.round(holder.right) },
-        page: { left: pg.left - holder.left, right: holder.right - pg.right, width: pg.width },
+        page: { left: pg.left - room.left, right: room.right - pg.right, width: pg.width },
         window: window.innerWidth
       };`);
   type Panels = { leftTab: unknown; workspace: unknown; dockOpen: unknown; aiOpen: unknown; leftWidth: unknown; rightWidth: unknown; focusWriting: boolean };
