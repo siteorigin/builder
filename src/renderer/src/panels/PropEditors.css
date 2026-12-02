@@ -27,10 +27,10 @@
   .computed-rows.single .computed-row { grid-template-columns: minmax(0, 1fr) 14px; }
   .computed-row:hover { background: var(--hover); }
   .computed-row:focus-visible { outline-offset: -2px; }
-  .computed-row-num { font-size: 11px; line-height: 17px; color: var(--text-3); font-variant-numeric: tabular-nums; text-align: right; }
+  .computed-row-num { font-size: 12px; line-height: 17px; color: var(--text-3); font-variant-numeric: tabular-nums; text-align: right; }
   .computed-row-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .computed-row-title { font-size: 12px; font-weight: 500; line-height: 17px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  .computed-row-meta { font-size: 11px; line-height: 15px; color: var(--text-3); }
+  .computed-row-meta { font-size: 12px; line-height: 16px; color: var(--text-3); }
   .computed-row-go { width: 14px; height: 14px; margin-top: 2px; color: var(--text-3); }
   .computed-row:hover .computed-row-go { color: var(--text-2); }
   .computed-opens { margin: 0; line-height: 1.45; text-wrap: pretty; }
@@ -82,15 +82,18 @@
   /* Remove stands apart from the move pair, so a quick second click on a move never lands on it. */
   .icon-btn.list-editor-remove { margin-left: 4px; }
   .icon-btn.list-editor-remove:hover:not(:disabled):not([aria-disabled='true']) { background: var(--red-soft); color: var(--red-ink); }
-  /* The row's actions sit back in the quietest readable ink until the row is pointed at or holds focus, so the names
-     lead the list; they are never faded, and an unavailable one keeps the house's drawn look. */
-  .list-editor-head > .icon-btn:not(:disabled, [aria-disabled='true']) { color: var(--text-3); }
-  .list-editor-item:is(:hover, :focus-within) > .list-editor-head > .icon-btn:not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
+  /* The row's live actions keep the icon button's own --text-2 ink, so an unavailable move (the house's drawn face)
+     reads as off beside them rather than as the one marked control in a row of faint ones. */
   .list-editor-item > .list-editor-head > .icon-btn:not(.list-editor-remove):hover:not(:disabled, [aria-disabled='true']) { color: var(--text); }
   .list-editor-item > .list-editor-head > .icon-btn.list-editor-remove:hover:not(:disabled, [aria-disabled='true']) { color: var(--red-ink); }
   /* A row that can be dragged says so under the pointer; the title still opens it on a click. */
   .list-editor-head[draggable='true'], .list-editor-head[draggable='true'] > button.title { cursor: grab; }
   .list-editor[data-drag], .list-editor[data-drag] .list-editor-head > button.title { cursor: grabbing; }
+  /* A one-line text that wraps (ScalarEditor, a button's label): a field's height while it fits, growing a line at a
+     time when it doesn't, so a heading is read whole. Enter saves it; it never takes a line break. */
+  /* A list's name heads a block of rows, as a group's title does, so it takes the title's face; its count stays quiet. */
+  .field[data-list] > .field-label { font-weight: 600; color: var(--text); }
+  .input.input-wrap { display: block; height: auto; min-height: 30px; max-height: none; padding: 5px 9px; font: inherit; line-height: 18px; resize: none; overflow: hidden; field-sizing: content; overflow-wrap: anywhere; }
   /* After a field's name when its component requires a value there (RequiredMark): quiet, at the type floor. */
   .field-required { margin-left: 6px; color: var(--text-3); font-size: 12px; font-weight: 400; }
 

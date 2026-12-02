@@ -176,6 +176,8 @@
   .insp-parts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: -2px 0 0 -6px; font-size: 12px; }
   .insp-parts > .faint { padding: 0 4px 0 6px; }
   .insp-inline-btn, .insp-add, .insp-fill { align-self: flex-start; }
+  /* Removing the whole element, after every field of it and set apart by a rule, so it isn't read as one field's action. */
+  .insp-remove-element { display: flex; padding-top: 12px; border-top: 1px solid var(--border); }
   /* A project component's property (#2831): the field, then whether it follows the component's default or is set here. */
   .insp-prop-default { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .insp-prop-default-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -196,23 +198,40 @@
   .insp-group .insp-group { padding: 8px 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; }
   .insp-group .insp-group > .insp-group-title { font-weight: 500; color: var(--text-2); }
   .insp-group-title { float: left; width: 100%; margin: 0; padding: 0; font-size: 12px; font-weight: 600; color: var(--text); }
+  /* Content's fields (FieldGroups): every group a block, its title over a straight rule, at a lone field's left edge and
+     width, so a component that declares groups and one that doesn't read as one form. A frame is a list item's alone. */
+  .field-groups { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
+  .field-groups :is(.insp-group, .insp-image) { padding: 12px 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; }
+  .field-groups .insp-group .insp-image { padding: 0; border: 0; }
+  /* A field standing alone after a block (a heading level after the picture) is set apart by a rule of its own. */
+  .field-groups > .field-after-block { display: flex; flex-direction: column; gap: inherit; min-width: 0; padding-top: 12px; border-top: 1px solid var(--border); }
+  /* The first block sits right under the section's head, which already divides it. */
+  .field-groups > .insp-group:first-child, .field-groups > [data-field]:first-child > :is(.insp-group, .insp-image) { padding-top: 0; border-top: 0; }
+  /* A group made only of buttons draws no edge of its own: each button is a block, named by its own title. */
+  .field-groups .insp-group.of-groups { gap: 12px; padding: 0; border: 0; }
+  /* Its first button keeps the rule a block takes (the wrapper's own first-block rule doesn't reach inside it), unless
+     the group is the first block of all. */
+  .field-groups .insp-group.of-groups > .field-groups > .insp-group:first-child { padding-top: 12px; border-top: 1px solid var(--border); }
+  .field-groups > .insp-group.of-groups:first-child > .field-groups > .insp-group:first-child { padding-top: 0; border-top: 0; }
+  .insp-group.of-groups .insp-group > .insp-group-title { font-weight: 600; color: var(--text); }
   /* The header menu's order, over its links. */
   .list-editor-order { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  /* A link reads top to bottom, each control named beside it: its type, where it goes (the rest of the width, so it can
-     be read), the section, then a new tab and what search engines are told. A narrow panel puts the names above. */
-  .insp-link { display: flex; flex-direction: column; gap: 6px; min-width: 0; container-type: inline-size; }
-  .insp-link-grid { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 6px 8px; align-items: start; min-width: 0; }
-  .insp-link-sub { font-size: 12px; font-weight: 500; line-height: 26px; color: var(--text-2); }
+  /* A link reads top to bottom: its kind (named by the field's label), where it goes, the section, then a new tab and
+     what search engines are told, each control named above it at every width. */
+  .insp-link { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .insp-link-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; align-items: start; min-width: 0; }
+  /* Each control named above it, as every other field is; the field's own label names the kind of link. */
+  .insp-link-sub { font-size: 12px; font-weight: 500; line-height: 1.4; color: var(--text-2); }
+  .insp-link-sub:not(:first-child) { margin-top: 5px; }
+  /* Stacked among full-size fields, a link's controls take the fields' height and type rather than the compact size. */
+  .insp-link :is(.select, .input).sm { height: 30px; font-size: inherit; }
+  .insp-link .input.sm.insp-link-address { height: auto; min-height: 30px; padding-block: 6px; font-size: inherit; line-height: 16px; }
+  .insp-link .btn.insp-link-id { width: 30px; height: 30px; }
   /* Empty until a page change lets a section go: out of the layout, but kept for screen readers so the note is announced. */
   .insp-link-status:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .insp-link .field-hint { overflow-wrap: anywhere; }
   .insp-link-control { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .insp-link .select { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @container (max-width: 239px) {
-    .insp-link-grid { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
-    .insp-link-sub { line-height: 1.4; }
-    .insp-link-sub:not(:first-child) { margin-top: 4px; }
-  }
   /* A select with a button beside it (the page list's add row, a link's section). The post writer leaves a gone section
      marked inside one out of its count of fields that can't be saved. */
   .insp-link-row { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
@@ -454,7 +473,7 @@
      focus outline at its edge. */
   @media (forced-colors: active) { .insp-icon-tile.current::after { content: ''; position: absolute; inset: 4px; border: 1px solid CanvasText; border-radius: var(--r-xs); pointer-events: none; } }
   .list-editor-body[hidden] { display: none; }
-  .insp-count { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--r-sm); background: var(--active); font-size: 11px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .insp-count { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--r-sm); background: var(--active); font-size: 12px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .insp-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 24px; text-align: center; color: var(--text-2); }
   .insp-empty svg { width: 22px; height: 22px; color: var(--text-3); }
   .insp-empty p { margin: 0; max-width: 250px; font-size: 13px; }

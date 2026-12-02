@@ -373,13 +373,13 @@ export function TableEditor({
                                 <span className="table-row-move">
                                   <span aria-hidden="true">Move</span>
                                   <span className="table-move">
-                                    <Tooltip label="Move up">
-                                      <button className="icon-btn sm" id={key(`rowup-${r.id}`)} aria-label={`Move row ${title} up`} disabled={i === 0} onClick={() => move('row', r.id, i, 'up', title)}>
+                                    <Tooltip label={i === 0 ? 'Already first' : 'Move up'}>
+                                      <button className="icon-btn sm" id={key(`rowup-${r.id}`)} aria-label={`Move row ${title} up`} aria-disabled={i === 0 || undefined} onClick={() => i > 0 && move('row', r.id, i, 'up', title)}>
                                         <ArrowUp />
                                       </button>
                                     </Tooltip>
-                                    <Tooltip label="Move down">
-                                      <button className="icon-btn sm" id={key(`rowdown-${r.id}`)} aria-label={`Move row ${title} down`} disabled={i === rows.length - 1} onClick={() => move('row', r.id, i, 'down', title)}>
+                                    <Tooltip label={i === rows.length - 1 ? 'Already last' : 'Move down'}>
+                                      <button className="icon-btn sm" id={key(`rowdown-${r.id}`)} aria-label={`Move row ${title} down`} aria-disabled={i === rows.length - 1 || undefined} onClick={() => i < rows.length - 1 && move('row', r.id, i, 'down', title)}>
                                         <ArrowDown />
                                       </button>
                                     </Tooltip>
@@ -440,6 +440,13 @@ export function TableEditor({
             {addColumnBlocked}
           </p>
         )}
+        {/* What each control in a column's row sets, named once over all the rows (each control keeps its own name). */}
+        {columns.length > 0 && (
+          <div className="table-cols-head" aria-hidden="true">
+            <span className="table-cols-name">Name</span>
+            <span className="table-cols-align">Alignment</span>
+          </div>
+        )}
         {/* Numbered in the order the site shows them, left to right. */}
         <ol className="table-cols">
           {columns.map((c, i) => {
@@ -477,13 +484,14 @@ export function TableEditor({
                   </select>
                 </Tooltip>
                 <span className="table-move">
-                  <Tooltip label="Move left">
-                    <button className="icon-btn sm" id={key(`colleft-${c.id}`)} aria-label={`Move column ${title} left`} disabled={i === 0} onClick={() => move('column', c.id, i, 'left', title)}>
+                  {/* At either end the move there is off but keeps its Tab stop, as a list's moves do. */}
+                  <Tooltip label={i === 0 ? 'Already first' : 'Move left'}>
+                    <button className="icon-btn sm" id={key(`colleft-${c.id}`)} aria-label={`Move column ${title} left`} aria-disabled={i === 0 || undefined} onClick={() => i > 0 && move('column', c.id, i, 'left', title)}>
                       <ArrowLeft />
                     </button>
                   </Tooltip>
-                  <Tooltip label="Move right">
-                    <button className="icon-btn sm" id={key(`colright-${c.id}`)} aria-label={`Move column ${title} right`} disabled={i === columns.length - 1} onClick={() => move('column', c.id, i, 'right', title)}>
+                  <Tooltip label={i === columns.length - 1 ? 'Already last' : 'Move right'}>
+                    <button className="icon-btn sm" id={key(`colright-${c.id}`)} aria-label={`Move column ${title} right`} aria-disabled={i === columns.length - 1 || undefined} onClick={() => i < columns.length - 1 && move('column', c.id, i, 'right', title)}>
                       <ArrowRight />
                     </button>
                   </Tooltip>
