@@ -265,7 +265,7 @@ describe('the project’s environment', () => {
 
   it('leaves SvelteKit’s generated environment out of a copy of the project, wherever its output folder is', async () => {
     const dir = temp();
-    for (const f of ['kit-cache/generated/dev/env/config.js', 'kit-cache/generated/dev/env/private/server.js', 'kit-cache/generated/client/app.js', 'src/routes/+page.svelte', 'src/lib/generated/build/env/schema.js']) {
+    for (const f of ['kit-cache/generated/dev/env/config.js', 'kit-cache/generated/dev/env/private/server.js', 'kit-cache/generated/dev/env/service-worker.js', 'kit-cache/generated/client/app.js', 'src/routes/+page.svelte', 'src/lib/generated/build/env/schema.js']) {
       mkdirSync(join(dir, f, '..'), { recursive: true });
       writeFileSync(join(dir, f), 'x');
     }
@@ -273,6 +273,8 @@ describe('the project’s environment', () => {
     await copyProjectSource(dir, copy);
     expect(existsSync(join(copy, 'kit-cache/generated/dev/env/config.js'))).toBe(false);
     expect(existsSync(join(copy, 'kit-cache/generated/dev/env/private/server.js'))).toBe(false);
+    // In the preview it holds the public variables' values from .env (#3041).
+    expect(existsSync(join(copy, 'kit-cache/generated/dev/env/service-worker.js'))).toBe(false);
     expect(existsSync(join(copy, 'kit-cache/generated/client/app.js'))).toBe(true);
     expect(existsSync(join(copy, 'src/routes/+page.svelte'))).toBe(true);
     // A file of the developer's own in a folder named like it is theirs.
