@@ -1,12 +1,13 @@
 import './PostsPanel.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Check, ChevronDown, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileUp, Globe, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileUp, Globe, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
 import { guestHeld, shellRole } from '../lib/remote-session';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
+import { Picture } from '../components/AssetPicture';
 import { reviewPostImport } from './PostImportReview';
 import type { PostImportKind } from '@shared/api';
 import { isImeComposing } from '../lib/ime';
@@ -20,10 +21,10 @@ import { detachOps, sourceOfCollection } from '../lib/sources';
 import { syncSourceNow } from '../lib/source-sync';
 import { sourceFingerprint } from '@shared/sources';
 import { contentRows, entryNoun, entryNounLower, isReadOnlyCollection, previewShowingNote, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
-import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat } from '../lib/actions';
+import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat, showContentIndex } from '../lib/actions';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';
-import type { ProjectState } from '@shared/types';
+import type { AssetRecord, Collection, ImageValue, ProjectState } from '@shared/types';
 import { saveOpenPost, savePostIfOpen, startOpenPost } from '../lib/post-draft';
 import { entryMarkdown } from '@generator/entry-markdown';
 import { typedAhead, typedAheadSettled } from '../lib/typed-ahead';
@@ -70,6 +71,27 @@ function countsNeedStacking(row: HTMLElement): boolean {
 }
 
 /** Whether a row cuts its title short: past its two lines (none is cut while titles show in full or a find is on). */
+/**
+ * The picture an entry is shown by in the list and its preview: its featured image, else the first image field it has
+ * filled in (a team member's photo, a project's cover). Only a library image with a file; anything else shows none.
+ */
+function entryPicture(state: ProjectState, collection: Collection, entryId: string): AssetRecord | null {
+  const entry = Object.hasOwn(collection.entries, entryId) ? collection.entries[entryId] : undefined;
+  if (!entry) return null;
+  const image = (id: string | null | undefined) => {
+    const a = id && Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : null;
+    return a?.kind === 'image' && typeof a.file === 'string' && a.file ? a : null;
+  };
+  const featured = image(entry.featuredImage);
+  if (featured) return featured;
+  for (const [name, field] of Object.entries(collection.settings.fields ?? {})) {
+    if (field.type !== 'image' || !Object.hasOwn(entry.values ?? {}, name)) continue;
+    const found = image((entry.values[name] as ImageValue | undefined)?.assetId);
+    if (found) return found;
+  }
+  return null;
+}
+
 const titleCut = (row: HTMLElement) => {
   const t = row.querySelector<HTMLElement>('.post-title');
   return !!t && t.scrollHeight > t.clientHeight + 1;
@@ -329,6 +351,8 @@ export function PostsPanel() {
   const previewAt = useStore((s) => s.postPreviewAt);
   /** The collection the list was turned to: in the store, since the toolbar, Inspector, composer and writer name it too. */
   const listed = useStore((s) => s.contentCollection);
+  /** The sidebar's top level, the project's collections, rather than one collection's entries. */
+  const atIndex = useStore((s) => s.contentIndex);
   const [query, setQuery] = useState('');
   const [sort, setSortState] = useState<PostSort>(lastSort);
   const [fullTitles, setFullTitlesState] = useState(lastFullTitles);
@@ -353,7 +377,7 @@ export function PostsPanel() {
   /** The collection whose source is syncing now, however the sync was asked for: said under the head until it is done. */
   const sourceSyncing = useStore((s) => s.sourceSyncing);
   const syncing = sourceSyncing && sourceSyncing.opening === snap?.workspaceKey ? sourceSyncing.collectionId : null;
-  /** The head's menus: the collection switcher and the collection's options. */
+  /** The head's menu: the collection's options. */
   const menu = useMenu();
   /** A post's options, from its … button, a right-click or Shift+F10; `rowMenuFor` is the post it is open for. */
   const rowMenu = useMenu();
@@ -377,13 +401,62 @@ export function PostsPanel() {
   const formRef = useRef<HTMLDivElement>(null);
   const collectionFormRef = useRef<HTMLDivElement>(null);
   const headOptions = useRef<HTMLButtonElement>(null);
-  // The head control whose menu opened Add a collection (the title switcher or Options): Cancel and Escape go back to it.
+  // The head control that opened Add a collection (the Content level's Add collection): Cancel and Escape go back to it.
   const collectionOpener = useRef<HTMLElement | null>(null);
   /**
    * The row keyboard focus is on, whose whole title and address show beside the list while it cuts them short (as in
    * Pages). Escape puts the card away until focus moves to another row.
    */
-  const [peek, setPeek] = useState<{ id: string } | null>(null);
+  const [peek, setPeek] = useState<{ id: string; hover?: boolean } | null>(null);
+  // Pictures come from the local preview server, as the library's do; until it runs, rows show their glyph.
+  const devUrl = useStore((s) => (s.runtime.state === 'ready' ? s.runtime.url : null));
+  /** The pointer resting on a row: its card shows after a moment, as a tooltip would. */
+  const hoverPeek = useRef<number | undefined>(undefined);
+  /** The moment between leaving a row and reaching its card, so the card can be pointed at and read (WCAG 1.4.13). */
+  const peekGrace = useRef<number | undefined>(undefined);
+  /** Where the pointer last moved in the list (a row, its …, or between rows): a card follows movement, never a list
+   *  redrawn under a pointer standing still. */
+  const hoverOn = useRef<string | null>(null);
+  /** Whether a row has a card to show (set where the list is drawn): a picture, words, or a title it cuts short. */
+  const hasCard = useRef<(id: string, row: HTMLElement) => boolean>(() => true);
+  useEffect(
+    () => () => {
+      window.clearTimeout(hoverPeek.current);
+      window.clearTimeout(peekGrace.current);
+    },
+    []
+  );
+  // While a card shows, Escape puts it away wherever focus is (the writer, the find), and does nothing else: a row's
+  // own Escape (picks, the find) comes after. A menu or dialog open over it has Escape first.
+  useEffect(() => {
+    if (!peek) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.querySelector('[role="menu"], [role="dialog"]')) return;
+      // Only a card on screen takes Escape; one waiting (or with nothing to show) leaves it to whatever has focus.
+      const card = document.querySelector<HTMLElement>('.list-peek');
+      if (!card || card.style.visibility === 'hidden') return;
+      if (!peek.hover && (e.target as HTMLElement | null)?.closest?.('[role="option"]')) return;
+      e.stopPropagation();
+      e.preventDefault();
+      window.clearTimeout(hoverPeek.current);
+      setPeek(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [peek]);
+  // Up to Content's collections and back: no card carries over.
+  useEffect(() => {
+    window.clearTimeout(hoverPeek.current);
+    window.clearTimeout(peekGrace.current);
+    hoverOn.current = null;
+    setPeek(null);
+  }, [atIndex]);
+  /** The pointer left the row and its card: the card goes, unless it reaches the card in the moment between. */
+  const leavePeek = () => {
+    window.clearTimeout(hoverPeek.current);
+    window.clearTimeout(peekGrace.current);
+    peekGrace.current = window.setTimeout(() => setPeek((p) => (p?.hover ? keyboardPeek() : p)), 300);
+  };
   const headAdd = useRef<HTMLButtonElement>(null);
   const typeahead = useRef({ text: '', at: 0 });
   /** The collection the new-entry form was opened for: what it creates in, whatever the list shows by then. */
@@ -410,18 +483,24 @@ export function PostsPanel() {
   useEffect(() => markDraft(newKey, adding && !!title.trim()), [newKey, adding, title]);
   useEffect(() => () => markDraft(newKey, false), [newKey]);
   // An entry opened from elsewhere (the SEO view, Assets, an import) shows its own collection's list.
+  // An entry opened from anywhere shows its collection's entries, never the collections above them.
   useEffect(() => {
-    if (post?.collectionId) setState({ contentCollection: post.collectionId });
-  }, [post?.collectionId]);
+    if (post?.collectionId) setState({ contentCollection: post.collectionId, contentIndex: false });
+  }, [post?.collectionId, post?.entryId]);
+  // Whether the list's body is scrolled from its top, for the hairline under the find and filters (as in Pages).
+  const [scrolled, setScrolled] = useState(false);
   const state = snap?.state;
   const collection = state ? listedCollection(state, listed, post) : undefined;
-  // Another collection shown, whatever showed it (the switcher, or a change opened from a Chat result card, #1963):
+  // Another collection shown, whatever showed it (the Content level, or a change opened from a Chat result card, #1963):
   // its list starts unfiltered, since the search and filters were chosen for the last one.
   const listedId = collection?.settings.id;
   const listedBefore = useRef(listedId);
   useEffect(() => {
     if (listedBefore.current === listedId) return;
     listedBefore.current = listedId;
+    window.clearTimeout(hoverPeek.current);
+    hoverOn.current = null;
+    setPeek(null);
     setGroup('');
     setStatus('all');
     setQuery('');
@@ -599,8 +678,9 @@ export function PostsPanel() {
   const plural = (n: number) => (n === 1 ? noun : pluralNoun(noun));
   const guest = role !== null;
   const synced = isReadOnlyCollection(collection);
-  const readOnly = synced || guest;
-  const canDraft = !synced && !held && (!guest || role === 'collaborator' || role === 'copy-editor');
+  // A project open read-only (another window has it, or it is a copy) changes nothing, whoever is looking.
+  const readOnly = synced || guest || !!snap.readOnly;
+  const canDraft = !synced && !held && !snap.readOnly && (!guest || role === 'collaborator' || role === 'copy-editor');
   // What the new-entry form makes, named as the collection it was opened for, whichever the list shows by now.
   const formTarget = addTarget.current && Object.hasOwn(state.collections, addTarget.current.collectionId) ? state.collections[addTarget.current.collectionId] : collection;
   const dated = collectionKind(collection?.settings) === 'editorial';
@@ -620,7 +700,13 @@ export function PostsPanel() {
   const choose = async (id: string) => {
     // Choosing the one shown is a choice too: a switch still saving the open entry gives way to it.
     const overtaken = choosing();
-    if (id === collection?.settings.id) return;
+    const from = document.activeElement;
+    // The Add a collection form belongs to the collections level, and is left with it.
+    setAddingCollection(false);
+    if (id === collection?.settings.id) {
+      setState({ contentIndex: false });
+      return focusLevel(from);
+    }
     const workspaceKey = getState().snapshot?.workspaceKey;
     const currentPost = getState().post;
     if (currentPost && currentPost.collectionId !== id) {
@@ -628,14 +714,27 @@ export function PostsPanel() {
       // Something else chosen meanwhile, or another project opened: that choice stands.
       if (overtaken() || getState().snapshot?.workspaceKey !== workspaceKey) return;
       // Let go of the entry and show the collection in one change, so nothing names the old one in between.
-      setState({ post: null, postView: 'write', postReveal: null, contentCollection: id });
-    } else setState({ contentCollection: id });
+      setState({ post: null, postView: 'write', postReveal: null, contentCollection: id, contentIndex: false });
+    } else setState({ contentCollection: id, contentIndex: false });
     setGroup('');
     setStatus('all');
     setQuery('');
     // A form with a title typed keeps it, still for the collection it was opened for (its heading says which).
     if (!title.trim()) setAdding(false);
+    focusLevel(from);
   };
+  /**
+   * Into a collection's entries from the collections above them: focus goes to the list's row (or, with none, its first
+   * action), once it has drawn, unless the author has put it somewhere else meanwhile.
+   */
+  const focusLevel = (from: Element | null) =>
+    requestAnimationFrame(() => {
+      // Put somewhere else meanwhile (the command menu, another panel): it stays there.
+      const now = document.activeElement;
+      if (now && now !== document.body && now !== from) return;
+      const panel = document.querySelector('.posts-panel');
+      (panel?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ?? panel?.querySelector<HTMLElement>('.posts-empty .btn') ?? panel?.querySelector<HTMLElement>('.posts-head-add, .posts-back'))?.focus();
+    });
   const made = (id: string, ctx: { workspaceKey: string | undefined; staleChoice: boolean }) => {
     setAddingCollection(false);
     if (ctx.staleChoice || getState().snapshot?.workspaceKey !== ctx.workspaceKey) return;
@@ -644,7 +743,7 @@ export function PostsPanel() {
     void choose(id).then(() =>
       requestAnimationFrame(() => {
         if (document.activeElement && document.activeElement !== document.body) return;
-        (document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ?? headAdd.current ?? headOptions.current)?.focus();
+        (document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ?? headAdd.current ?? headOptions.current ?? document.querySelector<HTMLElement>(`.posts-panel [data-collection="${CSS.escape(id)}"]`))?.focus();
       })
     );
   };
@@ -887,14 +986,17 @@ export function PostsPanel() {
     const source = sourceOfCollection(state, collectionId);
     // Synced from a source the project has no settings for: it can only be detached.
     const orphan = !source && c.settings.sourceId !== undefined;
-    if (orphan) return [{ label: 'Detach to local collection', icon: <Plug />, description: 'Its source is no longer in the project. Keep its entries here, to edit them in the app.', onSelect: () => void detach(collectionId) }];
+    // A project open read-only changes nothing: each change is there, unavailable, and says why.
+    const locked = (item: MenuItem): MenuItem => (snap.readOnly && 'onSelect' in item ? { ...item, disabled: true, description: 'The project is open read-only.' } : item);
+    if (orphan) return [locked({ label: 'Detach to local collection', icon: <Plug />, description: 'Its source is no longer in the project. Keep its entries here, to edit them in the app.', onSelect: () => void detach(collectionId) })];
     if (source)
       return [
         { heading: `Synced from ${source.name}` },
         { label: syncing === collectionId ? 'Syncing…' : 'Sync now', icon: <Plug />, description: snap.readOnly ? 'The project is open read-only.' : syncing && syncing !== collectionId ? 'Another collection is syncing: this one can sync once it is done.' : 'Bring in what changed in the source.', disabled: !!syncing || !!snap.readOnly, onSelect: () => void syncNow(collectionId, source.id, source.name) },
         { label: 'Source settings…', onSelect: () => setConnecting(collectionId) },
-        { label: 'Detach to local collection', description: 'Keep its entries here, to edit them in the app. A collection with entries cannot be connected to a source again.', onSelect: () => void detach(collectionId) }
+        locked({ label: 'Detach to local collection', description: 'Keep its entries here, to edit them in the app. A collection with entries cannot be connected to a source again.', onSelect: () => void detach(collectionId) })
       ];
+    if (snap.readOnly) return [];
     return [
       {
         label: 'Connect external source…',
@@ -1145,7 +1247,12 @@ export function PostsPanel() {
   const tabStop = focusedRow && rows.some((r) => r.id === focusedRow) ? focusedRow : post && rows.some((r) => r.id === post.entryId) ? post.entryId : rows[0]?.id;
   const rowEl = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-post="${id}"]`);
   /** Keyboard focus on a row: its card beside the list shows while its title is cut short (past its two lines). */
-  const showPeek = (row: HTMLElement | null) => setPeek(row?.matches(':focus-visible') ? { id: row.dataset.post! } : null);
+  const showPeek = (row: HTMLElement | null) => setPeek(row?.matches(':focus-visible') && hasCard.current(row.dataset.post!, row) ? { id: row.dataset.post! } : null);
+  /** The row keyboard focus is on, while it shows (its preview comes back when the pointer leaves another). */
+  const keyboardPeek = () => {
+    const row = listRef.current?.querySelector<HTMLElement>('[role="option"]:focus-visible');
+    return row?.dataset.post && hasCard.current(row.dataset.post, row) ? { id: row.dataset.post } : null;
+  };
   const source = collection ? sourceOfCollection(state, collection.settings.id) : undefined;
   /** Attached to a source the project no longer has: it can only be detached, as its options say. */
   const orphaned = !!collection && !source && collection.settings.sourceId !== undefined;
@@ -1153,6 +1260,15 @@ export function PostsPanel() {
   const syncingHere = !!collection && syncing === collection.settings.id && !!source && !orphaned;
   /** The head's New button resumes a titled form typed for another collection, and says so. */
   const resumes = adding && !!title.trim() && !!formTarget && formTarget !== collection;
+
+  /** From the site preview back to the writer: focus goes to the writer's Preview in site, where it left from. */
+  const backToWriting = () => {
+    setState({ postView: 'write' });
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      (document.querySelector<HTMLElement>('.post-preview-btn') ?? document.querySelector<HTMLElement>('.post-title-input'))?.focus();
+    });
+  };
 
   /** Open the new-entry form for the collection shown, under the head that opened it. */
   const openForm = () => {
@@ -1169,8 +1285,9 @@ export function PostsPanel() {
   const cancelAdd = () => {
     setAdding(false);
     setTitle('');
-    // To the New button, or the options button where the shown collection has none (a synced one).
-    requestAnimationFrame(() => (headAdd.current ?? headOptions.current)?.focus());
+    // To the New button, the empty list's own add (the head has none while it shows), or the options button where the
+    // shown collection has neither (a synced one).
+    requestAnimationFrame(() => (headAdd.current ?? document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn') ?? headOptions.current)?.focus());
   };
 
   const importTitle = collection ? `Import into ${collection.settings.name}` : 'Import posts from';
@@ -1194,23 +1311,23 @@ export function PostsPanel() {
   ];
   const openImport = (el: HTMLElement) => menu.openAt(el, importItems, importTitle);
 
-  /** Show another collection, or add one: the head's title is this menu while the project has more than one. */
-  const openSwitcher = (el: HTMLElement) =>
-    menu.openAt(
-      el,
-      [
-        { heading: 'Collections' },
-        ...collections.map((c) => ({ label: c.name, hint: String(c.count), ariaLabel: `${c.name}, ${c.count} ${c.count === 1 ? 'entry' : 'entries'}`, checked: c.id === collection?.settings.id, onSelect: () => void choose(c.id) })),
-        ...(guest || snap.readOnly ? [] : [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => ((collectionOpener.current = el), setAddingCollection(true)) }])
-      ],
-      'Collections'
-    );
-
   /** The collection's options: its order, its groupings, imports, settings, layout and source. */
   const openOptions = (el: HTMLElement) => {
     if (!collection) return;
     const id = collection.settings.id;
+    // Its settings and layout first (the host's, never a guest's), then how the list is shown.
     const items: MenuItem[] = [
+      ...(guest ? [] : ([
+      { label: 'Collection settings…', icon: <Settings2 />, description: 'Fields, groupings and pages.', onSelect: () => void openSaved().then((ok) => ok && setSchema(id)) },
+      {
+        label: 'Edit layout',
+        icon: <LayoutTemplate />,
+        description: hasDetailPages(collection.settings) ? `The layout every ${noun}’s page is shown with.` : 'Its entries have no pages: turn them on in its settings.',
+        disabled: !hasDetailPages(collection.settings),
+        onSelect: () => void editLayout(id)
+      },
+      { separator: true }
+      ] as MenuItem[])),
       { heading: 'Sort' },
       ...POST_SORTS.map((s) => ({ label: s.label, checked: sort === s.id, onSelect: () => setSort(s.id) })),
       { separator: true },
@@ -1227,7 +1344,7 @@ export function PostsPanel() {
             { ...importItems[1], label: 'Import a WordPress export…' },
             { ...importItems[2], label: 'Import a folder of Markdown posts…' }
           ]
-        : pagesAlone
+        : pagesAlone && !snap.readOnly
           ? [{ ...importItems[1], label: 'Import a WordPress export…' }]
           : []),
       // Records come from and go to spreadsheets: a synced collection's are exported, never imported.
@@ -1235,17 +1352,8 @@ export function PostsPanel() {
         ? [{ label: reading ? 'Reading…' : 'Import from a spreadsheet or JSON file…', icon: <FileDown />, description: 'Add or update entries from a .csv or .json file, a row for each.', disabled: reading, onSelect: () => void importRecords(id) }]
         : []),
       ...(!dated ? [{ label: 'Export as a spreadsheet (.csv)…', icon: <FileUp />, description: readOnly ? `Every ${noun}, to read in a spreadsheet.` : `Every ${noun}, to edit in a spreadsheet and import again.`, onSelect: () => void exportRecords(id) }] : []),
-      { label: 'Collection settings…', icon: <Settings2 />, description: 'Fields, groupings and pages.', onSelect: () => void openSaved().then((ok) => ok && setSchema(id)) },
-      {
-        label: 'Edit layout',
-        icon: <LayoutTemplate />,
-        description: hasDetailPages(collection.settings) ? `The layout every ${noun}’s page is shown with.` : 'Its entries have no pages: turn them on in its settings.',
-        disabled: !hasDetailPages(collection.settings),
-        onSelect: () => void editLayout(id)
-      },
       { separator: true },
-      ...sourceItems(id),
-      ...(collections.length === 1 && !snap.readOnly ? [{ separator: true }, { label: 'Add a collection…', icon: <Plus />, onSelect: () => ((collectionOpener.current = el), setAddingCollection(true)) }] : [])
+      ...sourceItems(id)
     );
     menu.openAt(el, items, `${heading} options`);
   };
@@ -1378,46 +1486,139 @@ export function PostsPanel() {
       </div>
     );
 
-  const RowGlyph = (r: PostRow) => (r.draft ? <FilePen /> : dated ? <Newspaper /> : <FileText />);
+  /** Add a collection, from the collections' head: its starters, in the sidebar. */
+  const addCollectionForm = addingCollection && (
+    <div className="posts-add-form posts-add-collection" ref={collectionFormRef}>
+      <div className="posts-add-heading">Add a collection</div>
+      <p className="posts-add-note">Choosing a starter creates it right away.</p>
+      <AddCollection
+        state={state}
+        onMade={made}
+        onCancel={() => {
+          setAddingCollection(false);
+          const back = collectionOpener.current;
+          requestAnimationFrame(() => (back?.isConnected ? back : document.querySelector<HTMLElement>('.posts-panel [data-collection]'))?.focus());
+        }}
+      />
+    </div>
+  );
+
+  // Content's top level: the project's collections, each opening its entries. The one the entries were last shown for
+  // (or the open entry's) is the current one, where Back from its entries comes to.
+  if (atIndex)
+    return (
+      <div className="posts-panel posts-index">
+        <div className="panel-head">
+          <h3>Content</h3>
+          {!guest && !snap.readOnly && (
+            <Tooltip label="Add a collection" skip={labelFits}>
+              <button className="btn btn-sm btn-ghost posts-head-add" aria-label="Add a collection" aria-expanded={addingCollection} onClick={(e) => ((collectionOpener.current = e.currentTarget), setAddingCollection(!addingCollection))}>
+                <Plus aria-hidden="true" /> <span className="posts-head-label">Add collection</span>
+              </button>
+            </Tooltip>
+          )}
+          {menu.node}
+        </div>
+        <div className="panel-body">
+          {addCollectionForm}
+          {previewing && post && (
+            <div className="posts-previewing" role="status">
+              <span>{previewBanner(state, post, previewAt)}</span>
+              <button className="btn btn-sm btn-primary" onClick={backToWriting}>
+                <ArrowLeft aria-hidden="true" /> Back to writing
+              </button>
+            </div>
+          )}
+          <ul className="list content-collections" aria-label="Collections">
+            {collections.map((c) => {
+              const col = state.collections[c.id];
+              const n = postCounts(col);
+              const nounOf = entryNounLower(col);
+              // The open entry's collection, as Pages marks it; with none open, focus says where Back came from.
+              const current = post?.collectionId === c.id;
+              const facts = [n.all ? `${n.all} ${n.all === 1 ? nounOf : pluralNoun(nounOf)}` : `No ${pluralNoun(nounOf)} yet`, n.drafts > 0 && `${n.drafts} ${n.drafts === 1 ? 'draft' : 'drafts'}`, c.synced && 'Synced'].filter(Boolean).join(' · ');
+              return (
+                <li key={c.id}>
+                  <button className={`list-item content-collection${current ? ' current' : ''}`} data-collection={c.id} aria-current={current ? 'true' : undefined} onClick={() => void choose(c.id)}>
+                    <span className="post-glyph" aria-hidden="true">
+                      {isArticleCollection(col) ? <Newspaper /> : <FileText />}
+                    </span>
+                    <span className="post-text">
+                      <span className="post-title">{c.name}</span>
+                      <span className="post-meta">{facts}</span>
+                    </span>
+                    <ChevronRight className="content-collection-go" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </div>
+    );
+
+  // The glyph says what the collection's entries are (articles or records); Draft is said once, by its badge.
+  const RowGlyph = () => (dated ? <Newspaper /> : <FileText />);
+  // Find, and the filters, once the list is long enough to need them, or while one is in use: a short list is read
+  // whole, and its Draft badges say its state. By the collection's whole count, so finding never hides its own field.
+  const totals = postCounts(collection);
+  // Entries shown by their pictures: once any entry has one, every row keeps a picture's room, so titles share one edge,
+  // and keep it while a find or filter narrows the list (the column never moves under the eye).
+  const pictures = new Map(Object.keys(collection.entries).map((id) => [id, entryPicture(state, collection, id)] as const));
+  const pictured = [...pictures.values()].some(Boolean);
+  /** The entry open in the writer, when it is this collection's: its row never shows a card. */
+  const openId = post?.collectionId === collection.settings.id ? post.entryId : null;
+  /** An article's byline and opening words, as its card shows them and its row's description says them. */
+  // What a find matched is said once, by its reason; the rest follows.
+  const articleWords = (id: string, matched?: string) => {
+    const e = collection.entries[id];
+    const excerpt = e?.excerpt?.trim();
+    return [matched !== 'author' && e?.author && `By ${e.author}`, matched !== 'excerpt' && excerpt && (excerpt.length > 160 ? `${excerpt.slice(0, 157).trimEnd()}…` : excerpt)].filter(Boolean) as string[];
+  };
+  hasCard.current = (id, row) => {
+    if (id === openId) return false;
+    const e = collection.entries[id];
+    return !!pictures.get(id) || !!(dated ? e?.excerpt?.trim() : summaries.get(id)?.text) || titleCut(row);
+  };
+  const showFind = all >= 6 || !!query;
+  const showStatus = (all >= 4 && totals.published > 0 && totals.drafts > 0) || status !== 'all';
+  const showGroups = filterGroups.length > 0 && (all >= 4 || !!groupKey);
 
   return (
     <div className="posts-panel">
-      <div className="panel-head">
-        <div className="posts-head-title">
-          {collections.length > 1 ? (
-            <Tooltip label={heading} skip={untruncated}>
-              <button className="posts-switch" {...menu.triggerProps('switch')} onClick={(e) => openSwitcher(e.currentTarget)}>
-                <span className="ellipsis">{heading}</span>
-                <ChevronDown aria-hidden="true" />
-              </button>
-            </Tooltip>
+      <div className="panel-head posts-head">
+        {/* Up to Content's collections, named, then the collection's options. */}
+        <div className="posts-head-nav">
+          <button className="btn btn-sm btn-ghost posts-back" aria-label="Back to Content" onClick={() => void showContentIndex(false)}>
+            <ChevronLeft aria-hidden="true" /> Content
+          </button>
+          <Tooltip label={`${heading} options`} state="Settings, layout, sort and import">
+            <button ref={headOptions} className="icon-btn sm posts-head-options" aria-label={`${heading} options`} {...menu.triggerProps('options')} data-testid={`collection-options-${collection.settings.id}`} onClick={(e) => openOptions(e.currentTarget)}>
+              <MoreHorizontal />
+            </button>
+          </Tooltip>
+        </div>
+        <div className="posts-head-main">
+          <Tooltip label={heading} skip={untruncated}>
+            <h3 className="ellipsis">{heading}</h3>
+          </Tooltip>
+          {!canDraft || (!all && !resumes) ? (
+            synced ? <span className="badge posts-readonly">Read-only</span> : null
           ) : (
-            <Tooltip label={heading} skip={untruncated}>
-              <h3 className="ellipsis">{heading}</h3>
+            <Tooltip label={resumes ? 'Continue draft' : `New ${noun}`} state={resumes ? `New ${entryNounLower(formTarget)} in ${formTarget!.settings.name}` : undefined} skip={labelFits}>
+              <button
+                ref={headAdd}
+                className="btn btn-sm btn-ghost posts-head-add"
+                aria-expanded={adding}
+                aria-controls={adding ? `${uid}-add` : undefined}
+                aria-label={resumes ? `Continue draft: new ${entryNounLower(formTarget)} in ${formTarget!.settings.name}` : `New ${noun}`}
+                onClick={() => (adding && !title.trim() ? cancelAdd() : openForm())}
+              >
+                <Plus aria-hidden="true" /> <span className="posts-head-label">{resumes ? 'Continue draft' : `New ${noun}`}</span>
+              </button>
             </Tooltip>
           )}
         </div>
-        {!canDraft ? (
-          synced ? <span className="badge posts-readonly">Read-only</span> : null
-        ) : (
-          <Tooltip label={resumes ? 'Continue draft' : `New ${noun}`} state={resumes ? `New ${entryNounLower(formTarget)} in ${formTarget!.settings.name}` : undefined} skip={labelFits}>
-            <button
-              ref={headAdd}
-              className="btn btn-sm btn-ghost posts-head-add"
-              aria-expanded={adding}
-              aria-controls={adding ? `${uid}-add` : undefined}
-              aria-label={resumes ? `Continue draft: new ${entryNounLower(formTarget)} in ${formTarget!.settings.name}` : `New ${noun}`}
-              onClick={() => (adding && !title.trim() ? cancelAdd() : openForm())}
-            >
-              <Plus aria-hidden="true" /> <span className="posts-head-label">{resumes ? 'Continue draft' : `New ${noun}`}</span>
-            </button>
-          </Tooltip>
-        )}
-        <Tooltip label="Options" state="Sort, import and collection settings">
-          <button ref={headOptions} className="icon-btn sm posts-head-options" aria-label={`${heading} options`} {...menu.triggerProps('options')} data-testid={`collection-options-${collection.settings.id}`} onClick={(e) => openOptions(e.currentTarget)}>
-            <MoreHorizontal />
-          </button>
-        </Tooltip>
         {menu.node}
       </div>
       {(synced || syncingHere || source) && (
@@ -1431,8 +1632,9 @@ export function PostsPanel() {
           onSync={source && !orphaned && !snap.readOnly && !guest ? () => void syncNow(collection.settings.id, source.id, source.name) : undefined}
         />
       )}
-      {all > 0 && (
+      {(showFind || showStatus || showGroups) && (
         <div className="posts-tools">
+          {showFind && (
           <div className={`search posts-find${query ? ' has-query' : ''}`}>
             <Search aria-hidden="true" />
             <input
@@ -1454,7 +1656,10 @@ export function PostsPanel() {
               </Tooltip>
             )}
           </div>
+          )}
+          {(showStatus || showGroups) && (
           <div ref={filtersRef} className={`posts-filters${stackCounts ? ' stacked' : ''}`}>
+            {showStatus && (
             <Segmented radio label={`Show ${plural(2)}`} value={status} onChange={setStatus} options={POST_STATUSES.map((s) => ({
                 value: s.id,
                 label: (
@@ -1471,7 +1676,8 @@ export function PostsPanel() {
                 )
               }))}
             />
-            {filterGroups.length > 0 && (
+            )}
+            {showGroups && (
               // One term of any grouping: each grouping a group of options when there are several.
               <select className="select sm posts-category" aria-label={`Filter by ${filterTitle}`} value={groupKey} onChange={(e) => setGroup(e.target.value)}>
                 <option value="">All {filterTitle}</option>
@@ -1493,6 +1699,7 @@ export function PostsPanel() {
               </select>
             )}
           </div>
+          )}
         </div>
       )}
       <span className="sr-only" aria-live="polite">
@@ -1506,7 +1713,7 @@ export function PostsPanel() {
       {managing && <TermsManager collectionId={collection.settings.id} onClose={() => setManaging(false)} onRenamed={(tax, from, to) => group === groupKeyOf(tax, from) && setGroup(groupKeyOf(tax, to))} />}
       {deleting && <DeletePostDialog target={deleting} onClose={() => setDeleting(null)} />}
       {filing && <BulkTermsDialog collectionId={collection.settings.id} ids={filing} onApply={(changes) => bulkTerms(filing, changes)} onClose={() => setFiling(null)} />}
-      <div className="panel-body">
+      <div className={`panel-body${scrolled ? ' scrolled' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
         {adding && !isReadOnlyCollection(formTarget) && (
           <div ref={formRef}>
           <form
@@ -1537,33 +1744,17 @@ export function PostsPanel() {
           </form>
           </div>
         )}
-        {addingCollection && (
-          <div className="posts-add-form posts-add-collection" ref={collectionFormRef}>
-            <div className="posts-add-heading">Add a collection</div>
-            <p className="posts-add-note">Choosing a starter creates it right away.</p>
-            <AddCollection
-              state={state}
-              onMade={made}
-              onCancel={() => {
-                setAddingCollection(false);
-                const back = collectionOpener.current;
-                requestAnimationFrame(() => (back?.isConnected ? back : headOptions.current)?.focus());
-              }}
-            />
-          </div>
-        )}
         {previewing && post && (
           <div className="posts-previewing" role="status">
             <span>{previewBanner(state, post, previewAt)}</span>
-            <button className="btn btn-sm btn-primary" onClick={() => setState({ postView: 'write' })}>
+            <button className="btn btn-sm btn-primary" onClick={backToWriting}>
               <ArrowLeft aria-hidden="true" /> Back to writing
             </button>
           </div>
         )}
-        {!all && !adding && !addingCollection && (
+        {!all && !adding && (
           <div className="posts-empty">
-            {isArticleCollection(collection) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
-            <p>{isBlog ? `Write articles, news and updates. Each ${noun} gets a page of its own on the site.` : `${collection.settings.name} has no entries yet.`}</p>
+            <p>{isBlog ? `Write articles, news and updates. Each ${noun} gets a page of its own on the site.` : `No ${pluralNoun(noun)} yet.`}</p>
             {canDraft && (
               <button className="btn btn-sm btn-primary" onClick={openForm}>
                 <Plus aria-hidden="true" /> {isBlog ? `Write the first ${noun}` : `Add the first ${noun}`}
@@ -1594,7 +1785,17 @@ export function PostsPanel() {
           <div className="posts-none">
             <p>{query.trim() && status === 'all' && !groupKey ? `No ${noun} has “${query.trim()}” in its words, groupings or fields.` : `No ${noun} matches these filters.`}</p>
             {(status !== 'all' || groupKey || query.trim()) && (
-              <button className="btn btn-sm" onClick={() => (setStatus('all'), setGroup(''), setQuery(''), findInput.current?.focus())}>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  setStatus('all');
+                  setGroup('');
+                  setQuery('');
+                  // Back to the find, or (a list too short for one) to the list it shows again.
+                  if (findInput.current) findInput.current.focus();
+                  else requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>('[role="option"][tabindex="0"]')?.focus());
+                }}
+              >
                 Show all {plural(2)}
               </button>
             )}
@@ -1612,7 +1813,6 @@ export function PostsPanel() {
             <span className="posts-picked-count" aria-live="polite">
               {chosen.length} selected
             </span>
-            <span className="grow" />
             <button className="btn btn-sm" {...rowMenu.triggerProps('bulk')} data-testid="posts-bulk-actions" onClick={(e) => (setRowMenuFor(null), rowMenu.openAt(e.currentTarget, bulkItems(chosen), `${many(chosen.length)} selected`))}>
               Actions <ChevronDown aria-hidden="true" />
             </button>
@@ -1626,7 +1826,7 @@ export function PostsPanel() {
         <div className="posts-list-wrap">
         <div
           id={`${uid}-list`}
-          className={`list posts-list${finding ? ' finding' : ''}${fullTitles ? ' full-titles' : ''}`}
+          className={`list posts-list${finding ? ' finding' : ''}${fullTitles ? ' full-titles' : ''}${pictured ? ' pictured' : ''}`}
           role="listbox"
           aria-multiselectable={readOnly ? undefined : true}
           aria-label={finding ? `${heading} matching “${query.trim()}”` : heading}
@@ -1639,7 +1839,36 @@ export function PostsPanel() {
             showPeek(row);
           }}
           onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPeek(null);
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPeek((p) => (p?.hover ? p : null));
+          }}
+          // An entry's preview shows beside the sidebar when the pointer rests on its row, as it does for keyboard focus;
+          // once one shows, the next row's replaces it at once. The row's … is a control of its own, with its tooltip.
+          onPointerMove={(e) => {
+            if (e.pointerType !== 'mouse') return;
+            const target = e.target as HTMLElement;
+            const row = target.closest<HTMLElement>('[role="option"]');
+            const id = row?.dataset.post;
+            const over = target.closest('.actions');
+            const at = !row || !id ? '' : over ? `${id} …` : id;
+            if (hoverOn.current === at) return;
+            hoverOn.current = at;
+            window.clearTimeout(hoverPeek.current);
+            // Between rows, or crossing the list's edge on the way to the card: the same moment's grace as leaving it.
+            if (!row || !id) return leavePeek();
+            window.clearTimeout(peekGrace.current);
+            // Over the row's … (its own tooltip): no card from either source. The open entry (its writer is beside it)
+            // and a row with nothing to add show none, and leave a keyboard row's card be.
+            if (over) return setPeek(null);
+            if (id === openId || !hasCard.current(id, row)) return setPeek((p) => (p?.hover ? null : p));
+            if (peek?.hover && peek.id === id) return;
+            const warm = !!peek?.hover && peek.id !== openId;
+            const show = () => row.isConnected && row.matches(':hover') && setPeek({ id, hover: true });
+            if (warm) show();
+            else hoverPeek.current = window.setTimeout(show, 450);
+          }}
+          onPointerLeave={() => {
+            hoverOn.current = null;
+            leavePeek();
           }}
           onKeyDown={(e) => {
             const t = e.target as HTMLElement;
@@ -1667,6 +1896,7 @@ export function PostsPanel() {
             const status = [r.draft && 'draft, left out of the website', dated && r.date && shortDate(r.date, language, { withYear: true })].filter(Boolean).join(', ');
             const summary = dated ? undefined : summaries.get(r.id);
             const isPicked = !!picked?.has(r.id);
+            const pic = pictures.get(r.id) ?? null;
             const cls = ['list-item', 'post-row', r.draft && 'draft', current && 'selected', isPicked && 'picked', rowMenu.isOpen && rowMenuFor === r.id && 'menu-open'].filter(Boolean).join(' ');
             const why = reason(r);
             const meta = r.draft || !!date || !!summary;
@@ -1701,7 +1931,8 @@ export function PostsPanel() {
                 aria-selected={picked ? isPicked : current}
                 aria-current={current || undefined}
                 aria-label={status ? `${r.title}, ${status}` : r.title}
-                aria-description={[summary?.spoken, why?.text, r.route].filter(Boolean).join('. ') || undefined}
+                // What the preview card shows the eye, said once: the byline and opening words (an article's), the address.
+                aria-description={[summary?.spoken, why?.text, ...(dated ? articleWords(r.id, r.matched) : []), r.matched === 'route' ? undefined : r.route].filter(Boolean).join('. ') || undefined}
                 aria-keyshortcuts="Shift+F10"
                 tabIndex={r.id === tabStop ? 0 : -1}
                 // Shift's click picks rows, never the page's text between them.
@@ -1714,6 +1945,8 @@ export function PostsPanel() {
                   // A plain click opens the entry, the selection again, and the start of a later range.
                   unpick();
                   anchor.current = r.id;
+                  window.clearTimeout(hoverPeek.current);
+                  setPeek(null);
                   void open(r.id);
                 }}
                 onKeyDown={(e) => {
@@ -1723,13 +1956,14 @@ export function PostsPanel() {
                   // Escape lets go of the picked posts first.
                   else if (e.key === 'Escape' && picked?.size) (e.stopPropagation(), unpick());
                   // Escape puts away a card that shows (the row cut short); a find's whole titles show none, so it leaves the find.
-                  else if (e.key === 'Escape' && peek && titleCut(e.currentTarget)) (e.stopPropagation(), setPeek(null));
                   else if (e.key === 'Escape' && finding) {
-                    // Escape leaves the find and keeps this row, now in its place in the whole list.
+                    // Escape leaves the find and keeps this row, now in its place in the whole list (its card goes too).
                     e.stopPropagation();
+                    setPeek(null);
                     setQuery('');
                     requestAnimationFrame(() => (rowEl(r.id)?.scrollIntoView({ block: 'nearest' }), rowEl(r.id)?.focus({ preventScroll: true })));
-                  } else if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
+                  } else if (e.key === 'Escape' && peek && peek.id !== openId) (e.stopPropagation(), setPeek(null));
+                  else if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
                     e.preventDefault();
                     const b = e.currentTarget.getBoundingClientRect();
                     setPeek(null);
@@ -1741,8 +1975,8 @@ export function PostsPanel() {
                   postMenu({ x: e.clientX, y: e.clientY, row: e.currentTarget }, r);
                 }}
               >
-                <span className="post-glyph" aria-hidden="true">
-                  {isPicked ? <Check /> : RowGlyph(r)}
+                <span className={`post-glyph${pic ? ' pictured' : ''}`} aria-hidden="true">
+                  {isPicked ? <Check /> : pic ? <Picture a={pic} devUrl={devUrl} lazy fallback={RowGlyph()} /> : RowGlyph()}
                 </span>
                 <span className="post-text">
                   <span className="post-title">
@@ -1764,8 +1998,38 @@ export function PostsPanel() {
           })}
         </div>
         {(() => {
-          const r = peek && !rowMenu.isOpen ? rows.find((x) => x.id === peek.id) : undefined;
-          return r ? <ListPeek key={r.id} row={() => rowEl(r.id)} cut={titleCut} title={r.title} route={r.route} /> : null;
+          // The open entry is in the writer beside it already: its row shows no preview.
+          const r = peek && !rowMenu.isOpen && peek.id !== openId ? rows.find((x) => x.id === peek.id) : undefined;
+          if (!r) return null;
+          const entry = collection.entries[r.id];
+          const pic = pictures.get(r.id) ?? null;
+          const when = dated && r.date ? shortDate(r.date, language, { withYear: true }) : null;
+          const byline = [when, dated && entry?.author && `By ${entry.author}`].filter(Boolean).join(' · ');
+          const meta = (
+            <>
+              <span className={`badge ${r.draft ? 'amber' : 'green'}`}>{r.draft ? 'Draft' : 'Published'}</span>
+              {byline && <span>{byline}</span>}
+            </>
+          );
+          const text = (dated ? entry?.excerpt?.trim() : summaries.get(r.id)?.text) || undefined;
+          // A portrait (taller than wide) is framed taller and from its top, so a face is never cut at the brow.
+          const tall = !!pic?.width && !!pic.height && pic.height > pic.width;
+          return (
+            <ListPeek
+              key={r.id}
+              row={() => rowEl(r.id)}
+              // A card only where it adds to the row: a picture, words, or the title the row cuts short.
+              cut={(row) => hasCard.current(r.id, row)}
+              title={r.title}
+              route={r.route}
+              media={pic ? <Picture a={pic} devUrl={devUrl} lazy /> : undefined}
+              mediaShape={tall ? 'tall' : 'wide'}
+              meta={meta}
+              text={text}
+              onPointerEnter={() => window.clearTimeout(peekGrace.current)}
+              onPointerLeave={leavePeek}
+            />
+          );
         })()}
         </div>
       </div>

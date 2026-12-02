@@ -74,6 +74,7 @@ export function Toolbar() {
   const covered = canvasCovered(workspace);
   const post = useStore((s) => s.post);
   const listed = useStore((s) => s.contentCollection);
+  const contentIndex = useStore((s) => s.contentIndex);
   const postPreviewAt = useStore((s) => s.postPreviewAt);
   // Previewing the site, a place a visitor's link went to with no page of its own (a collection's index, #3102).
   const sitePreviewAt = useStore(previewAddress);
@@ -334,11 +335,11 @@ export function Toolbar() {
   // Named once for the tooltip and the button: what the next press undoes or redoes.
   const undoName = snap.history.undoLabel ? `Undo ${snap.history.undoLabel}` : 'Undo';
   const redoName = snap.history.redoLabel ? `Redo ${snap.history.redoLabel}` : 'Redo';
-  const shown = workspace === 'write' || workspace === 'preview' ? postShown(state, workspace, post, postPreviewAt, listed) : null;
+  const shown = workspace === 'write' || workspace === 'preview' ? postShown(state, workspace, post, postPreviewAt, listed, contentIndex) : null;
   const shownPage = shown?.kind === 'page' && Object.hasOwn(state.pages, shown.pageId) ? state.pages[shown.pageId] : null;
   // The entry or collection in front is drawn as the Content list draws it: a newspaper for articles, else a page, and
-  // the library before the first collection.
-  const shownCollection = shown?.kind === 'post' ? (shown.ref ? state.collections[shown.ref.collectionId] : listedCollection(state, listed, post)) : undefined;
+  // the library before the first collection and while all of them are shown.
+  const shownCollection = shown?.kind === 'post' ? (shown.ref ? state.collections[shown.ref.collectionId] : contentIndex ? undefined : listedCollection(state, listed, post)) : undefined;
   const EntryGlyph = !shownCollection ? Library : isArticleCollection(shownCollection) ? Newspaper : FileText;
   // The place the site's preview went to is named in place of the page, component or layout under it.
   const previewed = !shown && !ownName && sitePreviewAt !== null ? previewPlace(state, sitePreviewAt) : null;
