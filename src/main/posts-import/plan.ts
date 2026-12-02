@@ -439,9 +439,11 @@ function alreadyImported(state: ProjectState, source: ParsedSource, route: strin
 }
 
 /** Where a new entry made from post `p` of `source` says it came from, so a later import of the source knows it. */
-function importedFrom(source: ParsedSource, p: SourcePost): { imported?: EntryImport } {
-  if (source.kind === 'markdown') return { imported: { kind: 'markdown', folder: importedFolderId(source.realRoot), file: p.from } };
-  return p.postId && source.siteKey ? { imported: { kind: 'wordpress', site: source.siteKey, postId: p.postId } } : {};
+function importedFrom(source: ParsedSource, p: SourcePost, address?: string): { imported?: EntryImport } {
+  // With the address the source had it at, when that is its own on the website: a move keeps it working (#3093).
+  const at = address !== undefined ? { address: lower(address) } : {};
+  if (source.kind === 'markdown') return { imported: { kind: 'markdown', folder: importedFolderId(source.realRoot), file: p.from, ...at } };
+  return p.postId && source.siteKey ? { imported: { kind: 'wordpress', site: source.siteKey, postId: p.postId, ...at } } : {};
 }
 
 /**
@@ -1032,6 +1034,8 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
         notes.push(lostNote(p.oldPath!, why));
       }
     }
+    // The source had it at its very address on the website, which visitors know it by already.
+    let sourceAddress = from && lower(from) === lower(entryRoute) ? entryRoute : undefined;
     const addressRedirects: string[] = [];
     let lostAddresses = was && p.unread ? 0 : (p.unfitAddresses ?? 0);
     const detailPages = !existing || hasDetailPages(existing.settings);
@@ -1039,6 +1043,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       const at = onWebsite(mount, old);
       // The very address it is at needs nothing sent on.
       // Nor does one kept already, spelled another way.
+      if (at !== null && lower(at) === lower(entryRoute)) sourceAddress = entryRoute;
       if (at !== null && (lower(at) === lower(entryRoute) || addressRedirects.some((a) => lower(a) === lower(at)))) continue;
       const why =
         at === null
@@ -1095,7 +1100,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       ...(addressRedirects.length ? { addressRedirects } : {}),
       ...(lostAddresses ? { lostAddresses } : {}),
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
-      ...(was ? {} : importedFrom(source, p)),
+      ...(was ? {} : importedFrom(source, p, sourceAddress)),
       ...(was ? { existing: { draft: was.draft, ...(p.unread ? { unread: true as const } : {}) } } : {}),
       ...(keepFeatured ? { keepFeatured: true as const } : {}),
       ...(seo && Object.keys(seo).length ? { seo } : {}),

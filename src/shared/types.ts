@@ -2149,7 +2149,13 @@ export interface EntryDoc {
  * What an entry was imported from: a WordPress post (the site's address, as its export names it, and the post's ID
  * there), or a Markdown file (the folder it was read from, as a digest of its real path, and the file's path in it).
  */
-export type EntryImport = { kind: 'wordpress'; site: string; postId: string } | { kind: 'markdown'; folder: string; file: string };
+export type EntryImport = ({ kind: 'wordpress'; site: string; postId: string } | { kind: 'markdown'; folder: string; file: string }) & {
+  /**
+   * The address the source had the post at, lowercased, when it is the entry's own address on the website: nothing
+   * else records that visitors know it, so a move keeps it working as an export would (#3093).
+   */
+  address?: string;
+};
 
 /** Whether `file` is a Markdown file's path in the folder it was imported from: relative, `/`-separated, never leaving it. */
 export function isImportedFile(file: unknown): file is string {
@@ -2194,6 +2200,12 @@ export interface PublishedDoc {
    * last exported (#1888). An address is in one of the two maps, never both: the one whose page it last led to.
    */
   entries: Record<string, string>;
+  /**
+   * Each exported address of a collection's archive page (its index, a later page of it, a category's or tag's archive),
+   * lowercased, and the ID of the collection it belonged to when it was last exported (#3093). Only these are kept
+   * working when the collection moves. An address is in one of the three maps, never more.
+   */
+  archives?: Record<string, string>;
 }
 
 // ---------------------------------------------------------------------------

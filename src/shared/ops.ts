@@ -483,11 +483,14 @@ const ENTRY_FIELDS = {
     .describe("ID of this entry in another language (an entry of a collection in that language): links them, joining any versions the other has, so each page names the others for search engines and the language switcher. Each version must be in its own language. null unlinks.")
 };
 
+/** The address the source had a post at, when it is the entry's own on the website (EntryImport.address). */
+const ENTRY_IMPORTED_ADDRESS = z.string().min(2).max(2000).regex(/^\/[^A-Z]*\/$/, 'a lowercased address').optional();
+
 /** Where a posts import made an entry from (see EntryImport). */
 const ENTRY_IMPORTED = z
   .discriminatedUnion('kind', [
-    z.object({ kind: z.literal('wordpress'), site: z.string().min(1).max(400), postId: z.string().regex(/^\d{1,20}$/) }),
-    z.object({ kind: z.literal('markdown'), folder: z.string().regex(/^[0-9a-f]{24}$/), file: z.string().min(1).max(1000).refine(isImportedFile, 'a relative path in the folder') })
+    z.object({ kind: z.literal('wordpress'), site: z.string().min(1).max(400), postId: z.string().regex(/^\d{1,20}$/), address: ENTRY_IMPORTED_ADDRESS }),
+    z.object({ kind: z.literal('markdown'), folder: z.string().regex(/^[0-9a-f]{24}$/), file: z.string().min(1).max(1000).refine(isImportedFile, 'a relative path in the folder'), address: ENTRY_IMPORTED_ADDRESS })
   ])
   .optional()
   .describe('Internal: the WordPress post or Markdown file a posts import made it from.');

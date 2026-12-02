@@ -14,23 +14,43 @@ import { GenerationCache } from '@generator/cache';
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { draftLinksStop, draftSourceNotes, isGeneratedReadme, projectReadme, publishedChanged, withheldRoutes } from '../../src/main/export';
 import { withPublished } from '@shared/published';
+import { deliveredEntries } from '@shared/collections';
+import { deliveredArchives } from '@shared/archives';
 import { projectDesign } from './fixtures/packs';
 
-/** The project once the website has been exported as it is now: its pages' addresses are kept working when they move (#890). */
-const exported = (s: ProjectState): ProjectState => ({ ...s, published: withPublished(s.published, s) ?? s.published });
+/**
+ * The project once the website has been exported as it is now: its pages', posts' and archive pages' addresses are kept
+ * working when they move (#890, #1888, #3093).
+ */
+const exported = (s: ProjectState): ProjectState => {
+  const live = publishedState(s);
+  return { ...s, published: withPublished(s.published, live, deliveredEntries(live), deliveredArchives(live)) ?? s.published };
+};
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 
-/** A business site with the ready-made blog: two published posts and a draft. */
+/**
+ * A business site with the ready-made blog: two published posts and a draft, exported as it is, so visitors know its
+ * addresses (#3093).
+ */
 function blog(baseUrl = 'https://example.com') {
-  return run(
-    createStarterState('business', 'Riverside Studio', false),
+  return exported(unexportedBlog(baseUrl));
+}
+
+/** blog() before the website was ever exported. */
+function unexportedBlog(baseUrl = 'https://example.com') {
+  return run(createStarterState('business', 'Riverside Studio', false), ...blogOps(baseUrl));
+}
+
+/** What makes the ready-made blog of blog(). */
+function blogOps(baseUrl = 'https://example.com'): EditOperation[] {
+  return [
     { type: 'site.update', baseUrl },
     { type: 'collection.create', collectionId: 'posts' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter workshop', publishedAt: '2026-01-12', draft: false, author: 'Ana Ruiz', excerpt: 'Three evenings of glazing.', body: ['Bring an apron.'] },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', publishedAt: '2026-03-02', updatedAt: '2026-03-09', draft: false, body: ['Read about [the winter workshop](entry:en_winter).'] },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_secret', title: 'Secret plans', publishedAt: '2026-04-01', body: ['Not yet.'] }
-  );
+  ];
 }
 
 describe('collection entries on the website', () => {
@@ -193,8 +213,8 @@ describe('old addresses of entries', () => {
     expect(liveRedirects(s).map((r) => [r.from, r.to])).toEqual([['/blog/winter-workshop/', '/blog/glazing-evenings/']]);
     // The old address shows no header or footer while it sends visitors on.
     expect(generateLayout(s, {})).toContain('"/blog/winter-workshop"');
-    // Renamed again, both old addresses go straight to the newest.
-    s = run(s, rename('en_winter', 'glaze'));
+    // Renamed again once that address was exported too, both old addresses go straight to the newest.
+    s = run(exported(s), rename('en_winter', 'glaze'));
     expect(kept(s)).toEqual([
       { from: '/blog/winter-workshop/', entryId: 'en_winter' },
       { from: '/blog/glazing-evenings/', entryId: 'en_winter' }
@@ -202,7 +222,7 @@ describe('old addresses of entries', () => {
     files = generateProject(s);
     for (const from of ['winter-workshop', 'glazing-evenings']) expect(files.get(`src/routes/blog/${from}/+page.svelte`)).toContain('resolve("/blog/glaze/")');
     // Taking an old address back makes it the entry's own again.
-    s = run(s, rename('en_winter', 'winter-workshop'));
+    s = run(exported(s), rename('en_winter', 'winter-workshop'));
     expect(kept(s)).toEqual([
       { from: '/blog/glazing-evenings/', entryId: 'en_winter' },
       { from: '/blog/glaze/', entryId: 'en_winter' }
@@ -232,6 +252,28 @@ describe('old addresses of entries', () => {
     expect(page.pages.pg_winterws.route).toBe('/blog/winter-workshop/');
   });
 
+  it('keeps no address the website was never exported with when the collection or an entry moves (#3093)', () => {
+    // Never exported: /blog/ was only ever the editor's address for the collection.
+    expect(kept(run(unexportedBlog(), { type: 'collection.update', collectionId: 'posts', route: '/journal/' }))).toEqual([]);
+    expect(kept(run(unexportedBlog(), rename('en_winter', 'glazing-evenings')))).toEqual([]);
+    // An export of the pages alone, before the blog was made, delivered none of its addresses either.
+    const early = run(exported(createStarterState('business', 'Riverside Studio', false)), ...blogOps());
+    expect(kept(run(early, { type: 'collection.update', collectionId: 'posts', route: '/journal/' }))).toEqual([]);
+    // The address a post had on the site it was imported from is one visitors know, export or not.
+    const imported = run(unexportedBlog(), {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_kiln',
+      title: 'Kiln day',
+      publishedAt: '2026-02-01',
+      draft: false,
+      body: ['Firing.'],
+      imported: { kind: 'wordpress', site: 'https://old.example.com', postId: '12', address: '/blog/kiln-day/' }
+    });
+    expect(kept(run(imported, { type: 'collection.update', collectionId: 'posts', route: '/journal/' }))).toEqual([{ from: '/blog/kiln-day/', entryId: 'en_kiln' }]);
+    expect(() => run(imported, { type: 'entry.create', collectionId: 'posts', title: 'Bad', imported: { kind: 'wordpress', site: 'https://old.example.com', postId: '13', address: '/Blog/Bad/' } })).toThrow();
+  });
+
   it('keeps every published entry’s address when the collection moves, and settles old addresses when entries go', () => {
     let s = run(blog(), { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
     // Its index's old address too (#1548).
@@ -241,8 +283,8 @@ describe('old addresses of entries', () => {
       { from: '/blog/', to: '/journal/', archiveOf: 'posts' }
     ]);
     expect(generateProject(s).get('src/routes/blog/winter-workshop/+page.svelte')).toContain('resolve("/journal/winter-workshop/")');
-    // Moving back takes each address back.
-    expect(kept(run(s, { type: 'collection.update', collectionId: 'posts', route: '/blog/' }))).toEqual([
+    // Moving back takes each address back, keeping those the website was exported with at /journal/.
+    expect(kept(run(exported(s), { type: 'collection.update', collectionId: 'posts', route: '/blog/' }))).toEqual([
       { from: '/journal/winter-workshop/', entryId: 'en_winter' },
       { from: '/journal/spring-open-studio/', entryId: 'en_spring' },
       { from: '/journal/', to: '/blog/', archiveOf: 'posts' }
@@ -281,12 +323,14 @@ describe('old addresses of entries', () => {
   });
 
   it('refuses a record with no page for an address the same change takes back (#1495)', () => {
-    const s = run(
-      blog(),
-      rename('en_winter', 'glazing-evenings'),
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['No link.'] },
-      { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: false, archive: false } },
-      { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false }
+    const s = exported(
+      run(
+        blog(),
+        rename('en_winter', 'glazing-evenings'),
+        { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['No link.'] },
+        { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: false, archive: false } },
+        { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false }
+      )
     );
     // Taken back, and the spare address's own redirect removed: only the reclaimed address is left to hand over.
     const remove = (replacementEntryId: string) =>
@@ -499,8 +543,9 @@ describe('a renamed entry in a cached run', () => {
     // A change to the collection's name makes its index again, whose heading it is (#397), its entries, whose trail
     // from Home in their structured data (#586) names it, and llms.txt, which lists its entries under it; and the
     // collection's own feed, whose title names it, as does every one of its entries' links to it (#2128); no other page.
+    // The sitemap of an exported site is made again too: the addresses its export delivered are read with the collections.
     s = run(s, { type: 'collection.update', collectionId: 'posts', name: 'Journal' });
-    expect(made()).toEqual(['archive:posts:/blog/', 'entry:posts:en_secret#clean', 'entry:posts:en_secret#dev', 'entry:posts:en_spring#clean', 'entry:posts:en_spring#dev', 'entry:posts:en_winter#clean', 'entry:posts:en_winter#dev', 'llms.txt', 'rss/posts.xml']);
+    expect(made()).toEqual(['archive:posts:/blog/', 'entry:posts:en_secret#clean', 'entry:posts:en_secret#dev', 'entry:posts:en_spring#clean', 'entry:posts:en_spring#dev', 'entry:posts:en_winter#clean', 'entry:posts:en_winter#dev', 'llms.txt', 'rss/posts.xml', 'sitemap.xml']);
     const entryPage = generateProject(s, {}, cache).get('src/routes/blog/glaze/+page.svelte')!;
     const graph = JSON.parse((JSON.parse(/\{@html ("(?:[^"\\]|\\.)*")\}/.exec(entryPage)![1]) as string).replace(/^<script type="application\/ld\+json">|<\/script>$/g, '')) as { '@graph': Array<{ '@type': string; itemListElement?: Array<{ name: string; item: string }> }> };
     expect(graph['@graph'].find((n) => n['@type'] === 'BreadcrumbList')!.itemListElement!.map((i) => [i.name, i.item])).toEqual([
@@ -551,8 +596,8 @@ describe('old addresses of entries, across a batch', () => {
     // Winter on Spring's old address.
     let s = run(blog(), rename('en_spring', 'spring'), { type: 'collection.update', collectionId: 'posts', route: '/journal/' }, rename('en_winter', 'spring-open-studio'));
     expect(() => run(s, { type: 'collection.update', collectionId: 'posts', route: '/blog/' })).toThrow(/old address of “Spring open studio”/);
-    // Moving back with no clash takes each entry's own addresses back.
-    s = run(blog(), { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
+    // Moving back with no clash takes each entry's own addresses back, once /journal/ was exported.
+    s = exported(run(blog(), { type: 'collection.update', collectionId: 'posts', route: '/journal/' }));
     expect(kept(run(s, { type: 'collection.update', collectionId: 'posts', route: '/blog/' })).map((r) => r.from)).toEqual(['/journal/winter-workshop/', '/journal/spring-open-studio/', '/journal/']);
   });
 
@@ -575,15 +620,15 @@ describe('old addresses of entries, across a batch', () => {
 
   it('removes only the removed collection’s old addresses, and reports one on another address', () => {
     let s = run(blog(), rename('en_winter', 'glazing-evenings'), { type: 'collection.create', collectionId: 'projects' }, { type: 'entry.create', collectionId: 'projects', entryId: 'en_hall01', title: 'Hall', draft: false });
-    s = run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall01', slug: 'great-hall' });
+    s = run(exported(s), { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall01', slug: 'great-hall' });
     expect(kept(s)).toContainEqual({ from: '/projects/hall/', entryId: 'en_hall01' });
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['No link.'] }, { type: 'collection.remove', collectionId: 'posts' });
     expect(kept(s)).toEqual([{ from: '/projects/hall/', entryId: 'en_hall01' }]);
     const clash = structuredClone(s);
     clash.site.redirects = [{ from: '/about/', entryId: 'en_hall01' }];
     expect(validateState(clash).map((d) => d.code)).toContain('ROUTE_DUPLICATE');
-    // The page keeps its address in the website: the old address is left out.
-    expect(liveRedirects(clash)).toEqual([]);
+    // The page keeps its address in the website: the old address is left out (the exported /projects/hall/ stays).
+    expect(liveRedirects(clash).map((r) => r.from)).toEqual(['/projects/hall/']);
   });
 });
 
@@ -716,7 +761,7 @@ describe('handing on an entry’s addresses', () => {
   });
 
   it('hands on an old address the removed entry had just taken back', () => {
-    const s = run(blog(), rename('en_winter', 'glazing-evenings'));
+    const s = exported(run(blog(), rename('en_winter', 'glazing-evenings')));
     const after = run(
       s,
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['No link.'] },

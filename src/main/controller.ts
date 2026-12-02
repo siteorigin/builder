@@ -34,7 +34,7 @@ import { basePath, generateManagedComponent, generatePage, defFile, liveRedirect
 import { changedParts, endpointParts, laterWebsiteEdits, unexportedChanges, websitePrint, withEndpoints, type WebsitePrint } from './later-edits';
 import { PUBLISH_HISTORY_FILE, publishSlot, publishStatus, publishVersionName, readPublishRecords, writePublishRecords, type PublishBy, type PublishRecord, type PublishRecords, type PublishSlot, type PublishTargets } from './publish-status';
 import { EXPORT_HISTORY_FILE, keptExports, readExportHistory, writeExportHistory, type ExportHistory, type WebsiteBaseline } from './export-history';
-import { archivePages } from '@shared/archives';
+import { archivePages, deliveredArchives } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
 import { onHost, redirectHost, redirectHostOf, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
@@ -7634,7 +7634,7 @@ export class Controller {
       // The project handed over knows the addresses this export publishes, as this one does once it records them: added
       // to the record the copied folder holds, which is the project's as it is on disk. A published-only copy starts a
       // record of its own, naming no draft: the addresses earlier exports delivered are its redirects already.
-      const record = clean ? withPublished(undefined, handed, deliveredEntries(handed)) : withPublished(await copiedRecord(folder, snap.state.published), live, deliveredEntries(live));
+      const record = clean ? withPublished(undefined, handed, deliveredEntries(handed), deliveredArchives(handed)) : withPublished(await copiedRecord(folder, snap.state.published), live, deliveredEntries(live), deliveredArchives(live));
       if (record) await fs.writeFile(join(folder, PUBLISHED_FILE), toJson(record));
       // Its README and notices say what it has now: no drafts, no originals, no sources to sync.
       if (clean) await finishExportedSource(folder, handed, starterNotice(), null, await this.handoverHost(s));
