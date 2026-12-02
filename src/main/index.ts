@@ -1091,6 +1091,10 @@ function registerIpc() {
   handle('project:setSourceSecret', (name: unknown, value: unknown, opening: unknown) =>
     typeof name === 'string' && (typeof value === 'string' || value === null) && typeof opening === 'string' ? controller.setSourceSecret(name, value, opening) : { ok: false, message: 'That secret cannot be saved.' }
   );
+  handle('project:sourceSecretLinks', (opening: unknown) => (typeof opening === 'string' ? controller.sourceSecretLinks(opening) : { links: [], variables: null }));
+  handle('project:linkSourceSecret', (name: unknown, env: unknown, opening: unknown) =>
+    typeof name === 'string' && (typeof env === 'string' || env === null) && typeof opening === 'string' ? controller.linkSourceSecret(name, env, opening) : { ok: false, message: 'That secret cannot be linked.' }
+  );
   handle('project:webCopyPlan', (assetId: unknown) => (typeof assetId === 'string' ? controller.webCopyPlan(assetId) : null));
   handle('project:makeWebCopy', (assetId: unknown, opts: unknown) => {
     const o = (opts ?? {}) as { replace?: unknown; opening?: unknown };
@@ -1117,6 +1121,7 @@ function registerIpc() {
   handle('project:createEndpoint', (route: unknown, language: unknown, opening: unknown) => controller.createEndpoint(route, language, opening));
   handle('project:deleteEndpoint', (file: unknown, hash: unknown, opening: unknown) => controller.deleteEndpoint(file, hash, opening));
   handle('project:staticExportEndpoints', (opening: unknown) => controller.staticExportEndpoints(opening));
+  handle('project:publicEnv', (opening: unknown) => controller.publicEnv(opening));
   handle('project:sendEndpointRequest', (req: unknown, opening: unknown, id: unknown) => controller.sendEndpointRequest(req, opening, id));
   handle('project:stopEndpointRequest', (id: unknown) => controller.stopEndpointRequest(id));
   handle('project:endpointEnvironment', (opening: unknown) => controller.endpointEnvironment(opening));

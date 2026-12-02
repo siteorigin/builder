@@ -86,6 +86,8 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   const [fileText, setFileText] = useState<{ path: string; text: string } | null>(null);
   const endpointText = endpoint && fileText?.path === endpoint ? fileText.text : null;
   const [issues, setIssues] = useState<PreviewIssue[]>([]);
+  // The defaults the open component's Properties tab has edited and not saved yet, which its preview shows (#3152).
+  const [draftDefaults, setDraftDefaults] = useState<{ definitionId: string; defaults: Record<string, unknown> } | null>(null);
   const leave: LeaveGuard = useRef(null);
   const code = useMemo(
     () =>
@@ -227,7 +229,10 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
     if (warning) toast(warning, 'error');
   };
   let editor: ReactElement;
-  if (open?.kind === 'component') editor = <ComponentSourceEditor key={open.definitionId} definitionId={open.definitionId} frame={frame} leave={leave} onSaved={saved} />;
+  if (open?.kind === 'component') {
+    const definitionId = open.definitionId;
+    editor = <ComponentSourceEditor key={definitionId} definitionId={definitionId} frame={frame} leave={leave} onSaved={saved} onDraftDefaults={(defaults) => setDraftDefaults(Object.keys(defaults).length ? { definitionId, defaults } : (d) => (d?.definitionId === definitionId ? null : d))} />;
+  }
   else if (open?.kind === 'file' && opening && dev) editor = <ProjectFileEditor key={open.path} opening={opening} path={open.path} frame={frame} leave={leave} onSaved={saved} onMoved={moved} onFile={setFileText} />;
   else {
     leave.current = null;
@@ -274,6 +279,7 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
             <WorkspacePreview
               file={open}
               saves={saves}
+              defaults={open?.kind === 'component' && draftDefaults?.definitionId === open.definitionId ? draftDefaults.defaults : undefined}
               onIssues={setIssues}
               tools={endpoint && opening ? { node: <WorkspaceEndpointTools opening={opening} file={endpoint} text={endpointText} tab={endpointTab} onTab={setEndpointTab} />, page: endpointTab === 'page', pageId: `${ENDPOINT_TABS_ID}-panel-page`, pageTabId: `${ENDPOINT_TABS_ID}-tab-page` } : undefined}
             />

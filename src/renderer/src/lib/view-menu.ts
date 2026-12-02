@@ -4,7 +4,8 @@
  */
 import type { EditorViewMenuSnapshot, ViewMenuAction } from '@shared/view-menu';
 import { openDialogs, openMenus } from '../components/ui';
-import { editRunStatus, getState, openRunThread, setState, toast, toggleSidebar, type State } from '../store';
+import { editRunStatus, getState, openRunThread, setState, toast, toggleRightPanel, toggleSidebar, type State } from '../store';
+import { focusWritingShown } from './focus-writing';
 import { setMode } from './actions';
 import { aiChatUnavailable } from './remote-session';
 import { aiShown, shownDockView } from './right-rail';
@@ -12,15 +13,17 @@ import { runPhase } from './savestate';
 import { activeWorkspace, canvasCovered } from './workspace';
 
 /** Derive the mounted editor's View menu state, or null when no project is open in the editor. */
-export function editorViewMenuSnapshot(s: Pick<State, 'screen' | 'snapshot' | 'remote' | 'leftTab' | 'workspace' | 'dockOpen' | 'rightTab' | 'aiOpen' | 'mode' | 'post' | 'postView'>): EditorViewMenuSnapshot | null {
+export function editorViewMenuSnapshot(s: Pick<State, 'screen' | 'snapshot' | 'remote' | 'leftTab' | 'workspace' | 'dockOpen' | 'rightTab' | 'aiOpen' | 'mode' | 'post' | 'postView' | 'focusWriting'>): EditorViewMenuSnapshot | null {
   if (s.screen !== 'editor' || !s.snapshot?.workspaceKey) return null;
   const covered = canvasCovered(activeWorkspace(s));
+  // Focus writing mode hides every panel (#3028): none is checked, and choosing one shows it.
+  const focusing = focusWritingShown(s);
   return {
     target: s.snapshot.workspaceKey,
-    sidebar: s.leftTab !== null,
+    sidebar: s.leftTab !== null && !focusing,
     // Checked as the right rail presses its buttons (#2965): what the window shows.
-    rightPanel: shownDockView(s) !== null,
-    ai: aiShown(s),
+    rightPanel: shownDockView(s) !== null && !focusing,
+    ai: aiShown(s) && !focusing,
     mode: covered ? 'other' : s.mode
   };
 }
@@ -97,11 +100,12 @@ export function runViewMenuAction(action: ViewMenuAction, target: string): boole
       toggleSidebar();
       return true;
     case 'right-panel':
-      setState({ dockOpen: !s.dockOpen });
+      toggleRightPanel();
       return true;
     // A checkbox, as the AI column is shown or hidden (#2895): checked, it hides the column.
     case 'ai':
-      if (s.aiOpen) {
+      // Out of sight in focus writing mode (#3028): it shows, and the mode ends.
+      if (s.aiOpen && !focusWritingShown(s)) {
         cancelPendingAiFocus();
         setState({ aiOpen: false });
       } else openAiFromViewMenu();

@@ -1,5 +1,5 @@
 import './PropEditors.css';
-import { createElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { Fragment, createElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Copy, CornerDownRight, FilePlus, Hash, Image as ImageIcon, ImageOff, ImagePlus, Images, List, Plus, Search, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import type { AssetRecord, ChoiceOption, ChoicesProp, ElementRef, GraphNode, ImageValue, LinkRel, LinkValue, ListItem, ListProp, NumberProp, ObjectProp, ProjectState, PropSchema, ScalarPropSchema } from '@shared/types';
@@ -2952,7 +2952,7 @@ export interface ListOrder {
   locked: string | null;
 }
 
-export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, linkPairs, error, action, place, everywhere, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab, typedAt }: {
+export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, itemField, linkPairs, error, action, place, everywhere, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab, typedAt }: {
   name: string;
   schema: PropSchema;
   value: unknown;
@@ -2979,6 +2979,8 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   annotate?: (item: ListItem, index: number) => ListItemNote | undefined;
   /** For a list: the fields of an item that do nothing for it (a form field's choices while it asks for text). */
   hiddenFields?: (item: ListItem) => readonly string[];
+  /** For a list: what shows in place of one field's editor of an item (`editor`), such as where a form question's choices come from. */
+  itemField?: (item: ListItem, field: string, editor: ReactNode) => ReactNode;
   linkPairs?: LinkPairs;
   /** For a single field: a problem to show under it, and a fix for it. */
   error?: string;
@@ -3018,7 +3020,7 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   if (schema.type === 'list')
     return (
       <FieldHome part={`prop:${name}`} alive={alive}>
-        <ListEditor name={name} schema={schema} items={Array.isArray(value) ? (value as ListItem[]) : []} onList={onList} itemAlive={itemAlive} state={state} openItem={openItem} annotate={annotate} hiddenFields={hiddenFields} linkPairs={linkPairs} place={place} read={read} everywhere={everywhere} pickImages={pickImages ?? undefined} pickOnly={pickOnly} fill={fill} order={order} refused={refused} error={refused?.({}) ?? missingNote(schema, value)} />
+        <ListEditor name={name} schema={schema} items={Array.isArray(value) ? (value as ListItem[]) : []} onList={onList} itemAlive={itemAlive} state={state} openItem={openItem} annotate={annotate} hiddenFields={hiddenFields} itemField={itemField} linkPairs={linkPairs} place={place} read={read} everywhere={everywhere} pickImages={pickImages ?? undefined} pickOnly={pickOnly} fill={fill} order={order} refused={refused} error={refused?.({}) ?? missingNote(schema, value)} />
       </FieldHome>
     );
   if (schema.type === 'table') return <TableEditor name={name} schema={schema} value={value} pages={state.pages} onTable={onTable} refused={refused?.({})} openRow={openItem} />;
@@ -3642,7 +3644,7 @@ export function useRevealedItem(place: ListPlace | undefined, item: ListItem | u
  * reason once the list is full or at its minimum. While the order is set elsewhere the rows have no moves at all,
  * and the note above them says why.
  */
-function ListEditor({ name, schema, items, onList, read, itemAlive, state, openItem, annotate, hiddenFields, linkPairs, place, everywhere, pickImages, pickOnly, fill, order, refused, error }: { name: string; schema: ListProp; items: ListItem[]; onList: (op: ListOp) => unknown; read?: () => ReadValue | undefined; itemAlive?: (itemId: string, field: string) => () => boolean; state: ProjectState; openItem?: ListReveal; annotate?: (item: ListItem, index: number) => ListItemNote | undefined; hiddenFields?: (item: ListItem) => readonly string[]; linkPairs?: LinkPairs; place?: ListPlace; everywhere?: boolean; pickImages?: string; /** Rows come only from Choose images… (an entry's gallery, whose every photo has its picture): no row to fill in by hand. */ pickOnly?: boolean; fill?: ListFill; order?: ListOrder; refused?: (at: { field?: string; itemId?: string }) => string | undefined; /** A problem with the list as a whole (a required list with no items, or a refused removal of its last). */ error?: string }) {
+function ListEditor({ name, schema, items, onList, read, itemAlive, state, openItem, annotate, hiddenFields, itemField, linkPairs, place, everywhere, pickImages, pickOnly, fill, order, refused, error }: { name: string; schema: ListProp; items: ListItem[]; onList: (op: ListOp) => unknown; read?: () => ReadValue | undefined; itemAlive?: (itemId: string, field: string) => () => boolean; state: ProjectState; openItem?: ListReveal; annotate?: (item: ListItem, index: number) => ListItemNote | undefined; hiddenFields?: (item: ListItem) => readonly string[]; itemField?: (item: ListItem, field: string, editor: ReactNode) => ReactNode; linkPairs?: LinkPairs; place?: ListPlace; everywhere?: boolean; pickImages?: string; /** Rows come only from Choose images… (an entry's gallery, whose every photo has its picture): no row to fill in by hand. */ pickOnly?: boolean; fill?: ListFill; order?: ListOrder; refused?: (at: { field?: string; itemId?: string }) => string | undefined; /** A problem with the list as a whole (a required list with no items, or a refused removal of its last). */ error?: string }) {
   // Opens on the item of this list already revealed on the page (a part of it was selected, and the list is shown
   // now), so the page keeps that item open while the list takes it over.
   const [open, setOpen] = useState<string | null>(() => {
@@ -4109,7 +4111,7 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
                     groups={fieldsOf(it)}
                     render={({ key, schema: fs, label }) => {
                       const teaser = teaserFieldNote(state, schema, it, key);
-                      return (
+                      const editor = (
                         <FieldHome key={key} part={`item:${it.id}:${key}`} alive={itemAlive?.(it.id, key)}>
                           <ScalarField
                             schema={fs as ScalarPropSchema}
@@ -4129,6 +4131,7 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
                           />
                         </FieldHome>
                       );
+                      return itemField ? <Fragment key={key}>{itemField(it, key, editor)}</Fragment> : editor;
                     }}
                   />
                   {linkPairs?.map((p) => (

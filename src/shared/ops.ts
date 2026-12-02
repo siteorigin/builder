@@ -8,6 +8,7 @@ import { sha256Hex } from './sha256';
 import { COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES, isImportedFile } from './types';
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
+import { QUERY_OPERATORS } from './collection-query';
 import { CANONICAL_URL_MAX } from './seo';
 import { HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, SITE_VISIBILITY_MODES, type SiteVisibilityMode } from './site-visibility';
 import { NOT_FOUND_LIMITS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, VISITOR_TEXT_MAX, visitorTextLimit } from './visitor-text';
@@ -291,6 +292,29 @@ const IMAGE_EDIT = z.object({
 const COLLECTION_QUERY_TEXT =
   '{ collectionId, where?, sort?, limit?, offset?, excludeCurrent? }: collectionId names the collection ("$current" in a collection\'s layout or archive layout is its own); where is a list of { field, op, value } clauses all entries must pass (op eq, ne, in, contains, gt, gte, lt, lte or exists; fields as bindings name them: title, publishedAt, terms.<grouping>, field.<name>...); sort a list of { field, direction? } ("entryOrder" is the editorial order); drafts are always left out.';
 
+/** A form question's collection query as a closed shape: a misspelt key is refused rather than dropped (see shared/form-choice-sources.ts). */
+const QUERY_SCALAR = z.union([z.string(), z.number(), z.boolean()]);
+const CHOICE_QUERY = z
+  .object({
+    collectionId: z.string().min(1).describe('The collection whose entries become choices.'),
+    where: z
+      .array(
+        z
+          .object({
+            field: z.string().min(1).describe('title, slug, publishedAt, terms.<grouping> (a term by name or ID), field.<name>...'),
+            op: z.enum(QUERY_OPERATORS),
+            value: z.union([QUERY_SCALAR, z.array(QUERY_SCALAR)]).optional().describe('A list for in; true or false for exists (default true); one value for the rest. A date is YYYY-MM-DD.')
+          })
+          .strict()
+      )
+      .optional()
+      .describe('Filters every entry must pass, such as { "field": "field.availability", "op": "eq", "value": "Open" }.'),
+    sort: z.array(z.object({ field: z.string().min(1).describe('A field, or "entryOrder" for the collection\'s own order.'), direction: z.enum(['asc', 'desc']).optional() }).strict()).optional(),
+    limit: z.number().int().min(0).optional(),
+    offset: z.number().int().min(0).optional()
+  })
+  .strict();
+
 /** A collection list's visitor browsing (see ListConnection.browse), beside its query and never part of it. */
 const BROWSE_LIST = z
   .literal(true)
@@ -344,6 +368,16 @@ export const COLLECTION_ARCHIVE_PRESET = z
   .optional()
   .describe(
     `${ARCHIVE_PRESET_TEXT} Choosing a layout for an index with a layout of its own needs archiveTemplate: null in the same change.`
+  );
+
+/** How a collection's index and term archives order its entries (shared/archive-sort.ts), as collection changes take it. */
+export const COLLECTION_ARCHIVE_SORT = z
+  .object({ field: z.string().max(80), direction: z.enum(['asc', 'desc']) })
+  .strict()
+  .nullable()
+  .optional()
+  .describe(
+    'The field its index and category and tag archives list its published entries by, whichever layout the index shows: title, publishedAt, or field.<name> of a string, number or date field, with direction "asc" (A to Z, smallest or earliest first) or "desc". Entries without a value go last; ties keep the collection\'s own order. A new or edited entry takes its place by its value. null goes back to the collection\'s own order (its manual order, else newest first).'
   );
 
 const COLLECTION_SETTINGS = {
@@ -415,6 +449,7 @@ const COLLECTION_SETTINGS = {
     .describe(
       'Controls every page of its index gives visitors, working in their browser over every published entry (with the ready-made cards, or in its own design\'s loops over the page\'s entries): search (its titles and excerpts, the facts a record\'s ready-made card shows, and the options of its choice filters), filters (terms.<grouping> or field.<name> of an enum, reference, boolean or number field: pick terms, options or the entries named, yes or no, or a number range) and sort (title, publishedAt, or field.<name> of a string, number or date field: both directions each). Replaces the whole setting; null removes it.'
     ),
+  archiveSort: COLLECTION_ARCHIVE_SORT,
   structuredData: COLLECTION_STRUCTURED_DATA,
   cardFields: COLLECTION_CARD_FIELDS
 };
@@ -795,6 +830,26 @@ export const OPERATION_SCHEMAS = {
         .describe('null disconnects it: the placement shows its own items again, as it kept them.')
     })
     .describe("Show a collection's entries in a placed section's list (a Team grid's people from a Team collection), each entry one item, instead of the items it holds itself."),
+  'instance.setChoiceSource': z
+    .object({
+      type: z.literal('instance.setChoiceSource'),
+      owner,
+      nodeId: z.string().describe('Contact form instance node ID.'),
+      itemId: z.string().describe('The ID of the question (an item of its "fields" list) whose choices to set: a dropdown ("select") or single choice ("choice").'),
+      source: z
+        .object({
+          query: CHOICE_QUERY.optional().describe('Which entries become choices, in the collection\'s order unless it sorts them. Drafts are always left out. Needed to connect a question; left out, a connected one keeps its query.'),
+          labelField: z.string().optional().describe('The entry field each choice shows and is sent as: "title" (the default), "slug" or "field.<name>" of a text, choice, number or date field. Left out, a connected question keeps its own.'),
+          extras: z
+            .array(z.union([z.string(), z.object({ id: z.string().optional(), label: z.string(), value: z.string().optional() }).strict()]))
+            .optional()
+            .describe('The question\'s own choices, offered after the entries, such as ["Help me choose"]. Send the saved ones with their ids, so earlier answers keep their values. Left out: the ones it has stay.')
+        })
+        .strict()
+        .nullable()
+        .describe("null disconnects it: the question offers its own choices again, as it kept them.")
+    })
+    .describe("Make one contact form question offer a collection's entries as its choices (a Workshop dropdown listing the Workshops collection's open entries), worked out each time the site is generated, so adding, renaming or filtering out an entry changes the form with it."),
   'instance.listInsert': z.object({
     type: z.literal('instance.listInsert'),
     owner,

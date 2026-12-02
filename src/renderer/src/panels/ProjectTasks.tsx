@@ -11,11 +11,11 @@ import './ProjectTasks.css';
  * while the project is read-only or the AI is changing it, as every gesture does.
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MutableRefObject, type RefObject } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpRight, Ellipsis, Link2, ListTodo, StickyNote, Trash2, Unlink, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpRight, ChevronRight, Ellipsis, Link2, ListTodo, StickyNote, Trash2, Unlink, X } from 'lucide-react';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectTask, ProjectTaskTarget } from '@shared/types';
 import { MAX_TASKS, newTaskId, projectTasks } from '@shared/tasks';
-import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
+import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOps, toast, useStore } from '../store';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
 import { DraftInput, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
@@ -70,12 +70,15 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
   const menu = useMenu();
   const asking = useDialogOpen();
   const sectionRef = useRef<HTMLElement>(null);
-  const composerRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const focusFrame = useRef<number | null>(null);
   const noteFrame = useRef<number | null>(null);
   const alive = useRef(true);
   const present = items.map((t) => t.id).join(' ');
   const [noteFor, setNoteFor] = useState<string | null>(null);
+  // Completed is a fold like the notes' Resolved: out of the way until the author opens it. A task ticked off while it is
+  // folded hands the focus to its summary (focusTask).
+  const [doneOpen, setDoneOpen] = useState(false);
   // Why each task's title as typed can't be saved (it is empty), by task, shown under it.
   const [titleProblems, setTitleProblems] = useState<Record<string, string>>({});
   const titleId = useId();
@@ -113,7 +116,9 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
       const dialog = root.closest('[role="dialog"]');
       if (at && at !== document.body && at !== from && at !== dialog) return;
       const el = id ? root.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"] .task-check`) : null;
-      (el ?? composerRef.current)?.focus();
+      // Into a folded Completed: its summary, which says where the task went.
+      const folded = el?.closest('details:not([open])');
+      (folded?.querySelector<HTMLElement>('summary') ?? el ?? composerRef.current)?.focus();
     });
   };
 
@@ -196,10 +201,10 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
       move(task, e.key === 'ArrowUp' ? -1 : 1);
     };
     return (
-      <li key={task.id} className={`task${task.done ? ' done' : ''}`} data-task={task.id} onKeyDown={locked ? undefined : onKeyDown}>
+      <li key={task.id} className={`task list-row${task.done ? ' done' : ''}`} data-task={task.id} onKeyDown={locked ? undefined : onKeyDown}>
         <input
           type="checkbox"
-          className="task-check"
+          className="task-check row-check"
           checked={task.done}
           aria-label={task.done ? `Done: ${task.title}` : `To do: ${task.title}`}
           disabled={locked}
@@ -213,8 +218,10 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
           }}
         />
         <div className="task-body">
+          {/* One line of text that wraps, as a note does, so a task written as a sentence reads whole at rest and while edited. */}
           <DraftInput
-            className="input task-title"
+            wrap
+            className="textarea task-title"
             ariaLabel="Task"
             value={task.title}
             limit={TEXT_LIMITS.taskTitle}
@@ -281,7 +288,7 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
           )}
         </div>
         {!locked && (
-          <div className="task-actions">
+          <div className="task-actions row-actions">
             <Tooltip label={task.target ? 'Change link' : 'Link'}>
               <button
                 type="button"
@@ -313,7 +320,7 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
         <h3 id={titleId} tabIndex={-1} data-tasks-heading>
           {heading}
         </h3>
-        <span className="tasks-count">{items.length ? `${open.length} to do` : 'Private · not in website'}</span>
+        {items.length > 0 && <span className="tasks-count">{open.length ? `${open.length} to do` : 'All done'}</span>}
       </div>
       <BlockedStatus block={hold} lifted="You can change the to-do list again." />
       {hold && <BlockedNote block={hold} id={heldId} live={false} />}
@@ -323,30 +330,31 @@ function TaskList({ heading = 'Project tasks', portalOwner, onNavigate, draft, o
           {open.map(row)}
         </ul>
       )}
-      {!items.length && <p className="tasks-empty">{locked ? 'This project has no tasks.' : 'Follow-up work for this site, such as replacing a placeholder quote or finishing a legal page. Link a task to where it’s done.'}</p>}
+      {!items.length && <p className="tasks-empty">{locked ? 'This project has no tasks.' : 'Only you see these. They never reach the website.'}</p>}
       {done.length > 0 && (
-        <>
-          <div className="tasks-done-head">
-            <h4>Completed ({done.length})</h4>
-            {!locked && (
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                aria-disabled={hold ? true : undefined}
-                aria-describedby={held}
-                onClick={(e) => {
-                  const from = e.currentTarget;
-                  gesture(() => change([{ type: 'task.clearCompleted' }], 'Clear completed project tasks').then((r) => r && focusTask(undefined, from)));
-                }}
-              >
-                Clear completed
-              </button>
-            )}
-          </div>
+        <details className="tasks-done" open={doneOpen} onToggle={(e) => setDoneOpen(e.currentTarget.open)}>
+          <summary>
+            <ChevronRight className="tasks-done-mark" aria-hidden="true" />
+            Completed ({done.length})
+          </summary>
+          {!locked && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost tasks-clear"
+              aria-disabled={hold ? true : undefined}
+              aria-describedby={held}
+              onClick={(e) => {
+                const from = e.currentTarget;
+                gesture(() => change([{ type: 'task.clearCompleted' }], 'Clear completed project tasks').then((r) => r && focusTask(undefined, from)));
+              }}
+            >
+              Clear completed
+            </button>
+          )}
           <ul className="task-list" aria-label="Completed">
             {done.map(row)}
           </ul>
-        </>
+        </details>
       )}
       {menu.node}
     </section>
@@ -370,7 +378,7 @@ function Composer({
   held?: string;
   linkMenu: (current: ProjectTaskTarget | undefined, el: HTMLElement, choose: (t: ProjectTaskTarget | null) => void) => void;
   triggerProps: (key?: string) => object;
-  inputRef: RefObject<HTMLInputElement | null>;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
   draft?: TaskDraft;
   onDraftChange?: (next: TaskDraft | ((cur: TaskDraft) => TaskDraft)) => void;
   pendingAdd?: MutableRefObject<boolean>;
@@ -385,13 +393,20 @@ function Composer({
   const problemId = useId();
   const { text, target } = draft;
   const link = target && state ? taskTargetLabel(state, target) : null;
+  const limitId = useId();
+  // Counted as the note composer counts: from 80% of the limit, and past it the reason Add can't take it, while typing.
+  const length = text.trim().length;
+  const over = length > TEXT_LIMITS.taskTitle;
+  const near = length >= TEXT_LIMITS.taskTitle * 0.8;
+  const overId = useId();
 
   const add = async () => {
     const title = text.trim();
     if (!title || pending.current) return;
     if (hold) return void toast(hold, 'info');
     if (full) return setProblem(`The to-do list holds at most ${MAX_TASKS} tasks. Clear completed ones or remove some first.`);
-    if (title.length > TEXT_LIMITS.taskTitle) return setProblem(tooLongMessage(title.length, TEXT_LIMITS.taskTitle));
+    // Too long already says so in the foot, beside Add.
+    if (title.length > TEXT_LIMITS.taskTitle) return;
     pending.current = true;
     const sent = { textRev: draft.textRev ?? 0, targetRev: draft.targetRev ?? 0 };
     const sentOpening = useStore.getState().snapshot?.workspaceKey;
@@ -418,61 +433,93 @@ function Composer({
 
   return (
     <div className="task-composer">
-      <div className="task-composer-row">
-        <input
-          ref={inputRef}
-          data-task-composer
-          className="input"
-          type="text"
-          placeholder="Add a task"
-          aria-label="New task"
-          autoComplete="off"
-          value={text}
-          aria-invalid={problem ? true : undefined}
-          aria-describedby={[problem ? problemId : '', held ?? ''].filter(Boolean).join(' ') || undefined}
-          onChange={(e) => {
-            const value = e.currentTarget.value.replace(/[\r\n]+/g, ' ');
-            setDraft((cur) => ({ ...cur, text: value, textRev: (cur.textRev ?? 0) + 1 }));
-            if (problem) setProblem(null);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !isImeComposing(e)) {
-              e.preventDefault();
-              void add();
-            } else if (e.key === 'Escape' && !isImeComposing(e) && (text || target)) {
-              e.preventDefault();
-              e.stopPropagation();
-              setDraft((cur) => ({ text: '', target: undefined, textRev: (cur.textRev ?? 0) + 1, targetRev: (cur.targetRev ?? 0) + 1 }));
-              setProblem(null);
-            }
-          }}
-        />
-        <Tooltip label="Link">
+      {/* The note composer's shape (NotesPopover.tsx): a field a line high that grows with its text, then a steady foot
+          with where the task leads on the left and, once there is a task, its count and Add on the right. */}
+      <textarea
+        ref={inputRef}
+        data-task-composer
+        className="textarea"
+        rows={1}
+        placeholder="Add a task"
+        aria-label="New task"
+        autoComplete="off"
+        value={text}
+        aria-invalid={problem || over ? true : undefined}
+        aria-describedby={[limitId, over ? overId : '', problem ? problemId : '', held ?? ''].filter(Boolean).join(' ')}
+        onChange={(e) => {
+          const value = e.currentTarget.value.replace(/[\r\n]+/g, ' ');
+          setDraft((cur) => ({ ...cur, text: value, textRev: (cur.textRev ?? 0) + 1 }));
+          if (problem) setProblem(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !isImeComposing(e)) {
+            e.preventDefault();
+            void add();
+          } else if (e.key === 'Escape' && !isImeComposing(e) && (text || target)) {
+            e.preventDefault();
+            e.stopPropagation();
+            setDraft((cur) => ({ text: '', target: undefined, textRev: (cur.textRev ?? 0) + 1, targetRev: (cur.targetRev ?? 0) + 1 }));
+            setProblem(null);
+          }
+        }}
+      />
+      <div className="task-composer-foot">
+        {link ? (
+          <div className="task-composer-link">
+            <Tooltip label="Change link">
+              <button
+                type="button"
+                className="task-composer-target"
+                aria-label={`Change the new task’s link: ${link.text}`}
+                {...triggerProps('link:new')}
+                onClick={(e) => linkMenu(target, e.currentTarget, (t) => setDraft((cur) => ({ ...cur, target: t ?? undefined, targetRev: (cur.targetRev ?? 0) + 1 })))}
+              >
+                <ArrowUpRight aria-hidden="true" />
+                <span>{link.text}</span>
+              </button>
+            </Tooltip>
+            <Tooltip label="Remove link">
+              <button type="button" className="icon-btn sm" aria-label="Remove the new task’s link" onClick={() => setDraft((cur) => ({ ...cur, target: undefined, targetRev: (cur.targetRev ?? 0) + 1 }))}>
+                <X />
+              </button>
+            </Tooltip>
+          </div>
+        ) : (
           <button
             type="button"
-            className="icon-btn sm"
-            aria-label={target ? 'Change the new task’s link' : 'Link the new task to a page, post or setting'}
+            className="task-composer-target"
+            aria-label="Add link to a page, post or setting"
             {...triggerProps('link:new')}
             onClick={(e) => linkMenu(target, e.currentTarget, (t) => setDraft((cur) => ({ ...cur, target: t ?? undefined, targetRev: (cur.targetRev ?? 0) + 1 })))}
           >
-            <Link2 />
+            <Link2 aria-hidden="true" />
+            Add link
           </button>
-        </Tooltip>
-        <button type="button" className="btn btn-sm" aria-disabled={hold || !text.trim() ? true : undefined} aria-describedby={held} onClick={() => void add()}>
-          Add
-        </button>
+        )}
+        <span id={limitId} className="sr-only">
+          Up to {TEXT_LIMITS.taskTitle} characters.
+        </span>
+        {over ? (
+          <span id={overId} className="task-composer-count over">
+            {length - TEXT_LIMITS.taskTitle} too many
+          </span>
+        ) : (
+          near && (
+            <span className="task-composer-count" aria-hidden="true">
+              {length} / {TEXT_LIMITS.taskTitle}
+            </span>
+          )
+        )}
+        <span className="sr-only" aria-live="polite">
+          {over ? `${length - TEXT_LIMITS.taskTitle} characters too many` : near ? `${TEXT_LIMITS.taskTitle - length} characters left` : ''}
+        </span>
+        {/* Shown once there is a task to add, as the note composer's Pin note is: Enter adds it too. */}
+        {text.trim() && (
+          <button type="button" className="btn btn-sm" aria-disabled={hold || over ? true : undefined} aria-describedby={[held ?? '', over ? overId : ''].filter(Boolean).join(' ') || undefined} onClick={() => void add()}>
+            Add
+          </button>
+        )}
       </div>
-      {link && (
-        <div className="task-composer-link">
-          <ArrowUpRight aria-hidden="true" />
-          <span>{link.text}</span>
-          <Tooltip label="Remove link">
-            <button type="button" className="icon-btn sm" aria-label="Remove the new task’s link" onClick={() => setDraft((cur) => ({ ...cur, target: undefined, targetRev: (cur.targetRev ?? 0) + 1 }))}>
-              <X />
-            </button>
-          </Tooltip>
-        </div>
-      )}
       {problem && (
         <p id={problemId} className="field-error" role="alert">
           {problem}

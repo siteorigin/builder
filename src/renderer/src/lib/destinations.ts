@@ -5,6 +5,7 @@ import { findParent } from '@engine/tree';
 import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
 import { formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
+import { withChoiceSources } from '@shared/form-choice-sources';
 import { LOCAL_URL_CODE, websiteTrees } from '@engine/validate';
 import { serviceOf } from '@engine/website-forms';
 import { hostRuleMessages } from '@generator/host-redirects';
@@ -254,7 +255,7 @@ export function formDestinationField(state: ProjectState, dest: FormDestination)
   // The row to open: the finding's own while it is still there, else the first with that problem (the second of two
   // fields sent under one name, the one to rename; or a question with no choices). With none, the list itself.
   const items = Array.isArray(node.props.fields) ? (node.props.fields as ListItem[]) : undefined;
-  const sent = formFieldsAsSent(def, node.props.fields);
+  const sent = formFieldsAsSent(def, withChoiceSources(state, def, node, 'fields', node.props.fields));
   const at = dest.setting === 'fieldKeys' ? formKeyClashes(sent)[0]?.indexes[1] : formUnchoosable(sent)[0];
   const itemId = dest.itemId && items?.some((it) => it?.id === dest.itemId) ? dest.itemId : at === undefined ? undefined : items?.[at]?.id;
   return itemId ? { prop, label: schema.label, itemId, field: dest.setting === 'fieldKeys' ? 'name' : 'options' } : { prop, label: schema.label };

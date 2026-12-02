@@ -37,6 +37,8 @@ import { Tooltip, quietFocus, untruncated } from '../components/Tooltip';
 import { DraftInput, Field, LockedFields, SwitchRow, useLockedFields } from '../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { archiveNoindex, defaultArchiveDescription } from '@shared/archives';
+import { archiveSortOf } from '@shared/archive-sort';
+import { browseChoices } from '@shared/collection-browse';
 import { postAt } from '../lib/posts';
 import { savePostSeo, seoSlugKey } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
@@ -832,7 +834,9 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
   const ordered =
     Array.isArray(order) &&
     (archive ? archive.entryIds.some((id) => order.includes(id)) : order.some((id) => typeof id === 'string' && Object.hasOwn(collection.entries, id) && collection.entries[id]?.draft === false));
-  const orderNote = ordered ? 'in collection order' : 'newest first';
+  const sort = archiveSortOf(collection.settings);
+  const sortedBy = sort && browseChoices(collection.settings).sorts.find((c) => c.key === sort.field)?.label;
+  const orderNote = sortedBy ? `by “${sortedBy}”, ${sort.direction === 'asc' ? 'ascending' : 'descending'}` : ordered ? 'in collection order' : 'newest first';
   return (
     <div className="seo-doc" data-seo-doc={doc.key}>
       <Hideable hidden={!shown}>

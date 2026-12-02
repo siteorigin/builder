@@ -9,33 +9,38 @@
   .tasks-empty { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
 
   .task-composer { display: flex; flex-direction: column; gap: 6px; }
-  .task-composer-row { display: flex; align-items: center; gap: 4px; }
-  .task-composer-row > .input { flex: 1 1 auto; min-width: 0; }
-  .task-composer-link { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); min-width: 0; }
-  .task-composer-link > svg { width: 13px; height: 13px; flex: none; }
-  .task-composer-link > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  /* The new task's link, in its foot (NotesPopover.css gives the composer its shape): a quiet "Link to a page" until one
+     is chosen, then where it leads in the task link's own accent, with a way to take it off. */
+  .task-composer-link { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; }
+  .task-composer-target { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 24px; margin-left: -5px; padding: 0 6px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+  .task-composer-target:hover, .task-composer-target[aria-expanded='true'] { background: var(--hover); color: var(--text); }
+  .task-composer-link .task-composer-target { color: var(--accent-text); }
+  .task-composer-target > svg { width: 12px; height: 12px; flex: none; }
+  .task-composer-target > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
   .task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-  .task { display: flex; align-items: flex-start; gap: 6px; padding: 3px 0; border-radius: var(--r-sm); }
-  .task-check { flex: none; width: 15px; height: 15px; margin: 6px 2px 0 2px; accent-color: var(--accent); }
-  .task-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  /* A title reads as text until it is pointed at or edited, so a list is not a column of boxes. */
-  .task .task-title { border-color: transparent; background: transparent; box-shadow: none; }
-  .task:hover .task-title:not([readonly]), .task .task-title:focus { border-color: var(--border-control); background: var(--raised); }
+  .task { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0; border-radius: var(--r-sm); }
+  .task-check { flex: none; }
+  .task-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0; }
+  /* A title reads as text, wrapping as a note does, until it is edited, so a list is not a column of boxes; the field's
+     edge shows only while it has the caret. */
+  .task .task-title { min-height: 0; max-height: none; padding-block: 3px; padding-left: 8px; line-height: 20px; font-size: 13px; resize: none; border-color: transparent; background: transparent; box-shadow: none; cursor: text; }
+  /* Pointed at, an editable title shows its field's edge, so it reads as text to change where a note's reads as a way
+     to go; edited, the field's ground too, with its count kept clear of the text (primitives.css's reserve). */
+  .task:hover .task-title:not([readonly], :focus) { border-color: var(--border-control); }
+  .task .task-title:focus { border-color: var(--border-control); background: var(--raised); }
+  .task .field-counted > .task-title:not(:focus) { padding-right: 8px; }
   .task.done .task-title { color: var(--text-2); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); }
   .task.done .task-title:focus { text-decoration: none; }
   .task-note .textarea { min-height: 0; font-size: 12px; }
-  .task-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 6px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--accent-text); font: inherit; font-size: 12px; cursor: pointer; }
-  .task-link:hover { background: var(--hover); }
+  .task-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 3px; max-width: 100%; min-height: 24px; padding: 0 6px 0 9px; line-height: 18px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--accent-text); font: inherit; font-size: 12px; cursor: pointer; }
+  .task-link:hover { text-decoration: underline; text-underline-offset: 2px; }
   .task-link > svg { width: 12px; height: 12px; flex: none; }
   .task-link > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .task-link.gone { color: var(--text-2); }
   /* The actions stay out of the way until the row is pointed at or reached by the keyboard. */
   .task-actions { flex: none; display: flex; gap: 2px; opacity: 0; }
-  .task:is(:hover, :focus-within) .task-actions, .task-actions:has([aria-expanded='true']) { opacity: 1; }
+  .task:is(:hover, :has(:focus-visible)) .task-actions, .task-actions:has([aria-expanded='true']) { opacity: 1; }
   @media (hover: none) { .task-actions { opacity: 1; } }
 
-  .tasks-done-head { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-  .tasks-done-head h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
-  .tasks-done-head .btn { margin-left: auto; }
 }

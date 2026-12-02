@@ -113,6 +113,7 @@ import { effectiveItem } from '@shared/page-teasers';
 import { propBindingSchema } from '@shared/bindings';
 import { isCalendarDate } from '@shared/dates';
 import { NO_QUERY, codeEntryQueries, entryQuery, entryQueryKey, feedLimit, feedRowFields, feedRows, type EntryQuery } from '@shared/entry-feed';
+import { withChoiceSources } from '@shared/form-choice-sources';
 import { entryRoute, findEntry, isDraftEntry, isEntryPath, orderedEntries, siteEntries, type SiteEntry } from '@shared/collections';
 import { listEmptyMessage } from '@shared/collection-rows';
 import { entryNeighbours, materializeTemplate } from './entry-template';
@@ -658,7 +659,8 @@ export function resolveInstanceProps(def: ComponentDefinition, node: InstanceNod
   for (const [name, schema] of Object.entries(def.properties)) {
     // A list connected to a collection shows the entries it finds (see ./collection-loops), not its own items.
     const connected = connectedListItems(ctx.state, def, node, name, ctx);
-    const raw = connected ?? (Object.hasOwn(node.props, name) ? node.props[name] : schema.default);
+    // A form's questions connected to a collection offer its entries (see shared/form-choice-sources.ts).
+    const raw = connected ?? withChoiceSources(ctx.state, def, node, name, Object.hasOwn(node.props, name) ? node.props[name] : schema.default);
     out[name] = resolveValue(connected ? ownItems(schema) : schema, raw, rctx, query);
   }
   return out;
@@ -4014,7 +4016,8 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   /** The empty-state messages of its connected lists that show no entry, each with when it shows, if not always. */
   const empties: Array<{ text: string; when?: string }> = [];
   for (const [propName, schema] of Object.entries(def.properties).sort(([a], [b]) => a.localeCompare(b))) {
-    const raw = Object.hasOwn(node.props, propName) ? node.props[propName] : schema.default;
+    // A form's questions connected to a collection offer the entries it has as the site is written, as plain choices.
+    const raw = withChoiceSources(ctx.state, def, node, propName, Object.hasOwn(node.props, propName) ? node.props[propName] : schema.default);
     const rctx = code ? { ...ctx.rctx, forCode: true } : ctx.rctx;
     // A computed list is never bound or stored: on a page it is worked out for that page, and inside a design (which
     // every page shares) it takes the rows the page handed down (`so_pages`).

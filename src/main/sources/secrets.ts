@@ -5,23 +5,48 @@
  * here, by project and by the folder the project is in, so two projects can each have a "token" of their own, and so
  * can two copies of one project (an editable ZIP opened into another folder carries the project's ID): saving a value
  * in the copy never changes what the original signs in with (#1543). A project moved to another folder asks again.
+ *
+ * A secret can instead be linked to one of the folder's endpoint variables (#3045): the same credential, kept once, in
+ * the project's .env, where the site's endpoints read it too. The link names the variable, never holds its value, and
+ * the value is read from .env each time a source signs in, so changing it for the endpoints changes it for the source.
  */
 import { promises as fs } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { atomicWrite } from '../project/fsutil';
+import { LocalEnvReferenceError, localEnvOverride, readLocalEnvValue } from '../project/endpoint-env';
 import { isSecretName, MIN_SECRET_LENGTH } from '@shared/sources';
+import { envLinkProblem } from '@shared/endpoint-env';
+
+/** A secret as kept: its own value, or a link to the endpoint variable whose value it takes from the folder's .env. */
+type Kept = string | { env: string };
 
 /** Secrets by project ID, then by the project's folder (canonical), then by name. */
-type SecretFile = Record<string, Record<string, Record<string, string>>>;
+type SecretFile = Record<string, Record<string, Record<string, Kept>>>;
 
 /** The longest secret kept: a signed token can be long, but a value this large is no token. */
 export const MAX_SECRET_LENGTH = 16_384;
 
+/** A secret kept for a project in a folder, as the editor may see it: never its value. */
+export interface SecretEntry {
+  name: string;
+  /** The endpoint variable it is linked to, whose value in the folder's .env it signs in with. */
+  env?: string;
+  /** Why a linked secret cannot sign in now (its variable has no value in .env, say), or null when it can. */
+  problem: string | null;
+}
+
 /** The secrets of the projects in one folder: what a project open there signs in with. */
 export interface SecretStore {
-  /** Keep `value` as project `projectId`'s secret `name` in this folder, or forget it (null). */
-  set(projectId: string, name: string, value: string | null): Promise<void>;
-  /** The names of the secrets project `projectId` has in this folder, never their values. */
+  /**
+   * Keep `value` as project `projectId`'s secret `name` in this folder, link it to the endpoint variable `{ env }`
+   * (whose value it then takes from the folder's .env), or forget it (null). With `expected`, only while the secret is
+   * still kept as that (its own value, or a link), and with `still`, only while that says so (the project is still
+   * open), both checked as the change is written, after every change queued before it, so one saved meanwhile is kept.
+   */
+  set(projectId: string, name: string, value: string | { env: string } | null, opts?: { expected?: string | { env: string }; still?: () => boolean }): Promise<void>;
+  /** The secrets project `projectId` has in this folder, by name, each linked one with its variable: never their values. */
+  entries(projectId: string): Promise<SecretEntry[]>;
+  /** The names of the secrets project `projectId` can sign in with in this folder, never their values: a link whose variable has no usable value is not one. */
   names(projectId: string): Promise<string[]>;
   /**
    * The values of `names` for project `projectId` in this folder, by name, for the sync worker that signs in with them.
@@ -43,6 +68,43 @@ export interface SecretFileStore {
 export class SecretStoreError extends Error {}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const isLink = (v: unknown): v is { env: string } => isRecord(v) && Object.keys(v).length === 1 && typeof v.env === 'string' && !envLinkProblem(v.env);
+
+/** Whether `value` may be signed in with, and so taken out of what a source says: no shorter or longer than a saved secret. */
+const sound = (value: unknown): boolean => typeof value === 'string' && value.length >= MIN_SECRET_LENGTH && value.length <= MAX_SECRET_LENGTH;
+
+/**
+ * The value linked secret `name` signs in with: endpoint variable `env`'s in .env in folder `dir`, as the site's
+ * endpoints read it, or why it cannot be signed in with now, with the value .env holds if there is one. Held to what a
+ * secret's own value may be, so no value is sent that the redaction would miss, and to the value the preview reads, so
+ * the source and the endpoints never sign in with two different ones. `unreadable` when .env could not be read at all,
+ * so nothing says what it holds.
+ */
+export async function linkedValue(dir: string, name: string, env: string): Promise<{ value: string; problem: null } | { value: string | null; problem: string; unreadable?: true }> {
+  const from = `The secret "${name}" takes its value from the endpoint variable ${env}`;
+  let value: string | null;
+  try {
+    // The folder itself as it was opened, never another put in its place through a link: its .env is another project's.
+    if ((await fs.lstat(dir)).isSymbolicLink()) throw new Error(`${dir} is a link to another folder now.`);
+    value = await readLocalEnvValue(dir, env);
+  } catch (e) {
+    if (e instanceof LocalEnvReferenceError) return { value: null, problem: `${from}, whose value in .env is made from another variable. Give it a value of its own in the Endpoints panel.` };
+    // A folder that is gone (a copy deleted since) holds no value, as a missing .env does.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return { value: null, problem: `${from}, which could not be read: ${(e as Error).message}`, unreadable: true };
+    value = null;
+  }
+  if (value === null) return { value: null, problem: `${from}, which has no value on this computer. Set it in the Endpoints panel.` };
+  if (!sound(value)) return { value: null, problem: `${from}, whose value is ${value.length < MIN_SECRET_LENGTH ? 'shorter' : 'longer'} than a secret can be.` };
+  // The preview reads the variable from these too, and a value there takes the place of the one in .env.
+  let over: string | null;
+  try {
+    over = await localEnvOverride(dir, env);
+  } catch (e) {
+    return { value, problem: `${from}, and the files that could set it in place of .env could not be read: ${(e as Error).message}` };
+  }
+  if (over) return { value, problem: `${from}, which ${over} sets too: the preview reads that value in place of the one in .env. Remove ${env} from ${over}, so the source and the endpoints sign in with the same value.` };
+  return { value, problem: null };
+}
 
 export function createSecretStore(file: () => string): SecretFileStore {
   // Writes go one after another, so two changes at once never lose one of them.
@@ -66,33 +128,59 @@ export function createSecretStore(file: () => string): SecretFileStore {
       parsed = null;
     }
     // Held to what a change may save, so no value is sent that the redaction would miss.
-    const sound = (v: unknown) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH && v.length <= MAX_SECRET_LENGTH;
-    const folder = (f: unknown) => isRecord(f) && Object.entries(f).every(([k, v]) => isSecretName(k) && sound(v));
+    const folder = (f: unknown) => isRecord(f) && Object.entries(f).every(([k, v]) => isSecretName(k) && (sound(v) || isLink(v)));
     if (!isRecord(parsed) || !Object.entries(parsed).every(([id, p]) => id !== '' && isRecord(p) && Object.entries(p).every(([dir, f]) => isAbsolute(dir) && folder(f))))
       throw new SecretStoreError('Your saved source secrets are damaged, so they were left as they are. Remove source-secrets.json from the app’s data folder to start again.');
     return parsed as SecretFile;
   };
-  const project = (all: SecretFile, projectId: string): Record<string, Record<string, string>> => (Object.hasOwn(all, projectId) ? all[projectId] : {});
-  const of = (all: SecretFile, projectId: string, dir: string): Record<string, string> => {
+  const project = (all: SecretFile, projectId: string): Record<string, Record<string, Kept>> => (Object.hasOwn(all, projectId) ? all[projectId] : {});
+  const of = (all: SecretFile, projectId: string, dir: string): Record<string, Kept> => {
     const folders = project(all, projectId);
     return Object.hasOwn(folders, dir) ? folders[dir] : {};
   };
   const settled = () => writes.then(() => undefined);
   return {
     in(dir) {
+      const entries = async (projectId: string): Promise<SecretEntry[]> => {
+        await settled();
+        const mine = of(await read(), projectId, dir);
+        const names = Object.keys(mine).filter(isSecretName).sort();
+        return Promise.all(
+          names.map(async (name): Promise<SecretEntry> => {
+            const kept = mine[name];
+            if (typeof kept === 'string') return { name, problem: null };
+            const linked = await linkedValue(dir, name, kept.env);
+            return { name, env: kept.env, problem: linked.problem };
+          })
+        );
+      };
       return {
-        set(projectId, name, value) {
+        set(projectId, name, value, opts) {
           // Checked before anything is read or written, so a refused secret leaves the saved one as it was.
           if (!projectId) return Promise.reject(new SecretStoreError('A secret belongs to a project.'));
           if (!isAbsolute(dir)) return Promise.reject(new SecretStoreError('A secret belongs to a project’s folder.'));
           if (!isSecretName(name)) return Promise.reject(new SecretStoreError('A secret’s name is letters, numbers, hyphens and underscores, starting with a letter.'));
-          const v = value === null ? null : value.trim();
-          if (v !== null && (v.length < MIN_SECRET_LENGTH || v.length > MAX_SECRET_LENGTH))
-            return Promise.reject(new SecretStoreError(v.length > MAX_SECRET_LENGTH ? 'That secret is too long.' : `A secret is at least ${MIN_SECRET_LENGTH} characters.`));
+          let v: Kept | null;
+          if (value === null) v = null;
+          else if (typeof value === 'string') {
+            v = value.trim();
+            if (v.length < MIN_SECRET_LENGTH || v.length > MAX_SECRET_LENGTH) return Promise.reject(new SecretStoreError(v.length > MAX_SECRET_LENGTH ? 'That secret is too long.' : `A secret is at least ${MIN_SECRET_LENGTH} characters.`));
+          } else {
+            const problem = typeof value?.env === 'string' ? envLinkProblem(value.env) : 'Name the endpoint variable.';
+            if (problem) return Promise.reject(new SecretStoreError(problem));
+            v = { env: value.env };
+          }
           const write = writes.then(async () => {
             const all = await read();
             const folders = { ...project(all, projectId) };
             const mine = { ...of(all, projectId, dir) };
+            if (opts?.still && !opts.still()) throw new SecretStoreError(`The project was closed, so the secret "${name}" was left as it is.`);
+            const expected = opts?.expected;
+            if (expected !== undefined) {
+              const now = Object.hasOwn(mine, name) ? mine[name] : undefined;
+              const same = typeof expected === 'string' ? now === expected : typeof now === 'object' && now.env === expected.env;
+              if (!same) throw new SecretStoreError(`The secret "${name}" was changed meanwhile, so it was left as it is.`);
+            }
             if (v === null) delete mine[name];
             else mine[name] = v;
             if (Object.keys(mine).length) folders[dir] = mine;
@@ -105,11 +193,9 @@ export function createSecretStore(file: () => string): SecretFileStore {
           writes = write.catch(() => undefined);
           return write;
         },
+        entries,
         async names(projectId) {
-          await settled();
-          return Object.keys(of(await read(), projectId, dir))
-            .filter(isSecretName)
-            .sort();
+          return (await entries(projectId)).filter((e) => !e.problem).map((e) => e.name);
         },
         async resolve(projectId, names) {
           await settled();
@@ -117,13 +203,33 @@ export function createSecretStore(file: () => string): SecretFileStore {
           const out: Record<string, string> = {};
           for (const n of names) {
             if (!Object.hasOwn(mine, n)) throw new SecretStoreError(`The secret "${n}" is not saved for this project. Add it before syncing.`);
-            out[n] = mine[n];
+            const kept = mine[n];
+            if (typeof kept === 'string') out[n] = kept;
+            else {
+              // Read from .env as the source signs in, so it is the value the site's endpoints have now.
+              const linked = await linkedValue(dir, n, kept.env);
+              if (linked.problem !== null) throw new SecretStoreError(linked.problem);
+              out[n] = linked.value;
+            }
           }
           return out;
         },
         async values(projectId) {
           await settled();
-          return [...new Set(Object.values(project(await read(), projectId)).flatMap((f) => Object.values(f)))];
+          const out: string[] = [];
+          // Linked values too, from each folder's .env, as a source there signs in with them: taken out of what it says.
+          // A variable with no value there holds none; a .env that cannot be read stops the read, as a damaged file
+          // does, since nothing then says which value a source there signed in with or a page may hold.
+          for (const [folder, kept] of Object.entries(project(await read(), projectId)))
+            for (const [name, k] of Object.entries(kept)) {
+              if (typeof k === 'string') out.push(k);
+              else {
+                const linked = await linkedValue(folder, name, k.env);
+                if (linked.value !== null) out.push(linked.value);
+                else if ('unreadable' in linked) throw new SecretStoreError(folder === dir ? linked.problem : `${linked.problem} That is in the copy of this project in ${folder}.`);
+              }
+            }
+          return [...new Set(out)];
         }
       };
     }

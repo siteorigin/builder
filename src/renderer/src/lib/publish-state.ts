@@ -16,27 +16,54 @@ export function publishedWhen(iso: string, now = new Date()): string {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
 }
 
-/** What hovering the state says: the host and the address, and when it was last published. */
-export function publishStateDetail(status: PublishStatus, now = new Date()): string {
+/**
+ * What the toolbar's state says in words (#2649), beside the main button that says what to do: it never repeats the
+ * button (Publish changes). A check that failed at the host keeps its word, Live, at every width: the site is up, not
+ * as it should be. `short` where there is room for a word alone.
+ */
+export function publishStateWords(status: { state: PublishStatus['state']; checkFailed?: unknown }, short = false): string {
+  if (status.state === 'live' && status.checkFailed) return 'Live, check failed';
+  if (status.state === 'live') return 'Live';
+  if (status.state === 'changes') return short ? 'Edits' : 'Edits waiting';
+  return short ? 'Not published' : 'Not published yet';
+}
+
+/**
+ * What hovering the state says, and its accessible name: the words it shows first (so it can be asked for by them),
+ * then what the check found, the host and the address, and when it was last published.
+ */
+export function publishStateDetail(status: PublishStatus, now = new Date(), short = false): string {
   const where = status.by === 'git' ? `Git repository ${status.address}, branch ${status.branch}, which your host builds from` : `${status.host}: ${status.address}`;
   const d = status.publishedAt ? new Date(status.publishedAt) : null;
   const day = d && (d.toDateString() === now.toDateString() ? 'today' : `on ${d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })}`);
-  return `${PUBLISH_STATE_LABELS[status.state]}. ${where}.${d ? ` Last published ${day} at ${time(d)}.` : ''}`;
+  // Live, check failed says it in its words; with edits waiting, the check still stands and is said.
+  const check = status.checkFailed && status.state === 'changes' ? ' The check after the last publish found a problem.' : '';
+  return `${publishStateWords(status, short)}.${check} ${where}.${d ? ` Last published ${day} at ${time(d)}.` : ''}`;
 }
 
-/** What the toolbar's main button says (#2898): what it does next, or that nothing is left to send. */
-export type PublishButtonLabel = 'Publish' | 'Publishing…' | 'Publish changes' | 'Published';
+/**
+ * What the toolbar's main button says (#2898): what it does next. Null once the site is up to date at its host: there
+ * is nothing to send, and the state beside it (Live) is the whole control.
+ */
+export type PublishButtonLabel = 'Publish' | 'Publishing…' | 'Publish changes';
 
 /**
  * The toolbar's main button: Publishing… while a publish runs; with no host to publish to in one click, Publish (it
- * opens the dialog); with one, Published once the site is up to date there, else Publish changes, also before the
- * first publish to it.
+ * opens the dialog); with one, Publish before the first publish there and Publish changes once the site there is behind,
+ * both publishing at once; none while it is up to date.
  */
-export function publishButtonLabel(status: Pick<PublishStatus, 'hostTarget'> | null | undefined, running: boolean): PublishButtonLabel {
+export function publishButtonLabel(status: Pick<PublishStatus, 'hostTarget'> | null | undefined, running: boolean): PublishButtonLabel | null {
   if (running) return 'Publishing…';
   if (!status?.hostTarget) return 'Publish';
   // The host's own state: a Git repository published to since says nothing of the host's site.
-  return status.hostTarget.state === 'live' ? 'Published' : 'Publish changes';
+  const state = status.hostTarget.state;
+  return state === 'live' ? null : state === 'never' ? 'Publish' : 'Publish changes';
+}
+
+/** When it was last published, as the dialog says it: “today at 08:49”, or the day. */
+export function publishedDay(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  return d.toDateString() === now.toDateString() ? `today at ${time(d)}` : `on ${publishedWhen(iso, now)}`;
 }
 
 /** The popover's count of what is worth checking (#2898): one per kind the dialog lists, as its sections are. */

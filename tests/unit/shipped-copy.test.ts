@@ -10,7 +10,7 @@ import type { ComponentDefinition, PropSchema } from '@shared/types';
 import { findTheme } from '@catalogue/index';
 import { compile, parse } from 'svelte/compiler';
 import { unmarkedSource, SHIPPED_COPY, SHIPPED_ONCE_SLOTS, rendersAsShipped, shippedOnceSlots } from '@engine/shipped-copy';
-import { copyUses, type CopyUse } from './fixtures/svelte-copy-uses';
+import { copyUses, keepsEveryCharacter, type CopyUse } from './fixtures/svelte-copy-uses';
 
 const PACKS = ['foundation', 'foundation-alt'];
 /** The use that shows a property of each type. */
@@ -50,15 +50,28 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
   },
   'content.steps-media': {
     // A step's title is the words of the button that opens it, which acts by the step's ID.
-    'steps.title': ['“steps.title” at line 62 is inside <SoLink>, which has onclick.'],
+    'steps.title': ['“steps.title” at line 67 is inside <SoLink>, which has onclick.'],
     // Its details and picture have IDs its button names them by (`aria-controls`); neither names anything.
-    'steps.description': ['“steps.description” at line 65 is inside <div>, which has an ID.'],
-    'steps.image': ['“steps.image” at line 74 is inside <figure>, which has an ID.']
+    'steps.description': ['“steps.description” at line 70 is inside <div>, which has an ID.'],
+    'steps.image': ['“steps.image” at line 79 is inside <figure>, which has an ID.']
+  },
+  'contact.details': {
+    // `value()` shows a value that is one email address as the parts emailParts() cuts it into, with a place to break
+    // between each and nothing added: the same words, trimmed. Any other value it shows as it is.
+    'items.value': ['“items.value” at line 67 is used in a CallExpression inside a VariableDeclarator in value() at line 41.']
   }
 };
 /** The helpers a reviewed use reads its field through, by section, exactly as they were read. */
 const REVIEWED_HELPERS: Readonly<Record<string, readonly string[]>> = {
-  'tabs.showcase': ['const label = (tab, i) => (has(tab.label) ? tab.label : `Tab ${i + 1}`);']
+  'tabs.showcase': ['const label = (tab, i) => (has(tab.label) ? tab.label : `Tab ${i + 1}`);'],
+  'contact.details': [
+    'function emailParts(value) {',
+    "const address = typeof value === 'string' ? value.trim() : '';",
+    'if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@.]+$/.test(address)) return null;',
+    "const at = address.indexOf('@') + 1;",
+    'return [address.slice(0, at), ...address.slice(at).split(/(?=\\.)/)];',
+    '{#snippet value(copy)}{@const parts = emailParts(copy)}{#if parts}{#each parts as part, i (i)}{#if i}<wbr />{/if}{part}{/each}{:else}{copy}{/if}{/snippet}'
+  ]
 };
 const reviewed = (componentId: string, prop: string): readonly string[] => (Object.hasOwn(REVIEWED, componentId) && Object.hasOwn(REVIEWED[componentId], prop) ? REVIEWED[componentId][prop] : []);
 
@@ -297,6 +310,44 @@ describe('reading how a section uses a property', () => {
     expect(withHelper('<p>{activeItem(items)}</p>{#each items as item}<p>{item.title}</p>{/each}')).toEqual([expect.stringMatching(/“items” at line \d+ is used in a CallExpression/)]);
     // The runtime's link with no destination renders as the element `card` names: only a plain one.
     expect(problems('{#each items as item}<SoLink link={item.link} card="style">{item.title}</SoLink>{/each}')).toEqual([expect.stringMatching(/words of <SoLink>/)]);
+  });
+
+  it('follows words handed to a snippet of the section’s own that only lays them out, and nothing else a snippet does (#3184)', () => {
+    const clock = 'const R = /(?<![\\d:])(\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2})(?![\\d:])/u;';
+    const prose = '{#snippet prose(copy)}{#if R.test(copy)}{#each String(copy).split(R) as part, i (i)}{#if i % 2}<bdo dir="ltr">{part}</bdo>{:else}{part}{/if}{/each}{:else}{copy}{/if}{/snippet}';
+    expect(check(`${prose}<p>{@render prose(heading)}</p>`, 'heading', clock)).toEqual({ uses: ['text'], problems: [] });
+    expect(check('{#snippet plain(copy)}{copy}{/snippet}{#if has(heading)}<h2>{@render plain(heading)}</h2>{/if}')).toEqual({ uses: ['presence', 'text'], problems: [] });
+    // A snippet that never shows what it is given shows other words: it is not shown at all.
+    expect(check('{#snippet fixed(copy)}Email us{/snippet}<p>{@render fixed(heading)}</p>')).toEqual({ uses: [], problems: [] });
+
+    // Where it is rendered is read as any words are.
+    expect(problems(`${prose}<button>{@render prose(heading)}</button>`, 'heading', clock)).toEqual([expect.stringMatching(/words of <button>/)]);
+    expect(problems(`${prose}<p id="x">{@render prose(heading)}</p>`, 'heading', clock)).toEqual([expect.stringMatching(/inside <p>, which has an ID/)]);
+    // Anything else the snippet does with it.
+    expect(problems('{#snippet tip(copy)}<span title={copy}>{copy}</span>{/snippet}<p>{@render tip(heading)}</p>')).toEqual([
+      expect.stringMatching(/used in a ExpressionTag inside a Attribute in tip\(\)/),
+      expect.stringMatching(/shown inside <span> in tip\(\)/)
+    ]);
+    expect(problems('{#snippet loud(copy)}{copy.toUpperCase()}{/snippet}<p>{@render loud(heading)}</p>')).toEqual([expect.stringMatching(/used in a MemberExpression inside a CallExpression in loud\(\)/)]);
+    expect(problems('{#snippet again(copy)}{#each [1] as copy}{copy}{/each}{/snippet}<p>{@render again(heading)}</p>')).toEqual([expect.stringMatching(/binds “copy” again/)]);
+    // A split that drops what it matches, at a pattern the script may change, or pieces shown as more than words.
+    expect(problems(`${prose}<p>{@render prose(heading)}</p>`, 'heading', 'const R = /\\d+:\\d+/;')).toEqual([expect.stringMatching(/used in a CallExpression inside a MemberExpression in prose\(\)/)]);
+    expect(problems(`${prose}<p>{@render prose(heading)}</p>`, 'heading', 'let R = /(\\d+:\\d+)/;')).toContainEqual(expect.stringMatching(/used in a CallExpression inside a IfBlock in prose\(\)/));
+    expect(problems(`${prose.replace('<bdo dir="ltr">', '<b class="x">').replace('</bdo>', '</b>')}<p>{@render prose(heading)}</p>`, 'heading', clock)).toEqual([expect.stringMatching(/split into pieces shown other than as words/)]);
+    // A snippet that is not the only thing of its name, or is handed the words in some other shape, is not followed.
+    expect(problems(`${prose}<p>{@render prose(heading)}</p>`, 'heading', `${clock}\nconst prose = 1;`)).toContainEqual(expect.stringMatching(/used in a CallExpression inside a RenderTag/));
+    expect(problems(`${prose}<p>{@render prose(heading.trim())}</p>`, 'heading', clock)).toEqual([expect.stringMatching(/MemberExpression/)]);
+
+    // A list's field, shown in its row through the same snippet.
+    const list: Record<string, PropSchema> = { ...properties, items: { type: 'list', label: 'Cards', itemLabel: 'Card', default: [], fields: { text: { type: 'string', label: 'Text', default: '' } } } };
+    const rows = (markup: string) => copyUses(sample(markup, clock).replace('body = [],', 'body = [], items = [],'), 'items', list, 'text');
+    expect(rows(`${prose}{#each items as item (item.id)}<p>{@render prose(item.text)}</p>{/each}`)).toEqual({ uses: ['text'], problems: [] });
+    expect(rows(`${prose}{#each items as item (item.id)}<a href="/x">{@render prose(item.text)}</a>{/each}`).problems).toEqual([expect.stringMatching(/“items.text” at line \d+ is the words of <a>/)]);
+  });
+
+  it('splits words only where every character of them is kept', () => {
+    for (const keeps of ['(?<![\\p{N}:])(\\p{Nd}{1,2}:\\p{Nd}{2}[ \\t]*[–—-][ \\t]*\\p{Nd}{1,2}:\\p{Nd}{2})(?![\\p{N}:])', '(?=\\.)', '(a|b)', '(?<x>[,;])']) expect(keepsEveryCharacter(keeps), keeps).toBe(true);
+    for (const drops of [',', '\\.', '[,]', '(a)b', '(a)(b)', '((a))', '(a)+', '(?:a)', '(a)|b', '(?=(a))']) expect(keepsEveryCharacter(drops), drops).toBe(false);
   });
 
   it('cannot follow a property taken under another name, not taken at all, or taken twice', () => {

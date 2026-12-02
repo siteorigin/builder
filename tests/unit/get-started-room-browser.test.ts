@@ -301,6 +301,22 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         `(() => { const t = document.querySelector('.get-started-toggle'); return t.scrollWidth > t.clientWidth + 0.5; })()`
       );
       expect(toggleCut).toBe(false);
+      // At the default font the count shortens to "0/5" and stays on the heading's line wherever it fits beside it
+      // (macOS's font, with room to spare). Linux's fallback sans (DejaVu) is about 12px too wide for both, so there the
+      // count steps aside, as it does for Verdana below: whether it fits is measured from the natural widths.
+      const count = () => page.evaluate<{ shown: boolean; slash: boolean; fits: boolean }>(
+        `(() => { const l = document.querySelector('.get-started-label'); const t = l.getBoundingClientRect(); const c = document.querySelector('.get-started-count').getBoundingClientRect(); const h = document.querySelector('.get-started-title').getBoundingClientRect(); return { shown: c.top >= t.top - 0.5 && c.bottom <= t.bottom + 0.5 && c.right <= t.right + 0.5, slash: getComputedStyle(document.querySelector('.gs-count-slash')).display !== 'none', fits: h.width + parseFloat(getComputedStyle(l).columnGap) + c.width <= t.width + 0.5 }; })()`
+      );
+      const { fits: room, ...shown } = await count();
+      expect(shown).toEqual({ shown: room, slash: true });
+      // A wider font (Linux's fallback sans, here Verdana) has no room for both: the count steps aside, the heading
+      // stays whole and in the button.
+      await page.addStyleTag({ content: '.get-started { font-family: Verdana, "DejaVu Sans", sans-serif !important }' });
+      expect(await page.evaluate<boolean>(`(() => { const t = document.querySelector('.get-started-toggle'); return t.scrollWidth > t.clientWidth + 0.5; })()`)).toBe(false);
+      expect(
+        await page.evaluate<boolean>(`(() => { const t = document.querySelector('.get-started-title'); const b = document.querySelector('.get-started-toggle').getBoundingClientRect(); const r = t.getBoundingClientRect(); return t.scrollWidth <= t.clientWidth && r.right <= b.right + 0.5; })()`)
+      ).toBe(true);
+      expect(await count()).toMatchObject({ shown: false, fits: false });
     } finally {
       await page.context().close();
     }

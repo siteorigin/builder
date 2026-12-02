@@ -191,11 +191,31 @@ export const MAX_IMAGES_BYTES = 128 * 1024 * 1024;
 export const MAX_DETAIL = 300;
 
 /**
+ * The origin of a source's server when it is on this computer by its settings (`localhost`, `127.0.0.1` or `[::1]`,
+ * over the web), as `new URL(...).origin` writes it, or null. A local API or CMS serves its own pictures there, and a
+ * sync reads them at exactly that origin (#3059): its scheme, host as written and port, never another.
+ */
+export function loopbackOrigin(origin: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(origin);
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) return null;
+  return u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]' ? u.origin : null;
+}
+
+/** `own` when it is a source's origin on this computer (loopbackOrigin), or undefined: what any other value allows is nothing. */
+export const ownLoopbackOrigin = (own: string | null | undefined): string | undefined => (own && loopbackOrigin(own) === own ? own : undefined);
+
+/**
  * Why a picture's address is not one a sync fetches, or null: only the web, never this computer or the local network
  * (a source cannot have the app read the author's router or another service on their machine), by the address as
- * written. A name that only resolves to such an address is not caught here.
+ * written. A name that only resolves to such an address is not caught here. The one exception is `own`, the origin of
+ * a source on this computer (loopbackOrigin): a picture at exactly that origin is its own server's.
  */
-export function imageAddressProblem(url: string): string | null {
+export function imageAddressProblem(url: string, own?: string | null): string | null {
   const local = 'a picture is on this computer or the local network, which a sync never reads';
   let u: URL;
   try {
@@ -205,6 +225,8 @@ export function imageAddressProblem(url: string): string | null {
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'a picture is not at a web address';
   if (u.username || u.password) return 'a picture’s address signs in';
+  const allowed = ownLoopbackOrigin(own);
+  if (allowed !== undefined && u.origin === allowed) return null;
   // Without the root's dot: "localhost." is localhost.
   const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host)?.slice(1).map(Number);
@@ -225,6 +247,12 @@ export function isLocalAddress(ip: string): boolean {
   const v4 = /^(?:::ffff:)?(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(a)?.slice(1).map(Number);
   if (v4) return v4[0] === 0 || v4[0] === 10 || v4[0] === 127 || (v4[0] === 169 && v4[1] === 254) || (v4[0] === 172 && v4[1] >= 16 && v4[1] <= 31) || (v4[0] === 192 && v4[1] === 168) || (v4[0] === 100 && v4[1] >= 64 && v4[1] <= 127);
   return a === '::' || a === '::1' || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || a.startsWith('::ffff:');
+}
+
+/** Whether an IP address (as a name resolves to it) is this computer's own loopback: 127.0.0.0/8 or ::1. */
+export function isLoopbackAddress(ip: string): boolean {
+  const a = ip.toLowerCase();
+  return /^127\.\d+\.\d+\.\d+$/.test(a) || a === '::1';
 }
 
 /** A picture's identity: what it is called by whatever address it is read at. */

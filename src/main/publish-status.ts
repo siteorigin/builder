@@ -52,7 +52,8 @@ export type PublishRecords = Partial<Record<PublishSlot, PublishRecord>>;
 
 /** The project's targets as the app has them bound, and what each binding itself says of its last publish. */
 export interface PublishTargets {
-  host: (BoundTarget & { provider: HostingProviderId; label: string; siteName: string; url: string | null }) | null;
+  /** `checkFailed`: the check at the host after its last publish there didn't pass (smoke.ts): live, not as it should be. */
+  host: (BoundTarget & { provider: HostingProviderId; label: string; siteName: string; url: string | null; checkFailed?: string }) | null;
   git: (BoundTarget & { url: string; branch: string }) | null;
 }
 
@@ -154,8 +155,8 @@ export function publishStatus(targets: PublishTargets, records: PublishRecords, 
   // Publish changes goes to the host, whichever target was published to last (#2650): its own state and last publish,
   // whatever a Git repository published to since says (#2898).
   const bound = targets.host;
-  const ofHost = (k: ReturnType<typeof known>) => ({ state: by === 'host' ? state : stateOf(k), ...(k.at ? { publishedAt: k.at } : {}) });
-  const hostTarget = bound ? { hostTarget: { bindingId: bound.bindingId, host: bound.label, site: bound.url ? siteHost(bound.url) : bound.siteName, provider: bound.provider, ...ofHost(by === 'host' ? { record, newer, at } : known('host')) } } : {};
+  const ofHost = (k: ReturnType<typeof known>) => ({ state: by === 'host' ? state : stateOf(k), ...(k.at ? { publishedAt: k.at } : {}), ...(bound?.checkFailed && k.at ? { checkFailed: bound.checkFailed } : {}) });
+  const hostTarget = bound ? { hostTarget: { bindingId: bound.bindingId, host: bound.label, site: bound.url ? siteHost(bound.url) : bound.siteName, provider: bound.provider, ...(bound.url ? { url: bound.url } : {}), ...ofHost(by === 'host' ? { record, newer, at } : known('host')) } } : {};
   const when = at ? { publishedAt: at } : {};
   if (by === 'git') {
     const git = targets.git!;
@@ -164,5 +165,5 @@ export function publishStatus(targets: PublishTargets, records: PublishRecords, 
   const host = targets.host!;
   // The address of the delivery spoken of: the binding's when it knows of a later one than the record.
   const url = (newer ? null : record?.url) ?? host.url;
-  return { state, by, host: host.label, site: url ? siteHost(url) : host.siteName, address: url ?? host.siteName, ...hostTarget, ...when };
+  return { state, by, host: host.label, site: url ? siteHost(url) : host.siteName, address: url ?? host.siteName, ...(host.checkFailed && at ? { checkFailed: host.checkFailed } : {}), ...hostTarget, ...when };
 }

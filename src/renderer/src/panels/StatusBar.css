@@ -35,7 +35,7 @@
   .status-bar .problems.error .tally.warn { font-weight: 500; }
   /* Sample content still on the website: counted after the warnings in the bar's own neutral ink, never a hue, so a
      brand-new starter does not read as a broken one and a real warning keeps the colour to itself. */
-  .status-bar .tally.sample { font-weight: 500; }
+  .status-bar .tally.sample { font-weight: 400; }
   .status-bar .tally.sample svg { color: var(--text-2); }
   /* The ring is the control's edge: 3:1 or more against the fill and the bar in both themes; hover takes it to full red. */
   .status-bar .problems.error, .status-bar .preview-status.error { background: var(--red-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 75%, transparent); }

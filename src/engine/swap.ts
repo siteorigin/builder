@@ -10,6 +10,7 @@ import { hasRequired, isEmptyPropValue } from '@shared/required';
 import { repeatedPartList } from '@shared/item-styles';
 import { newId } from '@shared/ids';
 import { isWebMcpForm, toolOverrides } from '@shared/webmcp';
+import { takesChoiceSources } from '@shared/form-choice-sources';
 import { catalogueComponent, getTheme } from '@catalogue/index';
 import { EngineError, anchorCapable, entranceCapable, findParent } from './tree';
 import { clone } from './install';
@@ -464,6 +465,9 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
   const tool = toolOverrides(node);
   if ((tool.toolName || tool.toolDescription) && !isWebMcpForm(target)) dropped.push({ label: 'Agent tool name and description', reason: 'only a contact or signup form is a tool for AI agents' });
   if (node.listSources && typeof node.listSources === 'object' && Object.keys(node.listSources).length) planListSources(state, owner, node, source, plan, listTo, designs);
+  // Questions taking their choices from a collection lose it in a design whose code cannot take them.
+  if (node.choiceSources && typeof node.choiceSources === 'object' && Object.keys(node.choiceSources).length && (!takesChoiceSources(target) || isBinding(props.fields)))
+    dropped.push({ label: 'the collections its questions take their choices from', reason: 'the new design does not read choices from them' });
   return plan;
 }
 
