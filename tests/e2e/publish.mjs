@@ -41,6 +41,7 @@ try {
       // The variables the fake host keeps, by name: the test reads them, the app is told only which are set.
       listEnv: async (_token, _target, names) => names.filter((n) => host.env.has(n)),
       setEnv: async (_token, _target, name, value) => void (host.env.set(name, value), host.envSets.push(name)),
+      removeEnv: async (_token, _target, name) => void host.env.delete(name),
       verifyToken: async () => ({ accounts: [account], user: 'Sam Example' }),
       listSites: async () => ({ accounts: [account], sites, user: 'Sam Example' }),
       readProductionUrl: async (_token, { siteId }) => sites.find((s) => s.id === siteId).url,

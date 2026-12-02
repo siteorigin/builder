@@ -135,6 +135,7 @@ await app.evaluate(() => {
     },
     listEnv: async () => [],
     setEnv: async () => undefined,
+    removeEnv: async () => undefined,
     // A token that starts "bad" is refused, as Netlify refuses a mistyped one.
     verifyToken: async (token) => {
       if (String(token).startsWith('bad')) throw new hook.HostingError('auth-rejected', 'Netlify refused this token. Check that it was copied whole, or make a new one.');

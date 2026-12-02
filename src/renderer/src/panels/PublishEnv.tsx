@@ -1,9 +1,10 @@
 /**
  * A full site's environment variables on its host (#2526), in the Publish to web tab: each variable the site's code
  * reads (src/env-names.json), whether the host has it, and the way to set it there, to a value the author types or the
- * one the project's .env holds on this computer, one variable at a time and only when asked. A value is never shown
- * once typed, and never comes back from the main process: only whether each is set. A publish with one missing asks
- * first (confirmMissing). Variables set from the dialog stay set whatever a publish comes to, and the dialog says which.
+ * one the project's .env holds on this computer, one variable at a time and only when asked, and the way to remove one
+ * the host has, once the author confirms it (#3202). A value is never shown once typed, and never comes back from the
+ * main process: only whether each is set. A publish with one missing asks first (confirmMissing). Variables set or
+ * removed from the dialog stay so whatever a publish comes to, and the dialog says which.
  *
  * A static website reads no variable from its host: it has its public ones (#3041, names starting with PUBLIC_) built in
  * from .env on this computer as it is published. Its review is of those alone, here (`review: 'local'`): whether .env
@@ -11,7 +12,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { CircleAlert, CircleCheck, Info } from 'lucide-react';
-import { connectedAccount, HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingEnvVariable, type HostingPublishMode, type HostingSetEnvRequest } from '@shared/hosting';
+import { connectedAccount, HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingEnvVariable, type HostingProviderId, type HostingPublishMode, type HostingRemoveEnvResult, type HostingSetEnvRequest } from '@shared/hosting';
 import { isPublicEnvName } from '@shared/endpoint-env';
 import { api, confirmDialog, useStore, withdrawConfirm } from '../store';
 import { siteSectionShown } from '../lib/site-settings';
@@ -33,10 +34,29 @@ export function listNames(names: readonly string[]): string {
 /** The publish warning for variables the host doesn't have: its title. */
 export const missingTitle = (names: readonly string[], host: string): string => (names.length === 1 ? `${names[0]} isn’t set on ${host}` : `${names.length} variables aren’t set on ${host}`);
 
-/** What the dialog says of the variables set on the host from it, which a publish that fails or is canceled leaves set. */
-export const changedText = (names: readonly string[], host: string): string => `${listNames(names)} ${names.length === 1 ? 'was' : 'were'} set on ${host} from this dialog, and ${names.length === 1 ? 'stays' : 'stay'} as set.`;
+const was = (names: readonly string[]) => (names.length === 1 ? 'was' : 'were');
+const stays = (names: readonly string[]) => (names.length === 1 ? 'stays' : 'stay');
+
+/**
+ * What the dialog says of the variables set on the host from it, and those removed from it (#3202), which a publish that
+ * fails or is canceled leaves as they are.
+ */
+export function changedText(names: readonly string[], host: string, removed: readonly string[] = []): string {
+  const set = names.length ? `${listNames(names)} ${was(names)} set on ${host} from this dialog, and ${stays(names)} as set.` : '';
+  const gone = removed.length ? `${listNames(removed)} ${was(removed)} removed from ${host} from this dialog, and ${stays(removed)} removed.` : '';
+  return [set, gone].filter(Boolean).join(' ');
+}
 /** The same, after a publish that didn't go live: the variables aren't put back, and a host may already serve them. */
-export const keptText = (names: readonly string[], host: string): string => `The variables set from this dialog aren’t undone: ${listNames(names)} ${names.length === 1 ? 'stays' : 'stay'} as set on ${host}.`;
+export function keptText(names: readonly string[], host: string, removed: readonly string[] = []): string {
+  const what = !removed.length ? 'set' : !names.length ? 'removed' : 'changed';
+  const set = names.length ? `${listNames(names)} ${stays(names)} as set on ${host}` : '';
+  const gone = removed.length ? `${listNames(removed)} ${stays(removed)} removed from ${host}` : '';
+  return `The variables ${what} from this dialog aren’t undone: ${[set, gone].filter(Boolean).join(', and ')}.`;
+}
+
+/** When removing a variable reaches the live site, as the confirmation says it: a Worker is deployed again at once. */
+export const removedWhen = (provider: HostingProviderId | undefined, host: string): string =>
+  provider === 'cloudflare' ? 'Cloudflare deploys the Worker again without it straight away.' : `The live site stops getting it from ${host} the next time it is published.`;
 
 /**
  * Where the target's variables are reviewed: on its host, for a full site at a connected host that can read and set
@@ -56,14 +76,19 @@ export interface HostingEnvState {
   variables: HostingEnvVariable[] | null;
   /** Why they couldn't be read. */
   problem: string;
-  /** The variable being set on the host now. */
+  /** The variable being set on, or removed from (`removing`), the host now. */
   saving: string | null;
+  removing: boolean;
   /** The variables set on the host from this dialog, for this target, in the order they were set. */
   changed: string[];
+  /** The variables removed from the host from this dialog, for this target: each one's last change from it. */
+  removed: string[];
   /** What setting each variable last came to, when it failed: the host's remedy where its adapter gave one. */
   failures: Record<string, string>;
   refresh(): void;
   set(request: { name: string } & ({ source: 'entered'; value: string } | { source: 'local' })): Promise<boolean>;
+  /** Ask the author to confirm removing `name` from the host, then remove it: true once the host no longer has it. */
+  remove(name: string): Promise<boolean>;
   /**
    * Asked just before a publish, once its edits are saved: read again, and if the host lacks any variable, ask the
    * author whether to go ahead. True to publish.
@@ -115,10 +140,16 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   // now (a token refused since, say), so a publish's outcome can still name them.
   const scope = opening && binding ? `${opening}\n${binding.id}` : '';
   const host = binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '';
+  const provider = binding?.provider;
   const [variables, setVariables] = useState<HostingEnvVariable[] | null>(null);
+  // The variables as last read, for a question answered after a read since.
+  const latest = useRef(variables);
+  latest.current = variables;
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState<string | null>(null);
-  const [changed, setChanged] = useState<{ key: string; names: string[] }>({ key: '', names: [] });
+  const [removing, setRemoving] = useState(false);
+  // Each variable's last change from this dialog: set, or removed.
+  const [changed, setChanged] = useState<{ key: string; names: string[]; removed: string[] }>({ key: '', names: [], removed: [] });
   const [failures, setFailures] = useState<Record<string, string>>({});
   const live = useRef(key);
   live.current = key;
@@ -139,6 +170,8 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   busy.current = hosting.busy;
   // The publish warning on screen, taken back unanswered when the dialog goes or the target changes.
   const asking = useRef<string | null>(null);
+  // The same, for a removal being confirmed.
+  const askingRemove = useRef<string | null>(null);
 
   const apply = useCallback((at: string, n: number, r: EnvRead | null) => {
     if (n !== reads.current || live.current !== at) return false;
@@ -198,8 +231,10 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         if (r.ok && mounted.current)
           setChanged((c) => {
             const names = c.key === within ? c.names : [];
-            return { key: within, names: names.includes(name) ? names : [...names, name] };
+            return { key: within, names: names.includes(name) ? names : [...names, name], removed: c.key === within ? c.removed.filter((n) => n !== name) : [] };
           });
+        // One the host may or may not have set is no longer said to stay removed.
+        if (!r.ok && r.code === 'outcome-unknown' && mounted.current) setChanged((c) => (c.key === within ? { ...c, removed: c.removed.filter((n) => n !== name) } : c));
         if (live.current !== at) return false;
         if (r.ok) setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: true } : v)) ?? now);
         else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be set on the host.` }));
@@ -214,6 +249,69 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       }
     },
     [refresh]
+  );
+
+  const remove = useCallback(
+    async (name: string): Promise<boolean> => {
+      const at = live.current;
+      const within = scoped.current;
+      // Only a host's variables are removed from here: a static website's are this computer's, set in API endpoints.
+      if (!at || reviewNow.current !== 'host' || savingNow.current || busy.current || askingRemove.current) return false;
+      const variable = latest.current?.find((v) => v.name === name);
+      if (!variable?.host) return false;
+      const ask = `publish-env-remove-${++warnings}`;
+      askingRemove.current = ask;
+      const answer = await confirmDialog({
+        title: `Remove ${name} from ${host}?`,
+        body: `Live endpoints that read ${name} may stop working until it is set again.`,
+        subject: name,
+        details: [
+          { kind: 'risk', text: removedWhen(provider, host) },
+          { kind: 'final', text: `SiteOrigin Builder doesn’t keep its value: to put it back, set it again.` },
+          ...(variable.local ? [{ kind: 'keep' as const, text: `Its value in .env on this computer stays as it is.` }] : [])
+        ],
+        confirmLabel: 'Remove variable',
+        cancelLabel: 'Cancel',
+        tone: 'danger',
+        icon: 'delete',
+        key: ask
+      });
+      if (askingRemove.current === ask) askingRemove.current = null;
+      // Answered for this target, with nothing else under way since, and the host still having it as last read:
+      // anything else asks nothing of the host.
+      if (answer !== true || !mounted.current || live.current !== at || reviewNow.current !== 'host' || savingNow.current || busy.current || stopping.current) return false;
+      if (!latest.current?.some((v) => v.name === name && v.host)) return false;
+      const bindingId = at.slice(at.indexOf('\n') + 1);
+      savingNow.current = name;
+      setSaving(name);
+      setRemoving(true);
+      setFailures(({ [name]: _gone, ...rest }) => rest);
+      // A read still on its way was asked before this: it would bring the variable as it was.
+      reads.current++;
+      try {
+        const r: HostingRemoveEnvResult = await api.project.hostingRemoveEnv({ bindingId, name }).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be removed from the host.` }));
+        if (r.ok && mounted.current)
+          setChanged((c) => {
+            const removed = c.key === within ? c.removed : [];
+            return { key: within, names: c.key === within ? c.names.filter((n) => n !== name) : [], removed: removed.includes(name) ? removed : [...removed, name] };
+          });
+        // One the host may or may not have removed is no longer said to stay as set.
+        if (!r.ok && r.code === 'outcome-unknown' && mounted.current) setChanged((c) => (c.key === within ? { ...c, names: c.names.filter((n) => n !== name) } : c));
+        if (live.current !== at) return false;
+        if (r.ok) setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: false } : v)) ?? now);
+        else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be removed from the host.` }));
+        // What the host has now, whatever came of it.
+        refresh();
+        return r.ok;
+      } finally {
+        if (savingNow.current === name) {
+          savingNow.current = null;
+          setSaving(null);
+          setRemoving(false);
+        }
+      }
+    },
+    [refresh, host, provider]
   );
 
   const confirmMissing = useCallback(
@@ -273,11 +371,14 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
     () => () => {
       if (asking.current) withdrawConfirm(asking.current);
       asking.current = null;
+      if (askingRemove.current) withdrawConfirm(askingRemove.current);
+      askingRemove.current = null;
     },
     [key]
   );
 
-  return { active, review, host, variables: active ? variables : null, problem: active ? problem : '', saving, changed: scope && changed.key === scope ? changed.names : [], failures: active ? failures : {}, refresh, set, confirmMissing };
+  const ours = !!scope && changed.key === scope;
+  return { active, review, host, variables: active ? variables : null, problem: active ? problem : '', saving, removing: !!saving && removing, changed: ours ? changed.names : [], removed: ours ? changed.removed : [], failures: active ? failures : {}, refresh, set, remove, confirmMissing };
 }
 
 /** Where a static website's public variables are set, said so it can be found: API endpoints shows with Developer mode on. */
@@ -311,17 +412,19 @@ async function confirmLocal(r: EnvRead | null, key: string, still: () => boolean
 /** The publish warning for a static website's public variables with no value on this computer: its title. */
 export const localMissingTitle = (names: readonly string[]): string => (names.length === 1 ? `${names[0]} has no value on this computer` : `${names.length} public variables have no value on this computer`);
 
-/** One variable: where it is set, and setting it on the host. */
+/** One variable: where it is set, setting it on the host, and removing it from there. */
 function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env: HostingEnvState; disabled: boolean }) {
   const ids = useId();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState('');
   const field = useRef<HTMLInputElement>(null);
   const place = envPlace(variable);
-  const saving = env.saving === variable.name;
+  const saving = env.saving === variable.name && !env.removing;
+  const removing = env.saving === variable.name && env.removing;
   const off = disabled || !!env.saving;
   const failure = env.failures[variable.name];
   const opener = useRef<HTMLButtonElement>(null);
+  const item = useRef<HTMLLIElement>(null);
   const reopen = useRef(false);
   // Nothing typed is kept once the row closes, and it closes as a publish starts: the field is never left holding it.
   useEffect(() => {
@@ -346,7 +449,7 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
     if (await env.set({ name: variable.name, source: 'entered', value: typed })) close();
   };
   return (
-    <li className="publish-env-row" data-testid="publish-env-row" data-name={variable.name} data-place={place} data-missing={envMissing('host', variable) || undefined}>
+    <li ref={item} className="publish-env-row" data-testid="publish-env-row" data-name={variable.name} data-place={place} data-missing={envMissing('host', variable) || undefined}>
       <div className="publish-env-head">
         <code className="publish-env-name">{variable.name}</code>
         {isPublicEnvName(variable.name) && <PublicTag />}
@@ -364,6 +467,26 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
           {!editing && (
             <button ref={opener} type="button" className="btn" aria-label={`${variable.host ? 'Replace' : 'Set'} the value of ${variable.name}`} aria-disabled={off || undefined} onClick={() => !off && setEditing(true)}>
               {variable.host ? 'Replace value' : 'Set value'}
+            </button>
+          )}
+          {/* Only a variable the host has; asked first, and its row keeps the focus once the button goes. */}
+          {(variable.host || removing) && !editing && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="publish-env-remove"
+              aria-label={`Remove ${variable.name} from ${env.host}`}
+              aria-disabled={off || undefined}
+              onClick={() =>
+                !off &&
+                void env.remove(variable.name).then((ok) => {
+                  // Only where the focus was on the row, or went with its button: never from where the author moved it.
+                  const at = document.activeElement;
+                  if (ok && (!at || at === document.body || item.current?.contains(at))) opener.current?.focus();
+                })
+              }
+            >
+              {removing ? 'Removing…' : 'Remove'}
             </button>
           )}
         </span>
@@ -480,9 +603,9 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
           ))}
         </ul>
       )}
-      {env.changed.length > 0 && (
+      {(env.changed.length > 0 || env.removed.length > 0) && (
         <p className="publish-env-changed" role="status" data-testid="publish-env-changed">
-          {changedText(env.changed, host)}
+          {changedText(env.changed, host, env.removed)}
         </p>
       )}
     </section>
