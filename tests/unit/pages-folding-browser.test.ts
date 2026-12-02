@@ -88,6 +88,8 @@ const state = { ...withPages, site: { ...withPages.site, pageOrder: listed.map(i
 const ABOUT_FOLDED = ['Home', 'About', 'Contact', 'Journal'];
 
 const titles = (p: Page) => p.locator('.pages-list .page-title').allTextContents();
+/** While finding, the rows that matched, without the sections shown above them as context. */
+const matched = (p: Page) => p.locator('.pages-list .page-row:not(.context) .page-title').allTextContents();
 const row = (p: Page, title: string) => p.locator(`.pages-list [data-page="${idOf(title)}"]`);
 const focused = (p: Page) => p.evaluate<string>(`document.activeElement?.querySelector('.page-title')?.textContent ?? ''`);
 const currentPage = (p: Page) => p.evaluate<string>(`window.store.getState().pageId`);
@@ -123,12 +125,13 @@ const MEASURE_ROWS = `[...document.querySelectorAll('.pages-list .page-row')].ma
   return {
     text: box('.page-text').height,
     title: box('.page-title').height,
-    meta: box('.page-meta').height,
+    // A one-line row (Home, with nothing else to say) has no second line.
+    meta: box('.page-meta')?.height ?? 0,
     icon: box('.page-glyph').left,
     depth: Number(el.style.getPropertyValue('--depth')),
     fold: box('.page-fold')?.right ?? null,
-    route: box('.page-route').width,
-    overflow: meta.scrollWidth > meta.clientWidth
+    route: box('.page-route')?.width ?? 0,
+    overflow: !!meta && meta.scrollWidth > meta.clientWidth
   };
 })`;
 
@@ -303,16 +306,18 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, pg_extra: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], id: 'pg_extra', title: 'Extra', route: '/extra/' } }, site: { ...s.snapshot.state.site, pageOrder: [...s.snapshot.state.site.pageOrder, 'pg_extra'] } } } }))`);
       const find = page.getByLabel('Find a page by title or address');
       await find.fill('diary');
-      expect(await titles(page)).toEqual(['Diary']);
-      // What is found is a flat list, and says so: no levels, branches or siblings that are not shown.
-      expect(await semantics(page)).toEqual(['Diary treeitem 1 1/1 -']);
+      // What is found keeps its place in the outline, under the sections it sits in, shown open as context (#3019).
+      expect(await titles(page)).toEqual(['About', 'Hannah', 'Diary']);
+      expect(await matched(page)).toEqual(['Diary']);
+      // And says so: levels and places among only the siblings it shows.
+      expect(await semantics(page)).toEqual(['About treeitem 1 1/1 true', 'Hannah treeitem 2 1/1 true', 'Diary treeitem 3 1/1 -']);
       expect(await row(page, 'Diary').getAttribute('aria-keyshortcuts')).toBe('F2 Shift+F10');
       await find.fill('about');
-      expect(await semantics(page)).toEqual(['About treeitem 1 1/4 -', 'Hannah treeitem 1 2/4 -', 'Diary treeitem 1 3/4 -', 'Marcus treeitem 1 4/4 -']);
-      expect(await page.locator('.page-fold').count()).toBe(0);
+      expect(await semantics(page)).toEqual(['About treeitem 1 1/1 true', 'Hannah treeitem 2 1/2 true', 'Diary treeitem 3 1/1 -', 'Marcus treeitem 2 2/2 -']);
+      expect(await matched(page)).toEqual(['About', 'Hannah', 'Diary', 'Marcus']);
       // By its address alone.
       await find.fill('/hannah/diary');
-      expect(await titles(page)).toEqual(['Diary']);
+      expect(await matched(page)).toEqual(['Diary']);
       await find.fill('');
       expect(await titles(page)).toEqual([...ABOUT_FOLDED, 'Extra']);
       expect(await row(page, 'Contact').getAttribute('aria-keyshortcuts')).toMatch(/^F2 Shift\+F10 Shift\+(Meta|Control)\+ArrowUp Shift\+(Meta|Control)\+ArrowDown$/);
@@ -329,7 +334,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await page.keyboard.press('Control+f');
       expect(await page.evaluate(`document.activeElement?.getAttribute('aria-label') === 'Find a page by title or address'`)).toBe(true);
       await find.fill('diary');
-      expect(await titles(page)).toEqual(['Diary']);
+      expect(await matched(page)).toEqual(['Diary']);
       await page.keyboard.press('Escape');
       expect(await find.inputValue()).toBe('');
       expect(await titles(page)).toEqual(listed);
@@ -356,7 +361,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await currentPage(page)).toBe(idOf('Diary'));
       expect(await row(page, 'About').getAttribute('tabindex')).toBe('0');
       expect(await row(page, 'About').locator('.page-fold.holds-current').count()).toBe(1);
-      expect(await row(page, 'About').getAttribute('aria-description')).toContain('the open page is among its subpages');
+      expect(await row(page, 'About').getAttribute('aria-description')).toBe('/about/, 3 subpages, Diary is open, among its subpages');
       // Only while it is: with a page outside it open, the folded section says nothing of the kind.
       await go(page, 'Contact');
       await expect.poll(() => row(page, 'About').getAttribute('aria-description')).toBe('/about/, 3 subpages');
@@ -463,7 +468,8 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await row(page, 'About').locator('.page-fold').click();
       const find = page.getByLabel('Find a page by title or address');
       await find.fill('diary');
-      expect(await titles(page)).toEqual(['Diary']);
+      expect(await titles(page)).toEqual(['About', 'Hannah', 'Diary']);
+      expect(await matched(page)).toEqual(['Diary']);
       await find.fill('about');
       // Found in the order listed, not the order saved (Marcus before Diary).
       expect(await titles(page)).toEqual(['About', 'Hannah', 'Diary', 'Marcus']);
@@ -636,7 +642,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
         expect(r.title, at).toBeLessThanOrEqual(20.5);
         expect(r.meta, at).toBeLessThanOrEqual(16.5);
         // Rows with and without subpages line their icons up, one indent step to a level.
-        expect(r.icon - r.depth * 14, at).toBeCloseTo(rows[0].icon, 0);
+        expect(r.icon - r.depth * 24, at).toBeCloseTo(rows[0].icon, 0);
         if (r.fold !== null) expect(r.fold, at).toBeLessThanOrEqual(r.icon + 0.5);
       }
       // The long address keeps a part of its line, and every mark is on it too.
@@ -663,15 +669,21 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect((await measure())[1].text).toBeLessThanOrEqual(36.5);
       // The count is on the title line, outside the fold control.
       expect(await row(page, 'About').locator('.page-head > .page-fold-count').textContent()).toBe('3');
-      // Find still wraps a long address, in rows with no slot for a fold.
+      // Find still wraps a long address. A find folds on its own (#3019): the sections it shows over a match have a
+      // fold, before their icon, and the pages under them none.
+      const foldsAt = async () => {
+        const at = await measure();
+        for (const r of at) if (r.fold !== null) expect(r.fold, JSON.stringify(r)).toBeLessThanOrEqual(r.icon + 0.5);
+        return page.locator('.pages-list .page-row:has(.page-fold) .page-title').allTextContents();
+      };
       await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, pg_extra: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], id: 'pg_extra', title: 'Extra', route: '/extra/' } }, site: { ...s.snapshot.state.site, pageOrder: [...s.snapshot.state.site.pageOrder, 'pg_extra'] } } } }))`);
       await page.getByLabel('Find a page by title or address').fill('very long address');
       expect((await marcus.locator('.page-route').boundingBox())!.height).toBeGreaterThan(20);
-      expect(await page.locator('.page-fold, .page-fold-space').count()).toBe(0);
-      // A found section has no fold either.
+      expect(await foldsAt()).toEqual(['About']);
+      // A found section has its fold too.
       await page.getByLabel('Find a page by title or address').fill('about');
-      await row(page, 'About').waitFor();
-      expect(await page.locator('.page-fold, .page-fold-space').count()).toBe(0);
+      await row(page, 'Hannah').waitFor();
+      expect(await foldsAt()).toEqual(['About', 'Hannah']);
     }));
 
   it('shows a short address in folders whole, with no gap after the folders, and still cuts a long one (#2837)', () =>
