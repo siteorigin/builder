@@ -1,8 +1,10 @@
 /**
  * Update the live site when publishing posts (#3069): with the project's setting on and a host bound, the writer's
  * Publish and Move to drafts say they update the site, save the entry's change, then publish the site as Publish
- * changes does. Off, or with no host bound, they never publish it, and with a host bound the notice after Publish
- * offers the setting. A publish already under way is never joined, and a save as the author types never publishes. The
+ * changes does, and their notice offers no Update live site of its own (#3068). Off, or with no host bound, they never
+ * publish it; off with a host bound, Publish's tooltip says how to turn the setting on, and its notice offers Update live
+ * site, which publishes once when clicked. A publish already under way is never joined, and a save as the author types
+ * never publishes. The
  * real writer and store run in a real browser, over a stand-in for the preload bridge that records what is asked.
  */
 import { existsSync } from 'node:fs';
@@ -56,7 +58,6 @@ const ENTRY = [
   "  asked: () => window.calls.filter((p) => p === 'project.hostingStatus').length,",
   '  publishes: () => window.publishes,',
   '  modal: () => useStore.getState().modal?.kind ?? null,',
-  '  where: () => ({ leftTab: useStore.getState().leftTab, group: useStore.getState().siteSettingsGroup }),',
   '  act: (text) => useStore.getState().toasts.find((t) => t.text === text)?.action?.run(),',
   '  deliver: (patch) => window.deliverNow(patch),',
   '  run: () => useStore.getState().hostingRun?.source ?? null,',
@@ -192,6 +193,8 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     await sent(1);
     // To the site the bar named, built from the revision the post was published at.
     expect(await publishes()).toMatchObject([{ bindingId: TARGET.bindingId, checked: 2 }]);
+    // Already updating: no notice offers Update live site for the same change (#3068).
+    expect((await toasts()).map((t) => t.action)).not.toContain('Update live site');
     expect(await so('run')).toBe('toolbar');
     expect(await so('batches')).toHaveLength(1);
   });
@@ -227,18 +230,20 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     expect(await publishes()).toEqual([]);
   });
 
-  it('never publishes the site while the setting is off, and offers it on the notice Publish gives', async () => {
+  it('never publishes the site while the setting is off, says how to turn it on, and publishes once from the notice', async () => {
     await mount(site({ on: false }));
+    expect((await hoverTip(page, button('Publish post'))).state).toBe('Publishes the post: it is on the website once test-studio.netlify.app is updated. To update the live site with each Publish, turn on Update live site when publishing posts in Site settings › Project.');
     await button('Publish post').click();
     await draftIs(false);
-    expect((await hoverTip(page, button('Move to drafts'))).state).toBe('Takes the post off the website at the next export and keeps it as a draft');
-    await said('Published: it is on the website from the next export.');
-    expect((await toasts()).find((t) => t.text.startsWith('Published:'))?.action).toBe('Update live site on publish…');
+    expect((await hoverTip(page, button('Move to drafts'))).state).toBe('Takes the post off the website once test-studio.netlify.app is updated and keeps it as a draft');
+    await said('Published: it is on the website once test-studio.netlify.app is updated.');
+    // The notice's action is Update live site (#3068): nothing is published until it is clicked, then once.
+    expect((await toasts()).find((t) => t.text.startsWith('Published:'))?.action).toBe('Update live site');
     expect(await so('asked')).toBe(0);
     expect(await so('modal')).toBeNull();
-    // The offer goes to the setting, in Site settings' Project group.
-    await so('act', 'Published: it is on the website from the next export.');
-    expect(await so('where')).toEqual({ leftTab: 'site', group: 'project' });
+    await so('act', 'Published: it is on the website once test-studio.netlify.app is updated.');
+    await sent(1);
+    expect(await publishes()).toMatchObject([{ bindingId: TARGET.bindingId }]);
   });
 
   it('never publishes the site with no host bound, and offers nothing', async () => {
