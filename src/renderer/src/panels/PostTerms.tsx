@@ -13,7 +13,7 @@ import { DraftInput, Modal, Tabs } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { trackApply } from '../lib/pending';
 import { postAt, type PostRef } from '../lib/posts';
-import { entryNounLower } from '../lib/content';
+import { entryNounLower, pluralNoun, withArticle } from '../lib/content';
 
 /**
  * The groupings a post is filed under: those its collection declares (the blog starts with categories and tags). One
@@ -45,7 +45,15 @@ export function termsOf(collection: Collection | undefined, taxonomyId: string):
 /** The term of a grouping with this name, ignoring case. */
 const termCalled = (collection: Collection | undefined, taxonomyId: string, label: string) => termsOf(collection, taxonomyId).find((t) => t.label.trim().toLowerCase() === label.trim().toLowerCase());
 
-const posts = (n: number) => (n === 1 ? '1 post' : `${n} posts`);
+/** How many entries of a collection, by its own name for one ("1 post", "3 projects"). */
+export const entriesCount = (collection: Collection | undefined, n: number) => {
+  const noun = entryNounLower(collection);
+  return `${n} ${n === 1 ? noun : pluralNoun(noun)}`;
+};
+
+/** What a grouping's empty list says, naming the collection's own entries ("…while writing a project"). */
+export const termsEmptyNote = (collection: Collection | undefined, taxonomy: { id: string; label: string }) =>
+  `No ${taxonomy.label.toLowerCase()} yet. Add the first one above, or type a new ${termNoun(taxonomy.id)} while writing ${withArticle(entryNounLower(collection))}.`;
 
 /**
  * The answer to a change sent at a revision: applied (with the revision it made), the project moved on
@@ -498,7 +506,7 @@ const failureKey = (f: Failure) => (f.kind === 'toggle' ? `toggle:${f.id}` : `ad
 
 /**
  * Categories and tags of a collection, one grouping per tab: add a term, rename one (its address follows its name,
- * and the posts and lists of posts that use it follow it), or delete one, saying first how many posts it is on.
+ * and the entries and lists of entries that use it follow it), or delete one, saying first how many entries it is on.
  */
 export function TermsManager({ collectionId, onClose, onRenamed }: { collectionId: string; onClose: () => void; onRenamed?: (taxonomyId: string, from: string, to: string) => void }) {
   const snap = useStore((s) => s.snapshot);
@@ -562,8 +570,10 @@ function TermList({
   useEffect(() => () => void (finish.current = null), [finish]);
   const collectionId = collection.settings.id;
   const noun = termNoun(taxonomy.id);
-  const plural = taxonomy.label.toLowerCase();
   const terms = termsOf(collection, taxonomy.id);
+  const entry = entryNounLower(collection);
+  const entries = pluralNoun(entry);
+  const count = (n: number) => entriesCount(collection, n);
   const state = useStore((s) => s.snapshot?.state);
   const site = state?.site;
   const archiveTaxonomy = isArchiveGrouping(taxonomy.id) ? taxonomy.id : undefined;
@@ -640,9 +650,9 @@ function TermList({
     if (!s || !c || !term) return;
     // A list of posts that chooses it would list nothing without it: said on the row, and again here if asked.
     const uses = termFeedUses(s.state, collectionId, taxonomy.id, termId);
-    if (uses.length) return toast(`${uses.map((u) => u.where).join(', ')} ${uses.length === 1 ? 'lists' : 'list'} posts by “${term.label}”. Choose something else there before deleting it.`, 'error');
+    if (uses.length) return toast(`${uses.map((u) => u.where).join(', ')} ${uses.length === 1 ? 'lists' : 'list'} ${entries} by “${term.label}”. Choose something else there before deleting it.`, 'error');
     const n = entriesWithTerm(c, taxonomy.id, termId).length;
-    const filed = n ? `${posts(n)} ${n === 1 ? 'is' : 'are'} filed under it. ${n === 1 ? 'It stays' : 'They stay'}, without this ${noun}.` : `No post is filed under it.`;
+    const filed = n ? `${count(n)} ${n === 1 ? 'is' : 'are'} filed under it. ${n === 1 ? 'It stays' : 'They stay'}, without this ${noun}.` : `No ${entry} is filed under it.`;
     const ok = await confirmDialog({
       title: `Delete this ${noun}?`,
       body: archived ? `${filed} Its archive page, ${archiveOf(termId)}, goes with it.` : filed,
@@ -658,7 +668,7 @@ function TermList({
     // Against the project the count was read from: a post filed under it meanwhile is counted again.
     const r = await commitOps([{ type: 'collection.removeTerm', collectionId, taxonomyId: taxonomy.id, termId }], `Delete ${noun} “${term.label}”`, undefined, s.revision, { replanStale: true });
     if (r && !r.ok) {
-      if (r.error?.code === 'STALE_REVISION') toast('The posts changed while you were deciding. Delete it again to see how many are filed under it now.', 'error');
+      if (r.error?.code === 'STALE_REVISION') toast(`The ${entries} changed while you were deciding. Delete it again to see how many are filed under it now.`, 'error');
       return;
     }
     if (r?.ok) {
@@ -708,7 +718,7 @@ function TermList({
       )}
       {!terms.length ? (
         <p className="terms-empty">
-          No {plural} yet. Add the first one above, or type a new {noun} while writing a post.
+          {termsEmptyNote(collection, taxonomy)}
         </p>
       ) : (
         <ul className="terms-list" aria-label={taxonomy.label}>
@@ -740,7 +750,7 @@ function TermList({
                 )}
                 <span className="term-facts">
                   <span className="term-meta">
-                    {posts(n)}
+                    {count(n)}
                     {archived && !moves ? ` · ${archiveOf(t.id)}` : ''}
                   </span>
                   {!open && describable && site && (
@@ -758,12 +768,12 @@ function TermList({
                 )}
                 {moves && !clash && (
                   <span className="term-moves" id={`${uid}-${t.id}-moves`}>
-                    Its archive moves from {archiveOf(t.id)} to {archiveOf(next)}. Its posts and lists of posts follow it.
+                    Its archive moves from {archiveOf(t.id)} to {archiveOf(next)}. Its {entries} and lists of {entries} follow it.
                   </span>
                 )}
                 {uses.length > 0 && !open && (
                   <span className="term-blocked" id={`${uid}-${t.id}-blocked`}>
-                    {uses.map((u) => u.where).join(', ')} {uses.length === 1 ? 'lists' : 'list'} posts by it. Choose something else there to delete it.
+                    {uses.map((u) => u.where).join(', ')} {uses.length === 1 ? 'lists' : 'list'} {entries} by it. Choose something else there to delete it.
                   </span>
                 )}
                 {describe && (
