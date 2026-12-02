@@ -9,6 +9,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { accountLabels, HOSTING_PUBLISH_MODES, NETLIFY_TOKEN_URL, netlifySiteName, netlifySiteNameTyped, sameConnection, withConnection, type HostingAccount, type HostingConnectionMethod, type HostingConnectResult, type HostingErrorCode, type HostingSite } from '@shared/hosting';
 import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, useStore } from '../store';
+import { goneFromList } from '../lib/hosting-run';
 import { HostSignUp } from '../components/HostPlan';
 import { connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import { connectionMethodText, disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
@@ -23,7 +24,7 @@ interface Problem {
 
 const unexpected = (message: string): Problem => ({ code: 'failed', message });
 
-export function NetlifyPanel({ connection, binding, bindings, mode, disabled, refresh, setTarget, hold, refused: refusedHost, setRefused, setWorking: tellWorking, asking }: HostPanelProps) {
+export function NetlifyPanel({ connection, binding, bindings, mode, disabled, refresh, setTarget, hold, refused: refusedHost, setRefused, setWorking: tellWorking, asking, gone, settleGone }: HostPanelProps) {
   const ids = useId();
   // A project open read-only takes no site, so none is made for it either; the connection is the user's own.
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
@@ -59,6 +60,12 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const refused = refusedHost && !!connectionId && boundId === connectionId;
   const bindingsNow = useRef(bindings);
   bindingsNow.current = bindings;
+  const bindingNow = useRef(binding);
+  bindingNow.current = binding;
+  // A publish found Netlify no longer has the target (#3073): the report a list read since says it of, once one is read.
+  const goneAsked = useRef<string | null>(null);
+  const settleGoneNow = useRef(settleGone);
+  settleGoneNow.current = settleGone;
   /**
    * Say whether Netlify refuses the token of connection `id`, for each way of publishing whose target publishes with
    * it: a static site's and a full site's target may publish with different accounts. Without an ID (an answer that
@@ -173,13 +180,26 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     setUseProblem('');
   };
 
-  const load = useCallback(async () => {
+  /** Read the sites; `retry`: Try again, whose answer says whether Netlify takes a token it refused again. */
+  const load = useCallback(async (retry = false) => {
     const n = ++reads.current;
     setLoading(true);
     const r = await api.project.hostingListSites('netlify', connectionId).catch(() => null);
     if (!mounted.current || n !== reads.current) return;
     setLoading(false);
     if (r?.ok) {
+      // Taken again: a publish with it is no longer held, and nothing of its refusal is left.
+      if (retry && connectionId) refuseFor(connectionId, false);
+      // Read since a publish found the target gone: this list says whether it was deleted, and a site made here is not
+      // kept listed once it is.
+      const asked = goneAsked.current;
+      const b = bindingNow.current;
+      const deleted = asked && b ? goneFromList(b, r) : null;
+      if (asked && deleted !== null) {
+        goneAsked.current = null;
+        if (deleted) made.current = made.current.filter((m) => m.id !== b!.siteId);
+        settleGoneNow.current?.(asked, deleted);
+      }
       // A site made here that the list does not have yet keeps the connection it was made with.
       rowsWith.current = new Map([...made.current.map((s): [string, string | undefined] => [`${s.accountId} ${s.id}`, rowsWith.current.get(`${s.accountId} ${s.id}`)]), ...r.sites.map((s): [string, string | undefined] => [`${s.accountId} ${s.id}`, r.connectionId])].filter((e): e is [string, string] => !!e[1]));
       setUser(r.user ?? '');
@@ -218,6 +238,13 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     if (switched) forget();
     if (connected && (!was.connected || switched)) void loadRef.current();
   }, [connected, connectionId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A publish found the target gone (#3073): the sites are read again, and that read says whether it was deleted.
+  const goneReport = gone?.report;
+  useEffect(() => {
+    goneAsked.current = goneReport ?? null;
+    if (goneReport && connected) void loadRef.current();
+  }, [goneReport]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Where the focus goes once the control that had it is gone, if the author has not moved it elsewhere.
   const root = useRef<HTMLDivElement>(null);
@@ -349,7 +376,8 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const teamId = teams.some((t) => t.id === team) ? team : teams.some((t) => t.id === binding?.accountId) ? binding!.accountId : wasPublished && teams.some((t) => t.id === wasPublished.accountId) ? wasPublished.accountId : (teams[0]?.id ?? '');
   // The site chosen for the way the website goes out, and with the connection it was listed with: one chosen the other
   // way, or with a connection since removed, is chosen again for this one.
-  const bound = binding?.mode === mode && binding.connectionId === connectionId && sameConnection(binding.connectionId, rowsWith.current.get(`${binding.accountId} ${binding.siteId}`)) ? binding.siteId : '';
+  // Never one a publish found gone (#3073): it is not where Publish goes.
+  const bound = !gone && binding?.mode === mode && binding.connectionId === connectionId && sameConnection(binding.connectionId, rowsWith.current.get(`${binding.accountId} ${binding.siteId}`)) ? binding.siteId : '';
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
@@ -423,7 +451,8 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
         title="Netlify"
         statusTestId="netlify-account"
         connected={connected && !replacing}
-        status={!connected ? 'Not connected' : who.accounts.length > 1 ? connectedAs(who) : user || teamNames ? `Connected as ${user || teamNames}` : 'Connected'}
+        refused={refused}
+        status={!connected ? 'Not connected' : refused ? `Netlify refused the saved ${method === 'oauth' ? 'sign-in' : 'token'}` : who.accounts.length > 1 ? connectedAs(who) : user || teamNames ? `Connected as ${user || teamNames}` : 'Connected'}
         detail={
           // How it was connected, only where the host offers two ways to (#2866).
           method && signIn && (
@@ -480,8 +509,9 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
             </div>
           )}
           {(listProblem || refused) && (
-            <div className="host-panel-failure">
-              <HostProblem>{listProblem?.message ?? (method === 'oauth' ? 'Netlify refused the sign-in kept for a publish. Sign out and sign in again, or try again if you have since allowed it at Netlify.' : 'Netlify refused the saved token for a publish. Replace it, or try again if you have since allowed it at Netlify.')}</HostProblem>
+            // A refusal is said once, in the account row above (#3073): only what a list read said is said again here.
+            <div className={`host-panel-failure${refused ? ' host-panel-refused' : ''}`}>
+              {listProblem && <HostProblem>{listProblem.message}</HostProblem>}
               <div className="host-panel-actions">
                 {/* A browser sign-in is never replaced by a token: signed out, and signed in again, instead. */}
                 {(refused || listProblem?.code === 'auth-rejected') && !replacing && method !== 'oauth' && (
@@ -498,7 +528,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                     Replace token
                   </button>
                 )}
-                <button type="button" className="btn" aria-disabled={off || loading || undefined} onClick={() => !off && !loading && (connectionId && refuseFor(connectionId, false), void load())}>
+                <button type="button" className="btn" aria-disabled={off || loading || undefined} onClick={() => !off && !loading && void load(true)}>
                   Try again
                 </button>
               </div>
@@ -560,6 +590,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                 host={teams.length > 1 ? `Netlify in ${teams.find((t) => t.id === teamId)?.name ?? 'this team'}` : 'Netlify'}
                 rows={rows}
                 boundId={bound}
+                open={!!gone?.deleted}
                 onUse={(id) => void choose(id)}
                 disabled={off || readOnly || !!asking}
                 empty={!teams.length ? 'This token reaches no Netlify team. Connect one from an account that belongs to a team.' : verified ? '' : teams.length > 1 ? 'This team has no sites yet. Create one above.' : 'This account has no sites yet. Create one above.'}

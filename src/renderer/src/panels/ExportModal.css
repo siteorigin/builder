@@ -534,6 +534,8 @@
   .host-panel-title strong { font-size: 13px; font-weight: 600; color: var(--text); }
   .host-panel-state { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); }
   .host-panel-state > svg { width: 13px; height: 13px; flex: none; color: var(--green); }
+  .host-panel-state.is-refused { color: var(--red-ink, var(--red)); }
+  .host-panel-state.is-refused > svg { color: currentColor; }
   .host-panel-text { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
   .host-panel-text p { margin: 0 0 6px; }
   .host-panel-text strong { color: var(--text); font-weight: 600; }

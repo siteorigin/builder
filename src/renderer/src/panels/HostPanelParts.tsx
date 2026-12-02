@@ -19,7 +19,7 @@ export const TOKEN_KEPT = 'Kept on this computer, outside your website’s files
  * already shows its mark and name, so they are not drawn again: the name is kept for readers of the region alone. Not
  * before it is connected: the select says that it isn't.
  */
-export function HostHead({ title, titleId, status, statusTestId, detail, connected, children }: { /** Unused: the select above draws the mark. */ mark?: ReactNode; title: string; titleId?: string; status: string; statusTestId?: string; /** After the status: how the account was connected, say. */ detail?: ReactNode; connected: boolean; /** Disconnect, when connected. */ children?: ReactNode }) {
+export function HostHead({ title, titleId, status, statusTestId, detail, connected, refused, children }: { /** Unused: the select above draws the mark. */ mark?: ReactNode; title: string; titleId?: string; status: string; statusTestId?: string; /** After the status: how the account was connected, say. */ detail?: ReactNode; connected: boolean; /** The host refuses the saved token (#3073): the status says so, never as connected. */ refused?: boolean; /** Disconnect, when connected. */ children?: ReactNode }) {
   if (!connected)
     return (
       <span className="sr-only" id={titleId}>
@@ -32,8 +32,8 @@ export function HostHead({ title, titleId, status, statusTestId, detail, connect
         <strong className="sr-only" id={titleId}>
           {title}
         </strong>
-        <span className="host-panel-state is-connected">
-          <CircleCheck aria-hidden />
+        <span className={`host-panel-state ${refused ? 'is-refused' : 'is-connected'}`}>
+          {refused ? <CircleAlert aria-hidden /> : <CircleCheck aria-hidden />}
           <span data-testid={statusTestId}>{status}</span>
         </span>
         {detail && (
@@ -178,7 +178,7 @@ export interface HostSiteRow {
  * live there, and that nothing changes until Publish) the destination asks before anything is chosen. "Don't see your
  * site? Check again" reads them again.
  */
-export function HostSiteList({ headId, host, rows, boundId, onUse, disabled, empty, onRefresh, refreshDisabled, testId }: { headId: string; /** The host, as the fold names it. */ host: string; /** Unused: the fold names the list. */ title?: string; rows: HostSiteRow[]; boundId: string; onUse: (id: string) => void; disabled: boolean; empty: ReactNode; onRefresh?: () => void; refreshDisabled?: boolean; testId?: string }) {
+export function HostSiteList({ headId, host, rows, boundId, onUse, disabled, empty, onRefresh, refreshDisabled, testId, open }: { /** Opened, as well as when a site here is one this website published to before: the target was deleted (#3073). */ open?: boolean; headId: string; /** The host, as the fold names it. */ host: string; /** Unused: the fold names the list. */ title?: string; rows: HostSiteRow[]; boundId: string; onUse: (id: string) => void; disabled: boolean; empty: ReactNode; onRefresh?: () => void; refreshDisabled?: boolean; testId?: string }) {
   const groups = [...new Set(rows.map((r) => r.group ?? ''))];
   // Nothing listed and nothing to say of it (the token's verified line already says to create one): no empty fold.
   if (rows.length === 0)
@@ -194,7 +194,7 @@ export function HostSiteList({ headId, host, rows, boundId, onUse, disabled, emp
       </p>
     ) : null;
   // Open only when a site here is one this website published to before (#2866): choosing it replaces nothing new.
-  const startOpen = rows.some((r) => !!r.note && r.id !== boundId);
+  const startOpen = open || rows.some((r) => !!r.note && r.id !== boundId);
   const row = (s: HostSiteRow) => {
     const nameId = `${headId}-${s.id}`;
     return (

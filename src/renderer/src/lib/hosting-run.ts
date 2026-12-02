@@ -5,7 +5,7 @@
  * however it was started. Everything that comes back is checked against the project and the run it was asked for: an
  * answer for a project closed meanwhile, or for an earlier run, changes nothing.
  */
-import { connectedAccount, HOSTING_CANCELLED, hostingCan, hostWithAccount, type HostingBinding, type HostingCheckLiveResult, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt, type WebServerBackup, type WebServerIdentityShown } from '@shared/hosting';
+import { connectedAccount, HOSTING_CANCELLED, hostingCan, hostWithAccount, type HostingAccount, type HostingBinding, type HostingCheckLiveResult, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt, type HostingSite, type WebServerBackup, type WebServerIdentityShown } from '@shared/hosting';
 import { runsOnNode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { api, getState, setState } from '../store';
@@ -64,6 +64,18 @@ export const publishModeOf = (snapshot: { state: { site: Parameters<typeof runsO
 export function targetPublishable(binding: HostingBinding | null, connection: HostingConnection | null | undefined, mode: HostingPublishMode, refused: readonly HostingProviderId[] = []): boolean {
   // A web server folder has no account at the host: it signs in with the credential kept for it (#2659).
   return !!binding && !!connection?.available && (!!binding.server || !!connectedAccount(connection, binding.connectionId)) && !refused.includes(binding.provider) && binding.mode === mode && hostingCan(connection.capabilities, binding.kind, mode);
+}
+
+/**
+ * Whether a list of the host's sites, read after a publish found it no longer has `binding` (#3073), says the target was
+ * deleted: true when the list leaves it out of an account it reads with the same connection, false when it still has
+ * it. Null when it can't say: another connection's list, or an account (or a kind of target in it) the token can't read.
+ */
+export function goneFromList(binding: HostingBinding, listed: { connectionId?: string; accounts: readonly HostingAccount[]; sites: readonly HostingSite[] }): boolean | null {
+  if (listed.connectionId && binding.connectionId && listed.connectionId !== binding.connectionId) return null;
+  const account = listed.accounts.find((a) => a.id === binding.accountId);
+  if (!account || account.denied?.includes(binding.kind)) return null;
+  return !listed.sites.some((s) => s.id === binding.siteId && s.accountId === binding.accountId && s.kind === binding.kind);
 }
 
 /** Connections and targets being changed, by a dialog open now or one closed since: no publish starts meanwhile. */
@@ -302,7 +314,12 @@ export const keepOutcome = (opening: string | undefined, outcome: ShownOutcome |
 /** What was kept for a dialog opening on `opening`: the dialog takes it once (keepOutcome(.., null) after). */
 export const keptOutcome = (opening: string | undefined): ShownOutcome | null => (kept && kept.opening === opening ? kept.outcome : null);
 
-/** The host a kept outcome says refused its token, and for which way of publishing, for the dialog opening on `opening`. */
-export const keptRefusal = (opening: string | undefined): { provider: HostingProviderId; mode?: HostingPublishMode } | null =>
+/**
+ * What a kept outcome says stopped its publish at a host whose controls are here, for the dialog opening on `opening`:
+ * the host refused its token, or no longer has the target (#3073), for which way of publishing, as that outcome's report.
+ */
+export const keptStop = (opening: string | undefined): { code: 'auth-rejected' | 'not-found'; provider: HostingProviderId; report: string; bindingId?: string; mode?: HostingPublishMode } | null =>
   // A web server has no saved token to refuse: a refused password is corrected in its own controls (#2659).
-  kept && kept.opening === opening && kept.provider && kept.provider !== 'web-server' && kept.outcome.kind === 'failed' && kept.outcome.code === 'auth-rejected' ? { provider: kept.provider, ...(kept.outcome.mode ? { mode: kept.outcome.mode } : {}) } : null;
+  kept && kept.opening === opening && kept.provider && kept.provider !== 'web-server' && kept.outcome.kind === 'failed' && (kept.outcome.code === 'auth-rejected' || kept.outcome.code === 'not-found')
+    ? { code: kept.outcome.code, provider: kept.provider, report: kept.outcome.report, ...(kept.outcome.bindingId ? { bindingId: kept.outcome.bindingId } : {}), ...(kept.outcome.mode ? { mode: kept.outcome.mode } : {}) }
+    : null;

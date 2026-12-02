@@ -4601,6 +4601,76 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
   });
 
+  /** A publish of the target as it stands, stopped before building with `answer`. */
+  const publishStopped = async (answer: object) => {
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settlePublish(${JSON.stringify({ warnings: [], ...answer, ok: false })})`);
+  };
+  const REVOKED = { code: 'auth-rejected', message: 'Netlify refused the token: it may have been revoked or expired.' };
+
+  it('says a refused token once, in the account row, never as connected (#3073)', async () => {
+    await open();
+    await publishStopped(REVOKED);
+    await expect.poll(() => netlify().getByTestId('netlify-account').innerText()).toBe('Netlify refused the saved token');
+    expect(await netlify().locator('.host-panel-state.is-connected').count()).toBe(0);
+    expect(await netlify().getByRole('button', { name: 'Replace token' }).count()).toBe(1);
+    expect(await netlify().getByRole('button', { name: 'Try again' }).count()).toBe(1);
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    // Not again in a banner above it, nor on the target card: the account row is where it is fixed.
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+    expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
+    expect(await netlify().innerText()).not.toContain('revoked');
+  });
+
+  it('leaves no word of a refused token once Try again finds it works again (#3073)', async () => {
+    await open();
+    await publishStopped(REVOKED);
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+    // Still refused when tried again: nothing changes.
+    await page.evaluate(`window.__listAnswer = ${JSON.stringify({ ok: false, ...REVOKED })}`);
+    await netlify().getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('revoked');
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    expect(await netlify().getByTestId('netlify-account').innerText()).toBe('Netlify refused the saved token');
+    await page.evaluate('window.__listAnswer = undefined');
+    await netlify().getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+    expect(await page.getByTestId('publish-alert').innerText()).toBe('');
+    expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|revoked/);
+  });
+
+  it('drops a site Netlify deleted from the list and from Publish, opening the sites to choose another (#3073)', async () => {
+    await open();
+    // Gone at Netlify: its list no longer has it.
+    await page.evaluate("window.__sites = window.__sites.filter((s) => s.id !== 'site-1')");
+    await publishStopped({ code: 'not-found', message: 'Netlify no longer has test-studio, or the saved token can’t reach it, so nothing was built. Choose the site again, then publish.' });
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('test-studio was deleted on Netlify. Choose another site or create one.');
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    // Said once, on the card: not as the stop's own message above it.
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+    await expect.poll(netlifySiteNames).toEqual(['other-site']);
+    expect(await netlifyInUse()).toEqual([]);
+    expect(await netlify().getByTestId('netlify-sites-fold').getAttribute('open')).not.toBeNull();
+    await siteButton(netlifySites(), 'other-site').click();
+    await page.evaluate('window.__settleBind()');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to other-site');
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    expect(await page.getByTestId('publish-target').innerText()).not.toContain('deleted');
+  });
+
+  it('keeps Publish for a site Netlify still lists after it could not be reached, saying only the stop (#3073)', async () => {
+    await open();
+    await publishStopped({ code: 'not-found', message: 'Netlify no longer has test-studio, or the saved token can’t reach it, so nothing was built. Choose the site again, then publish.' });
+    // Read again, the list still has it: not said to be deleted, and Publish is back.
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    await expect.poll(netlifyInUse).toEqual(['test-studio']);
+    expect(await page.getByTestId('publish-target').innerText()).not.toContain('deleted');
+    expect(await page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('not-found');
+  });
+
   describe('browser sign-in on the host cards (#2636)', () => {
     const card = (testId: string) => page.getByTestId(testId);
     const showHost = async (name: string) => chooseDestination(page, name);
