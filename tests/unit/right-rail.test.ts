@@ -12,6 +12,7 @@ type Rail = {
   rightRailPress: (s: unknown, id: Id) => unknown;
   shownDockView: (s: unknown) => string | null;
   aiShown: (s: unknown) => boolean;
+  canvasPickPanel: (s: { aiOpen: boolean; rightTab: string }) => unknown;
 };
 const load = (path: string) => import(/* @vite-ignore */ path);
 let rail: Rail;
