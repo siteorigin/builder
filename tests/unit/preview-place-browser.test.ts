@@ -114,7 +114,7 @@ describe.skipIf(!browserInstalled)('Preview at a ready-made collection index (#3
   const set = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
   const place = () => page.locator('.toolbar-page .page').innerText();
   const homeGlyphs = () => page.locator('.toolbar-page .page .lucide-house').count();
-  const selectedRows = () => page.locator('.pages-list [aria-selected="true"]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-page')));
+  const selectedRows = () => page.evaluate<string[]>(`[...document.querySelectorAll('.pages-list [aria-selected="true"]')].map((r) => r.dataset.page)`);
   const collectionRow = () => page.locator('.pages-collection', { hasText: name });
 
   it('names the index and marks its collection, not the page under it, then the page again in Edit', async () => {

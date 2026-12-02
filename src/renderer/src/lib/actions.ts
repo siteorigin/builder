@@ -1345,9 +1345,10 @@ export function selectPage(pageId: string, target?: ElementRef | null) {
   const pageReveal = s.snapshot ? { opening: s.snapshot.workspaceKey, pageId } : null;
   setState({ pageId, pageReveal, selection, definitionMode: null, templateMode: null, previewReturn: null, ...(itself ? { pagePlaces: forgetPlace(s.pagePlaces, pageId) } : {}) });
   saveLocal({ pageId });
-  // The page under a place a visitor's link went to while previewing (a collection's index, #3102), chosen again: the
-  // frame goes back to it, as choosing it names it. Another page or a layout left is opened by the canvas itself.
-  if (s.sitePreviewAt !== null && pageId === s.pageId && !s.templateMode) shownPageReturn?.();
+  // The page shown, chosen again while previewing: the frame goes back to it from wherever it went or is on its way to
+  // (a collection's index a visitor's link or View index opened, #3102), as choosing it names it. A page already there
+  // stays as it is. Another page or a layout left is opened by the canvas itself.
+  if (pageId === s.pageId && !s.templateMode && (s.mode === 'preview' || s.sitePreviewAt !== null)) shownPageReturn?.();
 }
 setPageOpener((pageId) => selectPage(pageId));
 

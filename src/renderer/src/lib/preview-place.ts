@@ -21,9 +21,9 @@ export function previewAddress(s: {
   workspace: string | null;
   postView: 'write' | 'preview';
   post: PostRef | null;
-  definitionMode: { studio?: boolean } | null;
+  definitionMode: { studio?: unknown } | null;
 }): string | null {
-  if (s.sitePreviewAt === null || s.mode !== 'preview' || s.definitionMode?.studio || activeWorkspace(s)) return null;
+  if (s.sitePreviewAt === null || s.mode !== 'preview' || !!s.definitionMode?.studio || activeWorkspace(s)) return null;
   return s.sitePreviewAt;
 }
 

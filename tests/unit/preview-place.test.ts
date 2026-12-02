@@ -61,11 +61,12 @@ describe('previewAddress', () => {
   const s = { sitePreviewAt: index, mode: 'preview' as const, workspace: null, postView: 'write' as const, post: null, definitionMode: null };
   it('is the address while the site itself is previewed on the canvas', () => {
     expect(previewAddress(s)).toBe(index);
-    expect(previewAddress({ ...s, definitionMode: { studio: false } })).toBe(index);
+    // A component edited everywhere, outside Component Studio, still shows the page in the frame.
+    expect(previewAddress({ ...s, definitionMode: {} })).toBe(index);
   });
   it('is nothing while editing, in Component Studio, or under a workspace', () => {
     expect(previewAddress({ ...s, mode: 'edit' })).toBeNull();
-    expect(previewAddress({ ...s, definitionMode: { studio: true } })).toBeNull();
+    expect(previewAddress({ ...s, definitionMode: { studio: { variants: {}, sample: 'defaults' } } })).toBeNull();
     expect(previewAddress({ ...s, workspace: 'seo' })).toBeNull();
     expect(previewAddress({ ...s, sitePreviewAt: null })).toBeNull();
   });

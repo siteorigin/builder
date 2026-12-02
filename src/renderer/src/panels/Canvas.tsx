@@ -1010,6 +1010,8 @@ export function Canvas() {
   useEffect(() => {
     frameAt.current = null;
     nav.current = newFrameNav();
+    // Where the old frame's visitor went is not where the new one is (it opens the editor's page, or the address visited).
+    if (getState().sitePreviewAt !== null) setState({ sitePreviewAt: null });
     frameTextFocus.active = false;
     endInlineEdit();
   }, [url, session]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1138,7 +1140,8 @@ export function Canvas() {
           if (intended?.route && samePath(intended.route, path) && typeof p.title === 'string' && /^Error (404|500)$/.test(p.title)) {
             frameLoadFailed.current = true;
             frameAt.current = null;
-            setState({ frameReady: false });
+            // The frame is back on the editor's page, failed: it is no longer where a visitor's link went.
+            setState({ frameReady: false, ...(s.sitePreviewAt !== null ? { sitePreviewAt: null } : {}) });
             recoverRoute(intended.route, s.snapshot!.revision, session);
             break;
           }
@@ -1759,8 +1762,9 @@ export function Canvas() {
     // While a collection's layout is open, another of its entries keeps it open on that entry; a page closes it.
     const to = viewAt(st, s.templateMode, path);
     // While a post is visited (visitAddress), an entry's page is that visit, not its collection's layout opened for
-    // editing: the editor keeps the page it shows, and Back to writing returns the canvas there.
-    if (to && 'templateMode' in to && visitWanted !== null) return;
+    // editing: the editor keeps the page it shows, and Back to writing returns the canvas there. An entry a visitor's
+    // link went on to from an index visited (View index) is followed as any link is, so the editor names it (#3102).
+    if (to && 'templateMode' in to && visitWanted !== null && (samePath(visitWanted, path) || s.postView === 'preview')) return;
     // Another entry of the same collection keeps what is selected in its layout; another collection's starts afresh.
     if (to && 'templateMode' in to) setState({ templateMode: to.templateMode, definitionMode: null, ...(to.templateMode.collectionId === s.templateMode?.collectionId ? {} : { selection: null }) });
     // A link followed in the preview: Pages shows the page it led to (pageReveal).
