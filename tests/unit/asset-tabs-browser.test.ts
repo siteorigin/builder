@@ -155,9 +155,9 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     });
   }
 
-  // #3125: the Fonts head holds Font library and Add font files; the add button was clipped at the right edge of the default sidebar.
+  // #3125: the Fonts head holds Font library and Add fonts; "Add fonts" was clipped at the right edge of the default sidebar.
   for (const [width, narrow] of [[260, false], [232, true]] as const) {
-    it(`keeps Add font files inside the ${width}px sidebar`, async () => {
+    it(`keeps Add fonts inside the ${width}px sidebar`, async () => {
       const { page, close } = await open(width, narrow);
       try {
         await page.locator('#asset-section-tab-fonts').click();
@@ -166,7 +166,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         await add.waitFor();
         const panel = (await page.locator('.side-panel').boundingBox())!;
         const box = (await add.boundingBox())!;
-        expect(box.x + box.width, 'Add font files is clipped').toBeLessThanOrEqual(panel.x + panel.width);
+        expect(box.x + box.width, 'Add fonts is clipped').toBeLessThanOrEqual(panel.x + panel.width);
         expect(box.x).toBeGreaterThanOrEqual(panel.x);
         const lib = (await page.locator('.panel-head .asset-lib').boundingBox())!;
         expect(await page.locator('.panel-head .asset-lib').getAttribute('aria-label')).toBe('Font library');
