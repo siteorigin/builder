@@ -1931,6 +1931,13 @@ document.addEventListener(
       return;
     }
     if (!(e.target instanceof HTMLFormElement)) return;
+    // The storefront's own search (generator/storefront.ts) sends no one's answers: the store it then asks is asked for
+    // real (#3219). Any other search form can send what was typed anywhere, so it is practised as every form is.
+    if (Element.prototype.hasAttribute.call(e.target, 'data-so-store-search') && e.target.method === 'get') {
+      // Submitted inside a confirmed one, it ends that confirmation as any other submission does.
+      if (liveTest && liveTest.form !== e.target) liveTest.void = true;
+      return;
+    }
     // Any form: one without method="post" can still send its answers from its own code.
     lastSubmit = { form: e.target, at: Date.now(), answers: answersOf(e.target) };
     if (!liveTest) return;

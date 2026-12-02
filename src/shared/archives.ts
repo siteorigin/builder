@@ -9,7 +9,8 @@
  * line agrees about it.
  */
 import type { Collection, EntryDoc, LinkValue, ProjectState } from './types';
-import type { RichRoutes } from './richtext';
+import { STOREFRONT_LINK_PREFIX, type RichRoutes } from './richtext';
+import { isShopifyConnection } from './shopify/connection';
 import { ARCHIVE_FOLDERS, archivePageSize, findEntry, groupingFolder, hasArchivePages, hasTermArchives, isArchiveGrouping, isDraftEntry, isTermId, siteEntries } from './collections';
 import { hasTerm } from './entry-feed';
 import { archiveEntries } from './archive-sort';
@@ -296,12 +297,13 @@ export function linkRoutes(state: ProjectState): RichRoutes {
     const at = p.route.toLowerCase();
     if (p.term && p.page === 1 && !Object.hasOwn(out, at)) out[at] = { type: 'collection', target: p.collectionId, term: { ...p.term } };
   }
+  if (isShopifyConnection(state.site.shopify)) out[STOREFRONT_LINK_PREFIX] = { type: 'storefront', target: 'shop' };
   return out;
 }
 
 /**
  * Whether a page shows a link as one, reading it back by its address (see linkRoutes): false for a link to an entry
- * with no page of its own, to a term's archive the website has not got, or to a feed it has not got (as `hasFeed` says: generator/rss.ts siteFeedGap), which the page shows as words alone.
+ * with no page of its own, to a term's archive the website has not got, to a storefront without a store, or to a feed it has not got (as `hasFeed` says: generator/rss.ts siteFeedGap), which the page shows as words alone.
  */
 export function linkShown(state: ProjectState, hasFeed: () => boolean = () => true): (link: LinkValue) => boolean {
   const routes = Object.values(linkRoutes(state));
@@ -309,7 +311,7 @@ export function linkShown(state: ProjectState, hasFeed: () => boolean = () => tr
   const terms = new Set(routes.flatMap((l) => (l.term ? [termArchiveKey(l.target, l.term)] : [])));
   // And a link to the site's feed while the site has none (#3139).
   let feed: boolean | undefined;
-  return (l) => (l.type === 'entry' ? entries.has(l.target) : l.type === 'collection' && l.term ? terms.has(termArchiveKey(l.target, l.term)) : l.type === 'feed' ? (feed ??= hasFeed()) : true);
+  return (l) => (l.type === 'entry' ? entries.has(l.target) : l.type === 'collection' && l.term ? terms.has(termArchiveKey(l.target, l.term)) : l.type === 'feed' ? (feed ??= hasFeed()) : l.type === 'storefront' ? isShopifyConnection(state.site.shopify) : true);
 }
 
 /** The collections a link can go to the index of, by ID, each with its name and its index's address. */

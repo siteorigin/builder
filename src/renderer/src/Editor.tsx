@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as Rea
 import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
 import { Check, Component, LockOpen, MessageCircleQuestion, NotebookPen, ShieldCheck, SquareDashed } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
+import { templateKindOf } from '@engine/storefront-templates';
 import { openDialogs, openMenus, useMenu, useWindowWidth, type MenuItem } from './components/ui';
 import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, leaveSiteSettings, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleRightPanel, toggleSidebar, useStore, aiOpenAsked, layoutChange, layoutDrivenNow, type LeftTab, type RightTab, type State } from './store';
 import { nearbyOffer } from './lib/nearby-project';
@@ -970,7 +971,9 @@ export function Editor() {
     return names.length > 3 ? `${names.length} pages` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
   });
   const defUses = useStore((s) => (s.definitionMode && s.snapshot ? instancesOf(s.snapshot.state, s.definitionMode.definitionId).length : 0));
-  const defInfo = defName ? { name: defName, uses: defUses, places: defPlaces } : null;
+  // A storefront template shows on the store's pages without being placed on any (#3219).
+  const defTemplate = useStore((s) => (s.definitionMode && s.snapshot ? templateKindOf(s.snapshot.state, s.definitionMode.definitionId) : null));
+  const defInfo = defName ? { name: defName, uses: defUses, places: defPlaces, template: defTemplate } : null;
   // Component Studio shows the component on its own (see lib/studio); a project component edited on a page can open there.
   const studio = useStore((s) => !!s.definitionMode?.studio);
   const doneRef = useRef<HTMLButtonElement>(null);
@@ -1021,7 +1024,9 @@ export function Editor() {
             <strong>{studio ? `${defInfo.name} in Component Studio` : `Editing ${defInfo.name} everywhere`}</strong>
             {/* Design changes reach every placement; only the text a placement fills in (its properties) stays its own. */}
             <span>
-              {defInfo.uses === 0
+              {defInfo.template
+                ? `Design changes reach every ${defInfo.template} page of the store.`
+                : defInfo.uses === 0
                 ? 'Not placed anywhere yet. Design changes reach wherever you add it.'
                 : defInfo.uses === 1
                   ? `Design changes reach its one placement, on ${defInfo.places}. It keeps its own text.`

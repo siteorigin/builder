@@ -51,6 +51,7 @@ import type { WriteFailure } from './save-error';
 import { EXTERNAL_SOURCE_REFUSED, HISTORY_LIMIT } from '@shared/api';
 import { CUSTOM_DIR, defFile, designCalled, GENERATED_DIR, generateManagedComponent, generateProject, GENERATOR_VERSION, packFileCopies, SERVER_HOOK_FILE, webMcpFormFile, type PackFileCopy } from '@generator/index';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
+import { importsStorefront } from '@generator/storefront';
 import type { ComponentImport } from '@engine/component-package';
 import { sendsFormMessages } from '@shared/form-contract';
 import { GenerationCache } from '@generator/cache';
@@ -141,6 +142,8 @@ const OBSOLETE_PAGE_MODULE_REASON = 'This page’s route module was edited outsi
 const OBSOLETE_VERCEL_REASON = 'This vercel.json was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Vercel would still follow its rules, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
 /** .htaccess, once the site is built as a Node.js server: it holds the not-found page as well as any redirects (#2643). */
 const OBSOLETE_HTACCESS_REASON = 'This .htaccess was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Apache would still follow its rules if the site went there as plain files. Restore it to remove it (your version is kept as a copy), or rename it.';
+/** Why a storefront's route module the website no longer has, edited outside the app, is in conflict (#3219). */
+const OBSOLETE_STORE_REASON = 'This route of the Shopify storefront was edited outside SiteOrigin Builder, and the website is now made another way, so a build would stop at what it imports. Restore it to remove it (your version is kept as a copy), or move it.';
 const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path) || isPageModule(path);
 const UNREADABLE_REASON = 'Generated file could not be read, so SiteOrigin Builder left it as it is. Check that it is a file you can open, then restore it.';
 
@@ -3785,6 +3788,7 @@ export class ProjectSession extends EventEmitter {
     // Remove files that are no longer generated, for good before the manifest stops claiming them.
     for (const path of new Set([...Object.keys(prev), ...Object.keys(inflight)])) {
       if (path in nextFiles) continue;
+      let store = false;
       const abs = safeJoin(this.dir, path);
       const variant = safeJoin(devRoot, path);
       await fs.rm(variant, { force: true });
@@ -3798,14 +3802,14 @@ export class ProjectSession extends EventEmitter {
         this.landing?.add(path);
         await removeEmptyDirs(dirname(abs), join(this.dir, 'src'));
         changedFiles.push(path);
-      } else if (diskHash !== null && claimedWhenObsolete(path) && (await fs.lstat(abs).then((st) => st.isFile(), () => false))) {
+      } else if (diskHash !== null && (claimedWhenObsolete(path) || (store = importsStorefront(path, (await readTextAt(abs))?.text ?? ''))) && (await fs.lstat(abs).then((st) => st.isFile(), () => false))) {
         // A file for AI agents or feed readers edited outside the app that the website no longer has (its page made a
         // draft or hidden from search engines, its copy turned off, its last post unpublished) would still publish its
         // words: it stays claimed, so neither export carries it unnoticed, and named, until it is restored (removed)
         // or moved away.
         nextFiles[path] = prev[path] ?? inflight[path];
         // So would redirect rules a host follows, even past a page given one of their addresses since.
-        this.conflicts.push({ path, reason: isRssPath(path) ? OBSOLETE_FEED_REASON : path === VERCEL_CONFIG_FILE ? OBSOLETE_VERCEL_REASON : path === HTACCESS_FILE ? OBSOLETE_HTACCESS_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : isPageModule(path) ? OBSOLETE_PAGE_MODULE_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
+        this.conflicts.push({ path, reason: isRssPath(path) ? OBSOLETE_FEED_REASON : path === VERCEL_CONFIG_FILE ? OBSOLETE_VERCEL_REASON : path === HTACCESS_FILE ? OBSOLETE_HTACCESS_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : store ? OBSOLETE_STORE_REASON : isPageModule(path) ? OBSOLETE_PAGE_MODULE_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
       }
     }
     await this.writeManifest(nextFiles);
@@ -3946,7 +3950,7 @@ export class ProjectSession extends EventEmitter {
   private async restoreGeneratedLocked(path: string) {
     const content = await this.generatedContent(path);
     if (content === undefined) {
-      if (claimedWhenObsolete(path) && this.generated.files[path]) return this.retireGeneratedLocked(path);
+      if ((claimedWhenObsolete(path) || this.conflicts.some((c) => c.path === path && c.builderMissing)) && this.generated.files[path]) return this.retireGeneratedLocked(path);
       if (SITE_ICON_PATHS.includes(path)) throw new Error('The site’s icons could not be made just now, so it was not restored. Try again in a moment.');
       throw new Error('That file is no longer generated.');
     }

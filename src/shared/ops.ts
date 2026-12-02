@@ -23,6 +23,7 @@ import { ENTRY_STRUCTURED_TYPES, ENTRY_TYPE_FACTS, MAPPED_TYPES } from './entry-
 import { GLOBAL_CSS_MAX, HEAD_CODE_MAX } from './site-code';
 import { integration, type IntegrationId } from './integrations';
 import { VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES } from './site-verification';
+import { MAX_CACHE_SECONDS } from './storefront/cache';
 import { TASK_ID, TASK_NOTE, TASK_TARGET, TASK_TITLE } from './tasks';
 
 /**
@@ -149,8 +150,8 @@ const uiStateDecl = z.object({
 export const DIVIDER_SHAPE_TEXT =
   'How the divider is drawn: "line" (default) is a plain rule, which screen readers announce as a separator. The others are decorative rules inside content, drawn in the divider\'s text color (its "color" style) and hidden from screen readers: "wave" a fine wavy line, "angle" a fine zigzag line, "icon" a hairline either side of an icon. None is a full-width edge between two sections.';
 const link = z.object({
-  type: z.enum(['none', 'page', 'url', 'email', 'tel', 'anchor', 'document', 'collection', 'entry', 'feed']),
-  target: z.string().describe('Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, a collection ID for a link to that collection\'s index (such as the blog\'s list of posts), an entry ID, or "/rss.xml" for a feed link to the site\'s RSS feed.'),
+  type: z.enum(['none', 'page', 'url', 'email', 'tel', 'anchor', 'document', 'collection', 'entry', 'feed', 'storefront']),
+  target: z.string().describe('Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, a collection ID for a link to that collection\'s index (such as the blog\'s list of posts), an entry ID, "/rss.xml" for a feed link to the site\'s RSS feed, or, on a site connected to a Shopify store, "shop", "search", "cart", "products/<handle>" or "collections/<handle>" for a storefront link.'),
   anchor: z.string().optional(),
   query: z.string().optional(),
   newTab: z.boolean().optional(),
@@ -1043,6 +1044,14 @@ export const OPERATION_SCHEMAS = {
       .nullable()
       .optional()
       .describe('How the website is built and deployed: "static" prerenders every page into plain files for any static host, and fails on an API endpoint that needs a server; "node" builds a Node.js server that answers the project\'s own API endpoints (src/routes/**/+server.js or .ts) while its pages stay prerendered. null (the default) lets Publish to web pick it from the site\'s own server code, building a static site until then.'),
+    storefront: z
+      .object({
+        cacheSeconds: z.number().int().min(0).max(MAX_CACHE_SECONDS).nullable().optional().describe('Site with server only: how long the server keeps a catalog answer before asking Shopify again. 0 asks every time. null is the default, 30.'),
+        prerender: z.boolean().optional().describe('Static site only: build the pages of the products and collections the store has when the site is built. Default true.')
+      })
+      .strict()
+      .optional()
+      .describe('How the website makes the pages of the Shopify store it is connected to. Only the fields given change.'),
     crawlerPolicy: z
       .object({
         preset: z
@@ -1198,6 +1207,10 @@ export const OPERATION_SCHEMAS = {
   'task.move': z.object({ type: z.literal('task.move'), taskId: TASK_ID, anchorId: TASK_ID, side: z.enum(['before', 'after']) }),
   'task.remove': z.object({ type: z.literal('task.remove'), taskId: TASK_ID }),
   'task.clearCompleted': z.object({ type: z.literal('task.clearCompleted') }),
+
+  'storefront.customize': z
+    .object({ type: z.literal('storefront.customize'), kind: z.enum(['product', 'collection']) })
+    .describe('On a site connected to a Shopify store: make the one design every product page (or every collection page) shows a managed project component, so it can be edited as any other. The result names its definitionId; asked again, it names the same one. Removing that component goes back to the default design.'),
 
   'component.create': z
     .object({

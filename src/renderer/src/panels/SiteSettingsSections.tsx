@@ -10,6 +10,8 @@ import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget
 import { applyOps, commitOps, useStore } from '../store';
 import { ChoiceField, Section } from '../components/ui';
 import { siteSectionShown } from '../lib/site-settings';
+import { hasStorefront } from '@engine/storefront-templates';
+import { StorefrontDelivery } from './Storefront';
 import { SiteVisibilityFields, siteVisibilityScope } from './SiteVisibility';
 import { SiteSearchFields, siteSearchScope } from './SiteSearchFields';
 import { AgentDiscoveryFields, agentsScope } from './AgentDiscovery';
@@ -121,6 +123,7 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
                 onChange={(target) => updSite({ deployTarget: target })}
               />
             </div>
+            {hasStorefront(site) && <StorefrontDelivery site={site} onChange={(storefront) => updSite({ storefront })} />}
           </Section>
         )}
 

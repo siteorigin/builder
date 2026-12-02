@@ -40,7 +40,7 @@ import { checkSearchEndpoint, searchService } from '@shared/site-search';
 import { declaredTokens, findTokenCycle, forEachTokenPropRef } from './tokens';
 import { darkValue } from '@shared/color-scheme';
 import { siteShowsCode, blankPages, describeDraftLink, emptySectionMessage, emptySections, layoutPinProblems, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type CheckParts, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
-import { archivePages } from '@shared/archives';
+import { collectionIndexRoutes, archivePages } from '@shared/archives';
 import { choosesFontAtRunTime, declaresFonts, fontFamilies, installedFonts, siteHasFamily, usedPackFonts } from '@catalogue/fonts';
 import { fontStacksIn, projectFontFamilies } from '@shared/fonts';
 import { codeNeeds } from './definitions';
@@ -48,7 +48,7 @@ import { contentFieldHolding, type ContentField } from './content-field';
 import { collectionSourceProblems, loopMembers } from './collection-sources';
 import { formDestinationLookup } from './form-destinations';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
-import { effectiveTokens, isDraftEntry, isDraftPage, publishedState, siteEntries } from '@generator/index';
+import { liveRedirects, effectiveTokens, isDraftEntry, isDraftPage, publishedState, siteEntries } from '@generator/index';
 import { componentReusabilityDiagnostics } from './reusability';
 import { layoutGuardrailDiagnostics } from './layout-guardrails';
 import { elementContrastDiagnostics } from './element-contrast';
@@ -57,7 +57,8 @@ import { freshKeeper, type CheckedTree, type Keeper, type ValidationCache } from
 import { emptyHeadingDiagnostics, pageAccessibilityDiagnostics, paletteContrastDiagnostics } from './accessibility';
 import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } from '@shared/site-code';
 import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
-import { shopifyConnectionProblem } from '@shared/shopify/connection';
+import { STOREFRONT_PAGES } from '@shared/storefront/routes';
+import { isShopifyConnection, shopifyConnectionProblem } from '@shared/shopify/connection';
 import { definitionShopifyBindings, placeKey, treeShopifyBindings, unresolvedBindingMessage, unresolvedShopifyBindings } from './shopify-bindings';
 import { verificationProblems } from '@shared/site-verification';
 import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
@@ -350,6 +351,27 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
       out.push({ severity: 'error', code: 'HOME_ROUTE', message: p.route === '/' ? `${p.title} uses "/" but is not the Home page.` : `The Home page (${p.title}) must use "/".`, owner: { kind: 'page', id: p.id } });
   }
   out.push(...siteCodeDiagnostics(state.site));
+  out.push(...storefrontDiagnostics(state));
+  return out;
+}
+
+/**
+ * The storefront's own pages the website leaves out, since the author has a page, an entry or a redirect at the address
+ * (#3219): theirs stands, and a link to the storefront's page goes there.
+ */
+function storefrontDiagnostics(state: ProjectState): Diagnostic[] {
+  if (!isShopifyConnection(state.site.shopify)) return [];
+  const out: Diagnostic[] = [];
+  const at = (route: string) => Object.entries(STOREFRONT_PAGES).find(([, path]) => path === `${route.toLowerCase().replace(/\/+$/, '')}/`)?.[0];
+  const add = (what: string, route: string, rest: Partial<Diagnostic>) => {
+    const name = at(route);
+    if (name) out.push({ severity: 'warning', code: 'STOREFRONT_PAGE_REPLACED', message: `${what} is at ${STOREFRONT_PAGES[name as keyof typeof STOREFRONT_PAGES]}, so the website has it in place of the store’s own ${name} page, and links to that page go there. Give it another address to bring the store’s page back.`, ...rest });
+  };
+  for (const p of Object.values(state.pages)) if (!isDraftPage(state, p)) add(`The page “${p.title}”`, p.route, { owner: { kind: 'page', id: p.id } });
+  for (const e of siteEntries(state)) if (!isDraftEntry(e.entry)) add(`“${e.entry.title}”`, e.route, { entryId: e.entry.id });
+  for (const [id, route] of Object.entries(collectionIndexRoutes(state))) add(`The index of “${state.collections[id]?.settings.name ?? id}”`, route, { owner: { kind: 'collection', id } });
+  // As the website has them: one a hand edit broke, or that leads nowhere, is none.
+  for (const r of Array.isArray(state.site.redirects) ? liveRedirects(publishedState(state)) : []) add('A redirect', r.from, { site: 'redirects' });
   return out;
 }
 

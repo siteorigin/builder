@@ -39,12 +39,13 @@ export function inlineLinkProblem(href: string, pages: RichPages, indexes: RichI
  */
 export function linkFieldProblem(type: LinkValue['type'], target: string, state: ProjectState): string | null {
   const t = target.trim();
-  if (!t || (type !== 'url' && type !== 'email' && type !== 'tel')) return null;
+  if (!t || (type !== 'url' && type !== 'email' && type !== 'tel' && type !== 'storefront')) return null;
   try {
     normalizeLink({ type, target: t }, state, 'Link');
     return null;
   } catch {
     if (type === 'url') return BARE_DOMAIN.test(t) ? `A web address starts with https://, such as https://${t.length > 60 ? 'example.com' : t}.` : 'Use a full web address, such as https://example.com.';
+    if (type === 'storefront') return 'Use shop, search, cart, products/handle or collections/handle, with the handle as Shopify shows it.';
     if (type === 'email') return 'Use a complete email address, such as hello@example.com.';
     return 'A phone number uses only digits, spaces and + ( ) . -, from 3 to 30 characters with at least 3 digits.';
   }

@@ -1,5 +1,5 @@
 import { projectTasks } from '@shared/tasks';
-import { runsOnNode, settledDeployTarget, type ServerCode } from '@shared/deploy-target';
+import { choosesDeployTarget, runsOnNode, settledDeployTarget, type ServerCode } from '@shared/deploy-target';
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { ChevronRight, CircleAlert, CircleCheck, Copy, FolderCode, Globe, HardDriveDownload, Info, ListChecks, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
@@ -888,7 +888,8 @@ export function ExportModal() {
   // needs a server. The dialog brings Site settings › Deployment into line with it (below), so that what is built,
   // and every target read for it, follows the one setting.
   const storedTarget = useStore((s) => s.snapshot?.state.site.deployTarget);
-  const wantedTarget = serverCode ? settledDeployTarget({ deployTarget: storedTarget }, serverCode, developerMode) : null;
+  const shopify = useStore((s) => s.snapshot?.state.site.shopify);
+  const wantedTarget = serverCode ? settledDeployTarget({ deployTarget: storedTarget, shopify }, serverCode, developerMode) : null;
   const wantedMode: HostingPublishMode | null = wantedTarget && (wantedTarget === 'node' ? 'full' : 'static');
   // Each report carries its own id, shown on the result (data-report): the same report drawn again after a cancelled
   // retry keeps its id, a new one (even with the same words) gets another, so a test can tell them apart.
@@ -2053,7 +2054,7 @@ export function ExportModal() {
                     env={env}
                     envDisabled={readOnly || modeSaving}
                     domains={{ opening: workspaceKey, readOnly, editable: !readOnly && !aiBusy, publishBlocked: domainPublishBlocked, onUseAsPublicUrl: (url) => void domainAsPublicUrl(url), onDomainRemoved: publicAddress.refresh, onRemovingChange: setRemovingDomain, ...(publicAddress.live ? { askedAddress: publicAddress.live } : {}) }}
-                    choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes, developer: developerMode, code: serverCode && wantedTarget ? serverCode : null, pending: pickPending ? wantedMode : null, onFollow: modeOff ? null : () => wantedMode && void changeMode(wantedMode, true), flipped: flipped && flipped.opening === workspaceKey && flipped.to === mode ? flipped.from : null }}
+                    choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes, developer: choosesDeployTarget({ shopify }, developerMode), code: serverCode && wantedTarget ? serverCode : null, pending: pickPending ? wantedMode : null, onFollow: modeOff ? null : () => wantedMode && void changeMode(wantedMode, true), flipped: flipped && flipped.opening === workspaceKey && flipped.to === mode ? flipped.from : null }}
                     unavailable={websiteUnavailable || domainRemoving}
                     describedBy={websiteBlockedBy}
                     locked={locked}
