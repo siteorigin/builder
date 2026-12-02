@@ -3940,7 +3940,7 @@ export class ProjectSession extends EventEmitter {
   private async restoreGeneratedLocked(path: string) {
     const content = await this.generatedContent(path);
     if (content === undefined) {
-      if (claimedWhenObsolete(path) && this.generated.files[path]) return this.retireGeneratedLocked(path);
+      if ((claimedWhenObsolete(path) || this.conflicts.some((c) => c.path === path && c.builderMissing)) && this.generated.files[path]) return this.retireGeneratedLocked(path);
       if (SITE_ICON_PATHS.includes(path)) throw new Error('The site’s icons could not be made just now, so it was not restored. Try again in a moment.');
       throw new Error('That file is no longer generated.');
     }

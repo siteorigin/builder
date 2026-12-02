@@ -156,10 +156,17 @@ async function answered(endpoint, request) {
 	}
 }
 
-// A product or collection the build does not make ahead is no broken link: the visitor's browser makes it.
+// A product or collection the build does not make ahead is no broken link: the visitor's browser makes it. Only an address
+// a handle can have is one: a missing file there (size-chart.pdf) is a broken link still.
 function notAhead(base) {
 	return ({ status, path, message }) => {
-		if (status !== 404 || !/^\/(?:products|collections)\/[^/]+\/?$/.test(path.slice(base.length))) throw new Error(message);
+		let at = path.slice(base.length);
+		try {
+			at = decodeURI(at);
+		} catch {
+			// Kept as written: no handle.
+		}
+		if (status !== 404 || !/^\/(?:products|collections)\/[\p{L}\p{N}\p{M}_-]+\/?$/u.test(at)) throw new Error(message);
 	};
 }
 

@@ -2,6 +2,9 @@
  * A connected site's storefront (#3219): the two templates the author edits, the links to it, and the routes the
  * generator writes for a site with a server and for a static one. Real builds of both are in starter-host-build.test.ts.
  */
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -11,6 +14,7 @@ import { holdingState } from '@generator/holding';
 import { defFile, draftOnlyComponents, generateProject } from '@generator/index';
 import { importsStorefront } from '@generator/storefront';
 import { validateState } from '@engine/validate';
+import { ProjectSession } from '../../src/main/project/session';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
 import { choosesDeployTarget, publishDeployTarget } from '@shared/deploy-target';
 import type { EditOperation } from '@shared/ops';
@@ -145,9 +149,33 @@ describe('a route file edited outside the app and no longer generated', () => {
       expect(files.length).toBeGreaterThan(6);
       for (const [path, body] of files) expect(importsStorefront(path, `${body}\n// edited`), path).toBe(true);
     }
+    for (const name of ['+page.server.js', '+page.svelte']) expect(importsStorefront(`src/routes/cart/${name}`, text(generateProject(site({ deployTarget: 'node' })) as Map<string, string>, `src/routes/cart/${name}`)), name).toBe(true);
     // A page of the author's own at the same address is not the store's.
     expect(importsStorefront('src/routes/shop/+page.svelte', '<h1>Shop</h1>')).toBe(false);
   });
+});
+
+describe('a storefront loader edited outside the app, then made obsolete by a switch to a static website', () => {
+  it('stays claimed, in conflict, until it is restored (removed)', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-store-session-')));
+    const s = await ProjectSession.create(dir, site({ deployTarget: 'node' }));
+    try {
+      for (const path of ['src/routes/cart/+page.server.js', 'src/routes/search/+page.server.js']) {
+        const file = join(dir, path);
+        writeFileSync(file, `${readFileSync(file, 'utf8')}// mine\n`);
+      }
+      await s.apply({ operations: [{ type: 'site.update', deployTarget: 'static' }] }, { label: 'Static' });
+      for (const path of ['src/routes/cart/+page.server.js', 'src/routes/search/+page.server.js']) {
+        expect(s.conflicts.find((c) => c.path === path)?.reason, path).toContain('Shopify storefront');
+        await s.restoreGeneratedFile(path);
+        expect(existsSync(join(dir, path)), path).toBe(false);
+        expect(s.conflicts.map((c) => c.path), path).not.toContain(path);
+      }
+    } finally {
+      await s.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 describe('how a connected site is published', () => {

@@ -362,8 +362,11 @@ const ROUTES: ReadonlyArray<{ kind: RouteKind; dir: string }> = [
   ...(Object.keys(STOREFRONT_PAGES) as Array<keyof typeof STOREFRONT_PAGES>).map((kind) => ({ kind, dir: `src/routes${STOREFRONT_PAGES[kind].replace(/\/$/, '')}` }))
 ];
 
-/** Whether a route file imports the storefront's library, which goes when the store does or the site is built another way. */
-export const importsStorefront = (path: string, text: string): boolean => /^src\/routes\/(?:[^/]+\/)+\+(?:page|server)(?:\.server)?\.(?:js|svelte)$/.test(path) && text.includes('lib/siteorigin/storefront/');
+/**
+ * Whether a route file is one the storefront wrote or imports its library, which goes when the store does or the site is
+ * built another way: a cart's loader imports nothing, and only its note says whose it is.
+ */
+export const importsStorefront = (path: string, text: string): boolean => /^src\/routes\/(?:[^/]+\/)+\+(?:page|server)(?:\.server)?\.(?:js|svelte)$/.test(path) && (text.includes('lib/siteorigin/storefront/') || text.includes('for the site’s Shopify storefront'));
 
 const routePage = (kind: RouteKind, node: boolean) =>
   node || kind === 'cart'

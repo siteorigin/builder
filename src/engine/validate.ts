@@ -359,7 +359,7 @@ function storefrontDiagnostics(state: ProjectState): Diagnostic[] {
   for (const e of siteEntries(state)) if (!isDraftEntry(e.entry)) add(`“${e.entry.title}”`, e.route, { entryId: e.entry.id });
   for (const [id, route] of Object.entries(collectionIndexRoutes(state))) add(`The index of “${state.collections[id]?.settings.name ?? id}”`, route, { owner: { kind: 'collection', id } });
   // As the website has them: one a hand edit broke, or that leads nowhere, is none.
-  for (const r of Array.isArray(state.site.redirects) ? liveRedirects(state) : []) add('A redirect', r.from, { site: 'redirects' });
+  for (const r of Array.isArray(state.site.redirects) ? liveRedirects(publishedState(state)) : []) add('A redirect', r.from, { site: 'redirects' });
   return out;
 }
 
