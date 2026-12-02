@@ -43,7 +43,7 @@ const words = (v: unknown): boolean => typeof v === 'string' && v.length > 0 && 
 const texts =
   (...keys: string[]) =>
   (v: unknown): boolean =>
-    !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).sort().join() === [...keys].sort().join() && Object.values(v).every(words);
+    !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k) && words((v as Record<string, unknown>)[k]));
 const amount = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 /** What a filter can be (Shopify's ProductFilter input), by its one key: an address holding anything else is ignored, not sent. */
 const FILTERS: Readonly<Record<string, (v: unknown) => boolean>> = {

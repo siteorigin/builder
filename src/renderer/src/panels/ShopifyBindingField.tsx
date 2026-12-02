@@ -35,6 +35,7 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
   const locked = useLockedFields();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLDivElement>(null);
   const connection = isShopifyConnection(state.site.shopify) ? state.site.shopify : null;
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
   const bound = shopifyBindingProblem(value) === null && (value as ShopifyBinding).kind === kind ? (value as ShopifyBinding) : null;
@@ -54,7 +55,7 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
         ? `What is saved here cannot be used. Choose a ${kind} again.`
         : null;
   return (
-    <div className="shopify-binding">
+    <div className="shopify-binding" ref={field} tabIndex={-1} role="group" aria-label={label}>
       <div className="shopify-binding-row">
         <button
           ref={trigger}
@@ -85,6 +86,7 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
               onChange(null, OWN_STEP);
               // Its own button goes with the choice: focus stays in the field.
               if (connection) close();
+              else field.current?.focus();
             }}
           >
             Clear

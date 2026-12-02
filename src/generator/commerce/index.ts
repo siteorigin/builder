@@ -43,7 +43,8 @@ export function routeHandle(base) {
 	const id = page.route?.id ?? '';
 	if (id.includes(\`/\${base}/[\`)) return page.params?.handle;
 	// A page of its own for one product or collection: /products/candle/.
-	return new RegExp(\`/\${base}/([^/[\\\\]]+)/?$\`).exec(id)?.[1];
+	// Under the site's own root, a route group or a language's, never under another page.
+	return new RegExp(\`^(?:/[(][^/]+[)])*(?:/[a-z]{2,3}(?:-[a-z0-9]+)?)?/\${base}/([^/[\\\\]]+)/?$\`, 'i').exec(id)?.[1];
 }
 `;
 

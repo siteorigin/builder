@@ -179,6 +179,8 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     return { page, asked, errors, load };
   }
 
+  /** Long enough for what was just done to have been drawn, and a request it makes sent. */
+  const settled = (page: Page) => page.evaluate('new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50)))');
   const pick = (page: Page, value: string) => page.getByRole('radio', { name: value }).check({ force: true });
   const text = (page: Page, selector: string) => page.locator(selector).innerText();
 
@@ -351,7 +353,12 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       expect(new URL(page.url()).searchParams.get('candles.show')).toBe('4');
       await page.getByRole('combobox', { name: 'Sort by' }).selectOption('price-down');
       await expect.poll(() => asked.length).toBe(before + 1);
-      expect(await page.getByRole('button', { name: 'Show more' }).isDisabled()).toBe(true);
+      const more = page.getByRole('button', { name: 'Show more' });
+      expect(await more.isDisabled()).toBe(true);
+      // Nor when it is asked for all the same.
+      await more.evaluate((b) => Object.assign(b, { disabled: false }) && (b as unknown as { click(): void }).click());
+      await settled(page);
+      expect(asked.filter((a) => a.v.sortKey === 'PRICE' && a.v.after)).toEqual([]);
       release();
       await expect.poll(titles).toEqual(['Candle 5', 'Candle 4']);
     } finally {
@@ -367,7 +374,42 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       await expect.poll(titles).toEqual(['Candle 1', 'Candle 2']);
       await page.evaluate("history.pushState({}, '', '/?candles.sort=price-down'); window.arrive()");
       await expect.poll(titles).toEqual(['Candle 5', 'Candle 4']);
+      // To a longer list and back to an address that names the shorter one.
+      await page.getByRole('button', { name: 'Show more' }).click();
+      await expect.poll(titles).toHaveLength(4);
+      await page.evaluate("history.pushState({}, '', '/?candles.sort=price-down'); window.arrive()");
+      await expect.poll(titles).toEqual(['Candle 5', 'Candle 4']);
     } finally {
+      await page.close();
+    }
+  });
+
+  it('never brings back a product the store no longer has', async () => {
+    let gone = false;
+    let held: Promise<void> | undefined;
+    let release = () => {};
+    const { page, asked } = await open('details', { product: BINDING }, (_op, v) => ({ data: { product: v.id !== PRODUCT.id ? { ...PRODUCT, id: v.id, title: 'Other candle' } : gone ? null : PRODUCT }, hold: v.id === PRODUCT.id ? held : undefined }));
+    const go = (id: string) => page.evaluate(`window.change(${JSON.stringify({ product: { ...BINDING, id } })})`);
+    const other = async () => {
+      await go('gid://shopify/Product/2');
+      await page.getByRole('heading', { name: 'Other candle' }).waitFor();
+    };
+    try {
+      await page.getByRole('heading', { name: 'Deep Orange Soy Candle' }).waitFor();
+      gone = true;
+      await other();
+      await go(PRODUCT.id);
+      await expect.poll(() => page.locator('.shop-buy__button').count()).toBe(0);
+      await other();
+      // While the store is asked once more, what it said is gone is not shown from before.
+      held = new Promise<void>((r) => (release = r));
+      const before = asked.length;
+      await go(PRODUCT.id);
+      await expect.poll(() => asked.length).toBe(before + 1);
+      await settled(page);
+      expect(await page.locator('.shop-buy__button').count()).toBe(0);
+    } finally {
+      release();
       await page.close();
     }
   });
@@ -491,6 +533,11 @@ describe('the shop components in an exported website', () => {
     const copies = [...generateProject(s)].filter(([path, source]) => path.endsWith('.md') && source.includes('Candles we pour')).map(([, source]) => source);
     expect(copies.length).toBeGreaterThan(0);
     expect(copies[0]).toMatch(/## Candles we pour\n\nSmall batches\./);
+    // Left out where the placement hides it at every size.
+    for (const n of Object.values(page.nodes)) if (n.kind === 'instance' && n.definitionId === def.id) n.overrides = { heading: { base: { hidden: true } } };
+    const hidden = [...generateProject(s)].filter(([path, source]) => path.endsWith('.md') && source.includes('Small batches.')).map(([, source]) => source);
+    expect(hidden.length).toBeGreaterThan(0);
+    for (const source of hidden) expect(source).not.toContain('Candles we pour');
   });
 
   it('are plain files with no samples, editor marks or Builder packages', () => {

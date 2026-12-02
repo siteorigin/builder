@@ -88,7 +88,32 @@ export function safeHref(raw: string | undefined): string | null {
   }
 }
 
-const TAG = /^<(\/?)([a-z][a-z0-9:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/i;
+const TAG_NAME = /<\/?([a-z][a-z0-9:-]*)/iy;
+
+/**
+ * The tag at `at`, read once from its start to its end, with a `>` inside a quoted value no end of it: null when no tag
+ * starts there, and `end` -1 when it never closes.
+ */
+function tagAt(html: string, at: number): { closing: boolean; name: string; attrs: string; end: number } | null {
+  TAG_NAME.lastIndex = at;
+  const m = TAG_NAME.exec(html);
+  if (!m) return null;
+  const from = at + m[0].length;
+  const tag = { closing: html[at + 1] === '/', name: m[1].toLowerCase(), attrs: '', end: -1 };
+  let value = false;
+  for (let i = from; i < html.length; i++) {
+    const c = html[i];
+    if (c === '>') return { ...tag, attrs: html.slice(from, i), end: i + 1 };
+    if (value && (c === '"' || c === "'")) {
+      i = html.indexOf(c, i + 1);
+      if (i < 0) return tag;
+      value = false;
+    } else if (c === '=') value = true;
+    else if (!/\s/.test(c)) value = false;
+  }
+  return tag;
+}
+
 const ATTRIBUTE = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/g;
 
 function attributes(text: string): Map<string, string> {
@@ -106,13 +131,13 @@ const span = (v: string | undefined): number | undefined => {
   return Number.isInteger(n) && n > 1 && n <= 50 ? n : undefined;
 };
 
-/** Where an element that holds no markup ends: after its closing tag, or at the end. Each of the text is looked at once. */
-function rawEnd(html: string, from: number, tag: string): number {
-  const close = new RegExp(`</${tag}(?=[\\s/>])`, 'gi');
+/** Where an element that holds no markup ends: after its closing tag, or at the end. */
+function rawEnd(html: string, from: number, name: string): number {
+  const close = new RegExp(`</${name}(?=[\\s/>])`, 'gi');
   close.lastIndex = from;
   const m = close.exec(html);
-  const end = m ? html.indexOf('>', m.index) : -1;
-  return end < 0 ? html.length : end + 1;
+  const end = m ? tagAt(html, m.index)!.end : -1;
+  return end < 0 ? html.length : end;
 }
 
 /** A description's HTML as the tree the website shows, or null when it is too large or too deep to read whole. */
@@ -124,7 +149,6 @@ export function readDescription(html: unknown): DescriptionNode[] | null {
   const root: DescriptionNode[] = [];
   const open: Open[] = [];
   const into = () => (open.length ? open[open.length - 1].into : root);
-  const lastClose = html.lastIndexOf('>');
   let count = 0;
   let at = 0;
   const closeTo = (i: number) => void open.splice(i);
@@ -163,21 +187,21 @@ export function readDescription(html: unknown): DescriptionNode[] | null {
     }
     // Every angle bracket counts, a tag or not, so the work is bounded however the text is cut off.
     if (++count > MAX_ELEMENTS) return null;
-    const m = TAG.exec(html.slice(at, at + 4096));
-    if (!m) {
-      // A tag too long to read, such as a picture holding its own data: it goes, up to where it closes.
-      if (at < lastClose && /^<\/?[a-z]/i.test(html.slice(at, at + 3))) {
-        at = html.indexOf('>', at) + 1;
-        continue;
-      }
+    const tagged = tagAt(html, at);
+    if (!tagged) {
       // Not a tag: an angle bracket in the text. Nothing is rendered as HTML, so it shows as one.
       text('<');
       at++;
       continue;
     }
-    at += m[0].length;
-    const name = m[2].toLowerCase();
-    if (m[1]) {
+    if (tagged.end < 0) {
+      // Cut off: as a browser drops an unfinished tag, unless nothing after it could be one.
+      if (!html.includes('>', at)) text(decode(html.slice(at)));
+      break;
+    }
+    at = tagged.end;
+    const { name } = tagged;
+    if (tagged.closing) {
       const i = nearest([name]);
       if (i >= 0) closeTo(i);
       continue;
@@ -187,7 +211,8 @@ export function readDescription(html: unknown): DescriptionNode[] | null {
       continue;
     }
     if (DROP.has(name)) {
-      if (VOID.has(name) || m[3].trimEnd().endsWith('/')) continue;
+      // Only SVG and MathML elements can close themselves; a slash ending an unquoted value is the value's.
+      if (VOID.has(name) || ((name === 'svg' || name === 'math') && /(?:^|[\s"'])\/$/.test(tagged.attrs))) continue;
       if (open.length >= MAX_DEPTH) return null;
       open.push({ name, node: null, into: [], drop: true });
       continue;
@@ -205,7 +230,7 @@ export function readDescription(html: unknown): DescriptionNode[] | null {
       continue;
     }
     if (open.length >= MAX_DEPTH) return null;
-    const attrs = attributes(m[3]);
+    const attrs = attributes(tagged.attrs);
     let tag: string | undefined = Object.hasOwn(KEEP, name) ? KEEP[name] : undefined;
     const href = name === 'a' ? safeHref(attrs.get('href')) : null;
     // A link with no address the website opens, or inside another link, is its words.

@@ -89,7 +89,7 @@ describe('a view of a collection in the address', () => {
   it('sends nothing an address made up', () => {
     const params = new URLSearchParams('c.sort=cheapest&c.show=99999&c.filter=%7B%22query%22%3A1%7D&c.filter=nonsense&c.filter=%7B%22available%22%3Atrue%2C%22tag%22%3A%22x%22%7D');
     expect(readView(params, 'c', start)).toEqual({ sort: 'featured', filters: [], shown: MAX_SHOWN });
-    for (const bad of ['[]', '{"available":"yes"}', '{"price":{"min":-1}}', '{"price":{}}', '{"price":{"low":1}}', '{"tag":3}', '{"variantOption":{"name":"Size"}}', '{"constructor":{}}']) expect(readFilter(bad), bad).toBeNull();
+    for (const bad of ['[]', '{"available":"yes"}', '{"price":{"min":-1}}', '{"price":{}}', '{"price":{"low":1}}', '{"tag":3}', '{"variantOption":{"name":"Size"}}', '{"variantOption":{"name,value":"Size"}}', '{"constructor":{}}']) expect(readFilter(bad), bad).toBeNull();
     for (const good of ['{"available":false}', '{"price":{"max":30}}', '{"variantOption":{"name":"Size","value":"S"}}', '{"productMetafield":{"namespace":"a","key":"b","value":"c"}}']) expect(readFilter(good), good).toEqual(JSON.parse(good));
     // No more filters than a view can hold are read.
     const many = new URLSearchParams(Array.from({ length: MAX_FILTERS + 5 }, (_, i): [string, string] => ['c.filter', `{"tag":"t${i}"}`]));
@@ -124,12 +124,14 @@ describe('a merchant’s description', () => {
 
   it('keeps out of sight all of what it drops, whatever a comment or attribute in it says', () => {
     expect(show(readDescription('a<object><!-- </object> --><p title="</object>">x</p></object>b'))).toBe('ab');
+    for (const bad of ['<form action=/><a href="https://example.test/">x</a></form>', `<form title="${'A'.repeat(9000)}"><a href="https://example.test/">x</a></form>`, '<form title=">"><b>x</b></form>', '<script>1</script title=">">', '<svg/>']) expect(show(readDescription(`a${bad}b`)), bad.slice(0, 40)).toBe('ab');
   });
 
   it('is quick with markup cut off again and again', () => {
     const t = performance.now();
-    for (const piece of ['</script', '<object></object', '<svg><', '<p "', "<a '"]) readDescription(piece.repeat(Math.floor(199_000 / piece.length)));
-    expect(performance.now() - t).toBeLessThan(4000);
+    for (const piece of ['</script', '<object></object', '<svg><', '<p "', "<a '", '<a b="', `<${'a'.repeat(3500)}`]) readDescription(piece.repeat(Math.floor(199_000 / piece.length)));
+    expect(performance.now() - t).toBeLessThan(1500);
+    expect(readDescription('<br>'.repeat(10_001))).toBeNull();
   });
 
   it('keeps no attribute, and no address but a web, mail or phone one', () => {

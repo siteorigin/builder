@@ -101,7 +101,11 @@ export function storeRead(ask, { hold = false } = {}) {
 			q.read(control.signal).then(
 				(value) => {
 					if (control.signal.aborted) return;
-					if (value === null || value === undefined) return void (now = { ...NOTHING, status: 'none', key: asked });
+					// Gone from the store: what was read of it is not to come back.
+					if (value === null || value === undefined) {
+						kept.delete(asked);
+						return void (now = { ...NOTHING, status: 'none', key: asked });
+					}
 					keep(asked, value);
 					now = { ...NOTHING, status: 'ready', value, key: asked };
 				},
@@ -348,6 +352,7 @@ export function productGrid(props) {
 		},
 		/** The price range as a filter, or none. */
 		price(input) {
+			if (input && view.filters.includes(input)) return;
 			const rest = view.filters.filter((f) => !isPriceFilter(f));
 			if (!input || rest.length < MAX_FILTERS) change({ ...view, filters: input ? [...rest, input] : rest });
 		},
@@ -371,9 +376,9 @@ export function productGrid(props) {
 				list.put(next);
 				more = '';
 				const shown = Math.min(MAX_SHOWN, next.nodes.length);
-				// Kept as the list an address with this many names, so coming back shows it at once, in its place.
+				// The list an address with this many names, so coming back shows it at once, in its place, and an address with fewer its own.
 				keep(keyOf('collection', where, seen.sort, seen.filters, shown), next);
-				show({ ...seen, shown }, false);
+				show({ ...seen, shown });
 			} catch {
 				if (!mine.signal.aborted) more = 'error';
 			}
@@ -421,9 +426,10 @@ export function productSearch(props) {
 	let typed = $state('');
 	let query = $state('');
 	let timer;
+	const asQuery = (text) => text.trim().slice(0, 200);
 	const settle = (text) => {
 		clearTimeout(timer);
-		query = text.trim().slice(0, 200);
+		query = asQuery(text);
 	};
 	onDestroy(() => clearTimeout(timer));
 
@@ -455,7 +461,7 @@ export function productSearch(props) {
 			typed = text;
 			clearTimeout(timer);
 			// What was found for other words goes at once, and a search for them is dropped.
-			if (text.trim() !== query) query = '';
+			if (asQuery(text) !== query) query = '';
 			timer = setTimeout(() => settle(text), 250);
 		},
 		get query() {
