@@ -906,8 +906,10 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         ? { functions: Object.fromEntries(functions.map((fn) => [fn.name, fn.sha256])), functions_config: Object.fromEntries(functions.map((fn) => [fn.name, fn.config])) }
         : {};
       // Netlify finds a website's forms only while it processes a deployment, and only with form detection on, which is
-      // off for a new site (#2991): turned on first, before the target is asked about below.
+      // off for a new site (#2991): turned on first, once the target is known to be what it was, so a publish the author
+      // would be asked about changes nothing at Netlify. The target is asked about again below, after it.
       if (request.netlifyForms) {
+        await request.beforeLive?.();
         let on: boolean;
         try {
           on = await formDetection(token, request.siteId, base);
