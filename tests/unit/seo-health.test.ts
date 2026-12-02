@@ -8,7 +8,7 @@ import type { ProjectState } from '@shared/types';
 import type { SeoFinding } from '@shared/seo';
 import { SEO_PILLARS } from '@shared/seo';
 import { runSeoAudit } from '@engine/seo-audit';
-import { auditForHealth, seoCountsText, seoFilterCounts, seoPillarGroups, seoReadiness, seoSeverityChoices, SEO_PILLAR_NAMES } from '../../src/renderer/src/lib/seo-health';
+import { auditForHealth, seoCheckBeforePublishText, seoCountsText, seoFilterCounts, seoPillarGroups, seoReadiness, seoSeverityChoices, SEO_PILLAR_NAMES } from '../../src/renderer/src/lib/seo-health';
 import { copy, run, auditSite } from './fixtures/seo-site';
 
 /** A finding with only what these helpers read. */
@@ -142,5 +142,10 @@ describe('the readiness summary', () => {
     expect(seoCountsText([f('technical', 'error'), f('technical', 'warning'), f('content', 'warning'), f('content', 'info')])).toBe('1 problem, 2 warnings and 1 note');
     expect(seoCountsText([])).toBe('');
     expect(seoCountsText([f('technical', 'error'), f('social', 'error')])).toBe('2 problems');
+  });
+
+  it('words the check-before-publish line with a verb that agrees with the count', () => {
+    expect(seoCheckBeforePublishText([f('content', 'warning')])).toBe('Worth checking before you publish, as is 1 warning in Search & AI readiness.');
+    expect(seoCheckBeforePublishText([f('content', 'warning'), f('social', 'warning')])).toBe('Worth checking before you publish, as are 2 warnings in Search & AI readiness.');
   });
 });
