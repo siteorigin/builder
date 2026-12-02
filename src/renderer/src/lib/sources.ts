@@ -131,7 +131,7 @@ function valueExpression(kind: string, at: string): string {
     case 'richtext':
       return `helpers.richText.fromHtml(${at})`;
     case 'image':
-      return `helpers.image(${at}?.url, { alt: ${at}?.alt })`;
+      return `helpers.image(${at}?.url ?? ${at}, { alt: ${at}?.alt })`;
     case 'date':
       return `helpers.date(${at})`;
     default:
@@ -168,6 +168,10 @@ export function converterGroupings(collection: CollectionDoc): Array<{ key: stri
   return Object.entries(collection.taxonomies ?? {}).map(([key, t]) => ({ key, label: t.label || key, termIds: Object.keys(t.terms ?? {}) }));
 }
 
+/** A choice's options as a starter's comment says them: each as the exact text to give, the first few only, so a long list never fills the script. */
+const STARTER_OPTIONS = 8;
+const optionsText = (options: string[]) => options.slice(0, STARTER_OPTIONS).map((o) => JSON.stringify(o).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')).join(', ') + (options.length > STARTER_OPTIONS ? `, and ${options.length - STARTER_OPTIONS} more` : '');
+
 /** The `values` lines of a starter converter, commented out: one per custom field a sync fills in. */
 function valuesLines(fields: ConverterField[]): string[] {
   const synced = fields.filter((f) => !f.unsynced);
@@ -175,9 +179,9 @@ function valuesLines(fields: ConverterField[]): string[] {
   const lines = ['    // values: {'];
   for (const f of synced) {
     const at = read('item', f.key);
-    const about = `${oneLine(f.label)} (${FIELD_KIND_WORDS[f.type] ?? f.type}${f.options?.length ? `: ${f.options.map(oneLine).join(', ')}` : ''})`;
+    const about = `${oneLine(f.label)} (${FIELD_KIND_WORDS[f.type] ?? f.type}${f.options?.length ? `: ${optionsText(f.options)}` : ''})`;
     if (f.cells) {
-      lines.push(`    //   ${prop(f.key, `(${at} ?? []).map((row) => ({ // ${about}`)}`);
+      lines.push(`    //   ${prop(f.key, `(Array.isArray(${at}) ? ${at} : []).map((row) => ({ // ${about}`)}`);
       for (const c of f.cells) lines.push(`    //     ${prop(c.key, valueExpression(c.type, read('row', c.key)))}, // ${oneLine(c.label)} (${FIELD_KIND_WORDS[c.type] ?? c.type})`);
       lines.push(`    //   }))${CONVERTER_FORBIDDEN_NAMES.has(f.key) ? ']])' : ''},`);
     } else lines.push(`    //   ${prop(f.key, valueExpression(f.type, at))}, // ${about}`);
