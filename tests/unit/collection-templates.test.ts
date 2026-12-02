@@ -172,12 +172,12 @@ describe('entry fields', () => {
     expect(Object.hasOwn(fields, 'externalId')).toBe(false);
     expect(Object.hasOwn(rowFieldSchemas(c), 'externalId')).toBe(false);
     expect(entryFieldSchema(c, 'externalId')).toMatchObject({ type: 'string', label: 'External ID' });
-    const synced = { ...c, settings: { ...c.settings, sourceId: 'shop' }, entries: { ...c.entries, en_winter: { ...c.entries.en_winter, source: { sourceId: 'shop', externalId: 'prod_42', syncedAt: '2026-01-14T00:00:00Z', contentHash: 'abc' } } } };
+    const synced = { ...c, settings: { ...c.settings, sourceId: 'shop' }, entries: { ...c.entries, en_winter: { ...c.entries.en_winter, source: { sourceId: 'shop', externalId: ' prod_42 ', syncedAt: '2026-01-14T00:00:00Z', contentHash: 'abc' } } } };
     expect(Object.keys(entryFieldSchemas(synced)).indexOf('externalId')).toBe(Object.keys(entryFieldSchemas(synced)).indexOf('slug') + 1);
     expect(entryFieldSchemas(synced).externalId.required).toBeUndefined();
     expect(rowFieldSchemas(synced).externalId).toMatchObject({ type: 'string' });
-    expect(entryFieldValue({ ...read('en_winter'), collection: synced, entry: synced.entries.en_winter }, 'externalId')).toBe('prod_42');
-    expect(rowFieldValue(s, synced, synced.entries.en_winter, 'externalId')).toBe('prod_42');
+    expect(entryFieldValue({ ...read('en_winter'), collection: synced, entry: synced.entries.en_winter }, 'externalId')).toBe(' prod_42 ');
+    expect(rowFieldValue(s, synced, synced.entries.en_winter, 'externalId')).toBe(' prod_42 ');
     expect(rowFieldValue(s, synced, synced.entries.en_spring, 'externalId')).toBe('');
     expect(entryFieldValue(read('en_winter'), 'field.price')).toBe('Free');
     expect(entryFieldValue(read('en_spring'), 'field.price')).toBe('£10');
