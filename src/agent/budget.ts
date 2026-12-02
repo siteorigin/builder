@@ -27,9 +27,25 @@ const SUPERSEDED = 'superseded';
 export const MIN_OUTPUT_TOKENS = 1024;
 
 
+/** A picture's tokens, as the providers count them, the larger of the two: Anthropic by area, OpenAI by 512-pixel tile. */
+export function imageTokens(img: { width: number; height: number }): number {
+  const anthropic = Math.ceil((img.width * img.height) / 750);
+  let { width: w, height: h } = img;
+  const fit = Math.min(1, 2048 / Math.max(w, h));
+  w *= fit;
+  h *= fit;
+  const short = Math.min(w, h);
+  if (short > 768) {
+    w *= 768 / short;
+    h *= 768 / short;
+  }
+  const openai = 85 + 170 * Math.ceil(w / 512) * Math.ceil(h / 512);
+  return Math.max(anthropic, openai);
+}
+
 function itemTokens(item: CanonicalItem): number {
   if (item.kind === 'user') return estimateTokens(item.text);
-  if (item.kind === 'tool_result') return estimateTokens(item.content) + 8;
+  if (item.kind === 'tool_result') return estimateTokens(item.content) + 8 + (item.image ? imageTokens(item.image) : 0);
   // Replayed provider data (reasoning included) is what is really sent for this turn.
   if (item.providerData !== undefined) return estimateTokens(JSON.stringify(item.providerData));
   return estimateTokens(item.text) + item.toolCalls.reduce((n, c) => n + estimateTokens(c.arguments) + 8, 0);
@@ -346,6 +362,36 @@ export interface BudgetResult {
   maxOutputTokens: number;
 }
 
+/**
+ * Leave a result's picture out (#3273), in place, its result saying why in its `picture` field: the tokens it saves.
+ * The rest of the result, its measured design, stays as it is.
+ */
+export function dropPicture(item: CanonicalItem, why: string): number {
+  if (item.kind !== 'tool_result' || !item.image) return 0;
+  const before = itemTokens(item);
+  delete item.image;
+  const body = parse(item.content);
+  if (body && body.picture && typeof body.picture === 'object') item.content = JSON.stringify({ ...body, picture: { attached: false, why } });
+  return before - itemTokens(item);
+}
+
+/** A picture a later one replaced, as its result says once it is left out. */
+export const PICTURE_REPLACED = 'A later picture replaced this one: work from the measured design.';
+/** A picture left out so the request fits, as its result says. */
+export const PICTURE_TOO_LARGE = 'Left out so the request fits the context window: work from the measured design.';
+/** A picture the provider would not take, as its result says once it is left out. */
+export const PICTURE_REFUSED = 'The AI provider would not take the picture: work from the measured design.';
+
+/**
+ * Every picture results carry left out (#3273), after the provider refused a request as too long or would not take a
+ * picture: whether there was one to leave out, so the same step can be asked again without them.
+ */
+export function dropPictures(items: CanonicalItem[], why = PICTURE_TOO_LARGE): boolean {
+  let dropped = false;
+  for (const it of items) if (dropPicture(it, why) > 0) dropped = true;
+  return dropped;
+}
+
 /** Collapse what is safe to collapse, in place, and report where the request stands against the window. */
 export function applyContextBudget(
   items: CanonicalItem[],
@@ -369,6 +415,9 @@ export function applyContextBudget(
   const available = window - Math.min(maxOutputTokens, Math.floor(window / 4));
   let estimate = estimateRequestTokens(opts.system, opts.tools, items, opts.capabilities.toolCalling === 'constrained-json', !!opts.capabilities.sharedSchemas);
   let tombstoned = 0;
+  // Only the latest picture goes with the request (#3273): an earlier one is left out, its result saying so.
+  const pictured = items.filter((it) => it.kind === 'tool_result' && !!it.image);
+  for (const it of pictured.slice(0, -1)) estimate -= dropPicture(it, PICTURE_REPLACED);
 
   if (estimate > available * SOFT_LIMIT) {
     const argsByCall = new Map<string, Record<string, any>>();
@@ -470,6 +519,9 @@ export function applyContextBudget(
       }
     }
   }
+  // The latest picture goes before the request is said not to fit: its result's design is still there to work from.
+  const latest = pictured.at(-1);
+  if (latest && window - estimate < Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)) estimate -= dropPicture(latest, PICTURE_TOO_LARGE);
   // The compaction target leaves generous room; the hard limit is whether a useful answer still fits at all.
   const room = window - estimate;
   return { estimate, available, tombstoned, overflow: room < Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens), maxOutputTokens: Math.max(1, Math.min(maxOutputTokens, room)) };

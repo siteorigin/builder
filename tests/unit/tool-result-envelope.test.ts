@@ -40,6 +40,7 @@ import type { WebPageHost, WebPageRead } from '@agent/web-page-tool';
 import type { SiteMapRead } from '@agent/site-map-tool';
 import type { EndpointFile } from '@shared/endpoints';
 import { sourceConversionKey, sourceFingerprint } from '@shared/sources';
+import type { WebsitePageResult } from '@shared/website-design';
 
 /**
  * Tools a test adds to those a run is offered, so a guard behind them (a write in a question) can be reached, and every
@@ -150,10 +151,22 @@ interface Case {
   context?: Partial<ChatContext>;
 }
 
-/** A web page the author named (#3270), as the main process reads it: any other address is not found. */
+/**
+ * The web pages the author named (#3270): acme.com and kloof.example.com, as their requests write them. A named page is
+ * read as the main process reads it (any other is not found), and inspect_website may open it (#3273).
+ */
 const webPagesOf = (): WebPageHost => {
-  let named = false;
-  return { name: (text) => void (named ||= text.includes('https://acme.com/')), named: () => named, read: webPageOf, map: siteMapOf, grant: () => undefined };
+  const named = new Set<string>();
+  return {
+    name: (text) => {
+      for (const [url] of text.matchAll(/https:\/\/(?:acme\.com|kloof\.example\.com)\/?/g)) named.add(new URL(url).href);
+    },
+    named: () => named.size > 0,
+    allows: (url) => (URL.canParse(url) && named.has(new URL(url).href) ? new URL(url).href : null),
+    read: webPageOf,
+    map: siteMapOf,
+    grant: () => undefined
+  };
 };
 /** A site the author named (#3282), as the main process maps it: any other is not found. */
 const siteMapOf = async (url: string): Promise<SiteMapRead> =>
@@ -164,6 +177,16 @@ const webPageOf = async (url: string): Promise<WebPageRead> =>
   url === 'https://acme.com/'
     ? { ok: true, page: { url, status: 200, title: 'Acme', description: '', language: 'en', canonical: '', openGraph: {}, headings: [], navigation: [], links: [], images: [], stylesheets: [], fonts: [], text: 'Anvils.', cutShort: false } }
     : { ok: false, kind: 'failed', message: 'The site could not be found.' };
+/** A public page as inspect_website reads it (#3273), for the author's https://kloof.example.com. */
+const inspectedPage = (url: string): WebsitePageResult => ({
+  ok: true,
+  url,
+  status: 200,
+  design: { title: 'Kloof', page: { width: 1280, height: 2000, revealed: 2000 }, colors: { background: '#ffffff', text: '#222222', primary: '#e4572e', accent: null, links: null, palette: [] }, fonts: { loaded: [], body: 'Arial', headings: 'Arial' }, type: { body: null, headings: {} }, surfaces: [], buttons: [] },
+  picture: null,
+  notes: []
+});
+
 /** A text file attached to the request (#1925), for read_attached_file to read. */
 const NOTES_FILE = { id: 'tf_notes1', name: 'notes.md', text: '# Notes\n\nOpening hours: 9 to 5.' };
 
@@ -332,6 +355,7 @@ const CASES = {
   map_website: { where: 'ask', request: 'Which pages do https://acme.com/ and https://gone.com/ have?', ok: () => ({ url: 'https://acme.com/', exclude: ['/forums/'] }), fail: () => ({ url: 'https://gone.com/' }), code: 'VALIDATION_FAILED' },
   read_attached_file: { where: 'ask', context: { textFiles: [NOTES_FILE] }, ok: () => ({ fileId: NOTES_FILE.id }), fail: () => ({ fileId: 'tf_missing' }), code: 'INVALID_ARGUMENT' },
   // A file the author asked to save (#1926), made from a question as from an edit: JSON that does not parse is refused.
+  inspect_website: { where: 'ask', request: 'What colours does https://kloof.example.com use?', ok: () => ({ url: 'https://kloof.example.com' }), fail: () => ({ url: 'https://elsewhere.example.org' }), code: 'SCOPE_MISMATCH' },
   create_download: { where: 'ask', request: 'Export the pages as a JSON file I can download', ok: () => ({ filename: 'pages', format: 'json', content: '[{"title":"Home"}]' }), fail: () => ({ filename: 'pages', format: 'json', content: '[{"title":' }), code: 'INVALID_ARGUMENT' },
   save_version: { where: 'site', request: 'Save a version called Before launch', ok: () => ({ name: 'Before launch', when: 'now' }), fail: () => ({ name: '   ', when: 'now' }), code: 'INVALID_ARGUMENT' },
   list_versions: { where: 'ask', seed: (session) => session.saveVersion('Launch'), request: 'Which saved versions do I have?', ok: () => ({}), fail: () => ({ offset: -1 }), code: 'INVALID_ARGUMENT' },
@@ -496,6 +520,8 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     attachedFile: (id) => (id === NOTES_FILE.id ? NOTES_FILE : null),
     webPages: { read: webPageOf, room: () => 8000, took: () => undefined },
     siteMaps: { map: siteMapOf, grant: () => undefined, room: () => 8000, took: () => undefined },
+    // As a run whose author named https://kloof.example.com opens it, and refuses any other page.
+    inspectWebsite: async (url) => (new URL(url).hostname === 'kloof.example.com' ? { result: inspectedPage(url), seesPictures: false, compact: false } : { refused: `${url} is not a page the author named.` }),
     makeDownload: (f) => ({ ok: true, file: { id: 'gf_envelope', name: f.name, format: f.format, bytes: f.bytes } }),
     diagnostics: () => session.diagnostics(),
     apply: (operations, expectedRevision, label, key, grants) =>
@@ -706,6 +732,7 @@ function runner(session: ProjectSession, turns: Array<(req: CanonicalModelReques
     reviewEditions: async () => [],
     captureReviewEdition: async () => ({ ok: false, message: 'Review pages cannot be captured here.' }),
     notes: notesOf(session),
+    inspectWebsite: async (url) => inspectedPage(url),
     ...extra
   });
   const run = async (text: string, ctx: Partial<ChatContext> = {}) => {

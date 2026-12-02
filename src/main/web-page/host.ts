@@ -29,8 +29,11 @@ const keyOf = (u: URL): string => `${site(u)}${u.port && `:${u.port}`}${u.pathna
 const sameSite = (from: URL, to: URL): boolean => site(from) === site(to) && !(from.protocol === 'https:' && to.protocol === 'http:');
 
 const ADDRESS_END = '\\s"\'<>`\\\\|。，、；：！？）】」』”’';
-const SCHEMED = new RegExp(`\\bhttps?://[^${ADDRESS_END}]+`, 'gi');
-const BARE = new RegExp(`(?<![\\w@./:-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.){1,6}[a-z]{2,24})(?![\\w@-])([/?][^${ADDRESS_END}]*)?`, 'gi');
+/** An address with its scheme, or one between < and > as Markdown writes it (exactly, its last character included), in the order written. */
+const SCHEMED = new RegExp(`<(https?://[^${ADDRESS_END}]+)>|\\bhttps?://[^${ADDRESS_END}]+`, 'gi');
+// Never the end of a longer word: "bücher.de" names no "cher.de" (a letter of another script, as in "参考acme.com", ends a word).
+// ASCII letters alone, case and all: under Unicode case folding [a-z] would take the Kelvin sign for a k.
+const BARE = new RegExp(`(?<![\\p{Script=Latin}\\p{M}\\p{N}_@./:-])((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.){1,6}[a-zA-Z]{2,24})(?![\\p{Script=Latin}\\p{M}\\p{N}_@-])([/?][^${ADDRESS_END}]*)?`, 'gu');
 /** Endings that are also a kind of file: "notes.md" is no site, "www.notes.md" or "notes.md/about" is. */
 const FILE_ENDINGS = /\.(?:md|zip|mov|py|sh|rs|pl|ps|cc|so)$/i;
 
@@ -51,9 +54,9 @@ export function addressesIn(text: string): URL[] {
   const add = (address: string) => {
     if (address.length <= 2048 && URL.canParse(address)) out.push(new URL(address));
   };
-  const rest = text.replace(SCHEMED, (token) => {
+  const rest = text.replace(SCHEMED, (token, angled?: string) => {
     // "[acme](https://acme.com)" and "https://acme.com](…" end at the bracket.
-    add(trimmed(token.split('](')[0]));
+    add(angled ?? trimmed(token.split('](')[0]));
     return ' ';
   });
   for (const m of rest.matchAll(BARE)) {
@@ -85,6 +88,7 @@ export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptio
     allowed.add(href);
     if (first || !alias.has(keyOf(url))) alias.set(keyOf(url), href);
   };
+  const allows = (asked: URL): string | null => (allowed.has(exact(asked)) ? exact(asked) : (alias.get(keyOf(asked)) ?? null));
   return {
     name(text, earlier = false) {
       for (const url of addressesIn(text)) {
@@ -124,11 +128,12 @@ export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptio
     grant(urls) {
       for (const u of urls) if (mapped.has(u)) allow(new URL(u));
     },
+    allows: (address) => (URL.canParse(address) && /^https?:$/.test(new URL(address).protocol) ? allows(new URL(address)) : null),
     async read(address): Promise<WebPageRead> {
       if (!URL.canParse(address)) return { ok: false, kind: 'failed', message: 'That is not a web address. Send the whole address, starting with https:// or http://.' };
       const asked = new URL(address);
       if (asked.protocol !== 'http:' && asked.protocol !== 'https:') return { ok: false, kind: 'refused', message: 'Only http:// and https:// addresses can be read.' };
-      const href = allowed.has(exact(asked)) ? exact(asked) : alias.get(keyOf(asked));
+      const href = allows(asked);
       if (!href)
         return {
           ok: false,

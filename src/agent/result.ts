@@ -5,6 +5,7 @@
  */
 import type { EditorOpening, FieldLocation } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
+import type { ToolImage } from './types';
 
 export type { ToolError, ToolErrorCode };
 
@@ -29,6 +30,8 @@ interface Landed {
   results?: unknown[];
   /** A page measurement as the preview gave it, before it was cut to fit the result (inspect_layout). */
   report?: unknown;
+  /** A picture for a model that can see one (inspect_website), sent beside the result rather than in it. */
+  image?: ToolImage;
 }
 
 /**
