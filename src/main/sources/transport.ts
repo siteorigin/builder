@@ -125,7 +125,7 @@ export function createTransport(origin: string, signal: AbortSignal, doFetch: Fe
     if (!res || REDIRECTS.has(res.status)) throw new AdapterError('failed', 'the server redirects too often');
     // A part of a reply is never the whole of one.
     const type = res.headers.get('content-type') ?? '';
-    const errorReply = !!init.errorBody && res.status === 400 && /^application\/(?:[\w.+-]*\+)?json\b/i.test(type);
+    const errorReply = !!init.errorBody && res.status === 400 && /^application\/(?:[^;\s]*\+)?json\s*(?:;|$)/i.test(type);
     if ((!res.ok && !errorReply) || res.status === 206) {
       await res.body?.cancel().catch(() => undefined);
       throw res.status === 206 ? new AdapterError('failed', 'the server sent only part of a reply') : statusError(res.status);

@@ -226,6 +226,7 @@ describe('a GraphQL source', () => {
       const { query } = JSON.parse(req.body) as { query: string };
       if (query.includes('invalid')) return send(res, { errors: [{ message: 'Syntax Error: Expected Name' }] }, { 'content-type': 'application/graphql-response+json; charset=utf-8' }, 400);
       if (query.includes('empty')) return send(res, { data: null }, {}, 400);
+      if (query.includes('seq')) return send(res, { errors: [{ message: 'nope' }] }, { 'content-type': 'application/json-seq' }, 400);
       if (query.includes('html')) {
         res.writeHead(400, { 'content-type': 'text/html' });
         return res.end('<p>bad</p>');
@@ -236,6 +237,7 @@ describe('a GraphQL source', () => {
     expect(await ask('{ invalid }')).toMatchObject({ ok: false, code: 'failed', detail: 'the GraphQL server answered with an error: Syntax Error: Expected Name' });
     expect(await ask('{ empty }')).toMatchObject({ ok: false, code: 'failed', detail: 'the server answered 400' });
     expect(await ask('{ html }')).toMatchObject({ ok: false, code: 'failed', detail: 'the server answered 400' });
+    expect(await ask('{ seq }')).toMatchObject({ ok: false, code: 'failed', detail: 'the server answered 400' });
     expect(await ask('{ other }')).toMatchObject({ ok: false, code: 'auth', detail: 'the server answered 403' });
   });
 
