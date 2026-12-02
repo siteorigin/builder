@@ -1,6 +1,6 @@
 import './Toolbar.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, Ellipsis, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, Pencil, Radio, Redo2, SearchCheck, Settings, Settings2, ShieldCheck, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
+import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, Pencil, Radio, Redo2, SearchCheck, Settings, Settings2, ShieldCheck, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectDisplayName } from '@shared/project-name';
@@ -15,11 +15,12 @@ import { templateOwner } from '../lib/template-view';
 import { previewAddress, previewPlace } from '../lib/preview-place';
 import { ownerLabel } from '../lib/model';
 import { toolbarAnnouncement, useTransitionAnnouncement, type SaveStatus } from '../lib/announce';
-import { VIEWPORT_LIMITS, ZOOM_LEVELS, toolbarTier, TOOLBAR_PUBLISH_STATE_ROOM } from '../lib/layout';
+import { VIEWPORT_LIMITS, ZOOM_LEVELS, toolbarTier, TOOLBAR_PUBLISH_STATE_ROOM, TOOLBAR_SHARE_LABEL_ROOM } from '../lib/layout';
 import { useToolbarChrome } from '../lib/window-chrome';
 import { closeProject } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
 import { listedCollection, postShown } from '../lib/posts';
+import { runWriterHistory, writerHasTyping } from '../lib/post-draft';
 import { entryNoun, isArticleCollection } from '../lib/content';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { shortcutLabel } from '../lib/shortcut-keys';
@@ -61,6 +62,8 @@ export function Toolbar() {
   const pageId = useStore((s) => s.pageId);
   const viewport = useStore((s) => s.viewport);
   const zoom = useStore((s) => s.zoom);
+  // The scale Fit to window draws the page at (it depends on the canvas's width), which Zoom names.
+  const fitScale = useStore((s) => s.fitScale);
   const previewScheme = useStore((s) => s.previewScheme);
   const mode = useStore((s) => s.mode);
   // The Posts workspace in front: the toolbar names the post (or where its preview's visitor went), not the page under
@@ -80,7 +83,10 @@ export function Toolbar() {
   const sitePreviewAt = useStore(previewAddress);
   const pending = useStore((s) => s.pendingSave);
   const drafting = useStore((s) => s.drafting > 0);
+  // Read each time the drafts change (the counts above): whether the writer's text has typing not saved yet.
+  const writerTyped = useStore((s) => s.drafting) > 0 && writerHasTyping();
   const refused = useStore((s) => s.refusedDrafts > 0);
+  const refusedNote = useStore((s) => s.refusedNote);
   // The save state is about the author's work and the AI's changes; a read-only question has none.
   const runStatus = useStore(editRunStatus);
   const definitionMode = useStore((s) => s.definitionMode);
@@ -137,11 +143,12 @@ export function Toolbar() {
     setWidthDraft(String(useStore.getState().viewport));
   }, [covered]);
   const isMac = api.platform === 'darwin';
-  // In a narrow window the Edit and Preview labels go first, then Zoom and Preview colors move into a More menu, and
-  // narrower still (the editor zoomed in) the controls wrap onto rows under the names (Toolbar.css), so the page
-  // switcher, the preview controls, Undo, Redo and Export (or, for a guest, Leave session) always
-  // fit. A live session's wider controls take the labels sooner (#1342). Any session at all counts, starting and
-  // ending too, so the toolbar keeps one tier through a session rather than changing as its pill does.
+  // In a narrow window Share's word goes first, then the Edit and Preview glyphs (their words stay: which mode the
+  // canvas is in comes first), then Preview colors moves into Zoom's menu, and narrower still (the editor
+  // zoomed in) the controls wrap onto rows under the names (Toolbar.css), so the page switcher, the preview controls,
+  // Undo, Redo and Publish (or, for a guest, Leave session) always fit. A live session's wider controls step down
+  // sooner (#1342). Any session at all counts, starting and ending too, so the toolbar keeps one tier through a session
+  // rather than changing as its pill does.
   const hosting = useStore((s) => shownLive(s).phase !== 'idle');
   // The window's own chrome (the traffic lights, or the menu button and caption buttons) takes its room first (#1355).
   const windowWidth = useWindowWidth();
@@ -149,8 +156,10 @@ export function Toolbar() {
   const session = remoteShell ? 'guest' : hosting ? 'hosting' : 'local';
   const tier = toolbarTier(windowWidth, chrome, session);
   const roomForState = toolbarTier(windowWidth - TOOLBAR_PUBLISH_STATE_ROOM[session], chrome, session) === 'full';
-  // The overflow tier moves Zoom and Preview colors into More only when the site has both: More holding Zoom alone would
-  // hide the one control it saves room for, so Zoom then stays in the bar.
+  // An idle Share says its word only where the project and page names are already whole beside it.
+  const roomForShare = toolbarTier(windowWidth - TOOLBAR_SHARE_LABEL_ROOM[session], chrome, session) === 'full';
+  // The overflow tier puts Preview colors into Zoom's menu (More), on a site with a dark palette; the trigger still says
+  // the scale.
   const moreMenu = tier === 'overflow' && hasDarkPalette(snap?.state.tokens);
   // A tier change swaps Zoom and Preview colors for More (or back), and the canvas covered takes its controls away. A
   // menu open from one of them closes, and a keyboard user on the control that left (or in its menu) lands on the one
@@ -308,9 +317,9 @@ export function Toolbar() {
               : held
                 ? { kind: 'wait', icon: <Pencil />, text: 'Edit on hold', title: 'An edit you made is waiting for you. Review it below' }
                 : refused
-                  ? { kind: 'pending', icon: <Pencil />, text: 'Not saved', title: 'Some text is too long to save. Shorten it where it is marked, or press Escape there to put back the saved text.' }
+                  ? { kind: 'pending', icon: <Pencil />, text: 'Not saved', title: refusedNote ?? 'Some text is too long to save. Shorten it where it is marked, or press Escape there to put back the saved text.' }
                   : drafting
-                    ? { kind: 'pending', icon: <Pencil />, text: 'Unsaved change', title: 'Press Enter or click away to save this change' }
+                    ? { kind: 'pending', icon: <Pencil />, text: 'Unsaved change', title: workspace === 'write' && writerTyped ? 'Your text is saved as you pause typing' : 'Press Enter or click away to save this change' }
                     : pending
                       ? { kind: 'pending', icon: spin, text: 'Saving…', title: remoteShell ? 'Sending your change to the host' : 'Saving to this computer' }
                       : { kind: 'saved', icon: <Check />, text: 'Saved', title: remoteShell ? 'Your changes are saved on the host’s computer' : 'All changes are saved on this computer' };
@@ -333,7 +342,15 @@ export function Toolbar() {
   const projectName = projectDisplayName(state);
   const named = projectName === siteName ? projectName : `${projectName} (site name: ${siteName})`;
   // Named once for the tooltip and the button: what the next press undoes or redoes.
-  const undoName = snap.history.undoLabel ? `Undo ${snap.history.undoLabel}` : 'Undo';
+  // The post writer in front has no Undo and Redo of its own: these are its, run as it runs them (its text typed and not
+  // saved yet is saved first, as a step of its own, lib/post-draft), so Undo is there for that text too.
+  const writing = workspace === 'write';
+  const history = (action: 'undo' | 'redo') => (writing && runWriterHistory(action)) || projectHistory(action);
+  // Typing not saved yet is what Undo takes back first, and saving it ends what Redo could bring back.
+  const typed = writing && writerTyped;
+  const canUndo = snap.history.canUndo || typed;
+  const canRedo = snap.history.canRedo && !typed;
+  const undoName = typed ? 'Undo typing' : snap.history.undoLabel ? `Undo ${snap.history.undoLabel}` : 'Undo';
   const redoName = snap.history.redoLabel ? `Redo ${snap.history.redoLabel}` : 'Redo';
   const shown = workspace === 'write' || workspace === 'preview' ? postShown(state, workspace, post, postPreviewAt, listed, contentIndex) : null;
   const shownPage = shown?.kind === 'page' && Object.hasOwn(state.pages, shown.pageId) ? state.pages[shown.pageId] : null;
@@ -362,9 +379,13 @@ export function Toolbar() {
     ['dark', 'Dark colors', <Moon key="dark" />]
   ] as const;
   const schemeItems: MenuItem[] = SCHEMES.map(([id, label, icon]) => ({ label, icon, checked: previewScheme === id, onSelect: () => setState({ previewScheme: id }) }));
+  // What Zoom shows: the scale the canvas is drawn at, Fit's too (until the canvas has measured itself, just Fit).
+  const zoomText = zoom === 'fit' ? (fitScale !== null ? `${fitScale}%` : 'Fit') : `${Math.round(zoom * 100)}%`;
+  const zoomName = zoom === 'fit' ? `fit to window${fitScale !== null ? `, ${fitScale}%` : ''}` : `${Math.round(zoom * 100)}%`;
   const schemeLabel = SCHEMES.find(([id]) => id === previewScheme)![1];
   const zoomItems: MenuItem[] = [
-    { label: 'Fit to window', checked: zoom === 'fit', onSelect: () => setZoom('fit') },
+    // Fit's row says the scale it would draw at, so the choice is known before it is made.
+    { label: 'Fit to window', checked: zoom === 'fit', hint: fitScale !== null ? `${fitScale}%` : undefined, onSelect: () => setZoom('fit') },
     ...ZOOM_LEVELS.map((z) => ({ label: `${Math.round(z * 100)}%`, checked: zoom === z, onSelect: () => setZoom(z) }))
   ];
   const openSettings = () => setState({ modal: { kind: 'settings' } });
@@ -395,11 +416,12 @@ export function Toolbar() {
   // So are Zoom, Preview colors and More, whose choices follow the project and whether the canvas is covered.
   zoomRows.current = zoomItems;
   schemeRows.current = schemeItems;
-  // Covered, the canvas has none of them, and there is no More (#2887).
+  // Covered, the canvas has none of them, and there is no More (#2887). Its rows go without the palettes' glyphs, so both
+  // sections mark their choice in the same column.
   moreRows.current = [
     { heading: 'Zoom' },
     ...zoomItems,
-    ...(dualPalette ? [{ separator: true as const }, { heading: 'Preview colors' }, ...schemeItems] : [])
+    ...(dualPalette ? [{ separator: true as const }, { heading: 'Preview colors' }, ...schemeItems.map(({ icon: _icon, ...row }) => row)] : [])
   ];
   // The toolbar's left end reads App › Project › Page (#2888), each its own menu. The App menu (the mark) is this
   // computer's: its projects, live sessions it joins, and App settings. A guest in another computer's live session
@@ -625,39 +647,42 @@ export function Toolbar() {
                 </span>
               )}
             </label>
+            {/* The canvas's view options: its scale, and on a site with a dark palette, which palette it shows. */}
+            {!moreMenu && (
+              <Tooltip label="Zoom" state={zoom === 'fit' ? 'Fit to window' : undefined}>
+                <button className="btn btn-sm btn-ghost zoom-btn" {...menu.triggerProps('zoom')} aria-label={`Zoom: ${zoomName}`} onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}>
+                  <span>{zoomText}</span>
+                  <ChevronDown className="chev" aria-hidden="true" />
+                </button>
+              </Tooltip>
+            )}
             {dualPalette && !moreMenu && (
               <Tooltip label={`Preview colors: ${schemeLabel.toLowerCase()}`}>
-                <button className="icon-btn scheme-btn" {...menu.triggerProps('scheme')} aria-label={`Preview colors: ${schemeLabel.toLowerCase()}`} onClick={(e) => menu.openAt(e.currentTarget, () => schemeRows.current, 'Preview colors')}>
+                <button className="btn btn-sm btn-ghost scheme-btn" {...menu.triggerProps('scheme')} aria-label={`Preview colors: ${schemeLabel.toLowerCase()}`} onClick={(e) => menu.openAt(e.currentTarget, () => schemeRows.current, 'Preview colors')}>
                   {SCHEMES.find(([id]) => id === previewScheme)![2]}
+                  <ChevronDown className="chev" aria-hidden="true" />
                 </button>
               </Tooltip>
             )}
-            {!moreMenu && (
-              <Tooltip label="Zoom">
-                <button className="btn btn-sm btn-ghost zoom-btn" {...menu.triggerProps('zoom')} aria-label={`Zoom: ${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}`} onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}>
-                  <span>{zoom === 'fit' ? 'Fit' : `${Math.round(zoom * 100)}%`}</span>
-                  <ChevronDown size={12} aria-hidden="true" />
-                </button>
-              </Tooltip>
-            )}
-            {/* A narrow window keeps the canvas's Zoom and Preview colors in More, beside the controls they belong with. */}
+            {/* A narrow window puts Preview colors in Zoom's menu: the trigger still says the scale, and its menu holds both. */}
             {moreMenu && (
-              <Tooltip key="more" label="More" state={`Zoom (${zoom === 'fit' ? 'fit to window' : `${Math.round(zoom * 100)}%`}), preview colors (${schemeLabel.toLowerCase()})`}>
-                <button className="icon-btn toolbar-more" {...menu.triggerProps('more')} aria-label="More" onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'More')}>
-                  <Ellipsis />
+              <Tooltip key="more" label="Zoom and preview colors" state={zoom === 'fit' ? `Fit to window; preview colors: ${schemeLabel.toLowerCase()}` : `Preview colors: ${schemeLabel.toLowerCase()}`}>
+                <button className="btn btn-sm btn-ghost zoom-btn toolbar-more" {...menu.triggerProps('more')} aria-label={`Zoom: ${zoomName}; preview colors: ${schemeLabel.toLowerCase()}`} onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'Zoom and preview colors')}>
+                  <span>{zoomText}</span>
+                  <ChevronDown className="chev" aria-hidden="true" />
                 </button>
               </Tooltip>
             )}
             <div className="toolbar-divider" role="presentation" />
-            {/* Named by aria-label, so the buttons keep their names when a narrow window shows only the icons. */}
+            {/* Words at every width (which mode the canvas is in comes first); their glyphs only while there is room. */}
             <Segmented
               radio
               label="Mode"
               value={mode}
               onChange={setMode}
               options={[
-                { value: 'edit', icon: <MousePointer2 aria-hidden="true" />, label: tier === 'full' ? 'Edit' : undefined, name: 'Edit', tip: 'Click things on the page to select and change them' },
-                { value: 'preview', icon: <Eye aria-hidden="true" />, label: tier === 'full' ? 'Preview' : undefined, name: 'Preview', tip: definitionMode?.studio ? 'Use the component as a visitor would' : 'Use the site as a visitor would' }
+                { value: 'edit', icon: tier === 'full' ? <MousePointer2 aria-hidden="true" /> : undefined, label: 'Edit', name: 'Edit', tip: 'Click things on the page to select and change them' },
+                { value: 'preview', icon: tier === 'full' ? <Eye aria-hidden="true" /> : undefined, label: 'Preview', name: 'Preview', tip: definitionMode?.studio ? 'Use the component as a visitor would' : 'Use the site as a visitor would' }
               ]}
             />
           </>
@@ -665,13 +690,14 @@ export function Toolbar() {
       </div>
 
       <div className="toolbar-end">
-        <Tooltip label={undoName} shortcut="undo" state={snap.history.canUndo ? undefined : 'Nothing to undo'}>
-          <button className="icon-btn" disabled={!snap.history.canUndo} aria-label={undoName} onClick={() => projectHistory('undo')}>
+        <Tooltip label={undoName} shortcut="undo" state={canUndo ? undefined : 'Nothing to undo'}>
+          {/* Kept in the Tab order while there is nothing to undo, so its tooltip can say so. */}
+          <button className="icon-btn" aria-disabled={!canUndo || undefined} aria-label={undoName} onClick={() => canUndo && history('undo')}>
             <Undo2 />
           </button>
         </Tooltip>
-        <Tooltip label={redoName} shortcut="redo" state={snap.history.canRedo ? undefined : 'Nothing to redo'}>
-          <button className="icon-btn" disabled={!snap.history.canRedo} aria-label={redoName} onClick={() => projectHistory('redo')}>
+        <Tooltip label={redoName} shortcut="redo" state={canRedo ? undefined : 'Nothing to redo'}>
+          <button className="icon-btn" aria-disabled={!canRedo || undefined} aria-label={redoName} onClick={() => canRedo && history('redo')}>
             <Redo2 />
           </button>
         </Tooltip>
@@ -682,7 +708,7 @@ export function Toolbar() {
         ) : (
           <>
             {/* A live session of this project (#764): who is in it, who waits, and its link. */}
-            <ShareControl compact={tier !== 'full'} />
+            <ShareControl compact={!roomForShare} />
             {/* The bound target's state (#2649) and Publish, or once the project publishes to a host, Publish changes in one
                 click (#2650), which share a popover (#2898). */}
             <PublishControls keys={keys} unpublished={unpublished} unpublishedNote={unpublishedNote} compact={!roomForState} />

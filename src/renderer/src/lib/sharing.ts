@@ -3,7 +3,9 @@
  * sharing image it is, and the words that go with each case. All of it comes from `pageSharing`, which the
  * generator also writes the page's `<head>` from, so the preview can't show what the exported site doesn't carry.
  */
-import type { EntrySeo, PageDoc, PageSeo, ProjectState } from '@shared/types';
+import type { EntryDoc, EntrySeo, PageDoc, PageSeo, ProjectState } from '@shared/types';
+import { entryMetadata } from '@generator/seo-metadata';
+import { storedCanonical } from '@shared/seo';
 import { publicUrl } from '@shared/public-url';
 import { assetLabels } from '@shared/asset-order';
 import { pageSharing, type SharingImageSource } from '@shared/sharing';
@@ -104,4 +106,23 @@ export function seoSummary(seo: PageSeo | EntrySeo | undefined): string | undefi
   const hidden = noindex && siteSearch ? 'Hidden from all search' : noindex ? 'Not in search engines' : siteSearch ? 'Not in site search' : undefined;
   const parts = [own.socialImage ? 'Own sharing image' : undefined, own.canonical ? 'Own canonical URL' : undefined, hidden].filter(Boolean);
   return parts.length ? parts.join(' · ') : undefined;
+}
+
+/**
+ * What an entry's Search & sharing heading says while it is closed, in the writer: where it is kept out of search, then
+ * whose words search results show, then whose picture a shared link shows (its own, its featured image, the site's, or
+ * none), each as the exported page has it (generator/seo-metadata), so the heading is never blank and never promises
+ * what the website will not show.
+ */
+export function entrySeoSummary(state: ProjectState, collectionId: string, entry: Pick<EntryDoc, 'id' | 'seo'>): string {
+  const own: EntrySeo = entry.seo && typeof entry.seo === 'object' ? entry.seo : {};
+  const meta = entryMetadata(state, collectionId, entry.id);
+  const noindex = !!own.noindex;
+  const siteSearch = !!own.searchHidden;
+  const hidden = noindex && siteSearch ? 'Hidden from all search' : noindex ? 'Not in search engines' : siteSearch ? 'Not in site search' : undefined;
+  const ownText = (v: unknown) => typeof v === 'string' && !!v.trim();
+  const words = ownText(own.title) || ownText(own.description) ? 'Own search text' : 'Default search text';
+  const source = meta?.imageSource ?? 'none';
+  const image = !meta?.image ? 'No sharing image' : source === 'own' ? 'Own sharing image' : source === 'featured' ? 'Shared with its featured image' : 'Site’s sharing image';
+  return [hidden, storedCanonical(own.canonical) ? 'Own canonical URL' : undefined, words, image].filter(Boolean).join(' · ');
 }

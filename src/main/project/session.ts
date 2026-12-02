@@ -10,6 +10,7 @@ import { SCHEMA_VERSION } from '@shared/types';
 import { BRIEF_FILE, briefWriteRefusal, type BriefWriteGrant } from '@shared/brief';
 import { HANDOVER_FILE } from '@shared/handover-note';
 import { isTaskOp, TASKS_FILE, taskWriteRefusal, type TaskWriteGrant } from '@shared/tasks';
+import { isShopifyOp } from '@shared/shopify-setup';
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';
 import { deliveredArchives } from '@shared/archives';
@@ -50,6 +51,7 @@ import type { WriteFailure } from './save-error';
 import { EXTERNAL_SOURCE_REFUSED, HISTORY_LIMIT } from '@shared/api';
 import { CUSTOM_DIR, defFile, designCalled, GENERATED_DIR, generateManagedComponent, generateProject, GENERATOR_VERSION, packFileCopies, SERVER_HOOK_FILE, webMcpFormFile, type PackFileCopy } from '@generator/index';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
+import { importsStorefront } from '@generator/storefront';
 import type { ComponentImport } from '@engine/component-package';
 import { sendsFormMessages } from '@shared/form-contract';
 import { GenerationCache } from '@generator/cache';
@@ -74,6 +76,7 @@ import { endpointInventory } from './endpoints';
 import { endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, foreignDocument, foreignFormat, ProjectFormatError, readProject, shareUnchanged, sourceDocPath, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
 import { perf, timed } from '../perf';
+import { svelteCompiler } from '../lazy-packages';
 import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
 import { absent, handleStamp, hashFileAt, isMissing, lookAt, OPEN_READ, readFileAt, stampOf, statTrusted } from './stable-read';
 
@@ -140,6 +143,8 @@ const OBSOLETE_PAGE_MODULE_REASON = 'This page’s route module was edited outsi
 const OBSOLETE_VERCEL_REASON = 'This vercel.json was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Vercel would still follow its rules, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
 /** .htaccess, once the site is built as a Node.js server: it holds the not-found page as well as any redirects (#2643). */
 const OBSOLETE_HTACCESS_REASON = 'This .htaccess was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Apache would still follow its rules if the site went there as plain files. Restore it to remove it (your version is kept as a copy), or rename it.';
+/** Why a storefront's route module the website no longer has, edited outside the app, is in conflict (#3219). */
+const OBSOLETE_STORE_REASON = 'This route of the Shopify storefront was edited outside SiteOrigin Builder, and the website is now made another way, so a build would stop at what it imports. Restore it to remove it (your version is kept as a copy), or move it.';
 const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path) || isPageModule(path);
 const UNREADABLE_REASON = 'Generated file could not be read, so SiteOrigin Builder left it as it is. Check that it is a file you can open, then restore it.';
 
@@ -912,6 +917,32 @@ export interface SessionEvent {
 /** A canonical file changed on disk since the app last read or wrote it. */
 const MANIFEST = 'siteorigin.project.json';
 
+/**
+ * The manifest's fields saved outside History: how the working copy opens for editing (Content mode, #2403) and whether
+ * its writer updates the live site (#3069). A step is told apart from the manifest it left without them, and puts back
+ * a manifest that keeps them as they are now, so turning one on never stops an earlier rename being undone.
+ */
+const OUTSIDE_HISTORY = ['editingMode', 'publishPostsLive'] as const;
+const historyManifest = (text: string): Record<string, unknown> => {
+  const m = JSON.parse(text) as Record<string, unknown>;
+  for (const k of OUTSIDE_HISTORY) delete m[k];
+  return m;
+};
+/** Whether two JSON values are the same document, key order aside: a null is never an absent key. */
+const sameDocument = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameDocument(v, b[i]));
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => Object.hasOwn(b, k) && sameDocument((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+};
+/** The manifest text `text` with the fields saved outside History as `now` has them. */
+const manifestKeeping = (text: string, now: ProjectState['manifest']): string => {
+  const m = historyManifest(text);
+  for (const k of OUTSIDE_HISTORY) if (now[k] !== undefined) m[k] = now[k];
+  return toJson(m);
+};
+
 export class DiskConflictError extends Error {
   constructor(public path: string) {
     super(`${path} was changed outside SiteOrigin Builder. Your edit was not saved so the external change is kept.`);
@@ -974,7 +1005,7 @@ const CHANGED_SINCE_COMPARED = 'The file changed since you compared the versions
  */
 async function compileDesigns(defs: ComponentDefinition[], files: Map<string, string>, what = "can't be imported"): Promise<string | null> {
   if (!defs.length) return null;
-  const { compile } = await import('svelte/compiler');
+  const { compile } = svelteCompiler();
   for (const def of defs) {
     const source = files.get(defFile(def));
     if (source === undefined) return `“${def.name}” ${what}: its design could not be generated.`;
@@ -3758,6 +3789,7 @@ export class ProjectSession extends EventEmitter {
     // Remove files that are no longer generated, for good before the manifest stops claiming them.
     for (const path of new Set([...Object.keys(prev), ...Object.keys(inflight)])) {
       if (path in nextFiles) continue;
+      let store = false;
       const abs = safeJoin(this.dir, path);
       const variant = safeJoin(devRoot, path);
       await fs.rm(variant, { force: true });
@@ -3771,14 +3803,14 @@ export class ProjectSession extends EventEmitter {
         this.landing?.add(path);
         await removeEmptyDirs(dirname(abs), join(this.dir, 'src'));
         changedFiles.push(path);
-      } else if (diskHash !== null && claimedWhenObsolete(path) && (await fs.lstat(abs).then((st) => st.isFile(), () => false))) {
+      } else if (diskHash !== null && (claimedWhenObsolete(path) || (store = importsStorefront(path, (await readTextAt(abs))?.text ?? ''))) && (await fs.lstat(abs).then((st) => st.isFile(), () => false))) {
         // A file for AI agents or feed readers edited outside the app that the website no longer has (its page made a
         // draft or hidden from search engines, its copy turned off, its last post unpublished) would still publish its
         // words: it stays claimed, so neither export carries it unnoticed, and named, until it is restored (removed)
         // or moved away.
         nextFiles[path] = prev[path] ?? inflight[path];
         // So would redirect rules a host follows, even past a page given one of their addresses since.
-        this.conflicts.push({ path, reason: isRssPath(path) ? OBSOLETE_FEED_REASON : path === VERCEL_CONFIG_FILE ? OBSOLETE_VERCEL_REASON : path === HTACCESS_FILE ? OBSOLETE_HTACCESS_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : isPageModule(path) ? OBSOLETE_PAGE_MODULE_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
+        this.conflicts.push({ path, reason: isRssPath(path) ? OBSOLETE_FEED_REASON : path === VERCEL_CONFIG_FILE ? OBSOLETE_VERCEL_REASON : path === HTACCESS_FILE ? OBSOLETE_HTACCESS_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : store ? OBSOLETE_STORE_REASON : isPageModule(path) ? OBSOLETE_PAGE_MODULE_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
       }
     }
     await this.writeManifest(nextFiles);
@@ -3893,6 +3925,15 @@ export class ProjectSession extends EventEmitter {
     });
   }
 
+  /**
+   * Why a change to the documents would be refused now, ownership apart (which whileOwner sees to): a document in
+   * conflict, or a save that did not finish. Null when none is.
+   */
+  get documentsBlocked(): string | null {
+    if (this.pending.size) return 'Resolve the file conflicts in Project health before making more changes.';
+    return this.unsettled ? UNSETTLED : null;
+  }
+
   /** Writes are refused while the project is read-only or a project document is in conflict. */
   private async writeBlocked(): Promise<ApplyResult | null> {
     if (!(await this.stillOwner())) {
@@ -3910,7 +3951,7 @@ export class ProjectSession extends EventEmitter {
   private async restoreGeneratedLocked(path: string) {
     const content = await this.generatedContent(path);
     if (content === undefined) {
-      if (claimedWhenObsolete(path) && this.generated.files[path]) return this.retireGeneratedLocked(path);
+      if ((claimedWhenObsolete(path) || this.conflicts.some((c) => c.path === path && c.builderMissing)) && this.generated.files[path]) return this.retireGeneratedLocked(path);
       if (SITE_ICON_PATHS.includes(path)) throw new Error('The site’s icons could not be made just now, so it was not restored. Try again in a moment.');
       throw new Error('That file is no longer generated.');
     }
@@ -4122,6 +4163,28 @@ export class ProjectSession extends EventEmitter {
     });
   }
 
+  /**
+   * Turn on or off updating the live site when publishing posts (#3069), kept in the manifest as Content mode is:
+   * saved outside History, so no Undo changes it, and never while the AI works (its checkpoint holds the manifest).
+   */
+  setPublishPostsLive(on: boolean): Promise<ApplyResult> {
+    return this.serialize(async () => {
+      if (this.activeRun) return { ok: false, revision: this.revision, error: { code: 'BUSY', message: 'Stop the AI before changing how posts are published.', recoverable: true } };
+      const blocked = await this.writeBlocked();
+      if (blocked) return blocked;
+      if (!!this.state.manifest.publishPostsLive === on) return { ok: true, revision: this.revision };
+      const { publishPostsLive: _was, ...manifest } = this.state.manifest;
+      void _was;
+      try {
+        await this.persist({ ...this.state, manifest: on ? { ...manifest, publishPostsLive: true } : manifest }, { label: on ? 'Update the live site when publishing posts' : 'Stop updating the live site when publishing posts', history: false, source: 'user' });
+      } catch (e) {
+        if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
+        throw e;
+      }
+      return { ok: true, revision: this.revision };
+    });
+  }
+
   /** Commands run one at a time, each (unless it only reads) holding the lock generation's claim throughout. */
   private serialize<T>(fn: () => Promise<T>, writes = true): Promise<T> {
     const run = writes ? () => this.fenced(fn) : fn;
@@ -4323,6 +4386,9 @@ export class ProjectSession extends EventEmitter {
               : 'External sources can only be changed in the editor.';
         if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
       }
+      // So is the site's Shopify connection (#3218), saved only once Site settings > Shopify has tested the store.
+      if ((opts.source === 'ai' || opts.runId) && ops.some(isShopifyOp))
+        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'The site’s Shopify connection can only be changed in Site settings > Shopify.', recoverable: true } };
       // The assistant reaches a collection only through its collection and entry tools, and a layout only from a request
       // sent while it is open or through a whole-site run's layout tool: each grants exactly that batch (see
       // shared/collection-grant). Any other collection change
@@ -6520,6 +6586,29 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
+   * Whether the document at `path`, `cur` now, is the one a step left (`hash`) as History sees it: for the manifest,
+   * whatever the fields saved outside History (OUTSIDE_HISTORY) say.
+   */
+  private async sameInHistory(path: string, cur: string | undefined, hash: string | null): Promise<boolean> {
+    if (path !== MANIFEST_FILE || cur === undefined || hash === null) return false;
+    try {
+      return sameDocument(historyManifest(cur), historyManifest(await this.getBlob(hash)));
+    } catch {
+      return false;
+    }
+  }
+
+  /** A document a step puts back, `text`: the manifest keeps the fields saved outside History as they are now. */
+  private inHistoryNow(path: string, text: string): string {
+    if (path !== MANIFEST_FILE) return text;
+    try {
+      return manifestKeeping(text, this.state.manifest);
+    } catch {
+      return text;
+    }
+  }
+
+  /**
    * Move history to `to`, an undo position: restore the documents of every entry between it and the current one, as
    * one change however many entries that is. Each entry's documents must still be as it left them (once the entries
    * nearer the present are taken back, or the ones before it redone), or nothing changes. Only where it arrives is
@@ -6543,13 +6632,13 @@ export class ProjectSession extends EventEmitter {
       for (const [path, d] of Object.entries(entry.docs)) {
         const cur = docs.get(path);
         const curHash = cur === undefined ? null : sha(cur);
-        if (curHash !== d[expect])
+        if (curHash !== d[expect] && !(await this.sameInHistory(path, cur, d[expect])))
           return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} "${entry.label}" because ${path} has changed since.`, recoverable: false } };
       }
       for (const [path, d] of Object.entries(entry.docs)) {
         const blob = d[target];
         if (blob === null) docs.delete(path);
-        else docs.set(path, await this.getBlob(blob));
+        else docs.set(path, this.inHistoryNow(path, await this.getBlob(blob)));
       }
     }
     // The project files AI steps wrote besides their documents (#1974), from where the steps start to where they end.
@@ -7090,9 +7179,9 @@ export class ProjectSession extends EventEmitter {
       const cur = docs.get(path);
       // A page whose translation review alone was changed since (an edit of another version flagged it) is put back
       // all the same: its records are taken back one by one below.
-      if ((cur === undefined ? null : sha(cur)) !== d.after && !reviewOnlyChange(stepOf.get(path)?.after, now(path))) return refuse(`${this.docName(path)} has changed since.`);
+      if ((cur === undefined ? null : sha(cur)) !== d.after && !reviewOnlyChange(stepOf.get(path)?.after, now(path)) && !(await this.sameInHistory(path, cur, d.after))) return refuse(`${this.docName(path)} has changed since.`);
       if (d.before === null) docs.delete(path);
-      else docs.set(path, await this.getBlob(d.before));
+      else docs.set(path, this.inHistoryNow(path, await this.getBlob(d.before)));
     }
     // The same gates as an Undo (see travel): a project that could not be saved or opened again is never made.
     const restored = collectionsFromDocs([...docs].filter(([p]) => collectionPathOf(p)).map(([p, c]) => [p, JSON.parse(c)]));

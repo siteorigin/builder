@@ -1,4 +1,5 @@
-import { sep } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, sep } from 'node:path';
 
 export const PREVIEW_CLIENT_DIRECTORY = '/.svelte-kit/generated/dev/client/';
 
@@ -77,14 +78,25 @@ export async function waitForPreviewPage(
   address: string,
   route: string,
   request: typeof fetch = fetch,
-  timeoutMs = 20_000
+  timeoutMs = 20_000,
+  /**
+   * A server's first page can take a while to compile (#3264): `requestMs` is how long each request may take (the last
+   * one may run that long past `timeoutMs`), and once the server has answered at all, `answeredMs` is how long it then
+   * has to serve the page, so one that answers with an error is reported in that time rather than at `timeoutMs`.
+   */
+  { requestMs = 5000, answeredMs = timeoutMs }: { requestMs?: number; answeredMs?: number } = {}
 ): Promise<void> {
   const url = new URL(route, address);
-  const deadline = Date.now() + timeoutMs;
+  let deadline = Date.now() + timeoutMs;
+  let answered = false;
   let last = 'No response';
   do {
     try {
-      const response = await request(url, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(5000) });
+      const response = await request(url, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(requestMs) });
+      if (!answered) {
+        answered = true;
+        deadline = Math.min(deadline, Date.now() + answeredMs);
+      }
       const html = await response.text();
       const errorPage = /<title>\s*Error (?:404|500)\s*<\/title>/i.test(html);
       // A page whose code component threw while it rendered is served, with that component's note in its place, as a
@@ -102,4 +114,17 @@ export async function waitForPreviewPage(
     await new Promise((resolve) => setTimeout(resolve, 200));
   } while (true);
   throw new Error(`The preview could not serve ${route}: ${last}`);
+}
+
+/**
+ * What the canvas asks the preview for first when it shows the home page at `route`, as the browser names it: the root
+ * layout and the page, each a file in the preview's generated routes (`routesDir`) that exists. A route with a segment
+ * that could name another folder or be read as an escape (starting with a dot, or holding a backslash, `%`, `?` or `#`)
+ * gives only the layout: nothing outside those routes is ever named.
+ */
+export function homeClientModules(routesDir: string, route: string, exists: (file: string) => boolean = existsSync): string[] {
+  const segments = route.split('/').filter(Boolean);
+  const safe = segments.every((s) => !s.startsWith('.') && !/[\\%?#]/.test(s));
+  const files = ['+layout.svelte', ...(safe ? [[...segments, '+page.svelte'].join('/')] : [])];
+  return files.filter((file) => exists(join(routesDir, ...file.split('/')))).map((file) => `/src/routes/${file}`);
 }

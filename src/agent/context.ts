@@ -1,6 +1,7 @@
 import { axesOf, selectedVariants } from '@shared/variants';
 import { collectionEntryType } from '@shared/entry-structured-data';
 import { storedBrowse } from '@shared/collection-browse';
+import { archiveSortOf } from '@shared/archive-sort';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { agentDiscovery, oneLine } from '@shared/llms';
 import { toolOverrides, webMcpOn } from '@shared/webmcp';
@@ -488,6 +489,8 @@ export function projectSummary(state: ProjectState, revision: number) {
       name: state.site.name,
       description: state.site.description,
       language: state.site.language,
+      // The site's name and description in its other languages, by lower-case code (site.update siteText).
+      ...(state.site.siteText && typeof state.site.siteText === 'object' && Object.keys(state.site.siteText).length ? { siteText: state.site.siteText } : {}),
       // Which way its text runs, and whether that is the author's choice or follows the language.
       direction: { runs: siteDirection(state.site), automatic: state.site.direction !== 'ltr' && state.site.direction !== 'rtl' },
       // Whether pages with linked translations show visitors a language selector (site.update languageSelector).
@@ -645,6 +648,8 @@ export function collectionsSummary(state: ProjectState) {
         taxonomies,
         // The ready-made layout its index takes, when chosen (define_collection's archivePreset replaces it whole).
         ...(hasArchivePages(s) && s?.archivePreset ? { archivePreset: s.archivePreset } : {}),
+        // The field its index lists entries by, when chosen (define_collection's archiveSort; null goes back to its own order).
+        ...(hasArchivePages(s) && s && archiveSortOf(s) ? { archiveSort: s.archiveSort } : {}),
         // What visitors can do on its index and in the listings that browse it (define_collection's browse replaces it
         // whole), and whether the index's own design keeps it from the index: one with no loop over the page's entries.
         ...(s && storedBrowse(s) ? { browse: storedBrowse(s), ...(s.archiveTemplate && !archiveLoopIds(s.archiveTemplate).length ? { browseOff: "the index's own design has no loop over the page's entries" } : {}) } : {})
@@ -754,6 +759,9 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.overrides) base.styleOverrides = n.overrides;
       if (n.itemOverrides) base.itemStyleOverrides = n.itemOverrides;
       if (n.appear) base.appear = n.appear;
+      // A contact form's questions whose choices are a collection's entries (instance.setChoiceSource), by question ID:
+      // their own options wait unused while connected.
+      if (n.choiceSources && typeof n.choiceSources === 'object' && Object.keys(n.choiceSources).length) base.choiceSources = n.choiceSources;
       // A contact form's own WebMCP tool name and description (node.setContent webmcpToolName / webmcpToolDescription).
       const tool = toolOverrides(n);
       if (tool.toolName || tool.toolDescription) base.webmcp = Object.fromEntries(Object.entries(tool).filter(([, v]) => v));
@@ -1077,6 +1085,7 @@ export function propSchemaSummary(schema: Record<string, PropSchema>) {
     else if (s.type === 'object')
       out[k] = { type: 'object', label: s.label, fields: Object.fromEntries(Object.entries(s.fields).map(([f, fs]) => [f, propSignature(fs)])), note: 'Send only the fields to change; the others keep their values.' };
     else if (s.type === 'token') out[k] = { type: 'token', label: s.label, tokenGroup: s.tokenGroup, note: `The ID of a ${s.tokenGroup} token (read_project with sections ["tokens"] lists them).` };
+    else if (s.type === 'shopify') out[k] = { type: 'shopify', label: s.label, bindingKind: s.bindingKind, note: `A ${s.bindingKind} of the site's Shopify store, as { kind, connectionId, id, handle }, or null. Never make one up: copy one another placement holds, or leave it for the author to choose in the Inspector.` };
     else out[k] = { type: s.type, label: s.label };
     // A value the component cannot render without: never sent empty (see shared/required.ts).
     if (s.required) out[k] = { ...(out[k] as object), required: true, requires: requiredHint(s) };
@@ -1253,6 +1262,7 @@ function propType(s: PropSchema): string {
   if (s.type === 'list') return `list<${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}>${s.max ? ` max ${s.max}` : ''}${s.maxTopLevel !== undefined ? ` (top level max ${s.maxTopLevel})` : ''}`;
   if (s.type === 'object') return `object{${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}}`;
   if (s.type === 'token') return `token(${s.tokenGroup})`;
+  if (s.type === 'shopify') return `shopify(${s.bindingKind}), chosen by the author`;
   return s.type;
 }
 

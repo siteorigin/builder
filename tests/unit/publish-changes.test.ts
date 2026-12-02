@@ -27,6 +27,9 @@ const host = {
   releaseBinding: null as null | (() => void),
   /** A full site's variables on the host (#2526). */
   env: { ok: true, variables: [] } as unknown,
+  /** A static website's public variables on this computer (#3041), and the openings they were asked for. */
+  publicEnv: { ok: true, variables: [] } as unknown,
+  publicEnvReads: [] as string[],
   releaseEndpoints: null as null | (() => void),
   publishes: [] as HostingPublishRequest[],
   settle: null as null | ((r: HostingPublishResult) => void),
@@ -54,6 +57,7 @@ vi.stubGlobal('window', {
           else answer();
         }),
       hostingEnv: async () => host.env,
+      publicEnv: async (opening: string) => (host.publicEnvReads.push(opening), host.publicEnv instanceof Error ? Promise.reject(host.publicEnv) : host.publicEnv),
       hostingProductionUrl: async (bindingId: string) => (host.productionReads.push(bindingId), host.production),
       staticExportEndpoints: () =>
         new Promise((resolve) => {
@@ -87,7 +91,7 @@ type Stop = { at: string; kind: 'blocker' | 'review' };
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
 let store: { getState: () => Editor & Record<string, unknown>; setState: (p: Partial<Editor> | Record<string, unknown>) => void };
 let run: { hostingRunBusy: () => boolean; cancelHostingRun: () => void; releaseDialogRun: () => void; keepOutcome: (o: string, x: unknown, provider?: string) => void; keptOutcome: (o: string) => unknown; keptRefusal: (o: string) => unknown; heldGone: (bindingId: string | undefined) => Record<string, unknown> | null; settleHeldGone: (report: unknown, deleted: boolean, bindingId: string) => boolean; releaseHeldGone: (bindingId: string) => boolean };
-let changes: { publishChanges: () => void; publishesInOneClick: (s: unknown) => boolean; openPublishDialog: (f?: string) => void };
+let changes: { publishChanges: () => void; publishesInOneClick: (s: unknown) => boolean; openPublishDialog: (f?: string) => void; sayWebsiteChange: (text: string, opening: string) => void; updateLiveSite: (bindingId: string, opening: string) => void; liveUpdateTarget: (s: unknown) => { bindingId: string } | null; boundSite: (s: unknown) => string | null };
 let readiness: {
   publishStops: (f: Record<string, unknown>) => Stop[];
   publishStopsNow: (s: unknown, host?: string) => Stop[];
@@ -137,7 +141,7 @@ beforeEach(async () => {
   host.settle?.({ ok: false, code: 'failed', message: 'done', warnings: [] });
   await until(() => !run.hostingRunBusy());
   unsaved.problems = [];
-  Object.assign(host, { binding: BINDING, accounts: null, env: { ok: true, variables: [] }, holdBinding: false, releaseBinding: null, routes: [], hook: undefined, holdEndpoints: false, releaseEndpoints: null, publishes: [], settle: null, cancels: [], production: { ok: true, url: 'https://bookshop.netlify.app/' }, productionReads: [] });
+  Object.assign(host, { binding: BINDING, accounts: null, env: { ok: true, variables: [] }, publicEnv: { ok: true, variables: [] }, publicEnvReads: [], holdBinding: false, releaseBinding: null, routes: [], hook: undefined, holdEndpoints: false, releaseEndpoints: null, publishes: [], settle: null, cancels: [], production: { ok: true, url: 'https://bookshop.netlify.app/' }, productionReads: [] });
 });
 
 describe('the checks Publish changes and the dialog share', () => {
@@ -405,6 +409,35 @@ describe('Publish changes', () => {
     changes.publishChanges();
     await until(() => host.publishes.length === 1);
     expect(host.publishes[0]).toMatchObject({ mode: 'full', bindingId: BINDING.id });
+  });
+
+  it('reviews a static website’s public variables in the dialog first when this computer gives one no value, or can’t say (#3041)', async () => {
+    host.publicEnv = { ok: true, variables: [{ name: 'PUBLIC_MAP_KEY', local: true }, { name: 'PUBLIC_FEED_URL', local: false }] };
+    open(clean);
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'env' });
+    // Read for the project it publishes, once the edits were saved.
+    expect(host.publicEnvReads).toEqual([store.getState().snapshot.workspaceKey]);
+    host.publicEnv = { ok: false, message: '.env is too large to read here.' };
+    open(clean);
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'env' });
+    // Nor when the read itself fails.
+    host.publicEnv = new Error('The app is closing.');
+    open(clean);
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'env' });
+    expect(host.publishes).toHaveLength(0);
+    // Every one set on this computer: it publishes, and the host's variables are never asked for a static website.
+    host.publicEnv = { ok: true, variables: [{ name: 'PUBLIC_MAP_KEY', local: true }] };
+    host.env = { ok: true, variables: [{ name: 'API_KEY', host: false, local: false }] };
+    open(clean);
+    changes.publishChanges();
+    await until(() => host.publishes.length === 1);
+    expect(host.publishes[0]).toMatchObject({ mode: 'static', bindingId: BINDING.id });
   });
 
   it('checks the site in the dialog when the binding is not the one the toolbar names, or can’t be published to', async () => {
@@ -710,6 +743,114 @@ describe('Publish changes', () => {
   });
 });
 
+describe('Update live site from Content (#3068)', () => {
+  type Toasted = { id: number; text: string; kind: string; action?: { label: string; run: () => void; opening?: string } };
+  const toasts = () => store.getState().toasts as unknown as Toasted[];
+  const offer = () => toasts().find((t) => t.action?.label === 'Update live site');
+  const status = (bindingId = BINDING.id) => ({ state: 'changes', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: 'https://bookshop.netlify.app/', hostTarget: { bindingId, host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state: 'changes' } });
+  const fresh = (extra: Record<string, unknown> = {}) => {
+    open(clean, extra);
+    store.setState({ toasts: [], remote: { phase: 'idle', ended: null } });
+  };
+
+  it('names the bound site, and nothing without a host, in a read-only opening or for a live session’s guest', () => {
+    fresh();
+    expect(changes.boundSite(store.getState())).toBe('bookshop.netlify.app');
+    expect(changes.liveUpdateTarget(store.getState())?.bindingId).toBe(BINDING.id);
+    fresh({ publishStatus: { state: 'live', by: 'git', host: 'GitHub', site: 'me/site', address: 'https://github.com/me/site' } });
+    expect(changes.boundSite(store.getState())).toBeNull();
+    expect(changes.liveUpdateTarget(store.getState())).toBeNull();
+    fresh({ readOnly: { reason: 'Another window has this project open.', canUnlock: false } });
+    expect(changes.liveUpdateTarget(store.getState())).toBeNull();
+    fresh({ workspaceKey: 'remote:j1' });
+    store.setState({ remote: { phase: 'admitted', joinId: 'j1', role: 'collaborator' } });
+    expect(changes.liveUpdateTarget(store.getState())).toBeNull();
+  });
+
+  it('offers Update live site with a change to the website, publishing nothing until it is clicked, then publishes once', async () => {
+    fresh();
+    changes.sayWebsiteChange('Published: it is on the website once bookshop.netlify.app is updated.', 'w1');
+    const t = offer();
+    expect(t).toMatchObject({ text: 'Published: it is on the website once bookshop.netlify.app is updated.', action: { opening: 'w1' } });
+    await tick();
+    expect(host.publishes).toHaveLength(0);
+    expect(store.getState().hostingRun).toBeNull();
+    // It stays until it is used: no timer takes it down before it can be clicked.
+    await new Promise((r) => setTimeout(r, 4100));
+    expect(offer()?.id).toBe(t!.id);
+    t!.action!.run();
+    expect(store.getState().publishOpen).toBe('focus');
+    await until(() => host.publishes.length === 1);
+    expect(host.publishes[0]).toMatchObject({ bindingId: BINDING.id });
+    // Clicked again (a later notice) while it runs: the publish under way is shown, and none is started.
+    store.setState({ publishOpen: false });
+    changes.sayWebsiteChange('Moved to drafts: it comes off the website once bookshop.netlify.app is updated.', 'w1');
+    offer()!.action!.run();
+    expect(store.getState().publishOpen).toBe('focus');
+    await tick();
+    expect(host.publishes).toHaveLength(1);
+  }, 10_000);
+
+  it('keeps one offer at a time, and says a change plainly with no host to update', () => {
+    fresh();
+    changes.sayWebsiteChange('Published: one.', 'w1');
+    changes.sayWebsiteChange('Published: two.', 'w1');
+    expect(toasts().filter((t) => t.action?.label === 'Update live site').map((t) => t.text)).toEqual(['Published: two.']);
+    fresh({ publishStatus: null });
+    changes.sayWebsiteChange('Published: it is on the website from the next export.', 'w1');
+    expect(toasts()).toEqual([expect.objectContaining({ text: 'Published: it is on the website from the next export.', kind: 'success' })]);
+    expect(toasts()[0].action).toBeUndefined();
+    fresh({ readOnly: { reason: 'Another window has this project open.', canUnlock: false } });
+    changes.sayWebsiteChange('Published.', 'w1');
+    expect(offer()).toBeUndefined();
+  });
+
+  it('says nothing in another project than the one the change was made in', () => {
+    fresh();
+    changes.sayWebsiteChange('Published.', 'w0');
+    expect(toasts()).toEqual([]);
+  });
+
+  it('takes the offer down once the site is published, but not for the status from before the change', () => {
+    const at = (state: string) => store.setState({ snapshot: { ...store.getState().snapshot, publishStatus: { ...status(), hostTarget: { ...status().hostTarget, state } } } });
+    fresh();
+    at('live');
+    changes.sayWebsiteChange('Published.', 'w1');
+    // Up to date when offered: main has not yet said the change is waiting.
+    at('live');
+    expect(offer()).toBeDefined();
+    at('changes');
+    expect(offer()).toBeDefined();
+    at('live');
+    expect(offer()).toBeUndefined();
+  });
+
+  it('takes the offer down, publishing nothing, once the project is bound elsewhere, read-only or another is open', async () => {
+    for (const change of [
+      { publishStatus: status('hb_another000000000000000000') },
+      { readOnly: { reason: 'Another window has this project open.', canUnlock: false } },
+      { workspaceKey: 'w2' }
+    ]) {
+      fresh();
+      changes.sayWebsiteChange('Published.', 'w1');
+      const t = offer()!;
+      store.setState({ snapshot: { ...store.getState().snapshot, ...change } });
+      expect(offer()).toBeUndefined();
+      // Clicked all the same (a notice kept on screen a moment longer): it publishes nowhere.
+      t.action!.run();
+      await tick();
+      expect(store.getState().hostingRun).toBeNull();
+      expect(host.publishes).toHaveLength(0);
+    }
+    // Only to the site it was offered for.
+    fresh({ publishStatus: status('hb_another000000000000000000') });
+    changes.updateLiveSite(BINDING.id, 'w1');
+    fresh();
+    changes.updateLiveSite(BINDING.id, 'w2');
+    expect(store.getState().hostingRun).toBeNull();
+  });
+});
+
 describe('the toolbar’s main button (#2898)', () => {
   const target = (state: 'live' | 'changes' | 'never') => ({ bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state });
   let label: (status: unknown, running: boolean) => string;
@@ -742,11 +883,12 @@ describe('the toolbar’s main button (#2898)', () => {
     ['a Git repository alone', { state: 'live', by: 'git' }, false, 'Publish'],
     ['no host, a publish running', null, true, 'Publishing…'],
     ['a host with changes', { state: 'changes', by: 'host', hostTarget: target('changes') }, false, 'Publish changes'],
-    ['a host never published to', { state: 'never', by: 'host', hostTarget: target('never') }, false, 'Publish changes'],
-    ['a host with nothing to send', { state: 'live', by: 'host', hostTarget: target('live') }, false, 'Published'],
+    ['a host never published to', { state: 'never', by: 'host', hostTarget: target('never') }, false, 'Publish'],
+    // Nothing to send: no button, the state beside it is the control.
+    ['a host with nothing to send', { state: 'live', by: 'host', hostTarget: target('live') }, false, null],
     // The host's own state, whatever a Git repository published to since says (both ways).
     ['a host with changes, Git live since', { state: 'live', by: 'git', hostTarget: target('changes') }, false, 'Publish changes'],
-    ['a host up to date, Git published since with changes', { state: 'changes', by: 'git', hostTarget: target('live') }, false, 'Published'],
+    ['a host up to date, Git published since with changes', { state: 'changes', by: 'git', hostTarget: target('live') }, false, null],
     ['a host up to date, a publish running', { state: 'live', by: 'host', hostTarget: target('live') }, true, 'Publishing…'],
     ['a host with changes, a publish running', { state: 'changes', by: 'host', hostTarget: target('changes') }, true, 'Publishing…']
   ])('says what it does next for %s', (_, status, running, expected) => {

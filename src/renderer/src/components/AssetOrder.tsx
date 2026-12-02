@@ -1,5 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { ASSET_SORTS, isAssetSort, numberedSeries, type AssetSeries } from '@shared/asset-order';
 import type { AssetRecord } from '@shared/types';
 import { setAssetSort, useStore } from '../store';
@@ -56,16 +55,16 @@ export function useAssetSeries(images: readonly AssetRecord[], opening: unknown)
  * How images are ordered, and which numbered series to show when the library has any. Assets and the Inspector's
  * pickers show the same controls, and changing the order in one changes it in both.
  *
- * Each control is a labelled row on one grid (label, menu, a fixed column for Clear), so choosing or clearing a series
- * never moves the menus or the grid under the pointer. A series in force is drawn neutrally, never in the accent (blue
- * stays keyboard focus): the menu's value in full ink and semibold with the raised lift, and Clear beside it; with none
- * chosen, "All images" reads quieter, like an unset field. Options carry each series' whole name and its count in words,
+ * Each control is a labelled row on one grid (label, then a menu the whole width of the row), so choosing a series never
+ * moves the menus or the grid under the pointer, and the closed menu has the row to show the series' name. A series in
+ * force is drawn neutrally, never in the accent (blue stays keyboard focus): the menu's value in full ink and semibold
+ * with the raised lift; with none chosen, "All images" reads quieter, like an unset field, and choosing it again is how
+ * a series is cleared. Options carry each series' whole name and its count (in words in the closed menu's tooltip),
  * under a group heading that says what a series is, so the explanation is in the open menu where the choice is made.
  */
 export function AssetOrderControls({ series, value, onSeries }: { series: AssetSeries[]; value: string; onSeries: (key: string) => void }) {
   const sort = useStore((s) => s.assetSort);
   const chosen = series.find((s) => s.key === value);
-  const seriesRef = useRef<HTMLSelectElement>(null);
   const id = useId();
   return (
     <div className="asset-order">
@@ -86,34 +85,19 @@ export function AssetOrderControls({ series, value, onSeries }: { series: AssetS
           </label>
           {/* The whole name when the closed menu has to cut it. */}
           <Tooltip side="right" label={chosen ? `${chosen.label} · ${countWords(chosen.count)}` : undefined} clipped>
-          <select id={`${id}-series`} ref={seriesRef} className={`select sm asset-series${chosen ? ' active' : ''}`} value={value} onChange={(e) => onSeries(e.target.value)}>
-            {/* No series chosen shows every image, series or not. */}
+          <select id={`${id}-series`} className={`select sm asset-series${chosen ? ' active' : ''}`} value={value} onChange={(e) => onSeries(e.target.value)}>
+            {/* No series chosen shows every image, series or not; choosing it again clears a series. */}
             <option value="">All images</option>
             <optgroup label="Named alike apart from a number">
               {series.map((s) => (
-                // Whole names: the open menu sizes itself, and only the closed menu cuts (once, at its end).
+                // Whole names and a bare count, so the closed menu shows the name at the narrowest sidebar.
                 <option key={s.key} value={s.key}>
-                  {s.label} · {countWords(s.count)}
+                  {s.label} ({s.count})
                 </option>
               ))}
             </optgroup>
           </select>
           </Tooltip>
-          {chosen && (
-            <Tooltip side="right" label="Clear series">
-              <button
-                type="button"
-                className="icon-btn sm asset-series-clear"
-                aria-label="Clear series"
-                onClick={() => {
-                  onSeries('');
-                  seriesRef.current?.focus();
-                }}
-              >
-                <X />
-              </button>
-            </Tooltip>
-          )}
         </>
       )}
     </div>

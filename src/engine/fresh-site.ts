@@ -34,6 +34,8 @@ export function startFreshSite(state: ProjectState, name: string): string | null
   const named = carrySiteName(state, site.name, next);
   if (named) return named;
   site.name = next;
+  // The first client's name and description in the site's other languages go with its name.
+  delete site.siteText;
   delete site.baseUrl;
   delete site.identity;
   // Said of the publisher too, where the identity names no account.

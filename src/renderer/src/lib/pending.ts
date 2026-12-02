@@ -66,11 +66,12 @@ let deferred: Array<() => void> = [];
 let canvasCommit: (() => void) | null = null;
 
 /** Mark or clear an uncommitted edit. Returns whether anything changed. `note` says why it is still open, for a
- *  settle to report when the field is not on screen to say so itself; marking it again without one keeps it. A
- *  draft being typed that is then refused (too long to save) stays open and changes only by its note. */
-export function setDraft(key: string, on: boolean, note?: string): boolean {
+ *  settle to report when the field is not on screen to say so itself; marking it again without one keeps it, and
+ *  `null` clears it (the reason is gone, the draft still open). A draft being typed that is then refused (too long to
+ *  save) stays open and changes only by its note. */
+export function setDraft(key: string, on: boolean, note?: string | null): boolean {
   const before = notes.get(key);
-  if (!on) notes.delete(key);
+  if (!on || note === null) notes.delete(key);
   else if (note) notes.set(key, note);
   if (on === drafts.has(key)) {
     if (notes.get(key) === before) return false;
@@ -86,6 +87,8 @@ export function setDraft(key: string, on: boolean, note?: string): boolean {
 export const draftCount = () => drafts.size;
 /** Open drafts whose field refused its text and said why (too long to save), rather than ones still being typed. */
 export const refusedDraftCount = () => [...notes.keys()].filter((k) => drafts.has(k)).length;
+/** What the first such draft says about why it is still open (its field's words, or the post writer's note). */
+export const refusedDraftNote = (): string | undefined => [...notes].find(([k]) => drafts.has(k))?.[1];
 export const hasDraft = (key: string) => drafts.has(key);
 export function onDraftsChange(fn: () => void): () => void {
   draftListeners.add(fn);

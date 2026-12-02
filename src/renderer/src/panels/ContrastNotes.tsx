@@ -1,8 +1,10 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { CircleCheck, CircleHelp, TriangleAlert } from 'lucide-react';
+import { readableShade } from '@shared/palette';
 import { evaluatePairs, formatRatio, isFailing, pairsOf, relativeLuminance, suggestForeground, READABLE_TEXT_COLORS, type ContrastPair, type FailingPair, type ForegroundSuggestion, type PairResult } from '@shared/contrast';
 import type { TokenDef } from '@shared/types';
 import { resolveCssColor } from '../lib/color';
+import { Disclosure } from '../components/Disclosure';
 import { sayContrast, useTransitionAnnouncement } from '../lib/announce';
 
 /** The colour pairs a theme declares, read against the project's current colours, with what to offer for each that fails. */
@@ -70,7 +72,7 @@ function Verdict({ r }: { r: PairResult }) {
     <span className={`ss-verdict ${r.status}`}>
       {pass ? <CircleCheck aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
       <span className="ss-ratio">{formatRatio(r.ratio)}:1</span>
-      <span>{pass ? 'Readable' : `Needs ${r.min}:1`}</span>
+      <span>{pass ? (isOutlinePair(r.pair) ? 'Visible' : 'Readable') : `Needs ${r.min}:1`}</span>
     </span>
   );
 }
@@ -78,12 +80,17 @@ function Verdict({ r }: { r: PairResult }) {
 /** "is" or "are" for a pair's use, by its subject: "Button text on hover is", "Brand-colored links on cards are". */
 const verbFor = (use: string) => (/s$/i.test(use.split(/\s(?:on|in|over)\s/)[0].trim().split(/\s+/).pop() ?? '') ? 'are' : 'is');
 
+/** A line drawn round something (a focus outline, a border) rather than words: measured at 3:1, and shown as a ring. */
+const isOutlinePair = (p: ContrastPair) => (p.min ?? 4.5) < 4.5 && /outline|focus|border|ring/i.test(p.use);
+const hardTo = (p: ContrastPair) => (isOutlinePair(p) ? 'hard to see' : 'hard to read');
 const isLinkPair = (p: ContrastPair) => p.fg === 'color.brand' || /link/i.test(p.use);
-const sampleLabel = (p: ContrastPair) => (isLinkPair(p) ? 'Link' : /button/i.test(p.use) ? 'Button' : 'Text');
+const sampleLabel = (p: ContrastPair) => (isLinkPair(p) ? 'Link' : /button/i.test(p.use) ? (p.state === 'hover' ? 'Hover' : 'Button') : 'Text');
 
 /** The two colours of a pair as the site shows them, the word in the shape it takes there. Hatched when one of them cannot be known. */
 function Sample({ r }: { r: PairResult }) {
   if (r.status === 'unknown') return <span className="ss-sample none" aria-hidden="true" />;
+  // An outline is drawn as one, on the ground it sits on: a 3:1 check is about a line being seen, not words read.
+  if (isOutlinePair(r.pair)) return <span className="ss-sample ring" style={{ background: r.bg, boxShadow: `inset 0 0 0 4px ${r.bg}, inset 0 0 0 6px ${r.fg}, 0 0 0 1px var(--border-control)` }} aria-hidden="true" />;
   return (
     <span className={`ss-sample${isLinkPair(r.pair) ? ' link' : ''}`} style={{ background: r.bg, color: r.fg }} aria-hidden="true">
       {sampleLabel(r.pair)}
@@ -92,11 +99,11 @@ function Sample({ r }: { r: PairResult }) {
 }
 
 /** One pair as a row: a sample in its colours, what it colours, and how readable it is. */
-function PairRow({ r }: { r: PairResult }) {
+function PairRow({ r, use }: { r: PairResult; /** Shorter words for where it is, when the row already names the colour. */ use?: string }) {
   return (
     <li className={`ss-pair ${r.status}`}>
       <Sample r={r} />
-      <span className="ss-pair-use">{r.pair.use}</span>
+      <span className="ss-pair-use">{use ?? r.pair.use}</span>
       <Verdict r={r} />
     </li>
   );
@@ -242,6 +249,62 @@ function UseSuggestion({ model, s, onUse, onJump, own, instead, stays }: { model
   );
 }
 
+const shades = new WeakMap<ContrastModel, Map<string, ReturnType<typeof readableShade>>>();
+
+/** The nearest shade of a colour that reads everywhere it is used, as one undoable change; null when there is none. */
+export function shadeFor(model: ContrastModel, tokenId: string) {
+  let known = shades.get(model);
+  if (!known) shades.set(model, (known = new Map()));
+  if (!known.has(tokenId)) known.set(tokenId, readableShade(model.tokens, model.pairs, tokenId, resolveCssColor));
+  return known.get(tokenId) ?? null;
+}
+
+const useShade = (model: ContrastModel, tokenId: string) => useMemo(() => shadeFor(model, tokenId), [model, tokenId]);
+
+/** The colour a token's value comes from, following the colours it is set to follow. */
+function rootOf(model: ContrastModel, id: string): string {
+  const seen = new Set<string>();
+  for (let cur = id; ; ) {
+    const ref = refOf(model.tokens.find((t) => t.id === cur)?.value);
+    if (!ref || seen.has(ref)) return cur;
+    seen.add(cur);
+    cur = ref;
+  }
+}
+
+/**
+ * The colour whose nearest readable shade fixes a failing pair, when one does: of the pair's colours (followed to the
+ * ones they come from), the one that is part of the most failing pairs, so the brand is named over the text on it.
+ */
+export function shadeOwner(model: ContrastModel, r: PairResult): string | null {
+  const ids = [...new Set([r.pair.fg, ...bgTokens(r.pair)].map((id) => rootOf(model, id)))].filter((id) => shadeFor(model, id));
+  return ids.sort((a, b) => failingFor(model, b).length - failingFor(model, a).length)[0] ?? null;
+}
+
+/**
+ * The one-step fix for a colour that is hard to read: the nearest shade of it, in its own hue, that keeps every pair it
+ * is part of readable and spoils none that reads today. The button shows the shade and says which way it moves.
+ */
+function ShadeFix({ model, tokenId, shade, onUse, what, called, seen }: { model: ContrastModel; tokenId: string; shade: { value: string; darker: boolean }; onUse: UseSuggestionHandler; what: string; called?: string; seen?: boolean }) {
+  const id = useId();
+  const label = labelOf(model, tokenId);
+  const s: ForegroundSuggestion = { token: tokenId, value: shade.value, after: [], everyState: true, breaks: [] };
+  return (
+    <div className="ss-contrast-fix">
+      <p className="ss-contrast-note ss-contrast-lead" id={`${id}-why`}>
+        {called ? `A ${shade.darker ? 'darker' : 'lighter'} ${called}` : `A ${shade.darker ? 'darker' : 'lighter'} shade of ${label}`} makes {what} {seen ? 'easy to see' : 'readable'}.
+      </p>
+      <button type="button" className="btn btn-sm" aria-describedby={`${id}-why`} onClick={(e) => onUse(s, e.currentTarget)}>
+        <span className="ss-chip" style={{ background: shade.value }} aria-hidden="true" />
+        <span>
+          {shade.darker ? 'Darken' : 'Lighten'} {called ?? label}
+        </span>
+        <span className="ss-offer-value">{shade.value}</span>
+      </button>
+    </div>
+  );
+}
+
 const hasConsequence = (s: ForegroundSuggestion) => s.breaks.length > 0 || s.after.some(isFailing);
 
 /** Whether a token comes to a colour that can be measured, following the colours it links to. */
@@ -381,6 +444,7 @@ function offersFor(model: ContrastModel, results: PairResult[]): ForegroundSugge
  */
 export function ContrastFlags({ model, tokenId, onUse, onJump, onShowAll, expanded, controls }: { model: ContrastModel; tokenId: string; onUse: UseSuggestionHandler; onJump?: JumpToColor; onShowAll?: () => void; expanded?: boolean; controls?: string }) {
   const failing = failingFor(model, tokenId);
+  const shade = useShade(model, tokenId);
   // While the details are closed it opens them (a disclosure, so it says so); once open it only takes focus there.
   const showAll = onShowAll && (
     <>
@@ -429,6 +493,12 @@ export function ContrastFlags({ model, tokenId, onUse, onJump, onShowAll, expand
     const seen = worst.get(r.pair.group);
     worst.set(r.pair.group, { r: !seen || r.ratio < seen.r.ratio ? r : seen.r, others: seen ? seen.others + 1 : 0 });
   }
+  // Another colour's nearest shade fixes these (Brand, for the text on it): that row has the whole answer, so this
+  // one points there and offers nothing that would compete with it.
+  const owners = shade ? [] : failing.map((r) => shadeOwner(model, r));
+  const owned = !shade && owners.every((id) => id && id !== tokenId) ? [...new Set(owners as string[])] : [];
+  const settled = !!shade || owned.length > 0;
+  const worstAll = [...failing].sort((a, b) => a.ratio - b.ratio)[0];
   const offers = offersFor(model, failing);
   const own = offers.filter((s) => s.token === tokenId || !onJump);
   const elsewhere = offers.filter((s) => !own.includes(s));
@@ -436,24 +506,57 @@ export function ContrastFlags({ model, tokenId, onUse, onJump, onShowAll, expand
   const fixedOnlyByFg = [...new Set(failing.filter((r) => r.pair.fixable === false).map((r) => r.pair.group))];
   return (
     <div className="ss-contrast-flags">
-      <ul className="ss-pairs">
-        {[...worst.values()].map(({ r, others }) => (
-          <li key={r.pair.group} className="ss-flag">
+      {owned.length > 0 ? (
+        // Fixed on another row (Brand, for the text on it): one line, and the way there. The ratios are in the details.
+        <p className="ss-flag elsewhere">
+          <TriangleAlert aria-hidden="true" />
+          <span>
+            {worstAll.pair.use} {verbFor(worstAll.pair.use)} {hardTo(worstAll.pair)}. The fix is on <Names model={model} ids={owned} onJump={onJump} />.
+          </span>
+        </p>
+      ) : shade ? (
+        // This colour's own shade fixes all of it: one line for the problem, then the fix, then every pair on request.
+        <>
+          <p className="ss-flag">
             <TriangleAlert aria-hidden="true" />
             <span>
-              {r.pair.use} {verbFor(r.pair.use)} hard to read: <span className="ss-ratio">{formatRatio(r.ratio)}:1</span>, needs {r.min}:1.
-              {others > 0 && (
-                <span className="ss-flag-more">
-                  {' '}
-                  Also low in {others} other {others === 1 ? 'place' : 'places'}.
-                  {showAll}
-                </span>
+              {failing.length === 1 ? (
+                <>
+                  {worstAll.pair.use} {verbFor(worstAll.pair.use)} {hardTo(worstAll.pair)}: <span className="ss-ratio">{formatRatio(worstAll.ratio)}:1</span>, needs {worstAll.min}:1.
+                </>
+              ) : (
+                <>
+                  Hard to {[...worst.values()].every(({ r }) => isOutlinePair(r.pair)) ? 'see' : 'read'} in {failing.length} places. Worst: {lowerFirst(worstAll.pair.use)}, <span className="ss-ratio">{formatRatio(worstAll.ratio)}:1</span>.
+                </>
               )}
             </span>
-          </li>
-        ))}
-      </ul>
-      {fixedOnlyByFg.map((group) => {
+          </p>
+          <ShadeFix model={model} tokenId={tokenId} shade={shade} onUse={onUse} what={failing.length > 1 ? 'all of them' : 'it'} seen={[...worst.values()].every(({ r }) => isOutlinePair(r.pair))} />
+          {failing.length > 1 && onShowAll && <p className="ss-contrast-note ss-flag-all">{showAll}</p>}
+        </>
+      ) : (
+        <>
+          <ul className="ss-pairs">
+            {[...worst.values()].map(({ r, others }) => (
+              <li key={r.pair.group} className="ss-flag">
+                <TriangleAlert aria-hidden="true" />
+                <span>
+                  {r.pair.use} {verbFor(r.pair.use)} {hardTo(r.pair)}: <span className="ss-ratio">{formatRatio(r.ratio)}:1</span>, needs {r.min}:1.
+                  {others > 0 && (
+                    <span className="ss-flag-more">
+                      {' '}
+                      Also low in {others} other {others === 1 ? 'place' : 'places'}.
+                    </span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {/* Every pair, with its sample and ratio, is one link away: said once for the row, not on each line. */}
+          {failing.length > worst.size && onShowAll && <p className="ss-contrast-note ss-flag-all">{showAll}</p>}
+        </>
+      )}
+      {!settled && fixedOnlyByFg.map((group) => {
         const r = failing.find((x) => x.pair.group === group)!;
         const way = directionFor(model, group);
         if (r.pair.fg === tokenId) {
@@ -479,11 +582,11 @@ export function ContrastFlags({ model, tokenId, onUse, onJump, onShowAll, expand
           </p>
         );
       })}
-      {own.map((s) => (
+      {!settled && own.map((s) => (
         <UseSuggestion key={`${s.token}:${s.value}`} model={model} s={s} onUse={onUse} onJump={onJump} own={s.token === tokenId} />
       ))}
       {/* An offer lives on the row of the colour it sets; another colour's row points there rather than repeating it. */}
-      {elsewhere.map((s) => {
+      {!settled && elsewhere.map((s) => {
         const fixesAll = [...worst.values()].every(({ r }) => s.after.some((a) => a.pair.group === r.pair.group));
         return (
           <p key={`${s.token}:${s.value}`} className="ss-contrast-note">
@@ -492,7 +595,7 @@ export function ContrastFlags({ model, tokenId, onUse, onJump, onShowAll, expand
           </p>
         );
       })}
-      <ChangeInstead model={model} results={failing} onJump={onJump} self={tokenId} />
+      {!settled && <ChangeInstead model={model} results={failing} onJump={onJump} self={tokenId} />}
     </div>
   );
 }
@@ -503,6 +606,11 @@ export function ContrastDetail({ model, tokenId }: { model: ContrastModel; token
   const ids = new Set(pairsOf(model.pairs, tokenId, model.tokens).map((p) => p.id));
   const rows = model.results.filter((r) => ids.has(r.pair.id));
   if (!rows.length) return null;
+  // Under a colour's own row, "Keyboard focus outline on cards and panels" says the colour every time: when every pair
+  // starts with its name, each line keeps only where it is ("On cards and panels").
+  const name = labelOf(model, tokenId);
+  const own = rows.every((r) => r.pair.use.toLowerCase().startsWith(`${name.toLowerCase()} `));
+  const where = (r: PairResult) => (own ? r.pair.use.slice(name.length + 1).replace(/^./, (c) => c.toUpperCase()) : undefined);
   return (
     <div className="ss-contrast-block" tabIndex={-1} role="group" aria-labelledby={`${id}-label`}>
       <div className="ss-detail-label" id={`${id}-label`}>
@@ -510,7 +618,7 @@ export function ContrastDetail({ model, tokenId }: { model: ContrastModel; token
       </div>
       <ul className="ss-pairs">
         {rows.map((r) => (
-          <PairRow key={r.pair.id} r={r} />
+          <PairRow key={r.pair.id} r={r} use={where(r)} />
         ))}
       </ul>
     </div>
@@ -524,7 +632,12 @@ export function ContrastDetail({ model, tokenId }: { model: ContrastModel; token
  */
 export function BrandContrast({ model, onUse, onJump }: { model: ContrastModel; onUse: UseSuggestionHandler; onJump?: JumpToColor }) {
   const rows = BASICS_PAIR_IDS.map((id) => model.results.find((r) => r.pair.id === id)).filter((r): r is PairResult => !!r);
+  // The nearest shade of the brand that reads everywhere it is used: when there is one, it is the whole advice.
+  const shade = useShade(model, 'color.brand');
   if (!rows.length) return null;
+  // When the three shown here read but the brand still fails somewhere else, that place is shown too, so a fix is
+  // never offered under three passing rows with nothing named.
+  const extra = shade && rows.every((r) => r.status !== 'fail') ? failingFor(model, 'color.brand').filter((r) => !BASICS_PAIR_IDS.includes(r.pair.id)).sort((a, b) => a.ratio - b.ratio)[0] : undefined;
   const brandText = rows.find((r) => r.pair.fg === 'color.brand');
   // Brand-coloured text on the theme's other grounds (cards, alternate sections) is only in Colors; its worst cases are named here too.
   // Which way to move, and against which ground: meeting the target on the hardest ground keeps every other one readable.
@@ -539,14 +652,44 @@ export function BrandContrast({ model, onUse, onJump }: { model: ContrastModel; 
   const blind = [...new Set(unchecked.flatMap((r) => [r.pair.fg, ...bgTokens(r.pair)]).filter((id) => !measurable(model, id)))];
   const min = brandText && brandText.status !== 'unknown' ? brandText.min : 4.5;
   const notes = where.length > 0 || unchecked.length > 0 || offers.length > 0 || advice.some((r) => r.pair.fixable !== false && !model.offers.get(r.pair.id));
+  // All clear: the three samples on one line and one quiet verdict, the ratios a click away; a failure opens it all.
+  if (!shade && !notes && rows.every((r) => r.status === 'pass'))
+    return (
+      <div className="ss-contrast compact" role="group" aria-label="Brand color contrast">
+        <div className="ss-contrast-sum">
+          <span className="ss-contrast-samples">
+            {rows.map((r) => (
+              <Sample key={r.pair.id} r={r} />
+            ))}
+          </span>
+          <span className="ss-verdict pass">
+            <CircleCheck aria-hidden="true" />
+            <span>Buttons and links are readable</span>
+          </span>
+        </div>
+        <Disclosure className="ss-contrast-more" summary="Contrast ratios">
+          <ul className="ss-pairs">
+            {rows.map((r) => (
+              <PairRow key={r.pair.id} r={r} />
+            ))}
+          </ul>
+        </Disclosure>
+      </div>
+    );
   return (
     <div className="ss-contrast" role="group" aria-label="Brand color contrast">
       <ul className="ss-pairs">
         {rows.map((r) => (
           <PairRow key={r.pair.id} r={r} />
         ))}
+        {extra && <PairRow r={extra} />}
       </ul>
-      {notes && (
+      {shade && (
+        <div className="ss-contrast-advice">
+          <ShadeFix model={model} tokenId="color.brand" shade={shade} onUse={onUse} called="brand color" what="buttons and links" />
+        </div>
+      )}
+      {!shade && notes && (
         <div className="ss-contrast-advice">
           {where.length > 0 && (
             <p className="ss-contrast-note ss-contrast-lead">

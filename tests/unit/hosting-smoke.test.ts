@@ -79,7 +79,7 @@ describe('checking a full site at the host', () => {
     const failed = await smokeCheck({ url: 'https://harbour.vercel.app/', live: held, endpoints: [], signal: new AbortController().signal, fetch: stale.fetch, budgetMs: 0, backoffMs: [0] });
     expect(failed.status).toBe('failed');
     expect(failed.checks[0]).toEqual({ kind: 'page', result: 'failed', path: '/venue/', answer: 'another page' });
-    expect(smokeMessage(failed)).toContain('/venue/ answered with another page instead of the holding page');
+    expect(smokeMessage(failed)).toContain('/venue/ showed another page instead of the holding page');
   });
 
   it('expects HTTP 401 and the lock page at every address of a Password protected site whose host checks it (#2618)', async () => {
@@ -133,7 +133,7 @@ describe('checking a full site at the host', () => {
       { kind: 'page', result: 'failed', path: '/venue/', answer: 'HTTP 200' },
       { kind: 'not-found', result: 'failed', path: expect.any(String), answer: 'HTTP 404' }
     ]);
-    expect(smokeMessage(failed, true)).toContain('/venue/ answered HTTP 200 instead of HTTP 503 with Retry-After and the holding page; an address the site does not have answered HTTP 404 instead of HTTP 503 with Retry-After and the holding page');
+    expect(smokeMessage(failed, true)).toContain('/venue/ answered HTTP 200 instead of HTTP 503 with Retry-After and the holding page; an address the site doesn’t have answered HTTP 404 instead of HTTP 503 with Retry-After and the holding page');
     // A host's own 503 without Retry-After, or without the holding page, is no Maintenance answer either.
     const bare = site((path) => (path === '/venue/' ? new Response('<section class="so-holding">', { status: 503 }) : new Response('Service Unavailable', { status: 503, headers: { 'retry-after': '120', 'content-type': 'text/html' } })));
     const wrong = await smokeCheck({ url: 'https://harbour.workers.dev/', live: held, endpoints: [], unavailable: true, signal: new AbortController().signal, fetch: bare.fetch, ...fast });
@@ -175,7 +175,7 @@ describe('checking a full site at the host', () => {
     ]);
     expect(at.requests.filter((p) => p === '/venue/').length).toBeGreaterThan(1);
     expect(smokeMessage(smoke)).toBe(
-      'The new version is live at the host, but it does not answer as it should: /venue/ answered HTTP 502 instead of the page; an address the site does not have answered HTTP 200 instead of its not-found page (HTTP 404). Check the site at the host, then publish again.'
+      '/venue/ didn’t load (HTTP 502); an address the site doesn’t have answered HTTP 200 instead of its not-found page (HTTP 404) during the check. Open the live site. If it still isn’t right, check it at the host, then publish again.'
     );
   });
 
@@ -234,7 +234,7 @@ describe('checking a full site at the host', () => {
     // What answered before it was called off is kept; nothing is asked after.
     expect(smoke).toEqual({ status: 'interrupted', checks: [{ kind: 'page', result: 'passed', path: '/venue/' }] });
     expect(at.requests).toEqual(['/venue/']);
-    expect(smokeMessage(smoke)).toContain('closed before it could be checked');
+    expect(smokeMessage(smoke)).toContain('closed before the live site could be checked');
   });
 
   it('is kept on a receipt as the app writes it', () => {
@@ -267,7 +267,7 @@ describe('checking a full site at the host', () => {
     const smoke = await smokeCheck({ url: 'https://harbour.vercel.app/', live: live(), endpoints: [{ ...HELLO, route: long }], signal: new AbortController().signal, fetch: at.fetch, ...fast });
     expect(smoke.checks.find((c) => c.kind === 'endpoint')).toEqual({ kind: 'endpoint', result: 'failed', answer: 'HTTP 500' });
     expect(receiptOk({ url: 'https://harbour.vercel.app/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_1', digest: 'a'.repeat(64), kind: 'site', mode: 'full', smoke, forms: {} })).toBe(true);
-    expect(smokeMessage(smoke)).toContain('the API endpoint answered HTTP 500');
+    expect(smokeMessage(smoke)).toContain('The API endpoint answered HTTP 500');
   });
 });
 
@@ -305,7 +305,7 @@ describe('checking a Password protected site behind its host’s own protection 
   it('says a site that answers may be open to anyone, and one that doesn’t answer that nothing is known', async () => {
     const open = await check(page, 'netlify');
     expect(open.status).toBe('failed');
-    expect(smokeMessage(open, false, false, 'netlify')).toContain('it may be open to anyone');
+    expect(smokeMessage(open, false, false, 'netlify')).toContain('It may be open to anyone');
     expect(smokeMessage(open, false, false, 'netlify')).toContain('Asked without a password, /venue/ answered HTTP 200');
     const silent = await check(() => {
       throw new Error('offline');
@@ -333,7 +333,7 @@ describe('checking a static site on Netlify as a visitor (#2815)', () => {
       const failed = await smoke;
       expect(failed).toEqual({ status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/venue/', answer: 'a sign-in to the host' }] });
       const said = smokeMessage(failed, false, false, undefined, 'Netlify');
-      expect(said).toMatch(/visitors can’t see it: Netlify asks them to sign in instead of showing the website/);
+      expect(said).toMatch(/Visitors can’t see it: Netlify asks them to sign in instead of showing the website/);
       expect(said).toMatch(/private to your Netlify team/);
       expect(said).toMatch(/Who can see it/);
       expect(said).not.toMatch(/is live/);
@@ -358,7 +358,7 @@ describe('checking a static site on Netlify as a visitor (#2815)', () => {
     const { smoke } = ask(() => new Response('', { status: 500 }));
     const failed = await smoke;
     expect(failed.checks).toEqual([{ kind: 'page', result: 'failed', path: '/venue/', answer: 'HTTP 500' }]);
-    expect(smokeMessage(failed, false, false, undefined, 'Netlify')).toContain('/venue/ answered HTTP 500 instead of the page');
+    expect(smokeMessage(failed, false, false, undefined, 'Netlify')).toContain('/venue/ didn’t load (HTTP 500)');
     // A redirect elsewhere than the host's sign-in is no sign-in.
     const moved = await ask(() => new Response(null, { status: 302, headers: { location: 'https://app.netlify.com/teams/harbour' } })).smoke;
     expect(moved.checks[0].answer).toBe('HTTP 302');

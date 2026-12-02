@@ -8,6 +8,7 @@ import { sha256Hex } from './sha256';
 import { COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES, isImportedFile } from './types';
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
+import { QUERY_OPERATORS } from './collection-query';
 import { CANONICAL_URL_MAX } from './seo';
 import { HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, SITE_VISIBILITY_MODES, type SiteVisibilityMode } from './site-visibility';
 import { NOT_FOUND_LIMITS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, VISITOR_TEXT_MAX, visitorTextLimit } from './visitor-text';
@@ -22,6 +23,7 @@ import { ENTRY_STRUCTURED_TYPES, ENTRY_TYPE_FACTS, MAPPED_TYPES } from './entry-
 import { GLOBAL_CSS_MAX, HEAD_CODE_MAX } from './site-code';
 import { integration, type IntegrationId } from './integrations';
 import { VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES } from './site-verification';
+import { MAX_CACHE_SECONDS } from './storefront/cache';
 import { TASK_ID, TASK_NOTE, TASK_TARGET, TASK_TITLE } from './tasks';
 
 /**
@@ -41,7 +43,7 @@ function integrationOp(id: IntegrationId, describe: Record<string, string>) {
  * Tool schemas and runtime validators are both derived from these definitions.
  */
 /** What rich text accepts, for models writing a value. */
-const RICH_TEXT_VALUE = 'For richtext: a string or string[] with **bold**, *italic*, [label](/route/ or URL; entry:<entryId> for a collection entry page, collection:<collectionId>/<grouping>/<termId> for a category or tag archive) (a URL may end with "new tab", "rel=nofollow,sponsored,ugc" or both: [label](https://… "new tab rel=sponsored")), and line prefixes "- ", "1. ", "- [x] ", "### ", "#### ", "> ". Each line is a block; a line ending in \\ continues the same block after a line break (an address).';
+const RICH_TEXT_VALUE = 'For richtext: a string or string[] with **bold**, *italic*, [label](/route/ or URL; entry:<entryId> for a collection entry page, collection:<collectionId>/<grouping>/<termId> for a category or tag archive, /rss.xml for the site\'s RSS feed) (a URL may end with "new tab", "rel=nofollow,sponsored,ugc" or both: [label](https://… "new tab rel=sponsored")), and line prefixes "- ", "1. ", "- [x] ", "### ", "#### ", "> ". Each line is a block; a line ending in \\ continues the same block after a line break (an address).';
 /** What a table property accepts, for models writing a whole table. */
 const TABLE_VALUE = 'For table: { "columns": ["Day", "Workshop"], "rows": [["Monday", "Clay basics"]] }; to change one cell, row or column use instance.editTable.';
 
@@ -61,6 +63,9 @@ const owner = z
     id: z.string().describe('Page ID, "header" or "footer" for the shell, a component definition ID, or (for a template or archive) the collection ID.')
   })
   .describe('Owner document of the node.');
+
+/** A product or collection of a Shopify store, as a component keeps it (shared/shopify/connection.ts, checked as it lands). */
+const SHOPIFY_BINDING = z.object({ kind: z.enum(['product', 'collection']), connectionId: z.string().max(40), id: z.string().max(300), handle: z.string().max(255) }).strict();
 
 /** One use of a library image (ImageUseTarget): list items are reached by their ID, never by position. */
 const USE_PATH = z.array(z.string().min(1)).min(1).max(64);
@@ -145,8 +150,8 @@ const uiStateDecl = z.object({
 export const DIVIDER_SHAPE_TEXT =
   'How the divider is drawn: "line" (default) is a plain rule, which screen readers announce as a separator. The others are decorative rules inside content, drawn in the divider\'s text color (its "color" style) and hidden from screen readers: "wave" a fine wavy line, "angle" a fine zigzag line, "icon" a hairline either side of an icon. None is a full-width edge between two sections.';
 const link = z.object({
-  type: z.enum(['none', 'page', 'url', 'email', 'tel', 'anchor', 'document', 'collection', 'entry']),
-  target: z.string().describe('Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, a collection ID for a link to that collection\'s index (such as the blog\'s list of posts), or an entry ID.'),
+  type: z.enum(['none', 'page', 'url', 'email', 'tel', 'anchor', 'document', 'collection', 'entry', 'feed', 'storefront']),
+  target: z.string().describe('Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, a collection ID for a link to that collection\'s index (such as the blog\'s list of posts), an entry ID, "/rss.xml" for a feed link to the site\'s RSS feed, or, on a site connected to a Shopify store, "shop", "search", "cart", "products/<handle>" or "collections/<handle>" for a storefront link.'),
   anchor: z.string().optional(),
   query: z.string().optional(),
   newTab: z.boolean().optional(),
@@ -291,6 +296,29 @@ const IMAGE_EDIT = z.object({
 const COLLECTION_QUERY_TEXT =
   '{ collectionId, where?, sort?, limit?, offset?, excludeCurrent? }: collectionId names the collection ("$current" in a collection\'s layout or archive layout is its own); where is a list of { field, op, value } clauses all entries must pass (op eq, ne, in, contains, gt, gte, lt, lte or exists; fields as bindings name them: title, publishedAt, terms.<grouping>, field.<name>...); sort a list of { field, direction? } ("entryOrder" is the editorial order); drafts are always left out.';
 
+/** A form question's collection query as a closed shape: a misspelt key is refused rather than dropped (see shared/form-choice-sources.ts). */
+const QUERY_SCALAR = z.union([z.string(), z.number(), z.boolean()]);
+const CHOICE_QUERY = z
+  .object({
+    collectionId: z.string().min(1).describe('The collection whose entries become choices.'),
+    where: z
+      .array(
+        z
+          .object({
+            field: z.string().min(1).describe('title, slug, publishedAt, terms.<grouping> (a term by name or ID), field.<name>...'),
+            op: z.enum(QUERY_OPERATORS),
+            value: z.union([QUERY_SCALAR, z.array(QUERY_SCALAR)]).optional().describe('A list for in; true or false for exists (default true); one value for the rest. A date is YYYY-MM-DD.')
+          })
+          .strict()
+      )
+      .optional()
+      .describe('Filters every entry must pass, such as { "field": "field.availability", "op": "eq", "value": "Open" }.'),
+    sort: z.array(z.object({ field: z.string().min(1).describe('A field, or "entryOrder" for the collection\'s own order.'), direction: z.enum(['asc', 'desc']).optional() }).strict()).optional(),
+    limit: z.number().int().min(0).optional(),
+    offset: z.number().int().min(0).optional()
+  })
+  .strict();
+
 /** A collection list's visitor browsing (see ListConnection.browse), beside its query and never part of it. */
 const BROWSE_LIST = z
   .literal(true)
@@ -344,6 +372,16 @@ export const COLLECTION_ARCHIVE_PRESET = z
   .optional()
   .describe(
     `${ARCHIVE_PRESET_TEXT} Choosing a layout for an index with a layout of its own needs archiveTemplate: null in the same change.`
+  );
+
+/** How a collection's index and term archives order its entries (shared/archive-sort.ts), as collection changes take it. */
+export const COLLECTION_ARCHIVE_SORT = z
+  .object({ field: z.string().max(80), direction: z.enum(['asc', 'desc']) })
+  .strict()
+  .nullable()
+  .optional()
+  .describe(
+    'The field its index and category and tag archives list its published entries by, whichever layout the index shows: title, publishedAt, or field.<name> of a string, number or date field, with direction "asc" (A to Z, smallest or earliest first) or "desc". Entries without a value go last; ties keep the collection\'s own order. A new or edited entry takes its place by its value. null goes back to the collection\'s own order (its manual order, else newest first).'
   );
 
 const COLLECTION_SETTINGS = {
@@ -415,6 +453,7 @@ const COLLECTION_SETTINGS = {
     .describe(
       'Controls every page of its index gives visitors, working in their browser over every published entry (with the ready-made cards, or in its own design\'s loops over the page\'s entries): search (its titles and excerpts, the facts a record\'s ready-made card shows, and the options of its choice filters), filters (terms.<grouping> or field.<name> of an enum, reference, boolean or number field: pick terms, options or the entries named, yes or no, or a number range) and sort (title, publishedAt, or field.<name> of a string, number or date field: both directions each). Replaces the whole setting; null removes it.'
     ),
+  archiveSort: COLLECTION_ARCHIVE_SORT,
   structuredData: COLLECTION_STRUCTURED_DATA,
   cardFields: COLLECTION_CARD_FIELDS
 };
@@ -795,6 +834,26 @@ export const OPERATION_SCHEMAS = {
         .describe('null disconnects it: the placement shows its own items again, as it kept them.')
     })
     .describe("Show a collection's entries in a placed section's list (a Team grid's people from a Team collection), each entry one item, instead of the items it holds itself."),
+  'instance.setChoiceSource': z
+    .object({
+      type: z.literal('instance.setChoiceSource'),
+      owner,
+      nodeId: z.string().describe('Contact form instance node ID.'),
+      itemId: z.string().describe('The ID of the question (an item of its "fields" list) whose choices to set: a dropdown ("select") or single choice ("choice").'),
+      source: z
+        .object({
+          query: CHOICE_QUERY.optional().describe('Which entries become choices, in the collection\'s order unless it sorts them. Drafts are always left out. Needed to connect a question; left out, a connected one keeps its query.'),
+          labelField: z.string().optional().describe('The entry field each choice shows and is sent as: "title" (the default), "slug" or "field.<name>" of a text, choice, number or date field. Left out, a connected question keeps its own.'),
+          extras: z
+            .array(z.union([z.string(), z.object({ id: z.string().optional(), label: z.string(), value: z.string().optional() }).strict()]))
+            .optional()
+            .describe('The question\'s own choices, offered after the entries, such as ["Help me choose"]. Send the saved ones with their ids, so earlier answers keep their values. Left out: the ones it has stay.')
+        })
+        .strict()
+        .nullable()
+        .describe("null disconnects it: the question offers its own choices again, as it kept them.")
+    })
+    .describe("Make one contact form question offer a collection's entries as its choices (a Workshop dropdown listing the Workshops collection's open entries), worked out each time the site is generated, so adding, renaming or filtering out an entry changes the form with it."),
   'instance.listInsert': z.object({
     type: z.literal('instance.listInsert'),
     owner,
@@ -985,6 +1044,14 @@ export const OPERATION_SCHEMAS = {
       .nullable()
       .optional()
       .describe('How the website is built and deployed: "static" prerenders every page into plain files for any static host, and fails on an API endpoint that needs a server; "node" builds a Node.js server that answers the project\'s own API endpoints (src/routes/**/+server.js or .ts) while its pages stay prerendered. null (the default) lets Publish to web pick it from the site\'s own server code, building a static site until then.'),
+    storefront: z
+      .object({
+        cacheSeconds: z.number().int().min(0).max(MAX_CACHE_SECONDS).nullable().optional().describe('Site with server only: how long the server keeps a catalog answer before asking Shopify again. 0 asks every time. null is the default, 30.'),
+        prerender: z.boolean().optional().describe('Static site only: build the pages of the products and collections the store has when the site is built. Default true.')
+      })
+      .strict()
+      .optional()
+      .describe('How the website makes the pages of the Shopify store it is connected to. Only the fields given change.'),
     crawlerPolicy: z
       .object({
         preset: z
@@ -1035,6 +1102,15 @@ export const OPERATION_SCHEMAS = {
       .describe(
         'What the site says on its own (skip link, menu button, form progress, search, image viewer, and the not-found page\'s notFoundHeading, notFoundMessage and notFoundLinkLabel) in one language. Built in for en, ar, he, es, fr, de, pt, it, nl, ja, zh (Simplified and Traditional) and ko; read_project sections ["visitorText"] shows the wording now. The not-found page reads in the language of the translated Home a missing address is under, and in the site\'s language anywhere else.'
       ),
+    siteText: z
+      .object({
+        language: z.string().max(20).describe('Language code, e.g. "ar": pages in it use this name and description. Not the site\'s own language, which uses name and description.'),
+        name: limited(TEXT_LIMITS.siteName).optional().describe('The site\'s name in this language, ending its pages\' default titles. "" falls back to its primary language\'s ("ar" for "ar-EG"), else the site\'s name.'),
+        description: limited(TEXT_LIMITS.siteDescription).optional().describe('The default search description for pages in this language. "" falls back to its primary language\'s, else the site\'s description.')
+      })
+      .strict()
+      .optional()
+      .describe('The site\'s name and default search description in one of its other languages (projectSummary.site.siteText shows them). Only the pieces given change.'),
     identity: z
       .object({
         kind: z.enum(['Organization', 'LocalBusiness', 'Person']).nullable().optional().describe('Who publishes the site. Unset: described as an organization named after the site.'),
@@ -1131,6 +1207,10 @@ export const OPERATION_SCHEMAS = {
   'task.move': z.object({ type: z.literal('task.move'), taskId: TASK_ID, anchorId: TASK_ID, side: z.enum(['before', 'after']) }),
   'task.remove': z.object({ type: z.literal('task.remove'), taskId: TASK_ID }),
   'task.clearCompleted': z.object({ type: z.literal('task.clearCompleted') }),
+
+  'storefront.customize': z
+    .object({ type: z.literal('storefront.customize'), kind: z.enum(['product', 'collection']) })
+    .describe('On a site connected to a Shopify store: make the one design every product page (or every collection page) shows a managed project component, so it can be edited as any other. The result names its definitionId; asked again, it names the same one. Removing that component goes back to the default design.'),
 
   'component.create': z
     .object({
@@ -1453,6 +1533,20 @@ export const OPERATION_SCHEMAS = {
     })
     .describe('Add an external source, or replace its settings whole.'),
   'source.remove': z.object({ type: z.literal('source.remove'), sourceId: z.string() }).describe('Delete an external source. Refused while a collection is synced from it.'),
+
+  // Editor only (#3218): the site's Shopify connection, saved from Site settings > Shopify once a test of the store
+  // passed there (controller.shopifySave), never from anywhere else. The connection is checked whole as it lands, so
+  // one holding anything but its own settings (a private token above all) is refused in fixed words.
+  'shopify.connect': z.object({ type: z.literal('shopify.connect'), connection: z.record(z.string().max(40), z.unknown()) }),
+  'shopify.disconnect': z.object({ type: z.literal('shopify.disconnect') }),
+  // Editor only: a product or collection a component shows chosen again from the connected store, in place of one
+  // chosen from another store (engine/shopify-bindings.ts), while the value there is still `from`.
+  'shopify.remapBinding': z.object({
+    type: z.literal('shopify.remapBinding'),
+    place: z.union([z.object({ owner, nodeId: z.string(), path: z.array(z.union([z.string(), z.number().int().min(0)])).min(1).max(64) }).strict(), z.object({ definitionId: z.string(), path: z.array(z.union([z.string(), z.number().int().min(0)])).min(1).max(64) }).strict()]),
+    from: SHOPIFY_BINDING,
+    to: SHOPIFY_BINDING
+  }),
 
   'asset.add': z.object({
     type: z.literal('asset.add'),

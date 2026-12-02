@@ -162,9 +162,11 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
 
   it('offers a copy editor the first post of an empty blog', async () => {
     const empty = applyOperations(createStarterState('blank', 'Acme', false), [{ type: 'collection.create', collectionId: 'posts' }]).state;
-    await load('copy-editor', 'en_none01', false, empty, 1280, '.post-writer .post-none');
-    expect(await page.getByRole('button', { name: 'Write the first post' }).count()).toBe(1);
-    expect(await page.locator('.post-writer .post-none').innerText()).toContain('Write the first post from the sidebar.');
+    await load('copy-editor', 'en_none01', false, empty, 1280, '.post-writer .entry-list-empty');
+    expect(await page.locator('.posts-empty').getByRole('button', { name: 'Write the first post' }).count()).toBe(1);
+    // The main pane's empty list offers it too, in the same words.
+    expect(await page.locator('.post-writer .entry-list-empty').innerText()).toContain('No posts yet');
+    expect(await page.locator('.post-writer .entry-list-empty').getByRole('button', { name: 'Write the first post' }).count()).toBe(1);
   });
 
   it.each(['collaborator', 'copy-editor'] as const)('locks the writer and adds no draft while a %s’s editing is paused', async (role) => {

@@ -6,29 +6,36 @@
      the left, the name (with its reset when changed) and a plain-words line, the value on the right. Anything a row
      needs to say beyond that (a link, a contrast flag, details) sits below it under the name, never squeezed beside
      the value. Changed values follow the inspector's rule: the reset beside the name is the mark. */
-  /* The column's head names the panel, so this sticky row carries only the jump links: the same 36px sub-row as the AI's
-     conversation row, wrapping rather than clipping in a narrow column. */
-  .insp-head.ss-head { padding-top: 5px; padding-bottom: 6px; }
-  .ss-head .insp-jump { flex-wrap: wrap; gap: 2px 3px; margin: 0 -4px; }
-  .ss-head .insp-jump button { padding: 0 4px; color: var(--text-2); }
+  /* The column's head names the panel, so this sticky row carries only the jump links: one 36px sub-row, the six links
+     spread across it. Sized to stay on one line down to the narrowest dock (290px); it wraps only when zoomed. */
+  .insp-head.ss-head { padding: 5px 10px 6px; container-type: inline-size; }
+  .ss-head .insp-jump { flex-wrap: wrap; justify-content: space-between; gap: 2px 1px; margin: 0; }
+  .ss-head .insp-jump button { position: relative; height: 24px; padding: 0 5px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
   .ss-head .insp-jump button:focus-visible { outline-offset: 1px; }
-  /* The section under the header is marked by more than colour: a fill, weight and the accent, as a current location. */
+  /* The section under the header is marked by more than colour: a fill, weight and an underline in the accent, as a
+     current location; the underline holds where fills are dropped (forced colours). */
   .ss-head .insp-jump button[aria-current='location'] { color: var(--accent-text); background: var(--accent-soft); font-weight: 600; }
+  .ss-head .insp-jump button[aria-current='location']::after { content: ''; position: absolute; left: 5px; right: 5px; bottom: 2px; height: 2px; border-radius: 1px; background: currentColor; }
+  @container (max-width: 276px) { .ss-head .insp-jump button { padding: 0 3px; } .ss-head .insp-jump button[aria-current='location']::after { left: 3px; right: 3px; } }
+  @media (forced-colors: active) { .ss-head .insp-jump button[aria-current='location']::after { background: Highlight; } }
   /* A pointer over another link is only a quiet fill, never the accent, so one link at a time reads as the current one. */
   .ss-head .insp-jump button:not([aria-current='location']):hover { background: var(--hover); color: var(--text); }
-  .ss-intro { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-bottom: 1px solid var(--border); }
-  .ss-intro .scope-note { font-size: 12px; line-height: 1.4; padding: 7px 10px; }
+  .ss-intro { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 10px; border-bottom: 1px solid var(--border); }
+  /* Who the panel's changes reach: its ordinary scope, so a quiet line with the site scope's hue on its icon only. */
+  .ss-scope { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 0 2px; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+  .ss-scope svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--amber); }
   /* The theme card: what the site is built on, a deliberate way to move to another theme, and how far it has moved. */
   .ss-theme { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--border), var(--shadow-sm); }
   .ss-theme-id { display: flex; align-items: center; gap: 12px; min-width: 0; }
   /* A tiny page in the site's own colours and display font: a heading, a button and the palette. Its edges are drawn
      in the site's text colour, so they hold on any background the site has. */
-  .ss-look { display: flex; flex-direction: column; justify-content: center; gap: 5px; width: 64px; height: 64px; flex: none; padding: 0 9px; overflow: hidden; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent), 0 0 0 1px var(--border); }
-  .ss-look-type { font-size: 22px; line-height: 1; }
+  .ss-look { display: flex; flex-direction: column; justify-content: center; gap: 5px; width: 56px; height: 56px; flex: none; padding: 0 8px; overflow: hidden; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent), 0 0 0 1px var(--border-control); }
+  .ss-look-type { font-size: 20px; line-height: 1; }
   .ss-look-button { width: 30px; height: 7px; border-radius: 99px; }
   .ss-look-dots { display: flex; gap: 3px; }
-  .ss-look-dots i { width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent); }
-  .ss-theme-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .ss-look-dots i { width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 50%, transparent); }
+  .ss-theme-text { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+  .ss-theme-text > .ss-theme-change { margin-top: 5px; }
   .ss-eyebrow { font-size: 12px; font-weight: 500; color: var(--text-3); }
   /* The name, then its release, quieter, on the same line. */
   .ss-theme-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
@@ -36,9 +43,9 @@
   .ss-theme-version { font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .ss-theme-desc { margin-top: 2px; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
   .ss-theme .scope-note { font-size: 12px; line-height: 1.45; }
-  /* Change theme: a disclosure in the card's own look (the same as Review), with how many themes it holds. */
+  /* Change theme: a disclosure in the card's own look (the same as Review), under the name beside the picture; on a row
+     of its own only when the theme is missing and the card says so instead. */
   .ss-theme-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-  .ss-theme-count { font-size: 12px; color: var(--text-3); }
   /* The chooser: every installed theme as its picture, name and line, the one in use marked. Picking only picks. */
   .ss-theme-chooser { display: flex; flex-direction: column; gap: 10px; }
   .ss-theme-chooser[hidden] { display: none; }
@@ -108,7 +115,6 @@
   .ss-review .ss-review-name { grid-column: 1; justify-self: start; min-height: 24px; margin: -3px 0; color: var(--text); font-size: 12px; font-weight: 500; text-align: left; text-decoration-color: color-mix(in srgb, currentColor 30%, transparent); }
   .ss-review .ss-review-name:hover { color: var(--accent-text); text-decoration-color: currentColor; }
   .ss-review li.ss-review-all { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 6px 0 2px; }
-  .ss-review-all .btn { margin-left: -8px; }
   .ss-review-all .btn svg { width: 13px; height: 13px; }
   .ss-review-undo { color: var(--text-3); }
   .ss-review-vals { grid-column: 1; color: var(--text-2); overflow-wrap: anywhere; }
@@ -135,8 +141,8 @@
   .ss-name > label { font-weight: inherit; color: inherit; }
   .set > * > .ss-name, .ss-token.set .ss-token-text > .ss-name { font-weight: 500; }
   /* Colours: one row per role. Details (linking, contrast, where it is used) · swatch (the picker) · name and what it colours · value. */
-  .ss-color { display: grid; grid-template-columns: 24px 28px minmax(0, 1fr) 78px; align-items: center; column-gap: 8px; row-gap: 4px; min-height: 44px; padding: 5px 0; margin-left: -6px; }
-  .ss-color.compact { grid-template-columns: 44px minmax(0, 1fr) 78px; column-gap: 10px; margin-left: 0; }
+  .ss-color { display: grid; grid-template-columns: 24px 28px minmax(0, 1fr) 76px; align-items: center; column-gap: 9px; row-gap: 4px; min-height: 44px; padding: 5px 0; margin-left: -6px; }
+  .ss-color.compact { grid-template-columns: 44px minmax(0, 1fr) 76px; column-gap: 10px; margin-left: 0; }
   .ss-color.compact .color-pick { width: 44px; height: 44px; }
   .ss-color > .ss-color-extra { grid-column: 3 / -1; min-width: 0; }
   .ss-color.compact > .ss-color-extra { grid-column: 2 / -1; }
@@ -157,11 +163,20 @@
   .ss-follows svg { width: 12px; height: 12px; flex: none; }
   .ss-jump { font-size: inherit; font-weight: 500; }
   .ss-hex { text-transform: lowercase; }
+  /* A long value (a see-through rgb()) ends in an ellipsis at rest, never cut mid-number; focused, it scrolls. */
+  input.ss-hex:not(:focus) { text-overflow: ellipsis; }
   /* Contrast: a sample in the pair's own colours beside what it colours and how readable it is, and the offer to fix it. */
   .ss-contrast { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 6px; padding: 10px 12px; border-radius: var(--r-md); background: var(--panel-2); }
   .ss-contrast-flags { display: flex; flex-direction: column; gap: 6px; margin: 0 0 2px; }
   /* Room inside its focus ring, taken back outside, so the ring does not touch the label it frames. */
   .ss-contrast-block { display: flex; flex-direction: column; gap: 8px; margin: -4px; padding: 4px; }
+  /* All clear: the samples in a row and one verdict; the ratios fold away under it. */
+  .ss-contrast.compact { gap: 2px; padding: 8px 10px 4px; }
+  .ss-contrast-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .ss-contrast-samples { display: flex; gap: 4px; }
+  .ss-contrast-samples .ss-sample { width: 52px; height: 24px; }
+  .ss-contrast-sum .ss-verdict { font-size: 12px; }
+  .ss-contrast-more .ss-pairs { margin: 4px 0 6px; }
   .ss-pairs { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
   .ss-pair { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; column-gap: 10px; font-size: 12px; }
   .ss-pair-use { grid-column: 2; grid-row: 1; color: var(--text); line-height: 1.35; }
@@ -177,6 +192,8 @@
   .ss-flag { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.4; color: var(--text); }
   .ss-flag svg { margin-top: 2px; }
   .ss-flag-more { color: var(--text-2); }
+  /* A row whose fix is on another row: its words are quieter, so the row that owns the fix reads as the one to act on. */
+  .ss-flag.elsewhere { color: var(--text-2); }
   .ss-flag.unknown { margin: 0; color: var(--text-2); }
   .ss-flag.unknown svg { color: var(--text-3); }
   .ss-contrast-fix { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
@@ -193,7 +210,9 @@
   .ss-contrast-advice > .ss-contrast-lead + .ss-contrast-fix { margin-top: 6px; }
   /* The offer's own result, the suggested text colour on the ground it fixes. */
   .ss-ink { display: inline-grid; place-items: center; width: 26px; height: 20px; flex: none; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--border-control); font: 600 11px/1 var(--font); }
-  .ss-hover-note { display: flex; align-items: flex-start; gap: 8px; margin: -2px 0 2px; padding: 0 2px; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+  .ss-hover-note > span:not(.ss-chip) { flex: 1 1 calc(100% - 22px); min-width: 0; }
+  .ss-hover-match { margin-left: 22px; }
+  .ss-hover-note { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 8px; margin: -2px 0 2px; padding: 0 2px; font-size: 12px; line-height: 1.4; color: var(--text-2); }
   .ss-hover-note .ss-chip { margin-top: 2px; }
   .ss-chip { width: 12px; height: 12px; flex: none; border-radius: 50%; box-shadow: 0 0 0 1px var(--border-control); }
   .ss-uses { display: flex; flex-direction: column; gap: 4px; margin: -4px 0 0; font-size: 12px; }
@@ -207,42 +226,44 @@
   /* Font pairings: each pair named in its own two fonts, with the character it gives. */
   .ss-pairings { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
   .ss-pairing-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
-  .ss-pairing { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 7px 9px; border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong); color: var(--text); text-align: left; }
+  .ss-pairing { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 7px 30px 7px 9px; border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-control); color: var(--text); text-align: left; }
   .ss-pairing:hover { background: var(--hover); }
-  .ss-pairing[aria-pressed='true'] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .ss-pairing[aria-pressed='true'] { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .ss-pairing-mark { position: absolute; top: 50%; right: 9px; display: grid; place-items: center; width: 16px; height: 16px; margin-top: -8px; border-radius: 50%; background: var(--accent-fill); color: var(--on-accent); }
+  .ss-pairing-mark svg { width: 11px; height: 11px; stroke-width: 3; }
+  @media (forced-colors: active) { .ss-pairing[aria-pressed='true'] { outline: 2px solid Highlight; outline-offset: -2px; } }
   .ss-pairing-fonts { max-width: 100%; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
   .ss-pairing-note { font-size: 12px; line-height: 1.3; color: var(--text-3); }
   .ss-pairing[aria-pressed='true'] .ss-pairing-note { color: var(--text-2); }
   /* Type scale: what the sizes are now (a scale's name, or "Your own sizes", beside the label), every scaled style at a
      phone's and a desktop's width, then the scales as a radio group, each saying what it is before it is chosen. */
-  .ss-scale { display: flex; flex-direction: column; gap: 8px; }
+  .ss-scale { display: flex; flex-direction: column; gap: 4px; }
   .ss-scale-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .ss-scale-title { display: flex; align-items: center; gap: 2px; }
-  .ss-scale-now { min-width: 0; padding: 1px 7px; border-radius: var(--r-sm); background: var(--track); font-size: 12px; font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ss-scale-now { min-width: 0; padding: 0; border-radius: var(--r-sm); background: none; font-size: 12px; font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* The scales as a list, one column so no dock width wraps them into uneven rows. Each is a tile: name over what it does.
      The chosen one takes the raised face, with the accent's ring and a check as its mark, so it never rests on hue alone. */
-  .ss-scale-choices .segmented { flex-direction: column; align-self: stretch; gap: 6px; padding: 0; background: none; }
-  .ss-scale-choices .segmented button { position: relative; flex-direction: column; align-items: flex-start; gap: 1px; height: auto; min-height: 40px; padding: 5px 32px 6px 10px; border-radius: var(--r-sm); background: transparent; box-shadow: 0 0 0 1px var(--border-control); color: var(--text); text-align: left; font-weight: 400; }
-  .ss-scale-choices .segmented button:hover { background: var(--hover); }
-  .ss-scale-choices .segmented button[aria-checked='true'] { background: var(--raised); box-shadow: 0 0 0 1.5px var(--accent), var(--shadow-sm); font-weight: 400; }
-  .ss-scale-choices .segmented button:focus-visible { outline-offset: 2px; }
-  .ss-scale-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 13px; font-weight: 600; line-height: 1.3; }
-  /* The largest style's sizes beside the name, so a choice says how big it goes in numbers, not only words. */
-  .ss-scale-range { font-size: 12px; font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  /* The scales are the shared radio cards, two to a row in the dock; the detail line carries the largest heading's
+     size and what the scale is for. */
+  .ss-scale-choices .segmented.cards { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 6px; }
+  .ss-scale-choices .segmented.cards button { min-height: 0; padding: 7px 9px 8px; }
+  .ss-scale-choices .seg-card-detail { display: flex; flex-direction: column; gap: 1px; }
+  .ss-scale-caption { margin: 2px 0 -2px; font-size: 12px; color: var(--text-2); }
+  .ss-scale-body { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding: 10px 12px 12px; border-radius: var(--r-md); background: var(--panel-2); }
+  .ss-scale-range { white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; }
   .ss-scale-desc { font-size: 12px; line-height: 1.3; color: var(--text-2); text-wrap: pretty; }
-  .ss-scale-choices .segmented button .ss-scale-check { position: absolute; top: 50%; right: 10px; width: 15px; height: 15px; margin-top: -7.5px; color: var(--accent-text); visibility: hidden; }
-  .ss-scale-choices .segmented button[aria-checked='true'] .ss-scale-check { visibility: visible; }
-  .ss-scale-warn { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+  .ss-scale-warn { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.4; color: var(--text); }
   .ss-scale-warn li { display: flex; align-items: flex-start; gap: 6px; text-wrap: pretty; }
-  .ss-scale-warn svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--text-3); }
+  .ss-scale-warn svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--red); }
   /* Which palettes visitors get, and which one Colors shows and edits. */
   .ss-schemes { gap: 12px; }
   .ss-schemes .field-hint, .ss-harmony .field-hint { line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
   /* The view switch is the panel's, not the site's: its own block under a rule, apart from the two site settings. */
   .ss-palette-editing { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
   .ss-palette-contrast { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; }
-  .ss-palette-contrast .ss-verdict { grid-column: auto; grid-row: auto; }
-  .ss-palette-contrast .link-btn { font-size: 12px; }
+  .ss-palette-contrast .ss-verdict { grid-column: auto; grid-row: auto; flex-wrap: nowrap; align-items: flex-start; }
+  .ss-palette-contrast .ss-verdict > svg { margin-top: 2px; }
+  .ss-palette-contrast .link-btn { min-height: 24px; font-size: 12px; }
   .ss-palette-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
   .ss-palette-remake { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
   .ss-palette-remake .btn svg { width: 13px; height: 13px; }
@@ -275,8 +296,11 @@
   .ss-harmony-facts { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.4; color: var(--text-2); }
   .ss-harmony-facts li { display: flex; align-items: flex-start; gap: 6px; text-wrap: pretty; }
   .ss-harmony-facts svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--text-3); }
-  .ss-harmony-facts .pass svg { color: var(--green); }
-  .ss-harmony-facts .fail, .ss-harmony-facts .fail svg { color: var(--red); }
+  .ss-harmony-facts .fail { color: var(--text); }
+  .ss-harmony-facts .fail svg { color: var(--red); }
+  /* The fold the generator sits in, at the top of Colors: one line until it is opened. */
+  /* An open fold is a well, so what it proposes never reads as the values below it. */
+  .ss-harmony-fold > .ss-harmony { margin-top: 8px; padding: 10px 12px 12px; border-radius: var(--r-md); background: var(--panel-2); }
   .ss-harmony-pairs { display: flex; flex-direction: column; margin-top: 2px; font-weight: 500; }
   .ss-harmony-hex { font-family: var(--mono); font-size: 11px; }
   .ss-harmony-apply { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
@@ -285,13 +309,13 @@
   .ss-type-specimen { width: 100%; border-collapse: collapse; table-layout: fixed; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong); color: var(--text); font-size: 12px; }
   .ss-type-specimen th, .ss-type-specimen td { padding: 3px 7px; text-align: left; vertical-align: middle; }
   .ss-type-specimen thead th { padding-top: 6px; padding-bottom: 5px; border-bottom: 1px solid var(--border); font-weight: 600; line-height: 1.3; color: var(--text-2); vertical-align: bottom; }
-  .ss-type-specimen thead th:first-child { width: 29%; }
+  .ss-type-specimen thead th:first-child { width: 78px; }
   .ss-type-specimen tbody tr:first-child > * { padding-top: 6px; }
   .ss-type-specimen tbody tr:last-child > * { padding-bottom: 7px; }
   /* Row name, samples and sizes on one baseline, so a row reads straight across. */
   .ss-type-specimen tbody :is(th, td) { vertical-align: baseline; }
   .ss-type-specimen tbody th { font-weight: 500; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ss-type-specimen td + td, .ss-type-specimen th + th { border-left: 1px solid var(--border); }
+  .ss-type-specimen td + td, .ss-type-specimen thead th:nth-child(n + 3) { border-left: 1px solid var(--border); }
   /* The width under its device's name, so the header never runs past a narrow dock's edge. */
   .ss-type-width { display: block; font-weight: 400; color: var(--text-3); }
   /* The sample on the left, its size on a common right edge, so the sizes read down a column. */
@@ -317,22 +341,23 @@
   .ss-text-meta { grid-column: 1 / -1; grid-row: 2; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
   .ss-field-name { font-size: 12px; font-weight: 500; color: var(--text-2); }
   .ss-field-name label { color: inherit; }
-  .ss-text-body { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px 30px; border-top: 1px solid var(--border); background: var(--panel-2); }
+  .ss-text-body { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; border-top: 1px solid var(--border); background: var(--panel-2); }
   /* Layout: preview · name · value, values flush with the right edge. Long values take their own line, under the name. */
   .ss-token { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 36px; }
   .ss-token.wide { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 5px 0 8px; }
-  .ss-token:has(.ss-desc):not(.wide) { padding: 5px 0; }
+  .ss-token:has(.ss-desc):not(.wide) { padding: 5px 0; align-items: flex-start; }
   .ss-token.wide > :not(.ss-token-label) { margin-left: 48px; min-width: 0; }
   .ss-token:not(.wide) .ss-size { align-items: flex-end; }
   /* A shadow's CSS, once opened, takes the full width under the row to be read whole; its fold's trigger stays put. */
   .ss-token:has(.ss-css-area) .ss-size { display: contents; }
-  .ss-token .ss-size > .ss-css-area { grid-column: 1 / -1; margin-left: 48px; }
+  .ss-token .ss-size > .ss-css-area { grid-column: 1 / -1; width: auto; min-width: 0; margin-left: 48px; }
+  .ss-token.wide .ss-size > .input { width: 100%; }
   .ss-text-body .grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; }
   /* Buttons: two samples on the site's own background, drawn as the theme draws a button, then the fields under them. */
-  .ss-btn-sample { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+  .ss-btn-sample { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px; border: 1px solid var(--border-strong); border-radius: var(--r-md); overflow: hidden; }
   .ss-btn-sample-btn { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; min-height: 46px; padding: 0.7em 1.35em; border: 1px solid transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ss-btn-sample-btn.secondary { border-color: color-mix(in srgb, currentColor 52%, transparent); }
-  .ss-btn-note { margin: 8px 2px 12px; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
+  .ss-btn-note { margin: -4px 0 0; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
   .ss-btn-fields { display: flex; flex-direction: column; gap: 10px; }
   .ss-btn-fields .grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; }
   /* Fonts start their own part of Basics, after the brand colour and what it says. */
@@ -346,9 +371,13 @@
   .ss-contrast-block:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-sm); }
   .ss-size > .ss-border { align-self: stretch; }
   .ss-token-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  /* A described row keeps its measure beside the name, not floating by the second line. */
+  .ss-token:has(.ss-desc) .ss-token-label { align-items: flex-start; }
+  .ss-token:has(.ss-desc) .ss-preview:has(.ss-bar) { height: 20px; }
   .ss-token-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .ss-preview { display: grid; place-items: center start; width: 40px; height: 32px; flex: none; }
-  .ss-bar { display: block; height: 6px; border-radius: 3px; background: var(--border-control); }
+  /* A distance, drawn as a measure (|—|) as Your styles draws one, so a small step never reads as a stray bullet. */
+  .ss-bar { display: block; height: 8px; border: solid var(--text-3); border-width: 0 1.5px; background: linear-gradient(var(--border-control), var(--border-control)) center / 100% 2px no-repeat; }
   .ss-corner { position: relative; display: block; width: 40px; height: 32px; overflow: hidden; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: 0 0 0 1px var(--border-strong); }
   .ss-corner i { position: absolute; top: 8px; left: 10px; width: 60px; height: 60px; border: 2px solid var(--text-2); background: var(--raised); }
   .ss-corner.pill { display: grid; place-items: center; }
@@ -356,6 +385,8 @@
   .ss-well { position: relative; display: grid; place-items: center; width: 40px; height: 32px; overflow: hidden; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--border-strong); }
   /* Drawn larger and scaled down, so a shadow's real offsets and spread survive the small sample. */
   .ss-well i { position: absolute; top: 42%; left: 50%; display: block; width: 64px; height: 40px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08); transform: translate(-50%, -50%) scale(0.4); }
+  /* Shadows at half size rather than two-fifths, on a card high in its well, so their offsets and blur tell them apart. */
+  .ss-well.shadow i { top: 42%; width: 100px; height: 56px; border-radius: 10px; transform: translate(-50%, -50%) scale(0.28); }
   .ss-well i[style*='border'] { top: 50%; width: 24px; height: 15px; border-radius: 3px; transform: translate(-50%, -50%); }
   /* Size fields: pixels for an owner, with the CSS itself one step away. */
   .ss-size { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
@@ -367,13 +398,13 @@
   .ss-size-to { padding-bottom: 5px; font-size: 12px; color: var(--text-3); }
   .ss-size > .input { width: 100%; }
   .ss-size-note { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; font-size: 12px; color: var(--text-3); }
-  .ss-css-toggle { min-height: 24px; font-size: 12px; }
+  .ss-css-toggle { min-height: 24px; font-size: 12px; white-space: nowrap; }
   /* CSS is the way out, not the way in: the escape hatch stays quiet until pointed at. */
   .ss .ss-css-toggle { color: var(--text-2); text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
   .ss .ss-css-toggle:hover { color: var(--accent-text); text-decoration-color: currentColor; }
   .ss-size-error { color: var(--red); }
   .ss-css-area { min-height: 52px; font-size: 12px; }
-  .ss-theme-use { margin: 0; font-size: 12px; color: var(--text); }
+  .ss-theme-use { margin: 0; font-size: 12px; color: var(--text-2); }
   .ss-border { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; align-items: center; }
   .ss-border > select:last-child { grid-column: 1 / -1; }
   .ss-border .ss-num { grid-template-columns: 44px auto; }
@@ -528,4 +559,6 @@
   /* While filtering, the list keeps a screen's height, so the find box stays where it was as results shrink. */
   .vt-results.filtering { min-height: 70vh; }
   .vt-empty { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 4px 0; font-size: 12px; color: var(--text-2); }
+  /* The colour rows' "Show all" for a flag, said once below the flags rather than on each. */
+  .ss-flag-all { margin: 0; }
 }

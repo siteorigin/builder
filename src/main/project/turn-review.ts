@@ -248,6 +248,7 @@ function siteChanges(a: Obj, b: Obj, state: ProjectState): StepChange[] | null {
   if (!same(a.search, b.search)) out.push({ owner, property: 'Site search', change: 'changed' });
   if (!same(a.notFoundLinks, b.notFoundLinks)) out.push({ owner, property: 'Not-found recovery links', change: 'changed' });
   if (!same(a.verification, b.verification)) out.push({ owner, property: 'Search engine verification', change: 'changed' });
+  if (!same(a.siteText, b.siteText)) out.push({ owner, property: 'Site name and description in other languages', change: 'changed' });
   if (!same(a.integrations, b.integrations)) out.push({ owner, property: 'Integrations', change: 'changed' });
   if (a.homePageId !== b.homePageId) out.push({ owner, property: 'Home page', change: 'changed' });
   if (!same(a.pageOrder, b.pageOrder)) {
@@ -261,6 +262,7 @@ function siteChanges(a: Obj, b: Obj, state: ProjectState): StepChange[] | null {
   if (!same(a.redirects, b.redirects)) out.push({ owner, property: 'Old addresses', change: 'changed' });
   if (!same(a.visitorText, b.visitorText)) out.push({ owner, property: notFoundWordingOnly(a.visitorText, b.visitorText) ? 'Not-found page wording' : 'Site wording', change: 'changed' });
   if (!same(a.deployTarget, b.deployTarget)) out.push({ owner, property: 'Deployment', change: 'changed' });
+  if (!same(a.storefront, b.storefront)) out.push({ owner, property: 'Storefront', change: 'changed' });
   if (!same(a.languageSelector, b.languageSelector)) out.push({ owner, property: 'Language selector', change: 'changed' });
   const shell = (s: Obj, part: 'header' | 'footer') => (isObj(s.shell) && isObj(s.shell[part]) ? (s.shell[part] as unknown as NodeTree) : undefined);
   for (const [part, name] of [

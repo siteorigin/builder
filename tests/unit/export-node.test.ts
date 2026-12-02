@@ -488,6 +488,45 @@ describe('what a Node.js server goes out with', () => {
   });
 });
 
+describe('the variables a Node.js server’s endpoints read (#3055)', () => {
+  it('are named in its README, its .env.example and the receipt, never with a value, and left out when there are none', async () => {
+    const { c, dir } = await site('node');
+    writeFileSync(join(dir, 'src', 'env-names.json'), JSON.stringify(['SEARCH_API_KEY', 'MAIL_TOKEN']));
+    writeFileSync(join(dir, '.env'), 'SEARCH_API_KEY=sk-live-secret\nMAIL_TOKEN=tok-secret\n');
+    // The project's own template is private, as every .env file is: the export writes its own, from the names.
+    writeFileSync(join(dir, '.env.example'), 'SEARCH_API_KEY=sentinel-value\n');
+    const dest = join(temp('out'), 'server');
+    const r = await c.buildStaticTo(dest);
+    expect(r).toMatchObject({ ok: true });
+    expect(readFileSync(join(dest, '.env.example'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#'))).toEqual(['SEARCH_API_KEY=', 'MAIL_TOKEN=']);
+    const readme = readFileSync(join(dest, 'README.md'), 'utf8');
+    expect(readme).toContain('- `SEARCH_API_KEY`');
+    expect(readme).toContain('- `MAIL_TOKEN`');
+    expect(r.hosting).toContain('SEARCH_API_KEY and MAIL_TOKEN');
+    expect(r.hosting).toContain('.env.example');
+    expect(existsSync(join(dest, '.env'))).toBe(false);
+    for (const f of filesIn(dest)) expect(readFileSync(join(dest, f), 'latin1'), f).not.toMatch(/sk-live-secret|tok-secret|sentinel-value/);
+    // Declared no more: an export into a new folder goes without the template.
+    writeFileSync(join(dir, 'src', 'env-names.json'), '[]');
+    const bare = join(temp('out'), 'server');
+    const again = await c.buildStaticTo(bare);
+    expect(again).toMatchObject({ ok: true });
+    expect(existsSync(join(bare, '.env.example'))).toBe(false);
+    expect(again.hosting).not.toContain('.env.example');
+  });
+
+  it('are not named while Coming soon is on, when the server has no endpoints of the author’s own to read them', async () => {
+    const { c, dir } = await site('node', { visibility: 'coming-soon' });
+    writeFileSync(join(dir, 'src', 'env-names.json'), JSON.stringify(['SEARCH_API_KEY']));
+    const dest = join(temp('out'), 'server');
+    const r = await c.buildStaticTo(dest);
+    expect(r).toMatchObject({ ok: true });
+    expect(existsSync(join(dest, '.env.example'))).toBe(false);
+    expect(readFileSync(join(dest, 'README.md'), 'utf8')).not.toContain('SEARCH_API_KEY');
+    expect(r.hosting).not.toContain('SEARCH_API_KEY');
+  });
+});
+
 describe('what a Node.js server must not answer', () => {
   it('stops for an endpoint of the developer’s own that can answer at a draft’s address, before anything is built', async () => {
     const { c, dir } = await site('node', { draft: true });
@@ -552,7 +591,7 @@ describe('a static website with an API endpoint', () => {
     const { c } = await site('static', { endpoint: true });
     const r = await c.buildStaticTo(join(temp('out'), 'site'));
     expect(r.ok).toBe(false);
-    expect(r.message).toBe('The website is set to Static site, which cannot answer an API endpoint that needs a server: src/routes/api/hello. Choose Site with server under Deployment in Site settings (with Developer mode on) to publish it to a host or export it as a Node.js server, then publish or export again.');
+    expect(r.message).toBe('The website is set to Static site, which cannot answer a page or API endpoint that needs a server: src/routes/api/hello. Choose Site with server under Deployment in Site settings (with Developer mode on) to publish it to a host or export it as a Node.js server, then publish or export again.');
     expect(r.warnings[0]).toContain('export const prerender = true');
   });
 

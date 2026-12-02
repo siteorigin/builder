@@ -19,15 +19,19 @@ export function useJumpMark(ids: readonly string[], head: string) {
     // A panel kept mounted behind another tab has no size to read; it measures again when it shows (below).
     if (!el || !el.clientHeight) return;
     const box = el.getBoundingClientRect();
-    const viewTop = box.top + (el.querySelector<HTMLElement>(head)?.offsetHeight ?? 0);
+    const headH = el.querySelector<HTMLElement>(head)?.offsetHeight ?? 0;
+    // Whatever the browser scrolls into view (a field taking focus, a jump) lands clear of the sticky strip, ring and all.
+    el.style.scrollPaddingTop = headH ? `${headH + 8}px` : '';
+    const viewTop = box.top + headH;
     const viewBottom = box.top + el.clientHeight;
     const rects = [...el.querySelectorAll<HTMLElement>(':scope > .section')].map((s) => s.getBoundingClientRect());
     move({
       type: 'scroll',
       tops: rects.map((r) => r.top),
       bottoms: rects.map((r) => r.bottom),
-      // The section that owns the upper third of what is in view below the header is the one being read.
-      line: viewTop + (viewBottom - viewTop) / 3,
+      // The section just under the header is the one being read: a line a short way below it (never more than a
+      // sixth of the view), so a section is marked when its head reaches the top, not while the last one still fills it.
+      line: viewTop + Math.min(72, (viewBottom - viewTop) / 6),
       viewTop,
       viewBottom,
       atEnd: el.scrollTop + el.clientHeight >= el.scrollHeight - 2,

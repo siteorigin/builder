@@ -16,7 +16,8 @@ import { guardProjectFolder } from './folder-guard';
 import { canonicalDir, frameAncestorsCsp, framePolicyPlugin, liveGuestPlugin, previewFsPolicy, unwatched } from './policy';
 import { collectGarbage, createIdleCollector, heapGrowth, IDLE_COLLECT, idleCollectPlugin, type IdleCollector } from './idle-collect';
 import { createPublicationGate, type GateServer, type PublicationGate } from './publication-gate';
-import { PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage } from './preview-ready';
+import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage } from './preview-ready';
+import { PREVIEW_FIRST_PAGE, type PreviewStartStep } from '@shared/preview-start';
 import { serveBuilt } from './serve-built';
 
 type Msg =
@@ -32,9 +33,27 @@ type Msg =
 
 const port = (process as unknown as { parentPort: { on: (e: string, cb: (ev: { data: Msg }) => void) => void; postMessage: (m: unknown) => void } }).parentPort;
 const post = (m: unknown) => port.postMessage(m);
+/** Say which step of the start begins now (#3264): the editor shows it, and takes a step ending as the start's progress. */
+const step = (name: PreviewStartStep) => post({ type: 'step', step: name });
 
 type Ws = { send: (p: unknown) => void; on: (event: string, fn: (data: unknown) => void) => void; clients: Set<unknown> };
 let server: { close: () => Promise<void>; ws: Ws; httpServer: unknown } | null = null;
+/** The server of a start that failed, closed once the failure has been said (closeFailedStart). */
+let unclosed: { close: () => Promise<void> } | null = null;
+/** That server closing: a stop waits for it, as it would for a server that had started. */
+let closing: Promise<void> | null = null;
+
+/** Close the server a failed start left listening, whatever its close does: nothing it throws stands for the cause. */
+function closeFailedStart() {
+  const s = unclosed;
+  unclosed = null;
+  if (!s) return;
+  try {
+    closing = s.close().catch(() => undefined);
+  } catch {
+    closing = null;
+  }
+}
 /** Holds the preview's hot updates while the editor publishes a batch of files (see publication-gate). */
 let gate: PublicationGate | null = null;
 /** Gives the server's memory back once it has gone quiet after some work (see idle-collect). */
@@ -113,6 +132,21 @@ function clientManifestPlugin(dir: string): Plugin {
 }
 
 /**
+ * Start the browser's transforms of the home page's own modules (homeClientModules) and, through Vite's pre-transform of
+ * what each imports, the modules under them. Asked as a browser's request is (`transformRequest`, which keeps the
+ * server's file access rules, unlike Vite's warm-up), and kept by Vite until the file changes, as that request's would
+ * be. A module that fails is left for the browser's own request to report. It is work, so the server collects nothing
+ * while it runs (idle-collect).
+ */
+function warmHomeClient(s: unknown, dir: string, route: string, quiet: IdleCollector) {
+  const client = (s as { environments?: { client?: { transformRequest(url: string): Promise<unknown> } } }).environments?.client;
+  if (!client) return;
+  quiet.activity();
+  const urls = homeClientModules(join(dir, '.siteorigin', 'cache', 'dev', 'src', 'routes'), route);
+  void Promise.allSettled(urls.map((url) => client.transformRequest(url))).then(() => quiet.activity());
+}
+
+/**
  * Vite, SvelteKit and process.cwd() must all name the project the same way. They resolve links on their own, so a
  * project reached through one (macOS: /var is /private/var) would otherwise fail with paths that do not match.
  */
@@ -127,9 +161,11 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
   guardProjectFolder(dir);
   const site = JSON.parse(await readFile(join(dir, 'siteorigin/site.json'), 'utf8')) as { homePageId: string };
   const home = JSON.parse(await readFile(join(dir, 'siteorigin/pages', `${site.homePageId}.json`), 'utf8')) as { route: string };
+  step('loading');
   post({ type: 'trace', message: `loading Vite for ${dir}` });
   const vite = await loadVite(dir);
   mark('runtime.viteLoaded');
+  step('creating');
   post({ type: 'trace', message: `Vite ${vite.version ?? ''} loaded; creating the server` });
   const ignored = unwatched(dir);
   const held = createPublicationGate({ root: dir, ignored });
@@ -180,6 +216,7 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
       }
     } as never);
     mark('runtime.serverCreated');
+    step('listening');
     post({ type: 'trace', message: 'server created; listening' });
     held.attach(s as unknown as GateServer);
     gate = held;
@@ -194,12 +231,20 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
     const addr = (s.httpServer as { address(): { port: number } | string | null } | null)?.address();
     const bound = addr && typeof addr === 'object' ? addr.port : wantedPort;
     const url = `http://127.0.0.1:${bound}`;
+    step('first-page');
     post({ type: 'trace', message: `listening at ${url}; waiting for ${home.route} to answer` });
-    await waitForPreviewPage(url, home.route);
+    // A cold first page can take a while to compile: waited for inside the step's own limit, so what it last got is
+    // the cause the editor shows if it never comes, rather than a step that ran out of time.
+    await waitForPreviewPage(url, home.route, fetch, PREVIEW_FIRST_PAGE.timeoutMs, PREVIEW_FIRST_PAGE);
     post({ type: 'trace', message: `${home.route} answered` });
     post({ type: 'ready', url });
+    // The canvas loads the home page next, module by module, one import deep at a time: what it will ask for is
+    // transformed from now, ahead of it, while the browser fetches and runs what it already has.
+    warmHomeClient(s, dir, home.route, quiet);
   } catch (e) {
-    if (server) await server.close().catch(() => undefined);
+    // Closed only once the failure has been said (#3264): the editor stops this process when it hears it, and the stop
+    // waits for the close.
+    unclosed = server;
     server = null;
     gate = null;
     quiet.dispose();
@@ -279,7 +324,21 @@ port.on('message', async (ev) => {
     if (m.type === 'start') {
       marks = m.perf === true;
       mark('runtime.started');
-      await start(useRealProjectDir(m.dir), m.port, m.packaged !== false);
+      try {
+        await start(useRealProjectDir(m.dir), m.port, m.packaged !== false);
+      } catch (e) {
+        // The start itself failed, unlike an error reported while it goes on (reportUncaught), which it may survive.
+        // Read as the serializer reads it: whatever was thrown, even nothing, is the start's failure.
+        let message = 'The preview could not start.';
+        try {
+          const failure = serializeBuildError(e);
+          message = failure.stack ?? failure.message;
+        } catch {
+          /* unreadable: the failure is said all the same */
+        }
+        post({ type: 'start-failed', message });
+        closeFailedStart();
+      }
     }
     // The editor waits for this, so it never runs ahead of the batch's own update.
     else if (m.type === 'revision') {
@@ -311,7 +370,7 @@ port.on('message', async (ev) => {
     } else if (m.type === 'stop') {
       idle?.dispose();
       gate?.close();
-      await server?.close();
+      await (server?.close() ?? closing);
       process.exit(0);
     }
   } catch (e) {

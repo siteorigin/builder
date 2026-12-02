@@ -4,7 +4,7 @@
  * a README that says how it starts, and a server package ready to run.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -15,7 +15,7 @@ import { deployTarget, pickedDeployTarget, publishDeployTarget, runsOnNode, sett
 import { validateOperation } from '@shared/ops';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
-import { cleanBuiltSite, explainBuildFailure, isGeneratedReadme, nodeServerReadme, nodeUncleanedMessage, projectReadme, writeNodeServerFiles } from '../../src/main/export';
+import { cleanBuiltSite, explainBuildFailure, isGeneratedReadme, nodeServerEnvNames, nodeServerHostNote, nodeServerReadme, nodeUncleanedMessage, projectReadme, writeNodeServerFiles } from '../../src/main/export';
 import { geotaggedJpeg } from './fixtures/photos';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -185,7 +185,7 @@ describe('a build that stops at an endpoint', () => {
 
   it('names the endpoints and the two ways on, on a static website', () => {
     const r = explainBuildFailure(starter(), failed);
-    expect(r.message).toBe('The website is set to Static site, which cannot answer API endpoints that need a server: src/routes/api/search and src/routes/api/posts/[id]. Choose Site with server under Deployment in Site settings (with Developer mode on) to publish them to a host or export them as a Node.js server, then publish or export again.');
+    expect(r.message).toBe('The website is set to Static site, which cannot answer pages or API endpoints that need a server: src/routes/api/search and src/routes/api/posts/[id]. Choose Site with server under Deployment in Site settings (with Developer mode on) to publish them to a host or export them as a Node.js server, then publish or export again.');
     // Another failure of a static build is said as before.
     expect(explainBuildFailure(starter(), { error: 'Something else broke', logs: ['  - src/routes/api/search'] }).message).not.toContain('Node.js server');
     expect(r.warnings[0]).toContain('export const prerender = true');
@@ -248,6 +248,68 @@ describe('what a Node.js server goes out with', () => {
     writeFileSync(join(both, 'package.json'), JSON.stringify({ name: 'x', dependencies: { nanoid: '^5.0.0' }, devDependencies: { tools: 'file:../tools.tgz' } }));
     await writeNodeServerFiles(join(both, 'build'), starter(), both);
     expect(JSON.parse(readFileSync(join(both, 'build', 'package.json'), 'utf8')).devDependencies).toBeUndefined();
+  });
+
+  it('names the variables its endpoints declare in its README and a .env.example, never a value (#3055)', async () => {
+    const project = temp();
+    const out = join(project, 'build');
+    mkdirSync(join(project, 'src'), { recursive: true });
+    mkdirSync(out);
+    writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'harbour' }));
+    // Only valid names are written: one SvelteKit or the server keeps for itself is dropped as the panel drops it.
+    writeFileSync(join(project, 'src', 'env-names.json'), JSON.stringify(['SEARCH_API_KEY', 'MAIL_TOKEN', 'PORT', 'not a name']));
+    writeFileSync(join(project, '.env'), 'SEARCH_API_KEY=sk-live-secret\nMAIL_TOKEN=tok-secret\nLOCAL_ONLY=x\n');
+    const names = await nodeServerEnvNames(project);
+    expect(names).toEqual(['SEARCH_API_KEY', 'MAIL_TOKEN']);
+    expect(await writeNodeServerFiles(out, starter(), project, false, names)).toBeNull();
+    const readme = readFileSync(join(out, 'README.md'), 'utf8');
+    const environment = readme.slice(readme.indexOf('## Environment'), readme.indexOf('See [adapter-node'));
+    expect(environment).toContain('- `SEARCH_API_KEY`');
+    expect(environment).toContain('- `MAIL_TOKEN`');
+    expect(environment).toContain('`.env.example`');
+    expect(environment).not.toContain('PORT`');
+    const example = readFileSync(join(out, '.env.example'), 'utf8');
+    expect(example.split('\n').filter((l) => l && !l.startsWith('#'))).toEqual(['SEARCH_API_KEY=', 'MAIL_TOKEN=']);
+    for (const text of [readme, example]) {
+      expect(text).not.toContain('secret');
+      expect(text).not.toContain('LOCAL_ONLY');
+    }
+    expect(existsSync(join(out, '.env'))).toBe(false);
+    const note = nodeServerHostNote(false, ['SEARCH_API_KEY', 'MAIL_TOKEN']);
+    expect(note).toContain('SEARCH_API_KEY and MAIL_TOKEN');
+    expect(note).toContain('.env.example');
+    // Many: the note names a few, and the template and README every one.
+    const many = Array.from({ length: 12 }, (_, i) => `KEY_${i}`);
+    expect(nodeServerHostNote(false, many)).toContain('KEY_7 and 4 more (all listed in .env.example');
+    expect(nodeServerHostNote(false, many)).not.toContain('KEY_8');
+    // Whatever the build left at the template's name is replaced, never written through.
+    const elsewhere = join(project, 'elsewhere.txt');
+    writeFileSync(elsewhere, 'untouched');
+    rmSync(join(out, '.env.example'));
+    symlinkSync(elsewhere, join(out, '.env.example'));
+    expect(await writeNodeServerFiles(out, starter(), project, false, names)).toBeNull();
+    expect(readFileSync(elsewhere, 'utf8')).toBe('untouched');
+    expect(lstatSync(join(out, '.env.example')).isFile()).toBe(true);
+    expect(nodeServerHostNote(true, ['SEARCH_API_KEY'])).toMatch(/environment variable its API endpoints read: SEARCH_API_KEY \(.*password/);
+  });
+
+  it('goes without a .env.example when its endpoints declare no variables (#3055)', async () => {
+    for (const names of [null, '[]', 'not json']) {
+      const project = temp();
+      const out = join(project, 'build');
+      mkdirSync(join(project, 'src'), { recursive: true });
+      mkdirSync(out);
+      writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'harbour' }));
+      if (names !== null) writeFileSync(join(project, 'src', 'env-names.json'), names);
+      writeFileSync(join(project, '.env'), 'STRAY=value\n');
+      expect(await writeNodeServerFiles(out, starter(), project, false, await nodeServerEnvNames(project))).toBeNull();
+      expect(existsSync(join(out, '.env.example'))).toBe(false);
+      const readme = readFileSync(join(out, 'README.md'), 'utf8');
+      expect(readme).toContain('such as API keys its endpoints read');
+      expect(readme).not.toContain('.env.example');
+      expect(readme).not.toContain('STRAY');
+    }
+    expect(nodeServerHostNote()).not.toContain('.env.example');
   });
 
   it('carries project-local runtime tarballs at the paths npm installs them from (#1772)', async () => {

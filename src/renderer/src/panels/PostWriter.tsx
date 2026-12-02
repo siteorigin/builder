@@ -1,6 +1,6 @@
 import './PostsPanel.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowLeft, Bold, Check, ChevronRight, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, Heading3, Heading4, ImageOff, ImagePlus, Info, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, LayoutTemplate, Library, ListOrdered, Minus, Newspaper, Pilcrow, Plus, Quote, Redo2, Search, Send, Settings2, SquareCode, Table, TriangleAlert, Undo2, Unlink, Upload } from 'lucide-react';
+import { ArrowLeft, Bold, Check, ChevronDown, ChevronRight, CircleAlert, Ellipsis, Clock, Code, Eye, FileText, FileX, ImageOff, ImagePlus, Info, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, LayoutTemplate, Library, ListOrdered, Maximize2, Minimize2, Minus, Newspaper, Plus, Search, Send, Settings2, Table, TriangleAlert, Unlink, Upload } from 'lucide-react';
 import type { Collection, EntryDoc, ImageValue, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
@@ -8,7 +8,8 @@ import { collectionHasBody, collectionKind, entryRoute, hasDetailPages, isSynced
 import { collectionLanguage, entryTranslationMembers, languageKey, translationGroup } from '@shared/languages';
 import { languageName } from './VisitorText';
 import { formatCalendarDate, isCalendarDate, todayDate } from '@shared/dates';
-import { COLLECTION_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, linkFromTarget, linkToTarget, richTextToPlain, sameRichText } from '@shared/richtext';
+import { linkRoutes } from '@shared/archives';
+import { COLLECTION_LINK_PREFIX, ENTRY_LINK_PREFIX, STOREFRONT_LINK_PREFIX, entryTarget, linkFromTarget, linkToTarget, richTextToPlain, sameRichText } from '@shared/richtext';
 import { linkIndexes } from '../lib/link-indexes';
 import { linkableEntries as linkablePosts } from '../lib/linkable-entries';
 import { relsFromAttribute } from '@shared/link-rel';
@@ -17,15 +18,19 @@ import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
 import { backFromContent, backLabel } from '../lib/collection-jumps';
-import { api, applyOps, applyWith, claimRefusals, commitIfUnchanged, commitOps, confirmDialog, getConfirm, onConfirmChange, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
+import { api, applyOps, applyWith, claimRefusals, commitIfUnchanged, commitOps, confirmDialog, getConfirm, onConfirmChange, tentativeCommit, getState, markDraft, projectHistory, setState, toast, toggleFocusWriting, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
+import { focusWritingShown } from '../lib/focus-writing';
+import { holdingWriterPlace } from '../lib/writer-place';
 import { Tooltip, untruncated } from '../components/Tooltip';
-import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow } from '../components/ui';
+import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow, useMenu, type MenuItem } from '../components/ui';
 import { guestHeld, shellRole } from '../lib/remote-session';
+import { canSetPublishPostsLive, liveBinding, publishPostsLive, PUBLISH_POSTS_LIVE_CUE, updateLiveAfterPublish } from '../lib/publish-posts-live';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { RevisionDateField } from '../components/SeoFields';
-import { seoSlugUnsaved } from '../lib/post-seo';
+import { seoSlugKept, seoSlugUnsaved } from '../lib/post-seo';
 import { LinkRelControls } from '../components/LinkRelControls';
-import { seoSummary } from '../lib/sharing';
+import { entrySeoSummary } from '../lib/sharing';
+import { shortcutLabel } from '../lib/shortcut-keys';
 import { AssetImage } from '../components/AssetImage';
 import { fitFor } from '../components/AssetPicture';
 import { missingKey } from './ImagesPicker';
@@ -39,8 +44,9 @@ import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type Dra
 import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
 import { wordCountLabel } from '../lib/word-count';
-import { articleProblem, articleWords, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, headingEnter, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, watchWordCount, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
-import { MAX_POST_TITLE, futureDateWarning, futureDraftNote, futurePublishChoice, listedCollection, postAt, publishReview } from '../lib/posts';
+import { articleProblem, articleWords, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, headingEnter, figureElement, fillFigure, indentItem, canIndentItem, canOutdentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, watchWordCount, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
+import { MAX_POST_TITLE, futureDateWarning, futureDraftNote, futurePublishChoice, listedCollection, postAt, publishReview, websiteUpdate } from '../lib/posts';
+import { boundSite, liveUpdateTarget, sayWebsiteChange, updateLiveSite } from '../lib/publish-changes';
 import { PostTermFields, postTaxonomies } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
@@ -53,7 +59,8 @@ import { PostSearchFields } from './PostSearchFields';
 import { MAX_CAPTION, PostPicturesDialog, placeablePictures, unsaidPictures, type BatchPicture } from './PostPicturesDialog';
 import { EntryValueFields } from './EntryValueFields';
 import { AddCollection } from './AddCollection';
-import { entryNoun, entryNounLower, inSentence, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
+import { entryNoun, entryNounLower, inSentence, isArticleCollection, isReadOnlyCollection } from '../lib/content';
+import { EntryList } from './EntryList';
 
 const MAX_EXCERPT = 320;
 /** How long before an action a field's refusal still stops it: the blur its button press caused. */
@@ -85,7 +92,7 @@ function problemText(p: DraftProblem, noun = 'post'): string {
     case 'busy':
       return 'The AI is making changes. Your text is saved once it finishes.';
     case 'changed':
-      return `This ${noun}’s text was changed somewhere else while you were writing. Keep yours, or review the saved text and choose it instead.`;
+      return `This ${noun}’s text was changed somewhere else while you were writing. Review it before you replace it with yours.`;
     case 'gone':
       return `This ${noun} is no longer in the project. Your text is still here: copy it to keep it, or let it go.`;
     default:
@@ -150,6 +157,14 @@ function linkAtCaret(root: HTMLElement): boolean {
  * Remove link, from the toolbar: chosen words are unlinked as they are. The browser leaves a link alone around a bare
  * caret, so the link holding it comes off all its words, as in Edit link, and the caret stays where it was.
  */
+/** Whether the caret or the selection's start is inside a bold mark of the text (not just bold-looking text). */
+function boldMarkAtCaret(root: HTMLElement): boolean {
+  const at = document.getSelection()?.anchorNode ?? null;
+  const el = at instanceof Element ? at : at?.parentElement;
+  const mark = el?.closest('strong, b');
+  return !!mark && root.contains(mark);
+}
+
 function unlinkSelection(root: HTMLElement): void {
   const sel = document.getSelection();
   const range = selRange();
@@ -236,7 +251,7 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
   const readOnly = snap?.readOnly ?? null;
   const guest = useStore(shellRole) !== null;
   const post = useStore((s) => s.post);
-  // With nothing open: what to do next, for the collection the list shows (lib/content nothingOpenNote).
+  // With nothing open: the collection the sidebar shows, whose entries are listed here (EntryList).
   const listed = useStore((s) => (s.snapshot ? listedCollection(s.snapshot.state, s.contentCollection, s.post) : undefined));
   /** The sidebar shows Content's collections rather than one collection's entries. */
   const atIndex = useStore((s) => s.contentIndex);
@@ -346,10 +361,9 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
                 </div>
               )}
             </div>
-            <div className="post-none">
-              {isArticleCollection(listed) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
-              <p>{nothingOpenNote(listed, canAdd)}</p>
-            </div>
+            {/* Built only while it shows (the writer stays mounted under other workspaces); keyed, so another
+                collection starts unfiltered. */}
+            {!hidden && <EntryList key={listed.settings.id} collection={listed} canAdd={canAdd} />}
             {schema && <CollectionSchemaDialog collectionId={schema} onClose={() => setSchema(null)} />}
           </>
         ) : state ? (
@@ -516,6 +530,20 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // a copy editor writes only words; nothing while its editing is paused, nor as a viewer.
   const role = useStore(shellRole);
   const guestHolds = useStore(guestHeld);
+  // The site the project publishes to in one click, if any (#3068): what the bar and its notices say a change reaches,
+  // and, over this computer's own project opened to write, the live site Update live site publishes.
+  const site = useStore(boundSite);
+  const liveTarget = useStore(liveUpdateTarget);
+  const workspaceKey = useStore((s) => s.snapshot?.workspaceKey ?? '');
+  const liveRunning = useStore((s) => !!s.hostingRun?.busy && s.hostingRun.opening === s.snapshot?.workspaceKey);
+  // Focus writing mode (#3028): the rails and side panels out of sight while this article is written.
+  const focusing = useStore(focusWritingShown);
+  const focusToggle = useRef<HTMLButtonElement>(null);
+  // The bound site Publish and Move to drafts go on to update (#3069), while the project's setting says to.
+  const liveSite = useStore((s) => (liveBinding(s) ? s.snapshot?.publishStatus?.hostTarget?.site || 'the live site' : null));
+  // Off, with a live site this computer's own project can update: Publish's tooltip says how to have it update the site
+  // too, never on a save. Its notice's action is Update live site (#3068), so the cue is not there.
+  const offerSetting = useStore((s) => !!liveUpdateTarget(s) && !publishPostsLive(s.snapshot) && canSetPublishPostsLive(s.snapshot));
   /** The latest drop of image files, and whether this writer is still mounted: a late import is checked against both. */
   const dropRun = useRef(0);
   const mounted = useRef(true);
@@ -560,15 +588,17 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * yet, so entry text turned off meanwhile never takes away what was typed. Turned on again, it shows the saved text.
    */
   const bodyOn = collectionHasBody(collection.settings) || status.dirty || !!status.problem;
-  const [pressed, setPressed] = useState<{ bold: boolean; italic: boolean; code: boolean; block: string; lang: string; link: boolean; held: boolean; figure: boolean }>({ bold: false, italic: false, code: false, block: 'p', lang: '', link: false, held: false, figure: false });
-  /** Changes to the post's fields (title, date…) on their way, for the bar's save state. */
+  const styleMenu = useMenu();
+  const barMenu = useMenu();
+  const [pressed, setPressed] = useState<{ bold: boolean; italic: boolean; code: boolean; block: string; lang: string; link: boolean; held: boolean; figure: boolean; indent: boolean; outdent: boolean }>({ bold: false, italic: false, code: false, block: 'p', lang: '', link: false, held: false, figure: false, indent: false, outdent: false });
+  /** Changes to the post's fields (title, date…) on their way: Update live site waits for them. */
   const [fieldsSaving, setFieldsSaving] = useState(0);
   /** Whether a field of the post holds text it could not save (marked invalid beside it), for the bar and the note. */
   const [fieldHeld, setFieldHeld] = useState(false);
   /** Whether a field of the post (not the text) holds typing it has not committed yet: it commits as it loses focus. */
   const [fieldEditing, setFieldEditing] = useState(false);
   /** The post's fields save what is typed as the author pauses, as its text does (#2223): one saved with the caret
-   *  still in it has nothing left to commit, so the bar says Saved. */
+   *  still in it has nothing left to commit. */
   // Their commits never skip text that looks like what the post holds: a field that saves as the author pauses can be
   // left while that save is on its way, when the post shown here is behind it (text typed back to what it held before
   // is a change then). Nothing changed is no step in History.
@@ -713,7 +743,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   }, [devUrl, state.assets]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Unsaved text is a draft the whole editor knows of: Save and leaving the project wait for it, and say so if it is left.
-  useEffect(() => markDraft(draftKey, status.dirty, status.problem ? problemText(status.problem, entryNounLower(collection)) : undefined), [draftKey, status.dirty, status.problem]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => markDraft(draftKey, status.dirty, status.problem ? problemText(status.problem, entryNounLower(collection)) : null), [draftKey, status.dirty, status.problem]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const offFlush = registerFlush(() => draft.flush());
     const offOpen = setOpenWriter(
@@ -724,7 +754,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       (change) => void follow(change),
       (typed) => startRef.current(typed)
     );
-    const offHistory = setWriterHistory((action) => void history(action));
+    const offHistory = setWriterHistory((action) => void history(action), () => draft.dirty);
     return () => {
       offFlush();
       offOpen();
@@ -775,7 +805,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (!el || !sel?.anchorNode || !el.contains(sel.anchorNode)) return;
     const block = blockAtCaret(el);
     const tag = block?.tagName.toLowerCase() ?? 'p';
-    setPressed({ bold: document.queryCommandState('bold'), italic: document.queryCommandState('italic'), code: codeAtCaret(el), block: tag === 'ul' && block?.classList.contains('so-rich--check') ? 'check' : tag, lang: tag === 'pre' ? (block?.dataset.lang ?? '') : '', link: linkAtCaret(el), held: !!heldLink(el, selRange()), figure: !!heldFigure(el, selRange()) });
+    // Chromium calls anything set at 600 or heavier bold, so a plain heading would light Bold: in one, only a bold mark does.
+    const bold = document.queryCommandState('bold') && (!/^h[1-6]$/.test(tag) || boldMarkAtCaret(el));
+    setPressed({ bold, italic: document.queryCommandState('italic'), code: codeAtCaret(el), block: tag === 'ul' && block?.classList.contains('so-rich--check') ? 'check' : tag, lang: tag === 'pre' ? (block?.dataset.lang ?? '') : '', link: linkAtCaret(el), held: !!heldLink(el, selRange()), figure: !!heldFigure(el, selRange()), indent: canIndentItem(el), outdent: canOutdentItem(el) });
   };
   const showPressedRef = useRef(showPressed);
   showPressedRef.current = showPressed;
@@ -858,7 +890,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
 
   /** Undo or Redo the project, with what was typed saved first as its own step. */
   async function history(action: 'undo' | 'redo') {
-    if (draft.isComposing) return;
+    // Saving typed text makes it the newest step, which ends what Redo could bring back.
+    if (draft.isComposing || (action === 'redo' && draft.dirty)) return;
     const el = root.current;
     caretAfterHistory.current = el ? caretIn(el) : null;
     const saved = await draft.flush();
@@ -1011,10 +1044,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     else if (d.to === 'index') href = linkIndexes(state).some((x) => x.id === d.index) ? `${COLLECTION_LINK_PREFIX}${d.index}${d.term?.index === d.index ? `/${d.term.taxonomy}/${d.term.id}` : ''}` : '';
     else {
       const t = d.url.trim();
-      const link: LinkValue | null = linkFromTarget(/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(t) ? `https://${t}` : t, state.pages);
+      const link: LinkValue | null = linkFromTarget(/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(t) ? `https://${t}` : t, state.pages, false, undefined, {}, linkRoutes(state));
       if (!link || link.type === 'page' || link.type === 'collection' || link.type === 'entry' || link.type === 'anchor') dest = t ? 'Enter a full web address, such as https://example.com. An email (mailto:) or phone (tel:) address works too.' : 'Enter the web address the link goes to.';
       else {
-        href = /^https?:/i.test(t) || t.startsWith('mailto:') || t.startsWith('tel:') ? t : `https://${t}`;
+        // The site's RSS feed stays at its address on this site (#3139).
+        href = link.type === 'storefront' ? `${STOREFRONT_LINK_PREFIX}${link.target}` : link.type === 'feed' ? t : /^https?:/i.test(t) || t.startsWith('mailto:') || t.startsWith('tel:') ? t : `https://${t}`;
         if (link.type === 'url') rels = d.rel;
       }
     }
@@ -1376,7 +1410,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
   const publish = async (draftOn: boolean) => {
     const noun = entryNounLower(collection);
+    // The project it is published in: a reply landing once another is open says nothing there, nor offers its site.
+    const opening = getState().snapshot?.workspaceKey;
+    // The site the bar said Publish would update, as it was clicked (#3069): only that one is published after it.
+    const bound = liveBinding(getState());
     if (!(await saveAll()) || slugHeld()) return notSaved(draftOn ? `Part of the ${noun} is not saved yet, so it stays as it is.` : `Part of the ${noun} is not saved yet, so it was not published.`);
+    // Another project open now: nothing of this one is changed, nor anything of that one.
+    if (getState().snapshot?.workspaceKey !== opening) return;
     // Publishing is written at the revision whose date was checked: a date changed since (here, in another window, or
     // in the file itself) refuses it, so a post never goes on the website on a date it was not checked at (#1115).
     let revision: number | undefined;
@@ -1389,7 +1429,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const from = now && Object.hasOwn(now.state.collections, post.collectionId) ? now.state.collections[post.collectionId] : undefined;
       if (!now || !saved || !from || saved.draft === false) return;
       revision = now.revision;
-      const question = publishReview(now.state, from, saved, entryNounLower(from), now.state.site.language, todayDate());
+      const question = publishReview(now.state, from, saved, entryNounLower(from), now.state.site.language, todayDate(), boundSite(getState()));
       if (question) {
         const choice = futurePublishChoice(await confirmDialog(question));
         if (choice === 'stay') return;
@@ -1411,10 +1451,23 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     }
     // Tracked so Save and leaving wait for it, but not counted as a field's refusal: a stale revision says so itself.
     const op = { type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, draft: draftOn } as never;
-    const r = await track(applyOps([op], draftOn ? `Move ${noun} to drafts` : `Publish ${noun}`, undefined, revision));
-    // A record without a page of its own is on the website wherever a list of its collection shows it.
-    const where = hasDetailPages(collection.settings) ? 'it is on the website from the next export.' : `lists of ${inSentence(collection.settings.name)} show it from the next export.`;
-    if (r) toast(draftOn ? 'Moved to drafts: it comes off the website at the next export.' : `Published: ${where}`, 'success');
+    const r = await track(commitOps([op], draftOn ? `Move ${noun} to drafts` : `Publish ${noun}`, undefined, revision));
+    if (!r) return;
+    // The project's setting on (#3069): the site is published at once, its progress, any blocker and the result in the
+    // toolbar's popover as for Publish changes. The entry's change is saved whatever that publish comes to.
+    if (bound && opening && r.workspaceKey === opening) {
+      const site = getState().snapshot?.publishStatus?.hostTarget?.site || 'the live site';
+      const live = await updateLiveAfterPublish(opening, bound, r.revision);
+      if (live === 'started') return toast(draftOn ? `Moved to drafts: updating ${site}.` : `Published: updating ${site}.`, 'success');
+      if (live === 'review') return toast(`${draftOn ? 'Moved to drafts' : 'Published'}. ${site} isn’t updated yet: see what the Publish dialog asks first.`, 'info');
+      if (live === 'busy') return toast(`${draftOn ? 'Moved to drafts' : 'Published'}. ${site} is being published already: publish changes again once that finishes, so it has this change too.`, 'info');
+    }
+    // A record without a page of its own is on the website wherever a list of its collection shows it. With a host the
+    // project publishes to in one click, it gets there once the live site is updated, which the notice offers (#3068).
+    if (!opening || getState().snapshot?.workspaceKey !== opening) return;
+    const when = websiteUpdate(boundSite(getState()));
+    const where = hasDetailPages(collection.settings) ? `it is on the website ${when.from}.` : `lists of ${inSentence(collection.settings.name)} show it ${when.from}.`;
+    sayWebsiteChange(draftOn ? `Moved to drafts: it comes off the website ${when.at}.` : `Published: ${where}`, opening);
   };
   const saveDraft = async () => {
     if ((await saveAll()) && !slugHeld()) toast(entry.draft === false ? 'Saved.' : 'Saved as a draft.', 'success');
@@ -1531,7 +1584,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     edit && (value as { type?: unknown } | null)?.type !== 'anchor' ? follow(applyWith(edit, [{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, values: { [name]: value } } as never], label), tentativeCommit()) : update({ values: { [name]: value } }, label);
   // A published entry dated ahead is still on the website: said under its date, and in the bar, which shows with the
   // details closed. Read from the saved entry, so it follows a change made anywhere (#1317).
-  const futureDate = futureDateWarning(entry, nounLower, state.site.language, todayDate());
+  const futureDate = futureDateWarning(entry, nounLower, state.site.language, todayDate(), site);
   // A draft dated ahead stays a draft: the date schedules nothing, said under it in place of the backdating note (#2808).
   const futureDraft = futureDraftNote(entry, nounLower, todayDate());
   // What cards and entry pages are made of: in a record's own form, in view (#2745), and in an article's details.
@@ -1596,7 +1649,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           futureDate ? (
             <>
               <span className="field-warning">{futureDate}</span>
-              Static exports don’t schedule publishing.
+              {websiteUpdate(site).schedule}
             </>
           ) : (
             futureDraft ?? (structured && !paged ? 'Lists can be ordered by this date.' : `A date in the past backdates the ${nounLower}.`)
@@ -1647,35 +1700,52 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     </div>
   );
   const values = <EntryValueFields state={state} collection={collection} entry={entry} readOnly={readOnly} writable={copyOnly ? copyEditableField : undefined} set={setValue} refuse={refuse} />;
-  const blockLabel = { p: 'Paragraph', h2: 'Heading 2', h3: 'Heading 3', h4: 'Heading 4', blockquote: 'Quote', pre: 'Code block', ul: 'Bulleted list', ol: 'Numbered list', check: 'Check list', table: 'Table' } as Record<string, string>;
-  const inList = pressed.block === 'ul' || pressed.block === 'ol' || pressed.block === 'check';
-  // Undo reaches what is typed and not saved yet (it is saved first, as its own step); Redo waits for it.
-  const canUndo = snap.history.canUndo || status.dirty;
-  const canRedo = snap.history.canRedo && !status.dirty;
+  const blockLabel = { p: 'Paragraph', div: 'Paragraph', h2: 'Heading 2', h3: 'Heading 3', h4: 'Heading 4', blockquote: 'Quote', pre: 'Code block', ul: 'Bulleted list', ol: 'Numbered list', check: 'Check list', table: 'Table' } as Record<string, string>;
+  // The text styles a block can take, chosen from one menu that names the block at the caret: one control in place of
+  // six, so the toolbar keeps one row, and what the caret is in is said where it is changed.
+  const textStyles: Array<{ id: ArticleBlockTag; label: string }> = [
+    { id: 'p', label: 'Paragraph' },
+    { id: 'h2', label: 'Heading 2' },
+    { id: 'h3', label: 'Heading 3' },
+    { id: 'h4', label: 'Heading 4' },
+    { id: 'blockquote', label: 'Quote' },
+    { id: 'pre', label: 'Code block' }
+  ];
+  const styleName = `${blockLabel[pressed.block] ?? 'Paragraph'}${pressed.lang ? ` · ${pressed.lang}` : ''}`;
+  /** Open the text styles under their button. From a click, the text takes the focus back once one is chosen; from the keyboard, the button does (APG menu button). */
+  const openStyles = (byPointer: boolean) => {
+    const btn = pageRef.current?.querySelector<HTMLElement>('.post-tools [data-tool="style"]');
+    if (!btn) return;
+    styleMenu.openAt(
+      btn,
+      () => textStyles.map((t) => ({ id: t.id, label: t.label, checked: pressed.block === t.id || (t.id === 'p' && pressed.block === 'div'), onSelect: () => block(t.id) })),
+      'Text style',
+      byPointer ? { returnTo: root.current } : undefined
+    );
+  };
+  // Undo and Redo are the app's, in its header: while the writer is in front they run as the writer's own (they save what
+  // was typed first, lib/post-draft), so the toolbar does not repeat them.
   const tools: Array<{ id: string; label: string; keys?: string; icon: React.ReactNode; on?: boolean; off?: boolean; run: () => void; gap?: boolean }> = [
-    { id: 'p', label: 'Paragraph', icon: <Pilcrow />, on: pressed.block === 'p' || pressed.block === 'div', run: () => block('p') },
-    { id: 'h2', label: 'Heading 2', icon: <Heading2 />, on: pressed.block === 'h2', run: () => block('h2') },
-    { id: 'h3', label: 'Heading 3', icon: <Heading3 />, on: pressed.block === 'h3', run: () => block('h3') },
-    { id: 'h4', label: 'Heading 4', icon: <Heading4 />, on: pressed.block === 'h4', run: () => block('h4') },
-    { id: 'blockquote', label: 'Quote', icon: <Quote />, on: pressed.block === 'blockquote', run: () => block('blockquote') },
-    { id: 'pre', label: 'Code block', icon: <SquareCode />, on: pressed.block === 'pre', run: () => block('pre') },
+    { id: 'style', label: 'Text style', icon: null, run: () => openStyles(false) },
     { id: 'bold', label: 'Bold', keys: '⌘B', icon: <Bold />, on: pressed.bold, run: () => command(() => document.execCommand('bold')), gap: true },
     { id: 'italic', label: 'Italic', keys: '⌘I', icon: <Italic />, on: pressed.italic, run: () => command(() => document.execCommand('italic')) },
     { id: 'code', label: 'Code', keys: '⇧⌘C', icon: <Code />, on: pressed.code, run: codeCommand },
     { id: 'ul', label: 'Bulleted list', icon: <List />, on: pressed.block === 'ul', run: () => list('ul'), gap: true },
     { id: 'ol', label: 'Numbered list', icon: <ListOrdered />, on: pressed.block === 'ol', run: () => list('ol') },
     { id: 'check', label: 'Check list', icon: <ListChecks />, on: pressed.block === 'check', run: () => list('check') },
-    { id: 'outdent', label: 'Outdent list item', keys: '⇧Tab', icon: <ListIndentDecrease />, off: !inList, run: () => command(() => void outdentItem(root.current!)) },
-    { id: 'indent', label: 'Indent list item', keys: 'Tab', icon: <ListIndentIncrease />, off: !inList, run: () => command(() => void indentItem(root.current!)) },
-    // Edit only when the Link command will edit (see heldLink); Remove link takes any link holding chosen text.
-    { id: 'link', label: pressed.held ? 'Edit link' : 'Link', keys: '⌘K', icon: <Link />, on: pressed.link, run: openLink, gap: true },
+    { id: 'outdent', label: 'Outdent list item', keys: '⇧Tab', icon: <ListIndentDecrease />, off: !pressed.outdent, run: () => command(() => void outdentItem(root.current!)) },
+    { id: 'indent', label: 'Indent list item', keys: 'Tab', icon: <ListIndentIncrease />, off: !pressed.indent, run: () => command(() => void indentItem(root.current!)) },
+    // Its name stays Link (APG: a toggle keeps its name); the tooltip says when it edits the link held. Remove link
+    // takes any link holding chosen text.
+    { id: 'link', label: 'Link', keys: '⌘K', icon: <Link />, on: pressed.held, run: openLink, gap: true },
     { id: 'unlink', label: 'Remove link', icon: <Unlink />, off: !pressed.link, run: () => command(() => unlinkSelection(root.current!)) },
-    { id: 'image', label: pressed.figure ? 'Edit picture' : 'Picture', icon: <ImagePlus />, run: () => openImage(null), gap: true },
+    { id: 'image', label: 'Picture', icon: <ImagePlus />, run: () => openImage(null), gap: true },
     { id: 'table', label: 'Table', icon: <Table />, run: () => command(() => void insertTable(root.current!)) },
-    { id: 'hr', label: 'Horizontal rule', icon: <Minus />, run: () => command(() => void insertRule(root.current!)) },
-    { id: 'undo', label: 'Undo', keys: '⌘Z', icon: <Undo2 />, off: !canUndo, run: () => void history('undo'), gap: true },
-    { id: 'redo', label: 'Redo', keys: '⇧⌘Z', icon: <Redo2 />, off: !canRedo, run: () => void history('redo') }
+    { id: 'hr', label: 'Horizontal rule', icon: <Minus />, run: () => command(() => void insertRule(root.current!)) }
   ];
+  // Text that cannot be changed here (read only, deleted, unreadable) leaves every tool unavailable, still reachable.
+  const editable = !unreadable && !readOnly && !gone;
+  if (!editable) for (const t of tools) Object.assign(t, { off: true }, t.on === undefined ? {} : { on: false });
   // Groups break together when the toolbar wraps, so Link never sits a row away from Remove link.
   const groups = tools.reduce<Array<typeof tools>>((all, t) => (t.gap || !all.length ? [...all, [t]] : (all[all.length - 1].push(t), all)), []);
   // The toolbar is one stop for Tab: the button last moved to, or the first, takes it (WAI-ARIA APG toolbar).
@@ -1684,6 +1754,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-tool]')];
     const from = buttons.indexOf(document.activeElement as HTMLButtonElement);
     if (from < 0) return;
+    // The text style button opens its menu with Down or Up too (APG menu button).
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && buttons[from].dataset.tool === 'style') {
+      e.preventDefault();
+      return void (editable && openStyles(false));
+    }
     const to = e.key === 'ArrowRight' ? (from + 1) % buttons.length : e.key === 'ArrowLeft' ? (from - 1 + buttons.length) % buttons.length : e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : -1;
     if (to < 0) return;
     e.preventDefault();
@@ -1691,24 +1766,18 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     buttons[to].focus();
   };
 
-  // The bar's save state: the text and the fields together. A problem is said in words and with an icon, never by grey
-  // text alone; a wait that resolves itself (the AI working) is not a failure.
+  // What holds the text from saving, said in the band below the bar; a wait that resolves itself (the AI working) is not a failure.
   const problem = status.problem;
-  const blocked = !!problem && problem.kind !== 'busy';
-  const saveState: { text: string; tone: 'quiet' | 'busy' | 'problem'; icon?: React.ReactNode } = readOnly
-    ? { text: synced ? 'Synced' : 'Read-only', tone: 'quiet' }
-    : blocked || fieldHeld
-      ? { text: 'Not saved', tone: 'problem', icon: <CircleAlert aria-hidden="true" /> }
-      : problem?.kind === 'busy'
-        ? { text: 'Waiting to save', tone: 'busy', icon: <Clock aria-hidden="true" /> }
-        : status.saving || fieldsSaving > 0
-          ? { text: 'Saving…', tone: 'quiet' }
-          : status.dirty || fieldEditing
-            ? { text: 'Editing…', tone: 'quiet' }
-            : { text: published ? (paged ? 'Saved · changes go live at the next export' : 'Saved · changes show from the next export') : 'Saved', tone: 'quiet', icon: <Check aria-hidden="true" /> };
-  // What needs everything saved first (Publish, Save draft, Move to drafts, Preview) is off while something cannot be.
-  const held = blocked || fieldHeld;
-  /** Typing in a field of the post (not the text, nor a box that only finds something): the bar says Editing… until it commits. */
+  // What needs everything saved first (Publish, Save draft, Move to drafts, Preview) is off while something cannot be,
+  // or is not yet (the AI working: the text saves once it finishes).
+  const held = !!problem || fieldHeld;
+  // Update live site (#3068): a published entry, everything in it saved, and saved changes the bound host doesn't have
+  // yet. Never to a guest or in a read-only opening (liveUpdateTarget), and gone while a publish is under way, which the
+  // toolbar shows.
+  // A search address the SEO view holds unsaved counts, as it does for Publish: only looked up here, while rendering.
+  const settled = !problem && !fieldHeld && !status.saving && fieldsSaving === 0 && !status.dirty && !fieldEditing && !seoSlugKept(workspaceKey, post, entry.slug);
+  const offerLive = !gone && published && !readOnly && !guest && settled && liveTarget?.state === 'changes' && !liveRunning;
+  /** Typing in a field of the post (not the text, nor a box that only finds something): not settled until it commits. */
   const typedInField = (e: React.SyntheticEvent) => {
     const t = e.target as HTMLElement;
     if (t.closest('.post-body, .post-terms-add, .post-picker') || !t.matches('input, textarea')) return;
@@ -1725,93 +1794,141 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const section = pageRef.current?.querySelector<HTMLElement>('[data-section="post-details"]');
       const scroller = pageRef.current?.closest<HTMLElement>('.post-scroll');
       if (!section || !scroller) return;
-      const top = section.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      // A little above the heading, so its focus ring and the rule over it are not cut off at the pane's top.
+      const top = Math.max(0, section.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 12);
       scroller.scrollTo({ top, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      section.querySelector<HTMLElement>('.section-head')?.focus({ preventScroll: true });
+      // Chosen from a menu by pointer too, the heading shows it has focus: that is where the author landed.
+      section.querySelector<HTMLElement>('.section-head')?.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
     });
   };
 
+  // What the bar does less often, behind its … button: saving the draft by hand (it saves as it is typed), going to the
+  // details from deep in a long article, and taking a published entry off the website.
+  const barItems: MenuItem[] = [
+    ...(!readOnly && !published && !guest ? [{ label: 'Save draft', disabled: held, onSelect: () => void saveDraft() }] : []),
+    ...(!structured ? [{ label: `Go to ${nounLower} details`, onSelect: showDetails }] : []),
+    ...(!readOnly && !guest && published ? [{ separator: true }, { label: 'Move to drafts', description: liveSite ? `Takes the ${nounLower} off the website and updates ${liveSite} now` : `Takes the ${nounLower} off the website ${websiteUpdate(site).at}`, disabled: held, onSelect: () => void publish(true) }] : [])
+  ];
   return (
     <>
       <div className="post-bar" role="group" aria-label={`${noun} status and actions`}>
         <ContentCrumbs collection={collection} entryTitle={entry.title} noun={nounLower} />
-        {/* A deleted entry is neither: the band says what it is. */}
-        {!gone && (
-          <span className={`badge ${published ? 'green' : 'amber'}`}>
-            {published && <Check aria-hidden="true" />}
-            {published ? 'Published' : 'Draft'}
-          </span>
-        )}
+        {/* A deleted entry is neither: the band says what it is. Published says, on hover and to a screen reader, when
+            what is changed here reaches the website. */}
+        {!gone &&
+          (published ? (
+            <Tooltip state={paged ? `Changes go live ${websiteUpdate(site).at}` : `Changes show ${websiteUpdate(site).from}`}>
+              <span className="badge">
+                <Check aria-hidden="true" />
+                Published
+                <span className="sr-only">{paged ? `, changes go live ${websiteUpdate(site).at}` : `, changes show ${websiteUpdate(site).from}`}</span>
+              </span>
+            </Tooltip>
+          ) : (
+            <span className="badge">Draft</span>
+          ))}
         {!gone && futureDate && (
-          <span className="badge amber">
-            <Clock aria-hidden="true" />
-            Future date
-          </span>
+          <Tooltip state={`${futureDate} ${websiteUpdate(site).schedule}`}>
+            <span className="badge amber">
+              <Clock aria-hidden="true" />
+              Future date
+            </span>
+          </Tooltip>
         )}
         {/* Always there, so a date moved ahead is announced, however it was changed. */}
         <span className="sr-only" role="status">
-          {!gone && futureDate ? `${futureDate} Static exports don’t schedule publishing.` : ''}
+          {!gone && futureDate ? `${futureDate} ${websiteUpdate(site).schedule}` : ''}
         </span>
         {synced && (
           <span className="badge" data-testid="entry-read-only">
             Read-only
           </span>
         )}
-        <span className={`post-save-state ${saveState.tone}`} role="status">
-          {saveState.icon}
-          {saveState.text}
-        </span>
+        {/* Saved, Saving… and Not saved are the app header's to show and announce, once; a problem has its band below.
+            What only this entry has to say (read only) shows here. */}
+        {readOnly && !synced && <span className="post-save-state quiet">Read-only</span>}
         <span className="grow" />
         {!gone && (
           <div className="post-bar-actions">
-            {!readOnly && !guest && published && (
-              <Tooltip state={`Takes the ${nounLower} off the website at the next export and keeps it as a draft`}>
-                <button className="btn btn-sm btn-ghost" disabled={held} onClick={() => void publish(true)}>
-                  Move to drafts
-                </button>
-              </Tooltip>
-            )}
+            {/* Focus writing (#3028), a toggle for the article writer only (a record's form has no body to write): an icon in
+                the bar, so it keeps one row; pressed while the rails and panels are out of sight. */}
             {!structured && (
-              <Tooltip state={`Jump to the ${nounLower}’s publishing details`}>
-                <button className="btn btn-sm btn-ghost btn-details" onClick={showDetails}>
-                  <Info aria-hidden="true" /> {noun} details
+              <Tooltip label="Focus writing" state={focusing ? 'Show the rails and panels again. Esc in the writer does the same.' : `Hide the rails and panels while you write the ${nounLower}`}>
+                <button
+                  ref={focusToggle}
+                  type="button"
+                  className="icon-btn post-focus-btn"
+                  aria-label="Focus writing"
+                  aria-pressed={focusing}
+                  aria-keyshortcuts={focusing ? 'Escape' : undefined}
+                  // A press from the text keeps its caret and selection, and the field its unsaved words: no blur.
+                  onMouseDown={(e) => {
+                    if (document.activeElement?.closest('.post-writer-holder')) e.preventDefault();
+                  }}
+                  onClick={() => {
+                    let on = false;
+                    holdingWriterPlace(() => (on = toggleFocusWriting()));
+                    // Focus in a panel that goes out of sight comes here, never left inside a hidden pane.
+                    if (on && !document.activeElement?.closest('.post-writer-holder')) focusToggle.current?.focus();
+                  }}
+                >
+                  {focusing ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
                 </button>
               </Tooltip>
             )}
             {paged && (
               <Tooltip state={`See the ${nounLower} on the canvas as visitors will, in the site’s header and footer`}>
                 <button className="btn btn-sm post-preview-btn" disabled={held} onClick={() => void preview()}>
-                  <Eye aria-hidden="true" /> Preview in site
+                  <Eye aria-hidden="true" />
+                  <span>
+                    Preview<span className="post-preview-where"> in site</span>
+                  </span>
                 </button>
               </Tooltip>
             )}
-            {!readOnly && !published && (
-              <>
-                <button className="btn btn-sm" disabled={held} onClick={() => void saveDraft()}>
-                  Save draft
+            {offerLive && liveTarget && (
+              <Tooltip state={`Publish every saved change to the website on ${liveTarget.site}, this ${nounLower}’s among them`}>
+                <button className="btn btn-sm" data-testid="post-update-live" onClick={() => updateLiveSite(liveTarget.bindingId, workspaceKey)}>
+                  <Upload aria-hidden="true" /> Update live site
                 </button>
-                {!guest && (
-                  <button className="btn btn-sm btn-primary" disabled={held} onClick={() => void publish(false)}>
-                    <Send aria-hidden="true" /> Publish {nounLower}
-                  </button>
-                )}
-              </>
+              </Tooltip>
+            )}
+            {/* A guest can't publish: saving the draft is theirs to press. */}
+            {!readOnly && !published && guest && (
+              <button className="btn btn-sm" disabled={held} onClick={() => void saveDraft()}>
+                Save draft
+              </button>
+            )}
+            {!readOnly && !published && !guest && (
+              <Tooltip state={liveSite ? `Publishes the ${nounLower} and updates ${liveSite} now, with every saved change to the site` : `Publishes the ${nounLower}: it is on the website ${websiteUpdate(site).from}${offerSetting ? `. ${PUBLISH_POSTS_LIVE_CUE}` : ''}`}>
+                <button className="btn btn-sm btn-primary" disabled={held} onClick={() => void publish(false)}>
+                  <Send aria-hidden="true" /> Publish {nounLower}
+                </button>
+              </Tooltip>
+            )}
+            {barItems.length > 0 && (
+              <Tooltip label={`More ${nounLower} actions`}>
+                <button className="icon-btn post-bar-more" aria-label={`More ${nounLower} actions`} {...barMenu.triggerProps('bar')} onClick={(e) => barMenu.openAt(e.currentTarget, barItems, `${noun} actions`)}>
+                  <Ellipsis />
+                </button>
+              </Tooltip>
             )}
           </div>
         )}
       </div>
       {/* What is not saved stays in view above the page, wherever the author has scrolled, with what to do about it. */}
       {problem && (
-        <div className={`post-problem scope-note ${problem.kind === 'busy' ? 'info' : 'danger'}`} role={problem.kind === 'busy' ? 'status' : 'alert'} data-problem={problem.kind}>
+        <div className={`post-problem scope-note ${problem.kind === 'busy' ? 'info' : 'danger'}`} role={problem.kind === 'busy' ? undefined : 'alert'} data-problem={problem.kind}>
           {problem.kind === 'busy' ? <Clock aria-hidden="true" /> : problem.kind === 'gone' ? <FileX aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
           <p>{problemText(problem, nounLower)}</p>
           {problem.kind === 'changed' && (
             <div className="post-problem-actions">
-              <button className="btn btn-sm btn-primary" onClick={keepMine}>
-                Keep my text
-              </button>
-              <button className="btn btn-sm" onClick={() => setReviewing(true)}>
+              {/* Keeping the author's text replaces the one saved elsewhere: reading that one first is the way offered. */}
+              <button className="btn btn-sm btn-primary" onClick={() => setReviewing(true)}>
                 Review the saved text
+              </button>
+              <button className="btn btn-sm" onClick={keepMine}>
+                Replace saved text
               </button>
             </div>
           )}
@@ -1856,13 +1973,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           className="post-page"
           ref={pageRef}
           onInput={typedInField}
-          // A field commits as it loses focus (or Escape puts its saved text back): from then on the save state is its commit's.
+          // A field commits as it loses focus (or Escape puts its saved text back): nothing is being edited any more.
           onBlur={(e) => {
             const t = e.target as HTMLElement;
             if (!t.closest('.post-body') && t.matches('input, textarea')) setFieldEditing(false);
             if (t.matches('.post-title-input')) setTitleBlank(false);
           }}
-          // Escape puts a field's saved text back: nothing is being edited any more.
           onKeyDown={(e) => {
             if (e.key === 'Escape' && !(e.target as HTMLElement).closest('.post-body')) setFieldEditing(false);
             if (e.key === 'Escape' && (e.target as HTMLElement).matches('.post-title-input')) setTitleBlank(false);
@@ -1922,7 +2038,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           {/* Settings stay closed under the title, each heading saying what it holds, so the text starts high on the page. */}
           <div className="post-sections">
             <div className="post-details">
-              <Section id={structured ? 'post-record-publishing' : 'post-details'} title={structured ? 'Publishing' : `${noun} details`} scope={structured ? [formatCalendarDate(entry.publishedAt, state.site.language), paged ? route : ''].filter(Boolean).join(' · ') : detailsScope} defaultOpen={false} keepMounted>
+              <Section id={structured ? 'post-record-publishing' : 'post-details'} title={structured ? 'Publishing' : `${noun} details`} scope={structured ? [formatCalendarDate(entry.publishedAt, state.site.language), paged ? route : ''].filter(Boolean).join(' · ') : detailsScope} level={2} defaultOpen={false} keepMounted>
                 <fieldset className="post-fieldset" disabled={readOnly || gone} aria-label={structured ? 'Publishing' : `${noun} details`}>
                   {!structured && hasFields && <div className="post-custom">{values}</div>}
                   {details}
@@ -1932,7 +2048,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             {paged && <PostSearchSettings state={state} post={post} collection={collection} entry={entry} update={update} off={readOnly || gone} hidden={hidden} />}
             {paged && <PostTranslations state={state} collection={collection} entry={entry} off={readOnly || gone} />}
           </div>
-          <fieldset className="post-fieldset" disabled={readOnly || gone}>
+          {/* Not a disabled fieldset: that would take the toolbar out of the Tab order. Its tools say unavailable themselves
+              (aria-disabled, still reachable), and the text is not editable, when it cannot change. */}
+          <fieldset className="post-fieldset">
           {bodyOn && structured && (
             <h2 className="post-group-title post-record-section" id={`${groupId}-text`}>
               Text
@@ -1947,12 +2065,32 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           <div className="post-tools" role="toolbar" aria-label="Formatting" onKeyDown={onToolsKey}>
             {groups.map((g, i) => (
               <span key={i} className="post-tools-group">
-            {g.map((t) => (
-              <Tooltip key={t.id} label={t.label} keys={t.keys}>
+            {g.map((t) =>
+              t.id === 'style' ? (
+                // Tooltips open above the toolbar, never over the line being written.
+                <Tooltip key={t.id} label="Text style" state={t.off ? 'Unavailable here' : pressed.lang ? styleName : undefined} side="top">
+                  <button
+                    type="button"
+                    data-tool="style"
+                    className="btn btn-sm btn-ghost post-style-btn"
+                    {...styleMenu.triggerProps('style')}
+                    aria-disabled={t.off || undefined}
+                    tabIndex={t.id === rovingAt ? 0 : -1}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onFocus={() => setToolAt(t.id)}
+                    onClick={(e) => !t.off && openStyles(e.detail > 0)}
+                  >
+                    <span className="sr-only">Text style: </span>
+                    <span className="post-style-name">{styleName}</span>
+                    <ChevronDown aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              ) : (
+              <Tooltip key={t.id} label={t.id === 'link' && pressed.held ? 'Edit link' : t.id === 'image' && pressed.figure ? 'Edit picture' : t.label} keys={t.keys && shortcutLabel(t.keys, api.platform)} state={t.off ? 'Unavailable here' : undefined} side="top">
                 <button
                   type="button"
                   data-tool={t.id}
-                  className={`icon-btn${t.gap ? ' gap' : ''}`}
+                  className="icon-btn"
                   aria-label={t.label}
                   aria-pressed={t.on === undefined ? undefined : t.on}
                   // Off, but still reachable with the arrow keys, so the toolbar never loses its one stop.
@@ -1966,18 +2104,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                   {t.icon}
                 </button>
               </Tooltip>
-            ))}
+              )
+            )}
               </span>
             ))}
-            {/* The block at the caret, then the text's length: never announced as it changes (no live region), read
-                when reached. They wrap below the tools together when the writer is narrow. */}
-            <span className="post-tools-meta">
-              <span className="post-block-name" aria-hidden="true">
-                {blockLabel[pressed.block] ?? ''}
-                {pressed.lang ? ` · ${pressed.lang}` : ''}
-              </span>
-              {countWords && words !== null && <span className="post-word-count">{wordCountLabel(words)}</span>}
-            </span>
           </div>
           </Hideable>
           <div
@@ -2037,6 +2167,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             }}
           />
           {dropLine && <div className="post-drop-line" aria-hidden="true" data-testid="post-drop-line" style={dropLine} />}
+          {/* The text's length, at the foot of the paper: read when reached, never announced as it changes. */}
+          {countWords && words !== null && <p className="post-word-count">{wordCountLabel(words)}</p>}
           </>
           )}
           </fieldset>
@@ -2137,6 +2269,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           onCancel={() => cancelDropped(dialog)}
         />
       )}
+      {styleMenu.node}
+      {barMenu.node}
       {dialog?.kind === 'link' && <LinkDialog dialog={dialog} state={state} self={post.entryId} home={post.collectionId} onChange={setDialog} onApply={applyLink} onCancel={cancelDialog} onRemove={removeLink} />}
     </>
   );
@@ -2161,13 +2295,13 @@ function SavedTextDialog({ noun, body, state, devUrl, onClose, onKeepMine, onUse
             Use the saved text
           </button>
           <button className="btn btn-primary" onClick={onKeepMine}>
-            Keep my text
+            Replace with my text
           </button>
         </>
       }
     >
       <p className="post-review-note" id={`${uid}-note`}>
-        This is the {noun}’s text as it was saved somewhere else. Using it replaces what you typed here.
+        This is the {noun}’s text as it was saved somewhere else. Use it instead of what you typed here, or replace it with yours.
       </p>
       {/* Focus opens on the text, to read, never on the button that replaces the author's: choosing is a deliberate Tab away. */}
       {problem ? (
@@ -2652,7 +2786,7 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
  * what is typed before it is saved. Its own component, so typing re-renders only this, not the writer.
  */
 function PostSearchSettings({ state, post, collection, entry, update, off, hidden }: { state: ProjectState; post: PostRef; collection: Collection; entry: EntryDoc; update: (fields: Record<string, unknown>, label: string) => unknown; off?: boolean; hidden: boolean }) {
-  const seoScope = seoSummary(entry.seo && typeof entry.seo === 'object' ? entry.seo : {});
+  const seoScope = entrySeoSummary(state, post.collectionId, entry);
   const seoSubject = useMemo<SeoSubject>(() => ({ kind: 'entry', collectionId: post.collectionId, entryId: post.entryId }), [post.collectionId, post.entryId]);
   const { typed: seoTyped, on: seoOn } = useTypedSeo(subjectKey(seoSubject));
   // Put away, what the meters read is worked out from the project as the writer last showed it (lib/hideable): where
@@ -2663,7 +2797,7 @@ function PostSearchSettings({ state, post, collection, entry, update, off, hidde
   const ai = useMemo(() => (hidden || off ? undefined : { typed: seoTyped, from: 'inline' as const }), [hidden, off, seoTyped]);
   return (
     <div className="post-details post-seo">
-      <Section id="post-seo" title="Search & sharing" scope={seoScope || undefined} defaultOpen={false} keepMounted>
+      <Section id="post-seo" title="Search & sharing" scope={seoScope} level={2} defaultOpen={false} keepMounted>
         <fieldset className="post-fieldset" disabled={off}>
           <div className="post-fields">
             <Hideable hidden={hidden}>
@@ -2697,9 +2831,12 @@ function PostTranslations({ state, collection, entry, off }: { state: ProjectSta
     .flatMap((c) => orderedEntries(c).map((e) => ({ collection: c, entry: e })));
   const link = (to: string | null, collectionId: string, entryId: string, label: string) => void applyOps([{ type: 'entry.update', collectionId, entryId, linkTranslationTo: to }], label);
   const scope = peers.length ? `${languageName(own)} · ${peers.length} translation${peers.length === 1 ? '' : 's'}` : languageName(own);
+  // A site in one language has nothing to link here (no versions, no entry in another language): the heading would
+  // only repeat its collection's language, a row of chrome above the text with nothing behind it.
+  if (!peers.length && !candidates.length) return null;
   return (
     <div className="post-details post-translations">
-      <Section id="post-translations" title="Language" scope={scope} defaultOpen={false}>
+      <Section id="post-translations" title="Language" scope={scope} level={2} defaultOpen={false}>
         <fieldset className="post-fieldset" disabled={off}>
           <div className="post-fields">
             <p className="field-hint">In {languageName(own)}, as the {collection.settings.name} collection is. Its settings change the language.</p>
@@ -2710,7 +2847,7 @@ function PostTranslations({ state, collection, entry, off }: { state: ProjectSta
                 </span>
                 {/* A synced version is its source's: this entry leaves the set instead. */}
                 <button type="button" className="btn btn-sm" onClick={() => (isSyncedCollection(p.collection.settings) ? link(null, collection.settings.id, entry.id, 'Unlink its translations') : link(null, p.collection.settings.id, p.entry.id, `Unlink “${p.entry.title}”`))}>
-                  {isSyncedCollection(p.collection.settings) ? 'Unlink this post from all' : 'Unlink'}
+                  {isSyncedCollection(p.collection.settings) ? `Unlink this ${entryNounLower(collection)} from all` : 'Unlink'}
                 </button>
               </div>
             ))}

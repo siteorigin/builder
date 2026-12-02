@@ -149,10 +149,10 @@ export function resizePanel(
 }
 
 /**
- * How much of the toolbar shows, by window width. 'full' has everything. 'compact' drops the Edit, Preview
- * and SEO labels (the icons keep their names), lets the project and page names shorten, and turns Leave
- * session into its icon. 'overflow' also moves Zoom and Preview colors into a More menu when the site has both
- * (Zoom alone stays in the bar: a More menu holding one control would only hide it). The thresholds are for
+ * How much of the toolbar shows, by window width. 'full' has everything. 'compact' drops the Edit and Preview glyphs
+ * (their words stay at every width: which mode the canvas is in is the first thing the bar answers), lets the project
+ * and page names shorten, and turns Leave session into its icon. 'overflow' also puts Preview colors (a site with a dark
+ * palette's) into Zoom's menu, whose trigger still says the scale. The thresholds are for
  * macOS, whose traffic lights take 70px of the toolbar. Elsewhere the window's own chrome takes other room
  * (ToolbarChrome): the menu button at the start, and on Windows the caption buttons at the end (#1355). The
  * full toolbar keeps its labels down to 1160px on macOS, the project and page names shortening first (in full, names of
@@ -164,7 +164,7 @@ export function resizePanel(
  * who waits (about 1440px in all), and a guest has Notes, the session pill ("Collaborator · 2h 00m left") and
  * Leave session in place of Share and Export (about 1480px; a guest has no SEO view), so each gets the full
  * toolbar only once that fits. On macOS the compact toolbar fits the author's own and a guest's at the 1100px
- * minimum, with the names shortened. A host's needs about 1105px, so it moves Zoom and Settings into More below 1120px.
+ * minimum, with the names shortened. A host's needs about 1105px, so it takes the overflow tier below 1120px.
  */
 export type ToolbarTier = "full" | "compact" | "overflow";
 /** Whose toolbar it is: the author's own project, a project the author is hosting a live session of, or another computer's session this app is a guest in. */
@@ -189,6 +189,16 @@ export const TOOLBAR_PUBLISH_STATE_ROOM: Readonly<Record<ToolbarSession, number>
   local: 220,
   hosting: 56,
   guest: 56,
+};
+/**
+ * The room the full toolbar needs beyond TOOLBAR_FULL_MIN for an idle Share to say its word; with less it is its icon,
+ * with the word on hover, so the project and page names are whole before a secondary action is labelled. A live
+ * session's Share always says its state.
+ */
+export const TOOLBAR_SHARE_LABEL_ROOM: Readonly<Record<ToolbarSession, number>> = {
+  local: 150,
+  hosting: 0,
+  guest: 0,
 };
 export const MAC_TRAFFIC_LIGHTS = 70;
 /** The part of the traffic lights' room the full toolbar pays for on macOS (the thresholds above are macOS's; elsewhere the window's chrome is counted instead, ToolbarChrome). */

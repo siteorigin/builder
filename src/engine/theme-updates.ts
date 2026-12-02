@@ -11,7 +11,7 @@
  * - the new version keeps the public contract its placements rely on, and accepts the content they hold.
  */
 import type { ComponentDefinition, InstanceNode, NodeTree, ProjectState } from '@shared/types';
-import { repeatProp, isBinding, slotChildren, slotFallback } from '@shared/types';
+import { repeatProp, isBinding, sameValueType, slotChildren, slotFallback } from '@shared/types';
 import type { Op } from '@shared/ops';
 import type { ApplyContext } from './apply';
 import { getTheme, themeLockEntry } from '@catalogue/index';
@@ -60,7 +60,7 @@ export function contractConflicts(state: ProjectState, def: ComponentDefinition,
       if (was.feed !== now.feed) conflicts.push(`${def.name}: "${p}" is filled from a collection's entries in one version and not the other.`);
       for (const [f, field] of Object.entries(was.fields)) {
         const nf = own(now.fields, f);
-        if (!nf || nf.type !== field.type || (nf.type === 'token' && field.type === 'token' && nf.tokenGroup !== field.tokenGroup)) conflicts.push(`${def.name}: "${p}" item field "${f}" is not compatible.`);
+        if (!nf || !sameValueType(nf, field)) conflicts.push(`${def.name}: "${p}" item field "${f}" is not compatible.`);
         else if (nf.type === 'enum') for (const v of usedValues(state, def.id, p, f)) if (!nf.options.some((o) => o.value === v)) conflicts.push(`${def.name}: "${p}" item field "${f}" has no option "${String(v)}".`);
       }
     }
@@ -68,7 +68,7 @@ export function contractConflicts(state: ProjectState, def: ComponentDefinition,
     if (was.type === 'object' && now.type === 'object')
       for (const [f, field] of Object.entries(was.fields)) {
         const nf = own(now.fields, f);
-        if (!nf || nf.type !== field.type || (nf.type === 'token' && field.type === 'token' && nf.tokenGroup !== field.tokenGroup)) conflicts.push(`${def.name}: "${p}" field "${f}" is not compatible.`);
+        if (!nf || !sameValueType(nf, field)) conflicts.push(`${def.name}: "${p}" field "${f}" is not compatible.`);
         else if (nf.type === 'enum') {
           // A choice a placement made must still be one of the field's options.
           // Placements inside project components stay pinned to the old definition, so only pages and the shell count.
@@ -77,6 +77,7 @@ export function contractConflicts(state: ProjectState, def: ComponentDefinition,
         }
       }
     if (was.type === 'token' && now.type === 'token' && was.tokenGroup !== now.tokenGroup) conflicts.push(`${def.name}: property "${p}" takes ${now.tokenGroup} tokens, not ${was.tokenGroup} tokens.`);
+    if (was.type === 'shopify' && now.type === 'shopify' && was.bindingKind !== now.bindingKind) conflicts.push(`${def.name}: property "${p}" takes a Shopify ${now.bindingKind}, not a ${was.bindingKind}.`);
     if (now.type === 'enum') for (const v of usedValues(state, def.id, p)) if (!now.options.some((o) => o.value === v)) conflicts.push(`${def.name}: property "${p}" has no option "${String(v)}".`);
   }
   for (const p of Object.keys(def.parts)) if (!own(next.parts, p)) conflicts.push(`${def.name}: part "${p}" is missing.`);

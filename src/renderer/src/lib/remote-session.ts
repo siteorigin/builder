@@ -626,7 +626,13 @@ export function remoteApi(joinId: string): RemoteApi {
       fontsourceFamilies: () => local().project.fontsourceFamilies(),
       photoMetadata: async () => null,
       webCopyPlan: async () => null,
-      sourceSecretNames: async () => []
+      // The host's store is read by the host's computer, so its products are chosen there.
+      shopifyCatalogue: async () => ({ ok: false as const, message: 'In a live session, the host chooses the store’s products and collections.' }),
+      stopShopifyCatalogue: async () => undefined,
+      sourceSecretNames: async () => [],
+      // The secrets a source signs in with are the host's, kept on the host's computer: none is linked from here.
+      sourceSecretLinks: async () => ({ links: [], variables: null }),
+      linkSourceSecret: async () => ({ ok: false, message: 'In a live session, the host keeps the secrets its sources sign in with.' })
     },
     projects: {
       // Closing the host's project is leaving the session; Keep editing stays in it.

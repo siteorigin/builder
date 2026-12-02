@@ -157,10 +157,10 @@ try {
   const banner = dialog.locator('.export-progress');
   const files = (await fake()).files;
   assert.ok(files > 0, 'the built website has files');
-  // The heading and the count together: the main process says 0 sent before the host says the first.
+  // The heading and the count together, in the target card: the main process says 0 sent before the host says the first.
   await eventually(async () => {
-    const said = await banner.innerText();
-    assert.match(said, /Uploading to Cloudflare \(Agency\)…/);
+    const said = await dialog.getByTestId('publish-target-progress').innerText();
+    assert.match(said, /Uploading files…/);
     assert.match(said, new RegExp(`(^|\\D)1 of ${files} files sent`));
   });
   assert.equal(await panel.isVisible(), false, 'destination settings are out of the way while it publishes');

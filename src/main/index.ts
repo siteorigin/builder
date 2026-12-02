@@ -75,7 +75,7 @@ import { installHostingTestHook } from './hosting/test-hook';
 import { sweepSpools } from './sources/spool';
 import { installAiJournal } from './ai-journal';
 import { aboutIcon, windowIcon } from './window-icon';
-import { createEditorCodeCache, type V8CachePolicy } from './code-cache';
+import { createEditorCodeCache, keepsMainCode, mainCodeBuild, mainCodeCacheDir, pruneMainCodeCache, type V8CachePolicy } from './code-cache';
 import { createEditorRecovery, crashQuestion, type EditorRecovery } from './editor-recovery';
 import { createMainErrorReporter, errorText } from './main-errors';
 import { fixComponentSource } from '@agent/fixer';
@@ -86,9 +86,18 @@ import { historyChanges, LearningRecorder, readLearningConfig, type HistoryStep 
 import { redact } from '@agent/types';
 import type { Diagnostic } from '@engine/validate';
 import { declareCodeNames } from '@engine/definitions';
+import { svelteCompiler } from './lazy-packages';
 import type { ComponentDefinition } from '@shared/types';
 
 const here = dirname(fileURLToPath(import.meta.url));
+/** Load the Svelte compiler ahead of the first open; a failure here is left for the check that needs it to report. */
+const warmSvelteCompiler = () => {
+  try {
+    svelteCompiler();
+  } catch {
+    // Reported by whatever asks for it next.
+  }
+};
 // Timing marks (scripts/perf/README.md): when this process was created, and that every static import has now run. A
 // driver reaches the hooks through a global, to mark the edges of what it measures.
 if (perf.on) {
@@ -1091,6 +1100,10 @@ function registerIpc() {
   handle('project:setSourceSecret', (name: unknown, value: unknown, opening: unknown) =>
     typeof name === 'string' && (typeof value === 'string' || value === null) && typeof opening === 'string' ? controller.setSourceSecret(name, value, opening) : { ok: false, message: 'That secret cannot be saved.' }
   );
+  handle('project:sourceSecretLinks', (opening: unknown) => (typeof opening === 'string' ? controller.sourceSecretLinks(opening) : { links: [], variables: null }));
+  handle('project:linkSourceSecret', (name: unknown, env: unknown, opening: unknown) =>
+    typeof name === 'string' && (typeof env === 'string' || env === null) && typeof opening === 'string' ? controller.linkSourceSecret(name, env, opening) : { ok: false, message: 'That secret cannot be linked.' }
+  );
   handle('project:webCopyPlan', (assetId: unknown) => (typeof assetId === 'string' ? controller.webCopyPlan(assetId) : null));
   handle('project:makeWebCopy', (assetId: unknown, opts: unknown) => {
     const o = (opts ?? {}) as { replace?: unknown; opening?: unknown };
@@ -1117,11 +1130,24 @@ function registerIpc() {
   handle('project:createEndpoint', (route: unknown, language: unknown, opening: unknown) => controller.createEndpoint(route, language, opening));
   handle('project:deleteEndpoint', (file: unknown, hash: unknown, opening: unknown) => controller.deleteEndpoint(file, hash, opening));
   handle('project:staticExportEndpoints', (opening: unknown) => controller.staticExportEndpoints(opening));
+  handle('project:publicEnv', (opening: unknown) => controller.publicEnv(opening));
   handle('project:sendEndpointRequest', (req: unknown, opening: unknown, id: unknown) => controller.sendEndpointRequest(req, opening, id));
   handle('project:stopEndpointRequest', (id: unknown) => controller.stopEndpointRequest(id));
+  handle('project:shopifyCatalogue', (req: unknown, opening: unknown, id: unknown) => controller.shopifyCatalogue(req, opening, id));
+  handle('project:stopShopifyCatalogue', (id: unknown) => controller.stopShopifyCatalogue(id));
   handle('project:endpointEnvironment', (opening: unknown) => controller.endpointEnvironment(opening));
   handle('project:changeEndpointVariable', (change: unknown, opening: unknown) => controller.changeEndpointVariable(change, opening));
   handle('project:reloadEndpointEnvironment', (opening: unknown) => controller.reloadEndpointEnvironment(opening));
+  // Site settings > Shopify (#3218): every argument is checked in the controller, which tests a store in this process.
+  handle('project:shopifyStatus', (opening: unknown) => controller.shopifyStatus(opening));
+  handle('project:shopifyTest', (request: unknown, opening: unknown) => controller.shopifyTest(request, opening));
+  handle('project:shopifyCancel', () => controller.shopifyCancel());
+  handle('project:shopifySave', (request: unknown, opening: unknown) => controller.shopifySave(request, opening));
+  handle('project:shopifyDisconnect', (request: unknown, opening: unknown) => controller.shopifyDisconnect(request, opening));
+  handle('project:shopifyInstallEndpoints', (request: unknown, opening: unknown) => controller.shopifyInstallEndpoints(request, opening));
+  handle('project:shopifySetPrivateToken', (request: unknown, opening: unknown) => controller.shopifySetPrivateToken(request, opening));
+  handle('project:shopifyAllowDemo', (allow: unknown, opening: unknown) => controller.shopifyAllowDemo(allow, opening));
+  handle('project:shopifyRemap', (request: unknown, opening: unknown) => controller.shopifyRemap(request, opening));
   // What the Endpoints editor marks as an endpoint is typed (#3050): it reads only the text it is given, never the disk.
   handle('project:checkEndpoint', (text: unknown, language: unknown, declared: unknown) => {
     // Text larger than an endpoint may be is refused as it is saved: it is not parsed here.
@@ -1199,6 +1225,7 @@ function registerIpc() {
   // A full site's variables on its host (#2522): names and whether each is set, never a value, which goes one way only.
   handle('project:hostingEnv', (bindingId: unknown) => controller.hostingEnv(bindingId));
   handle('project:hostingSetEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetEnv(request)));
+  handle('project:hostingRemoveEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingRemoveEnv(request)));
   // The author's own domains on the target (#2645): listed by anyone, changed only by the editor holding the project. A
   // check is a change too: Netlify adds a domain waiting for its TXT record again when it is asked after it.
   handle('project:hostingDomains', (bindingId: unknown) => controller.hostingDomains(bindingId));
@@ -1229,7 +1256,7 @@ function registerIpc() {
   handle('project:stopReviewCapture', (id: unknown) => controller.stopReviewCapture(id));
   handle('project:exportReviewSheet', (editionId: unknown) => controller.exportReviewSheet(editionId));
   handle('project:deleteReviewEdition', (editionId: unknown, opening: unknown) => (readOnlyReason() ? { ok: false, message: readOnlyReason() } : controller.deleteReviewEdition(editionId, opening)));
-  handle('project:retryPreview', () => controller.startRuntime());
+  handle('project:retryPreview', (attempt?: unknown) => controller.retryPreview(attempt));
   handle('project:prepareComponentPreview', (spec: unknown) => controller.prepareComponentPreview(spec));
   handle('project:releaseComponentPreview', (key: unknown) => controller.releaseComponentPreview(key));
   handle('project:componentThumb', (definitionId: unknown, opening: unknown, have?: unknown) => controller.componentThumb(definitionId, opening, have));
@@ -1257,6 +1284,7 @@ function registerIpc() {
   handle('project:restoreSavedCopy', (id: unknown) => (typeof id === 'string' ? controller.restoreSavedCopy(id) : { ok: false, message: 'That saved copy can’t be put back on the list.' }));
   handle('project:unlock', () => controller.unlock());
   handle('project:setEditingMode', (opening: unknown, mode: unknown) => controller.setEditingMode(opening, mode));
+  handle('project:setPublishPostsLive', (opening: unknown, on: unknown) => controller.setPublishPostsLive(opening, on));
   handle('project:saveLocalState', (s: LocalWorkspaceState, key: string) => controller.saveLocalState(s, String(key ?? '')));
   handle('project:validateSource', async (source: string, manifest?: unknown) => {
     // The slots and parts the code declares by itself, as saving it declares them, so a slot it shows is checked.
@@ -1839,7 +1867,19 @@ async function createWindow() {
   const loading = first.loadURL(editorUrl());
   // The theme packs are verified while the editor loads, once per run: it renders nothing until it has their
   // catalogue. A failure is logged by the verification and given to every request that waits for it.
-  void packs.verify().catch(() => undefined);
+  // Then the Svelte compiler, which a project's checks need as it opens (lazy-packages.ts): loaded once the editor has
+  // its catalogue, so it costs neither the window nor the first open, which is never sooner than a click on Welcome.
+  void packs
+    .verify()
+    .then(() =>
+      setImmediate(() => {
+        warmSvelteCompiler();
+        // The compiled scripts other builds kept (boot.ts), which this one never reads.
+        const userData = app.getPath('userData');
+        void pruneMainCodeCache(userData, keepsMainCode(process.env) ? mainCodeCacheDir(userData, mainCodeBuild(app.getVersion())) : '');
+      })
+    )
+    .catch(() => undefined);
   await loading.catch((e: unknown) => {
     if ((e as { code?: unknown }).code === 'ERR_ABORTED' || first.isDestroyed() || first.webContents.isCrashed()) console.error('The editor did not finish its first load:', e);
     else {

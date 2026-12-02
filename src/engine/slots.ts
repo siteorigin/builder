@@ -42,7 +42,7 @@ const PRIMITIVE_NAMES: Record<SlotPrimitive, [one: string, many: string]> = {
 };
 
 /** A component category in words, before "components": "social proof components". */
-const CATEGORY_WORDS: Record<string, string> = { hero: 'hero', content: 'content', 'social-proof': 'social proof', conversion: 'conversion', media: 'media', layout: 'layout', primitive: 'basic', custom: 'your own', header: 'header', footer: 'footer' };
+const CATEGORY_WORDS: Record<string, string> = { hero: 'hero', content: 'content', 'social-proof': 'social proof', conversion: 'conversion', commerce: 'shop', media: 'media', layout: 'layout', primitive: 'basic', custom: 'your own', header: 'header', footer: 'footer' };
 
 /**
  * "hero or media components, “Feature card”, text and images", or "anything", or "nothing". A component named by ID

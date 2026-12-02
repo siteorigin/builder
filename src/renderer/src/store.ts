@@ -18,7 +18,7 @@ import { waitingQuestion } from './lib/chatQuestions';
 import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages, type ChatTextFiles } from './lib/chatDrafts';
 import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
-import { draftCount, HELD_DRAFT, refusedDraftCount, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
+import { draftCount, HELD_DRAFT, refusedDraftCount, refusedDraftNote, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
 import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, sameValue, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
 import type { RevealedItem, TypedText } from './lib/reveal';
@@ -28,6 +28,7 @@ import type { LayerSet } from './lib/layer-set';
 import { slotTargetHolds, type SlotTarget } from './lib/slot-target';
 import { leaveField } from './lib/leave-field';
 import type { PostRef } from './lib/posts';
+import { asksForPanel, focusWritingShown, focusWritingTarget, type FocusWriting } from './lib/focus-writing';
 import type { ContentRequest, ContentReturn } from './lib/entry-source';
 import { perfCount, perfMark, perfOn, perfSelector } from './lib/perf';
 import type { HostingRunView } from './lib/hosting-run';
@@ -239,8 +240,9 @@ export interface Toast {
   /** About a choice made in the workspace in front of the author: it goes once they leave that workspace (toastHere). */
   here?: true;
   /** A notice can outlive what its action is for, so the action is withdrawn once that has gone: `stops` names the
-   *  AI request a Stop AI is for, and `opening` the opening of the project whose content the action goes to. */
-  action?: { label: string; run: () => void; undoes?: UndoTarget; stops?: string; opening?: string; copies?: { label: string; text: string } };
+   *  AI request a Stop AI is for, and `opening` the opening of the project whose content the action goes to; `live`
+   *  marks an Update live site (#3068), offered only while the store holds it (lib/publish-changes.ts takes it down). */
+  action?: { label: string; run: () => void; undoes?: UndoTarget; stops?: string; opening?: string; copies?: { label: string; text: string }; live?: true };
 }
 
 /** A refusal's details when it has already been explained some other way (a live session's ending kept the text, with
@@ -391,6 +393,8 @@ export interface State {
    */
   previewScheme: PreviewScheme;
   zoom: number | 'fit';
+  /** The scale Fit to window draws the page at, in whole percent (from the canvas's width), so Zoom can name it. */
+  fitScale: number | null;
   mode: 'edit' | 'preview';
   /** The sidebar's list, or null while the sidebar is hidden. */
   leftTab: LeftTab | null;
@@ -413,6 +417,8 @@ export interface State {
   drafting: number;
   /** Of those, fields whose text was refused as too long to save: kept for the author to shorten. */
   refusedDrafts: number;
+  /** What the first of those says about why it is still open (its field's words, or the post writer's note). */
+  refusedNote: string | undefined;
   /** Bumped when text refused somewhere else (an inline rename) is handed to a page's settings: they show it afresh. */
   keptHandoff: number;
   /** The project is about to close (pending edits are saved): the editor takes no more input. */
@@ -423,6 +429,11 @@ export interface State {
   dockOpen: boolean;
   /** Whether the AI column at the window's right edge is shown (#2895). Never together with the dock (oneRightPanel). */
   aiOpen: boolean;
+  /**
+   * Focus writing mode (#3028), entered for this article in this opening: the rails and the side panels are out of sight
+   * while the writer shows it (lib/focus-writing). Never saved, and never a change to the panels themselves.
+   */
+  focusWriting: FocusWriting | null;
   /**
    * The dock was put away for the SEO view or the post writer (#2899), which have nothing for it to inspect: leaving
    * them brings it back, on the tab it showed. The author showing or hiding it inside them makes it theirs again.
@@ -718,6 +729,7 @@ const live = create<State>((set) => ({
   viewport: 1280,
   previewScheme: 'system',
   zoom: 'fit',
+  fitScale: null,
   mode: 'edit',
   leftTab: 'pages',
   workspace: null,
@@ -728,11 +740,13 @@ const live = create<State>((set) => ({
   frameStudio: false,
   drafting: 0,
   refusedDrafts: 0,
+  refusedNote: undefined,
   keptHandoff: 0,
   leaving: false,
   previewIssue: null,
   dockOpen: true,
   aiOpen: false,
+  focusWriting: null,
   dockSteppedAside: false,
   leftWidth: PANEL_DEFAULTS.left,
   rightWidth: PANEL_DEFAULTS.right,
@@ -999,10 +1013,31 @@ function withWorkspace<T extends Partial<State>>(p: T): T {
 /** The list showing the held workspace's own, else Pages: what showing the sidebar again opens on. */
 export const sidebarList = (s: Pick<State, 'workspace'>): LeftTab => s.workspace ?? 'pages';
 
-/** Shows or hides the sidebar. Inside a workspace, it shows that workspace's own list, and the workspace stays. */
+/**
+ * Shows or hides the sidebar. Inside a workspace, it shows that workspace's own list, and the workspace stays. In focus
+ * writing mode the sidebar is out of sight, so it shows (and the mode ends).
+ */
 export function toggleSidebar() {
   const s = getState();
-  setState({ leftTab: s.leftTab ? null : sidebarList(s) });
+  setState({ leftTab: s.leftTab && !focusWritingShown(s) ? null : (s.leftTab ?? sidebarList(s)) });
+}
+
+/** Shows or hides the right panel; in focus writing mode it is out of sight, so it shows (and the mode ends). */
+export function toggleRightPanel() {
+  const s = getState();
+  setState({ dockOpen: focusWritingShown(s) || !s.dockOpen });
+}
+
+/** Enters focus writing mode for the article the writer shows, or leaves it (#3028). Returns whether it is on now. */
+export function toggleFocusWriting(): boolean {
+  const s = getState();
+  if (focusWritingShown(s)) {
+    setState({ focusWriting: null });
+    return false;
+  }
+  const target = focusWritingTarget(s);
+  setState({ focusWriting: target });
+  return !!target;
 }
 
 /**
@@ -1087,6 +1122,9 @@ export const setState = (p: Partial<State>) => {
   // Kept for this update's subscribers, and given back to an outer update once a subscriber's own update is done.
   const outerAsked = aiAsked;
   aiAsked = 'aiOpen' in p;
+  // A panel the author asks for while focus writing mode hides them all ends the mode, so it shows (#3028). Not a move
+  // the window's room makes, nor a write that says what becomes of the mode itself.
+  if (before.focusWriting && !('focusWriting' in p) && !layoutDriven && asksForPanel(p)) p = { ...p, focusWriting: null };
   p = withWorkspace(p);
   // Content left: the way back to where a jump to it began, and what that jump asked of its list, go with it (#3018).
   if ('workspace' in p && p.workspace !== 'posts' && (before.contentReturn || before.contentRequest) && !('contentReturn' in p)) p = { ...p, contentReturn: null, contentRequest: null };
@@ -2506,6 +2544,12 @@ export async function updateRenameLabels(offer: RenameOffer, picked: ReadonlyArr
   }
 }
 
+// Focus writing mode ends once the writer no longer shows its article: a post's preview, a page, the SEO view, Site
+// settings, another article, the article deleted, the project closed (#3028). Entering the writer again starts without it.
+useStore.subscribe((s) => {
+  if (s.focusWriting && !focusWritingShown(s)) setState({ focusWriting: null });
+});
+
 // Leaving the page editor (for Site settings, say) puts a rename's offer away, and leaving any workspace puts away a
 // refusal said about a choice made there (#3107).
 useStore.subscribe((s, prev) => {
@@ -3022,9 +3066,9 @@ useStore.subscribe((s, prev) => {
   if (!options || !Object.hasOwn(options, v.variant)) useStore.setState({ variantStyle: null });
 });
 
-export function markDraft(key: string, on: boolean, note?: string) {
+export function markDraft(key: string, on: boolean, note?: string | null) {
   if (!setDraft(key, on, note)) return;
-  useStore.setState({ drafting: draftCount(), refusedDrafts: refusedDraftCount() });
+  useStore.setState({ drafting: draftCount(), refusedDrafts: refusedDraftCount(), refusedNote: refusedDraftNote() });
   // A new draft retires any "saved" notice still on screen: it no longer describes what you are typing.
   if (on) {
     const toasts = useStore.getState().toasts;
@@ -3032,7 +3076,7 @@ export function markDraft(key: string, on: boolean, note?: string) {
   }
 }
 
-export type ConfirmIcon = 'delete' | 'discard' | 'revert' | 'replace' | 'unlock' | 'leave' | 'key' | 'web' | 'email' | 'phone' | 'warning' | 'code';
+export type ConfirmIcon = 'delete' | 'discard' | 'revert' | 'replace' | 'unlock' | 'leave' | 'key' | 'web' | 'email' | 'phone' | 'warning' | 'code' | 'publish';
 export interface ConfirmDetail {
   kind: 'lose' | 'risk' | 'keep' | 'undo' | 'final' | 'note';
   text: string;

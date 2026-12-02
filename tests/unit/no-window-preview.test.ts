@@ -37,6 +37,7 @@ vi.mock('../../src/main/runtime/manager', () => ({
     stopped = false;
     started = false;
     exited = Promise.resolve();
+    diagnosed: Promise<void> = Promise.resolve();
     private statusFns: Array<(s: unknown) => void> = [];
     constructor(readonly dir: string) {
       servers.push(this);
@@ -50,13 +51,16 @@ vi.mock('../../src/main/runtime/manager', () => ({
     async hold() {
       return () => {};
     }
+    /** Ends a start still waiting, as the real server's stop does. */
+    private settle = () => {};
     async start() {
       this.started = true;
       if (behaviour.starting) {
-        // A start held by the test: starting until it lets it go (and fails, when it says so).
-        this.status = { state: 'starting' };
+        // A start held by the test: starting until it lets it go (and fails, when it says so), or the server is stopped.
+        this.status = { state: 'starting', attempt: servers.indexOf(this) + 1 } as never;
         for (const fn of this.statusFns) fn(this.status);
-        await behaviour.starting;
+        await Promise.race([behaviour.starting, new Promise<void>((r) => (this.settle = r))]);
+        if (this.stopped) return;
       }
       this.status = behaviour.fail ? { state: 'error', message: 'The preview could not start.' } as never : { state: 'ready', url: 'http://127.0.0.1:9' };
       this.url = this.status.url ?? null;
@@ -64,6 +68,7 @@ vi.mock('../../src/main/runtime/manager', () => ({
     }
     async stop() {
       this.stopped = true;
+      this.settle();
       await behaviour.stopping;
       // As the real server: idle once its process has gone.
       this.status = { state: 'idle' };
@@ -237,6 +242,24 @@ describe('an open project with no window', () => {
     expect(servers).toHaveLength(1);
   });
 
+  it('keeps a failed preview’s error for the window that comes back when its server is stopped while its details come in (#3264)', async () => {
+    behaviour.fail = true;
+    const c = await opened('error', true);
+    behaviour.fail = false;
+    let drained = () => {};
+    (servers[0] as unknown as { diagnosed: Promise<void> }).diagnosed = new Promise<void>((r) => (drained = r));
+    c.windowClosed();
+    await queued();
+    // Stopped meanwhile, as a lost lock stops it: it says it is idle.
+    await (servers[0] as unknown as { stop(): Promise<void> }).stop();
+    drained();
+    await queued();
+    c.windowOpened();
+    await queued();
+    expect(lastStatus()).toEqual({ state: 'error', message: 'The preview could not start.' });
+    expect(c.snapshot()?.runtime).toEqual({ state: 'error', message: 'The preview could not start.' });
+  });
+
   it('tells a window a start after the rest ended with no server, never leaving it on starting', async () => {
     const c = await opened('ready', true);
     c.windowClosed();
@@ -356,5 +379,91 @@ describe('an open project with no window', () => {
     c.windowOpened();
     await queued();
     expect(servers).toHaveLength(1);
+  });
+});
+
+describe('restarting a slow start (#3264)', () => {
+  it('ends the start it names at once, says the preview is starting throughout, and ignores a stale or repeated click', async () => {
+    const c = await opened('ready', true);
+    let release = () => {};
+    behaviour.starting = new Promise<void>((r) => (release = r));
+    const slow = c.startRuntime();
+    await until(() => servers.length === 2 && c.snapshot()?.runtime.state === 'starting');
+    const held = servers[1];
+    const runtime = c.snapshot()?.runtime;
+    const attempt = runtime?.state === 'starting' ? runtime.attempt : undefined;
+    expect(attempt).toEqual(expect.any(Number));
+    // A click meant for another start changes nothing.
+    await c.retryPreview(attempt! + 1);
+    await c.retryPreview(attempt! - 1);
+    await queued();
+    expect(held.stopped).toBe(false);
+    expect(servers).toHaveLength(2);
+    // Every state the window hears from here, as a status or in a snapshot.
+    sent.length = 0;
+    const snapshots: string[] = [];
+    const snapshot = c.snapshot.bind(c);
+    vi.spyOn(c, 'snapshot').mockImplementation(() => {
+      const snap = snapshot();
+      if (snap) snapshots.push(snap.runtime.state);
+      return snap;
+    });
+    // What the slow start's server says from here.
+    const heard: string[] = [];
+    (held as unknown as { onStatus(fn: (s: { state: string }) => void): void }).onStatus((s) => heard.push(s.state));
+    // The slow start's process takes a while to go: nothing new starts in its folder before it has.
+    let gone = () => {};
+    behaviour.stopping = new Promise<void>((r) => (gone = r));
+    const restarted = c.retryPreview(attempt);
+    // A second click on the same card while it restarts changes nothing more.
+    const again = c.retryPreview(attempt);
+    await slow;
+    await again;
+    await queued();
+    expect(held.stopped).toBe(true);
+    expect(servers).toHaveLength(2);
+    gone();
+    // Ended now, not once its own start gives up: the replacement starts while the slow one would still be held.
+    await until(() => servers.length === 3 && servers[2].started);
+    // The old one, stopped part way, never said it was ready or had failed: only that it had stopped.
+    expect(heard.length).toBeGreaterThan(0);
+    expect(heard.filter((state) => state !== 'idle')).toEqual([]);
+    // A click left over from the old card while the new start is under way changes nothing.
+    await c.retryPreview(attempt);
+    await queued();
+    expect(servers[2].stopped).toBe(false);
+    expect(servers).toHaveLength(3);
+    // The canvas heard the preview was starting throughout, never that it was paused.
+    const states = sent.filter(([channel]) => channel === 'runtime:status').map(([, s]) => (s as { state: string }).state);
+    expect(states[0]).toBe('starting');
+    expect(states).not.toContain('idle');
+    expect(snapshots.length).toBeGreaterThan(0);
+    expect(snapshots).not.toContain('idle');
+    release();
+    await restarted;
+    await until(() => c.snapshot()?.runtime.state === 'ready');
+    expect(servers).toHaveLength(3);
+  });
+
+  it('leaves a server that preview work queued before the click has started in its place', async () => {
+    const c = await opened('ready', true);
+    let release = () => {};
+    behaviour.starting = new Promise<void>((r) => (release = r));
+    void c.startRuntime();
+    await until(() => servers.length === 2 && c.snapshot()?.runtime.state === 'starting');
+    const runtime = c.snapshot()?.runtime;
+    const attempt = runtime?.state === 'starting' ? runtime.attempt : undefined;
+    // Asked for before the click (a reinstall's restart, say): it runs first, and starts a server of its own.
+    const earlier = c.startRuntime();
+    const restarted = c.retryPreview(attempt);
+    await until(() => servers.length === 3 && servers[2].started);
+    release();
+    await earlier;
+    await restarted;
+    await queued();
+    // The click's start found its server replaced already, and left the new one be.
+    expect(servers).toHaveLength(3);
+    expect(servers[2].stopped).toBe(false);
+    await until(() => c.snapshot()?.runtime.state === 'ready');
   });
 });

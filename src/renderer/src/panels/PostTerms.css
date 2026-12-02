@@ -15,7 +15,8 @@
   /* Chosen terms past twelve: values, drawn with the house selected face (never the accent tint), each removable. */
   .post-term-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
   .post-term-chip { display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 1px 0 9px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); color: var(--text); font-size: 12px; font-weight: 500; box-shadow: var(--shadow-sm); max-width: 100%; }
-  .post-term-chip .icon-btn { flex: none; color: var(--text-2); border-radius: var(--r-xs); }
+  .post-term-chip .icon-btn { flex: none; border-radius: var(--r-xs); }
+  .post-term-chip .icon-btn:not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
   .post-terms-field { display: flex; flex-direction: column; gap: 4px; }
   .post-terms-add { position: relative; display: flex; gap: 6px; max-width: 380px; }
   .post-terms-add .input { flex: 1; min-width: 0; }

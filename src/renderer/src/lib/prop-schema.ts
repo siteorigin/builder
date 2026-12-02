@@ -1,8 +1,8 @@
-import type { PropSchema, TokenGroup } from '@shared/types';
+import type { ComponentDefinition, ProjectState, PropSchema, TokenGroup } from '@shared/types';
 import type { CodePropsTaken } from '@shared/api';
 import { CODE_STARTER_PROPERTIES } from '@shared/code-starter';
 import { checkPropName } from '@engine/schema';
-import { DEFAULT_TEXT_MAX } from '@engine/values';
+import { DEFAULT_TEXT_MAX, normalizeProp } from '@engine/values';
 
 /** Text as a valid code name, or null when it makes none: "Hero Title" becomes heroTitle. */
 export function toCodeName(text: string): string | null {
@@ -75,13 +75,13 @@ const ITEM_TYPES: Array<[PropType, string]> = [...TYPES.filter(([t]) => t !== 'l
 export const MAX_ITEM_FIELDS = 20;
 
 /**
- * The types a row can pick from, plus its own type when they leave it out (several choices, set in code). A token
+ * The types a row can pick from, plus its own type when they leave it out (several choices, or a Shopify product or collection, set in code). A token
  * type is offered for each group in `groups` (those the site has tokens of), and for the row's own group.
  */
 export function typeOptions(type: TypeChoice, inList: boolean, groups: ReadonlySet<TokenGroup> = new Set()): Array<[TypeChoice, string]> {
   const tokens = TOKEN_TYPES.filter(([g]) => groups.has(g) || type === `token:${g}`).map(([g, label]): [TypeChoice, string] => [`token:${g}`, label]);
   const types: Array<[TypeChoice, string]> = [...(inList ? ITEM_TYPES : TYPES), ...tokens];
-  return types.some(([t]) => t === type) ? types : [[type, type === 'choices' ? 'Multiple choice' : type], ...types];
+  return types.some(([t]) => t === type) ? types : [[type, type === 'choices' ? 'Multiple choice' : type === 'shopify' ? 'Shopify product or collection' : type], ...types];
 }
 
 let rowSeq = 0;
@@ -310,8 +310,11 @@ export const parseOptions = (s: string) =>
 export interface CodePropsSync {
   /** Props the code takes that no property declares, as the properties declaring them would be. */
   add: Array<{ name: string; schema: Record<string, unknown> }>;
-  /** Properties whose default is not the one the code writes for them, with the default they have and the code's. */
-  defaults: Array<{ name: string; was: unknown; value: string | number | boolean }>;
+  /**
+   * Properties whose default is not the one the code writes for them, with the default they have and the code's, and
+   * where the code writes it (`at`, offsets in the code checked) when it is one plain literal there.
+   */
+  defaults: Array<{ name: string; was: unknown; value: string | number | boolean; at?: [number, number] }>;
   /**
    * Props the code takes that no property declares, whose default no property declared from it would hand the code
    * as it is (a list, an object, null, a value it works out, text too long for a default): declared by hand.
@@ -367,7 +370,7 @@ export function codePropsSync(rows: SchemaRow[], taken: CodePropsTaken): CodePro
     const value = written?.value;
     const row = byName.get(name);
     if (row) {
-      if (isPrimitive(value) && row.schema.default !== value && takesDefault(row.schema, value)) out.defaults.push({ name, was: row.schema.default, value });
+      if (isPrimitive(value) && row.schema.default !== value && takesDefault(row.schema, value)) out.defaults.push({ name, was: row.schema.default, value, ...(written?.at ? { at: written.at } : {}) });
       continue;
     }
     try {
@@ -432,6 +435,109 @@ export function declareFromCode(rows: SchemaRow[], sync: CodePropsSync, drop: st
   const defaults = new Map(sync.defaults.map((d) => [d.name, d.value]));
   const next = rows.filter((r) => !drop.includes(r.key)).map((r) => (defaults.has(r.name.trim()) ? { ...r, schema: { ...r.schema, default: defaults.get(r.name.trim()) } } : r));
   return [...next, ...sync.add.map((a): SchemaRow => ({ key: rowKey(), name: a.name, schema: structuredClone(a.schema) }))];
+}
+
+/**
+ * The defaults the properties have that the code writes otherwise, which writing them into the code can settle (#3152):
+ * where the code writes one plain literal of the same kind (text, number, on/off) that can be written over as it is,
+ * and the property takes its own default (in its range, one of its choices), whether or not it could take the code's.
+ * Nothing while two properties share a code name. `source` is the code the check read, which the offsets are in.
+ */
+export function defaultsForCode(rows: SchemaRow[], taken: CodePropsTaken, source: string): Array<{ name: string; value: string | number | boolean; code: unknown; at: [number, number] }> {
+  const names = rows.map((r) => r.name.trim());
+  if (new Set(names).size !== names.length) return [];
+  const byName = new Map(rows.map((r) => [r.name.trim(), r]));
+  return taken.props.flatMap(({ name, default: written }) => {
+    const row = byName.get(name);
+    const value = row?.schema.default;
+    if (!row || !written?.at || !isPrimitive(value) || !isPrimitive(written.value) || typeof value !== typeof written.value || value === written.value) return [];
+    const [start, end] = written.at;
+    if (!(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= source.length)) return [];
+    // An icon's default is an icon's name, which the code is handed as text.
+    const takes = row.schema.type === 'icon' ? typeof value === 'string' && value !== '' : takesLiteral(row.schema, value);
+    if (!takes || codeLiteral(value, source.slice(start, end)) === null) return [];
+    return [{ name, value, code: written.value, at: written.at }];
+  });
+}
+
+/**
+ * The code with each default `defaultsForCode` found written in place of the literal there, as that literal is
+ * quoted, leaving any it cannot write as it is; null when it writes none. `source` is the code the check read, which
+ * the offsets are in.
+ */
+export function writeDefaultsToCode(source: string, defaults: ReturnType<typeof defaultsForCode>): string | null {
+  let out = source;
+  let limit = source.length;
+  let wrote = false;
+  for (const { value, at } of [...defaults].sort((a, b) => b.at[0] - a.at[0])) {
+    const [start, end] = at;
+    if (!(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= limit)) continue;
+    const literal = codeLiteral(value, source.slice(start, end));
+    if (literal === null) continue;
+    out = out.slice(0, start) + literal + out.slice(end);
+    limit = start;
+    wrote = true;
+  }
+  return wrote ? out : null;
+}
+
+/** `value` as the code writes a literal in the place of `written` (the literal there now, whose quotes it keeps); null when `written` is not a literal of that kind. */
+function codeLiteral(value: string | number | boolean, written: string): string | null {
+  if (typeof value === 'boolean') return written === 'true' || written === 'false' ? String(value) : null;
+  // A number as written (`2`, `-2`, `- 2`), never one with a comment inside it to keep.
+  if (typeof value === 'number') return /^-?\s*(?:\d|\.\d)[\w.+-]*$/.test(written) && Number.isFinite(value) ? String(Object.is(value, -0) ? 0 : value) : null;
+  const quote = written[0];
+  if (!['"', "'", '`'].includes(quote) || written[written.length - 1] !== quote || written.length < 2) return null;
+  // Never a closing script tag inside the component's script.
+  const safe = (text: string) => text.replace(/<\//g, '<\\/');
+  // A carriage return written as one, since a template literal reads a written one as a line feed.
+  if (quote === '`') return safe(`\`${value.replace(/[\\`]/g, '\\$&').replace(/\$\{/g, '\\${').replace(/\r/g, '\\r')}\``);
+  const json = JSON.stringify(value);
+  if (quote === '"') return safe(json);
+  return safe(`'${json.slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'")}'`);
+}
+
+/** The kinds of property whose unsaved default the preview shows: one plain value each. */
+const PREVIEWED = new Set(['string', 'number', 'boolean', 'enum', 'icon']);
+
+/**
+ * The defaults edited in the rows that differ from the saved ones (`saved`, the schema the rows were made from), by
+ * property name: only of properties kept under their saved name and type, of a kind with one plain value (text, a
+ * number, on/off, a choice, an icon), and only defaults that are set.
+ */
+export function unsavedDefaults(rows: SchemaRow[], saved: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const row of rows) {
+    const name = row.name.trim();
+    const was = row.orig === name && Object.hasOwn(saved, name) ? (saved[name] as Record<string, unknown> | undefined) : undefined;
+    const schema = schemaOf(row);
+    const value = schema.default;
+    // Plain values only: a list's or rich text's default is laid out against its own schema as edited (a field
+    // renamed), which the saved one would read otherwise.
+    if (!was || !isPrimitive(value) || !PREVIEWED.has(String(schema.type)) || was.type !== schema.type || value === was.default) continue;
+    out[name] = value;
+  }
+  return out;
+}
+
+/**
+ * The unsaved defaults a component's preview shows in place of its saved ones (#3152): those of properties it has
+ * saved that differ from the saved default and that the saved property takes as a value, as the preview checks them
+ * (a number past a range widened in the same edit, or a choice added, waits for the save). Null when there are none.
+ */
+export function previewDefaults(def: ComponentDefinition, state: ProjectState, defaults: Record<string, unknown> | undefined): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(defaults ?? {})) {
+    const saved = Object.hasOwn(def.properties, name) ? def.properties[name] : undefined;
+    if (!saved || value === undefined || value === null || JSON.stringify(value) === JSON.stringify(saved.default)) continue;
+    try {
+      normalizeProp(saved, value, state, name);
+    } catch {
+      continue;
+    }
+    out[name] = value;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 /** The rows without the properties named. */

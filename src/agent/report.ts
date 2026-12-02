@@ -33,7 +33,7 @@ import { indexName, publishedEntryAt } from '@shared/inspect-target';
 
 const PRIMITIVES: Record<string, string> = { richtext: 'rich text', repeat: 'repeated items', slot: 'content area' };
 const CONTENT_FIELDS: Record<string, string> = { text: 'text', link: 'link', label: 'button text', appearance: 'button style', icon: 'icon', tag: 'heading level', anchor: 'anchor', collapseEmpty: 'hiding when empty', interactionGroup: 'interaction group', carousel: 'carousel', appear: 'entrance', appearStagger: 'staggered entrances', webmcpToolName: 'agent tool name', webmcpToolDescription: 'agent tool description' };
-const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', noindex: 'search engine visibility', visibility: 'who can see the site', holdingTitle: 'holding page title', holdingMessage: 'holding page message', password: 'site password', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', languageSelector: 'language selector', search: 'search service', crawlerPolicy: 'crawler policy', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', languageSwitcher: 'language switcher', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations', privacyConsent: 'consent banner', verification: 'search engine verification' };
+const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', siteText: 'name and description in another language', noindex: 'search engine visibility', visibility: 'who can see the site', holdingTitle: 'holding page title', holdingMessage: 'holding page message', password: 'site password', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', languageSelector: 'language selector', search: 'search service', crawlerPolicy: 'crawler policy', deployTarget: 'deployment target', storefront: 'storefront settings', headerMenuOrder: 'header menu order', languageSwitcher: 'language switcher', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations', privacyConsent: 'consent banner', verification: 'search engine verification' };
 /**
  * The section of Site settings each site field other than Site details' is edited in (#2896); Site details' fields are in
  * its Site details group (#2894). The header menu order is set on the shared header, so it has none.
@@ -56,6 +56,7 @@ const SITE_SECTIONS: Partial<Record<string, SiteSettingsSection>> = {
   search: 'site-search',
   crawlerPolicy: 'site-crawlers',
   deployTarget: 'site-deployment',
+  storefront: 'site-deployment',
   headCode: 'site-code',
   globalCss: 'site-code',
   integrations: 'site-integrations',
@@ -577,6 +578,15 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const collection = op.source ? String((op.source.query as { collectionId?: unknown }).collectionId ?? '') : '';
         return plain(op, op.source ? `Showed ${quoted(collection)} in the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}` : `Showed the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)} from its own items again`, linkTo(op.owner, op.nodeId));
       }
+      case 'instance.setChoiceSource': {
+        // The question by its label, as it was asked before or after the change (a placement copying its questions first gives them new IDs).
+        const rows = [nodeIn(after, op.owner, op.nodeId), nodeIn(before, op.owner, op.nodeId)].flatMap((n) => (n?.kind === 'instance' && Array.isArray(n.props.fields) ? (n.props.fields as Array<{ id?: unknown; label?: unknown }>) : []));
+        const label = rows.find((r) => r?.id === op.itemId && typeof r.label === 'string' && r.label.trim())?.label as string | undefined;
+        const question = label ? `the ${quoted(label.trim())} question` : 'a question';
+        if (!op.source) return plain(op, `Gave ${question} in ${name(op.owner, op.nodeId)} on ${where(op.owner)} its own choices again`, linkTo(op.owner, op.nodeId));
+        if (!op.source.query) return plain(op, `Changed the choices of ${question} in ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+        return plain(op, `Offered the entries of ${quoted(collectionName(op.source.query.collectionId))} as the choices of ${question} in ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+      }
       case 'node.setRepeatSource': {
         const key = `loop:${ownerKey(op.owner)}:${op.nodeId}`;
         const wasList = sourceBefore(key, () => {
@@ -675,6 +685,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           add(op, `site:${section ?? ''}`, render, section ? view({ kind: 'siteSettings', group: siteSettingsGroupOf(section), section }) : {}, SITE_FIELDS[f]);
         });
       }
+      case 'storefront.customize':
+        return plain(op, `Made the ${op.kind === 'product' ? 'Product' : 'Collection'} template the site’s own`, designLink(res.definitionId));
       case 'component.create':
         return plain(op, `Created the component ${quoted(op.name.trim())}`, designLink(res.definitionId));
       case 'component.upsert':
@@ -875,6 +887,13 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, `Changed the external source ${quoted(op.name)}`);
       case 'source.remove':
         return plain(op, `Deleted the external source ${quoted(before.sources?.[op.sourceId]?.name ?? op.sourceId)}`);
+      // Never sent by a run: the session refuses them from one.
+      case 'shopify.connect':
+        return plain(op, 'Connected the site to a Shopify store');
+      case 'shopify.disconnect':
+        return plain(op, 'Disconnected the site from its Shopify store');
+      case 'shopify.remapBinding':
+        return plain(op, `Chose the ${op.to.kind} “${op.to.handle}” from the connected Shopify store`);
       default: {
         // Every operation type has a sentence; a new one fails the type check here until it gets one.
         const unknown: never = op;

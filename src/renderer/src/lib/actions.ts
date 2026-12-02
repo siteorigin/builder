@@ -13,6 +13,7 @@ import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@engine/apply';
 import { missingSectionLinks } from '@generator/checks';
 import { canvasTarget, api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
+import { focusWritingShown } from './focus-writing';
 import { activeWorkspace, canvasCovered, panelAfter, workspaceFor } from './workspace';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
@@ -25,6 +26,7 @@ import { flushOpenPost, saveOpenPost, savePostIfOpen } from './post-draft';
 import { EARLIER_MS, appliesLanded, refusedWithin, trackApply, within, type ApplyOutcome } from './pending';
 import { keepUnshownLinks } from './richtext';
 import { linkShown } from '@shared/archives';
+import { siteFeedGap } from '@generator/rss';
 import { COPYRIGHT_PROP, keptCopyrightYear, shownCopyright } from '@shared/site-name';
 import { showAsset } from './place';
 import { endArrival, markArrival } from './arrival';
@@ -1083,7 +1085,7 @@ export async function commitText(ref: ElementRef, text: string | RichText, snaps
   // A repeated item without the field shows the field's default, which is what the edit started from.
   const current = shownOrDefault(snapshot.state, ref, target.value);
   // The links the page showed as words alone come back on them: the edit could not carry them (#2278).
-  if (Array.isArray(text)) text = keepUnshownLinks(current, text, linkShown(snapshot.state));
+  if (Array.isArray(text)) text = keepUnshownLinks(current, text, linkShown(snapshot.state, () => !siteFeedGap(snapshot.state)));
   // A copyright line showing the current year keeps its `{year}` where the edit left the year it showed.
   if (showsCopyright(target.value)) text = keptCopyrightYear(current, text);
   // Nothing to store (an empty line added at the end, say): the page shows the text as stored again.
@@ -1164,7 +1166,7 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
   }
   const current = codeTextShown(snapshot.state, t);
   // The links the page showed as words alone come back on them, as in any other text (#2278).
-  if (Array.isArray(text)) text = keepUnshownLinks(current, text, linkShown(snapshot.state));
+  if (Array.isArray(text)) text = keepUnshownLinks(current, text, linkShown(snapshot.state, () => !siteFeedGap(snapshot.state)));
   if (sameValue(current, text)) return 'restore';
   if (typeof text === 'string' && !text.trim() && codeTextFollowsPage(snapshot.state, t)) {
     toast('This card shows its page’s text while it has none of its own. Type different text to show it here instead.', 'info');
@@ -2257,6 +2259,9 @@ export async function openInContent(collectionId: string, entryId?: string, then
 async function openEntryFromChat(o: Extract<EditorOpening, { kind: 'entry' }>, still: () => boolean) {
   const saved = getState().post?.entryId === o.entryId || (await saveOpenPost());
   if (!still() || dialogInTheWay()) return;
+  // Already the article being written in focus writing mode (#3028): it is open, and the panels stay out of sight.
+  const shownNow = getState();
+  if (focusWritingShown(shownNow) && shownNow.post?.collectionId === o.collectionId && shownNow.post.entryId === o.entryId) return;
   if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open another. See the note beside it.', 'error');
   // Removed while the open one saved: nothing else is opened in its place.
   const now = getState().snapshot?.state;

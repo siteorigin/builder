@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMainThread } from 'node:worker_threads';
 import nodeAdapter from '@sveltejs/adapter-node';
 import staticAdapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
@@ -33,11 +34,12 @@ function buildDay(now = new Date()) {
 }
 
 // The build's version, as SvelteKit names it (kit.version.name): a digest of everything the site is built from (every
-// file of the project but its packages, its builds and its hidden folders, with its .env files; the build day and the
-// host), so building the same site again makes the same files, and a host already serving them need not be sent them
-// again. Any change gives a new name, which tells pages open in a browser to load afresh after it is published.
+// file of the project but its packages, its builds and its hidden folders, with its .env files; the public variables
+// in its environment, the build day and the host), so building the same site again makes the same files, and a host
+// already serving them need not be sent them again. Any change gives a new name, which tells pages open in a browser
+// to load afresh after it is published.
 const UNVERSIONED = new Set(['node_modules', 'build', 'siteorigin', 'siteorigin.project.json']);
-function buildVersion(day) {
+function buildVersion(day, catalog) {
 	const root = fileURLToPath(new URL('./', import.meta.url));
 	const hash = createHash('sha256');
 	const chunk = Buffer.alloc(1 << 16);
@@ -75,8 +77,126 @@ function buildVersion(day) {
 		}
 	};
 	walk('');
+	// The public variables the build is given in its environment, which a static website has built in as it does those
+	// its .env files set: SiteOrigin Builder gives a static website's this way, from .env on its own computer.
+	for (const name of Object.keys(process.env).filter((n) => n.startsWith('PUBLIC_')).sort()) hash.update(`env\0${name}\0${process.env[name]}\0`);
+	// The store's products and collections are part of what is built, and no file of the project names them.
+	if (catalog.digest) hash.update(`catalog\0${catalog.digest}\0`);
 	hash.update(`${day}\0${process.env.SITEORIGIN_ADAPTER ?? ''}\0${buildingHost() ?? ''}`);
 	return hash.digest('hex').slice(0, 20);
+}
+
+// The products and collections a static website's build makes pages of: what the Shopify store it is connected to has
+// published when it is built, at most CATALOG_LIMIT of each, asked with the store's public token. It is built into the
+// server code as `__SO_CATALOG__`. SvelteKit reads this file again in the workers that make the pages: they are given
+// the digest alone, so every part of one build has one version, whatever changes in the store meanwhile. A store that does not answer stops nothing: those pages are then made in
+// the visitor's browser, as every product added later is until the site is built again.
+const CATALOG_LIMIT = 500;
+async function storeCatalog(settings) {
+	const none = { products: [], collections: [], digest: '' };
+	const { endpoint, token, market } = settings.deployTarget === 'node' ? {} : (settings.storefront ?? {});
+	if (typeof endpoint !== 'string') return none;
+	if (!isMainThread && process.env.SITEORIGIN_CATALOG !== undefined) return { ...none, digest: process.env.SITEORIGIN_CATALOG };
+	const hash = createHash('sha256');
+	const list = async (field) => {
+		const handles = new Set();
+		// Counted only once the whole list is in: a list given up says nothing of this build.
+		const rows = [];
+		for (let after = null; handles.size < CATALOG_LIMIT; ) {
+			// Which products a store shows depends on the country, so it is asked as the pages ask it.
+			const response = await answered(endpoint, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', ...(token ? { 'x-shopify-storefront-access-token': token } : {}) },
+				body: JSON.stringify({ query: `query ($after: String, $country: CountryCode, $language: LanguageCode) @inContext(country: $country, language: $language) { ${field}(first: 100, after: $after) { nodes { handle updatedAt } pageInfo { hasNextPage endCursor } } }`, variables: { after, country: market?.country, language: market?.language } }),
+				redirect: 'error'
+			});
+			const page = response.data?.[field];
+			if (!page) throw new Error('it did not answer with a list');
+			for (const { handle, updatedAt } of page.nodes) {
+				if (handles.size >= CATALOG_LIMIT || typeof handle !== 'string' || !/^[\p{L}\p{N}\p{M}_-]+$/u.test(handle)) continue;
+				handles.add(handle);
+				rows.push(`${field}\0${handle}\0${updatedAt}\0`);
+			}
+			if (!page.pageInfo.hasNextPage || page.pageInfo.endCursor === after) break;
+			after = page.pageInfo.endCursor;
+		}
+		if (handles.size >= CATALOG_LIMIT) console.warn(`The build makes pages of the first ${CATALOG_LIMIT} ${field} of the store. The others are made in the visitor’s browser.`);
+		for (const row of rows) hash.update(row);
+		return [...handles];
+	};
+	// One list the store does not give leaves the other's pages as they are.
+	const found = {};
+	for (const field of ['products', 'collections'])
+		try {
+			found[field] = await list(field);
+		} catch (e) {
+			found[field] = [];
+			console.warn(`The Shopify store did not give its ${field} (${e.message}), so no ${field} pages are built ahead: each is made in the visitor’s browser.`);
+		}
+	const digest = found.products.length || found.collections.length ? hash.digest('hex') : '';
+	process.env.SITEORIGIN_CATALOG = digest;
+	return { ...found, digest };
+}
+
+// The store's answer, asked for again after a moment when it fails in a way that can pass: a busy store says so with HTTP
+// 429 or 5xx, or in the answer itself.
+async function answered(endpoint, request) {
+	for (let tries = 1; ; tries++) {
+		try {
+			const response = await fetch(endpoint, { ...request, signal: AbortSignal.timeout(15000) });
+			const passing = response.status === 429 || response.status >= 500;
+			if (!response.ok) throw Object.assign(new Error(`it answered ${response.status}`), { passing });
+			const body = await response.json();
+			if (body.errors?.some((e) => e.extensions?.code === 'THROTTLED')) throw Object.assign(new Error('it is busy'), { passing: true });
+			return body;
+		} catch (e) {
+			if (tries === 3 || e.passing === false) throw e;
+		}
+		await new Promise((done) => setTimeout(done, tries * 500));
+	}
+}
+
+// A product or collection the build does not make ahead is no broken link: the visitor's browser makes it. Only an address
+// a handle can have is one: a missing file there (size-chart.pdf) is a broken link still.
+function notAhead(base) {
+	return ({ status, path, message }) => {
+		let at = path.slice(base.length);
+		try {
+			at = decodeURI(at);
+		} catch {
+			// Kept as written: no handle.
+		}
+		if (status !== 404 || !/^\/(?:products|collections)\/[\p{L}\p{N}\p{M}_-]+\/?$/u.test(at)) throw new Error(message);
+	};
+}
+
+// The routes a build may find no page of: the store had no product or no collection, or did not answer.
+const CATALOG_ROUTES = ['/products/[handle]', '/collections/[handle]'];
+function unseenRoutes({ routes, message }) {
+	if (!routes.every((id) => CATALOG_ROUTES.includes(id))) throw new Error(message);
+}
+
+// How a static website shows a product or collection it has no page of, as one added since it was built. No host knows
+// its address, so it answers with the not-found page (404.html), which sends the visitor on to an empty page of the
+// site's own (_shop/) that takes the address back and asks the store. Host rewrites are not used: some hosts would put
+// them ahead of the pages the build did make.
+const SHELL = '_shop';
+async function storefrontShell(builder, folder, base) {
+	const missing = `${folder}/404.html`;
+	if (!existsSync(missing)) return;
+	const address = JSON.stringify(`^${base.replace(/[.]/g, '\\.')}/(?:products|collections)/[^/?#]+/?(?:[?#]|$)`);
+	const first = (file, code) => {
+		const html = readFileSync(file, 'utf8');
+		const at = html.search(/<head[^>]*>/i);
+		if (at < 0) throw new Error(`${file} has no <head>.`);
+		const end = html.indexOf('>', at) + 1;
+		writeFileSync(file, html.slice(0, end) + code + html.slice(end));
+	};
+	const shell = `${folder}/${SHELL}/index.html`;
+	mkdirSync(dirname(shell), { recursive: true });
+	await builder.generateFallback(shell);
+	first(shell, `<meta name="robots" content="noindex"><script>try{var to=decodeURIComponent(location.hash.slice(1));history.replaceState(null,"",new RegExp(${address}).test(to)?to:${JSON.stringify(`${base}/shop/`)})}catch(e){}</script>`);
+	first(missing, `<script>(function(l){var to=l.pathname+l.search+l.hash;if(new RegExp(${address}).test(to))l.replace(${JSON.stringify(`${base}/${SHELL}/#`)}+encodeURIComponent(to))})(location)</script>`);
 }
 
 // The hosts a server can be built for, named by SITEORIGIN_ADAPTER for one build (`node` when it is not set).
@@ -122,7 +242,7 @@ function mount(folder, base) {
 
 // Vercel's Build Output API (.vercel/output/), written by adapter-static with no options, with two things it leaves out:
 // the files of a website under a sub-path go there, and a missing address shows the not-found page.
-function vercelStatic(base) {
+function vercelStatic(base, shell = async () => {}) {
 	const zeroConfig = staticAdapter();
 	return {
 		name: zeroConfig.name,
@@ -130,6 +250,7 @@ function vercelStatic(base) {
 			await zeroConfig.adapt(builder);
 			const file = '.vercel/output/config.json';
 			const config = JSON.parse(readFileSync(file, 'utf8'));
+			await shell(builder, '.vercel/output/static');
 			mount('.vercel/output/static', base);
 			if (base) config.overrides = Object.fromEntries(Object.entries(config.overrides ?? {}).map(([page, to]) => [`${base.slice(1)}/${page}`, to]));
 			if (existsSync(`.vercel/output/static${base}/404.html`)) config.routes.push({ src: '/.*', status: 404, dest: '/404.html' });
@@ -190,12 +311,13 @@ function functionConfig(file, parseAst) {
 }
 
 // A static website in the folder `folder`.
-function staticFiles(folder, base = '', after = () => {}) {
+function staticFiles(folder, base = '', after = () => {}, shell = async () => {}) {
 	const files = staticAdapter({ pages: folder, assets: folder, fallback: undefined, strict: true });
 	return {
 		name: files.name,
 		async adapt(builder) {
 			await files.adapt(builder);
+			await shell(builder, folder);
 			mount(folder, base);
 			after();
 		}
@@ -224,10 +346,12 @@ async function adapter(settings, build) {
 	const host = build ? buildingHost() : null;
 	if (!build || settings.deployTarget !== 'node') {
 		const base = publishedBase(settings);
-		if (host === 'vercel') return vercelStatic(base);
-		if (host === 'netlify') return staticFiles('build', base);
-		if (host === 'pages') return staticFiles('.svelte-kit/cloudflare', base);
-		if (host === 'workers') return staticFiles('build', base, workerOfFiles);
+		const shell = build && settings.storefront ? (builder, folder) => storefrontShell(builder, folder, base) : undefined;
+		if (host === 'vercel') return vercelStatic(base, shell);
+		if (host === 'netlify') return staticFiles('build', base, undefined, shell);
+		if (host === 'pages') return staticFiles('.svelte-kit/cloudflare', base, undefined, shell);
+		if (host === 'workers') return staticFiles('build', base, workerOfFiles, shell);
+		if (shell) return staticFiles('build', '', undefined, shell);
 		return staticAdapter({ pages: 'build', assets: 'build', fallback: undefined, strict: true });
 	}
 	const target = serverAdapter(host);
@@ -247,11 +371,12 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 	// from the preview's, which may be running at the same time.
 	const testing = mode === 'test';
 	const day = buildDay();
+	const catalog = command === 'build' ? await storeCatalog(settings) : { products: [], collections: [], digest: '' };
 	return {
 		// A CSS rule the build's minifier cannot read is left out with a warning, as a browser leaves it out, rather than
 		// stopping the build: the site's own CSS (Site settings > Custom code) is written by hand.
 		css: { lightningcss: { errorRecovery: true } },
-		define: { __SO_BUILD_DAY__: JSON.stringify(day) },
+		define: { __SO_BUILD_DAY__: JSON.stringify(day), ...(settings.storefront ? { __SO_CATALOG__: JSON.stringify({ products: catalog.products, collections: catalog.collections }) } : {}) },
 		plugins: [
 			sveltekit({
 				compilerOptions: {
@@ -259,7 +384,8 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 				},
 				adapter: await adapter(settings, command === 'build'),
 				paths: { base: publishedBase(settings) },
-				...(command === 'build' ? { version: { name: buildVersion(day) } } : {}),
+				...(command === 'build' ? { version: { name: buildVersion(day, catalog) } } : {}),
+				...(command === 'build' && settings.storefront && settings.deployTarget !== 'node' ? { prerender: { handleUnseenRoutes: unseenRoutes, handleHttpError: notAhead(publishedBase(settings)), concurrency: 8 } } : {}),
 				...(testing ? { outDir: '.svelte-kit/vitest' } : {})
 			})
 		],

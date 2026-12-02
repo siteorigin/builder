@@ -107,7 +107,7 @@ try {
   step('publishing says its progress and ends at a live .vercel.app receipt');
   await target.getByRole('button', { name: /^Publish(?: again)?$/ }).click();
   await withTimeout(eventually(async () => assert.equal((await fake()).held, true), 300000, 500), 310000, 'The publish');
-  await eventually(async () => assert.match(await dialog.locator('.export-progress').innerText(), /Uploading to Vercel \(ada\)…[\s\S]*1 of \d+ files sent/));
+  await eventually(async () => assert.match(await dialog.getByTestId('publish-target-progress').innerText(), /Uploading files…[\s\S]*1 of \d+ files sent/));
   assert.equal(await card.isVisible(), false, 'destination settings are out of the way while it publishes');
   await app.evaluate(() => globalThis.__fakeVercel.release());
   const outcome = dialog.getByTestId('publish-outcome');
@@ -119,7 +119,7 @@ try {
   assert.equal((await fake()).deployedTo, 'prj_harbour-lane-two');
   assert.equal(await outcome.getByRole('button', { name: 'Open live site' }).count(), 1);
   assert.equal(await outcome.getByTestId('publish-receipt').getByRole('button', { name: 'Copy address' }).count(), 1);
-  await eventually(async () => assert.match(await target.innerText(), /Last published .*, revision \d+\./));
+  await eventually(async () => assert.match(await target.innerText(), /Last published (today at|on) .+\./));
   assert.equal((await hosting('hostingBinding')).binding.receipt.deployId, 'dpl_e2e');
   await shoot('published');
 

@@ -70,7 +70,7 @@ const MENU = 'static/assets/menu-4d5e6f7a.pdf';
  * that records where it was taken, and links to a menu; a draft page shows a sketch; a draft entry beside a published
  * one; and a PDF nothing uses.
  */
-async function privateProject(opts: { draftLink?: boolean; contentMode?: boolean; files?: Record<string, string | Buffer> } = {}) {
+async function privateProject(opts: { draftLink?: boolean; contentMode?: boolean; publishPostsLive?: boolean; files?: Record<string, string | Buffer> } = {}) {
   const dir = temp('project');
   const svg = (label: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"><title>${label}</title></svg>`);
   const bytes: Record<string, Buffer> = { [CROPPED]: svg('cropped'), [ORIGINAL]: svg('the whole picture, with the confidential whiteboard'), [PHOTO]: geotaggedJpeg(), [SKETCH]: svg('sketch'), [SPARE]: Buffer.from('%PDF-1.4 spare'), [MENU]: Buffer.from('%PDF-1.4 menu') };
@@ -100,6 +100,7 @@ async function privateProject(opts: { draftLink?: boolean; contentMode?: boolean
     ...(opts.draftLink ? [{ type: 'node.insert' as const, owner: home, primitive: 'button' as const, newNodeId: 'n_soon', text: 'Soon' }, { type: 'node.setContent' as const, owner: home, nodeId: 'n_soon', field: 'link' as const, value: { type: 'page' as const, target: 'pg_winter01' } }] : [])
   ]).state;
   if (opts.contentMode) state = { ...state, manifest: { ...state.manifest, editingMode: 'content' } };
+  if (opts.publishPostsLive) state = { ...state, manifest: { ...state.manifest, publishPostsLive: true } };
   // The draft was published once: an earlier export delivered its address.
   state = { ...state, published: { pages: { '/': state.site.homePageId, '/winter-stock-preview/': 'pg_winter01' }, entries: {} } };
   await (await ProjectSession.create(dir, state)).close();
@@ -215,11 +216,20 @@ describe('exporting the editable project with published content only (#2140)', (
     expect(filesIn(join(out, 'siteorigin/draft-assets')).sort()).toEqual(['team-1a2b3c4d.svg', 'winter-sketch-2b3c4d5e.svg']);
   });
 
+  it('keeps updating the live site when publishing posts (#3069), as Content mode is kept', async () => {
+    const { c } = await privateProject({ publishPostsLive: true });
+    const out = join(temp('out'), 'handoff');
+    expect((await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true })).ok).toBe(true);
+    expect(JSON.parse(readFileSync(join(out, 'siteorigin.project.json'), 'utf8')).publishPostsLive).toBe(true);
+  });
+
   it('keeps Content mode, as every editable project does', async () => {
     const { c } = await privateProject({ contentMode: true });
     const out = join(temp('out'), 'handoff');
     expect((await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true })).ok).toBe(true);
     expect(JSON.parse(readFileSync(join(out, 'siteorigin.project.json'), 'utf8')).editingMode).toBe('content');
+    // Off, it stays off: nothing turns it on for whoever receives the project.
+    expect(JSON.parse(readFileSync(join(out, 'siteorigin.project.json'), 'utf8'))).not.toHaveProperty('publishPostsLive');
   });
 
   it('stops before asking where to save it while a published page links to a draft, and the complete export still goes', async () => {

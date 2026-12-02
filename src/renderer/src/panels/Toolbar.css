@@ -93,12 +93,13 @@
     .save-state:is(.saved, .pending) .save-text { display: none; }
   }
   .toolbar .segmented button { transition: background 120ms, color 120ms, box-shadow 120ms; }
-  /* The checked preview width and mode carry a short neutral bar as well as their raised face, which alone sits under 3:1
-     against the tray: with the labels gone (the compact bar) it is what tells Edit from Preview, and always the
-     device icons. A labelled mode's bolder words say it, where the bar would read as an underline. */
-  /* Labelled, the checked mode's face takes the 3:1 control edge instead. */
-  .toolbar[data-tier='full'] .segmented[aria-label='Mode'] button:is([aria-checked='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true']) { box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border-control); }
-  :is(.toolbar .segmented[aria-label='Preview width'], .toolbar:not([data-tier='full']) .segmented) button:is([aria-checked='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true'])::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 12px; height: 2px; margin-left: -6px; border-radius: 1px; background: var(--text-2); }
+  /* A chosen preview width or mode takes its raised face and the 3:1 control ring, at every width and in both groups.
+     The face alone sits under 3:1 against its tray; the ring holds it, on a tray a step lighter in light so the ring
+     clears 3:1 against it (--seg-tray-ringed, tokens.css). Elsewhere a chosen segment keeps the plain face. One
+     cue for both groups: never a bar under the glyph, which is a partial edge on a rounded control and read as a
+     second stand under the monitor. */
+  .toolbar .segmented { background: var(--seg-tray-ringed); }
+  .toolbar .segmented button:is([aria-checked='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true']) { box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border-control); }
   .toolbar-start, .toolbar-end { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .toolbar-end { justify-content: flex-end; }
   /* 6px between neighbouring controls: a 2px focus ring drawn 2px out still clears the next control's edge. */
@@ -134,12 +135,10 @@
   :where(:root[data-appearance='dark']) button:is(.toolbar-project, .toolbar-page):hover { background: var(--hover); }
   /* Open menu triggers are drawn pressed in (a sunken fill and a 3:1 ring) while their menu is up, so the menu reads
      as coming from them. */
-  :is(.toolbar-project, .toolbar-page)[aria-expanded='true'], .toolbar .zoom-btn[aria-expanded='true'], .toolbar .icon-btn[aria-haspopup][aria-expanded='true'] { background: var(--active); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-control); }
-  /* Zoom already has its 3:1 edge: open, it is only sunken. */
-  .toolbar .zoom-btn[aria-expanded='true'] { box-shadow: none; }
+  :is(.toolbar-project, .toolbar-page)[aria-expanded='true'], .toolbar :is(.zoom-btn, .scheme-btn)[aria-expanded='true'], .toolbar .icon-btn[aria-haspopup][aria-expanded='true'] { background: var(--active); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-control); }
   button:is(.toolbar-project, .toolbar-page):is(:hover, [aria-expanded='true']) .chev { color: var(--text-2); }
   /* In dark the hover fill is lighter than the raised face, so a sunken trigger takes the darker background instead. */
-  :where(:root[data-appearance='dark']) { :is(.toolbar-project, .toolbar-page)[aria-expanded='true'], .toolbar .zoom-btn[aria-expanded='true'], .toolbar .icon-btn[aria-haspopup][aria-expanded='true'] { background: var(--bg); } }
+  :where(:root[data-appearance='dark']) { :is(.toolbar-project, .toolbar-page)[aria-expanded='true'], .toolbar :is(.zoom-btn, .scheme-btn)[aria-expanded='true'], .toolbar .icon-btn[aria-haspopup][aria-expanded='true'] { background: var(--bg); } }
   /* Breadcrumb weight, as in the status bar: the project is the quiet parent, the page (the answer to "where am I")
      is the strong current item. The Project menu gives way first: its shrink weight is so much larger that the page
      loses nothing (not even the fraction of a pixel that would turn "Home" into "Ho…") until the project is at its
@@ -207,40 +206,58 @@
   /* Why a width was not applied, anchored under the field while it is being corrected. */
   .width-error { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-md); color: var(--text); font-size: 12px; white-space: nowrap; pointer-events: none; }
   .width-error svg { width: 14px; height: 14px; flex: none; color: var(--red); }
-  /* A fixed width, so the centre group stays put as the zoom label changes ("Fit", "125%"). Framed like the width field
-     beside it: the two are the canvas's settings, a value and a choice, and read as a pair. */
-  .toolbar .zoom-btn { width: 64px; height: 28px; gap: 3px; padding: 0 6px 0 8px; border: 1px solid var(--border-control); background: var(--raised); justify-content: space-between; font-variant-numeric: tabular-nums; }
-  .toolbar .zoom-btn:hover:not(:disabled, [aria-expanded='true']) { border-color: var(--text-3); background: color-mix(in srgb, var(--text) 5%, var(--raised)); }
-  .toolbar .zoom-btn:disabled { background: var(--disabled-fill); border-color: var(--border-strong); }
+  /* The canvas's view options, Zoom and Preview colors, are quiet menu buttons: the scale or the palette and a
+     chevron on no frame, so the framed width field and the two trays (the page's frame and the mode) lead the group.
+     Zoom says the scale the canvas is drawn at ("55%", with Fit to window checked in its menu), at a fixed width so
+     the group stays put as it changes ("50%" to "125%"). */
+  .toolbar :is(.zoom-btn, .scheme-btn) { flex: none; height: 28px; gap: 3px; padding: 0 5px 0 7px; font-variant-numeric: tabular-nums; }
+  .toolbar .zoom-btn { width: 58px; justify-content: center; padding-inline: 5px; }
+  .toolbar .scheme-btn { color: var(--text-2); }
+  .toolbar .scheme-btn svg:first-child { width: 16px; height: 16px; }
+  /* Every frameless control in the bar answers the pointer alike: the icon buttons' 10% ink in light (primitives.css),
+     --hover in dark. */
+  .toolbar :is(.zoom-btn, .scheme-btn, .share-btn.idle):hover:not(:disabled, [aria-disabled='true'], [aria-expanded='true']) { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+  :where(:root[data-appearance='dark']) .toolbar :is(.zoom-btn, .scheme-btn, .share-btn.idle):hover:not(:disabled, [aria-disabled='true'], [aria-expanded='true']) { background: var(--hover); }
   /* Disclosure chevrons stay quiet, as on the switcher, and step up while hovered or open. */
-  .toolbar .zoom-btn svg { flex: none; width: 12px; height: 12px; color: var(--text-3); }
-  .toolbar .zoom-btn:is(:hover, [aria-expanded='true']):not(:disabled) svg { color: var(--text-2); }
-  .toolbar .zoom-btn:disabled svg { color: var(--disabled-ink); }
+  .toolbar :is(.zoom-btn, .scheme-btn) .chev { flex: none; width: 12px; height: 12px; color: var(--text-3); }
+  .toolbar :is(.zoom-btn, .scheme-btn):is(:hover, [aria-expanded='true']):not(:disabled) .chev { color: var(--text-2); }
   /* Device glyphs a step larger than other segment glyphs, and the phone a size smaller than the tablet, so the two
      portrait outlines tell apart by scale at a glance. */
   .toolbar .segmented[aria-label='Preview width'] svg { width: 16px; height: 16px; }
   /* Device options are icon-only, so they take less side padding than the labelled Edit and Preview (30px targets). */
   .toolbar .segmented[aria-label='Preview width'] button { padding: 0 7px; }
-  /* Below the full tier Edit, Preview and SEO are icons too, drawn at the device glyphs' size, and every icon-only
-     option takes a pixel less side padding, which goes to the names in the start column. */
-  .toolbar:not([data-tier='full']) .segmented[aria-label='Mode'] button { padding: 0 6px; }
-  .toolbar:not([data-tier='full']) .segmented[aria-label='Preview width'] button { padding: 0 6px; }
-  .toolbar:not([data-tier='full']) .segmented[aria-label='Mode'] svg { width: 16px; height: 16px; }
   .toolbar .segmented[aria-label='Preview width'] [aria-label='Phone'] svg { width: 14px; height: 14px; }
+  /* Edit and Preview keep their words at every width: which mode the canvas is in is the first thing the bar answers.
+     Below the full tier their glyphs give way instead, and the words take a little less padding. */
+  .toolbar:not([data-tier='full']) .segmented[aria-label='Mode'] button { padding: 0 8px; }
   .toolbar .export-btn { height: 28px; margin-left: 2px; padding: 0 12px 0 10px; }
   /* Website changes the last export left out (#2137): a quiet mark on Export, not a warning. Saved still says the save. */
   .toolbar .export-btn { position: relative; }
-  .toolbar .export-unexported-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 1.5px var(--accent); }
-  /* Whether the live site is up to date (#2649): two quiet lines on the 28px rail, or the state's icon alone. */
-  .toolbar .publish-state { flex: none; display: flex; align-items: center; gap: 6px; height: 28px; margin: 0; padding: 0 6px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-2); text-align: left; cursor: pointer; }
-  .toolbar .publish-state:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
-  .toolbar .publish-state[data-compact] { width: 28px; padding: 0; justify-content: center; }
+  .toolbar .export-unexported-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 1.5px var(--accent-fill); }
+  /* Where the live site stands (#2649): a quiet outlined control, its icon and word, and when and where where there is
+     room. With a host it opens the popover on the site as it stands, so it carries a chevron. */
+  .toolbar .publish-state { flex: none; display: flex; align-items: center; gap: 6px; height: 28px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2); text-align: left; cursor: pointer; }
+  .toolbar .publish-state[data-menu] { padding: 0 6px 0 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-control); }
+  /* Live with a failed check: the warning's tint, so it stands apart from an all-clear Live at a glance. */
+  .toolbar .publish-state[data-menu][data-check-failed] { background: var(--amber-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 55%, var(--border-control)); }
+  :where(:root[data-appearance='dark']) .toolbar .publish-state[data-menu][data-check-failed] { background: color-mix(in srgb, var(--amber) 14%, var(--raised)); }
+  .toolbar .publish-state:hover { background: var(--hover); color: var(--text); }
+  .toolbar .publish-state[data-menu]:hover { background: color-mix(in srgb, var(--text) 5%, var(--raised)); }
+  .toolbar .publish-state[data-menu][data-check-failed]:hover { background: color-mix(in srgb, var(--amber) 20%, var(--raised)); }
+  .toolbar .publish-state[data-menu][aria-expanded='true'] { background: color-mix(in srgb, var(--accent) 10%, var(--raised)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, var(--border-control)); }
+  .toolbar .publish-state[aria-expanded='true'] .publish-state-more { transform: rotate(180deg); color: var(--text); }
   .toolbar .publish-state svg { flex: none; width: 14px; height: 14px; }
-  .toolbar .publish-state[data-state='live'] svg { color: var(--green); }
-  .publish-state-words { display: grid; max-width: 140px; line-height: 13px; white-space: nowrap; }
+  .toolbar .publish-state .is-live { color: var(--green); }
+  .toolbar .publish-state .is-warn { color: var(--amber); }
+  .toolbar .publish-state[data-state='changes'] > svg:first-child:not(.is-warn) { color: var(--accent); }
+  .toolbar .publish-state[data-state='never'] > svg:first-child { color: var(--text-3); }
+  .toolbar .publish-state .publish-state-more { width: 12px; height: 12px; color: var(--text-3); }
+  .publish-state-words { display: grid; max-width: 150px; line-height: 12px; white-space: nowrap; }
   .publish-state-words > * { overflow: hidden; text-overflow: ellipsis; }
   .publish-state-words strong { font-size: 11px; font-weight: 600; color: var(--text); }
-  .publish-state-words small { font-size: 11px; color: var(--text-3); }
+  .publish-state-words small { font-size: 11px; color: var(--text-2); }
+  .toolbar .publish-state[data-compact] .publish-state-words { line-height: 16px; }
+  .toolbar .publish-state[data-compact] .publish-state-words strong { font-size: 12px; font-weight: 500; }
   /* On the bar's centre line wherever a row is taller than the tray (a wrapped row of the overflow toolbar). */
   .toolbar .segmented { align-self: center; }
 

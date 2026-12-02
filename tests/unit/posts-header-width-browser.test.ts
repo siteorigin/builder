@@ -193,7 +193,7 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
       const cs = (node: El) =>
         (globalThis as unknown as { getComputedStyle(e: unknown): { display: string; fontSize: string; textOverflow: string; overflowX: string } }).getComputedStyle(node);
       const hr = el.getBoundingClientRect();
-      // Two lines: ‹ Content with the collection's options, then its title with New.
+      // Two lines: ‹ Content in the ruled band, then the collection's title with New and its options.
       const titleWrap = el.querySelector('.posts-head-main h3')!;
       const titleText = titleWrap;
       const back = el.querySelector('.posts-back')!;
@@ -226,8 +226,8 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
         addAriaLabel: add.getAttribute('aria-label'),
         addTitle: add.getAttribute('title'),
         optionsWidth: or.width,
-        aligned: Math.abs(mid(tr) - mid(ar)) < 4 && Math.abs(mid(br) - mid(or)) < 4,
-        noOverlap: tr.right <= ar.left + 0.5 && br.right <= or.left + 0.5,
+        aligned: Math.abs(mid(tr) - mid(ar)) < 4 && Math.abs(mid(ar) - mid(or)) < 4 && br.bottom <= tr.top + 0.5,
+        noOverlap: tr.right <= ar.left + 0.5 && ar.right <= or.left + 0.5,
         allInside: tr.left >= hr.left - 0.5 && br.left >= hr.left - 0.5 && ar.right <= hr.right + 0.5 && or.right <= hr.right + 0.5
       };
     });

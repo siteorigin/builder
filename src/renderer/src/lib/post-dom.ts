@@ -6,7 +6,7 @@
  * around: they are chosen and described in a dialog, never typed into.
  */
 import type { LinkValue, ProjectState, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from '@shared/types';
-import { codeLang, fenceLang, isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits, cleanBlocks, mapRuns, type RichIndexes, type RichPages } from '@shared/richtext';
+import { codeLang, fenceLang, isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits, cleanBlocks, mapRuns, type RichIndexes, type RichPages, type RichRoutes } from '@shared/richtext';
 import { linkRels, relsFromAttribute } from '@shared/link-rel';
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { CODE_LINES } from '@shared/richtext-tree';
@@ -484,9 +484,10 @@ function pastedLinks(state: ProjectState): ArticleRead {
   return {
     link: (href, newTab, rel) => {
       const kept = links.link(href, newTab, rel);
-      if (kept) return kept;
+      // An index or entry of the site's at a storefront address is the one its page shows.
+      if (kept && kept.type !== 'storefront') return kept;
       const t = href.trim();
-      if (!t.startsWith('/') || t.startsWith('//') || t.includes('#')) return null;
+      if (!t.startsWith('/') || t.startsWith('//') || t.includes('#')) return kept;
       const at = t.indexOf('?');
       let path = at < 0 ? t : t.slice(0, at);
       try {
@@ -498,7 +499,8 @@ function pastedLinks(state: ProjectState): ArticleRead {
       const query = at < 0 ? '' : linkQuery(t.slice(at));
       // Only a link to a post keeps a query.
       // One too long to keep would stop the post from saving.
-      if (!found || (query && (found.type !== 'entry' || query.length > MAX_LINK_QUERY))) return null;
+      if (!found) return kept;
+      if (query && (found.type !== 'entry' || query.length > MAX_LINK_QUERY)) return null;
       return { ...found, ...(query ? { query } : {}), ...(newTab ? { newTab: true } : {}) };
     }
   };
@@ -524,10 +526,10 @@ function pastedDom(html: string, preview: string | null, leftOut?: PasteLeftOut)
  * the text can store. Styles, classes, fonts and everything else keep only their words. A link copied from the site's
  * preview (at `preview`) goes to its page. `droppedLinks` counts the links whose destination can't be stored.
  */
-export function pastedRichText(html: string, pages: RichPages, preview: string | null = null, indexes: RichIndexes = {}): { blocks: RichText; droppedLinks: number } {
+export function pastedRichText(html: string, pages: RichPages, preview: string | null = null, indexes: RichIndexes = {}, routes: RichRoutes = {}): { blocks: RichText; droppedLinks: number } {
   const nodes = pastedDom(html, preview);
   if (!nodes) return { blocks: [], droppedLinks: 0 };
-  const read = blocksFromDom(nodes.map(tableAsLines), pages, undefined, indexes);
+  const read = blocksFromDom(nodes.map(tableAsLines), pages, undefined, indexes, routes);
   // A collection's index the project doesn't have, linked by its ID: its words stay, without it.
   let droppedLinks = read.droppedLinks;
   const blocks = read.blocks.map((b) =>
@@ -1080,7 +1082,30 @@ const nested = (list: HTMLElement) => list.parentElement?.tagName === 'LI';
 export function indentItem(root: HTMLElement): boolean {
   const item = caretItem(root);
   const prev = item?.li.previousElementSibling as HTMLElement | null;
-  if (!item || !prev || prev.tagName !== 'LI') return false;
+  if (!item || !prev || prev.tagName !== 'LI' || !indentRoom(item)) return false;
+  const kind = listKind(item.list)!;
+  keepingCaret(item.li, () => {
+    const end = prev.lastElementChild as HTMLElement | null;
+    const into = end && listKind(end) === kind ? end : prev.appendChild(newList(root.ownerDocument, kind));
+    into.appendChild(item.li);
+    return item.li;
+  });
+  return true;
+}
+
+/** Whether the item at the caret can go one level deeper (Tab): an item above it, and room under the depth limit. */
+export function canIndentItem(root: HTMLElement): boolean {
+  const item = caretItem(root);
+  return !!item && item.li.previousElementSibling?.tagName === 'LI' && indentRoom(item);
+}
+
+/** Whether the item at the caret is in a list inside an item, so Shift+Tab can bring it out. */
+export function canOutdentItem(root: HTMLElement): boolean {
+  const item = caretItem(root);
+  return !!item && nested(item.list);
+}
+
+function indentRoom(item: NonNullable<ReturnType<typeof caretItem>>): boolean {
   // As deep as an article's lists go.
   let depth = 0;
   for (let l: HTMLElement | null = item.list; l && nested(l); l = l.parentElement!.parentElement) depth++;
@@ -1091,15 +1116,7 @@ export function indentItem(root: HTMLElement): boolean {
     for (let p = l.parentElement; p && p !== item.li; p = p.parentElement) if (p.tagName === 'UL' || p.tagName === 'OL') d++;
     below = Math.max(below, d);
   }
-  if (depth + below >= MAX_LIST_DEPTH) return false;
-  const kind = listKind(item.list)!;
-  keepingCaret(item.li, () => {
-    const end = prev.lastElementChild as HTMLElement | null;
-    const into = end && listKind(end) === kind ? end : prev.appendChild(newList(root.ownerDocument, kind));
-    into.appendChild(item.li);
-    return item.li;
-  });
-  return true;
+  return depth + below < MAX_LIST_DEPTH;
 }
 
 /**

@@ -2,34 +2,56 @@
   /* Publish changes (#2650): the toolbar's button spins while it publishes. */
   .toolbar .export-btn .spin { animation: spin 1s linear infinite; }
 
-  /* The popover takes the Share popover's frame (SharePopover.css), narrower: a stage, a receipt, or a failure. */
+  /* The popover takes the Share popover's frame (SharePopover.css), narrower: a stage, a result, or the site as it stands.
+     Focus goes into the card so Escape is a key away; the card itself draws no ring, its controls do. */
   .publish-popover { width: 340px; }
-  .publish-popover .share-head h2 { font-size: 13px; font-weight: 600; margin: 0; }
+  .publish-popover:focus { outline: none; }
+  .publish-popover .share-head h2.publish-popover-title { display: flex; align-items: flex-start; gap: 7px; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; line-height: 18px; }
+  .publish-popover .publish-popover-title > svg { flex: none; width: 15px; height: 15px; margin-top: 1.5px; }
+  .publish-popover .publish-popover-title > span { min-width: 0; overflow-wrap: anywhere; }
+  .publish-popover .is-live { color: var(--green); }
+  .publish-popover .is-warn { color: var(--amber); }
+  .publish-popover .is-danger { color: var(--red); }
+  .publish-popover .is-changes { color: var(--accent); }
+  .publish-popover .is-never { color: var(--text-3); }
+  /* A warning or a failure keeps its tone in dark too, where the soft tint alone goes grey: an edge in its colour, as the dialog's. */
+  .publish-popover .publish-popover-note.site { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 40%, transparent); }
+  :where(:root[data-appearance='dark']) .publish-popover .publish-popover-note.site { background: color-mix(in srgb, var(--amber) 14%, var(--raised)); }
+  .publish-popover .publish-popover-note.danger { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 36%, transparent); }
   .publish-popover .publish-popover-body { gap: 10px; }
   .publish-popover .publish-popover-stage { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.4; }
   .publish-popover .publish-popover-stage > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--accent); animation: spin 1s linear infinite; }
-  .publish-popover .publish-popover-stage > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .publish-popover .publish-popover-count { font-variant-numeric: tabular-nums; color: var(--text-2); }
-  .publish-popover .publish-popover-actions { display: flex; justify-content: flex-end; gap: 8px; }
-  .publish-popover .publish-popover-outcome { display: flex; flex-direction: column; gap: 8px; margin: 0; font-size: 12px; }
-  .publish-popover .publish-popover-line { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
-  .publish-popover .publish-popover-line > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; }
-  .publish-popover .publish-popover-line.danger > svg { color: var(--danger, var(--red)); }
-  .publish-popover .publish-popover-line.warn > svg { color: var(--amber); }
-  .publish-popover .publish-popover-details { align-self: flex-start; }
-  .publish-popover .publish-popover-line > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .publish-popover .publish-popover-line > svg.is-live { color: var(--green); }
+  .publish-popover .publish-popover-stage > span, .publish-popover .publish-popover-said { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .publish-popover .publish-popover-count { margin-top: 4px; font-variant-numeric: tabular-nums; color: var(--text); }
+  .publish-popover .publish-popover-bar { width: 100%; height: 6px; margin-top: 4px; border: 0; border-radius: 3px; overflow: hidden; appearance: none; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border-control); }
+  .publish-popover .publish-popover-bar::-webkit-progress-bar { background: transparent; }
+  .publish-popover .publish-popover-bar::-webkit-progress-value { background: var(--accent); border-radius: 2px; transition: width 0.2s ease; }
+  .publish-popover .publish-popover-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .publish-popover .publish-popover-actions.is-end { justify-content: flex-end; }
   .publish-popover .publish-popover-actions .btn svg { width: 13px; height: 13px; }
+  .publish-popover .publish-popover-outcome { display: flex; flex-direction: column; gap: 8px; margin: 0; font-size: 12px; line-height: 1.45; }
+  .publish-popover .publish-popover-when { font-size: 12px; color: var(--text-2); }
+  .publish-popover .publish-popover-note { margin: 0; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+  .publish-popover .publish-popover-line { margin: 0; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+  .publish-popover .publish-popover-outcome { gap: 10px; }
+  .publish-popover .publish-popover-site { display: flex; flex-direction: column; gap: 6px; }
+  .publish-popover .publish-popover-address { font-size: 12px; color: var(--text); overflow-wrap: anywhere; user-select: text; }
+  .publish-popover .publish-popover-details { flex: none; font-size: 12px; }
+  .publish-popover .publish-popover-when-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .publish-popover .publish-popover-when-row { align-items: flex-start; }
+  .publish-popover .publish-popover-when-row .link-btn { flex: none; font-size: 12px; }
+  /* Up to date, publishing again is there, not asked for: underlined, in the quiet ink. */
+  .publish-popover .publish-popover-when-row .publish-popover-quiet { color: var(--text-2); }
+  .publish-popover .publish-popover-when-row .publish-popover-quiet:hover { color: var(--text); }
   /* What is worth checking, and Publish settings (#2898): quiet full-width rows under the body, in every state. */
   .publish-popover .publish-popover-row { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; margin: 0 -14px; padding: 6px 14px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text); font: inherit; font-size: 12px; text-align: left; }
   .publish-popover .publish-popover-body + .publish-popover-row { margin-top: 12px; }
   .publish-popover > .publish-popover-row:last-child { margin-bottom: -14px; }
   .publish-popover .publish-popover-settings { color: var(--text-2); cursor: pointer; border-radius: 0 0 var(--r-md) var(--r-md); }
+  .publish-popover .publish-popover-review { cursor: pointer; }
+  .publish-popover .publish-popover-review:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+  .publish-popover .publish-popover-review-go { color: var(--accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
   .publish-popover .publish-popover-settings:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
   .publish-popover .publish-popover-settings svg { width: 14px; height: 14px; }
 
-  /* Published (#2898): nothing left to send, so the main action steps back to a quiet button with a tick. */
-  .toolbar .export-btn.is-published { background: none; border-color: var(--border); color: var(--text-2); }
-  .toolbar .export-btn.is-published:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
-  .toolbar .export-btn.is-published svg { color: var(--green); }
 }

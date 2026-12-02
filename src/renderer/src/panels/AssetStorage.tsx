@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Ban, CircleMinus, HardDrive, Info, ShieldCheck, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import type { ReclaimPlan, StorageInfo } from '@shared/api';
 import { api, getState, toast, useStore } from '../store';
@@ -47,14 +47,9 @@ const files = (n: number) => plural(n, 'file', 'files');
 /** A figure the plan takes only part of reads "69 of 120 files". */
 const partOf = (part: number, whole: number, say: (n: number) => string) => (part !== whole ? `${part} of ${say(whole)}` : say(whole));
 
-/** A short window: the footer starts folded to its one-line summary there. */
-const SHORT = '(max-height: 640px)';
-const onShortChange = (fn: () => void) => {
-  const q = window.matchMedia(SHORT);
-  q.addEventListener('change', fn);
-  return () => q.removeEventListener('change', fn);
-};
-const useShortWindow = () => useSyncExternalStore(onShortChange, () => window.matchMedia(SHORT).matches);
+/** Whether the breakdown is open: folded at first, then kept as the author left it for the rest of the session (the
+ *  footer is rebuilt each time the panel comes back from an image's details). */
+let breakdownOpen = false;
 
 /** Where focus goes when the button that opened Free up space is gone: the footer's toggle, or Add when the footer went too. */
 const focusStorageFooter = () => (document.querySelector<HTMLElement>('[data-testid="asset-storage"] .asset-storage-toggle') ?? document.querySelector<HTMLElement>('.side-panel-view:not([hidden]) .asset-add'))?.focus();
@@ -62,13 +57,16 @@ const focusStorageFooter = () => (document.querySelector<HTMLElement>('[data-tes
 /**
  * The footer of the Assets panel, under every tab: its heading is the total, and a disclosure for the breakdown: what
  * the files in Assets take (each image with its smaller copies), what removed files kept for Undo take, and saved
- * versions. Every figure says what it is in its own words. In a short window it starts folded to the one line.
+ * versions. Every figure says what it is in its own words. It starts folded to the one line, so the files above keep
+ * the room; Free stays in that line whenever there is space to free.
  */
 export function StorageSummary({ info, onFree }: { info: StorageInfo; onFree: () => void }) {
-  const short = useShortWindow();
-  const [open, setOpen] = useState<boolean | null>(null);
+  const [shown, setShown] = useState(breakdownOpen);
+  const setOpen = (open: boolean) => {
+    breakdownOpen = open;
+    setShown(open);
+  };
   if (!info.media.files && !info.kept.files && !info.versions.count && !info.versions.historyBytes) return null;
-  const shown = open ?? !short;
   const total = info.media.bytes + info.kept.bytes + info.versions.bytes;
   return (
     <section className="asset-storage" aria-labelledby="asset-storage-title" data-testid="asset-storage">
@@ -103,14 +101,14 @@ export function StorageSummary({ info, onFree }: { info: StorageInfo; onFree: ()
           )}
           {(info.versions.count > 0 || !!info.versions.historyBytes) && (
             <div>
-              <dt>Saved versions</dt>
+              <dt>Versions</dt>
               <dd>
                 {info.versions.count > 0 ? plural(info.versions.count, 'version', 'versions') : 'Version history'} · {formatBytes(info.versions.bytes)}
               </dd>
             </div>
           )}
         </dl>
-        <p className="asset-storage-note">File counts include smaller copies.</p>
+        {info.media.files > 0 && <p className="asset-storage-note">File counts include smaller copies.</p>}
       </div>
     </section>
   );

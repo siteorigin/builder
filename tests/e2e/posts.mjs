@@ -143,14 +143,24 @@ await eventually(async () => assert.equal(await win.locator('.post-writer-holder
 await eventually(async () => assert.equal(await dockShown(), false, 'with the right panel aside again'));
 
 step('writing: paragraphs, a section heading, a list and a link to a page');
+/** A text style from the formatting bar's Text style menu: the text keeps the caret once one is chosen. */
+const textStyle = async (name) => {
+  await win.locator('.post-tools [data-tool="style"]').click();
+  await win.getByRole('menuitemradio', { name, exact: true }).click();
+};
+/** One of the post bar's less frequent actions, behind its More button. */
+const barAction = async (name) => {
+  await win.locator('.post-bar').getByRole('button', { name: 'More post actions' }).click();
+  await win.getByRole('menuitem', { name }).click();
+};
 await body.click();
 await win.keyboard.type('The first firing of the year.');
 await win.keyboard.press('Enter');
 await win.keyboard.type('What we fired');
-await win.locator('.post-tools [aria-label="Heading 2"]').click();
+await textStyle('Heading 2');
 await win.keyboard.press('End');
 await win.keyboard.press('Enter');
-await win.locator('.post-tools [aria-label="Paragraph"]').click();
+await textStyle('Paragraph');
 await win.keyboard.type('Bowls');
 await win.locator('.post-tools [aria-label="Bulleted list"]').click();
 await win.keyboard.press('Enter');
@@ -234,7 +244,7 @@ const history = (await snapshot()).history.entries.filter((e) => e.applied).map(
 assert.ok(history.includes('Edit post text'), `the text edits are project history: ${history.join(', ')}`);
 
 step('saved as a draft, previewed in the site');
-await win.getByRole('button', { name: 'Save draft' }).click();
+await barAction(/^Save draft/);
 await win.getByRole('button', { name: 'Preview in site' }).click();
 const route = (await snapshot()).state.collections.posts.entries[entryId].slug;
 const path = `/blog/${route}/`;
@@ -337,7 +347,7 @@ assert.equal(entryFile(entryId).draft, true, 'dismissing the question leaves it 
 await postPublish.click();
 await futureAsk.getByRole('button', { name: 'Publish anyway' }).click();
 await eventually(() => assert.equal(entryFile(entryId).draft, false, 'Publish anyway publishes it'), 20000);
-await win.getByRole('button', { name: 'Move to drafts' }).click();
+await barAction(/^Move to drafts/);
 await eventually(() => assert.equal(entryFile(entryId).draft, true, 'and it moves back to drafts'), 20000);
 
 step('backdated, it publishes without asking about the date');
@@ -388,7 +398,8 @@ await eventually(() => assert.equal(featuredNow(), null, 'Remove clears the feat
 await eventually(async () => assert.equal(await featured.locator('.insp-image-name').innerText(), 'No image chosen', 'the picker shows none'));
 const featuredSteps = (await snapshot()).history.entries.filter((e) => e.applied && e.label === 'Change featured image').length;
 assert.equal(featuredSteps, 3, 'choosing, importing and removing are each an undo step');
-await win.locator('.post-tools').getByRole('button', { name: 'Undo' }).click();
+// The app header's Undo: the writer's toolbar leaves it to the header.
+await win.locator('.toolbar [aria-label^="Undo"]').first().click();
 await eventually(() => assert.equal(featuredNow(), glazeId, 'Undo brings the featured image back'), 20000);
 await eventually(async () => assert.equal(await featured.locator('.insp-image-name').innerText(), 'glaze', 'and the picker shows it'));
 // The same photo imported again is the featured image already: nothing changes, and nothing stops Publish next.

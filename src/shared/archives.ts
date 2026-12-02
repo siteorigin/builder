@@ -1,6 +1,6 @@
 /**
  * Collection archives: the pages that list a collection's published entries in the collection's order (`entryOrder`
- * when set, otherwise newest first), a page size at a time.
+ * when set, otherwise newest first), or by the field its archive sort chooses (shared/archive-sort.ts), a page size at a time.
  * Each collection has an index at its own address (`/blog/`, then `/blog/page/2/`, `/blog/page/3/`...) and, unless it
  * says otherwise, each term of its groupings with a published entry has an archive (`/blog/category/news/`, then
  * `/blog/category/news/page/2/`...; `/blog/tag/nitrogen/`...; `/routes/massif/valais/` for a grouping of its own, in
@@ -9,12 +9,15 @@
  * line agrees about it.
  */
 import type { Collection, EntryDoc, LinkValue, ProjectState } from './types';
-import type { RichRoutes } from './richtext';
+import { STOREFRONT_LINK_PREFIX, type RichRoutes } from './richtext';
+import { isShopifyConnection } from './shopify/connection';
 import { ARCHIVE_FOLDERS, archivePageSize, findEntry, groupingFolder, hasArchivePages, hasTermArchives, isArchiveGrouping, isDraftEntry, isTermId, siteEntries } from './collections';
-import { hasTerm, publishedEntries } from './entry-feed';
+import { hasTerm } from './entry-feed';
+import { archiveEntries } from './archive-sort';
 import { validateRoute } from './routes';
 import { collectionLanguage } from './languages';
 import { visitorTextFor } from './visitor-text';
+import { siteDescriptionIn, siteNameIn } from './site-text';
 
 /** Whether a collection's archive pages show its own layout (`archiveTemplate`) in place of the ready-made cards. */
 export function hasArchiveLayout(settings: { archiveTemplate?: unknown }): boolean {
@@ -133,7 +136,7 @@ export function archivePages(state: ProjectState): ArchivePage[] {
     const prefix: unknown = collection?.settings?.route;
     if (!collection?.entries || collection.settings?.id !== id || !hasArchivePages(collection.settings) || typeof prefix !== 'string' || prefix === '/' || validateRoute(prefix)) continue;
     const size = archivePageSize(collection.settings);
-    const all = publishedEntries(state, collection);
+    const all = archiveEntries(state, collection);
     const series = (term: ArchiveTerm | undefined, entries: EntryDoc[]) => {
       const wanted = Math.max(1, Math.ceil(entries.length / size));
       // The series ends before the first address something else holds.
@@ -224,14 +227,16 @@ const ownText = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : 
 /**
  * What an index (no `term`) or a term's archive says of itself when the author has not said: an index the site's
  * description, else a sentence naming the collection and the site; a term a sentence naming it (and its grouping, for
- * one of the collection's own), the collection and the site, in the site's language.
+ * one of the collection's own), the collection and the site, in the collection's language (the site's name and
+ * description in it too, shared/site-text.ts).
  */
 export function defaultArchiveDescription(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>, collectionId: string, term?: ArchiveTerm): string {
   const site = state.site;
   const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
-  const words = visitorTextFor(site, collectionLanguage(state, collection?.settings));
-  const fills = { collection: ownText(collection?.settings?.name) || collectionId, site: typeof site.name === 'string' ? site.name : '' };
-  if (!term) return ownText(site.description) || fillWords(words.archiveDescription, fills);
+  const language = collectionLanguage(state, collection?.settings);
+  const words = visitorTextFor(site, language);
+  const fills = { collection: ownText(collection?.settings?.name) || collectionId, site: siteNameIn(site, language) };
+  if (!term) return ownText(siteDescriptionIn(site, language)) || fillWords(words.archiveDescription, fills);
   const found = collection ? archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id) : undefined;
   const label = found?.label ?? term.id;
   if (term.taxonomy === 'tags') return fillWords(words.archiveTagDescription, { ...fills, tag: label });
@@ -258,14 +263,15 @@ export function archiveNoindex(state: Pick<ProjectState, 'collections'>, archive
 export function archiveWords(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>, archive: Pick<ArchivePage, 'collectionId' | 'term' | 'page' | 'pages'>): { heading: string; name: string; title: string; description: string } {
   const site = state.site;
   const collection = Object.hasOwn(state.collections ?? {}, archive.collectionId) ? state.collections[archive.collectionId] : undefined;
-  const words = visitorTextFor(site, collectionLanguage(state, collection?.settings));
+  const language = collectionLanguage(state, collection?.settings);
+  const words = visitorTextFor(site, language);
   const settings = collection?.settings;
   const term = archive.term;
   const found = term && collection ? archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id) : undefined;
   const heading = term ? (found?.label ?? term.id) : ownText(settings?.name) || archive.collectionId;
   const name = `${heading}${archive.page > 1 ? ` – ${fillWords(words.archivePageOf, { page: archive.page, count: archive.pages })}` : ''}`;
   const own = term ? (found ? ownText(settings!.taxonomies[term.taxonomy].terms[found.id]?.description) : '') : ownText(settings?.description);
-  return { heading, name, title: `${name} · ${typeof site.name === 'string' ? site.name : ''}`, description: own || defaultArchiveDescription(state, archive.collectionId, term) };
+  return { heading, name, title: `${name} · ${siteNameIn(site, language)}`, description: own || defaultArchiveDescription(state, archive.collectionId, term) };
 }
 
 /**
@@ -291,18 +297,21 @@ export function linkRoutes(state: ProjectState): RichRoutes {
     const at = p.route.toLowerCase();
     if (p.term && p.page === 1 && !Object.hasOwn(out, at)) out[at] = { type: 'collection', target: p.collectionId, term: { ...p.term } };
   }
+  if (isShopifyConnection(state.site.shopify)) out[STOREFRONT_LINK_PREFIX] = { type: 'storefront', target: 'shop' };
   return out;
 }
 
 /**
  * Whether a page shows a link as one, reading it back by its address (see linkRoutes): false for a link to an entry
- * with no page of its own, or to a term's archive the website has not got, which the page shows as words alone.
+ * with no page of its own, to a term's archive the website has not got, to a storefront without a store, or to a feed it has not got (as `hasFeed` says: generator/rss.ts siteFeedGap), which the page shows as words alone.
  */
-export function linkShown(state: ProjectState): (link: LinkValue) => boolean {
+export function linkShown(state: ProjectState, hasFeed: () => boolean = () => true): (link: LinkValue) => boolean {
   const routes = Object.values(linkRoutes(state));
   const entries = new Set(routes.flatMap((l) => (l.type === 'entry' ? [l.target] : [])));
   const terms = new Set(routes.flatMap((l) => (l.term ? [termArchiveKey(l.target, l.term)] : [])));
-  return (l) => (l.type === 'entry' ? entries.has(l.target) : l.type === 'collection' && l.term ? terms.has(termArchiveKey(l.target, l.term)) : true);
+  // And a link to the site's feed while the site has none (#3139).
+  let feed: boolean | undefined;
+  return (l) => (l.type === 'entry' ? entries.has(l.target) : l.type === 'collection' && l.term ? terms.has(termArchiveKey(l.target, l.term)) : l.type === 'feed' ? (feed ??= hasFeed()) : l.type === 'storefront' ? isShopifyConnection(state.site.shopify) : true);
 }
 
 /** The collections a link can go to the index of, by ID, each with its name and its index's address. */

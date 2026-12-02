@@ -114,6 +114,7 @@ const LOOK: Record<OperationType, Look> = {
   'instance.setProp': 'owner',
   'instance.resetProp': 'owner',
   'instance.setListSource': 'owner',
+  'instance.setChoiceSource': 'owner',
   'node.setRepeatSource': 'owner',
   'instance.listInsert': 'owner',
   'instance.listRemove': 'owner',
@@ -137,6 +138,7 @@ const LOOK: Record<OperationType, Look> = {
   'task.move': 'none',
   'task.remove': 'none',
   'task.clearCompleted': 'none',
+  'storefront.customize': 'none',
   'component.create': 'none',
   'component.upsert': 'shared',
   'component.createFromNode': 'owner',
@@ -185,7 +187,11 @@ const LOOK: Record<OperationType, Look> = {
   'entry.remove': 'lists',
   // A source's settings change nothing a page shows until a sync writes its entries.
   'source.upsert': 'none',
-  'source.remove': 'none'
+  'source.remove': 'none',
+  // A store connected, or changed, changes what every page's products and prices come from.
+  'shopify.connect': 'shared',
+  'shopify.disconnect': 'shared',
+  'shopify.remapBinding': 'shared'
 };
 
 /** page.update fields only search engines, sharing previews and the editor read; a language counts once it turns the text. */

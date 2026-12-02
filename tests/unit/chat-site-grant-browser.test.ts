@@ -183,7 +183,7 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
 
   it('keeps Whole site on the chip and in the next request once Yes is clicked', async () => {
     await mount();
-    await page.locator('#ai-question-scope', { hasText: 'later requests in this conversation start from Whole site until you choose something narrower.' }).waitFor();
+    await page.locator('#ai-question-scope', { hasText: 'later requests here start from Whole site until you narrow it.' }).waitFor();
     await answerWith('click yes');
     await page.evaluate('so.finish()');
     await expect.poll(async () => chip().getAttribute('aria-label')).toMatch(/^What the AI may change: Whole site/);
@@ -476,7 +476,7 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     const note = page.locator('#ai-question-scope');
     await note.waitFor();
     expect(await note.textContent()).toBe(
-      ' Allowing the whole site lets this request change any part of it, and later requests in this conversation start from Whole site until you choose something narrower. Just Workshop allows that page alone, for this request only.'
+      ' Yes lets this request change the whole site, and later requests here start from Whole site until you narrow it. Just Workshop allows that page alone, for this request only.'
     );
   });
 
@@ -484,12 +484,12 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     await mount({ single: true, guest: true });
     const note = page.locator('#ai-question-scope');
     await note.waitFor();
-    expect(await note.textContent()).toBe(' Allowing the whole site lets this request change any part of it. Just Workshop allows that page alone, for this request only.');
+    expect(await note.textContent()).toBe(' Yes lets this request change the whole site. Just Workshop allows that page alone, for this request only.');
   });
 
   it('widens a live-session guest’s turn alone: the host’s later requests keep their scope', async () => {
     await mount({ guest: true });
-    await page.locator('#ai-question-scope', { hasText: 'Allowing it lets this request change the whole site.' }).waitFor();
+    await page.locator('#ai-question-scope', { hasText: 'Yes lets this request change the whole site.' }).waitFor();
     expect(await page.locator('#ai-question-scope', { hasText: 'later requests' }).count()).toBe(0);
     await answerWith('click yes');
     await page.evaluate('so.finish()');

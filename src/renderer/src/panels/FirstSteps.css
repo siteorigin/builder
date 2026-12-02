@@ -5,6 +5,15 @@
   .side-panel-view:has(> .get-started) > .pages-panel {
     flex: 0 1 auto;
   }
+  /* The list ends at the card: while rows run on past its foot, a hairline there says so (as the one under Find does at
+     its top), so a row cut off against the card reads as scrolled rather than covered. Transparent at rest, so nothing
+     shifts. */
+  .side-panel-view:has(> .get-started) > .pages-panel > .panel-body {
+    border-bottom: 1px solid transparent;
+  }
+  .side-panel-view:has(> .get-started) > .pages-panel > .panel-body.more {
+    border-bottom-color: var(--border);
+  }
   .get-started {
     container-type: inline-size;
     flex: none;
@@ -70,6 +79,19 @@
     height: 14px;
     color: var(--text-3);
   }
+  /* The heading and its count on one line. Where a wider font leaves no room for both (Linux's sans at the sidebar's
+     200px minimum, say), the count wraps to a second line that is never shown, rather than pushing the heading out
+     of the button: the meter still shows the count. */
+  .get-started-label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 6px;
+    height: 20px;
+    overflow: hidden;
+  }
   .get-started-title {
     flex: none;
     font-size: 13px;
@@ -106,8 +128,14 @@
     .gs-count-slash {
       display: inline;
     }
+    /* The few pixels "Get started" and "0/5" need side by side, from the button's own gaps and its end padding. */
     .get-started-toggle {
       position: relative;
+      gap: 4px;
+      padding-inline-end: 2px;
+    }
+    .get-started-label {
+      column-gap: 4px;
     }
     .gs-step {
       gap: 7px;

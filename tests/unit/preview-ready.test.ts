@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForEndpointRoute, waitForPreviewPage } from '../../src/runtime/preview-ready';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForEndpointRoute, waitForPreviewPage } from '../../src/runtime/preview-ready';
+import { PREVIEW_FIRST_PAGE, PREVIEW_STEP_LIMIT_MS } from '../../src/shared/preview-start';
 
 describe('generated preview client URLs', () => {
   it.each(['Workshop 50% café', 'Workshop 50%20 café'])('preserves the literal folder name in %s', (folder) => {
@@ -113,5 +116,88 @@ describe('a new API endpoint in the preview’s route list (#2234)', () => {
     let rounds = 0;
     expect(await waitForEndpointRoute(address, '/api/search', ['GET'], { request, live: () => rounds++ < 2 })).toBe(false);
     expect(request.mock.calls.length).toBe(calls + 2);
+  });
+});
+
+describe('the home page’s modules the preview transforms ahead of the canvas', () => {
+  const routes = join('/projects', 'Site', '.siteorigin', 'cache', 'dev', 'src', 'routes');
+  const files = new Set(['+layout.svelte', '+page.svelte', 'about/+page.svelte', 'team/people/+page.svelte'].map((f) => join(routes, ...f.split('/'))));
+  const exists = (file: string) => files.has(file);
+
+  it('names the root layout and the home page’s own file, as the browser asks for them', () => {
+    expect(homeClientModules(routes, '/', exists)).toEqual(['/src/routes/+layout.svelte', '/src/routes/+page.svelte']);
+    expect(homeClientModules(routes, '/about', exists)).toEqual(['/src/routes/+layout.svelte', '/src/routes/about/+page.svelte']);
+    expect(homeClientModules(routes, '/team/people/', exists)).toEqual(['/src/routes/+layout.svelte', '/src/routes/team/people/+page.svelte']);
+  });
+
+  it('leaves out a page whose file is not in the generated routes', () => {
+    expect(homeClientModules(routes, '/missing', exists)).toEqual(['/src/routes/+layout.svelte']);
+    expect(homeClientModules(routes, '/', () => false)).toEqual([]);
+  });
+
+  it('never names a file outside the generated routes, whatever the route says', () => {
+    const anything = () => true;
+    for (const route of ['/../../secrets', '/./about', '/.siteorigin/x', '/a\\..\\b', '/%2e%2e/x', '/a?b', '/a#b'])
+      expect(homeClientModules(routes, route, anything)).toEqual(['/src/routes/+layout.svelte']);
+  });
+});
+
+describe('the preview worker’s start', () => {
+  it('says it is ready before it transforms the home page’s modules, so the canvas never waits on them', () => {
+    const worker = readFileSync('src/runtime/worker.ts', 'utf8');
+    const ready = worker.indexOf("post({ type: 'ready', url });");
+    const warm = worker.indexOf('warmHomeClient(s, dir, home.route, quiet);');
+    expect(ready).toBeGreaterThan(0);
+    expect(warm).toBeGreaterThan(ready);
+    // Asked as the browser asks, under the server's file rules: never Vite's warm-up, which skips them.
+    expect(worker).not.toMatch(/warmupRequest\(/);
+  });
+});
+
+describe('a preview start’s first page (#3264)', () => {
+  const ask = (request: typeof fetch, timeoutMs: number, options: { requestMs?: number; answeredMs?: number }) => waitForPreviewPage('http://127.0.0.1:12345', '/', request, timeoutMs, options);
+  /** A server that answers each request after `ms`, unless the request is called off first. */
+  const slowServer = (ms: number) =>
+    vi.fn(
+      (_url: URL, init?: RequestInit) =>
+        new Promise<Response>((answer, fail) => {
+          const t = setTimeout(() => answer(new Response('<h1>Home</h1>', { status: 200 })), ms);
+          init?.signal?.addEventListener('abort', () => {
+            clearTimeout(t);
+            fail(new Error('The operation was aborted due to timeout'));
+          });
+        })
+    ) as unknown as typeof fetch;
+
+  it('is waited for within the start’s step limit, each request given the while a first compile takes', () => {
+    expect(PREVIEW_FIRST_PAGE.timeoutMs).toBeLessThan(PREVIEW_STEP_LIMIT_MS);
+    expect(PREVIEW_FIRST_PAGE.timeoutMs).toBeGreaterThan(20_000);
+    expect(PREVIEW_FIRST_PAGE.requestMs).toBeGreaterThan(5000);
+    expect(PREVIEW_FIRST_PAGE.answeredMs).toBe(20_000);
+    // Its last request, and the routes check after it, still end before the step's limit.
+    expect(PREVIEW_FIRST_PAGE.timeoutMs + PREVIEW_FIRST_PAGE.requestMs + 5000).toBeLessThan(PREVIEW_STEP_LIMIT_MS);
+  });
+
+  it('lets a slow request finish rather than calling it off and asking again', async () => {
+    const patient = slowServer(300);
+    await ask(patient, 3000, { requestMs: 1000 });
+    expect(vi.mocked(patient)).toHaveBeenCalledTimes(1);
+    // The same server, each request cut short: asked again and again, and never served.
+    const hasty = slowServer(300);
+    await expect(ask(hasty, 600, { requestMs: 100 })).rejects.toThrow('aborted');
+    expect(vi.mocked(hasty).mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('waits the whole time for a server that has not answered yet, and only a short while once it answers with an error', async () => {
+    const begun = Date.now();
+    const refusing = vi.fn(async () => {
+      if (Date.now() - begun < 500) throw new Error('connect ECONNREFUSED 127.0.0.1:12345');
+      return new Response('<h1>Home</h1>', { status: 200 });
+    }) as unknown as typeof fetch;
+    await ask(refusing, 3000, { answeredMs: 100 });
+    const erring = vi.fn(async () => new Response('Internal Server Error', { status: 500 })) as unknown as typeof fetch;
+    const asked = Date.now();
+    await expect(ask(erring, 5000, { answeredMs: 300 })).rejects.toThrow('The preview could not serve /: HTTP 500');
+    expect(Date.now() - asked).toBeLessThan(2000);
   });
 });

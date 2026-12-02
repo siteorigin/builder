@@ -365,6 +365,18 @@ describe('loading a theme pack release', () => {
     ['a token property without its group (issue #96)', (d) => edit(d, (m) => {
       (m.components[2].properties as Record<string, unknown>).accent = { type: 'token', label: 'Accent', default: { token: 'color.brand' } };
     }), /the token property "accent" has no token group/],
+    ['a Shopify property that names neither products nor collections (#3220)', (d) => edit(d, (m) => {
+      (m.components[2].properties as Record<string, unknown>).item = { type: 'shopify', label: 'Item', default: null };
+    }), /the Shopify property "item" names neither products nor collections, or has a default/],
+    ['an object that starts with one store’s product in a field (#3220)', (d) => edit(d, (m) => {
+      (m.components[2].properties as Record<string, unknown>).promo = { type: 'object', label: 'Promo', fields: { offer: { type: 'shopify', label: 'Offer', bindingKind: 'product', default: null } }, default: { offer: { kind: 'product', connectionId: 'demo', id: 'gid://shopify/Product/1', handle: 'x' } } };
+    }), /the property "promo" starts with one store's choice: the "offer" in its default must be null/],
+    ['a list that starts with one store’s collection in an item (#3220)', (d) => edit(d, (m) => {
+      (m.components[2].properties as Record<string, unknown>).shelves = { type: 'list', label: 'Shelves', itemLabel: 'Shelf', fields: { shelf: { type: 'shopify', label: 'Shelf', bindingKind: 'collection', default: null } }, default: [{ id: 'a', shelf: null }, { id: 'b', shelf: { kind: 'collection', connectionId: 'demo', id: 'gid://shopify/Collection/1', handle: 'x' } }] };
+    }), /the property "shelves" starts with one store's choice: the "shelf" in its default must be null/],
+    ['a Shopify property with one store’s product as its default (#3220)', (d) => edit(d, (m) => {
+      (m.components[2].properties as Record<string, unknown>).item = { type: 'shopify', label: 'Item', bindingKind: 'product', default: { kind: 'product', connectionId: 'demo', id: 'gid://shopify/Product/1', handle: 'x' } };
+    }), /the Shopify property "item" names neither products nor collections, or has a default/],
     ['a slot limit that is not a whole number (issue #96)', (d) => edit(d, (m) => {
       const def = m.components.find((c) => c.slots)!;
       (def.slots![Object.keys(def.slots!)[0]] as { max?: unknown }).max = -1;

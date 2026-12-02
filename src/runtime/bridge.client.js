@@ -1757,12 +1757,19 @@ function restoreDraft(el) {
   if (!d) return;
   drafts.delete(el);
   if (d.ours.parentNode !== el) return;
-  if (d.theirs) el.replaceChild(d.theirs, d.ours);
+  // The page's own node goes back only while the page has written nothing else there: content it rendered afresh in
+  // the meantime (a snippet that changes form, as a clock range set apart does) is what it shows now.
+  if (d.theirs && !freshContent(el, d).length) el.replaceChild(d.theirs, d.ours);
   else el.removeChild(d.ours);
+}
+/** What the page has put in an element showing typed text, beside it: its anchors and blank text aside. */
+function freshContent(el, d) {
+  return [...el.childNodes].filter((n) => n !== d.ours && n.nodeType !== Node.COMMENT_NODE && (n.nodeType !== Node.TEXT_NODE || /\S/.test(n.nodeValue)));
 }
 /** The page's own text for an element showing typed text. */
 function pageText(el, d) {
-  return d.theirs ? d.theirs.nodeValue : [...el.childNodes].filter((n) => n !== d.ours && n.nodeType !== Node.COMMENT_NODE).map((n) => n.textContent).join('');
+  const fresh = freshContent(el, d);
+  return d.theirs && !fresh.length ? d.theirs.nodeValue : fresh.map((n) => n.textContent).join('');
 }
 /**
  * Typed text no longer wanted goes once the page's own text says the same (the save arrived), so the old text never
@@ -1839,6 +1846,11 @@ document.addEventListener(
         // The preview downloads nothing; the editor says what visitors get instead.
         e.preventDefault();
         send('download', { name: String(a.getAttribute('download') || '').slice(0, 300) });
+      } else if (a && /^\/rss(?:\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*)?\.xml$/.test(a.pathname)) {
+        // One of the site's feeds (#3139, generator/rss.ts) is XML for a feed reader, not a page: loaded here it would
+        // leave the preview with no page to show, so it stays, and the editor says what visitors get instead.
+        e.preventDefault();
+        send('feed', { path: a.pathname });
       }
       return;
     }
@@ -1926,6 +1938,13 @@ document.addEventListener(
       return;
     }
     if (!(e.target instanceof HTMLFormElement)) return;
+    // The storefront's own search (generator/storefront.ts) sends no one's answers: the store it then asks is asked for
+    // real (#3219). Any other search form can send what was typed anywhere, so it is practised as every form is.
+    if (Element.prototype.hasAttribute.call(e.target, 'data-so-store-search') && e.target.method === 'get') {
+      // Submitted inside a confirmed one, it ends that confirmation as any other submission does.
+      if (liveTest && liveTest.form !== e.target) liveTest.void = true;
+      return;
+    }
     // Any form: one without method="post" can still send its answers from its own code.
     lastSubmit = { form: e.target, at: Date.now(), answers: answersOf(e.target) };
     if (!liveTest) return;

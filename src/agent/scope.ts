@@ -495,6 +495,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'instance.resetProp': 'node',
   // One placement's list, or one loop: the node's own, reading the collection without changing it.
   'instance.setListSource': 'node',
+  'instance.setChoiceSource': 'node',
   'node.setRepeatSource': 'node',
   'instance.listInsert': 'node',
   'instance.listRemove': 'node',
@@ -519,6 +520,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'task.move': 'wider',
   'task.remove': 'wider',
   'task.clearCompleted': 'wider',
+  'storefront.customize': 'wider',
   'component.create': 'wider',
   // A rebuild moves every placement to the new contract.
   'component.upsert': 'wider',
@@ -572,7 +574,11 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'entry.remove': 'wider',
   // External sources are the editor's only: the session refuses them from an AI run.
   'source.upsert': 'wider',
-  'source.remove': 'wider'
+  'source.remove': 'wider',
+  // So is the Shopify connection (#3218): the session refuses it from an AI run.
+  'shopify.connect': 'wider',
+  'shopify.disconnect': 'wider',
+  'shopify.remapBinding': 'wider'
 };
 
 /**

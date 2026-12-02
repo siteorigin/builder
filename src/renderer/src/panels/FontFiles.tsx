@@ -8,7 +8,6 @@ import { effectiveTokens } from '@generator/index';
 import { getTheme } from '@catalogue/index';
 import { api, applyOps, commitOps, toast, undoAction, useStore } from '../store';
 import { DisclosureMark, DraftInput, Modal } from '../components/ui';
-import { Tooltip } from '../components/Tooltip';
 import { openSiteStyles } from '../lib/actions';
 import { formatBytes, plural } from '../lib/storage';
 import { usePreviewStack, useEditorFontFile, useEditorFontFiles, type EditorFontFile } from '../lib/editor-fonts';
@@ -28,10 +27,16 @@ function faceLabel(a: AssetRecord): string {
 export const fontFileName = (a: AssetRecord) => a.file.split('/').pop() ?? a.file;
 /** The name of the file it was imported from, when that was kept (assets.json can be edited by hand), else its own. */
 const importedName = (a: AssetRecord) => (typeof a.originalName === 'string' && a.originalName.trim()) || fontFileName(a);
-/** The alphabets a file covers, as read from it; null while it loads or when that can't be read. */
+/**
+ * The alphabets a file covers, as read from it: an extended alphabet only when its base is not there, past three a
+ * count of the rest; null while it loads or when that can't be read.
+ */
 function coverageText(f: EditorFontFile | null): string | null {
   if (f?.status !== 'ready' || !f.coverage) return null;
-  return f.coverage.scripts.length ? scriptLabels(f.coverage.scripts).join(', ') : 'No full alphabet';
+  const all = f.coverage.scripts;
+  const names = scriptLabels(all.filter((s) => !(s.endsWith('-ext') && all.includes(s.slice(0, -4)))));
+  if (!names.length) return 'No full alphabet';
+  return (names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names).join(', ');
 }
 const weightRange = (w: string): [number, number] => {
   const [lo, hi] = w.split(' ').map(Number);
@@ -49,7 +54,7 @@ function FontSample({ a }: { a: AssetRecord }) {
   if (!f || f.status === 'loading') return <div className="font-face-sample muted">Loading preview…</div>;
   if (f.status === 'failed' || !f.coverage?.sample) return <div className="font-face-sample muted">Preview unavailable</div>;
   return (
-    <div className="font-face-sample" data-font-sample={a.id} style={{ fontFamily: f.alias, fontWeight: sampleWeight(a.font!.weight), fontStyle: a.font!.style }}>
+    <div className="font-face-sample" data-font-sample={a.id} aria-hidden="true" style={{ fontFamily: f.alias, fontWeight: sampleWeight(a.font!.weight), fontStyle: a.font!.style }}>
       {f.coverage.sample}
     </div>
   );
@@ -63,12 +68,16 @@ function groupFamilies(fonts: AssetRecord[]): AssetRecord[][] {
     byFamily.set(key, [...(byFamily.get(key) ?? []), a]);
   }
   const order = (a: AssetRecord) => [a.font?.style === 'italic' ? 1 : 0, weightRange(a.font?.weight ?? '400')[0]];
+  // A script's own file before its extension's: "…-latin-…" before "…-latin-ext-…".
+  const EXT = /-ext(?=[-.])/;
+  const base = (a: AssetRecord) => importedName(a).replace(EXT, '');
+  const ext = (a: AssetRecord) => (EXT.test(importedName(a)) ? 1 : 0);
   return [...byFamily.values()]
     .map((faces) =>
       faces.sort((x, y) => {
         const [sx, wx] = order(x);
         const [sy, wy] = order(y);
-        return sx - sy || wx - wy || importedName(x).localeCompare(importedName(y));
+        return sx - sy || wx - wy || base(x).localeCompare(base(y)) || ext(x) - ext(y) || importedName(x).localeCompare(importedName(y));
       })
     )
     .sort((x, y) => (x[0].font?.family ?? '').localeCompare(y[0].font?.family ?? ''));
@@ -132,12 +141,21 @@ export function FontList({
     await applyOps([{ type: 'asset.update', assetId: a.id, font: { ...faceOf(a), ...patch } }], label);
     if (was) requestAnimationFrame(() => document.getElementById(was)?.focus());
   };
-  /** A family is renamed as a whole, so its files stay together and the styles using it follow. */
-  const renameFamily = (a: AssetRecord, family: string) =>
-    void applyOps(
+  /** A family is renamed as a whole, so its files stay together and the styles using it follow; the new name can move the family in the list, and the field keeps focus. */
+  const renameFamily = async (a: AssetRecord, family: string) => {
+    const was = document.activeElement instanceof HTMLElement && document.activeElement.closest('.font-family') ? document.activeElement.id : null;
+    await applyOps(
       fonts.filter((x) => sameFontFamily(x, a)).map((x) => ({ type: 'asset.update' as const, assetId: x.id, font: { ...faceOf(x), family } })),
       `Rename font family to ${family}`
     );
+    // A rename that joins another family moves the field into that family's card: it is found there by the file.
+    if (was)
+      requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const field = document.getElementById(was) ?? document.querySelector(`[data-font="${a.id}"]`)?.closest('.font-family')?.querySelector<HTMLElement>('.font-family-name input');
+        field?.focus();
+      });
+  };
   /**
    * After a file goes, focus moves to the next file of its family (or the one before), else to its family's name when
    * other families are left, else to Add fonts: always somewhere visible, never the page.
@@ -213,7 +231,7 @@ export function FontList({
   return (
     <section className="font-list" aria-label="Fonts">
       <p className="font-list-note">
-        Imported fonts are part of your site. Choose one for headings or body text in{' '}
+        Your site serves these fonts itself. Use one for headings or body text in{' '}
         <button className="link-btn" onClick={() => openSiteStyles()}>
           Site styles
         </button>
@@ -230,7 +248,7 @@ export function FontList({
             where={state ? usedFor(state, faces[0].font?.family ?? faces[0].name) : null}
             lost={lost}
             locating={locating}
-            onRename={(family) => renameFamily(faces[0], family)}
+            onRename={(family) => void renameFamily(faces[0], family)}
             onUpdate={update}
             onRemove={(a) => void remove(a)}
             onLocate={(a) => void locate(a)}
@@ -275,30 +293,37 @@ function FontFamily({
   return (
     <li className="font-family" data-font-family={family} data-font-family-key={familyKey(faces)} data-open={open || undefined} aria-labelledby={`${uid}-name`}>
       <div className="font-family-head">
-        <div className="font-family-title">
-          <h4>
-            <button type="button" className="font-family-toggle" aria-expanded={open} aria-controls={`${uid}-body`} onClick={onToggle}>
-              <DisclosureMark />
-              <span id={`${uid}-name`} style={{ fontFamily: shownStack(importedFontStack(family, familyCategory(faces))) }}>
-                {family}
-              </span>
-            </button>
-          </h4>
-          <span className={`badge${used ? ' accent' : ''}`}>{used ? 'In use' : 'Not used'}</span>
-        </div>
-        <p className="font-family-meta">
-          {plural(faces.length, 'file', 'files')}
+        <h4>
+          <button type="button" className="font-family-toggle" aria-expanded={open} aria-controls={`${uid}-body`} aria-describedby={`${uid}-meta`} onClick={onToggle}>
+            <DisclosureMark />
+            <span id={`${uid}-name`} style={{ fontFamily: shownStack(importedFontStack(family, familyCategory(faces))) }}>
+              {family}
+            </span>
+          </button>
+        </h4>
+        {/* Whether the site uses it leads the line under the name, which keeps the name the card's whole width. */}
+        <p className="font-family-meta" id={`${uid}-meta`}>
+          {/* Each part carries the dot before it, so a wrapped line never ends on one. */}
+          {used ? <span className="badge accent">In use</span> : <span>Not used</span>}{' '}
+          <span>
+            {used ? '' : '· '}
+            {plural(faces.length, 'file', 'files')}
+          </span>{' '}
           {missing > 0 && (
             <>
-              {' · '}
-              <span className="doc-state-alert">{faces.length === 1 ? 'File missing' : `${missing} of ${faces.length} missing`}</span>
+              <span className="doc-state-alert">· {faces.length === 1 ? 'File missing' : `${missing} of ${faces.length} missing`}</span>{' '}
             </>
-          )}{' '}
-          · {formatBytes(bytes)}
-          {where ? ` · ${where}` : ''}
+          )}
+          <span>· {formatBytes(bytes)}</span>{' '}
+          {where && <span className="font-family-where">{where}</span>}
         </p>
       </div>
       <div className="font-family-body" id={`${uid}-body`} hidden={!open}>
+        <ul className="font-faces" aria-label={`Files of ${family}`}>
+          {faces.map((a) => (
+            <FontRow key={a.id} a={a} used={used} lost={lost(a)} locating={locating} onUpdate={(patch, label) => onUpdate(a, patch, label)} onRemove={() => onRemove(a)} onLocate={() => onLocate(a)} />
+          ))}
+        </ul>
         <div className="field font-family-name">
           <label htmlFor={`${uid}-family`}>Family name</label>
           <DraftInput
@@ -313,14 +338,9 @@ function FontFamily({
             }}
           />
           <span className="field-hint" id={`${uid}-scope`}>
-            {faces.length === 1 ? 'The styles that use it follow the new name.' : `Renames ${faces.length === 2 ? 'both' : `all ${faces.length}`} files, and the styles that use it follow.`}
+            {faces.length === 1 ? 'The styles that use it follow the new name.' : `Changes it for ${faces.length === 2 ? 'both' : `all ${faces.length}`} files, and the styles that use it follow.`}
           </span>
         </div>
-        <ul className="font-faces" aria-label={`Files of ${family}`}>
-          {faces.map((a) => (
-            <FontRow key={a.id} a={a} used={used} lost={lost(a)} locating={locating} onUpdate={(patch, label) => onUpdate(a, patch, label)} onRemove={() => onRemove(a)} onLocate={() => onLocate(a)} />
-          ))}
-        </ul>
       </div>
     </li>
   );
@@ -369,7 +389,8 @@ function FontRow({
   return (
     <li className="font-face" aria-label={named} data-font={a.id} data-font-file={file}>
       <FontFaceHead
-        parts={[...faceParts(a, covers), formatBytes(a.bytes)]}
+        id={`${uid}-title`}
+        parts={faceParts(a, covers)}
         removeNote={used ? 'See what changes first' : undefined}
         removeLabel={`Remove ${named}`}
         onRemove={onRemove}
@@ -391,22 +412,26 @@ function FontRow({
       ) : (
         <FontSample a={a} />
       )}
-      <span className="font-face-file">
-        {importedName(a)}
-      </span>
-      <div className="font-face-edit">
-        <div className="field">
-          {variable ? (
-            <>
-              <span className="field-label">Weight</span>
-              <Tooltip state="A variable font covers a range of weights.">
-                <span className="font-face-weight">{weightText(a)}</span>
-              </Tooltip>
-            </>
-          ) : (
-            <>
+      {/* What the file is, quietly: a variable file's weights (its Weight is not a choice) and its size, then its name. */}
+      <p className="font-face-meta">
+        {variable && (
+          <>
+            <span>Weights {weightText(a).replace(', variable', '')}</span>{' '}
+          </>
+        )}
+        <span>
+          {variable ? '· ' : ''}
+          {formatBytes(a.bytes)}
+        </span>{' '}
+        <span className="font-face-file" id={`${uid}-file`}>
+          {importedName(a)}
+        </span>
+      </p>
+      <div className={`font-face-edit${variable ? ' one' : ''}`}>
+        {!variable && (
+          <div className="field">
               <label htmlFor={`${uid}-weight`}>Weight</label>
-              <select id={`${uid}-weight`} className="select sm" value={a.font?.weight ?? '400'} onChange={(e) => onUpdate({ weight: e.target.value }, `Set ${a.name} weight`)}>
+              <select id={`${uid}-weight`} aria-describedby={`${uid}-title ${uid}-file`} className="select sm" value={a.font?.weight ?? '400'} onChange={(e) => onUpdate({ weight: e.target.value }, `Set ${a.name} weight`)}>
                 {/* A weight set by hand (450) is shown as itself, never as the nearest preset. */}
                 {!WEIGHTS.some(([v]) => v === a.font?.weight) && <option value={a.font?.weight}>{a.font?.weight}</option>}
                 {WEIGHTS.map(([v, l]) => (
@@ -415,12 +440,11 @@ function FontRow({
                   </option>
                 ))}
               </select>
-            </>
-          )}
-        </div>
+          </div>
+        )}
         <div className="field">
           <label htmlFor={`${uid}-style`}>Style</label>
-          <select id={`${uid}-style`} className="select sm" value={a.font?.style ?? 'normal'} onChange={(e) => onUpdate({ style: e.target.value as 'normal' | 'italic' }, `Set ${a.name} style`)}>
+          <select id={`${uid}-style`} aria-describedby={`${uid}-title ${uid}-file`} className="select sm" value={a.font?.style ?? 'normal'} onChange={(e) => onUpdate({ style: e.target.value as 'normal' | 'italic' }, `Set ${a.name} style`)}>
             <option value="normal">Upright</option>
             <option value="italic">Italic</option>
           </select>

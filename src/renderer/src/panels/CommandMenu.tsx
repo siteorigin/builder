@@ -4,10 +4,11 @@ import type { ReactElement } from 'react';
 import { runsOnNode } from '@shared/deploy-target';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AppWindow, Building2, Image as ImageIcon, Settings2, Type, ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop } from 'lucide-react';
+import { AppWindow, Building2, ShoppingBag, Image as ImageIcon, Settings2, Type, ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop } from 'lucide-react';
 import { useDialogFocus, sendCommand } from '../components/ui';
 import { closeProject } from '../lib/leave';
-import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, toggleSidebar as toggleStoreSidebar, useStore } from '../store';
+import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, toggleRightPanel, toggleSidebar as toggleStoreSidebar, useStore } from '../store';
+import { focusWritingShown } from '../lib/focus-writing';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
 import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner, openFromMenu, openAddPage } from '../lib/actions';
@@ -151,7 +152,8 @@ function Marked({ text, query }: { text: string; query: string }) {
  * until the menu has handed focus back, so a place it could return to keeps it.
  */
 function toggleSidebar() {
-  const was = useStore.getState().leftTab;
+  // Out of sight in focus writing mode (#3028), so the toggle shows it: nothing is hidden.
+  const was = focusWritingShown(useStore.getState()) ? null : useStore.getState().leftTab;
   toggleStoreSidebar();
   if (!was) return;
   requestAnimationFrame(() =>
@@ -208,7 +210,7 @@ const SITE_DETAILS_ROWS: { field: SiteDetailsField; label: string; keywords: str
 ];
 
 /** Site settings' sections, each opened from the menu by its own name and the words people use for it (#1858, #2896). */
-const SITE_SECTIONS: { id: string; label: string; keywords: string; section: SiteSettingsSection; focus?: string; icon: ReactElement; gate?: 'deployment' | 'endpoints' }[] = [
+const SITE_SECTIONS: { id: string; label: string; keywords: string; section: SiteSettingsSection; focus?: string; icon: ReactElement; gate?: 'deployment' | 'endpoints' | 'host' }[] = [
   { id: 'site-visibility', label: 'Site visibility', keywords: 'hide from search engines noindex unlisted staging intranet private x-robots-tag coming soon maintenance holding page under construction launch', section: 'site-visibility', icon: <EyeOff /> },
   { id: 'site-verification', label: 'Search engine verification', keywords: 'google search console bing webmaster tools verify ownership site verification meta tag msvalidate', section: 'site-verification', icon: <BadgeCheck /> },
   { id: 'site-integrations', label: 'Integrations', keywords: 'analytics plausible umami fathom cloudflare google analytics ga4 gtag tracking stats scripts cookie consent banner gdpr privacy', section: 'site-integrations', icon: <PlugZap /> },
@@ -216,6 +218,7 @@ const SITE_SECTIONS: { id: string; label: string; keywords: string; section: Sit
   { id: 'site-search', label: 'Site search', keywords: 'searchsocket search box find visitors', section: 'site-search', icon: <SearchCode /> },
   { id: 'site-agents', label: 'AI agents', keywords: 'llms.txt llms markdown mirrors webmcp bots ai crawlers', section: 'site-agents', icon: <Bot /> },
   { id: 'site-crawlers', label: 'Crawlers', keywords: 'robots.txt robots bots sitemap indexing', section: 'site-crawlers', icon: <Globe /> },
+  { id: 'site-shopify', label: 'Shopify store', keywords: 'shopify store shop ecommerce e-commerce products catalogue catalog cart checkout mock.shop demo storefront token', section: 'site-shopify', icon: <ShoppingBag />, gate: 'host' },
   { id: 'site-deployment', label: 'Deployment', keywords: 'deploy site type node.js node server hosting static adapter build target', section: 'site-deployment', focus: SITE_TYPE_CONTROL, icon: <Server />, gate: 'deployment' },
   { id: 'site-endpoints', label: 'API endpoints', keywords: 'api endpoints server functions', section: 'site-endpoints', icon: <ShieldCheck />, gate: 'endpoints' },
   { id: 'site-visitor-text', label: 'Visitor text', keywords: 'translations wording labels messages strings copy', section: 'site-visitor-text', icon: <MessageSquareText /> },
@@ -227,8 +230,11 @@ export function CommandMenu() {
   const snap = useStore((s) => s.snapshot);
   const pageId = useStore((s) => s.pageId);
   const mode = useStore((s) => s.mode);
-  const dockOpen = useStore((s) => s.dockOpen);
-  const leftTab = useStore((s) => s.leftTab);
+  // In focus writing mode (#3028) every panel is out of sight: each toggle offers to show it.
+  const focusing = useStore(focusWritingShown);
+  const dockOpen = useStore((s) => s.dockOpen) && !focusing;
+  const storeLeftTab = useStore((s) => s.leftTab);
+  const leftTab = focusing ? null : storeLeftTab;
   const dev = useStore((s) => !!s.settings?.developerMode);
   const remote = useStore((s) => s.remote.phase !== 'idle');
   const oneClick = useStore(publishesInOneClick);
@@ -300,12 +306,13 @@ export function CommandMenu() {
       ...SITE_DETAILS_ROWS.map((c) => ({ id: `details:${c.field}`, label: c.label, keywords: c.keywords, action: `Open ${c.label} in Site settings`, group: 'View', icon: c.icon, run: () => void openSiteSettings(c.field) })),
       // Each of Site settings' sections opens from here (#1858, #2896), the way Redirects does (#1809): at a redirect being
       // written, else at Add redirect, which a site with none still has. A gated section is offered only where it shows.
-      ...SITE_SECTIONS.filter((c) => (c.gate === 'endpoints' ? dev && !admitted : c.gate === 'deployment' ? (dev || (!!snap && runsOnNode(snap.state.site))) && !admitted : true)).map((c) => ({ id: c.id, label: c.label, keywords: c.keywords, action: `Open ${c.label} in Site settings`, group: 'View', icon: c.icon, run: () => void openSiteSettings(null, { section: c.section, ...(c.focus ? { control: c.focus } : {}) }) })),
+      ...SITE_SECTIONS.filter((c) => (c.gate === 'endpoints' ? dev && !admitted : c.gate === 'host' ? !admitted : c.gate === 'deployment' ? (dev || (!!snap && runsOnNode(snap.state.site))) && !admitted : true)).map((c) => ({ id: c.id, label: c.label, keywords: c.keywords, action: `Open ${c.label} in Site settings`, group: 'View', icon: c.icon, run: () => void openSiteSettings(null, { section: c.section, ...(c.focus ? { control: c.focus } : {}) }) })),
       // The project's private brief, handover note and design lock (#2897), in Site settings' Project group.
       { id: 'brief', label: 'Project brief', keywords: 'project summary description working notes ai client audience goals private', action: 'Open Project summary in Site settings', group: 'Project', icon: <NotebookPen />, run: () => void openProjectSettings('description') },
       { id: 'brief-notes', label: 'AI working notes', keywords: 'project brief notes ai reads instructions client audience goals private', action: 'Open AI working notes in Site settings', group: 'Project', icon: <NotebookPen />, run: () => void openProjectSettings('notes') },
       { id: 'handover', label: 'Handover note', keywords: 'client welcome handover note hand over private', action: 'Open Handover note in Site settings', group: 'Project', icon: <NotebookPen />, run: () => void openProjectSettings('handover') },
       { id: 'content-mode', label: 'Lock design (Content mode)', keywords: 'content mode lock unlock design protect client editing', action: 'Open the design lock in Site settings', group: 'Project', icon: <ShieldCheck />, run: () => void openProjectSettings('contentMode') },
+      { id: 'publish-posts-live', label: 'Update live site when publishing posts', keywords: 'publish post blog live site host automatically one click writer', action: 'Open the setting in Site settings', group: 'Project', icon: <Upload />, run: () => void openProjectSettings('publishPostsLive') },
       // The project's to-do list (#1927, #2890), in the status bar's Notes & tasks popover: shown, or ready for a new task.
       { id: 'tasks', label: 'Project tasks', keywords: 'to-do todo list checklist follow-up work remaining private', action: 'Open the to-do list in Notes & tasks', group: 'Project', icon: <ListTodo />, run: () => showProjectTasks(false) },
       ...(snap.readOnly ? [] : [{ id: 'add-task', label: 'Add a project task…', keywords: 'to-do todo new task checklist follow-up reminder', action: 'Type a new task in Notes & tasks', group: 'Project', icon: <ListTodo />, run: () => showProjectTasks(true) }]),
@@ -345,7 +352,7 @@ export function CommandMenu() {
       ...LEFT_TABS.map((t) => ({ id: `panel:${t.id}`, label: `Show the ${t.label} panel`, keywords: `left sidebar panel view ${PANEL_WORDS[t.id] ?? ''}`, group: 'View', icon: t.icon, run: () => keepingPages(() => setState(viewChoice(useStore.getState(), t.id))) })),
       // Found by what it will do now, so "hide the sidebar" never offers to show it.
       { id: 'sidebar', kbd: '⌘\\', label: leftTab ? 'Hide the sidebar' : 'Show the sidebar', keywords: leftTab ? 'hide close left sidebar panels' : 'show open left sidebar panels', group: 'View', icon: <PanelLeft />, run: toggleSidebar },
-      { id: 'dock', kbd: '⇧⌘\\', label: dockOpen ? 'Hide the right panel' : 'Show the right panel', keywords: 'show hide right panel inspector', group: 'View', icon: <PanelRight />, run: () => setState({ dockOpen: !useStore.getState().dockOpen }) },
+      { id: 'dock', kbd: '⇧⌘\\', label: dockOpen ? 'Hide the right panel' : 'Show the right panel', keywords: 'show hide right panel inspector', group: 'View', icon: <PanelRight />, run: toggleRightPanel },
       // Closing the host's project is leaving its live session, as the toolbar's App menu says it.
       role
         ? { id: 'close', kbd: '⇧⌘W', label: 'Leave live session…', keywords: 'close project exit', action: 'Leave the live session', group: 'App', icon: <LogOut />, run: () => void confirmLeaveLive() }

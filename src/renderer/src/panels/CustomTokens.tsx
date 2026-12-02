@@ -458,7 +458,8 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
                   {t.label}
                 </span>
               </Tooltip>
-              <span className={`badge${inUse ? ' accent' : ''} ss-custom-uses`}>{used ? `${uses(used)}${written.length ? ' + CSS' : ''}` : written.length ? 'Used in CSS' : 'Not used'}</span>
+              {/* Only a style in use carries a count; an unused one leaves its name the whole row (its details say so). */}
+              {(used > 0 || written.length > 0) && <span className="badge ss-custom-uses">{used ? `${uses(used)}${written.length ? ' + CSS' : ''}` : 'Used in CSS'}</span>}
             </span>
             {/* Each part breaks whole, so a followed style's name and a size never split across lines. */}
             <span className="ss-custom-meta">

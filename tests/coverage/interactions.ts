@@ -444,6 +444,20 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'No e2e script locks and unlocks the design from the Project menu', owner: 'projects' }]
   },
   {
+    id: 'projects.publish-posts-live',
+    area: 'projects',
+    intent: 'Have Publish and Move to drafts in the writer update the live site at once, on a project bound to a host (#3069)',
+    start: 'A project open, bound to a host it publishes to in one click',
+    routes: ['command:publish-posts-live', 'panel:Site settings › Project › Update live site when publishing posts'],
+    outcome: 'Off by default; on, the writer’s Publish and Move to drafts say they update the bound site, save the post’s change, then publish the site as Publish changes does; a live-session guest never has the setting',
+    scenario: 'Blank starter · posts',
+    proof: [
+      { test: 'tests/unit/publish-posts-live-browser.test.ts', kind: 'unit', step: 'says Publish updates the bound site, then publishes the site once the post is published' },
+      { test: 'tests/unit/site-settings-destinations-browser.test.ts', kind: 'unit', step: 'keeps only the Project group in Content mode, open when the lock turns on' }
+    ],
+    gaps: [{ missing: 'No e2e script publishes a post to a fake host with the setting on', owner: 'projects' }]
+  },
+  {
     id: 'projects.tasks',
     area: 'projects',
     intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done',
@@ -2716,6 +2730,7 @@ export const INTERACTIONS: Interaction[] = [
       'tab:posts',
       'panel:Posts › New post',
       'panel:Posts › writer',
+      'item:PostWriter:<data>',
       'panel:Posts › Featured image',
       'item:Posts:Open *',
       'item:Posts:Open (already open)',
@@ -2751,11 +2766,22 @@ export const INTERACTIONS: Interaction[] = [
     gaps: []
   },
   {
+    id: 'posts.change-date',
+    area: 'posts',
+    intent: 'Change an entry’s date from the list without opening it (#3031)',
+    start: 'A blog with posts, a post’s options open in Content',
+    routes: ['item:Posts:Change date…'],
+    outcome: 'The new date is saved as an entry.update of publishedAt alone, a published entry stays published and a draft a draft, the list re-sorts, the entry open in the writer keeps its text; a date that is no real day, a synced collection, an entry deleted meanwhile or a stored date changed since the dialog opened is refused, never overwriting the newer one',
+    scenario: 'unit fixtures · none',
+    proof: [{ test: 'tests/unit/post-change-date.test.ts', kind: 'unit' }],
+    gaps: [{ missing: 'Change date… in a post’s menu is never chosen by a browser test: its plan is proved, not the dialog', owner: 'posts' }]
+  },
+  {
     id: 'posts.publish',
     area: 'posts',
     intent: 'Publish a post, backdated if need be, and set how it shows in search and shared links',
     start: 'A post being written',
-    routes: ['panel:Posts › Save draft', 'panel:Posts › Date', 'panel:Posts › Publish post (named for the collection’s noun)', 'panel:Posts › Preview in site', 'panel:Posts › Search & sharing'],
+    routes: ['item:PostWriter:Save draft', 'item:PostWriter:Go to * details', 'item:PostWriter:Move to drafts', 'panel:Posts › Date', 'panel:Posts › Publish post (named for the collection’s noun)', 'panel:Posts › Preview in site', 'panel:Posts › Search & sharing'],
     outcome: 'The draft previews in the site’s header and footer; backdated and published it shows in the site; Search & sharing previews it as results, a shared link and structured data as it is typed; the exported website has the published posts, keeps a renamed one’s old address, and leaves the draft out of pages and sitemap',
     scenario: 'Business starter · none',
     proof: [

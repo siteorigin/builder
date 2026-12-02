@@ -56,7 +56,7 @@ describe('the AI icon', () => {
     // The column's one head is the same for every view: no second sparkle beside the AI's name.
     expect(layout).not.toMatch(/\.ai-column-title svg/);
     // The right rail's AI button carries the run's mark in its corner (#2965).
-    expect(layout).toMatch(/\.rail-ai \.live \{[^}]*position: absolute/);
+    expect(layout).toMatch(/\.rail-ai \.ai-run-mark \{[^}]*position: absolute/);
   });
 
   it('leaves the dock tabs plain until selected', () => {

@@ -3,14 +3,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, MoreHorizontal, PanelTop, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages, Menu } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
-import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
+import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages, isArchiveGrouping } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
 import type { CollectionDoc, ElementRef, ProjectState } from '@shared/types';
 import type { EditorDestination } from '@shared/api';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { CollectionBrowsing } from './CollectionBrowsing';
-import { CollectionIndexLayout, confirmReadyMade } from './CollectionIndexLayout';
-import { resolveArchivePreset } from '@shared/archive-presets';
+import { CollectionIndexLayout } from './CollectionIndexLayout';
+import { CollectionIndexSort } from './CollectionIndexSort';
+import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-presets';
 import { redirectRecords } from '@shared/redirects';
 import { aiActivity, api, applyOps, commitDraft, commitOps, getState, markDraft, renamePage, setState, toast, undoAction, useStore } from '../store';
 import { PAGE_ADD_DRAFT } from '../lib/pending';
@@ -40,6 +41,7 @@ import { saveOpenPost } from '../lib/post-draft';
 import { ancestorsOf, blockOf, dropOn, moved, outline, stepped, visiblePages, type Outline } from '../lib/page-outline';
 import { routeWithin } from '@shared/page-tree';
 import { reviewPostImport } from './PostImportReview';
+import { StorefrontTemplates } from './Storefront';
 import { aiHandoffOffered, guestReaches, isRemoteShell, shellRole } from '../lib/remote-session';
 import { BlockedNote, readOnlyBlock } from '../components/BlockedNote';
 
@@ -298,6 +300,30 @@ export function PagesPanel() {
   const bodyRef = useRef<HTMLDivElement>(null);
   // Whether the list is scrolled from its top, for the hairline under Find.
   const [scrolled, setScrolled] = useState(false);
+  // Whether rows run on below the list's foot, for the hairline over Get started: the list ends there, not under it.
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const measure = () => setMore(body.scrollTop + body.clientHeight < body.scrollHeight - 1);
+    // The list's own size, and its parts' as they come and go (settings opened, a page added).
+    const seen = new ResizeObserver(measure);
+    const watch = () => {
+      seen.disconnect();
+      seen.observe(body);
+      for (const child of Array.from(body.children)) seen.observe(child);
+      measure();
+    };
+    watch();
+    const parts = new MutationObserver(watch);
+    parts.observe(body, { childList: true });
+    body.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      seen.disconnect();
+      parts.disconnect();
+      body.removeEventListener('scroll', measure);
+    };
+  }, []);
   const formRef = useRef<HTMLDivElement>(null);
   const addInput = useRef<HTMLInputElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
@@ -1029,7 +1055,7 @@ export function PagesPanel() {
       <span className="sr-only" aria-live="polite">
         {announce}
       </span>
-      <div className={`panel-body${scrolled ? ' scrolled' : ''}`} ref={bodyRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
+      <div className={`panel-body${scrolled ? ' scrolled' : ''}${more ? ' more' : ''}`} ref={bodyRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
         {adding && (
           <div
             ref={formRef}
@@ -1386,7 +1412,7 @@ export function PagesPanel() {
                     </span>
                     {!solo && (
                       <span className="page-meta">
-                        {draft && <span className="badge amber page-draft">Draft</span>}
+                        {draft && <span className="badge page-draft">Draft</span>}
                         {behind.length > 0 && (
                           <Tooltip side="right" label={crowded ? 'Needs review' : undefined} state={`${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}>
                             <span className={`badge amber page-review${crowded ? ' compact' : ''}`}>{crowded ? <Languages aria-hidden="true" /> : 'Needs review'}</span>
@@ -1469,6 +1495,7 @@ export function PagesPanel() {
           </div>
         )}
         <CollectionLayouts state={st} />
+        <StorefrontTemplates state={st} />
       </div>
       {menu.node}
     </div>
@@ -1502,115 +1529,138 @@ function saveIndexOpen(dir: string, collectionId: string, open: boolean) {
 /**
  * Scrolls the list so index settings just opened under `toggle` show as far as there is room (#3100): opened at the foot
  * of the list they ran on out of sight, under Get started when the card is open. It scrolls no further than keeps the
- * toggle itself in view at the top, so settings taller than the list show from their start, under what opened them.
+ * collection's name in view at the top, so settings taller than the list show from their start, under the collection
+ * they belong to.
  */
 function revealOpened(toggle: HTMLElement, region: HTMLElement) {
   const port = region.closest<HTMLElement>('.panel-body');
   if (!port) return;
   // The scrollport inside the list's border (a hairline above it while Find shows).
   const top = port.getBoundingClientRect().top + port.clientTop;
-  const by = Math.min(region.getBoundingClientRect().bottom - (top + port.clientHeight), toggle.getBoundingClientRect().top - top);
+  const row = toggle.closest('.pages-collection') ?? toggle;
+  const by = Math.min(region.getBoundingClientRect().bottom - (top + port.clientHeight), row.getBoundingClientRect().top - top);
   if (by <= 0) return;
   port.scrollBy({ top: by, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 /**
- * How a collection's index and category archives list its published entries: which ready-made layout they take, or the
- * index's own design (with a way to see it in the preview, as visitors get it, and to design it), how many to a page,
- * whether each category has an archive of its own, and what the index tells search engines and link previews
- * (`fallback` while the collection says nothing of its own). Giving up a design of its own asks first.
+ * The settings of a collection's index, in four groups, each under a heading like the Inspector's sections: how it looks
+ * (the ready-made layout it takes and that layout's options, or its own design, with View index and Design index under
+ * it), its entries (the order they are listed in, how many to a page, whether each category and tag gets a page of its
+ * own), what visitors can do with them (Visitor browsing), and what it tells search engines and link previews
+ * (`fallback` while it says nothing of its own). Giving up a design of its own goes through the Layout choice, which
+ * asks first. The collection's own settings (its fields, groupings and address) are a button away, at the foot.
  */
-function CollectionArchive(props: { id: string; collectionId: string; name: string; route: string; pageSize: number; categories: boolean; designed: boolean; description: string; fallback: string; settings: CollectionDoc }) {
-  const { id, collectionId, name, route, pageSize, categories, designed, description, fallback, settings } = props;
-  const designRef = useRef<HTMLButtonElement>(null);
-  // The text the field shows, so the fallback is named as soon as the description is cleared, before it is saved.
+function CollectionArchive(props: { id: string; collectionId: string; name: string; route: string; pageSize: number; categories: boolean; designed: boolean; description: string; fallback: string; settings: CollectionDoc; onSettings: () => void }) {
+  const { id, collectionId, name, route, pageSize, categories, designed, description, fallback, settings, onSettings } = props;
+  // The text the field shows, so the default is named as soon as the description is cleared, before it is saved.
   const [shown, setShown] = useState(description);
   useEffect(() => setShown(description), [description]);
   const update = (patch: { pageSize?: number; termArchives?: boolean; description?: string }, label: string) => commitOps([{ type: 'collection.update', collectionId, ...patch }], label);
-  const backToReadyMade = async () => {
-    const confirmed = await confirmReadyMade(collectionId, name, resolveArchivePreset(settings).chosen);
-    if (confirmed === null) return;
-    // Held to the revision the author confirmed, so a design changed since is never the one removed.
-    if (await commitOps([{ type: 'collection.update', collectionId, archiveTemplate: null }], `Show a ready-made layout on the ${name} index`, undefined, confirmed)) requestAnimationFrame(() => designRef.current?.focus());
-  };
+  // Term pages list the entries of each term of the collection's groupings: with none yet, there are none to give.
+  const taxonomies = settings.taxonomies ?? {};
+  const grouped = Object.keys(taxonomies).some((t) => isArchiveGrouping(t) && !!taxonomies[t] && typeof taxonomies[t] === 'object');
+  const head = (part: string) => `${id}-${part}`;
   return (
     <div className="pages-collection-index" id={id} role="group" aria-label={`${name} index`}>
-      <p className="pages-collection-look">
-        {designed ? (
-          <>
-            Shows <strong>its own design</strong>
-          </>
-        ) : (
-          <>
-            Shows <strong>a ready-made layout</strong>. Design index starts a design of its own.
-          </>
-        )}
-      </p>
-      <div className="pages-collection-actions">
-        <button className="btn btn-sm" onClick={() => viewIndex(route, name)} aria-label={`View index of ${name}`} data-testid={`view-index-${collectionId}`}>
-          View index
-        </button>
-        {/* The index's own layout, designed on the canvas, in place of the ready-made cards. */}
-        <button ref={designRef} className="btn btn-sm" onClick={() => void openArchiveLayout(collectionId)} aria-label={designed ? `Edit design of ${name} index` : `Design index of ${name}`} data-testid={`design-index-${collectionId}`}>
-          {designed ? 'Edit design' : 'Design index'}
-        </button>
+      {/* Deep in a long card, whose settings these are: shown only while the card runs on under the top of the list. */}
+      <div className="pages-index-context" aria-hidden="true">
+        <span>
+          <span className="pages-index-context-name">{name}</span>
+          <span className="pages-index-context-what">index</span>
+        </span>
       </div>
-      <CollectionIndexLayout collectionId={collectionId} name={name} settings={settings} />
-      <div className="pages-collection-size">
-        <Field label="Entries per page">
-          {/* A choice made at once, so no typed value is ever held while the project changes under it. */}
-          <select
-            className="select sm"
-            value={String(pageSize)}
-            onChange={(e) => {
-              const n = Number(e.target.value);
-              if (Number.isInteger(n) && n !== pageSize) void update({ pageSize: n }, `Show ${n} per page on the ${name} index`);
-            }}
-          >
-            {PAGE_SIZES.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </div>
-      <SwitchRow checked={categories} label="Term pages" hint="Each category, tag and term of its other groupings gets a page listing its entries." onChange={(on) => void update({ termArchives: on }, on ? 'Give terms their own pages' : 'Stop giving terms their own pages')} />
-      <CollectionBrowsing
-        collectionId={collectionId}
-        name={name}
-        settings={settings}
-        note={
-          !designed
-            ? 'On every page of the index, working on every published entry, and in each list of it that browses.'
-            : archiveLoopIds(settings.archiveTemplate).length
-              ? 'On every page of the index, in its design’s lists of the page’s entries, working on every published entry; and in each list of it that browses.'
-              : 'The index’s own design has no list of the page’s entries, so the index has none of it. Each list of it that browses still does.'
-        }
-      />
-      <Field label="Index description" hint={shown.trim() ? 'For search results and link previews.' : <>For search results and link previews. While it is empty, this index uses: <q>{fallback}</q></>}>
-        <DraftInput
-          multiline
-          rows={2}
-          limit={TEXT_LIMITS.pageDescription}
-          keep={`collection:${collectionId}:description`}
-          keepWhile={() => {
-            // Only while the collection has its index, so a draft hidden by turning it off is offered to copy.
-            const c = getState().snapshot?.state.collections[collectionId];
-            return !!c && hasArchivePages(c.settings);
-          }}
-          value={description}
-          onDirty={(_, draft) => setShown(draft)}
-          onCommit={(v) => update({ description: v }, `Change the ${name} index description`)}
+      <section className="pages-index-group" aria-labelledby={head('look')}>
+        <h5 className="pages-index-head" id={head('look')}>
+          Look
+        </h5>
+        <CollectionIndexLayout
+          collectionId={collectionId}
+          name={name}
+          settings={settings}
+          actions={
+            <div className="pages-collection-actions">
+              <button className="btn btn-sm" onClick={() => viewIndex(route, name)} aria-label={`View index of ${name}`} data-testid={`view-index-${collectionId}`}>
+                <span className="label">View index</span>
+              </button>
+              {/* The index's own layout, designed on the canvas, in place of the ready-made cards. */}
+              <button className="btn btn-sm" onClick={() => void openArchiveLayout(collectionId)} aria-label={designed ? `Edit design of ${name} index` : `Design index of ${name}`} data-testid={`design-index-${collectionId}`}>
+                <span className="label">{designed ? 'Edit design' : 'Design index'}</span>
+              </button>
+            </div>
+          }
         />
-      </Field>
-      {designed && (
-        <div className="pages-collection-reset">
-          <button className="btn btn-sm" onClick={() => void backToReadyMade()} aria-label={`Use ready-made layout on ${name} index`}>
-            Use ready-made layout…
-          </button>
+      </section>
+      <section className="pages-index-group" aria-labelledby={head('entries')}>
+        <h5 className="pages-index-head" id={head('entries')}>
+          Entries
+        </h5>
+        <CollectionIndexSort collectionId={collectionId} name={name} settings={settings} />
+        <div className="pages-collection-size">
+          <Field label="Per page">
+            {/* A choice made at once, so no typed value is ever held while the project changes under it. */}
+            <select
+              className="select sm"
+              value={String(pageSize)}
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                if (Number.isInteger(n) && n !== pageSize) void update({ pageSize: n }, `Show ${n} per page on the ${name} index`);
+              }}
+            >
+              {PAGE_SIZES.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </Field>
         </div>
-      )}
+        {/* With no groupings there is nothing to give pages to: off, it waits for some; on, it can still be turned off. */}
+        <SwitchRow
+          checked={categories}
+          disabled={!grouped && !categories}
+          label="Term pages"
+          hint={grouped ? 'One page per category or tag.' : categories ? 'Pages appear once Collection settings adds categories or tags.' : 'Add categories or tags in Collection settings first.'}
+          info="The terms of its other groupings get a page each as well, listing their entries."
+          onChange={(on) => void update({ termArchives: on }, on ? 'Give terms their own pages' : 'Stop giving terms their own pages')}
+        />
+      </section>
+      <div className="pages-index-group">
+        <CollectionBrowsing
+          collectionId={collectionId}
+          name={name}
+          settings={settings}
+          heading
+          note={!designed ? 'On the index, and on lists with browsing on.' : archiveLoopIds(settings.archiveTemplate).length ? 'On the design’s entry lists, and on lists with browsing on.' : 'The design has no entry list, so only lists with browsing on show these.'}
+        />
+      </div>
+      <section className="pages-index-group" aria-labelledby={head('seo')}>
+        <h5 className="pages-index-head" id={head('seo')}>
+          Search &amp; sharing
+        </h5>
+        <Field label="Description" hint={shown.trim() ? 'For search results and link previews.' : 'Empty, so search results and link previews use the default.'} info={<>Default: “{fallback}”</>} infoLabel="Default description">
+          <DraftInput
+            multiline
+            rows={2}
+            limit={TEXT_LIMITS.pageDescription}
+            keep={`collection:${collectionId}:description`}
+            keepWhile={() => {
+              // Only while the collection has its index, so a draft hidden by turning it off is offered to copy.
+              const c = getState().snapshot?.state.collections[collectionId];
+              return !!c && hasArchivePages(c.settings);
+            }}
+            value={description}
+            onDirty={(_, draft) => setShown(draft)}
+            onCommit={(v) => update({ description: v }, `Change the ${name} index description`)}
+          />
+        </Field>
+      </section>
+      <div className="pages-index-foot">
+        <button className="btn btn-sm btn-ghost pages-collection-settings" aria-label={`Collection settings of ${name}`} onClick={onSettings}>
+          <Settings2 aria-hidden="true" />
+          <span className="label">Collection settings…</span>
+        </button>
+      </div>
     </div>
   );
 }
@@ -1631,7 +1681,7 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
   const settingsButton = (
     <button className="btn btn-sm btn-ghost pages-collection-settings" aria-label={`Collection settings of ${name}`} onClick={openSettings}>
       <Settings2 aria-hidden="true" />
-      Collection settings…
+      <span className="label">Collection settings…</span>
     </button>
   );
   const dataNote = <p className="pages-collection-note">Its entries show in lists on other pages, with no pages of their own.</p>;
@@ -1670,7 +1720,7 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
             <span className="pages-collection-route">Lists only</span>
           ) : null}
         </span>
-        {open && <span className="pages-collection-open">{open === 'previewed' ? 'Index shown in the preview' : open === 'index' ? 'Index design open on the canvas' : 'Layout open on the canvas'}</span>}
+        {open && <span className="pages-collection-open">{open === 'previewed' ? 'Index shown in the preview' : open === 'index' ? 'Index design open on the canvas' : 'Entry layout open on the canvas'}</span>}
         {guest ? (
           // The layout and settings are the host's: a guest only looks at the index.
           <>
@@ -1686,12 +1736,21 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
         ) : paged ? (
           <div className="pages-collection-buttons">
             <button className="btn btn-sm" aria-label={`Edit layout of ${name}`} data-testid={`edit-layout-${id}`} onClick={() => openLayout(id)}>
-              Edit layout
+              <span className="label">Edit layout</span>
             </button>
             {indexed ? (
-              <button ref={toggleRef} className="btn btn-sm btn-ghost pages-collection-toggle" aria-expanded={expanded} aria-controls={regionId} aria-label={`Index settings of ${name}`} onClick={toggle}>
+              // Closed, it says what the index shows (its ready-made layout, or its own design), as an Inspector section
+              // says its value, so that needs no opening; open, the Layout choice says it.
+              <button ref={toggleRef} className="btn btn-sm btn-ghost pages-collection-toggle" aria-expanded={expanded} aria-controls={regionId} aria-label={`Index settings of ${name}`} aria-describedby={expanded ? undefined : `${regionId}-shows`} onClick={toggle}>
                 <ChevronRight aria-hidden="true" />
-                Index settings
+                <span className="label">
+                  <span>Index settings</span>
+                  {!expanded && (
+                    <span className="pages-collection-toggle-value" id={`${regionId}-shows`}>
+                      {c.settings.archiveTemplate ? 'Own design' : ARCHIVE_LAYOUT_OPTIONS[resolveArchivePreset(c.settings).layout].label}
+                    </span>
+                  )}
+                </span>
               </button>
             ) : (
               settingsButton
@@ -1716,6 +1775,7 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
             description={c.settings.description ?? ''}
             fallback={defaultArchiveDescription(state, id)}
             settings={c.settings}
+            onSettings={openSettings}
           />
         )}
       </div>

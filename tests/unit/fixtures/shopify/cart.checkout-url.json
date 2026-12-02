@@ -1,0 +1,12 @@
+{
+  "data": {
+    "cart": {
+      "checkoutUrl": "https://candles.hydrogen.mock.shop/checkout"
+    },
+    "shop": {
+      "primaryDomain": {
+        "host": "candles.hydrogen.mock.shop"
+      }
+    }
+  }
+}

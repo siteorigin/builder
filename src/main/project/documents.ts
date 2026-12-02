@@ -7,6 +7,7 @@ import { TASKS_FILE, tasksDocProblem } from '@shared/tasks';
 import { PUBLISHED_FILE, publishedDocProblem } from '@shared/published';
 import { isCollectionId, isEntryId } from '@shared/collections';
 import { CONVERTER_FILE, isSourceId, MAX_CONVERTER, sourceDocProblem } from '@shared/sources';
+import { shopifyConnectionProblem } from '@shared/shopify/connection';
 import { SCHEMA_VERSION } from '@shared/types';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { inBatches, readIfExists, safeJoin, toJson } from './fsutil';
@@ -434,7 +435,7 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     else refuseOtherFormat(rel, doc);
     return doc as T;
   };
-  const site = await load<SiteDoc>(`${DOC_DIR}/site.json`);
+  const site = siteDoc(await load<SiteDoc>(`${DOC_DIR}/site.json`));
   const tokens = await load<TokensDoc>(`${DOC_DIR}/tokens.json`);
   const assets = await load<AssetsDoc>(`${DOC_DIR}/assets.json`);
   const themeLock = exists(`${DOC_DIR}/theme-lock.json`)
@@ -574,6 +575,18 @@ function publishedDoc(doc: unknown): PublishedDoc {
   const problem = publishedDocProblem(doc);
   if (problem) throw damagedFile(PUBLISHED_FILE, `${PUBLISHED_FILE} ${problem}. Restore it from a copy, or remove it: the pages’ old addresses are then kept working only from the next export.`);
   return doc as PublishedDoc;
+}
+
+/**
+ * The stored site settings, with their Shopify connection checked (#3217): a private token written into it, or
+ * anything else it cannot hold, stops the read before the project is shared, previewed or exported with it. No edit
+ * writes the connection, so a hand edit is the only way such a value gets there.
+ */
+function siteDoc(site: SiteDoc): SiteDoc {
+  const problem = site.shopify === undefined ? null : shopifyConnectionProblem(site.shopify);
+  const file = `${DOC_DIR}/site.json`;
+  if (problem) throw damagedFile(file, `${file} cannot be used: its Shopify connection is not one the website can use, as ${problem} Correct the connection, or remove it.`);
+  return site;
 }
 
 /** A stored source's settings, checked: a credential written into them, or anything else they cannot hold, stops the read. */

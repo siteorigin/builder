@@ -225,6 +225,8 @@ function settingsSummary(s: Record<string, unknown>, tokens: TokenDef[], fieldCo
       const id = tokenId(s);
       return [defaultPart(tokens.find((t) => t.id === id && t.group === s.tokenGroup)?.label ?? (id ? `Missing style: ${id}` : ''))];
     }
+    case 'shopify':
+      return [{ value: s.bindingKind === 'collection' ? 'A collection' : 'A product' }, { value: 'Set on each placement', quiet: true }];
     case 'list':
       return [
         { key: 'Each', value: String(s.itemLabel || 'Item'), long: true },
@@ -332,7 +334,7 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
   const summary: SummaryPart[] = !firstSettingProblem ? settingsSummary(s, tokens, row.fields?.length) : !expanded ? [{ value: firstSettingProblem, error: true }] : openProblems ? [{ value: `${plural(openProblems, 'setting')} to fix`, error: true }] : settingsSummary(s, tokens, row.fields?.length);
   const summaryAlert = settingsError && (!expanded || openProblems > 0);
   const note = list ? itemFieldNote(row) : renameNote(row);
-  const placementNote = type === 'link' || type === 'image' ? 'Set on each placement in the inspector.' : type === 'video' ? 'Set on each placement in the inspector. Your code receives the address to pass to <VideoPlayer url={…} />.' : type === 'audio' ? 'Set on each placement in the inspector. Your code receives { src, download }, or null for no recording.' : type === 'table' ? 'Each placement starts from this table and can change it in the inspector.' : type === 'choices' ? 'Its options are set in the component’s source.' : type === 'token' ? `Set on each placement in the inspector. Your code receives var(${tokenVar(tokenId(s))}).` : null;
+  const placementNote = type === 'link' || type === 'image' ? 'Set on each placement in the inspector.' : type === 'video' ? 'Set on each placement in the inspector. Your code receives the address to pass to <VideoPlayer url={…} />.' : type === 'audio' ? 'Set on each placement in the inspector. Your code receives { src, download }, or null for no recording.' : type === 'table' ? 'Each placement starts from this table and can change it in the inspector.' : type === 'choices' ? 'Its options are set in the component’s source.' : type === 'shopify' ? 'Set on each placement in the inspector. Your code receives { kind, connectionId, id, handle }, or null for none.' : type === 'token' ? `Set on each placement in the inspector. Your code receives var(${tokenVar(tokenId(s))}).` : null;
   const messageId = problem ? `${uid}-name-error` : note ? `${uid}-name-note` : undefined;
   return (
     <fieldset className={`schema-row${list ? ' schema-field' : ''}${expanded ? ' open' : ''}${problem || settingsError ? ' invalid' : ''}`} disabled={readOnly} data-row-key={row.key}>

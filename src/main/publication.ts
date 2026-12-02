@@ -150,10 +150,11 @@ export function generatedWithSources(projected: ProjectState, live: ProjectState
  */
 export function publicationState(state: ProjectState): ProjectState {
   // The author's own name for this copy, and the addresses earlier exports delivered, are the project's, not the site's.
-  // So is how this working copy opens for editing (Content mode, #2403).
-  const { workingCopyName: _workingCopyName, editingMode: _editingMode, ...manifest } = state.manifest;
+  // So is how this working copy opens for editing (Content mode, #2403), and whether its writer publishes the site (#3069).
+  const { workingCopyName: _workingCopyName, editingMode: _editingMode, publishPostsLive: _publishPostsLive, ...manifest } = state.manifest;
   void _workingCopyName;
   void _editingMode;
+  void _publishPostsLive;
   const live = publishedState(state);
   // A reference field naming an entry kept back names none: the entry is not in the publication.
   const shown = new Set(Object.values(live.collections ?? {}).flatMap((c) => Object.keys(c.entries)));
@@ -383,7 +384,10 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
   const live = publishedState(state);
   // An editable project still, so the handover note for whoever receives it (#2406) goes too, as the project holds it.
   const shown = { ...publicationState(state), ...(state.handover ? { handover: state.handover } : {}) };
-  const cleaned = await withoutEditorMarkers(state.manifest.editingMode ? { ...shown, manifest: { ...shown.manifest, editingMode: state.manifest.editingMode } } : shown);
+  // How the project opens for editing, and whether its writer updates the live site, go with it to whoever receives it.
+  const { editingMode, publishPostsLive } = state.manifest;
+  const handed = editingMode || publishPostsLive ? { ...shown, manifest: { ...shown.manifest, ...(editingMode ? { editingMode } : {}), ...(publishPostsLive ? { publishPostsLive } : {}) } } : shown;
+  const cleaned = await withoutEditorMarkers(handed);
   if (cleaned.marked) return stop(`The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then export again.`);
   let projected = cleaned.state;
   await leaveOutDrafts(dir, live, generatedWithSources(projected, live));

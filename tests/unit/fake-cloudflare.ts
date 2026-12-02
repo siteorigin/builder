@@ -350,6 +350,17 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
         return envelope({ name: b.name, type: 'secret_text' });
       }
     }
+    // Removing one deploys the live version again without it, as setting one does.
+    const secret = /^\/secrets\/([^/]+)$/.exec(sub);
+    if (secret && req.method === 'DELETE') {
+      const name = decodeURIComponent(secret[1]!);
+      const latest = worker.versions[worker.versions.length - 1];
+      if (latest && worker.deployments[0]?.versions[0]?.version_id !== latest.id) return refusal(400, 10215, 'Secret edit failed. You attempted to modify a secret, but the latest version of your Worker isn\'t currently deployed.');
+      if (!worker.secrets.has(name)) return refusal(404, 10056, 'Secret not found.');
+      worker.secrets.delete(name);
+      deploy(worker, { ...latest, id: uuid(hex()), secrets: Object.fromEntries(worker.secrets) });
+      return envelope(null);
+    }
     return refusal(404, 7003, `No route for ${req.method} ${rest}`);
   }
 

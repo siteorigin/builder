@@ -31,7 +31,9 @@ import type {
   RichText,
   VariantAxis
 } from '@shared/types';
-import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, NotFoundLink, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
+import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, NotFoundLink, SiteIntegrations, SiteRedirect, SiteSearchSettings, SiteTextFields, ValuePlace } from '@shared/types';
+import { SITE_TEXT_KEYS, SITE_TEXT_LIMITS, isSiteLanguage, ownSiteText, ownSiteTextFor, siteTextLanguage } from '@shared/site-text';
+import { tooLongMessage } from '@shared/text-limits';
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
 import { handoverPublication } from '@shared/handover-note';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
@@ -44,6 +46,8 @@ import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeFileAddress, normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { newPageAt, pageParents, pageRows, parentFirstOrder, planRouteMove, routeFolder, routeWithin, sectionEnd as sectionEndOf, type RouteMove } from '@shared/page-tree';
+import { CACHE_SECONDS } from '@shared/storefront/cache';
+import { customTemplate, defaultTemplate, hasStorefront, setTemplate } from './storefront-templates';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { settleTranslationReview } from './translation-review';
 import { LANGUAGE_CODE_ERROR, collectionClashMessage, collectionLanguage, collectionTranslationClashes, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
@@ -72,6 +76,8 @@ import { externalRedirectProblem, isExternalRedirect, libraryFileAt, loopText, n
 import { type AddressOwner, keptOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
 import { planPageAddress } from '@shared/page-address';
 import { finishSourceSync, sourceRemove, sourceUpsert, type SourceSyncGrant } from './sources';
+import { remapShopifyBinding } from './shopify-bindings';
+import { shopifyConnectionProblem, type ShopifyBinding, type ShopifyConnection } from '@shared/shopify/connection';
 import { POSTS_PRESET_NAME, archivesAtStartOf, collectionCreate, isArchiveAddressOf, collectionRemove, collectionUpdate, entryAddressesInUse, entryCreate, entryRemove, entryReorder, entryUpdate, refuseSyncedHolders, syncedEntryChange, type ArchivesAtStart, type EntryAddress } from './collections';
 import { termCreate, termRemove, termRename } from './terms';
 import { isListBlock } from '@shared/richtext';
@@ -95,7 +101,8 @@ import { NO_SHELL_IDS, labelKeyFor, pageIds, type CheckParts } from '@generator/
 import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, dropPageHeaderLinks, pageHeaderMenu, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
-import { collectionSourceProblems, instanceSetListSource, loopMembers, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
+import { collectionSourceProblems, instanceSetChoiceSource, instanceSetListSource, loopMembers, loopNode, nodeSetRepeatSource, pruneChoiceSources, showsCollection } from './collection-sources';
+import { takesChoiceSources } from '@shared/form-choice-sources';
 import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
 import { lockableOwner, lockedAt, lockedViews, refuseLocked, refuseLockedDrift } from './locks';
 import { definitionRole } from './insert-role';
@@ -391,6 +398,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return instanceResetProp(state, op);
     case 'instance.setListSource':
       return instanceSetListSource(state, editableTree(state, op.owner), op);
+    case 'instance.setChoiceSource':
+      return instanceSetChoiceSource(state, editableTree(state, op.owner), op);
     case 'node.setRepeatSource':
       return nodeSetRepeatSource(state, editableTree(state, op.owner), op);
     case 'instance.listInsert':
@@ -479,6 +488,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'task.remove':
     case 'task.clearCompleted':
       return taskOp(state, op);
+    case 'storefront.customize':
+      return storefrontCustomize(state, op);
     case 'component.create':
       return componentCreate(state, op);
     case 'component.upsert':
@@ -654,6 +665,20 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return sourceUpsert(state, op);
     case 'source.remove':
       return sourceRemove(state, op);
+    case 'shopify.connect': {
+      // Checked whole, in words that never repeat what it holds: a private token pasted into it never lands.
+      const problem = shopifyConnectionProblem(op.connection);
+      if (problem) fail(`The Shopify connection cannot be saved: ${problem}`);
+      const c = op.connection as unknown as ShopifyConnection;
+      state.site.shopify = { connectionId: c.connectionId, provider: c.provider, mode: c.mode, shopDomain: c.shopDomain, apiVersion: c.apiVersion, ...(c.publicToken !== undefined ? { publicToken: c.publicToken } : {}), ...(c.market !== undefined ? { market: { country: c.market.country, language: c.market.language } } : {}) };
+      return {};
+    }
+    case 'shopify.disconnect':
+      delete state.site.shopify;
+      return {};
+    case 'shopify.remapBinding':
+      remapShopifyBinding(state, op.place as ValuePlace, op.from as ShopifyBinding, op.to as ShopifyBinding);
+      return {};
     case 'asset.remove': {
       const removing = own(state.assets.assets, op.assetId);
       if (!removing) fail(`Asset "${op.assetId}" does not exist.`);
@@ -1970,6 +1995,7 @@ function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state: Projec
         n.props = freshListIds(def.properties, n.props);
         remapItemStyles(n, before);
         remapDetailKeeps(n, before);
+        remapChoiceSources(n, before);
       }
     }
     to.nodes[nid] = n;
@@ -1996,6 +2022,22 @@ function remapItemStyles(n: InstanceNode, before: Record<string, unknown>) {
     entry.items = Object.fromEntries(Object.entries(entry.items ?? {}).flatMap(([id, rs]) => (ids.has(id) ? [[ids.get(id)!, rs]] : [])));
   }
   pruneEmptyItemStyles(n);
+}
+
+/** A copy's form questions get new IDs; the collections their choices come from follow them to the new IDs. */
+function remapChoiceSources(n: InstanceNode, before: Record<string, unknown>) {
+  if (!n.choiceSources) return;
+  const from = before.fields;
+  const to = n.props.fields;
+  if (!Array.isArray(from) || !Array.isArray(to) || from === to) return;
+  const ids = new Map<string, string>();
+  from.forEach((it, i) => {
+    const old = (it as ListItem | undefined)?.id;
+    const next = (to[i] as ListItem | undefined)?.id;
+    if (typeof old === 'string' && typeof next === 'string' && !ids.has(old)) ids.set(old, next);
+  });
+  n.choiceSources = Object.fromEntries(Object.entries(n.choiceSources).flatMap(([id, c]) => (ids.has(id) ? [[ids.get(id)!, c]] : [])));
+  if (!Object.keys(n.choiceSources).length) delete n.choiceSources;
 }
 
 /** Item styles in a subtree about to become part of a component definition, where every placement shares its items. */
@@ -2488,6 +2530,10 @@ function instanceSwap(state: ProjectState, op: Op<'instance.swapComponent'>): Op
   if (!plan.keepAppear) delete node.appear;
   // A form's tool name and description stay with it when it becomes another form, and go when it becomes something else.
   if (!isWebMcpForm(target)) delete node.webmcp;
+  // So do the questions that take their choices from a collection: those the new form still asks, as dropdowns or
+  // single choices, keep where their choices come from; the rest go with the old design.
+  if (!takesChoiceSources(target) || isBinding(node.props.fields)) delete node.choiceSources;
+  else pruneChoiceSources(node, Array.isArray(node.props.fields) ? (node.props.fields as ListItem[]) : []);
   // Text kept through a site rename or a change of its details names the old design's fields: the new one follows.
   delete node.keepsText;
   return { nodeId: node.id, from: node.name ?? def.name, definitionId: target.id, kept: plan.kept.map((k) => k.to), dropped: plan.dropped.map((d) => d.label), restyled: plan.restyled };
@@ -3726,7 +3772,13 @@ function instanceResetProp(state: ProjectState, op: Op<'instance.resetProp'>): O
  */
 function keepingFormKeys(state: ProjectState, op: Op<'instance.setProp' | 'instance.listInsert' | 'instance.listRemove' | 'instance.listMove'>, run: () => OpResult): OpResult {
   const { node, def } = instanceTarget(state, op.owner, op.nodeId);
-  if (op.prop !== 'fields' || !namesFormFields(def)) return run();
+  if (op.prop !== 'fields') return run();
+  if (!namesFormFields(def)) {
+    const result = run();
+    // A copy of the form (made unique) names its own keys, but its questions still let go of their collections.
+    if (node.choiceSources) pruneChoiceSources(node, Array.isArray(node.props.fields) ? (node.props.fields as ListItem[]) : []);
+    return result;
+  }
   const stored = node.props.fields;
   // An instance without its own list shows the definition's; a list bound from outside has no keys to keep.
   const before = clone(stored === undefined ? def.properties.fields.default : Array.isArray(stored) ? stored : []) as FormField[];
@@ -3736,6 +3788,8 @@ function keepingFormKeys(state: ProjectState, op: Op<'instance.setProp' | 'insta
     const at = op.type === 'instance.setProp' && op.itemId && op.field === 'name' ? placedItemIndex(after as ListItem[], op.owner, node.id, op.itemId) : -1;
     const cleared = at >= 0 ? [(after as ListItem[])[at].id] : [];
     node.props.fields = settleFormKeys(before, after as ListItem[], new Set(cleared), formDefaults(def));
+    // A question removed, or no longer a dropdown or single choice, takes its collection connection with it.
+    pruneChoiceSources(node, node.props.fields as ListItem[]);
   }
   return result;
 }
@@ -4387,7 +4441,18 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (op.deployTarget === null) delete s.deployTarget;
     else s.deployTarget = op.deployTarget;
   }
+  // The storefront's own settings (#3219) are kept only while they differ from the defaults; its templates stay.
+  if (op.storefront) {
+    const next = { ...s.storefront };
+    if (op.storefront.cacheSeconds === null || op.storefront.cacheSeconds === CACHE_SECONDS) delete next.cacheSeconds;
+    else if (op.storefront.cacheSeconds !== undefined) next.cacheSeconds = op.storefront.cacheSeconds;
+    if (op.storefront.prerender === false) next.prerender = false;
+    else if (op.storefront.prerender) delete next.prerender;
+    if (Object.keys(next).length) s.storefront = next;
+    else delete s.storefront;
+  }
   if (op.visitorText) setVisitorText(s, op.visitorText.language, op.visitorText.text);
+  if (op.siteText) setSiteText(s, op.siteText);
   // The crawler policy (shared/crawler-policy.ts) is kept only while it differs from the default.
   if (op.crawlerPolicy !== undefined) {
     const next = patchCrawlerPolicy(s.crawlerPolicy, op.crawlerPolicy);
@@ -4501,6 +4566,36 @@ function setVisitorText(site: ProjectState['site'], language: string, text: Reco
   else delete site.visitorText;
 }
 
+/**
+ * Sets the site's name and default search description in one of its other languages (shared/site-text.ts). Only the
+ * pieces given change; "" puts back the site's own. A language left with neither is dropped, as is the whole map once it
+ * is empty. The site's own language has no entry: its name and description are the site's.
+ */
+function setSiteText(site: ProjectState['site'], patch: NonNullable<Op<'site.update'>['siteText']>): void {
+  const { language } = patch;
+  if (!isLanguageCode(language)) fail(LANGUAGE_CODE_ERROR);
+  if (isSiteLanguage(site, language)) fail(`${language} is the site's own language: set its name and description with name and description.`);
+  const code = siteTextLanguage(language);
+  const all: Record<string, SiteTextFields> = site.siteText && typeof site.siteText === 'object' && !Array.isArray(site.siteText) ? { ...site.siteText } : {};
+  // The language's wording as the site reads it, under its lower-case code: a key written by hand in another case is
+  // folded in, and pieces that say nothing are dropped.
+  const own = ownSiteTextFor({ siteText: all }, code);
+  for (const key of Object.keys(all)) if (siteTextLanguage(key) === code) delete all[key];
+  for (const piece of SITE_TEXT_KEYS) {
+    const given = patch[piece];
+    if (given === undefined) continue;
+    // A name is one line, as the site's own is.
+    const text = piece === 'name' ? siteNameText(ownSiteText(given)) : ownSiteText(given);
+    if (text.length > SITE_TEXT_LIMITS[piece]) fail(tooLongMessage(text.length, SITE_TEXT_LIMITS[piece]));
+    if (text) own[piece] = text;
+    else delete own[piece];
+  }
+  if (Object.keys(own).length) all[code] = own;
+  else delete all[code];
+  if (Object.keys(all).length) site.siteText = all;
+  else delete site.siteText;
+}
+
 // ---------------------------------------------------------------------------
 // Components
 // ---------------------------------------------------------------------------
@@ -4544,6 +4639,19 @@ function componentCreate(state: ProjectState, op: Op<'component.create'>): OpRes
   };
   state.components[id] = def;
   return { definitionId: id, rootNodeId: root.id };
+}
+
+/** A storefront template made the project's own (engine/storefront-templates.ts): the one it already has, when it has one. */
+function storefrontCustomize(state: ProjectState, op: Op<'storefront.customize'>): OpResult {
+  if (!hasStorefront(state.site)) fail('The site is not connected to a Shopify store, so it has no storefront templates.');
+  const own = customTemplate(state, op.kind);
+  if (own) return { definitionId: own.id, rootNodeId: own.tree!.rootIds[0] };
+  const def = defaultTemplate(op.kind);
+  do def.id = projectDefId(def.name);
+  while (Object.hasOwn(state.components, def.id));
+  state.components[def.id] = def;
+  setTemplate(state.site, op.kind, def.id);
+  return { definitionId: def.id, rootNodeId: def.tree!.rootIds[0] };
 }
 
 function copyDefinition(state: ProjectState, def: ComponentDefinition, name: string): ComponentDefinition {

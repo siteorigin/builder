@@ -8,6 +8,11 @@
  *
  * Then as each host builds it from the Git repository (#2661), with nothing but the variable that host sets: the server
  * again, and the same website as a static one, in the form each host serves with no settings.
+ *
+ * The site is connected to a Shopify store (#3217): its page formats a price with the Shopify library the generator
+ * writes, in the browser's code as well as the prerendered page, and a server endpoint imports the client that signs
+ * in with a private token, so each host's build holds SvelteKit's rule that no `.server` module reaches a browser.
+ * Last, the storefront such a site has (#3219) is built whole, for each host and as a static website.
  */
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,11 +22,14 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { chromium } from 'playwright';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateProject } from '@generator/index';
 import { SERVER_HEADERS_FILE } from '@generator/host-redirects';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
+import type { ProjectState } from '@shared/types';
+import type { ShopifyConnection } from '@shared/shopify/connection';
 import { locateServerBuild, unservedBuiltFile } from '../../src/main/hosting/server-build';
 import { serverArtifact } from '../../src/main/hosting/publish';
 import { entryConfig, loadNetlifyBootstrap, netlifyPayload } from '../../src/main/hosting/netlify-build';
@@ -32,6 +40,9 @@ const npmCli = join(dirname(createRequire(import.meta.url).resolve('npm/package.
 
 /** What only the fixture's own page, endpoint and server hook write, to find each in a build. */
 const PAGE = 'Harbour fixture page';
+/** The page as built: its heading, then a price the Shopify library formatted. */
+const PAGE_BUILT = new RegExp(`${PAGE}[\\s\\S]*\\$25\\.00`);
+const SHOP: ShopifyConnection = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10' };
 const ENDPOINT = 'harbour-endpoint';
 const HOOK = 'x-harbour-hook';
 
@@ -213,7 +224,13 @@ beforeAll(async () => {
   put(SERVER_HEADERS_FILE, files.get(SERVER_HEADERS_FILE)!);
   put('src/app.html', '<!doctype html>\n<html lang="en">\n<head><meta charset="utf-8" />%sveltekit.head%</head>\n<body><div>%sveltekit.body%</div></body>\n</html>\n');
   put('src/routes/+layout.js', "export const prerender = true;\nexport const trailingSlash = 'always';\n");
-  put('src/routes/+page.svelte', `<h1>${PAGE}</h1>\n`);
+  // The Shopify library, as the generator writes it for a site connected to a store.
+  const shop = createStarterState('business', 'Harbour Lane', false);
+  const library = [...generateProject({ ...shop, site: { ...shop.site, shopify: SHOP } })].filter(([path]) => path.startsWith('src/lib/siteorigin/shopify/'));
+  expect(library.length).toBeGreaterThan(0);
+  for (const [path, text] of library) put(path, text);
+  put('src/routes/+page.svelte', `<script>\n\timport { formatMoney } from '../lib/siteorigin/shopify/index';\n</script>\n\n<h1>${PAGE}</h1>\n<p>{formatMoney({ amount: '25.0', currencyCode: 'USD' }, 'en-US')}</p>\n`);
+  put('src/routes/api/shop/+server.js', `import { json } from '@sveltejs/kit';\nimport { createServerStorefrontClient } from '../../../lib/siteorigin/shopify/client.server';\nexport const prerender = false;\nexport function GET() {\n\treturn json({ client: typeof createServerStorefrontClient });\n}\n`);
   put('src/routes/api/hello/+server.js', `import { json } from '@sveltejs/kit';\nexport const prerender = false;\nexport const trailingSlash = 'ignore';\nexport function GET({ url }) {\n\treturn json({ '${ENDPOINT}': url.searchParams.get('name') });\n}\n`);
   put('src/hooks.server.js', `export async function handle({ event, resolve }) {\n\tconst response = await resolve(event);\n\tresponse.headers.set('${HOOK}', 'on');\n\treturn response;\n}\n`);
   put('static/robots.txt', 'User-agent: *\n');
@@ -233,7 +250,7 @@ describe('a website built as a server, for each host', () => {
     const output = join(site, '.vercel/output');
     const config = JSON.parse(readFileSync(join(output, 'config.json'), 'utf8'));
     expect(config.version).toBe(3);
-    expect(readFileSync(join(output, 'static/venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(readFileSync(join(output, 'static/venue/index.html'), 'utf8')).toMatch(PAGE_BUILT);
     expect(existsSync(join(output, 'static/venue/old/index.html'))).toBe(false);
     // Vercel reads no _headers: the project's stays out of what it serves.
     expect(existsSync(join(output, 'static/_headers'))).toBe(false);
@@ -264,7 +281,7 @@ describe('a website built as a server, for each host', () => {
 
   it('builds for Netlify: the page in the folder it publishes, the server code as a function', async () => {
     await build('netlify');
-    expect(readFileSync(join(site, 'build/venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(readFileSync(join(site, 'build/venue/index.html'), 'utf8')).toMatch(PAGE_BUILT);
     expect(existsSync(join(site, 'build/venue/old/index.html'))).toBe(false);
     // Not a Node.js server's folder.
     expect(existsSync(join(site, 'build/index.js'))).toBe(false);
@@ -280,6 +297,9 @@ describe('a website built as a server, for each host', () => {
     expect(entryConfig('sveltekit-render.mjs', source)).toEqual({ name: 'SvelteKit server', generator: '@sveltejs/adapter-netlify@7.1.0', path: ['/*'], excludedPath: ['/.netlify/*'], preferStatic: true });
     const bundle = join(v1, 'bundle');
     expect(holding(bundle, 'id: "/api/hello"').length).toBeGreaterThan(0);
+    // The Shopify endpoint, with the private client it imports.
+    expect(holding(bundle, 'id: "/api/shop"').length).toBeGreaterThan(0);
+    expect(holding(bundle, 'Shopify-Storefront-Private-Token').length).toBeGreaterThan(0);
     expect(holding(bundle, 'id: "/old"').length).toBeGreaterThan(0);
     expect(holding(bundle, HOOK).length).toBeGreaterThan(0);
     // The server code the bundle took in is gone, and nothing left imports a package by name.
@@ -330,10 +350,11 @@ describe('a website built as a server, for each host', () => {
     expect(entry).toContain("from 'cloudflare:workers'");
     expect(entry).toContain('const base_path = "/venue"');
     expect(entry).toMatch(/const prerendered = new Set\(\["\/venue\/"\]\)/);
-    expect(readFileSync(join(out, 'client/venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(readFileSync(join(out, 'client/venue/index.html'), 'utf8')).toMatch(PAGE_BUILT);
     expect(existsSync(join(out, 'client/venue/old/index.html'))).toBe(false);
     const manifest = readFileSync(join(out, 'worker/server/manifest.js'), 'utf8');
     expect(manifest).toContain('id: "/api/hello"');
+    expect(manifest).toContain('id: "/api/shop"');
     expect(manifest).toContain('id: "/old"');
     expect(holding(join(out, 'worker/server'), HOOK).length).toBeGreaterThan(0);
     // The project's _headers is in the Worker's assets with the adapter's own caching rules after it (#2956).
@@ -358,10 +379,11 @@ describe('a website built as a server, for each host', () => {
     await build();
     const out = join(site, 'build');
     for (const f of ['index.js', 'handler.js']) expect(lstatSync(join(out, f)).isFile()).toBe(true);
-    expect(readFileSync(join(out, 'prerendered/venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(readFileSync(join(out, 'prerendered/venue/index.html'), 'utf8')).toMatch(PAGE_BUILT);
     expect(existsSync(join(out, 'prerendered/venue/old/index.html'))).toBe(false);
     const manifest = readFileSync(join(out, 'server/manifest.js'), 'utf8');
     expect(manifest).toContain('id: "/api/hello"');
+    expect(manifest).toContain('id: "/api/shop"');
     expect(manifest).toContain('id: "/old"');
     expect(holding(join(out, 'server'), HOOK).length).toBeGreaterThan(0);
     for (const host of ['.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare']) expect(existsSync(join(site, host))).toBe(false);
@@ -377,7 +399,7 @@ describe('a server, as each host builds it from the repository', () => {
     const { code, out } = await npmBuild(HOSTS[host]);
     expect(code, out).toBe(0);
     expect(existsSync(join(site, written))).toBe(true);
-    expect(readFileSync(join(site, files, 'venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(readFileSync(join(site, files, 'venue/index.html'), 'utf8')).toMatch(PAGE_BUILT);
     expect(existsSync(join(site, 'build/index.js'))).toBe(false);
     if (host === 'workers') expect(await dryDeploy()).toMatch(/env\.ASSETS\s+Assets/);
     // Netlify's own build packages the function with its packages: the adapter's output is left as it wrote it.
@@ -412,7 +434,7 @@ describe('a static website, as each host builds it from the repository', () => {
 
   /** The website under /venue in `root`: its files at that sub-path, the host's rules and a not-found page at the top. */
   function expectMounted(root: string) {
-    expect(read(`${root}/venue/index.html`)).toContain(PAGE);
+    expect(read(`${root}/venue/index.html`)).toMatch(PAGE_BUILT);
     expect(existsSync(join(site, root, 'venue/_app'))).toBe(true);
     expect(existsSync(join(site, root, 'venue/robots.txt'))).toBe(true);
     expect(read(`${root}/_headers`)).toContain('X-Harbour');
@@ -436,7 +458,7 @@ describe('a static website, as each host builds it from the repository', () => {
     const { code, out } = await npmBuild(HOSTS.vercel);
     expect(code, out).toBe(0);
     expect(vercelConfig().overrides['404.html']).toEqual({ path: '404.html' });
-    expect(read('.vercel/output/static/index.html')).toContain(PAGE);
+    expect(read('.vercel/output/static/index.html')).toMatch(PAGE_BUILT);
     expect(read('.vercel/output/static/404.html')).toContain('Nothing at this address');
   }, CASE_MS);
 
@@ -480,7 +502,7 @@ describe('a static website, as each host builds it from the repository', () => {
     paths('');
     const { code, out } = await npmBuild(HOSTS[host]);
     expect(code, out).toBe(0);
-    expect(read(`${root}/index.html`)).toContain(PAGE);
+    expect(read(`${root}/index.html`)).toMatch(PAGE_BUILT);
     expect(existsSync(join(site, '.wrangler/deploy/config.json'))).toBe(host === 'workers');
   }, CASE_MS);
 
@@ -488,7 +510,233 @@ describe('a static website, as each host builds it from the repository', () => {
     paths('/venue');
     const { code, out } = await npmBuild({});
     expect(code, out).toBe(0);
-    expect(read('build/index.html')).toContain(PAGE);
+    expect(read('build/index.html')).toMatch(PAGE_BUILT);
     for (const other of ['.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare']) expect(existsSync(join(site, other)), other).toBe(false);
+  }, CASE_MS);
+});
+
+/**
+ * A connected site's storefront (#3219), built whole: every file the generator writes, with the store's answers stood in
+ * for by the fixtures, so nothing here asks Shopify. The stand-in is loaded before the build and before the server.
+ */
+describe('a Shopify storefront', () => {
+  const PUBLIC = '0123456789abcdef0123456789abcdef';
+  const PRIVATE = 'shpss_SENTINEL_PRIVATE_TOKEN_77aa';
+  const PRODUCT = '/venue/products/deep-orange-soy-candle/';
+  const read = (rel: string) => readFileSync(join(site, rel), 'utf8');
+  const stub = () => pathToFileURL(join(site, 'shopify-stub.mjs')).href;
+  const withStore = (extra: Record<string, string> = {}) => ({ NODE_OPTIONS: `--import ${stub()}`, ...extra });
+
+  function write(deployTarget: 'node' | 'static', storefront: ProjectState['site']['storefront'] = undefined) {
+    for (const dir of ['src', 'static', SERVER_HEADERS_FILE]) rmSync(join(site, dir), { recursive: true, force: true });
+    const s = createStarterState('blank', 'Harbour Lane', false);
+    const state = { ...s, site: { ...s.site, baseUrl: 'https://harbour.example/venue', deployTarget, shopify: { ...SHOP, publicToken: PUBLIC, market: { country: 'GB', language: 'EN' } }, ...(storefront ? { storefront } : {}) } };
+    for (const [path, body] of generateProject(state) as Map<string, string>) put(path, body);
+    // The icons the app draws beside the generator's files: the pages link to them, so the build looks for them.
+    for (const icon of ['apple-touch-icon.png', 'favicon.ico', 'favicon.svg', 'icon-192.png', 'icon-512.png']) if (!existsSync(join(site, 'static', icon))) put(`static/${icon}`, 'icon');
+  }
+
+  beforeAll(async () => {
+    await Promise.all(running);
+    const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, `fixtures/shopify/${name}.json`), 'utf8'));
+    const answers = { GetProduct: fixture('product.multi-variant'), none: fixture('product.not-found'), ListProducts: fixture('list-products.page-1'), ListCollections: fixture('list-collections'), GetCollection: fixture('collection'), Search: fixture('search') };
+    put('shopify-stub.mjs', `const ANSWERS = ${JSON.stringify(answers)};
+const real = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+	const url = String(input?.url ?? input);
+	if (!url.includes('myshopify.com')) return real(input, init);
+	if (process.env.STORE_DOWN) return new Response('upstream detail', { status: 500 });
+	const { query, variables } = JSON.parse(init?.body ?? (await input.text()));
+	// The build's own list of handles is asked for without a name, in the site's own market.
+	if (!/^(query|mutation) \\w/.test(query) && variables.country !== 'GB') return new Response('wrong market', { status: 400 });
+	if (process.env.STORE_PART && query.includes('{ ' + process.env.STORE_PART + '(')) return new Response('busy', { status: 503 });
+	const name = /(?:query|mutation) (\\w+)/.exec(query)?.[1] ?? (query.includes('{ products(') ? 'ListProducts' : 'ListCollections');
+	const headers = new Headers(init?.headers ?? input.headers);
+	if (process.env.STORE_LOG) console.log('STORE', name, headers.get('shopify-storefront-private-token') ?? 'public');
+	let answer = ANSWERS[name];
+	if (name === 'GetProduct') {
+		// Each product the list names, with a name of its own; any other handle is none of the store's.
+		const listed = ANSWERS.ListProducts.data.products.nodes.find((p) => p.handle === variables.handle);
+		answer = listed && listed.handle !== process.env.STORE_MISSING ? { data: { product: { ...ANSWERS.GetProduct.data.product, handle: listed.handle, title: listed.title, seo: { title: null, description: null } } } } : ANSWERS.none;
+	}
+	// As Shopify answers: SvelteKit holds a page's loader to the browser's own rules.
+	return Response.json(answer, { headers: { 'access-control-allow-origin': '*' } });
+};
+`);
+  });
+
+  /** A server's answers at the storefront's addresses, from its fetch handler or its own process. */
+  async function asked(cwd: string, entry: string, call: string) {
+    const probe = `
+const m = await import(${JSON.stringify(pathToFileURL(entry).href)});
+const answer = ${call};
+const out = {};
+for (const path of ['${PRODUCT}', '/venue/products/nope/', '/venue/cart/', '/venue/collections/earthen-glow-vessels/', '/venue/shop/', '/venue/search/?q=candle']) {
+  const res = await answer(new Request('https://harbour.example' + path, { redirect: 'manual' }));
+  out[path] = { status: res.status, cache: res.headers.get('cache-control'), body: await res.text() };
+}
+process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
+`;
+    const { code, out } = await run(['--import', stub(), '--input-type=module', '-e', probe], cwd, buildEnv({ SHOPIFY_STOREFRONT_PRIVATE_TOKEN: PRIVATE, STORE_LOG: '1' }), PROBE_MS);
+    expect(code, out).toBe(0);
+    return { out, got: JSON.parse(out.trim().split('\n').at(-1)!) as Record<string, { status: number; cache: string | null; body: string }> };
+  }
+
+  function expectServed({ out, got }: Awaited<ReturnType<typeof asked>>) {
+    const product = got[PRODUCT];
+    expect(product.status).toBe(200);
+    expect(product.body).toMatch(/<title>Deep Orange Soy Candle · Harbour Lane<\/title>/);
+    expect(product.body).toContain('<meta property="og:title" content="Deep Orange Soy Candle · Harbour Lane"');
+    expect(product.body).toContain(`<link rel="canonical" href="https://harbour.example${PRODUCT}"`);
+    expect(product.body).toMatch(/application\/ld\+json">\{[^<]*"@type":"Offer"[^<]*"price":"25\.0"/);
+    expect(got['/venue/products/nope/']).toMatchObject({ status: 404, cache: 'private, no-store' });
+    expect(got['/venue/cart/']).toMatchObject({ status: 200, cache: 'private, no-store' });
+    expect(got['/venue/collections/earthen-glow-vessels/'].body).toMatch(/<h1[^>]*>(<!--.*?-->)*Earthen Glow Vessels/);
+    expect(product.body).toMatch(/<h1[^>]*>(<!--.*?-->)*Deep Orange Soy Candle/);
+    expect(product.cache).toBe('private, no-cache');
+    expect(got['/venue/shop/']).toMatchObject({ status: 200, body: expect.stringMatching(/href="[^"]*products\/rust-red-campfire-candle\/"/) });
+    expect(got['/venue/search/?q=candle']).toMatchObject({ status: 200, cache: 'private, no-store' });
+    // The server signs in with the private token, and no answer holds it.
+    expect(out).toContain(`STORE GetProduct ${PRIVATE}`);
+    for (const { body } of Object.values(got)) expect(body).not.toContain(PRIVATE);
+  }
+
+  it('is served by a Node.js server: the product in the first answer, 404 for an unknown handle, no private token', async () => {
+    write('node');
+    const { code, out } = await npmBuild(withStore());
+    expect(code, out).toBe(0);
+    // Its own process, as its README starts it.
+    const child = spawn(process.execPath, ['--import', stub(), 'build/index.js'], { cwd: site, env: buildEnv({ PORT: '0', HOST: '127.0.0.1', ORIGIN: 'https://harbour.example', SHOPIFY_STOREFRONT_PRIVATE_TOKEN: PRIVATE, STORE_LOG: '1' }), stdio: ['ignore', 'pipe', 'pipe'] });
+    let log = '';
+    child.stdout.on('data', (d) => (log += d));
+    child.stderr.on('data', (d) => (log += d));
+    try {
+      await expect.poll(() => /http:\/\/[\d.]+:(\d+)/.exec(log)?.[1], { timeout: 20_000, message: 'the server to listen' }).toBeTruthy();
+      const origin = `http://127.0.0.1:${/http:\/\/[\d.]+:(\d+)/.exec(log)![1]}`;
+      const got: Record<string, { status: number; cache: string | null; body: string }> = {};
+      for (const path of [PRODUCT, '/venue/products/nope/', '/venue/cart/', '/venue/collections/earthen-glow-vessels/', '/venue/shop/', '/venue/search/?q=candle']) {
+        const res = await fetch(origin + path, { redirect: 'manual' });
+        got[path] = { status: res.status, cache: res.headers.get('cache-control'), body: await res.text() };
+      }
+      expectServed({ out: log, got });
+    } finally {
+      child.kill('SIGKILL');
+    }
+    expect(holding(join(site, 'build'), PRIVATE)).toEqual([]);
+  }, CASE_MS);
+
+  it.each(['vercel', 'netlify'] as const)('is served by %s’s function', async (host) => {
+    write('node');
+    const { code, out } = await npmBuild(withStore({ [SERVER_HOST_VARIABLE]: host }));
+    expect(code, out).toBe(0);
+    if (host === 'netlify') return expectServed(await asked(site, join(site, '.netlify/v1/functions/sveltekit-render.mjs'), '(r) => m.default(r, { ip: "127.0.0.1" })'));
+    const { build: built } = await locateServerBuild(site, 'vercel');
+    const entry = (await serverArtifact(built, { within: site })).server.entries[0];
+    const file = join(site, '.vercel/output/functions', entry);
+    expectServed(await asked(dirname(file), file, '(r) => m.default.fetch(r)'));
+  }, CASE_MS);
+
+  it('is in Cloudflare’s Worker', async () => {
+    write('node');
+    const { code, out } = await npmBuild(withStore({ [SERVER_HOST_VARIABLE]: 'cloudflare' }));
+    expect(code, out).toBe(0);
+    const manifest = read('.svelte-kit/cloudflare/worker/server/manifest.js');
+    for (const id of ['/products/[handle]', '/collections/[handle]', '/api/siteorigin/cart']) expect(manifest).toContain(`id: "${id}"`);
+    expect(await dryDeploy()).toMatch(/env\.ASSETS\s+Assets/);
+  }, CASE_MS);
+
+  it('is a static website with a page for each product the store has, its sitemap, and a shell for the rest', async () => {
+    write('static');
+    const { code, out } = await npmBuild(withStore({ SHOPIFY_STOREFRONT_PRIVATE_TOKEN: PRIVATE }));
+    expect(code, out).toBe(0);
+    const built = read('build/products/deep-orange-soy-candle/index.html');
+    expect(built).toMatch(/<title>Deep Orange Soy Candle · Harbour Lane<\/title>/);
+    expect(built).toMatch(/application\/ld\+json">\{[^<]*"@type":"Offer"[^<]*"price":"25\.0"/);
+    const other = read('build/products/rust-red-campfire-candle/index.html');
+    expect(other).toMatch(/<title>Rust Red Campfire Candle · Harbour Lane<\/title>/i);
+    expect(other).toContain('href="https://harbour.example/venue/products/rust-red-campfire-candle/"');
+    expect(other).toContain('"@type":"Offer"');
+    expect(existsSync(join(site, 'build/collections/earthen-glow-vessels/index.html'))).toBe(true);
+    expect(read('build/sitemap-shop.xml')).toContain('https://harbour.example/venue/products/rust-red-campfire-candle/');
+    expect(read('build/_shop/index.html')).toContain('noindex');
+    expect(read('build/404.html')).toContain('_shop');
+// Even a build given the private token leaves it, and its variable, out of the website.
+    for (const name of ['SHOPIFY_STOREFRONT_PRIVATE_TOKEN', PRIVATE]) for (const f of filesIn(join(site, 'build'))) expect(read(`build/${f}`).includes(name), `${f} names ${name}`).toBe(false);
+  }, CASE_MS);
+
+  it('makes no product page ahead when that is turned off, whatever the shop links to', async () => {
+    write('static', { prerender: false });
+    // A page that links straight to a product is crawled too.
+    put('src/routes/links/+page.svelte', '<a href="/venue/products/deep-orange-soy-candle/">Candle</a>\n');
+    const { code, out } = await npmBuild(withStore());
+    expect(code, out).toBe(0);
+    expect(existsSync(join(site, 'build/products'))).toBe(false);
+    expect(existsSync(join(site, 'build/_shop/index.html'))).toBe(true);
+  }, CASE_MS);
+
+  it('keeps the pages of one list when the store does not give the other, and shows a product back in the store since', async () => {
+    write('static');
+    const { code, out } = await npmBuild(withStore({ STORE_PART: 'collections', STORE_MISSING: 'rust-red-campfire-candle' }));
+    expect(code, out).toBe(0);
+    expect(out).toContain('did not give its collections');
+    expect(existsSync(join(site, 'build/collections'))).toBe(false);
+    expect(read('build/products/deep-orange-soy-candle/index.html')).toContain('Deep Orange Soy Candle');
+    expect(read('build/products/rust-red-campfire-candle/index.html')).not.toContain('"@type":"Offer"');
+    const listed = JSON.parse(readFileSync(join(__dirname, 'fixtures/shopify/product.multi-variant.json'), 'utf8'));
+    Object.assign(listed.data.product, { handle: 'rust-red-campfire-candle', title: 'Back again' });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        if (url.hostname.endsWith('myshopify.com')) return route.fulfill({ json: listed, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+        const file = join(site, 'build', decodeURIComponent(url.pathname.replace(/^\/venue/, '').replace(/\/$/, '/index.html')));
+        const there = existsSync(file) && lstatSync(file).isFile();
+        return route.fulfill({ status: there ? 200 : 404, path: there ? file : join(site, 'build/404.html') });
+      });
+      await page.goto('https://harbour.example/venue/products/rust-red-campfire-candle/');
+      await page.getByRole('heading', { level: 1, name: 'Back again' }).waitFor({ timeout: 20_000 });
+      // A page built with its product shows what the store says now, once it has asked.
+      Object.assign(listed.data.product, { handle: 'deep-orange-soy-candle', title: 'Renamed since' });
+      await page.goto(`https://harbour.example${PRODUCT}`);
+      await page.getByRole('heading', { level: 1, name: 'Renamed since' }).waitFor({ timeout: 20_000 });
+    } finally {
+      await browser.close();
+    }
+  }, CASE_MS);
+
+  it('is still built while the store does not answer, and a deep link then asks it in the browser', async () => {
+    write('static');
+    const { code, out } = await npmBuild(withStore({ STORE_DOWN: '1' }));
+    expect(code, out).toBe(0);
+    expect(existsSync(join(site, 'build/products'))).toBe(false);
+    const store = JSON.parse(readFileSync(join(__dirname, 'fixtures/shopify/product.multi-variant.json'), 'utf8'));
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      const asks: Array<{ handle?: string; token?: string }> = [];
+      // The folder as a host serves it under the site's sub-path, with 404.html at any address it has no file for.
+      await page.route('**/*', async (route) => {
+        const url = new URL(route.request().url());
+        if (url.hostname.endsWith('myshopify.com') && route.request().method() === 'POST') {
+          const sent = route.request().postDataJSON() as { query: string; variables: { handle?: string } };
+          if (sent.query.includes('GetProduct')) asks.push({ handle: sent.variables.handle, token: route.request().headers()['x-shopify-storefront-access-token'] });
+        }
+        if (url.hostname.endsWith('myshopify.com')) return route.fulfill({ json: store, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+        const rel = url.pathname.replace(/^\/venue/, '').replace(/\/$/, '/index.html');
+        const file = join(site, 'build', decodeURIComponent(rel));
+        const there = url.pathname.startsWith('/venue/') && existsSync(file) && lstatSync(file).isFile();
+        return route.fulfill({ status: there ? 200 : 404, path: there ? file : join(site, 'build/404.html') });
+      });
+      await page.goto(`https://harbour.example${PRODUCT}?ref=mail`);
+      await page.getByRole('heading', { level: 1, name: 'Deep Orange Soy Candle' }).waitFor({ timeout: 20_000 });
+      expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(`${PRODUCT}?ref=mail`);
+      expect(asks[0]).toEqual({ handle: 'deep-orange-soy-candle', token: PUBLIC });
+      await page.reload();
+      await page.getByRole('heading', { level: 1, name: 'Deep Orange Soy Candle' }).waitFor({ timeout: 20_000 });
+      expect(await page.title()).toBe('Deep Orange Soy Candle · Harbour Lane');
+    } finally {
+      await browser.close();
+    }
   }, CASE_MS);
 });

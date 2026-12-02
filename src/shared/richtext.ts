@@ -2,6 +2,8 @@ import type { LinkRel, LinkValue } from './types';
 import { readablePath } from './routes';
 import { canonicalRels, linkRels, linkTitle } from './link-rel';
 import { COLLECTION_ID_RE, TERM_ID_RE } from './collections';
+import { RSS_HREF } from './rss-files';
+import { storefrontPath, storefrontTarget } from './storefront/routes';
 
 /**
  * Structured rich text: the canonical stored form of every rich text value.
@@ -323,7 +325,8 @@ export type RichIndexes = Record<string, string>;
 /**
  * The other addresses of this site a link read from a page can go to, in lowercase, while no page has them: each
  * entry's page (`{ type: 'entry' }`) and each category's or tag's archive (`{ type: 'collection', term }`). Page text
- * shows them by their addresses, so its links are read back to what they were stored as (see linkRoutes).
+ * shows them by their addresses, so its links are read back to what they were stored as (see linkRoutes). On a site
+ * with a storefront, STOREFRONT_LINK_PREFIX is there too: its products are the store's, so no list could name them.
  */
 export type RichRoutes = Record<string, LinkValue>;
 
@@ -364,6 +367,13 @@ export function linkFromTarget(raw: string, pages: RichPages, newTab = false, re
   if (/^mailto:/i.test(t)) return EMAIL_RE.test(t.slice(7)) ? { type: 'email', target: t.slice(7), ...tab } : null;
   if (/^tel:/i.test(t)) return isTelephone(t.slice(4)) ? { type: 'tel', target: t.slice(4), ...tab } : null;
   if (t.startsWith('#')) return ANCHOR_RE.test(t.slice(1)) ? { type: 'anchor', target: t.slice(1), ...tab } : null;
+  // A page of the store's storefront (#3219), named as the link keeps it: whether the site has a store is the project's to say.
+  if (t.startsWith(STOREFRONT_LINK_PREFIX)) {
+    const to = t.slice(STOREFRONT_LINK_PREFIX.length);
+    return storefrontPath(to) ? { type: 'storefront', target: to, ...tab } : null;
+  }
+  // The site's RSS feed (#3139): whether the site has one is the project's to say, as for an entry.
+  if (t.toLowerCase() === RSS_HREF) return { type: 'feed', target: RSS_HREF, ...tab };
   const hash = t.indexOf('#');
   const path = hash < 0 ? t : t.slice(0, hash);
   const anchor = hash < 0 ? '' : t.slice(hash + 1);
@@ -387,7 +397,11 @@ export function linkFromTarget(raw: string, pages: RichPages, newTab = false, re
     return r === '/' ? '/' : `/${r.replace(/^\/+|\/+$/g, '')}/`;
   })();
   const found = Object.hasOwn(routes, at.toLowerCase()) ? routes[at.toLowerCase()] : undefined;
-  if (!found) return null;
+  if (!found) {
+    // A page of the storefront, read back by its address while the site has one (see linkRoutes).
+    const to = q < 0 && Object.hasOwn(routes, STOREFRONT_LINK_PREFIX) ? storefrontTarget(at) : null;
+    return to ? { type: 'storefront', target: to, ...tab } : null;
+  }
   if (found.type !== 'entry') return q < 0 ? { ...found, ...tab } : null;
   const query = q < 0 ? '' : linkQuery(path.slice(q));
   return query.length > MAX_LINK_QUERY ? null : { type: 'entry', target: found.target, ...(query ? { query } : {}), ...tab };
@@ -408,6 +422,8 @@ export function linkToTarget(link: LinkValue, pages: RichPages): string {
       return `${ENTRY_LINK_PREFIX}${link.target}${link.query ?? ''}`;
     case 'collection':
       return `${COLLECTION_LINK_PREFIX}${link.target}${link.term ? `/${link.term.taxonomy}/${link.term.id}` : ''}`;
+    case 'storefront':
+      return `${STOREFRONT_LINK_PREFIX}${link.target}`;
     // Only a table cell's text keeps one (see engine/values.ts tableCell).
     case 'document':
       return `${DOCUMENT_LINK_PREFIX}${link.target}`;
@@ -440,6 +456,9 @@ export function entryTarget(text: string): { target: string; query?: string } {
 
 /** How a link to a collection's index is written as text: `collection:` and the collection's ID, which never changes. */
 export const COLLECTION_LINK_PREFIX = 'collection:';
+
+/** How a link to a page of the Shopify storefront is written as text: `storefront:shop`, `storefront:products/{handle}`. */
+export const STOREFRONT_LINK_PREFIX = 'storefront:';
 
 /** How a download of a library document is written where a link is text (a focused tool's link field): `document:` and its asset ID. */
 export const DOCUMENT_LINK_PREFIX = 'document:';
@@ -1044,7 +1063,7 @@ export function richTextToMarkdown(blocks: RichText, pages: RichPages, plainAs?:
  */
 export function articleProblem(body: unknown): string | null {
   // Not a download: post text cannot keep one yet, so the writer could not write it back.
-  const LINKS = ['page', 'entry', 'collection', 'url', 'email', 'tel', 'anchor'];
+  const LINKS = ['page', 'entry', 'collection', 'feed', 'storefront', 'url', 'email', 'tel', 'anchor'];
   // A link the writer can show: one of the kinds it knows, with an address that is text.
   const link = (l: unknown) => l === undefined || (!!l && typeof l === 'object' && LINKS.includes((l as LinkValue).type) && typeof (l as LinkValue).target === 'string' && ((l as LinkValue).anchor === undefined || typeof (l as LinkValue).anchor === 'string') && ((l as LinkValue).query === undefined || typeof (l as LinkValue).query === 'string'));
   const spans = (v: unknown) => Array.isArray(v) && v.every((s) => !!s && typeof s === 'object' && typeof (s as { text?: unknown }).text === 'string' && link((s as { link?: unknown }).link));

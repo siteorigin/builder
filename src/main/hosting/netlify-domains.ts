@@ -4,7 +4,7 @@
  * certificate says of a name, and what a refused change means. Nothing here makes a request.
  */
 import { createHash } from 'node:crypto';
-import { getDomain } from 'tldts';
+import { tldts } from '../lazy-packages';
 import { hostingDomainName, type HostingDnsRecord, type HostingDomain } from '@shared/hosting';
 import { hostName } from './production-address';
 
@@ -18,7 +18,7 @@ export const NETLIFY_APEX_ADDRESS = '75.2.60.5';
  * among them: a bare domain taken for a subdomain would be given a CNAME, which stops its email, while a subdomain
  * taken for a bare domain is only given records that work there too.
  */
-export const registrableDomain = (name: string): string | null => getDomain(name, { allowPrivateDomains: true });
+export const registrableDomain = (name: string): string | null => tldts().getDomain(name, { allowPrivateDomains: true });
 
 /** Netlify's own addresses: a site's default one, never one of the author's domains. */
 export const isNetlifyAddress = (name: string): boolean => name === 'netlify.app' || name.endsWith('.netlify.app');

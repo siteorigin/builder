@@ -460,12 +460,29 @@ function isFutureDay(publishedAt: unknown, today: string): publishedAt is string
 }
 
 /**
+ * When a change to an entry reaches the website (#3068): with a host the project publishes to in one click
+ * (`publishStatus.hostTarget`), once its site (`site`, as the toolbar names it) is updated; without one, at the next
+ * export. `from` and `at` end "it is on the website …" and "it comes off the website …"; `inNext` ends "it is included
+ * …"; `schedule` says a date ahead holds nothing back.
+ */
+export interface WebsiteUpdate {
+  from: string;
+  at: string;
+  inNext: string;
+  schedule: string;
+}
+export function websiteUpdate(site?: string | null): WebsiteUpdate {
+  if (!site) return { from: 'from the next export', at: 'at the next export', inNext: 'in the next export', schedule: 'Static exports don’t schedule publishing.' };
+  return { from: `once ${site} is updated`, at: `once ${site} is updated`, inNext: `in the next update of ${site}`, schedule: 'A future date doesn’t schedule publishing.' };
+}
+
+/**
  * What the Publication date of an entry already on the website says when it is after `today` (#1317): moving the date
  * ahead holds nothing back. Null for a draft, which Publish asks about itself, and for a date today or earlier.
  */
-export function futureDateWarning(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, noun: string, language: string | undefined, today: string): string | null {
+export function futureDateWarning(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, noun: string, language: string | undefined, today: string, site?: string | null): string | null {
   if (entry.draft !== false || !isFutureDay(entry.publishedAt, today)) return null;
-  return `This ${noun} is published, so it is still in the next export, dated ${formatCalendarDate(entry.publishedAt, language)}.`;
+  return `This ${noun} is published, so it is still ${websiteUpdate(site).inNext}, dated ${formatCalendarDate(entry.publishedAt, language)}.`;
 }
 
 /**
@@ -480,24 +497,22 @@ export function futureDraftNote(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, 
 
 /**
  * What Publish asks first when the post is dated after `today` (#1115): nothing makes the website wait for that day,
- * so a post published now is included in the next export. Null for a post dated today or earlier,
- * or without a valid date.
+ * so a post published now is included in the next export, or the next update of `site` when it publishes to a host
+ * (#3068). Null for a post dated today or earlier, or without a valid date.
  */
-export function futurePublishQuestion(publishedAt: unknown, noun: string, language: string | undefined, today: string): FuturePublishQuestion | null {
+export function futurePublishQuestion(publishedAt: unknown, noun: string, language: string | undefined, today: string, site?: string | null): FuturePublishQuestion | null {
   if (!isFutureDay(publishedAt, today)) return null;
   const day = formatCalendarDate(publishedAt, language);
+  const { inNext } = websiteUpdate(site);
   return {
     title: `Publish this ${noun} dated ${day}?`,
-    body: `This ${noun} is dated ${day}, which has not come yet. Nothing holds it back until then: published now, it is included in the next export.`,
+    body: `This ${noun} is dated ${day}, which has not come yet. Nothing holds it back until then: published now, it is included ${inNext}.`,
     confirmLabel: 'Publish now',
     cancelLabel: 'Keep as draft',
     tone: 'neutral',
     icon: 'warning',
     subject: day,
-    details: [
-      { kind: 'risk', text: `It is included in the next export, dated ${day}.` },
-      { kind: 'keep', text: 'Kept as a draft, it stays off the website until you publish it.' }
-    ]
+    details: [{ kind: 'risk', text: `It is included ${inNext}, dated ${day}.` }]
   };
 }
 
@@ -513,9 +528,10 @@ export interface PublishReviewQuestion {
   confirmLabel: string;
   cancelLabel: string;
   tone: 'neutral';
-  icon: 'warning';
+  /** A warning only when something in it is one; optional suggestions alone ask with Publish's own glyph. */
+  icon: 'warning' | 'publish';
   subject?: string;
-  details: Array<{ kind: 'risk' | 'keep' | 'note'; text: string }>;
+  details: Array<{ kind: 'risk' | 'note'; text: string }>;
 }
 
 /**
@@ -525,16 +541,25 @@ export interface PublishReviewQuestion {
  * library. A picture no longer in the library is Project Health's to say. Empty search settings are not said: the
  * website fills them in from the title and excerpt. Records (a structured collection) are reviewed for nothing.
  */
-export function publishFindings(state: ProjectState, collection: Collection, entry: EntryDoc): Array<{ kind: 'risk' | 'note'; text: string }> {
+export function publishFindings(state: ProjectState, collection: Collection, entry: EntryDoc, noun = 'post'): Array<{ kind: 'risk' | 'note'; text: string }> {
   if (collectionKind(collection.settings) !== 'editorial') return [];
   const out: Array<{ kind: 'risk' | 'note'; text: string }> = [];
+  // The section named as its heading reads ("Case study details"), so the eye finds it behind the dialog.
+  const details = `${noun.charAt(0).toUpperCase()}${noun.slice(1)} details`;
   const body = collectionHasBody(collection.settings) && Array.isArray(entry.body) ? entry.body : [];
   const undescribed = bodyImageProblems(state, body, '', { kind: 'entry', id: entry.id }).filter((d) => d.code === 'ALT_MISSING').length;
   if (undescribed) out.push({ kind: 'risk', text: `Accessibility: ${undescribed === 1 ? '1 picture in the text has no description' : `${undescribed} pictures in the text have no description`}. Describe ${undescribed === 1 ? 'it' : 'each'}, or mark ${undescribed === 1 ? 'it' : 'them'} decorative.` });
   const featured = featuredPicture(state, entry);
-  if (featured.assetId && !featured.decorative && !featured.alt.trim()) out.push({ kind: 'risk', text: 'Accessibility: the featured image has no description. Describe it in Assets, or mark it decorative.' });
-  if (!(typeof entry.excerpt === 'string' && entry.excerpt.trim())) out.push({ kind: 'note', text: 'Optional: add an excerpt, the summary lists and search results show.' });
-  if (!entry.featuredImage) out.push({ kind: 'note', text: 'Optional: add a featured image, the picture lists and shared links show.' });
+  if (featured.assetId && !featured.decorative && !featured.alt.trim()) out.push({ kind: 'risk', text: `Accessibility: the featured image has no description. Describe it in ${details}, or mark it decorative.` });
+  // Where each shows: an entry with no page of its own is never a search result or a shared link.
+  // Where each shows: an entry with no page of its own is never a search result or a shared link, and its own search
+  // text or sharing image stands in their place there.
+  const paged = hasDetailPages(collection.settings);
+  const seo = entry.seo && typeof entry.seo === 'object' ? entry.seo : {};
+  const ownWords = typeof seo.description === 'string' && !!seo.description.trim();
+  const searched = paged && !ownWords && !(seo.noindex && seo.searchHidden);
+  if (!(typeof entry.excerpt === 'string' && entry.excerpt.trim())) out.push({ kind: 'note', text: `Optional: add an excerpt in ${details} to show in lists${searched ? ' and search results' : ''}.` });
+  if (!entry.featuredImage) out.push({ kind: 'note', text: `Optional: add a featured image in ${details} to show in lists${paged && !seo.socialImage ? ' and shared links' : ''}.` });
   return out;
 }
 
@@ -543,21 +568,23 @@ export function publishFindings(state: ProjectState, collection: Collection, ent
  * `today` folded in as one more line, so the author answers once. A date ahead alone asks `futurePublishQuestion` as it
  * always has; nothing to say publishes at once (null). The answers mean what `futurePublishChoice` says.
  */
-export function publishReview(state: ProjectState, collection: Collection, entry: EntryDoc, noun: string, language: string | undefined, today: string): PublishReviewQuestion | FuturePublishQuestion | null {
-  const future = futurePublishQuestion(entry.publishedAt, noun, language, today);
-  const findings = publishFindings(state, collection, entry);
+export function publishReview(state: ProjectState, collection: Collection, entry: EntryDoc, noun: string, language: string | undefined, today: string, site?: string | null): PublishReviewQuestion | FuturePublishQuestion | null {
+  const future = futurePublishQuestion(entry.publishedAt, noun, language, today, site);
+  const findings = publishFindings(state, collection, entry, noun);
   if (!findings.length) return future;
   const details: PublishReviewQuestion['details'] = [];
   if (future) details.push({ kind: 'risk', text: `It is dated ${future.subject}, which has not come yet. A future date doesn’t schedule publishing.` });
   details.push(...findings);
-  details.push({ kind: 'keep', text: 'Kept as a draft, it stays off the website until you publish it.' });
+  // Said as strongly as what it holds: a risk (a future date, a picture with no description) asks to check it and to
+  // publish anyway; suggestions alone are a note, and Publish keeps its own name. Keep as draft says the other way.
+  const risky = details.some((d) => d.kind === 'risk');
   return {
-    title: `Publish this ${noun} as it is?`,
-    body: `Published now, it is included in the next export. Check these first:`,
-    confirmLabel: 'Publish anyway',
+    title: risky ? `Publish this ${noun} as it is?` : `Publish this ${noun}?`,
+    body: `Once published, it goes on the website ${websiteUpdate(site).at}.`,
+    confirmLabel: risky ? 'Publish anyway' : `Publish ${noun}`,
     cancelLabel: 'Keep as draft',
     tone: 'neutral',
-    icon: 'warning',
+    icon: risky ? 'warning' : 'publish',
     details
   };
 }

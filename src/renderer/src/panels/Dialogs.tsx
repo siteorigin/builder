@@ -1,7 +1,7 @@
 import './Dialogs.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightLeft, Bookmark, Box, Check, CircleAlert, CircleMinus, Component, Copy, CornerDownRight, FileText, FolderSync, History, House, Info, Library, Newspaper, Package, PanelBottom, PanelTop, Pencil, Redo2, ShieldCheck, Sparkles, Split, Trash2, TriangleAlert, Undo2, User, Users } from 'lucide-react';
+import { ArrowRightLeft, Bookmark, Box, Check, ChevronRight, CircleAlert, CircleMinus, Component, Copy, CornerDownRight, FileText, FolderSync, History, House, Info, Library, Newspaper, Package, PanelBottom, PanelTop, Pencil, Redo2, ShieldCheck, Sparkles, Split, Trash2, TriangleAlert, Undo2, User, Users } from 'lucide-react';
 import type { ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import type { AiTurnReview, ProjectSnapshot } from '@shared/api';
 import type { ApplyResult } from '@shared/ops';
@@ -17,7 +17,7 @@ import { shellPageLinks, type ShellPageLink } from '@generator/checks';
 import { isDraftPage } from '@generator/index';
 import { applyOps, api, commitOps, errorText, getState, projectHistory, revertAiTurn, saveLocal, setState, shownAt, stepHistory, toast, useStore } from '../store';
 import { Field, Modal, openMenus, openSection, Tabs } from '../components/ui';
-import { Tooltip } from '../components/Tooltip';
+import { Tooltip, untruncated } from '../components/Tooltip';
 import { BlockedNote, BlockedStatus, aiRunning, projectBlock, readOnlyBlock, useProjectBlock, type Blocked } from '../components/BlockedNote';
 import { isImeComposing } from '../lib/ime';
 import { configuredThemeSection, createComponentTarget, resolveRef, treeFor } from '../lib/model';
@@ -30,8 +30,8 @@ import { componentRequest, componentRequestContext, newComponentPlace, startBlan
 import { NEW_HOME, planPageRemoval, reviewPageRemoval, withoutCards, type PageReplacement } from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
 import { HistoryNote, historyLock, SavedVersionsPanel } from './SavedVersions';
-import { clock, dayAndTime, dayKey, dayName, fullWhen, lowerDay } from '../lib/when';
-import { appliedCount, historyStep } from '../lib/history-steps';
+import { clock, clockSeconds, dayAndTime, dayKey, dayName, fullWhen, lowerDay } from '../lib/when';
+import { appliedCount, historyRuns, historyStep, runStep, type HistoryRun } from '../lib/history-steps';
 import { reviewPlan, stepChangeText, turnName } from '../lib/turn-review';
 import { swapChoices, type SwapChoice } from '../lib/swap-choices';
 import { ComponentThumb } from '../components/ComponentThumb';
@@ -2383,11 +2383,12 @@ export function HistoryModal() {
 type Entry = ProjectSnapshot['history']['entries'][number];
 /** Who made a change, as its row says it. An AI step a live-session guest asked for names the guest (#769). */
 const changeBy = (e: Entry) => (e.source === 'ai' ? (e.guestName ? `AI for ${e.guestName} (guest)` : 'AI') : e.source === 'system' ? 'Outside the app' : e.guestName ? `${e.guestName} (guest)` : 'You');
-/** Its glyph: a person for you, two for a live-session guest, the AI's sparkles, a synced folder for a change made outside. */
+/** Its glyph: two people for a live-session guest, the AI's sparkles, a synced folder for a change made outside. Your
+ *  own changes have none: they are most of History, and the rest stand out against them. */
 function ChangeGlyph({ e }: { e: Entry }) {
   if (e.source === 'ai') return <Sparkles aria-hidden="true" />;
   if (e.source === 'system') return <FolderSync aria-hidden="true" />;
-  return e.guestName ? <Users aria-hidden="true" /> : <User aria-hidden="true" />;
+  return e.guestName ? <Users aria-hidden="true" /> : null;
 }
 
 /** `holding`: a saved version is being saved, renamed, restored or deleted, and the dialog waits for it to close. */
@@ -2405,13 +2406,44 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   // Newest first, each with its place in History, which is oldest first.
   const entries = all.map((e, i) => ({ e, i })).reverse();
   const has = (id: string | null | undefined): id is string => !!id && all.some((e) => e.id === id);
-  // The list is one Tab stop: the row last focused, else the change asked for, else where History stands now.
+  // A change made again and again in a row is one row (a run), opened to show each change in it.
+  const runs = useMemo(() => historyRuns(all, dayKey), [all]);
+  const runOf = (i: number) => runs.find((r) => i >= r.from && i <= r.to);
+  // The runs opened here, by key; a run holding the change asked for starts open, so that change is in sight.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => {
+    const at = focusId ? all.findIndex((e) => e.id === focusId) : -1;
+    const run = at < 0 ? undefined : historyRuns(all, dayKey).find((r) => at >= r.from && at <= r.to && r.size > 1);
+    return new Set(run ? [run.key] : []);
+  });
+  const isOpen = (r: HistoryRun) => r.size > 1 && opened.has(r.key);
+  const [toggled, setToggled] = useState('');
+  const toggle = (r: HistoryRun, open = !isOpen(r)) =>
+    (setToggled(open ? `Showing each of the ${r.size} changes.` : `${r.size} changes shown as one.`),
+    setOpened((was) => {
+      const next = new Set(was);
+      if (open) next.add(r.key);
+      else next.delete(r.key);
+      return next;
+    }));
+  // The list is one Tab stop: the row last focused, else the change asked for, else where History stands now. A
+  // change inside a closed run stops on the run. Stops name an entry, or a run as `run:{key}`.
   const [stop, setStop] = useState<string | null>(null);
-  const tabId = has(stop) ? stop : has(focusId) ? focusId : (all[cursor - 1] ?? all[cursor] ?? all.at(-1))?.id;
+  // `start` is the Before-these-changes marker, a stop only while every change is undone.
+  const hasStop = (id: string | null) => !!id && (id === 'start' ? cursor === 0 && all.length > 0 : id.startsWith('run:') ? runs.some((r) => r.size > 1 && `run:${r.key}` === id) : has(id));
+  const stopFor = (id: string | undefined) => {
+    const i = id ? all.findIndex((e) => e.id === id) : -1;
+    const run = i < 0 ? undefined : runOf(i);
+    return run && run.size > 1 && !isOpen(run) ? `run:${run.key}` : id;
+  };
+  // With every change undone, History stands before them all: focus starts on that marker, where Enter does nothing.
+  const wanted = hasStop(stop) ? stop! : has(focusId) ? focusId : cursor === 0 && all.length > 0 ? 'start' : (all[cursor - 1] ?? all.at(-1))?.id;
+  const tabId = wanted === 'start' || wanted?.startsWith('run:') ? wanted : stopFor(wanted);
   // Until the pointer is used in the list, the row focus started on keeps its ring: the dialog's safe default is seen.
   const [fresh, setFresh] = useState(true);
   // The row pointed at or focused: the rows its step would take with it are marked, so its reach is seen.
-  const [aim, setAim] = useState<number | null>(null);
+  // The row or run aimed at, by its stop (an entry ID, or `run:{key}`), and whether the keyboard or the pointer put it
+  // there: the step it previews is worked out from History as it is now, so the tint, the label and a press agree.
+  const [aim, setAim] = useState<{ key: string; by: 'keys' | 'pointer' } | null>(null);
   // What the last step chosen here did, for History as it stood then (`at`): once History moves on (another step, the
   // AI, a guest, the footer's Undo) or is held, it no longer describes what is on screen and is not shown.
   const [saidAt, setSaid] = useState<{ text: string; failed: boolean; at: string; want?: number } | null>(null);
@@ -2438,6 +2470,14 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   const listRef = useRef<HTMLDivElement>(null);
   // Where History stands stays in sight: when its row is scrolled away, the line above the list offers to show it.
   const [nowSeen, setNowSeen] = useState(true);
+  // A name too long for its two lines can be focused, so the keyboard reaches its tooltip; one that fits takes no stop.
+  const nowWhat = useRef<HTMLParagraphElement>(null);
+  const [nowClamped, setNowClamped] = useState(false);
+  const nowLabel = all[cursor - 1]?.label;
+  useLayoutEffect(() => {
+    const el = nowWhat.current;
+    setNowClamped(!!el && el.scrollHeight > el.clientHeight + 1);
+  }, [nowLabel, active]);
   const [scrolled, setScrolled] = useState(false);
   const nowRow = useRef<HTMLLIElement | null>(null);
   const nowRef = useCallback((el: HTMLLIElement | null) => {
@@ -2448,14 +2488,14 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     const root = el?.closest<HTMLElement>('.history-scroll');
     if (!el || !root || typeof IntersectionObserver === 'undefined') return setNowSeen(true);
     // Under the sticky day heading counts as out of sight.
-    const seen = new IntersectionObserver(([e]) => setNowSeen(e.isIntersecting), { root, rootMargin: '-30px 0px 0px 0px', threshold: 0.6 });
+    const seen = new IntersectionObserver(([e]) => setNowSeen(e.intersectionRatio >= 0.6), { root, rootMargin: '-30px 0px 0px 0px', threshold: [0, 0.6, 1] });
     seen.observe(el);
     return () => seen.disconnect();
-  }, [cursor, all.length, active]);
+  }, [cursor, all.length, active, opened]);
   const showNow = () => {
     const el = nowRow.current;
     el?.scrollIntoView({ block: 'center' });
-    el?.querySelector<HTMLElement>('.history-step')?.focus({ preventScroll: true });
+    (el?.querySelector<HTMLElement>('.history-step') ?? (el?.classList.contains('history-start') ? el : null))?.focus({ preventScroll: true });
   };
   // Focus starts on the list's Tab stop, and stays there while the menu that opened History finishes closing.
   const startRef = useRef<HTMLElement | null>(null);
@@ -2465,11 +2505,24 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     startRef.current = el;
     el?.scrollIntoView({ block: 'nearest' });
   }, []);
-  // The row that had focus went with its change (dropped by a newer one): focus goes on to the list's Tab stop, so
-  // the keys still move through the list rather than out of the dialog.
+  // The Before-these-changes marker: where History stands when every change is undone, and then where focus starts.
+  const startMarker = useCallback(
+    (el: HTMLLIElement | null) => {
+      nowRow.current = el;
+      if (el?.tabIndex === 0) start(el);
+    },
+    [start]
+  );
+  // The row that had focus went (dropped by a newer change, or redrawn as it moved into or out of a run): focus goes on
+  // to the list's Tab stop, so the keys still move through the list rather than out of the dialog.
+  // Only a row that has left the page counts: a press elsewhere passes focus through the body on its way.
+  const focusedRow = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (active && stop && !all.some((e) => e.id === stop) && (!document.activeElement || document.activeElement === document.body))
+    const was = focusedRow.current;
+    if (active && was && !was.isConnected && (!document.activeElement || document.activeElement === document.body)) {
+      focusedRow.current = null;
       listRef.current?.querySelector<HTMLElement>('.history-step[tabindex="0"]')?.focus();
+    }
   });
   /** Make one change to History (`run`), saying `done` once it is made or why it could not be. */
   const act = (run: (snap: ProjectSnapshot) => Promise<ApplyResult>, done: string) => {
@@ -2495,8 +2548,8 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
       }
     ).finally(() => (stepping.current = false));
   };
-  const go = (i: number) => {
-    const step = historyStep(all, i);
+  const go = (i: number, run?: HistoryRun) => {
+    const step = run ? runStep(all, run) : historyStep(all, i);
     act((at) => stepHistory(all[i].id, step.direction, step.count, at), step.done);
   };
   // Up and Down move between the rows (Home and End to the newest and oldest), across the day headings; Enter or
@@ -2505,8 +2558,25 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     // A key held down from whatever opened History (Enter on its menu item) repeats onto the row focus starts on:
     // only a fresh press steps.
     if (e.repeat && (e.key === 'Enter' || e.key === ' ')) return e.preventDefault();
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-    const rows = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('.history-step')];
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    // Right opens a run (and moves into it once open), Left closes it, or goes back up to it from a change inside.
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const el = document.activeElement as HTMLElement | null;
+      const key = el?.dataset.run ?? el?.dataset.inRun;
+      const run = key ? runs.find((r) => r.key === key) : undefined;
+      if (!run) return;
+      e.preventDefault();
+      if (e.key === 'ArrowRight') {
+        if (!el?.dataset.run) return;
+        if (!isOpen(run)) return toggle(run, true);
+        return el.closest('li')?.querySelector<HTMLElement>('.history-run-steps .history-step')?.focus();
+      }
+      if (el?.dataset.inRun) return el.closest('li.history-run')?.querySelector<HTMLElement>(':scope > .history-step')?.focus();
+      return toggle(run, false);
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    // The before-all marker is in the arrow order too, under the oldest change, so a jump to it can come back up.
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('.history-step, .history-start')];
     const at = rows.indexOf(document.activeElement as HTMLButtonElement);
     const n = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : e.key === 'ArrowDown' ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1);
     if (!rows[n] || n === at) return;
@@ -2515,46 +2585,119 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   };
   // The rows a step to the aimed row takes, the aimed row among them: down to it from where History stands (it goes
   // too), or up to it through what is undone (it comes back too).
-  const aimed = aim !== null && aim < all.length && !locked ? historyStep(all, aim) : null;
-  const inStep = (i: number) => !!aimed && (aimed.direction === 'undo' ? i >= aim! && i < cursor : i >= cursor && i <= aim!);
-  // Where History stands, and what tells it apart from a change of the same name: when, and what is undone after it.
-  // Non-breaking: a space leading a flex item would collapse against the name.
-  const nowWhere = `${cursor > 0 ? `\u00a0· ${lowerDay(dayAndTime(all[cursor - 1].time))}` : ''}\u00a0· ${cursor === all.length ? 'the latest change' : `${all.length - cursor} newer ${all.length - cursor === 1 ? 'change' : 'changes'} undone`}`;
-  const nowText = `Now at ${cursor === 0 ? 'before these changes' : all[cursor - 1]?.label}${nowWhere}`;
-  // Newest first, under the day they were made.
-  const days: Array<{ key: string; name: string; rows: typeof entries }> = [];
-  for (const row of entries) {
-    const key = dayKey(row.e.time);
+  const aimRun = aim?.key.startsWith('run:') ? runs.find((r) => `run:${r.key}` === aim.key && r.size > 1) : undefined;
+  // A change since folded into a closed run has no row of its own to preview from.
+  const aimIndex = aimRun ? runStep(all, aimRun).index : aim && stopFor(aim.key) === aim.key ? all.findIndex((e) => e.id === aim.key) : -1;
+  const aimed = aimIndex >= 0 && !locked ? historyStep(all, aimIndex) : null;
+  const inStep = (i: number) => !!aimed && (aimed.direction === 'undo' ? i >= aimIndex && i < cursor : i >= cursor && i <= aimIndex);
+  /** The row the keyboard is on, if it shows: the pointer leaving another row hands the preview back to it. */
+  const keyRow = () => listRef.current?.querySelector<HTMLElement>('.history-step:focus-visible')?.dataset.stop;
+  // A row is aimed at by the pointer, or by focus the keyboard moved there: focus put on a row when History opens
+  // marks nothing, so the list opens calm.
+  const aimAt = (el: HTMLElement, key: string) => el.matches(':focus-visible') && setAim({ key, by: 'keys' });
+  // Where History stands: the change by its whole name, then when it was made and what is undone after it.
+  const undoneCount = all.length - cursor;
+  const nowName = cursor === 0 ? null : all[cursor - 1].label;
+  const nowWhere = [
+    cursor > 0 ? dayAndTime(all[cursor - 1].time) : null,
+    cursor === all.length ? (cursor > 0 ? 'the latest change' : null) : cursor === 0 ? `${undoneCount === 1 ? 'the change' : `all ${undoneCount} changes`} undone` : `${undoneCount} newer ${undoneCount === 1 ? 'change' : 'changes'} undone`
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  // Who made a change is said only when someone other than you has made one; a run's chevron, or another's glyph,
+  // takes a slot at the row's start, kept on every row so the names line up.
+  const others = all.some((e) => e.source !== 'user' || !!e.guestName);
+  const slot = others || runs.some((r) => r.size > 1);
+  const whoOf = (e: Entry) => (e.source === 'user' && !e.guestName ? '' : changeBy(e));
+  const span = (r: HistoryRun) => {
+    const a = clock(all[r.from].time);
+    const b = clock(all[r.to].time);
+    return a === b ? a : `${a}–${b}`;
+  };
+  // Newest first, under the day they were made; a run sits under one day.
+  const days: Array<{ key: string; name: string; runs: HistoryRun[] }> = [];
+  for (const run of [...runs].reverse()) {
+    const key = dayKey(all[run.to].time);
     const last = days.at(-1);
-    if (last?.key === key) last.rows.push(row);
-    else days.push({ key, name: dayName(row.e.time), rows: [row] });
+    if (last?.key === key) last.runs.push(run);
+    else days.push({ key, name: dayName(all[run.to].time), runs: [run] });
   }
+  /** One step button: a change (`i`), or a whole run (`run`). `inRun`: a change listed inside its open run. */
+  const stepButton = (i: number, { run, inRun }: { run?: HistoryRun; inRun?: HistoryRun } = {}) => {
+    const e = all[i];
+    const whole = run && run.size > 1 ? run : undefined;
+    const step = whole ? runStep(all, whole) : { ...historyStep(all, i), index: i };
+    const id = whole ? `run:${whole.key}` : e.id;
+    const current = whole ? !isOpen(whole) && whole.to === cursor - 1 : i === cursor - 1;
+    const meta = `history-meta-${id}`;
+    const who = whoOf(e);
+    // Inside an open run, every change is told to the second once any two of them share a minute.
+    const sameMinute = !!inRun && new Set(all.slice(inRun.from, inRun.to + 1).map((n) => clock(n.time))).size < inRun.size;
+    const when = [!e.applied && 'Undone', who, whole ? span(whole) : sameMinute ? clockSeconds(e.time) : clock(e.time)].filter(Boolean).join(' · ');
+    const said = `${whole ? `${whole.size} changes, ${isOpen(whole) ? 'shown below' : 'Right arrow shows each'}, ` : ''}${e.source === 'ai' ? (e.guestName ? `by AI, for ${e.guestName}, a guest` : 'by AI') : e.source === 'system' ? 'from outside the app' : e.guestName ? `by ${e.guestName}, a guest` : 'by you'}, ${whole ? `${fullWhen(all[whole.from].time)} to ${fullWhen(all[whole.to].time)}` : fullWhen(e.time)}${e.applied ? '' : ', undone'}`;
+    return (
+      <button
+        ref={id === tabId && !reviewing ? start : undefined}
+        className="history-step"
+        tabIndex={id === tabId ? 0 : -1}
+        data-autofocus={id === tabId && fresh && !reviewing ? true : undefined}
+        data-run={whole?.key}
+        data-in-run={inRun?.key}
+        aria-label={step.name}
+        aria-describedby={lock ? `${meta} ${noteId}` : meta}
+        aria-current={current ? 'step' : undefined}
+        aria-disabled={locked || undefined}
+        data-stop={id}
+        onFocus={(ev) => ((focusedRow.current = ev.currentTarget), setStop(id), aimAt(ev.currentTarget, id))}
+        onBlur={(ev) => (ev.relatedTarget && (focusedRow.current = null), setAim((a) => (a?.key === id && a.by === 'keys' ? null : a)))}
+        onMouseEnter={() => !locked && setAim({ key: id, by: 'pointer' })}
+        onMouseLeave={() => setAim((a) => (a?.key === id && a.by === 'pointer' ? (keyRow() ? { key: keyRow()!, by: 'keys' } : null) : a))}
+        onClick={() => go(step.index, whole)}
+      >
+        {slot && <span className="history-step-slot">{!whole && !inRun && <ChangeGlyph e={e} />}</span>}
+        <Tooltip label={e.label} skip={untruncated}>
+          <span className="history-step-label ellipsis">{e.label}</span>
+        </Tooltip>
+        {whole && (
+          <span className="history-run-count" aria-hidden="true">
+            ×{whole.size}
+          </span>
+        )}
+        {current && (
+          <span className="badge accent" aria-hidden="true">
+            Current
+          </span>
+        )}
+        <span className="history-step-end" aria-hidden="true">
+          <span className="history-step-when">{when}</span>
+          <span className="step-action">{step.text}</span>
+        </span>
+        <span id={meta} className="sr-only">
+          {said}
+        </span>
+      </button>
+    );
+  };
   const footer = (
     <>
       {/* The button says Undo or Redo; the tooltip says which change that takes back or brings back, or why it can't. */}
-      <Tooltip side="top" state={!snap?.history.canUndo ? 'Nothing to undo' : snap.history.undoLabel ? `Takes back “${snap.history.undoLabel}”` : 'Takes back the last change'}>
+      <Tooltip side="top" state={lock ? lock.text : !snap?.history.canUndo ? 'Nothing to undo' : snap.history.undoLabel ? `Takes back “${snap.history.undoLabel}”` : 'Takes back the last change'}>
         <button className="btn" disabled={!snap?.history.canUndo || locked} onClick={() => (setSaid(null), projectHistory('undo'))}>
           <Undo2 /> Undo
         </button>
       </Tooltip>
-      <Tooltip side="top" state={!snap?.history.canRedo ? 'Nothing to redo' : snap.history.redoLabel ? `Brings back “${snap.history.redoLabel}”` : 'Brings back the last change'}>
+      <Tooltip side="top" state={lock ? lock.text : !snap?.history.canRedo ? 'Nothing to redo' : snap.history.redoLabel ? `Brings back “${snap.history.redoLabel}”` : 'Brings back the last change'}>
         <button className="btn" disabled={!snap?.history.canRedo || locked} onClick={() => (setSaid(null), projectHistory('redo'))}>
           <Redo2 /> Redo
         </button>
       </Tooltip>
-      {/* What a step chosen in the list did, said politely, or why it could not, said as an error: in sight however far
-          the list is scrolled. */}
-      <Tooltip label={said?.text} side="top">
+      {/* What a step chosen in the list did, said politely, in sight however far the list is scrolled. Why one could
+          not be made is said above the list, as a failure. */}
+      <Tooltip label={said && !said.failed ? said.text : undefined} side="top">
         <span className="history-said">
           <span className="ellipsis" role="status">
             {said && !said.failed ? said.text : ''}
           </span>
-          {said?.failed && (
-            <span className="history-said-failed" role="alert">
-              <CircleAlert aria-hidden="true" />
-              <span className="ellipsis">{said.text}</span>
-            </span>
-          )}
         </span>
       </Tooltip>
       <button className="btn" disabled={holding} onClick={() => setState({ modal: null })}>
@@ -2567,28 +2710,32 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
       {active && foot && createPortal(footer, foot)}
       <div className={`history-pinned${scrolled ? ' scrolled' : ''}`}>
         {active && <BlockedStatus block={lock} lifted="You can undo and redo now." />}
-      {lock && (
-          <BlockedNote block={lock} id={noteId} live={false} />
+        {lock && <BlockedNote block={lock} id={noteId} live={false} />}
+        {said?.failed && (
+          <HistoryNote tone="danger" icon={<CircleAlert aria-hidden="true" />}>
+            <span className="history-said-failed">{said.text}</span>
+          </HistoryNote>
         )}
         {entries.length > 0 && (
-          <>
-            <p className="history-intro">
-              {all.length === 1 ? 'Your one change so far.' : `Your last ${all.length} changes, newest first.`}
-              {!lock && ' Choosing one undoes or redoes every change up to it.'}
-            </p>
-            {/* Where History stands, told apart from a change with the same name by when it was made and what is after it. */}
-            <Tooltip label={nowText}>
-              <p className="history-now">
-                <span className="history-now-what">
-                  Now at <strong>{cursor === 0 ? 'before these changes' : all[cursor - 1].label}</strong>
-                </span>
-                <span className="history-now-where">{nowWhere}</span>
-                <button type="button" className="link" hidden={nowSeen} onClick={showNow}>
-                  Show it
-                </button>
+          <div className="history-now">
+            <Tooltip label={nowName ?? undefined} skip={untruncated}>
+              <p ref={nowWhat} className="history-now-what" tabIndex={nowClamped ? 0 : undefined}>
+                {nowName ? (
+                  <>
+                    Now at <strong>{nowName}</strong>
+                  </>
+                ) : (
+                  <strong>Before these changes</strong>
+                )}
               </p>
             </Tooltip>
-          </>
+            <p className="history-now-where">
+              <span>{nowWhere.charAt(0).toUpperCase() + nowWhere.slice(1)}</span>
+              <button type="button" className="history-now-go" hidden={nowSeen} onClick={showNow}>
+                Show current position
+              </button>
+            </p>
+          </div>
         )}
       </div>
       <div className="history-scroll" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
@@ -2608,63 +2755,59 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
             <span>No changes yet. Your edits will appear here as you work.</span>
           </div>
         ) : (
-          <div ref={listRef} className={`history-steps${locked ? ' locked' : ''}`} role="group" aria-label="Changes" onKeyDown={onKeyDown} onPointerDown={() => setFresh(false)}>
+          <span className="sr-only" role="status">
+            {toggled}
+          </span>
+        )}
+        {entries.length > 0 && (
+          <div ref={listRef} className={`history-steps${locked ? ' locked' : ''}${slot ? ' slotted' : ''}`} role="group" aria-label="Changes" onKeyDown={onKeyDown} onPointerDown={() => setFresh(false)}>
             {days.map((day, d) => (
               <section key={day.key} className="history-day" aria-labelledby={`history-day-${day.key}`}>
                 <h3 className="history-day-head" id={`history-day-${day.key}`}>
                   {day.name}
                 </h3>
                 <ol className="history-list">
-                  {day.rows.map(({ e, i }) => {
-                    const step = historyStep(all, i);
-                    const current = i === cursor - 1;
-                    const meta = `history-meta-${e.id}`;
-                    const by = changeBy(e);
+                  {day.runs.map((run) => {
+                    const open = isOpen(run);
+                    const marks = (i: number, key: string) => `${all[i].applied ? '' : 'undone'}${all[i].id === focusId ? ' focus' : ''}${inStep(i) ? ' in-step' : ''}${aimed && aim?.key === key ? ' aim' : ''}`;
+                    if (run.size === 1)
+                      return (
+                        <li key={run.key} ref={run.from === cursor - 1 ? nowRef : undefined} className={marks(run.from, all[run.from].id)}>
+                          {stepButton(run.from)}
+                        </li>
+                      );
+                    const holdsNow = cursor - 1 >= run.from && cursor - 1 <= run.to;
+                    // The whole run is tinted when a step takes all of it; inside an open run each change is marked.
+                    const all_in = inStep(run.from) && inStep(run.to);
                     return (
-                      <li key={e.id} ref={current ? nowRef : undefined} className={`${e.applied ? '' : 'undone'}${e.id === focusId ? ' focus' : ''}${inStep(i) ? ' in-step' : ''}${aimed && i === aim ? ' aim' : ''}`}>
-                        <button
-                          ref={e.id === tabId && !reviewing ? start : undefined}
-                          className="history-step"
-                          tabIndex={e.id === tabId ? 0 : -1}
-                          data-autofocus={e.id === tabId && fresh && !reviewing ? true : undefined}
-                          aria-label={step.name}
-                          aria-describedby={lock ? `${meta} ${noteId}` : meta}
-                          aria-current={current ? 'step' : undefined}
-                          aria-disabled={locked || undefined}
-                          onFocus={() => (setStop(e.id), setAim(i))}
-                          onBlur={() => setAim((a) => (a === i ? null : a))}
-                          onMouseEnter={() => setAim(i)}
-                          onMouseLeave={() => setAim((a) => (a === i ? null : a))}
-                          onClick={() => go(i)}
-                        >
-                          <ChangeGlyph e={e} />
-                          <span className="history-step-text">
-                            <Tooltip label={e.label}>
-                              <span className="grow ellipsis">{e.label}</span>
-                            </Tooltip>
-                            <span className="history-step-meta" aria-hidden="true">
-                              {current && <span className="badge accent">Current</span>}
-                              {!e.applied && <span className="badge">Undone</span>}
-                              <span className="ellipsis">
-                                {by} ·{' '}
-                                <Tooltip label={fullWhen(e.time)}>
-                                  <time dateTime={e.time}>{clock(e.time)}</time>
-                                </Tooltip>
-                              </span>
-                            </span>
-                          </span>
-                          <span className="step-action" aria-hidden="true">
-                            {step.text}
-                          </span>
-                          <span id={meta} className="sr-only">
-                            {`${e.source === 'ai' ? (e.guestName ? `By AI, for ${e.guestName}, a guest` : 'By AI') : e.source === 'system' ? 'From outside the app' : e.guestName ? `By ${e.guestName}, a guest` : 'By you'}, ${fullWhen(e.time)}${e.applied ? '' : ', undone'}`}
-                          </span>
+                      <li key={run.key} ref={holdsNow && !open ? nowRef : undefined} className={`history-run${open ? ' open' : ''} ${marks(run.to, `run:${run.key}`)}${all_in ? '' : ' part'}`}>
+                        <button type="button" className="history-run-toggle" tabIndex={-1} aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} each of the ${run.size} changes`} onClick={(ev) => (toggle(run), ev.currentTarget.parentElement?.querySelector<HTMLElement>(':scope > .history-step')?.focus())}>
+                          <ChevronRight aria-hidden="true" />
                         </button>
+                        {stepButton(run.to, { run })}
+                        {open && (
+                          <ol className="history-run-steps">
+                            {Array.from({ length: run.size }, (_, k) => run.to - k).map((i) => (
+                              <li key={all[i].id} ref={i === cursor - 1 ? nowRef : undefined} className={marks(i, all[i].id)}>
+                                {stepButton(i, { inRun: run })}
+                              </li>
+                            ))}
+                          </ol>
+                        )}
                       </li>
                     );
                   })}
                   {cursor === 0 && d === days.length - 1 && (
-                    <li ref={nowRef} className="history-start" aria-current="step">
+                    <li
+                      ref={startMarker}
+                      className="history-start"
+                      tabIndex={tabId === 'start' ? 0 : -1}
+                      data-autofocus={tabId === 'start' && fresh && !reviewing ? true : undefined}
+                      data-stop="start"
+                      aria-current="step"
+                      onFocus={() => setStop('start')}
+                    >
+                      {slot && <span className="history-step-slot" />}
                       <span className="grow">Before these changes</span>
                       <span className="badge accent">Current</span>
                     </li>

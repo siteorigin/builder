@@ -201,9 +201,12 @@ describe('a REST source', () => {
     expect(reply.ok && reply.records.map((r) => [r.externalId, r.title])).toEqual(people(5).map((p) => [String(p.id), p.fields.fullName]));
     expect(reply.ok && reply.images).toEqual([]);
     expect(reply.fetched).toEqual([]);
-    // A picture a sync would refuse to fetch is said at once.
-    const local = await server((_req, res, origin) => send(res, [{ id: 1, fields: { fullName: 'Ana', avatar: { url: `${origin}/me.png` } } }]));
+    // A picture a sync would refuse to fetch is said at once: one on this computer but not at the source's own origin.
+    const local = await server((_req, res, origin) => send(res, [{ id: 1, fields: { fullName: 'Ana', avatar: { url: `${origin.replace('127.0.0.1', 'localhost')}/me.png` } } }]));
     expect(await run({ adapter: 'rest', config: { url: local.origin }, mapping, fields: { role: 'string' }, mode: 'sample' })).toMatchObject({ ok: false, code: 'image', detail: 'a picture is on this computer or the local network, which a sync never reads' });
+    // One at the source's own origin, on this computer, is its own server's (#3059).
+    const own = await server((_req, res, origin) => send(res, [{ id: 1, fields: { fullName: 'Ana', avatar: { url: `${origin}/me.png` } } }]));
+    expect(await run({ adapter: 'rest', config: { url: own.origin }, mapping, fields: { role: 'string' }, mode: 'sample' })).toMatchObject({ ok: true, images: [], fetched: [] });
   });
 });
 
@@ -219,6 +222,21 @@ describe('a GraphQL source', () => {
     expect(api.seen[0].method).toBe('POST');
     const failed = await run({ adapter: 'graphql', config: { url: api.origin, graphql: '{ broken }' } });
     expect(failed).toMatchObject({ ok: false, code: 'failed', detail: 'the GraphQL server answered with an error: Cannot query field broken' });
+  });
+
+  it('names the operation it runs in a document with several, and sends no operationName without one', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const api = await server((req, res) => {
+      const body = JSON.parse(req.body) as Record<string, unknown>;
+      bodies.push(body);
+      send(res, { data: { people: [{ id: 'a', title: String(body.operationName ?? 'none') }] } });
+    });
+    const graphql = 'query Drafts { drafts { id } }\nquery People { people { id title } }';
+    const named = await run({ adapter: 'graphql', config: { url: api.origin, graphql, operationName: 'People', itemsPath: 'data.people' } });
+    expect(named.ok && named.records).toEqual([{ externalId: 'a', title: 'People' }]);
+    expect(bodies[0]).toEqual({ query: graphql, variables: {}, operationName: 'People' });
+    await run({ adapter: 'graphql', config: { url: api.origin, graphql: '{ people { id title } }' } });
+    expect(bodies[1]).not.toHaveProperty('operationName');
   });
 
   it('reports errors[0].message from an HTTP 400 JSON reply, and keeps a bare 400 or a non-JSON one as the status', async () => {
@@ -600,9 +618,9 @@ describe('Sanity, Strapi and WordPress sources', () => {
       ['1', 'Post 1', '2026-02-01'],
       ['2', 'Post 2', '2026-02-02']
     ]);
-    // A picture on the CMS's own server is read at its whole address (a sync never fetches one from this computer).
+    // A picture on the CMS's own server is read at its whole address, and fetched there when the CMS is on this computer (#3059).
     expect(four.ok && (four.raw as Array<{ cover: { url: string } }>).map((r) => r.cover.url)).toEqual([`${v4.origin}/uploads/p1.png`, `${v4.origin}/uploads/p2.png`]);
-    expect(await run({ adapter: 'strapi', config: { url: v4.origin, resource: 'articles' }, mapping: { featuredImageUrl: 'cover.url' } })).toMatchObject({ ok: false, code: 'image' });
+    expect(await run({ adapter: 'strapi', config: { url: v4.origin, resource: 'articles' }, mapping: { featuredImageUrl: 'cover.url' } })).toMatchObject({ ok: true, fetched: [`${v4.origin}/uploads/p1.png`, `${v4.origin}/uploads/p2.png`] });
     // A field of its own called key never stands in for who a record is.
     const v5 = await server((_req, res) => send(res, { data: [{ id: 4, documentId: 'doc-abc', key: 'its-own', title: 'Hello', cover: { url: 'https://cdn.example/hello.png' } }], meta: { pagination: { page: 1, pageCount: 1 } } }));
     const five = await run({ adapter: 'strapi', config: { url: `${v5.origin}/`, resource: 'articles' }, mapping: { featuredImageUrl: 'cover.url' } });
@@ -1027,6 +1045,30 @@ describe('a source’s settings', () => {
     expect(sourceDocProblem(doc('rest', { url: 'https://a.example', method: 'POST', body: '{"auth":{"password":"${secret:pw}"}}' }))).toBeNull();
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { accessToken: 'abc123def' } }))).toMatch(/must name a secret/);
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'mutation { a }' }))).toMatch(/only ask a query/);
+    // An operation name is a GraphQL name the document defines as a query, never one a comment or string mentions.
+    const two = 'query Drafts { drafts { id } } query People { people { id } }';
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'People' }))).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query People($first: Int) { people { id } }', operationName: 'People' }))).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'Peop' }))).toMatch(/no operation named Peop/);
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '# query Ghost\n{ a(note: "query Ghost") }', operationName: 'Ghost' }))).toMatch(/no operation named Ghost/);
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'two words' }))).toMatch(/not a GraphQL name/);
+    expect(sourceDocProblem(doc('rest', { url: 'https://a.example', operationName: 'People' }))).toMatch(/does not take \(operationName\)/);
+    // Fields named query are no operation, and fragments are none to choose between.
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query Real { query Ghost }', operationName: 'Ghost' }))).toMatch(/no operation named Ghost/);
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ people { ...P } } fragment P on Person { id }' }))).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query($f: In = { a: [1] }) { people(f: $f) { ...P } }\nfragment P on Person { id }' }))).toBeNull();
+    // Several operations need the one run named: the server would refuse to choose.
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two }))).toMatch(/several operations/);
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a } query B { b }', operationName: 'B' }))).toMatch(/nameless operation beside others/);
+    // A description is no operation of its own; names are matched as written.
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ people { ...P } } "The fields" fragment P on Person { id }' }))).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query Drafts { drafts { id } } """People""" query People { people { id } }', operationName: 'People' }))).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'people' }))).toMatch(/no operation named people/);
+    // The operation run declares the cursor, whatever another declares.
+    const paged = { type: 'cursor', param: 'after', cursorPath: 'data.posts.pageInfo.endCursor' };
+    const mixed = 'query A($after: String) { posts(after: $after) { nodes { id } } }\nquery B { posts { nodes { id } } }';
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: mixed, operationName: 'A', pagination: paged }))).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: mixed, operationName: 'B', pagination: paged }))).toMatch(/never declares the cursor variable \$after/);
     // Credentials by the words a name is made of, in lists and as numbers too; an ordinary word that holds one is none.
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { keyword: 'garden', monkey: 'x' } }))).toBeNull();
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { password: ['hunter22'] } }))).toMatch(/must name a secret/);

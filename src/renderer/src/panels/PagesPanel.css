@@ -100,9 +100,9 @@
   .pages-list.finding .page-meta { flex-wrap: wrap; align-items: flex-start; height: auto; }
   .pages-list.finding .page-route { display: block; white-space: normal; overflow-wrap: anywhere; }
   .pages-list.finding :is(.page-route-dir, .page-route-leaf) { display: inline; overflow: visible; max-width: none; direction: ltr; }
-  /* The badge size (11px, 600) on the meta line's 16px. Its amber sits on an opaque ground, so a hovered row's tint
-     cannot thin it. */
-  .page-draft.badge,
+  /* The badge size (11px, 600) on the meta line's 16px. Draft is the neutral badge, on the ink tint, so it sits on any
+     row's ground; Needs review's amber sits on an opaque ground, so a hovered row's tint cannot thin it. */
+  .page-draft.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; }
   .page-review.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; border-radius: var(--r-sm); background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel); }
   .pages-list .page-review.compact svg { width: 11px; height: 11px; color: inherit; }
   /* What matched is set semibold, as the command menu marks it: no underline, so a match never reads as a link. In the
@@ -228,42 +228,105 @@
   .pages-collection-open { margin-top: 2px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--accent-text); }
   .pages-collection-note { margin: 4px 0 0; font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
   /* Ghost buttons start 5px left, so their glyph sits on the text column whether they share a line or wrap under one. */
-  .pages-collection-buttons { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 5px 0 0 -5px; }
+  /* One per line, so a button never changes line under the pointer (the Index settings toggle shortens when open). */
+  .pages-collection-buttons { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 5px 0 0 -5px; }
   .pages-collection-buttons > .btn:not(.btn-ghost) { margin-left: 5px; }
   .pages-collection-toggle, .pages-collection-settings { padding-left: 5px; color: var(--text-2); }
   :is(.pages-collection-toggle, .pages-collection-settings):hover:not(:disabled) { color: var(--text); }
   .pages-collection-settings svg { width: 14px; height: 14px; }
   .pages-collection-buttons.flush { margin-top: 3px; }
   .pages-collection-toggle svg { width: 14px; height: 14px; transition: transform 120ms; }
+  /* What a closed index shows, after its name, in the row's quieter ink. */
+  /* Too long for the line, the value wraps under the name whole, and its dot is clipped as the row's meta line does. */
+  .pages-collection-toggle:has(.pages-collection-toggle-value) { height: auto; min-height: 26px; padding-block: 5px; white-space: normal; text-align: left; }
+  .pages-collection-toggle:has(.pages-collection-toggle-value) svg { align-self: flex-start; margin-top: 1px; }
+  .pages-collection-toggle > .label:has(> .pages-collection-toggle-value) { display: flex; flex-wrap: wrap; margin-left: -11px; clip-path: inset(0 0 0 11px); overflow: visible; white-space: normal; line-height: 16px; }
+  .pages-collection-toggle > .label:has(> .pages-collection-toggle-value) > span { margin-left: 11px; }
+  .pages-collection-toggle-value { position: relative; font-weight: 400; color: var(--text-3); white-space: nowrap; }
+  .pages-collection-toggle-value::before { content: '·'; position: absolute; left: -7px; }
+  .pages-collection-buttons { min-width: 0; }
+  .pages-collection-buttons > .btn { max-width: 100%; }
+  .pages-collection-buttons > .btn:not(.btn-ghost) { max-width: calc(100% - 5px); }
   .pages-collection-toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
   @media (prefers-reduced-motion: reduce) { .pages-collection-toggle svg { transition: none; } }
-  /* The index's settings: what it shows and its two actions, then its fields, then going back to the ready-made cards. */
-  .pages-collection-index { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; padding: 10px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); }
-  .pages-collection-look { margin: 0 0 -6px; font-size: 12px; line-height: 16px; color: var(--text-2); }
-  .pages-collection-look strong { font-weight: 600; color: var(--text); }
-  .pages-collection-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .pages-collection-size .field { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
-  .pages-collection-size .select { width: auto; min-width: 64px; }
-  .pages-collection-layout { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .pages-collection-index .field-hint { line-height: 16px; overflow-wrap: anywhere; }
-  .pages-collection-index .field-hint q { color: var(--text-2); }
+  /* The index's settings: one card under the row, reaching back to the glyph's column so its fields keep the sidebar's
+     width. Four groups, each under a heading in the panel's own 12px/600 (the Inspector's sections, quieter), set off by
+     a hairline: Look (the Layout choice, which says what the index shows, with View index and Design index under it,
+     then the ready-made layout's options), Entries, Visitor browsing, Search & sharing. Inside a group, 10px between
+     settings; a short choice sits beside its label, every such control the same width so the column lines up, and the
+     one that says what the index shows (Layout) takes the card's width. */
+  /* Clipped (not a scroll container, so the held name below still sticks to the list), so that name never leaves it. */
+  .pages-collection-index { --index-pad: 12px; overflow: clip; display: flex; flex-direction: column; min-width: 0; margin: 8px 0 2px -28px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); }
+  .pages-index-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px var(--index-pad); }
+  .pages-index-group + :is(.pages-index-group, .pages-index-foot) { border-top: 1px solid var(--border); }
+  /* The house heading (12/600 --text-2): a weight over the 500 labels under it, and opening its group's hairline. */
+  .pages-index-head { margin: 0; padding: 0; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--text-2); }
+  .pages-index-group > .pages-collection-browse > legend { margin: 0; padding: 0; }
+  /* The collection's own settings, at the card's foot: its fields, groupings and address, which the index draws on. */
+  .pages-index-foot { padding: 4px calc(var(--index-pad) - 5px); }
+  .pages-index-foot .pages-collection-settings { max-width: 100%; padding-left: 5px; }
+  /* The card's name, held at the top of the list while the card runs on under it (scroll-state), so settings deep in a
+     long card still say whose they are. It takes no room: hidden until the card's top has scrolled away. */
+  /* Room under the held name, so a field brought into view by focus is not left beneath it. */
+  .pages-panel > .panel-body:has(.pages-collection-index) { scroll-padding: 52px 0 8px; }
+  .pages-index-context { position: sticky; top: 0; z-index: 1; height: 0; container-type: scroll-state; }
+  /* Read as one phrase, "{name} index", which a long name lets run to two lines before it is cut. */
+  .pages-index-context > span { position: absolute; inset: 0 0 auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding: 6px var(--index-pad); border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; visibility: hidden; }
+  .pages-index-context-name { font-weight: 600; color: var(--text); }
+  .pages-index-context-what { margin-left: 0.3em; color: var(--text-3); }
+  @container scroll-state(stuck: top) {
+    .pages-index-context > span { visibility: visible; box-shadow: var(--shadow-sm); }
+  }
+  .pages-collection-layout { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  /* The lead: the Layout choice, the actions under it and its note, closer to each other than to the rest. */
+  .pages-collection-lead { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .pages-collection-lead .select { width: 100%; }
+  .pages-collection-lead > .field-hint { margin: 0; }
+  /* The index's two actions share a row in equal halves, so neither wraps under the other. */
+  .pages-collection-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .pages-collection-actions > .btn { min-width: 0; }
+  .pages-collection-size .field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(112px, 56%); align-items: center; gap: 4px 8px; }
+  .pages-collection-size .field > :nth-child(n + 3) { grid-column: 1 / -1; }
+  .pages-collection-size .select { width: 100%; min-width: 0; }
+  .pages-collection-index :is(.field-hint, .pages-collection-note) { line-height: 16px; color: var(--text-3); overflow-wrap: anywhere; }
   /* The switch row's hint keeps most of the card's width: the switch needs a gap from it, not the shared 24px. */
   .pages-collection-index .switch-row { gap: 12px; }
+  /* The empty description opens two lines tall, not the four a long field's box takes; it grows as it is written. */
+  .pages-collection-index .field-frame { --field-rows: 2; }
   /* What visitors can do on the index: a switch, then a list of fields to tick for each of filters and sorting. */
   .pages-collection-browse, .pages-collection-checks { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
   .pages-collection-browse > legend { padding: 0; margin-bottom: 4px; font-weight: 600; color: var(--text); }
+  .pages-index-group > .pages-collection-browse { gap: 10px; }
+  /* Floated, the legend is one of the group's rows, under the same gap as the rest. */
+  .pages-index-group > .pages-collection-browse > legend { float: left; width: 100%; }
   .pages-collection-browse > .pages-collection-note { margin-top: -4px; }
-  .pages-collection-checks > legend { padding: 0; margin-bottom: 4px; font-size: 12px; color: var(--text-2); }
+  .pages-collection-checks > legend { padding: 0; margin-bottom: 2px; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--text-2); }
   .pages-collection-checks ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .pages-collection-checks label { display: flex; align-items: center; gap: 8px; min-height: 24px; min-width: 0; cursor: pointer; }
+  /* A short list of one-word parts (what each entry shows) takes two columns. */
+  .pages-collection-checks.paired ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; }
+  /* Top-aligned, so the box keeps to the first line of a name that wraps (its own margin centres it on that line). */
+  .pages-collection-checks label { display: flex; align-items: flex-start; gap: 8px; min-height: 24px; padding-block: 2px; box-sizing: border-box; min-width: 0; cursor: pointer; }
   .pages-collection-checks label > .grow { min-width: 0; overflow-wrap: anywhere; }
+  .pages-collection-checks.paired label > .grow { overflow-wrap: break-word; }
+  .pages-collection-checks > ul + .pages-collection-note { margin-top: -4px; }
+  /* A field held back (the most a list takes is chosen) is drawn unavailable, not left looking live. */
+  .pages-collection-checks label:has(> input:disabled) { color: var(--disabled-ink); cursor: default; }
+  .pages-collection-checks label:has(> input:disabled) .pages-collection-kind { color: var(--disabled-ink); }
   .pages-collection-browse:disabled label { cursor: default; }
-  .pages-collection-kind { flex: none; font-size: 11px; color: var(--text-2); }
-  /* Going back to the ready-made cards is the card's footer, set off by a rule: it is the one action that removes work. */
-  .pages-collection-reset { margin: 0 -10px; padding: 10px 10px 0; border-top: 1px solid var(--border); }
-  .pages-collection-reset .btn { max-width: 100%; height: auto; min-height: 26px; white-space: normal; text-align: left; }
-  /* In a narrow sidebar the open card spans the row from the glyph's column, so its fields keep their width. */
-  @container pages (max-width: 232px) {
-    .pages-collection-index { margin-left: -28px; }
+  .pages-collection-kind { flex: none; font-size: 12px; line-height: 16px; color: var(--text-3); }
+  /* The kind shares the name's baseline (the box keeps to the first line by its own margin). */
+  .pages-collection-checks label:has(> .pages-collection-kind) > :is(.grow, .pages-collection-kind) { align-self: baseline; }
+  /* In a narrow sidebar the card's controls stack under their labels, and the actions under each other. */
+  @container pages (max-width: 246px) {
+    .pages-collection-index { --index-pad: 10px; }
+    /* A ghost button wraps at a word rather than lose letters. */
+    :is(.pages-collection-buttons, .pages-index-foot) > .btn-ghost { height: auto; min-height: 26px; padding-block: 5px; white-space: normal; text-align: left; }
+    :is(.pages-collection-buttons, .pages-index-foot) > .btn-ghost > .label { white-space: normal; line-height: 16px; }
+    :is(.pages-collection-buttons, .pages-index-foot) > .btn-ghost > svg { align-self: flex-start; margin-top: 1px; }
+    /* A filter's kind goes under its name, so the name keeps the width. */
+    .pages-collection-checks label:has(> .pages-collection-kind) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; padding-block: 2px; }
+    .pages-collection-checks label > .pages-collection-kind { grid-column: 2; align-self: start; }
+    .pages-collection-actions, .pages-collection-checks.paired ul { grid-template-columns: minmax(0, 1fr); }
+    .pages-collection-size .field { grid-template-columns: minmax(0, 1fr); }
   }
 }

@@ -3,6 +3,8 @@
  * shared header and footer, each labelled by page, section and field. A replacement is one batch of ordinary edits,
  * reviewed against a dry run first, so it undoes in one step and shows every text and destination it changes.
  */
+import { RSS_HREF } from '@shared/rss-files';
+import { storefrontPath } from '@shared/storefront/routes';
 import type { EditorDestination } from '@shared/api';
 import type { ElementRef, GraphNode, InstanceNode, LinkValue, ListItem, NodeTree, OwnerRef, ProjectState, RichListType, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
@@ -584,6 +586,11 @@ function linkPart(state: ProjectState, link: LinkValue, path: string): Part | nu
       if (!text) return null;
       return { path, kind: 'link', text, blocked: 'This downloads a document from Assets. Choose another document for it in the inspector, or give the document a new file in Assets.' };
     }
+    case 'feed':
+      // Found by the feed's address, which is always the same (#3139).
+      return { path, kind: 'link', text: RSS_HREF, blocked: 'This goes to the site’s RSS feed. Choose another destination for it in the inspector.' };
+    case 'storefront':
+      return { path, kind: 'link', text: storefrontPath(link.target) ?? link.target, blocked: 'This goes to the Shopify storefront. Choose another destination for it in the inspector.' };
     default:
       return null;
   }
@@ -619,6 +626,10 @@ export function describeLink(state: ProjectState, link: unknown): string {
       const name = doc?.kind === 'document' ? [doc.originalName, doc.name].find((t) => typeof t === 'string' && t.trim()) : undefined;
       return doc?.kind === 'document' ? `Download ${name ?? 'a document'}` : 'Missing document';
     }
+    case 'feed':
+      return `RSS feed (${RSS_HREF})`;
+    case 'storefront':
+      return `Shopify storefront (${storefrontPath(link.target) ?? link.target})`;
     default:
       return link.target;
   }

@@ -56,6 +56,22 @@ export const FONT_LIBRARY: readonly LibraryFamily[] = [
 /** A family of the library, by its ID. */
 export const libraryFamily = (id: string): LibraryFamily | undefined => FONT_LIBRARY.find((f) => f.id === id);
 
+/**
+ * Fontsource families in rough order of how widely sites use them, which the font library lists first so a browse
+ * starts on families people know; every other family follows by name. An ID Fontsource no longer lists is skipped.
+ */
+export const FONTSOURCE_POPULAR: readonly string[] = [
+  'inter', 'roboto', 'open-sans', 'montserrat', 'raleway', 'nunito', 'playfair-display', 'merriweather', 'oswald', 'rubik',
+  'work-sans', 'noto-sans', 'dm-sans', 'lora', 'source-sans-3', 'mulish', 'quicksand', 'karla', 'figtree', 'outfit',
+  'manrope', 'plus-jakarta-sans', 'space-grotesk', 'josefin-sans', 'noto-serif', 'roboto-slab', 'libre-franklin', 'cabin',
+  'jost', 'roboto-mono', 'eb-garamond', 'cormorant-garamond', 'crimson-pro', 'libre-baskerville', 'bitter', 'archivo',
+  'fraunces', 'dancing-script', 'caveat', 'comfortaa', 'exo-2', 'red-hat-display', 'urbanist', 'lexend', 'inter-tight',
+  'ibm-plex-sans', 'source-serif-4', 'newsreader', 'sora', 'public-sans', 'nunito-sans', 'hanken-grotesk', 'albert-sans',
+  'league-spartan', 'chivo', 'epilogue', 'bricolage-grotesque', 'instrument-sans', 'schibsted-grotesk', 'onest', 'geist',
+  'roboto-flex', 'kumbh-sans', 'literata', 'alegreya', 'petrona', 'cormorant', 'playfair', 'cinzel', 'big-shoulders-display',
+  'anybody', 'grandstander', 'shantell-sans', 'fira-code', 'jetbrains-mono', 'sometype-mono', 'noto-sans-jp'
+];
+
 /** The words a preview shows when the family has no script of its own. */
 export const LIBRARY_SAMPLE = 'The quick brown fox jumps over the lazy dog';
 
@@ -89,6 +105,30 @@ export const SCRIPT_SAMPLES: Readonly<Record<string, string>> = {
   greek: 'Καλώς ήρθατε στον ιστότοπό μας'
 };
 
+/** Scripts a family covers beside the one it is for: a Japanese family's Latin and Cyrillic, say. */
+export const COMPANION_SCRIPTS: ReadonlySet<string> = new Set(['latin', 'latin-ext', 'cyrillic', 'cyrillic-ext', 'greek', 'greek-ext', 'vietnamese', 'math', 'symbols', 'emoji']);
+
+/**
+ * The script a family is made for when that is not Latin, by Fontsource subset, among those `known` has words for.
+ * Fontsource lists every script a family covers and says nothing of which it is for, so: a Chinese, Japanese or Korean
+ * family is for that script; a family whose name names a script is for it ("Noto Naskh Arabic"); one with no Latin is
+ * for its other script; and one with Latin and a single other script, and none of Cyrillic, Greek or Vietnamese, is for
+ * that script (Heebo, Amiri). A Latin family that also covers Hebrew or Devanagari among others (Open Sans, Noto Sans,
+ * Rubik) is a Latin family.
+ */
+export function familyScript(subsets: readonly string[], family: string, known: (subset: string) => boolean): string | undefined {
+  const others = subsets.filter((s) => !COMPANION_SCRIPTS.has(s) && known(s));
+  if (!others.length) return undefined;
+  const name = family.toLowerCase();
+  const named = others.find((s) => name.includes(s.split('-')[0]));
+  if (named) return named;
+  const cjk = others.find((s) => /^(japanese|korean|chinese-)/.test(s));
+  if (cjk) return cjk;
+  if (!subsets.includes('latin')) return others[0];
+  const wide = subsets.some((s) => /^(cyrillic|greek|vietnamese)/.test(s));
+  return !wide && others.length === 1 ? others[0] : undefined;
+}
+
 /** A family to add from the library: one it ships, or any variable family on Fontsource, by Fontsource ID. */
 export type LibraryFontRef = { source: 'bundled' | 'fontsource'; id: string };
 
@@ -99,6 +139,8 @@ export interface FontsourceListing {
   category: string;
   subsets: string[];
   italic: boolean;
+  /** The weights it draws, lightest first. */
+  weights: number[];
 }
 
 /** A Fontsource ID: lowercase words joined by hyphens. */

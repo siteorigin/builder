@@ -4,7 +4,7 @@
  * pointed elsewhere when an entry goes; pictures and links in entries pointing at things that exist.
  */
 import { redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
-import type { Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntryImport, EntrySeo, GalleryItem, GraphNode, LinkValue, ListFieldCellSchema, ListFieldSchema, ListItem, NodeTree, ProjectState, ReferenceFieldSchema, RichText, ScalarPropSchema, SiteRedirect } from '@shared/types';
+import type { ArchiveSort, Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntryImport, EntrySeo, GalleryItem, GraphNode, LinkValue, ListFieldCellSchema, ListFieldSchema, ListItem, NodeTree, ProjectState, ReferenceFieldSchema, RichText, ScalarPropSchema, SiteRedirect } from '@shared/types';
 import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, LIST_FIELD_CELL_TYPES, MAX_GALLERY_PHOTOS, MAX_LIST_FIELD_ROWS, RSS_CONTENTS, SCHEMA_VERSION, conditionRef, isEntryBinding, isImportedFile } from '@shared/types';
 import type { Op } from '@shared/ops';
 import {
@@ -38,6 +38,7 @@ import { cellFills, cellFitProblem, entryListField, listBindingMap } from '@shar
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
 import { RECORD_CARD_FACTS, chosenCardFields } from '@shared/entry-feed';
 import { archivePresetProblem, type ArchivePreset } from '@shared/archive-presets';
+import { archiveSortOf, archiveSortProblem } from '@shared/archive-sort';
 import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredData } from '@shared/entry-structured-data';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { addressSlug, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
@@ -745,6 +746,15 @@ function browseOf(settings: CollectionDoc, input: CollectionBrowse): CollectionB
   return storedBrowse({ ...settings, browse: input });
 }
 
+/** The sort a collection's index lists its entries by, as given, checked against the fields it has. */
+function archiveSortFrom(settings: CollectionDoc, input: ArchiveSort): ArchiveSort {
+  if (!browseSortKind(settings, input.field)) {
+    const label = entryFieldSchema({ settings }, input.field) ? `“${entryFieldLabel({ settings }, input.field)}”` : `"${input.field.slice(0, 80)}"`;
+    fail(`The ${settings.name} index can be sorted by title, publishedAt, or a text, number or date field (field.<name>), and ${label} is none of those.`);
+  }
+  return { field: input.field, direction: input.direction };
+}
+
 /** Sets or removes what a collection's entries are for search engines (shared/entry-structured-data.ts), checked against its fields. */
 function setStructuredData(settings: CollectionDoc, input: unknown) {
   const c = checkCollectionStructuredData(input, settings.fields);
@@ -825,6 +835,7 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   if (typeof op.rss === 'boolean') settings.rss = op.rss;
   if (op.rssContent === 'full') settings.rssContent = op.rssContent;
   if (op.browse) setBrowse(settings, browseOf(settings, op.browse));
+  if (op.archiveSort) settings.archiveSort = archiveSortFrom(settings, op.archiveSort);
   if (op.structuredData) setStructuredData(settings, op.structuredData);
   if (op.cardFields) settings.cardFields = cardFieldsOf(settings, op.cardFields);
   if (op.language !== undefined) setCollectionLanguage(settings, op.language);
@@ -1013,6 +1024,8 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     settleTermLinks(state, c.settings.id);
     // A filter or sort whose field has gone, or no longer gives that control, goes with it.
     if (op.browse === undefined && c.settings.browse !== undefined) setBrowse(c.settings, storedBrowse(c.settings));
+    // And the index's sort, which goes back to the collection's own order.
+    if (op.archiveSort === undefined && c.settings.archiveSort !== undefined && !archiveSortOf(c.settings)) delete c.settings.archiveSort;
     // So does a fact read from such a field: it is read from nothing, and the type stays.
     if (op.structuredData === undefined && c.settings.structuredData !== undefined) {
       const kept = prunedStructuredData(c.settings.structuredData, fields);
@@ -1020,6 +1033,9 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
       else delete c.settings.structuredData;
     }
   }
+  // Checked against the fields it has once the rest of the change is made.
+  if (op.archiveSort === null) delete c.settings.archiveSort;
+  else if (op.archiveSort !== undefined) c.settings.archiveSort = archiveSortFrom(c.settings, op.archiveSort);
   if (op.structuredData === null) delete c.settings.structuredData;
   else if (op.structuredData !== undefined) setStructuredData(c.settings, op.structuredData);
   // Likewise its choice of card facts, once its kind and fields are what the change makes them.
@@ -2089,6 +2105,8 @@ function collectionSettingProblem(s: CollectionDoc): string | null {
   if (cards) return cards;
   const preset = archivePresetProblem(s.archivePreset);
   if (preset) return preset;
+  const sort = archiveSortProblem(s);
+  if (sort) return sort;
   return browseProblem(s, (k) => `"${k.slice(0, 80)}"`);
 }
 

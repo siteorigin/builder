@@ -5,6 +5,8 @@
  * light, the brand sky in dark) is the only accent: selection, focus, the selected row and the primary action.
  * Other hues carry meaning only, always with an icon and words: green = shared header/footer, amber = site-wide,
  * plum = component definition, red = danger. AI has no hue of its own (it uses the accent and the Sparkles icon).
+ * A plain status (Draft, Published, Read-only) is the neutral badge, never a hue: it says what something is, not
+ * that anything needs care, and it sits on any ground, the selected row's tint included.
  * The canvas stays neutral so the user's website keeps its own colours.
  *
  * Contrast floors (WCAG 2.2): every text token is at least 4.5:1 on --panel, --panel-2 and --raised in its
@@ -13,9 +15,11 @@
  * Shape: --r-sm 6px (controls, rows, chips and badges), --r-md 10px (cards, menus, popovers, toasts),
  * --r-lg 14px (dialogs). Only things that are round by nature stay round: switches, dots, avatars, spinners.
  * States are drawn, never faded: an unavailable control takes the neutral --disabled-fill, a --border-strong
- * edge (none on ghost and icon buttons) and --disabled-ink, whatever its variant, so it never keeps an action's
- * colour; a selected option takes the raised face; an invalid field takes a red edge plus an error line that
- * starts with the alert glyph.
+ * edge and --disabled-ink, whatever its variant, so it never keeps an action's colour. Ghost and icon buttons,
+ * which have no face at rest, take --disabled-ink alone on no fill: a tile on them is what pressed, hover and an
+ * open menu look like, so an unavailable one never takes one. A selected option or pressed toggle takes the raised
+ * face with the --border-control ring; an invalid field takes a red edge plus an error line that starts with the
+ * alert glyph.
  * --disabled-ink is the one text token under 4.5:1, by design: inactive controls are exempt (WCAG 1.4.3), so it
  * holds 3:1 on its surface and fill and stays visibly quieter than --text-3. Nested options (a segmented
  * control's) take --r-xs so their corners stay concentric with the --r-sm tray.
@@ -106,6 +110,7 @@
     --red-ink: #b02e28;
     /* Labels and icons of unavailable controls: quieter than --text-3, 3:1 or better on their surface and fill. */
     --disabled-ink: #76819a;
+    --disabled-ink-tinted: var(--disabled-ink);
     --disabled-fill: rgb(28 39 66 / 0.06);
     /* The app mark's tile when it is a control's own face (the toolbar's home button): the app icon's white easing to
        its cool floor and its faint edge (src/shared/app-icon.ts ICON_COLORS, TILE_FILL), and the shade it takes
@@ -119,8 +124,11 @@
     --track: rgb(28 39 66 / 0.08);
     /* A segmented control (primitives.css .segmented): its tray, opaque so it reads the same on any surface, and the
        chosen option's face. The tray's border is the control's 3:1 edge; the face stands out of the tray by its step
-       alone, with no ring of its own, so the tray sits as dark as it can while --disabled-ink holds 3:1 on it. */
+       alone, with no ring of its own, so the tray sits as dark as it can while --disabled-ink holds 3:1 on it. The
+       toolbar's trays ring the chosen option (Toolbar.css) and sit a step lighter, so the --border-control ring holds 3:1
+       against them (3.02:1): a darker tray, or a lighter --border-control, breaks it. */
     --seg-tray: #dfe3ea;
+    --seg-tray-ringed: #e4e8ee;
     --seg-face: #ffffff;
     --plum: #6a45c8;
     --plum-soft: rgb(106 69 200 / 0.1);
@@ -197,6 +205,9 @@
     --red-soft: rgb(255 138 130 / 0.13);
     --red-ink: #ff8a82;
     --disabled-ink: #6b768c;
+    /* An unavailable glyph on a hovered, open or tinted row (no fill of its own behind it): a step lighter, so it still
+       holds 3:1 on the row's tint over --raised. Rows set --disabled-ink to it themselves. */
+    --disabled-ink-tinted: #818ca0;
     /* Sunken, like the track: an unavailable control sits back rather than lifting off the panel. */
     --disabled-fill: rgb(0 0 0 / 0.22);
     /* A step off pure white, so the mark does not outshine the rest of a dark bar; its edge and shades stay dark, as
@@ -210,6 +221,8 @@
     --track: rgb(0 0 0 / 0.28);
     /* Sunk further than --track, and a face a step above --raised, so the chosen option stands clear of its tray. */
     --seg-tray: rgb(0 0 0 / 0.4);
+    /* The ring already holds 4.6:1 against the dark tray. */
+    --seg-tray-ringed: var(--seg-tray);
     --seg-face: #353e4e;
     --plum: #b59bff;
     --plum-soft: rgb(181 155 255 / 0.14);

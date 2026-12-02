@@ -6,7 +6,7 @@
  */
 import type { EditorDestination, ProjectSettingsField, SiteDetailsField, SiteSettingsGroup, SiteSettingsSection } from '@shared/api';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
-import { runsOnNode } from '@shared/deploy-target';
+import { choosesDeployTarget, runsOnNode } from '@shared/deploy-target';
 import { SITE_SETTINGS_GROUP_LIST, SITE_SETTINGS_SECTION_NAMES, siteSettingsGroupOf } from '@shared/site-settings';
 import { getState, setState, toast, useStore, type State } from '../store';
 import { openSection } from './open-section';
@@ -20,6 +20,8 @@ export const SITE_SETTINGS_GROUPS = SITE_SETTINGS_GROUP_LIST;
 export const SITE_DETAILS_CONTROLS: Record<SiteDetailsField, string> = {
   name: '#site-name',
   description: '#site-description',
+  // The first of the name fields for the site's other languages.
+  siteText: '[id^="site-name-"]',
   baseUrl: '#site-public-url',
   language: 'input.ss-lang',
   // The chosen direction: the radio group's one tab stop.
@@ -61,7 +63,8 @@ export const PROJECT_SETTINGS_CONTROLS: Record<ProjectSettingsField, string | st
   description: '#project-summary',
   notes: '#project-notes',
   handover: '#project-handover',
-  contentMode: ['#project-content-mode:not(:disabled)', '#project-content-mode-row']
+  contentMode: ['#project-content-mode:not(:disabled)', '#project-content-mode-row'],
+  publishPostsLive: ['#project-publish-posts-live:not(:disabled)', '#project-publish-posts-live-row']
 };
 
 /** The control Deployment is reached by: the chosen Site type's option, the radio group's one tab stop. */
@@ -85,14 +88,17 @@ function refusal(s: Pick<State, 'snapshot' | 'remote'>, group: SiteSettingsGroup
 }
 
 /**
- * Whether Site settings shows `section` now: API endpoints with Developer mode on, Deployment then or for a site built as
- * a Node.js server, neither for a guest in someone else's project (the host's own); every other section always.
+ * Whether Site settings shows `section` now: API endpoints with Developer mode on, Deployment then, for a site built as
+ * a Node.js server or for one connected to a Shopify store, neither (nor Shopify) for a guest in someone else's project
+ * (the host's own); every other section always.
  */
 export function siteSectionShown(section: SiteSettingsSection, s: Pick<State, 'remote' | 'settings' | 'snapshot'> = getState()): boolean {
+  // The store is tested and its tokens kept on the project's own computer (#3218), so a guest never has it.
+  if (section === 'site-shopify') return s.remote.phase !== 'admitted';
   if (section !== 'site-deployment' && section !== 'site-endpoints') return true;
   if (s.remote.phase === 'admitted') return false;
   if (s.settings?.developerMode) return true;
-  return section === 'site-deployment' && !!s.snapshot && runsOnNode(s.snapshot.state.site);
+  return section === 'site-deployment' && !!s.snapshot && (runsOnNode(s.snapshot.state.site) || choosesDeployTarget(s.snapshot.state.site, false));
 }
 
 /**

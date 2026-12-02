@@ -9,10 +9,10 @@
  */
 import { parse as parseModule, Parser } from 'acorn';
 import { tsPlugin } from '@sveltejs/acorn-typescript';
-import { parse } from 'svelte/compiler';
+import { svelteCompiler } from '../lazy-packages';
 import { endpointAnswers, endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, type EndpointFile, type EndpointLanguage } from '@shared/endpoints';
 import { variablesRead } from '@shared/endpoint-reads';
-import { ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, MAX_ENV_NAMES, readEnvNames } from '@shared/endpoint-env';
+import { ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, isPublicEnvName, MAX_ENV_NAMES, readEnvNames } from '@shared/endpoint-env';
 import type { EndpointMediaType, EndpointSyntax, EndpointTestCheck, EndpointTestRequest, EndpointTestResult, EndpointToolHost, EndpointWriteResult, JsonKind } from '@agent/endpoint-tools';
 import { endpointHash, endpointInventory, endpointRefusal, listEndpoints, readEndpoint, routeTaken } from './endpoints';
 import { declarationsManaged, readEndpointEnvironment } from './endpoint-env';
@@ -57,10 +57,12 @@ export interface EndpointDiagnostic {
 
 /**
  * What the Endpoints editor marks in an endpoint's text as it is typed (#3050): the syntax error that stops it parsing,
- * or else each variable a static named import from `$app/env/private` reads that `declared` (the names the project
- * declares, when the panel manages its declarations; null when it does not, or they are not known) leaves out, which
- * SvelteKit refuses as it builds the endpoint. The text is parsed as a module of its own, by acorn (with TypeScript for
- * a `.ts` endpoint); nothing is run or resolved.
+ * or else each variable a static named import from `$app/env/private` or `$app/env/public` reads that `declared` (the
+ * names the project declares, when the panel manages its declarations; null when it does not, or they are not known)
+ * leaves out of that module, which SvelteKit refuses as it builds the endpoint: one never declared, or one declared in
+ * the other module (#3041), a name starting with PUBLIC_ being public and every other private; and, whoever declares
+ * them, a default import of either, which has none. The text is parsed as
+ * a module of its own, by acorn (with TypeScript for a `.ts` endpoint); nothing is run or resolved.
  */
 export function endpointDiagnostics(language: EndpointLanguage, text: string, declared: readonly string[] | null): EndpointDiagnostic[] {
   type Node = { type?: string; loc?: { start: { line: number; column: number } }; importKind?: string; source?: { value?: unknown }; specifiers?: Node[]; imported?: { name?: unknown; value?: unknown } };
@@ -73,16 +75,23 @@ export function endpointDiagnostics(language: EndpointLanguage, text: string, de
     const why = (e instanceof Error ? e.message : String(e)).split('\n')[0].replace(/\s*\(\d+:\d+\)$/, '');
     return [{ message: why || 'This code does not parse', line: typeof loc?.line === 'number' ? loc.line : 1, column: typeof loc?.column === 'number' ? loc.column : 0, severity: 'error' }];
   }
-  if (!declared) return [];
-  const known = new Set(declared);
+  const known = declared && new Set(declared);
   const found: EndpointDiagnostic[] = [];
   for (const n of body) {
-    if (n.type !== 'ImportDeclaration' || n.importKind === 'type' || n.source?.value !== '$app/env/private') continue;
+    const from = n.source?.value;
+    if (n.type !== 'ImportDeclaration' || n.importKind === 'type' || (from !== '$app/env/private' && from !== '$app/env/public')) continue;
+    const wantsPublic = from === '$app/env/public';
     for (const s of n.specifiers ?? []) {
-      if (s.type !== 'ImportSpecifier' || s.importKind === 'type' || !s.loc) continue;
-      const name = String(s.imported?.name ?? s.imported?.value ?? '');
-      if (!name || known.has(name)) continue;
-      found.push({ message: `${name} is not a declared environment variable, so the endpoint can’t read it: add it under Environment variables below, or check its spelling.`, line: s.loc.start.line, column: s.loc.start.column, severity: 'error' });
+      if ((s.type !== 'ImportSpecifier' && s.type !== 'ImportDefaultSpecifier') || s.importKind === 'type' || !s.loc) continue;
+      const name = s.type === 'ImportDefaultSpecifier' ? 'default' : String(s.imported?.name ?? s.imported?.value ?? '');
+      if (!name) continue;
+      const at = { line: s.loc.start.line, column: s.loc.start.column, severity: 'error' as const };
+      // Each variable is a named export of its own, whoever declares them: the module has no default one.
+      if (name === 'default') found.push({ message: `${from} has no default export: import each variable by its name, as in import { ${wantsPublic ? 'PUBLIC_MAP_KEY' : 'CRM_KEY'} } from '${from}'.`, ...at });
+      else if (!known) continue;
+      else if (!known.has(name)) found.push({ message: `${name} is not a declared environment variable, so the endpoint can’t read it: add it under Environment variables below, or check its spelling.`, ...at });
+      else if (isPublicEnvName(name) !== wantsPublic)
+        found.push({ message: wantsPublic ? `${name} is a private variable, which $app/env/public doesn’t have: import it from $app/env/private.` : `${name} is a public variable, which $app/env/private doesn’t have: import it from $app/env/public.`, ...at });
     }
   }
   return found;
@@ -104,7 +113,7 @@ export function endpointSyntax(language: EndpointLanguage, text: string): Endpoi
       const line = text.slice(0, close.index).split('\n').length;
       return { ok: false, message: `Line ${line}: write </script as <\\/script, which means the same in a string or a pattern.`, line };
     }
-    const script = parse(`${scriptOpen(language)}${text}</script>`, { modern: true }).module;
+    const script = svelteCompiler().parse(`${scriptOpen(language)}${text}</script>`, { modern: true }).module;
     return { ok: true, reads: variablesRead(script?.content) };
   } catch (e) {
     // Acorn's own position: line from 1, column from 0.
@@ -132,7 +141,7 @@ export function endpointPrerenders(language: EndpointLanguage, text: string): bo
     if (language === 'js') body = parseModule(text, { ecmaVersion: 'latest', sourceType: 'module' }).body;
     else {
       if (/<\/script/i.test(text)) return false;
-      body = (parse(`${scriptOpen(language)}${text}</script>`, { modern: true }).module?.content as { body?: unknown[] } | undefined)?.body ?? [];
+      body = (svelteCompiler().parse(`${scriptOpen(language)}${text}</script>`, { modern: true }).module?.content as { body?: unknown[] } | undefined)?.body ?? [];
     }
   } catch {
     return false;

@@ -478,7 +478,7 @@ assert.equal(backdated.ok, true, `the post is backdated: ${backdated.error?.mess
 // Two posts to a page, set in the collection's index settings in Pages.
 await openRail('Pages');
 await win.getByRole('button', { name: 'Index settings of Posts' }).click();
-await win.getByRole('group', { name: 'Posts index' }).getByLabel('Entries per page').selectOption('2');
+await win.getByRole('group', { name: 'Posts index' }).getByLabel('Per page').selectOption('2');
 await eventually(async () => assert.equal((await win.evaluate(() => window.builder.project.snapshot())).state.collections.posts.settings.pageSize, 2, 'the page size set in Pages is saved'), 10000);
 
 /** The published posts as a built website has them, wherever it was built (`root`, served under `base`). */

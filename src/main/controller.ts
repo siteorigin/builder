@@ -10,13 +10,13 @@ import { constants as fsConstants, existsSync, mkdtempSync, promises as fs, read
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import { handoverPublicationOf } from '@shared/handover-note';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
-import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
+import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
@@ -56,7 +56,7 @@ import { answersUnavailable, CLOUDFLARE_PASSWORD_COST, holdingMode, holdingNoind
 import { answerMaintenanceOnNode, answerMaintenanceOnWorker, builtAppDir, MaintenanceBuildError, unansweredMaintenance } from './maintenance';
 import { firstScriptFile, PASSWORD_CONFIG_FILE, PasswordBuildError, protectNodeServer, SESSION_COOKIE, SESSION_SECONDS, sessionValue, unlockedAddress } from './password-gate';
 import { PAGES_GATE_FILE, PAGES_SERVER_FILES, protectPagesSite, protectWorkerSite, rewriteRule } from './password-gate-worker';
-import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, writeHandoverPublication, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, nameExportedProject, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, sourcePathKept, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, writeHandoverPublication, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, nameExportedProject, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, sourcePathKept, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerEnvNames, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, readState, stateToDocs, type DamagedFile } from './project/documents';
@@ -65,6 +65,7 @@ import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSION
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
+import { linkedValue } from './sources/secrets';
 import { gitClient, remoteGitClient } from './git/process';
 import { approveEndpoint, GitError, MIN_REMOTE_TOKEN, type GitRepository, type Oid } from './git/protocol';
 import { opaqueOk, readRemoteState, receiptOk, RemoteStateError, writeRemoteState, type DeploymentStatus, type PushPublicationResult, type RemoteBinding, type RemoteFailure, type RemoteResult, type RemoteState } from './remote/binding';
@@ -105,6 +106,7 @@ import {
   type HostingEnvVariable,
   type HostingPublishMode,
   type HostingSetEnvResult,
+  type HostingRemoveEnvResult,
   type HostingTargetKind,
   CLOUDFLARE_TOKEN_TEMPLATE_URL,
   NETLIFY_AUTHORIZED_APPS_URL,
@@ -152,6 +154,7 @@ import {
   type HostingSitesResult,
   type HostingStage,
   type HostingStatusResult,
+  ENV_VALUE_WARNING_TEXT,
   WEB_SERVER_DEFAULT_PORTS,
   WEB_SERVER_BROWSE_MAX,
   WEB_SERVER_FINGERPRINT_RE,
@@ -178,7 +181,7 @@ import { redactSecrets } from './sources/redact';
 import { sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from './sources/sync';
 import { keptSyncResult, readSourceSyncStatus, SOURCE_SYNC_FILE, withSyncResult, writeSourceSyncStatus } from './sources/sync-status';
 import { createAgentSources } from './sources/agent';
-import { holdsSecretValue, sourceFingerprint } from '@shared/sources';
+import { holdsSecretValue, isSecretName, MIN_SECRET_LENGTH, sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
 import { createAgentEndpoints, staticExportEndpoints } from './project/agent-endpoints';
@@ -245,10 +248,13 @@ import { fitNotePlace, NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type GuestNotes, type Live
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, endpointDigests, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
-import { changeEndpointVariable, LocalEnvReferenceError, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, type EnvChange } from './project/endpoint-env';
+import { envValueWarning } from './project/env-value-warning';
+import { changeEndpointVariable, LocalEnvReferenceError, localEnvOverride, publicEnvAlias, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, readLocalEnvValues, readPublicEnvValues, type EnvChange } from './project/endpoint-env';
+import { listShopifyCatalogue } from './shopify-catalogue';
+import { sameValue } from '@shared/same';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
-import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, type EndpointEnvironment } from '@shared/endpoint-env';
+import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envLinkProblem, envNameProblem, envValueProblem, isPublicEnvName, type EndpointEnvironment, type EndpointVariableChange, type PublicEnvResult } from '@shared/endpoint-env';
 import { defaultAssetName } from '@shared/asset-name';
 import { newId } from '@shared/ids';
 import { MAX_PACKAGE_BYTES, packageFileName, type ComponentPackage } from '@shared/component-package';
@@ -259,7 +265,16 @@ import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, re
 import { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
 import { BRIEF_FILE } from '@shared/brief';
 import { TASKS_FILE } from '@shared/tasks';
+import { failureCheck, isShopifyOp, SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV, shopifyDeliveryStop, type ShopifyChange, type ShopifyCheck, type ShopifyEndpointsChange, type ShopifySaved, type ShopifyStatus, type ShopifyTestOutcome } from '@shared/shopify-setup';
+import { isShopifyConnection, type ShopifyConnection } from '@shared/shopify/connection';
+import { createStorefrontClient } from '@shared/shopify/client';
+import { isShopifyGid } from '@shared/shopify/gid';
+import { StorefrontError } from '@shared/shopify/transport';
+import { draftShopifyConnection, testShopifyConnection } from './shopify-connect';
+import { installShopifyEndpoints, removeShopifyEndpoints, setShopifyEndpointsStore, setShopifyPrivateToken, shopifyEndpointsState } from './project/shopify-endpoints';
+import { isShopifyBinding } from '@engine/shopify-bindings';
 import { perf, perfNow, serializedSize, timed } from './perf';
+import { svelteCompiler } from './lazy-packages';
 import { trace, traced } from './trace';
 import { pagePerformance, unmeasuredPage, cacheFinding, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
 import { exportCachePolicies, immutableFiles, staticHostOf } from './cache-policy';
@@ -607,6 +622,12 @@ interface DeployRun {
 }
 
 /** What a publish says when the website it staged has another Public URL than the one it was asked with (#2641). */
+/** What a static website's export says of the public variables it was built without (#3041). */
+export function publicEnvMissingNote(names: readonly string[], again: 'export' | 'publish'): string {
+  const one = names.length === 1;
+  const list = one ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${list} ${one ? 'has' : 'have'} no value in .env on this computer, so the website was built without ${one ? 'it' : 'them'}: the site’s code reads nothing there. Set ${one ? 'it' : 'them'} in API endpoints, then ${again} again.`;
+}
 const PUBLIC_URL_CHANGED = 'The Public URL changed before the website was built, so nothing was published. Check it, then publish again.';
 
 /** Why a website set to run as a server is not published as a static site (#2492, #2522). */
@@ -2468,6 +2489,15 @@ export class Controller {
     return r.ok ? { ok: true } : { ok: false, message: r.error?.message ?? 'Content mode could not be changed.' };
   }
 
+  /** Turn on or off updating the live site when publishing posts (#3069) for the project `opening` names, never another opened since. */
+  async setPublishPostsLive(opening: unknown, on: unknown): Promise<{ ok: boolean; message?: string }> {
+    const s = this.session;
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'The project was closed, so nothing was changed.' };
+    if (typeof on !== 'boolean') return { ok: false, message: 'That setting can only be on or off.' };
+    const r = await s.setPublishPostsLive(on);
+    return r.ok ? { ok: true } : { ok: false, message: r.error?.message ?? 'The setting could not be changed.' };
+  }
+
   /** Both versions of a file in conflict, for the author to compare before choosing. */
   async compareConflict(path: string): Promise<{ ok: boolean; builder?: FileText; disk?: FileText; attempted?: FileText; message?: string }> {
     const s = this.session;
@@ -2766,6 +2796,37 @@ export class Controller {
   /** Start (or restart) the preview. Calls run one at a time, so overlapping retries never leave a second worker running. */
   startRuntime(): Promise<void> {
     return this.enqueue(() => this.startRuntimeNow());
+  }
+
+  /**
+   * Start the preview again (Try again), or, given the `attempt` a start under way reported, restart that start now
+   * (a slow start's Restart, #3264): it is ended at once rather than waited for, its replacement queued first so nothing
+   * runs between them, and the canvas is told the preview is starting throughout, never paused in between. A click
+   * meant for a start since ended or replaced, or one being restarted already, changes nothing.
+   */
+  retryPreview(attempt?: unknown): Promise<void> {
+    if (attempt === undefined) return this.startRuntime();
+    const dev = this.dev;
+    const session = this.session;
+    const s = dev?.status;
+    if (!dev || !session || s?.state !== 'starting' || s.attempt === undefined || s.attempt !== attempt || dev === this.stoppingDev) return Promise.resolve();
+    trace('preview', `restarting start ${s.attempt} at the author's request`);
+    this.resuming++;
+    this.stoppingDev = dev;
+    // The card leaves the start being ended at once: its steps, and its Restart.
+    this.send('runtime:status', this.runtimeStatus());
+    // Preview work queued before the click (a reinstall, say) runs first; one that has replaced the server already
+    // leaves that server be.
+    const next = this.enqueue(async () => {
+      if (this.session !== session || (this.dev && this.dev !== dev)) return;
+      await this.startRuntimeNow();
+    });
+    void dev.stop();
+    return next.finally(() => {
+      if (this.stoppingDev === dev && this.dev !== dev) this.stoppingDev = null;
+      // A restart that ended without a server (another project opened, nobody to see it) says where the preview is.
+      if (--this.resuming === 0 && !this.dev && this.session === session) this.send('runtime:status', this.runtimeStatus());
+    });
   }
 
   /** Preview work runs one task at a time; closing waits for the task under way. */
@@ -3596,9 +3657,14 @@ export class Controller {
   private putAwayFailed(session: ProjectSession) {
     const failed = this.dev;
     if (!failed) return;
-    const shown = this.runtimeStatus();
+    const said = this.runtimeStatus();
     void this.enqueue(async () => {
+      // Kept as it is once its details are whole: what a process that has just exited still had to say comes after.
+      await failed.diagnosed;
       if (this.session !== session || this.dev !== failed || !this.previewUnseen()) return;
+      // Its failure with those details, or as it was said if the server has been stopped meanwhile (a lost lock).
+      const now = this.runtimeStatus();
+      const shown = now.state === 'error' ? now : said;
       await this.stopPreview();
       // Told to a window that has come up meanwhile too: the server's own word as it stopped was that it was idle.
       if (this.session === session && !this.dev && !this.pendingStatus) this.status(shown);
@@ -4221,6 +4287,10 @@ export class Controller {
     // So does a source being synced: its worker is ended, and a reply already in nothing lands.
     for (const sync of this.sourceSyncs) sync.abort();
     this.sourceSyncs.clear();
+    // And a Shopify store being tested or read (#3218); a demo website allowed was for this opening alone.
+    for (const run of this.shopifyRuns) run.abort();
+    this.shopifyRuns.clear();
+    this.shopifyDemoFor = null;
     stopSourceSyncs();
     // Workspace state belongs to the project it was saved in: accept no more of it, and write it before the lock goes.
     this.workspaceKey = null;
@@ -4415,6 +4485,9 @@ export class Controller {
       manifest.projectId = projectId;
       manifest.name = name;
       manifest.workingCopyName = name;
+      // Whether the writer's Publish updates the live site (#3069) was the first client's choice: a fresh site's host,
+      // once one is connected, publishes from the writer only when its author turns that on.
+      if (opts.mode === 'fresh') delete manifest.publishPostsLive;
       manifest.createdAt = new Date().toISOString();
       await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
       await replaceEmptyFolder(tmp, dest, () => {
@@ -4589,6 +4662,9 @@ export class Controller {
     // A source's settings are saved only once they have been tested against what the source has (saveSource).
     if (batch.operations.some((o) => (o as { type?: unknown })?.type === 'source.upsert'))
       return { ok: false, revision: session.revision, error: { code: 'INVALID_ARGUMENT', message: 'A source’s settings are saved from Connect external source, which tests them first.', recoverable: true } };
+    // So is the site's Shopify connection, and a product or collection chosen again from its store (#3218).
+    if (batch.operations.some((o) => !!o && typeof o === 'object' && isShopifyOp(o as EditOperation)))
+      return { ok: false, revision: session.revision, error: { code: 'INVALID_ARGUMENT', message: 'The site’s Shopify connection is changed in Site settings > Shopify, which tests the store first.', recoverable: true } };
     // An edit belongs to the project it was made in: one closing, closed or switched meanwhile never receives it.
     if (this.session !== session || this.closing) return { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false } };
     return written(session, session.apply(batch, { label: opts.label ?? batchLabel(batch) ?? 'Edit', coalesceKey: opts.coalesceKey, ...(opts.steps ? { steps: opts.steps } : {}), source: 'user', codeAllowed }));
@@ -5210,11 +5286,11 @@ export class Controller {
   }
 
   /** The files of a font library family to preview it with, and the words to show (#1916). */
-  async fontLibraryPreview(ref: LibraryFontRef, text = ''): Promise<{ ok: true; files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string }>; sample: string } | { ok: false; message: string }> {
+  async fontLibraryPreview(ref: LibraryFontRef, text = ''): Promise<{ ok: true; files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string; weight: string }>; sample: string; facts: { weights: string; steps?: number[]; italic: boolean; license: string }; missing: string; partial: boolean } | { ok: false; message: string }> {
     if ((ref.source !== 'bundled' && ref.source !== 'fontsource') || typeof ref.id !== 'string' || !FONTSOURCE_ID_RE.test(ref.id)) return { ok: false, message: 'That font is not in the font library.' };
     try {
-      const { files, sample } = await previewFamily(ref, { resources: resourcesDir(), text });
-      return { ok: true, files: files.map((f) => ({ file: f.file, bytes: new Uint8Array(f.bytes), ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) })), sample };
+      const { files, sample, facts, missing, partial } = await previewFamily(ref, { resources: resourcesDir(), text });
+      return { ok: true, files: files.map((f) => ({ file: f.file, bytes: new Uint8Array(f.bytes), weight: f.weight, ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) })), sample, facts, missing, partial };
     } catch (e) {
       return { ok: false, message: e instanceof FontLibraryError ? e.message : 'The preview could not be loaded.' };
     }
@@ -6328,6 +6404,403 @@ export class Controller {
     return { ok: true, revision: r.revision };
   }
 
+  // ---------------------------------------------------------------------------
+  // The site's Shopify connection (#3218)
+  // ---------------------------------------------------------------------------
+
+  /** The store tests and catalogue reads under way: each is ended when its project closes. */
+  private shopifyRuns = new Set<AbortController>();
+  /** The test Site settings > Shopify asked for last: a newer one ends it, as does Cancel. */
+  private shopifyTestRun: AbortController | null = null;
+  /** The demo website the author allowed: for one opening of the project and one connection, never kept. */
+  private shopifyDemoFor: { opening: string; connectionId: string } | null = null;
+  /** The Shopify changes asked for, one at a time: a Disconnect's cleanup and its edit are never split by another. */
+  private shopifyQueue: Promise<unknown> = Promise.resolve();
+
+  /** Run `task` once every Shopify change asked for before it has ended. */
+  private shopifySerial<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.shopifyQueue.then(task, task);
+    this.shopifyQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** The connection a demo website may be delivered for now, or null. */
+  private shopifyDemoAllowed(): string | null {
+    const d = this.shopifyDemoFor;
+    return d && d.opening === this.workspaceKey ? d.connectionId : null;
+  }
+
+  /** Why the open project's website is not delivered now (a demo store's, not allowed), or null: see shopifyDeliveryStop. */
+  private shopifyStop(s: ProjectSession): string | null {
+    return shopifyDeliveryStop(s.state.site.shopify, this.shopifyDemoAllowed());
+  }
+
+  /** The open project, while it is still the opening asked about; for a change, one this app may write now. */
+  private shopifySession(opening: unknown, opts: { write?: boolean } = {}): { s: ProjectSession } | { message: string } {
+    const s = this.session;
+    if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { message: 'No project is open.' };
+    if (opts.write && s.readOnly) return { message: s.readOnly.reason };
+    if (opts.write && this.aiBusy()) return { message: 'The AI is making changes. Stop it before changing the Shopify connection.' };
+    return { s };
+  }
+
+  /** Whether `s` is still the open project, at the same opening. */
+  private stillOpen(s: ProjectSession, opening: unknown): boolean {
+    return this.session === s && !this.closing && opening === this.workspaceKey;
+  }
+
+  /** The connection a draft from the editor makes beside the site's own, or why it cannot make one: draftShopifyConnection. */
+  private draftConnection(s: ProjectSession, draft: unknown): { connection: ShopifyConnection } | { message: string } {
+    return draftShopifyConnection(s.state.site.shopify, draft);
+  }
+
+  /** Test `connection` (with `privateToken` too, when given), ended with the project, or by `signal`. */
+  private async testShopify(s: ProjectSession, connection: ShopifyConnection, opts: { privateToken?: string; signal?: AbortSignal } = {}): Promise<ShopifyTestOutcome> {
+    const abort = new AbortController();
+    const off = () => abort.abort();
+    opts.signal?.addEventListener('abort', off, { once: true });
+    this.shopifyRuns.add(abort);
+    try {
+      const r = await testShopifyConnection(connection, { signal: abort.signal, ...(opts.privateToken !== undefined ? { privateToken: opts.privateToken } : {}) });
+      return this.session === s ? r : { ok: false, message: 'The project was closed before the store was tested.' };
+    } finally {
+      this.shopifyRuns.delete(abort);
+      opts.signal?.removeEventListener('abort', off);
+    }
+  }
+
+  /**
+   * The private token the site's endpoints sign in with on this computer, when .env gives one for `connection`'s store:
+   * one kept beside another store's address (a switch undone, say) is never sent to this one. Never sent to the editor.
+   */
+  private async localShopifyToken(s: ProjectSession, connection: ShopifyConnection): Promise<string | undefined> {
+    try {
+      // Both from one reading of .env, so a write between two readings can't pair one store's address with another's token.
+      const env = await readLocalEnvValues(s.dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV]);
+      return env[SHOPIFY_DOMAIN_ENV] === connection.shopDomain ? env[SHOPIFY_PRIVATE_TOKEN_ENV] || undefined : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * A write fence for `s` that writes only while the site is still connected to `connection` as it was (the same ID
+   * and store), no AI run is making changes, and, for the endpoints (`server`), the site still runs on a server.
+   */
+  private shopifyFence(s: ProjectSession, connection: ShopifyConnection, opts: { server?: boolean } = {}) {
+    return this.writeFence(s, () => {
+      const now = s.state.site.shopify;
+      if (!now || now.connectionId !== connection.connectionId || now.shopDomain !== connection.shopDomain) throw new Error('The site’s Shopify store changed meanwhile, so nothing was written. Try again.');
+      if (this.aiBusy()) throw new Error('The AI is making changes. Stop it, then try again.');
+      if (opts.server && !runsOnNode(s.state.site)) throw new Error('The site is no longer a site with a server, so nothing was written.');
+    });
+  }
+
+  /** The site's connection, while it is still the one with ID `expected` the editor showed. */
+  private shownConnection(s: ProjectSession, expected: unknown): { connection: ShopifyConnection } | { message: string } {
+    const c = s.state.site.shopify;
+    if (!isShopifyConnection(c)) return { message: 'The site is not connected to a Shopify store.' };
+    if (typeof expected !== 'string' || expected !== c.connectionId) return { message: 'The site’s Shopify store changed since this was shown. Look again, then try again.' };
+    return { connection: c };
+  }
+
+  /** What Site settings > Shopify shows beside the connection: the endpoints on disk, and whether a demo is allowed. */
+  async shopifyStatus(opening: unknown): Promise<{ ok: true; status: ShopifyStatus } | { ok: false; message: string }> {
+    const at = this.shopifySession(opening);
+    if ('message' in at) return { ok: false, message: at.message };
+    // Looked at in any mode, so Disconnect says what goes with the store; only Developer mode installs them.
+    const onDisk = await shopifyEndpointsState(at.s.dir).catch(() => null);
+    // A site with a server shows them; any other still says what is on disk, which Disconnect takes away with the store.
+    const endpoints = onDisk && (runsOnNode(at.s.state.site) || onDisk.installed.length || onDisk.changed.length) ? onDisk : null;
+    if (!this.stillOpen(at.s, opening)) return { ok: false, message: 'No project is open.' };
+    const id = at.s.state.site.shopify?.connectionId;
+    return { ok: true, status: { endpoints, demoAllowed: !!id && this.shopifyDemoAllowed() === id } };
+  }
+
+  /**
+   * Test a store: a draft the author is setting up, or (`draft` absent) the connection the site has, with the private
+   * token its endpoints have in .env for that store. A newer test, or Cancel, ends this one, from the moment it is asked.
+   */
+  async shopifyTest(request: unknown, opening: unknown): Promise<ShopifyTestOutcome> {
+    const at = this.shopifySession(opening);
+    if ('message' in at) return { ok: false, message: at.message };
+    this.shopifyTestRun?.abort();
+    const run = new AbortController();
+    this.shopifyTestRun = run;
+    try {
+      const r = (request && typeof request === 'object' ? request : {}) as { draft?: unknown };
+      let connection: ShopifyConnection;
+      let privateToken: string | undefined;
+      if (r.draft !== undefined) {
+        const made = this.draftConnection(at.s, r.draft);
+        if ('message' in made) return { ok: false, message: made.message };
+        connection = made.connection;
+      } else {
+        const saved = at.s.state.site.shopify;
+        if (!isShopifyConnection(saved)) return { ok: false, message: 'The site is not connected to a Shopify store.' };
+        connection = saved;
+        if (saved.mode === 'live') privateToken = await this.localShopifyToken(at.s, saved);
+      }
+      if (run.signal.aborted) return { ok: false, message: 'Stopped.', canceled: true };
+      const tested = await this.testShopify(at.s, connection, { signal: run.signal, ...(privateToken ? { privateToken } : {}) });
+      return this.stillOpen(at.s, opening) ? tested : { ok: false, message: 'The project was closed before the store was tested.' };
+    } finally {
+      if (this.shopifyTestRun === run) this.shopifyTestRun = null;
+    }
+  }
+
+  /** End the test Site settings > Shopify asked for last. */
+  shopifyCancel() {
+    this.shopifyTestRun?.abort();
+  }
+
+  /**
+   * Connect the site to the store `draft` names, once a test of it passes now: a store that answered with its catalogue,
+   * or with an empty one (its credentials work). Saved against the project as it was when the test began; a store with
+   * another address or mode takes a new connection ID, so every product a component chose before waits to be chosen
+   * again, and its endpoints' address follows it in .env (a private token for the other store is removed first).
+   */
+  shopifySave(request: unknown, opening: unknown): Promise<ShopifySaved> {
+    return this.shopifySerial(() => this.shopifySaveNow(request, opening));
+  }
+
+  private async shopifySaveNow(request: unknown, opening: unknown): Promise<ShopifySaved> {
+    const at = this.shopifySession(opening, { write: true });
+    if ('message' in at) return { ok: false, message: at.message };
+    const s = at.s;
+    const made = this.draftConnection(s, (request as { draft?: unknown } | null)?.draft);
+    if ('message' in made) return { ok: false, message: made.message };
+    const { connection } = made;
+    const before = s.state.site.shopify;
+    const revision = s.revision;
+    const tested = await this.testShopify(s, connection);
+    if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the store was saved.' };
+    if (!tested.ok) return tested;
+    if (tested.check.state !== 'connected-demo' && tested.check.state !== 'connected-live' && tested.check.state !== 'empty-catalog') return { ok: false, message: tested.check.message, check: tested.check };
+    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing the Shopify connection.', check: tested.check };
+    const switching = !!before && before.connectionId !== connection.connectionId;
+    const label = !before ? 'Connect a Shopify store' : switching ? (before.mode === 'mock' && connection.mode === 'live' ? 'Switch the demo store to a live store' : 'Connect another Shopify store') : 'Update the Shopify connection';
+    const r = await s.apply({ operations: [{ type: 'shopify.connect', connection } as unknown as EditOperation], expectedRevision: revision }, { label, source: 'user' });
+    if (!r.ok) return { ok: false, message: r.error?.code === 'STALE_REVISION' ? 'The project changed while the store was being tested, so it was not saved. Save it again.' : (r.error?.message ?? 'The connection could not be saved.'), check: tested.check };
+    // A demo allowed for the store before is not allowed for another.
+    if (switching) this.shopifyDemoFor = null;
+    let message: string | undefined;
+    if (before && before.shopDomain !== connection.shopDomain) {
+      const env = await setShopifyEndpointsStore(s.dir, { domain: connection.shopDomain }, this.shopifyFence(s, connection));
+      if (!env.ok) message = `The site’s endpoints still name the other store: ${env.message} Install them again in Shopify to point them at this one.`;
+      else if (env.tokenRemoved) message = 'The private token for the other store was removed from .env: give the endpoints this store’s in Server endpoints.';
+      if (env.ok && this.session === s) this.restartForEnvironment(s);
+    }
+    return { ok: true, revision: r.revision, check: tested.check, connection, ...(message ? { message } : {}) };
+  }
+
+  /**
+   * Disconnect the site from the store the editor showed (`connectionId`). The endpoints installed for it, unchanged, go
+   * first, with the variables they read and their values in .env, while the site is still connected to it; only then
+   * does the site stop selling from it, so no endpoint is ever left importing what the site no longer makes. One the
+   * developer changed stops the disconnection until it is removed or put back.
+   */
+  shopifyDisconnect(request: unknown, opening: unknown): Promise<ShopifyChange> {
+    return this.shopifySerial(() => this.shopifyDisconnectNow(request, opening));
+  }
+
+  private async shopifyDisconnectNow(request: unknown, opening: unknown): Promise<ShopifyChange> {
+    const at = this.shopifySession(opening, { write: true });
+    if ('message' in at) return { ok: false, message: at.message };
+    const s = at.s;
+    const c = s.state.site.shopify;
+    if (!c) return { ok: true, revision: s.revision };
+    const req = (request && typeof request === 'object' ? request : {}) as { connectionId?: unknown; endpoints?: unknown };
+    if (req.connectionId !== c.connectionId) return { ok: false, message: 'The site’s Shopify store changed since this was shown. Look again, then try again.' };
+    // Confirmed without endpoints to remove: none installed since may go unasked.
+    if (req.endpoints !== true && (await shopifyEndpointsState(s.dir).catch(() => null))?.installed.length) return { ok: false, message: 'The store’s endpoints were installed since this was shown. Look again, then disconnect.' };
+    const removed = await removeShopifyEndpoints(
+      s.dir,
+      this.writeFence(s, () => {
+        if (s.state.site.shopify?.connectionId !== c.connectionId) throw new Error('The site’s Shopify store changed meanwhile, so nothing was removed. Look again, then try again.');
+        if (this.aiBusy()) throw new Error('The AI is making changes. Stop it before changing the Shopify connection.');
+        // Nothing goes while the disconnection itself would be refused.
+        const blocked = s.documentsBlocked;
+        if (blocked) throw new Error(blocked);
+      })
+    );
+    if (!removed.ok) return { ok: false, message: removed.message };
+    if (removed.files.length && this.session === s) {
+      await this.readEndpoints(s);
+      this.restartForEnvironment(s);
+    }
+    if (!this.stillOpen(s, opening)) return { ok: false, message: 'No project is open.' };
+    if (s.state.site.shopify?.connectionId !== c.connectionId) return { ok: false, message: 'The site’s Shopify store changed meanwhile. Look again, then try again.' };
+    const r = await s.apply({ operations: [{ type: 'shopify.disconnect' } as EditOperation], expectedRevision: s.revision }, { label: 'Disconnect the Shopify store', source: 'user' });
+    if (!r.ok) return { ok: false, message: `${removed.files.length ? 'The store’s endpoints were removed, but the' : 'The'} store could not be disconnected: ${r.error?.message ?? 'try again.'}` };
+    this.shopifyDemoFor = null;
+    return { ok: true, revision: r.revision };
+  }
+
+  /**
+   * Install the site's Shopify endpoints (a site with a server, in Developer mode), with the store's address and, when
+   * given, its private token in .env, once a test of the store with that token passes. Installing again finishes an
+   * install that stopped partway, and points endpoints that name another store at this one.
+   */
+  shopifyInstallEndpoints(request: unknown, opening: unknown): Promise<ShopifyEndpointsChange> {
+    return this.shopifySerial(() => this.shopifyInstallEndpointsNow(request, opening));
+  }
+
+  private async shopifyInstallEndpointsNow(request: unknown, opening: unknown): Promise<ShopifyEndpointsChange> {
+    const at = await this.endpointsSession(opening, { write: true });
+    if ('message' in at) return { ok: false, message: at.message };
+    const s = at.s;
+    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before installing endpoints.' };
+    const req = (request && typeof request === 'object' ? request : {}) as { connectionId?: unknown; privateToken?: unknown };
+    const shown = this.shownConnection(s, req.connectionId);
+    if ('message' in shown) return { ok: false, message: shown.message };
+    const { connection } = shown;
+    if (!runsOnNode(s.state.site)) return { ok: false, message: 'The endpoints run on a server: set Site type to Site with server in Site settings > Deployment first.' };
+    const privateToken = typeof req.privateToken === 'string' && req.privateToken.trim() ? req.privateToken.trim() : undefined;
+    if (privateToken && connection.mode !== 'live') return { ok: false, message: 'A demo store takes no private token.' };
+    let check: ShopifyCheck | undefined;
+    if (privateToken) {
+      const tested = await this.testShopify(s, connection, { privateToken });
+      if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the endpoints were installed.' };
+      if (!tested.ok) return tested;
+      check = tested.check;
+      if (check.state !== 'connected-live' && check.state !== 'empty-catalog') return { ok: false, message: check.message, check };
+    }
+    const r = await installShopifyEndpoints(s.dir, { domain: connection.shopDomain, ...(privateToken ? { privateToken } : {}) }, this.shopifyFence(s, connection, { server: true }));
+    if (!r.ok) return { ...r, ...(check ? { check } : {}) };
+    if (this.session === s) {
+      await this.readEndpoints(s);
+      this.restartForEnvironment(s);
+    }
+    return { ok: true, files: r.files, ...(check ? { check } : {}) };
+  }
+
+  /** Replace the private token the endpoints sign in with, once a test with it passes; null removes it. */
+  shopifySetPrivateToken(request: unknown, opening: unknown): Promise<ShopifyEndpointsChange> {
+    return this.shopifySerial(() => this.shopifySetPrivateTokenNow(request, opening));
+  }
+
+  private async shopifySetPrivateTokenNow(request: unknown, opening: unknown): Promise<ShopifyEndpointsChange> {
+    const at = await this.endpointsSession(opening, { write: true });
+    if ('message' in at) return { ok: false, message: at.message };
+    const s = at.s;
+    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing the token.' };
+    const req = (request && typeof request === 'object' ? request : {}) as { connectionId?: unknown; privateToken?: unknown };
+    const shown = this.shownConnection(s, req.connectionId);
+    if ('message' in shown) return { ok: false, message: shown.message };
+    const { connection } = shown;
+    if (connection.mode !== 'live') return { ok: false, message: 'Only a live store takes a private token.' };
+    const privateToken = typeof req.privateToken === 'string' ? req.privateToken.trim() : null;
+    if (req.privateToken !== null && !privateToken) return { ok: false, message: 'Paste the private token.' };
+    let check: ShopifyCheck | undefined;
+    if (privateToken) {
+      const tested = await this.testShopify(s, connection, { privateToken });
+      if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the token was saved.' };
+      if (!tested.ok) return tested;
+      check = tested.check;
+      if (check.state !== 'connected-live' && check.state !== 'empty-catalog') return { ok: false, message: check.message, check };
+    }
+    const r = await setShopifyPrivateToken(s.dir, { domain: connection.shopDomain, token: privateToken }, this.shopifyFence(s, connection, { server: true }));
+    if (!r.ok) return { ...r, ...(check ? { check } : {}) };
+    if (r.changed && this.session === s) this.restartForEnvironment(s);
+    return { ok: true, ...(check ? { check } : {}) };
+  }
+
+  /**
+   * Allow, or stop allowing, a demo website of the site's demo store to be delivered (exported, published, pushed) in this
+   * opening of the project. Every page of it says it is a demo. Never kept: the project opened again asks again.
+   */
+  shopifyAllowDemo(allow: unknown, opening: unknown): { ok: true; demoAllowed: boolean } | { ok: false; message: string } {
+    const at = this.shopifySession(opening);
+    if ('message' in at) return { ok: false, message: at.message };
+    const c = at.s.state.site.shopify;
+    if (allow === true) {
+      if (!isShopifyConnection(c) || c.mode !== 'mock') return { ok: false, message: 'Only a site connected to a demo store has a demo website.' };
+      this.shopifyDemoFor = { opening: opening as string, connectionId: c.connectionId };
+      return { ok: true, demoAllowed: true };
+    }
+    this.shopifyDemoFor = null;
+    return { ok: true, demoAllowed: false };
+  }
+
+  /** The store listings under way, by the ID each was asked for with: each is in shopifyRuns too, so it ends with its project. */
+  private shopifyListings = new Map<string, AbortController>();
+
+  /**
+   * A page of the open project's own Shopify store's products or collections, to choose one from by name (the
+   * Inspector's picker, #3220, and Site settings > Shopify's, #3218), read with the connection the project holds. Its
+   * answer is given only while the project, and its connection, are still the ones it was asked of. `id` names it to stop.
+   */
+  async shopifyCatalogue(request: unknown, opening: unknown, id?: unknown): Promise<ShopifyCatalogueResult> {
+    const at = this.shopifySession(opening);
+    if ('message' in at) return { ok: false, message: at.message };
+    const s = at.s;
+    const connection = s.state.site.shopify;
+    if (!isShopifyConnection(connection)) return { ok: false, message: 'The site is not connected to a Shopify store. Connect one first.' };
+    const job = new AbortController();
+    const named = typeof id === 'string' && id ? id : newId('shopify');
+    this.shopifyListings.get(named)?.abort();
+    this.shopifyListings.set(named, job);
+    this.shopifyRuns.add(job);
+    try {
+      const answer = await listShopifyCatalogue(connection, request, { signal: job.signal });
+      if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the store answered.', stopped: true };
+      if (!sameValue(s.state.site.shopify, connection)) return { ok: false, message: 'The site’s store connection changed before the store answered. Try again.' };
+      return answer;
+    } finally {
+      this.shopifyRuns.delete(job);
+      if (this.shopifyListings.get(named) === job) this.shopifyListings.delete(named);
+    }
+  }
+
+  /** Call off the store's listing asked for with `id`. */
+  stopShopifyCatalogue(id: unknown) {
+    if (typeof id === 'string') this.shopifyListings.get(id)?.abort();
+  }
+
+  /**
+   * Choose again the product or collection a component names from another store (engine/shopify-bindings.ts): the one
+   * with ID `id` in the connected store the choice was read from (`connectionId`), looked up exactly (never by its
+   * handle or title), put in place of `from` at `place` while that is still there.
+   */
+  shopifyRemap(request: unknown, opening: unknown): Promise<ShopifyChange> {
+    return this.shopifySerial(() => this.shopifyRemapNow(request, opening));
+  }
+
+  private async shopifyRemapNow(request: unknown, opening: unknown): Promise<ShopifyChange> {
+    const at = this.shopifySession(opening, { write: true });
+    if ('message' in at) return { ok: false, message: at.message };
+    const s = at.s;
+    const r = (request && typeof request === 'object' ? request : {}) as { connectionId?: unknown; place?: unknown; from?: unknown; id?: unknown };
+    const shown = this.shownConnection(s, r.connectionId);
+    if ('message' in shown) return { ok: false, message: shown.message };
+    const { connection } = shown;
+    if (!isShopifyBinding(r.from)) return { ok: false, message: 'That is not a product or collection a component shows.' };
+    const from = r.from;
+    const type = from.kind === 'product' ? 'Product' : 'Collection';
+    if (!isShopifyGid(r.id, type)) return { ok: false, message: `Choose a ${from.kind} of the store.` };
+    const revision = s.revision;
+    const abort = new AbortController();
+    this.shopifyRuns.add(abort);
+    let found: { id: string; handle: string } | null;
+    try {
+      const client = createStorefrontClient(connection);
+      found = from.kind === 'product' ? await client.getProduct({ id: r.id, signal: abort.signal }) : await client.getCollection({ id: r.id, first: 1, signal: abort.signal });
+    } catch (e) {
+      const kind = e instanceof StorefrontError ? e.kind : 'unknown';
+      return { ok: false, message: failureCheck(kind, connection.mode)?.message ?? 'The store could not be read.' };
+    } finally {
+      this.shopifyRuns.delete(abort);
+    }
+    if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the choice was saved.' };
+    if (!found) return { ok: false, message: `The store has no such ${from.kind} on its storefront now.` };
+    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing what a component shows.' };
+    const to = { kind: from.kind, connectionId: connection.connectionId, id: found.id, handle: found.handle };
+    const applied = await s.apply({ operations: [{ type: 'shopify.remapBinding', place: r.place, from, to } as unknown as EditOperation], expectedRevision: revision }, { label: `Choose the ${from.kind} “${found.handle}”`, source: 'user' });
+    if (!applied.ok) return { ok: false, message: applied.error?.code === 'STALE_REVISION' ? 'The project changed while the store was being read. Choose it again.' : (applied.error?.message ?? 'The choice could not be saved.') };
+    return { ok: true, revision: applied.revision };
+  }
+
   /** The assistant's side of the open project's external sources (#680), each run's ended with its signal and the project. */
   private agentSourceHost = createAgentSources({
     project: () => (this.session && !this.closing ? this.session : null),
@@ -6403,7 +6876,78 @@ export class Controller {
     // A project open only to look at changes nothing it signs in with, as it saves and syncs no source.
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     try {
-      await sourceStores(s).secrets.set(s.state.manifest.projectId, name, value);
+      const secrets = sourceStores(s).secrets;
+      // A secret linked to an endpoint variable has its value there (#3045): a new one changes the variable, so the
+      // source and the endpoints keep signing in with the same credential.
+      const env = typeof value === 'string' ? (await secrets.entries(s.state.manifest.projectId)).find((e) => e.name === name)?.env : undefined;
+      if (env !== undefined && typeof value === 'string') {
+        const v = value.trim();
+        if (v.length < MIN_SECRET_LENGTH) return { ok: false, message: `A secret is at least ${MIN_SECRET_LENGTH} characters.` };
+        const over = await this.envOverrideProblem(s, env, name, false);
+        if (over) return { ok: false, message: over };
+        const r = await this.changeEndpointVariable({ name: env, value: v }, opening);
+        return r.ok ? { ok: true } : { ok: false, message: r.message };
+      }
+      await secrets.set(s.state.manifest.projectId, name, value);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
+    }
+  }
+
+  /**
+   * The open project's source secrets linked to an endpoint variable (#3045), each with why it cannot sign in now, if
+   * it cannot; and the variables a secret can be linked to: those .env gives a value, while Developer mode is on and the
+   * project can be changed (null otherwise). Never a value.
+   */
+  async sourceSecretLinks(opening: string): Promise<{ links: Array<{ name: string; env: string; problem: string | null }>; variables: string[] | null }> {
+    const s = this.session;
+    if (!s || opening !== this.workspaceKey || this.closing) return { links: [], variables: null };
+    const entries = await sourceStores(s)
+      .secrets.entries(s.state.manifest.projectId)
+      .catch(() => []);
+    const links = entries.flatMap((e) => (e.env === undefined ? [] : [{ name: e.name, env: e.env, problem: e.problem }]));
+    const at = await this.endpointsSession(opening, { write: true });
+    if ('message' in at) return { links, variables: null };
+    const environment = await readEndpointEnvironment(at.s.dir).catch(() => null);
+    return { links, variables: environment ? environment.variables.filter((v) => v.local).map((v) => v.name) : [] };
+  }
+
+  /**
+   * Link the open project's source secret `name` to endpoint variable `env` (#3045): it then signs in with the value
+   * the project's .env gives the variable, kept once, there, so changing it for the endpoints changes it for the source
+   * too. Any value of its own is forgotten. With `env` null, the secret keeps a copy of the variable's value as its own
+   * instead, from then on apart from the variable; or none, when the variable has no value it can sign in with. Linking
+   * needs Developer mode, as the variable's value is changed in the Endpoints panel; keeping a copy does not.
+   */
+  async linkSourceSecret(name: string, env: string | null, opening: string): Promise<{ ok: boolean; message?: string }> {
+    const s = this.session;
+    if (!s || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'No project is open.' };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    if (!isSecretName(name)) return { ok: false, message: 'That secret cannot be linked.' };
+    const projectId = s.state.manifest.projectId;
+    const secrets = sourceStores(s).secrets;
+    try {
+      if (env === null) {
+        const kept = (await secrets.entries(projectId)).find((e) => e.name === name);
+        if (kept?.env === undefined) return { ok: true };
+        // A .env that cannot be read now leaves the link as it is: once it can be, the secret signs in with it again.
+        const linked = await linkedValue(s.dir, name, kept.env);
+        if (linked.value === null && 'unreadable' in linked) return { ok: false, message: linked.problem };
+        if (this.session !== s || this.closing) return { ok: false, message: 'No project is open.' };
+        // With no value to copy, the link goes and the secret is not saved: a value of its own can then be given.
+        await secrets.set(projectId, name, linked.value);
+        return { ok: true };
+      }
+      const problem = typeof env === 'string' ? envLinkProblem(env) : 'Name the endpoint variable.';
+      if (problem) return { ok: false, message: problem };
+      const at = await this.endpointsSession(opening, { write: true });
+      if ('message' in at) return { ok: false, message: at.message };
+      // Only to a variable whose value it can sign in with now: one it could not would leave the source unable to sync.
+      const linked = await linkedValue(s.dir, name, env);
+      if (linked.problem !== null) return { ok: false, message: linked.problem };
+      if (this.session !== s || this.closing) return { ok: false, message: 'No project is open.' };
+      await secrets.set(projectId, name, { env });
       return { ok: true };
     } catch (e) {
       return { ok: false, message: (e as Error).message };
@@ -6453,6 +6997,26 @@ export class Controller {
       return { ok: true, ...found, ...(hook ? { hook } : {}) };
     } catch (e) {
       return { ok: false, message: (e as Error).message };
+    }
+  }
+
+  /**
+   * The public variables the open project declares (#3041), and whether .env on this computer gives each a value, for
+   * the Publish dialog's review of a static website, which has them built in from there: asked with Developer mode off
+   * too, and only in the opening the dialog was shown in. Never a value, and never a private variable's name.
+   */
+  async publicEnv(opening: unknown): Promise<PublicEnvResult> {
+    const s = this.session;
+    if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
+    // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, built with none of them.
+    if (holdingMode(s.state.site) !== null) return { ok: true, variables: [] };
+    try {
+      const names = (await readDeclaredEnvNames(s.dir)).filter(isPublicEnvName);
+      const { missing } = await readPublicEnvValues(s.dir, names);
+      if (this.session !== s || this.closing || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
+      return { ok: true, variables: names.map((name) => ({ name, local: !missing.includes(name) })) };
+    } catch (e) {
+      return { ok: false, message: `The site’s public variables could not be read. ${e instanceof Error ? e.message : ''}`.trim() };
     }
   }
 
@@ -6589,23 +7153,93 @@ export class Controller {
     const at = await this.endpointsSession(opening);
     if ('message' in at) return { ok: false, message: at.message };
     try {
-      return { ok: true, environment: await readEndpointEnvironment(at.s.dir) };
+      return { ok: true, environment: await this.withSourceSecrets(at.s, await readEndpointEnvironment(at.s.dir)) };
     } catch (e) {
       return { ok: false, message: (e as Error).message };
     }
   }
 
   /**
+   * Why source secret `secret`'s value cannot go into endpoint variable `env` in `s`'s folder, or null: a local
+   * environment file the preview reads in place of .env sets it too, so the source and the endpoints would sign in with
+   * two different values; or a public variable is made from it, which would send the source's credential to browsers.
+   */
+  private async envOverrideProblem(s: ProjectSession, env: string, secret: string, copied: boolean): Promise<string | null> {
+    try {
+      // The project's own declarations decide which variables are public, which nothing here can tell: a saved value is
+      // not copied there. A new one typed for a shared secret goes there as one typed in the Endpoints panel would.
+      if (copied && (await readEndpointEnvironment(s.dir)).declarations === 'own')
+        return `This project declares its variables itself (in its own src/env.js or src/env.ts), which decides whether ${env}’s value is sent to browsers, so "${secret}" is not given to ${env} from here. Give ${env} its value in the Endpoints panel.`;
+      const over = await localEnvOverride(s.dir, env);
+      if (over) return `${over} sets ${env} too, and the preview reads that value in place of the one in .env, so "${secret}" cannot share it. Remove ${env} from ${over} first.`;
+      const alias = await publicEnvAlias(s.dir, env);
+      return alias ? `${alias} is made from ${env}, and a public variable’s value is sent to browsers, so "${secret}" is not given to ${env}.` : null;
+    } catch (e) {
+      return `The files that could set ${env} could not be read, so "${secret}" cannot share it: ${(e as Error).message}`;
+    }
+  }
+
+  /**
+   * `environment` with the project's source secrets beside it (#3045): those with values of their own, which a variable
+   * can be given, and those linked to a variable. Without them when they cannot be read: the variables are still shown.
+   */
+  private async withSourceSecrets(s: ProjectSession, environment: EndpointEnvironment): Promise<EndpointEnvironment> {
+    const entries = await sourceStores(s)
+      .secrets.entries(s.state.manifest.projectId)
+      .catch(() => null);
+    if (!entries) return environment;
+    return { ...environment, sourceSecrets: { own: entries.filter((e) => e.env === undefined).map((e) => e.name), linked: entries.flatMap((e) => (e.env === undefined ? [] : [{ name: e.name, env: e.env }])) } };
+  }
+
+  /**
    * Declare a variable, or take its declaration away, and set or remove its local value in .env. The preview starts
-   * again after a change, since the server reads its environment only as it starts.
+   * again after a change, since the server reads its environment only as it starts. With `fromSourceSecret`, the value
+   * is that source secret's own (#3045), never sent through the editor, and the secret is then linked to the variable,
+   * so the credential is kept once, in .env, and changing it here changes what the source signs in with too.
    */
   async changeEndpointVariable(change: unknown, opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
     const at = await this.endpointsSession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
-    const r = await changeEndpointVariable(at.s.dir, change as EnvChange, this.writeFence(at.s));
+    const { fromSourceSecret: from, ...rest } = (change && typeof change === 'object' ? change : {}) as EndpointVariableChange;
+    if (from === undefined) {
+      const r = await changeEndpointVariable(at.s.dir, change as EnvChange, this.writeFence(at.s));
+      if (!r.ok) return r;
+      if (r.changed) this.restartForEnvironment(at.s);
+      return { ok: true, environment: await this.withSourceSecrets(at.s, r.environment) };
+    }
+    if (!isSecretName(from) || rest.value !== undefined) return { ok: false, message: 'That source secret cannot be used here.' };
+    // Never into a public variable, whose value goes to every visitor (#3041): refused before the value is copied.
+    const linkProblem = typeof rest.name === 'string' ? envLinkProblem(rest.name) : null;
+    if (linkProblem) return { ok: false, message: linkProblem };
+    const projectId = at.s.state.manifest.projectId;
+    const secrets = sourceStores(at.s).secrets;
+    let value: string;
+    try {
+      const kept = (await secrets.entries(projectId)).find((e) => e.name === from);
+      if (!kept) return { ok: false, message: `The source secret "${from}" is not saved for this project’s folder.` };
+      if (kept.env !== undefined) return { ok: false, message: `The source secret "${from}" already takes its value from ${kept.env}.` };
+      value = (await secrets.resolve(projectId, [from]))[from];
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
+    }
+    // Refused before anything is written: shared with a variable the preview reads from elsewhere, the secret could
+    // not sign in with it, and its own value would be gone.
+    const over = typeof rest.name === 'string' && !envNameProblem(rest.name) ? await this.envOverrideProblem(at.s, rest.name, from, true) : null;
+    if (over) return { ok: false, message: over };
+    // Added as a new variable, it never replaces the value of one already there, which the panel may not have shown yet:
+    // checked as .env is written, so two added at once cannot both.
+    const r = await changeEndpointVariable(at.s.dir, { ...rest, value }, this.writeFence(at.s), rest.declare === true ? { ifUnset: `${rest.name} already has a value here: give it ${from}’s value with its Change value instead.` } : {});
     if (!r.ok) return r;
     if (r.changed) this.restartForEnvironment(at.s);
-    return { ok: true, environment: r.environment };
+    const partly = (why: string) => ({ ok: false as const, message: `${rest.name} has the value of "${from}" now, but "${from}" was not linked to it, so it keeps its own copy: ${why}` });
+    try {
+      // Linked only while it still holds the value copied and the project is still open, both checked as the link is
+      // written: a value saved meanwhile is kept, and a project closed meanwhile is left as it was.
+      await secrets.set(projectId, from, { env: rest.name }, { expected: value, still: () => this.session === at.s && !this.closing });
+    } catch (e) {
+      return partly((e as Error).message);
+    }
+    return { ok: true, environment: await this.withSourceSecrets(at.s, r.environment) };
   }
 
   /**
@@ -7259,7 +7893,7 @@ export class Controller {
       let outcome = batch.outcomes[i];
       // What no worker answered for is compiled here.
       if (outcome === undefined) {
-        compile ??= (await import('svelte/compiler')).compile;
+        compile ??= svelteCompiler().compile;
         outcome = compileFile(compile, list[i][0], list[i][1]);
       }
       if (outcome) problems.push({ file: list[i][0], ...(outcome.start ? { line: outcome.start.line } : {}), message: outcome.message.split('\n')[0] });
@@ -7346,6 +7980,9 @@ export class Controller {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.session;
+    // A demo store's website goes out only as a demo the author chose, labelled so on every page (#3218).
+    const demo = this.shopifyStop(s!);
+    if (demo) return { ok: false, message: demo, warnings: [] };
     // Published pages that link to a draft would send visitors to a page the website leaves out. Held (#2616), the
     // website is the holding page alone: buildFromStaging looks at the mode again in the snapshot it builds.
     const drafts = holdingMode(s!.state.site) ? null : (draftLinksStop(s!.state) ?? publishedChanged(s!.state, published));
@@ -7745,6 +8382,9 @@ export class Controller {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.session!;
+    // A demo store's website goes out only as a demo the author chose, labelled so on every page (#3218).
+    const demo = this.shopifyStop(s);
+    if (demo) return { ok: false, message: demo, warnings: [] };
     // A website folder this project exported before is updated in place (#2300); any other existing folder is refused.
     const update = format === 'folder' && existsSync(dest) ? await recordedSiteFolder(app.getPath('userData'), dest, s.state.manifest.projectId) : null;
     const bad = update ? (isInside(s.dir, dest) ? 'Choose a location outside the project folder.' : null) : this.badExportTarget(s, dest, format);
@@ -7991,10 +8631,13 @@ export class Controller {
    * copy, its root files held still too, turned into the publication (projectPublication).
    */
   /** `publishing`: the publish it is staged for, which keeps what it sends (#2649). */
-  private async stagePublication(s: ProjectSession, staging: string, publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] }): Promise<Projection> {
+  private async stagePublication(s: ProjectSession, staging: string, publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] }, deliver = false): Promise<Projection> {
     const project = join(staging, 'project');
     const snap = await this.snapshotSource(s, project, { forBuild: true, roots: SNAPSHOT_ROOT_FILES, ...(publishing ? { milestone: PUBLISHED_VERSION, held: publishing.held, publishing: true } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
+    // A publication to deliver goes as its snapshot is (#3218): a demo store connected since the request was checked stops it.
+    const demo = deliver ? shopifyDeliveryStop(snap.state.site.shopify, this.shopifyDemoAllowed()) : null;
+    if (demo) return { ok: false, message: demo, warnings: [] };
     if (publishing) {
       publishing.sent = { print: websitePrint(snap.state), authored: snap.authored ?? null, ...(snap.milestone ? { milestone: snap.milestone } : {}) };
       // The website the push delivers, whose addresses it records once it lands (#3093): none while it is held.
@@ -8042,6 +8685,9 @@ export class Controller {
     if (s && this.session !== s) return closed;
     const blocked = this.exportBlocked();
     if (blocked || !s) return { ok: false, message: blocked?.message ?? 'No project open.', warnings: [] };
+    // A demo store's website goes out only as a demo the author chose, labelled so on every page (#3218).
+    const demo = this.shopifyStop(s);
+    if (demo) return { ok: false, message: demo, warnings: [] };
     await this.copiesMade();
     if (this.session !== s) return closed;
     const repo = this.repository(s.dir);
@@ -8056,7 +8702,7 @@ export class Controller {
     const before = await this.publicationSecrets(s);
     if ('failed' in before) return { ok: false, message: before.failed, warnings: [] };
     return this.withStaging(async (staging) => {
-      const made = await this.stagePublication(s, staging, publishing);
+      const made = await this.stagePublication(s, staging, publishing, true);
       const after = await this.publicationSecrets(s);
       if ('failed' in after) return { ok: false, message: after.failed, warnings: [] };
       const secrets = { values: [...new Set([...before.values, ...after.values])] };
@@ -8646,6 +9292,15 @@ export class Controller {
    * project is not held up by one still under way.
    */
   private hostingEnvWrites = new Set<{ owner: DeployOwner }>();
+  /**
+   * What a .env value that looks like one for development is confirmed by (#3203): an HMAC under this key, known to
+   * this process alone, of the project, target, name and value. The editor gets it with the question and sends it back
+   * with Send anyway, so only the value asked about is sent: one changed in .env since is asked about again. It says
+   * nothing of the value to anything without the key, which is replaced once a confirmation is used, so none is used twice.
+   */
+  private envConfirmKey = randomBytes(32);
+  /** Each opening of a project's own part in those confirmations: one given before it was closed is none once reopened. */
+  private envConfirmOpenings = new WeakMap<object, string>();
   /** The domains being added, checked or removed at a host (#2645), held the same way. */
   private hostingDomainWrites = new Set<{ owner: DeployOwner }>();
   private settingEnv(s: ProjectSession | null): boolean {
@@ -8756,7 +9411,7 @@ export class Controller {
   /**
    * What the app can publish to at `provider`, by kind of target: what its adapter claims, less what the provider's
    * targets cannot take (a full site in a Pages project), a full site its adapter has no deployServer for or the app no
-   * builder for yet, variables it has no listEnv and setEnv for, and domains it has not all four domain methods for
+   * builder for yet, variables it has no listEnv, setEnv and removeEnv for, and domains it has not all four domain methods for
    * (#2644). Variables are a full site's alone; domains are any target's.
    */
   private hostingCapabilities(provider: HostingProviderId): HostingCapabilities {
@@ -8772,7 +9427,7 @@ export class Controller {
       if (!modes.length) continue;
       targets[kind] = {
         modes,
-        env: modes.includes('full') && c.env === true && typeof adapter.listEnv === 'function' && typeof adapter.setEnv === 'function',
+        env: modes.includes('full') && c.env === true && typeof adapter.listEnv === 'function' && typeof adapter.setEnv === 'function' && typeof adapter.removeEnv === 'function',
         domains: c.domains === true && DOMAIN_METHODS.every((m) => typeof adapter[m] === 'function')
       };
     }
@@ -9954,6 +10609,9 @@ export class Controller {
     try {
       const blocked = this.exportBlocked();
       if (blocked) return fail(s.readOnly ? 'read-only' : 'failed', blocked.message);
+      // A demo store's website goes out only as a demo the author chose, labelled so on every page (#3218).
+      const demo = this.shopifyStop(s);
+      if (demo) return fail('failed', demo);
       // The way the author chose is Site settings › Deployment's: a website set to run as a server goes out as a full site.
       if ((runsOnNode(s.state.site) ? 'full' : 'static') !== mode) return fail('unsupported-target', hostingModeMismatch(mode));
       // A server hook of the author's own that came after the editor last looked (#2798): a static site would go out
@@ -10282,11 +10940,14 @@ export class Controller {
         if (checkAtHost) {
           const endpoints = built ? await listEndpoints(built.within).catch(() => []) : [];
           smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, locked, ...(behindHost ? { hostProtected: behindHost } : {}), ...(visitorCheck ? { pageOnly: true } : {}), signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
-          receipt = { ...confirmed, smoke };
+          // Kept with what it expected, so it is said the same way when the project is opened again.
+          receipt = { ...confirmed, smoke: { ...smoke, ...(unavailable ? { expect: 'unavailable' as const } : locked ? { expect: 'locked' as const } : {}) } };
           say('finalize');
           // A project closed during the check keeps the receipt kept as the host confirmed it, which says just that; any
           // other answer that could not be kept is said, as a receipt that could not be.
           receiptSaved = (await this.recordHostingReceipt(s, owner, sameTarget, receipt)) || (receiptSaved && smoke.status === 'interrupted');
+          // What the check found, for the toolbar's state: a check that failed says so there until the next publish.
+          await this.refreshPublishing(s);
         }
         if (!receiptSaved) warn('The host has the new version, but the project could not record it. It shows the last publish it recorded until the next one.');
         // The addresses visitors now reach are the project's published ones, as a website export records them. A holding
@@ -10540,15 +11201,16 @@ export class Controller {
   }
 
   /**
-   * What went wrong reading or setting a variable on a host, in the app's own words: a host's message could carry the
-   * value it was sent, so none is passed on. Anything but the host's definite answer, while setting one, leaves it open
-   * whether the host took the value.
+   * What went wrong reading, setting or removing (`op`) a variable on a host, in the app's own words: a host's message
+   * could carry the value it was sent, so none is passed on. Anything but the host's definite answer, while setting or
+   * removing one, leaves it open whether the host took the change.
    */
-  private hostingEnvFailed(e: unknown, name: string | null, secrets: readonly string[] = []): HostingFailure {
+  private hostingEnvFailed(e: unknown, name: string | null, secrets: readonly string[] = [], op: 'set' | 'remove' = 'set'): HostingFailure {
     // An adapter's own remedy for a write the host refused, which names no value: said as it is (#2526), unless it holds
     // what it was sent all the same. Every other failure keeps the app's own words below.
     if (name && e instanceof HostingError && e.remedy && e.code === 'failed' && !holdsSecretValue(e.message, secrets)) return { ok: false, code: e.code, message: e.message };
     const code = e instanceof HostingError ? e.code : name ? 'outcome-unknown' : 'failed';
+    const removing = op === 'remove';
     switch (code) {
       case 'auth-rejected':
         // A sign-in the host no longer accepts says so in the app's own words (signedInAdapter).
@@ -10557,18 +11219,21 @@ export class Controller {
       case 'not-found':
         return { ok: false, code, message: 'The site this project publishes to is not at the host any more. Choose its site again.' };
       case 'unsupported-target':
-        // The host keeps the variable for the live site together with other environments: a new value would reach them.
+        // The host keeps the variable for the live site together with other environments: a change would reach them.
+        if (name && removing) return { ok: false, code, message: `The host has ${name} for the live site together with other environments, so removing it would take it from them too. Remove it in the host’s settings instead.` };
         return { ok: false, code, message: name ? `The host has ${name} for the live site together with other environments, so a new value would reach them too. Give the live site its own ${name} in the host’s settings, then set it here.` : 'The host could not say which variables are set on the site. Try again.' };
       case 'cancelled':
-        return { ok: false, code, message: name ? `${name} was not set on the host.` : 'The host was not asked.' };
+        return { ok: false, code, message: name ? `${name} was not ${removing ? 'removed from' : 'set on'} the host.` : 'The host was not asked.' };
       case 'invalid':
         // The host keeps the variable where the site's server code cannot read it: setting it again would change nothing.
+        if (name && removing) return { ok: false, code, message: `The host keeps ${name} where the site’s server code cannot read it, so it is left as it is. Remove it in the site’s settings at the host.` };
         if (name) return { ok: false, code, message: `The host keeps ${name} where the site’s server code cannot read it. Let its functions use it in the site’s settings at the host, then set it again.` };
         return { ok: false, code: 'failed', message: 'The host could not say which variables are set on the site. Try again.' };
       case 'outcome-unknown':
+        if (name && removing) return { ok: false, code, message: `The host stopped answering while ${name} was removed, so it may or may not still have it. Check it at the host, or remove it again.` };
         return { ok: false, code, message: name ? `The host stopped answering while ${name} was set, so it may or may not have the new value. Check it at the host, or set it again.` : 'The host could not say which variables are set on the site. Try again.' };
       default:
-        return { ok: false, code: 'failed', message: name ? `The host did not set ${name}. Try again.` : 'The host could not say which variables are set on the site. Try again.' };
+        return { ok: false, code: 'failed', message: name ? `The host did not ${removing ? 'remove' : 'set'} ${name}. Try again.` : 'The host could not say which variables are set on the site. Try again.' };
     }
   }
 
@@ -10617,6 +11282,7 @@ export class Controller {
     if (typeof r.name !== 'string' || envNameProblem(r.name)) return { ok: false, code: 'invalid', message: 'That is not a variable’s name.' };
     const name = r.name;
     if (r.source !== 'entered' && r.source !== 'local') return { ok: false, code: 'invalid', message: 'Say where the value comes from.' };
+    if (r.source === 'local' && r.allow !== undefined && !(typeof r.allow === 'string' && /^[A-Za-z0-9_-]{43}$/.test(r.allow))) return { ok: false, code: 'invalid', message: 'That is not a confirmation to send the value.' };
     if (r.source === 'entered') {
       if (typeof r.value !== 'string') return { ok: false, code: 'invalid', message: 'A value must be text.' };
       if (r.value === '') return { ok: false, code: 'invalid', message: `Enter a value for ${name}.` };
@@ -10639,52 +11305,110 @@ export class Controller {
         if (value === null) return { ok: false, code: 'invalid', message: `${name} has no value in this project’s .env.` };
         if (value === '') return { ok: false, code: 'invalid', message: `${name} is empty in this project’s .env. Enter a value for it instead.` };
         if (envValueProblem(value)) return { ok: false, code: 'invalid', message: `${name}’s value in this project’s .env cannot be sent. Enter a value for it instead.` };
+        // One for development rather than the live site goes only once the author confirms that kind (#3203): what the
+        // editor is told is the kind alone, never the value or any part of it.
+        const warning = envValueWarning(value);
+        if (warning) {
+          let opening = this.envConfirmOpenings.get(at.s);
+          if (!opening) this.envConfirmOpenings.set(at.s, (opening = randomUUID()));
+          const confirm = createHmac('sha256', this.envConfirmKey).update(JSON.stringify([opening, at.s.dir, at.binding.id, name, value])).digest('base64url');
+          if (r.allow !== confirm) return { ok: false, code: 'dev-value', warning, confirm, message: `${name} in this project’s .env ${ENV_VALUE_WARNING_TEXT[warning]}.` };
+          this.envConfirmKey = randomBytes(32);
+        } else if (r.allow !== undefined) {
+          // Sent anyway, but .env holds another value now: the author sends that one themselves, knowing it changed.
+          return { ok: false, code: 'invalid', message: `${name} changed in this project’s .env since you were asked about it. Send it again to send the value it holds now.` };
+        }
       } else value = r.value as string;
       const local = await readEndpointEnvironment(at.s.dir).then((e) => e.variables.some((v) => v.name === name && v.local), () => r.source === 'local');
-      // Counted from here until the host answers: no publish starts and no target is chosen meanwhile.
-      const writing = { owner: this.deployOwner(at.s) };
-      this.hostingEnvWrites.add(writing);
-      try {
-        // Looked at last under the project's write lock, so a target chosen meanwhile is seen, and the project is still
-        // this app's: the same project and target, and no publish begun.
-        let refused = null as HostingFailure | null;
-        const sameTarget = (now: HostingBinding | null): now is HostingBinding =>
-          !!now && now.id === at.binding.id && now.connectionId === at.binding.connectionId && now.provider === at.binding.provider && now.accountId === at.binding.accountId && now.kind === at.binding.kind && now.siteId === at.binding.siteId && now.mode === at.binding.mode;
-        // What the project counts as its own at the target now: a host that deploys it again to set the value says so.
-        let owned: string[] = [];
-        const fenced = await this.writeFence(at.s)(async () => {
-          if (this.hostingRun) return void (refused = { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then set the variable.' });
-          const now = await readDeployBinding(at.s.dir, this.deployOwner(at.s), at.binding.mode).catch(() => null);
-          if (!sameTarget(now)) refused = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
-          else owned = ownDeployIds(now);
-        }).catch(() => false);
-        if (refused) return refused;
-        if (!fenced || this.session !== at.s || this.closing) return this.session !== at.s || this.closing ? { ok: false, code: 'closed', message: 'No project open.' } : { ok: false, code: 'read-only', message: at.s.readOnly?.reason ?? READ_ONLY };
-        let said: unknown;
-        try {
-          said = await at.adapter.setEnv!(at.token, at.target, name, value, undefined, owned);
-        } catch (e) {
-          return this.hostingEnvFailed(e, name, [value, at.token]);
-        }
-        // The deployment the host made to set it is the project's own too (#2868), so the next publish and Check what's
-        // live don't ask about it. Kept only while the target and what it counts as its own are as they were.
-        const told = said && typeof said === 'object' ? (said as { redeployed?: unknown }).redeployed : null;
-        const redeployed = opaqueOk(told) && !holdsSecretValue(told, [value, at.token]) ? told : null;
-        if (redeployed && owned.length && !at.s.readOnly)
-          await this.writeFence(at.s)(async () => {
-            const owner = this.deployOwner(at.s);
-            const all = await readDeployBindingsToReplace(at.s.dir, owner);
-            const now = all[at.binding.mode];
-            if (!sameTarget(now) || ownDeployIds(now).join('\n') !== owned.join('\n')) return;
-            const next: HostingBinding = now.receipt ? { ...now, receipt: { ...now.receipt, envDeployId: redeployed } } : { ...now, replaces: redeployed };
-            await writeDeployBindings(at.s.dir, owner, { ...all, [at.binding.mode]: next });
-          }).catch(() => undefined);
-      } finally {
-        this.hostingEnvWrites.delete(writing);
-      }
+      const sent: string = value;
+      const refused = await this.hostingEnvWrite(at, 'set', (owned) => at.adapter.setEnv!(at.token, at.target, name, sent, undefined, owned), name, [sent, at.token]);
+      if (refused) return refused;
       return { ok: true, variable: { name, host: true, local } };
     } catch {
       return { ok: false, code: 'failed', message: `${name} could not be set on the host.` };
+    }
+  }
+
+  /**
+   * One variable's change on the target the author confirmed, made by `write` (#2522, #3202): counted from here until
+   * the host answers, so no publish starts and no target is chosen meanwhile, and sent only while the project and its
+   * target are still as they were. The deployment a host makes to change it is counted as the project's own (#2868).
+   * A failure in the app's own words, or null once the host took it.
+   */
+  private async hostingEnvWrite(
+    at: { s: ProjectSession; binding: HostingBinding; target: EnvTarget; adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string },
+    op: 'set' | 'remove',
+    write: (owned: string[]) => Promise<unknown>,
+    name: string,
+    secrets: readonly string[]
+  ): Promise<HostingFailure | null> {
+    // Counted from here until the host answers: no publish starts and no target is chosen meanwhile.
+    const writing = { owner: this.deployOwner(at.s) };
+    this.hostingEnvWrites.add(writing);
+    try {
+      // Looked at last under the project's write lock, so a target chosen meanwhile is seen, and the project is still
+      // this app's: the same project and target, and no publish begun.
+      let refused = null as HostingFailure | null;
+      const sameTarget = (now: HostingBinding | null): now is HostingBinding =>
+        !!now && now.id === at.binding.id && now.connectionId === at.binding.connectionId && now.provider === at.binding.provider && now.accountId === at.binding.accountId && now.kind === at.binding.kind && now.siteId === at.binding.siteId && now.mode === at.binding.mode;
+      // What the project counts as its own at the target now: a host that deploys it again to set the value says so.
+      let owned: string[] = [];
+      const fenced = await this.writeFence(at.s)(async () => {
+        if (this.hostingRun) return void (refused = { ok: false, code: 'busy', message: `Wait for the publish under way to finish, then ${op} the variable.` });
+        const now = await readDeployBinding(at.s.dir, this.deployOwner(at.s), at.binding.mode).catch(() => null);
+        if (!sameTarget(now)) refused = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+        else owned = ownDeployIds(now);
+      }).catch(() => false);
+      if (refused) return refused;
+      if (!fenced || this.session !== at.s || this.closing) return this.session !== at.s || this.closing ? { ok: false, code: 'closed', message: 'No project open.' } : { ok: false, code: 'read-only', message: at.s.readOnly?.reason ?? READ_ONLY };
+      let said: unknown;
+      try {
+        said = await write(owned);
+      } catch (e) {
+        return this.hostingEnvFailed(e, name, secrets, op);
+      }
+      // The deployment the host made to set it is the project's own too (#2868), so the next publish and Check what's
+      // live don't ask about it. Kept only while the target and what it counts as its own are as they were.
+      const told = said && typeof said === 'object' ? (said as { redeployed?: unknown }).redeployed : null;
+      const redeployed = opaqueOk(told) && !holdsSecretValue(told, secrets) ? told : null;
+      if (redeployed && owned.length && !at.s.readOnly)
+        await this.writeFence(at.s)(async () => {
+          const owner = this.deployOwner(at.s);
+          const all = await readDeployBindingsToReplace(at.s.dir, owner);
+          const now = all[at.binding.mode];
+          if (!sameTarget(now) || ownDeployIds(now).join('\n') !== owned.join('\n')) return;
+          const next: HostingBinding = now.receipt ? { ...now, receipt: { ...now.receipt, envDeployId: redeployed } } : { ...now, replaces: redeployed };
+          await writeDeployBindings(at.s.dir, owner, { ...all, [at.binding.mode]: next });
+        }).catch(() => undefined);
+    } finally {
+      this.hostingEnvWrites.delete(writing);
+    }
+    return null;
+  }
+
+  /**
+   * Remove one variable from the target the author confirmed (#3202), after they confirmed it in the dialog: only a name
+   * src/env-names.json declares, and not while a publish is under way. Whatever the project's .env holds stays as it is.
+   */
+  hostingRemoveEnv(request: unknown): Promise<HostingRemoveEnvResult> {
+    return timed('controller.hostingRemoveEnv', () => this.hostingRemoveEnvNow(request), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+  }
+
+  private async hostingRemoveEnvNow(request: unknown): Promise<HostingRemoveEnvResult> {
+    const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
+    if (typeof r.name !== 'string' || envNameProblem(r.name)) return { ok: false, code: 'invalid', message: 'That is not a variable’s name.' };
+    const name = r.name;
+    if (this.hostingRun) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then remove the variable.' };
+    try {
+      const at = await this.hostingEnvTarget(r.bindingId);
+      if ('ok' in at) return at;
+      if (!(await readDeclaredEnvNames(at.s.dir)).includes(name)) return { ok: false, code: 'invalid', message: `${name} is not a variable the site’s endpoints read.` };
+      const local = await readEndpointEnvironment(at.s.dir).then((e) => e.variables.some((v) => v.name === name && v.local), () => false);
+      const refused = await this.hostingEnvWrite(at, 'remove', (owned) => at.adapter.removeEnv!(at.token, at.target, name, undefined, owned), name, [at.token]);
+      if (refused) return refused;
+      return { ok: true, variable: { name, host: false, local } };
+    } catch {
+      return { ok: false, code: 'failed', message: `${name} could not be removed from the host.` };
     }
   }
 
@@ -11171,6 +11895,9 @@ export class Controller {
     const locked = !opts.review && passwordProtected(state.site) && !hostChecks;
     const lockStop = !locked ? null : opts.deploy ? passwordPublishStop(state.site, opts.deploy.provider, HOSTING_PROVIDER_LABELS[opts.deploy.provider], false) : passwordDeliveryStop(state.site, runsOnNode(live.site) ? 'node' : 'static');
     if (lockStop) return { ok: false, message: lockStop, warnings: [] };
+    // A demo store's website (#3218), checked again on the snapshot: one connected since the request was checked stops it.
+    const demoStop = opts.review ? null : shopifyDeliveryStop(state.site.shopify, this.shopifyDemoAllowed());
+    if (demoStop) return { ok: false, message: demoStop, warnings: [] };
     // Published the way Site settings › Deployment says (#2492, #2522): checked on the snapshot, which may have changed since.
     if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode) return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
     // A static site goes out as the copy it is built from holds it (#2798): a server hook of the author's own in it, come
@@ -11250,6 +11977,23 @@ export class Controller {
     if (!(await s.stillOwner())) return { ok: false, message: s.readOnly?.reason ?? READ_ONLY, warnings: [] };
     // Called off meanwhile (#1413, #1891), no build starts; one under way is stopped, its worker ended.
     if ((off = calledOff())) return off;
+    // The variables the site's endpoints declare (#3055), read before the build can touch the staged copy: a Node.js
+    // server names them in its README, its .env.example and the note on how to start it. Names only, never .env. Held,
+    // it has no endpoints of the author's own to read them.
+    const envNames = runsOnNode(live.site) && !opts.deploy && !holding ? await nodeServerEnvNames(project) : [];
+    // A static website has its public variables built in (#3041): those the copy's declarations name (src/env-names.json)
+    // with the values .env on this computer gives them, read from the project, as the copy has no .env. Only public ones:
+    // no private value ever reaches the build this way. A site with a server, a Node.js server's included, reads them
+    // where it runs, as it does its private ones. A holding page reads none of the site's, so for one they are given
+    // as far as they can be read, and none missing, or a .env that can't be read, stops it or is said.
+    let publicEnv: { values: Record<string, string>; missing: string[] } = { values: {}, missing: [] };
+    if (!runsOnNode(live.site)) {
+      try {
+        publicEnv = await readPublicEnvValues(s.dir, await readDeclaredEnvNames(project));
+      } catch (e) {
+        if (!holding) return { ok: false, message: `The website’s public variables could not be read from this project’s .env, so it wasn’t built. ${e instanceof Error ? e.message : String(e)}`, warnings: [] };
+      }
+    }
     job?.stage({ phase: 'build' });
     // A full site (#2522, #2524) is built with the host's own SvelteKit adapter (hostingServerBuilder) in place of
     // adapter-node, then checked below as every website is, in the folders that adapter writes, and handed over with
@@ -11260,7 +12004,7 @@ export class Controller {
     const build =
       host && serverBuilder
         ? await timed('export.serverBuild', () => serverBuilder({ projectDir: project, provider: host, signal: job?.signal ?? new AbortController().signal }).catch((e: unknown): BuildOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e), logs: [], exited: true })), (b) => ({ ok: b?.ok ?? false }))()
-        : await timed('export.build', () => buildProject(project, job?.signal), (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) }))();
+        : await timed('export.build', () => buildProject(project, job?.signal, { publicEnv: publicEnv.values }), (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) }))();
     // Kept for the next export only once the build's worker is gone, so nothing it ran is still writing in the copy. A
     // Node.js server keeps them until its pages have been opened: the packages its server code imports at run time
     // (the project's own dependencies, which adapter-node leaves out of its bundle) are loaded from them. A host's
@@ -11329,6 +12073,8 @@ export class Controller {
     const warn = (...messages: string[]) => void notes.push(...messages.map((message) => ({ message })));
     const warnings = () => notes.map((n) => n.message);
     if (snap.unsaved) warn(snap.unsaved);
+    // A public variable .env on this computer doesn't set went out without a value: the site's code reads none (#3041).
+    if (!opts.review && !holding && publicEnv.missing.length) notes.push({ message: publicEnvMissingNote(publicEnv.missing, opts.deploy ? 'publish' : 'export'), destination: { kind: 'siteSection', section: 'site-endpoints' } });
     if (!opts.review && !opts.deploy && hostChecks && passwordProtected(live.site)) notes.push({ message: HOST_PASSWORD_EXPORT_NOTE, destination: { kind: 'site', field: 'visibility' } });
     notes.push(...hostRuleMessages(live).map((message): ExportNote => ({ message, destination: { kind: 'site', field: 'redirects' } })));
     // Only Apache and LiteSpeed read .htaccess: a full site's host would serve one the build carries (the project's own,
@@ -11585,7 +12331,7 @@ export class Controller {
     // packages its server code imports, and their lockfile) are checked as published ones are, for an address with a
     // password or token in it.
     if (node) {
-      const problem = await writeNodeServerFiles(out, live, project, locked);
+      const problem = await writeNodeServerFiles(out, live, project, locked, envNames);
       if (problem) return { ok: false, message: problem, warnings: warnings() };
       for (const name of ['package.json', 'package-lock.json']) {
         const file = join(out, name);
@@ -11629,7 +12375,7 @@ export class Controller {
     if (measured && this.session === s) this.performanceReports.set(s, { report: measured, epoch: snap.epoch });
     // How the host shows the not-found page, or how a Node.js server starts, is guidance, not a warning: it goes beside
     // the notes, never among them.
-    const hosting = node ? nodeServerHostNote(locked) : notFoundHostNote(basePath(state), (holding ? [] : notFoundLanguageSections(state)).map((section) => section.route), rootFiles);
+    const hosting = node ? nodeServerHostNote(locked, envNames) : notFoundHostNote(basePath(state), (holding ? [] : notFoundLanguageSections(state)).map((section) => section.route), rootFiles);
     const exportedAt = new Date().toISOString();
     this.exportPaths.add(dest);
     // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
@@ -12143,7 +12889,8 @@ export class Controller {
         label: HOSTING_PROVIDER_LABELS[host.provider],
         siteName: host.siteName,
         url: host.receipt?.url ?? null,
-        last: host.receipt && { delivery: host.receipt.deployId, at: host.receipt.publishedAt }
+        last: host.receipt && { delivery: host.receipt.deployId, at: host.receipt.publishedAt },
+        ...(host.receipt?.smoke?.status === 'failed' ? { checkFailed: smokeMessage(host.receipt.smoke, host.receipt.smoke.expect === 'unavailable', host.receipt.smoke.expect === 'locked', host.receipt.hostProtected && isPasswordHost(host.provider) ? host.provider : undefined, HOSTING_PROVIDER_LABELS[host.provider]) } : {})
       },
       git: git && { bindingId: git.binding.id, url: git.binding.url, branch: git.binding.branch, last: git.acknowledged && { delivery: git.acknowledged.commit, at: git.acknowledged.at } }
     };

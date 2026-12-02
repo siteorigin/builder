@@ -31,6 +31,12 @@ const REFUSED_OPERATIONS = [
   'task.clearCompleted',
   'source.upsert',
   'source.remove',
+  // The site's Shopify connection, and what components chose from it, are tested and saved on the host's computer (#3218).
+  'shopify.connect',
+  'shopify.disconnect',
+  'shopify.remapBinding',
+  // Making a storefront template the project's own creates a component, as component.create does (#3219).
+  'storefront.customize',
   'redirect.add',
   'redirect.update',
   'redirect.remove',
@@ -104,6 +110,18 @@ const HOST_ONLY_METHODS = [
   'project.deleteReviewEdition',
   'project.exportComponent',
   'project.importComponent',
+  // Site settings > Shopify (#3218): the store, its endpoints and private token, and a demo's delivery are the host's.
+  'project.shopifyStatus',
+  'project.shopifyTest',
+  'project.shopifyCancel',
+  'project.shopifySave',
+  'project.shopifyDisconnect',
+  'project.shopifyInstallEndpoints',
+  'project.shopifySetPrivateToken',
+  'project.shopifyAllowDemo',
+  'project.shopifyCatalogue',
+  'project.stopShopifyCatalogue',
+  'project.shopifyRemap',
   'project.renameSavedComponent',
   'project.exportSavedComponent',
   'project.importAssets',
@@ -120,6 +138,9 @@ const HOST_ONLY_METHODS = [
   'project.syncSource',
   'project.sourceSecretNames',
   'project.setSourceSecret',
+  // Linking a source's secret to an endpoint variable, whose value is in the host's own .env (#3045).
+  'project.sourceSecretLinks',
+  'project.linkSourceSecret',
   // Publishing straight to a hosting provider, with the host's own tokens (#2492).
   'project.hostingStatus',
   'project.hostingConnect',
@@ -137,6 +158,7 @@ const HOST_ONLY_METHODS = [
   // A full site's variables on its host (#2522): names only, and a value that goes one way.
   'project.hostingEnv',
   'project.hostingSetEnv',
+  'project.hostingRemoveEnv',
   // Publishing to a Git repository over HTTPS, with the host's own credential (#2289).
   'project.gitRemoteStatus',
   'project.gitRemoteConnect',
@@ -154,6 +176,7 @@ const HOST_ONLY_METHODS = [
   'project.createEndpoint',
   'project.deleteEndpoint',
   'project.staticExportEndpoints',
+  'project.publicEnv',
   'project.sendEndpointRequest',
   'project.stopEndpointRequest',
   'project.endpointEnvironment',

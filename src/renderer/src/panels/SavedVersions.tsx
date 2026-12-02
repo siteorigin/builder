@@ -6,7 +6,7 @@ import type { RestoreVersionResult, SavedVersionInfo, VersionReview } from '@sha
 import { contentModeOn, CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { api, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
 import { Spinner } from '../components/ui';
-import { quietFocus, Tooltip } from '../components/Tooltip';
+import { quietFocus, Tooltip, untruncated } from '../components/Tooltip';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
 import { settleEdits } from '../lib/leave';
 import { formatBytes, plural } from '../lib/storage';
@@ -70,6 +70,8 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
   // The review asked for last: an answer to an earlier one (the author went back, and opened another) is dropped.
   const asked = useRef(0);
   const [reviewSaid, setReviewSaid] = useState('');
+  // A review brought up to date in place that could not be: said, with a way to try again, and Restore waits.
+  const [refreshFailed, setRefreshFailed] = useState<string | null>(null);
   const lock = historyLock(snap, 'versions', runStatus);
   const readOnly = snap?.readOnly?.reason ?? null;
   // Saving and restoring wait for the AI; renaming and deleting a version change only the versions, as deleting always has.
@@ -138,14 +140,17 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     if (getState().snapshot?.workspaceKey !== key || ask !== asked.current) return;
     if (problem) {
       if (!quiet) back(version.id);
+      else return setRefreshFailed(problem);
       return setError(problem);
     }
     const r = await api.project.reviewVersion(version.id, key).catch((err: Error) => ({ ok: false, message: err.message, review: undefined }));
     if (getState().snapshot?.workspaceKey !== key || ask !== asked.current) return;
     if (!r.ok || !r.review) {
-      if (!quiet) back(version.id);
+      if (quiet) return setRefreshFailed(r.message ?? 'That saved version could not be read.');
+      back(version.id);
       return setError(r.message ?? 'That saved version could not be read.');
     }
+    setRefreshFailed(null);
     const got = r.review;
     const says = (v: VersionReview) => JSON.stringify([v.problem, v.unchanged, describeReview(v), v.missing, v.replaced.length, v.others]);
     if (!quiet) setReviewSaid('Review ready.');
@@ -296,7 +301,10 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
   }, [revision, open?.review?.revision, busy, aiBusy]);
   // A saved version holds the design too, which Content mode (#2403) never puts back.
   const contentMode = contentModeOn(snap?.state);
-  const canRestore = !!r && !r.problem && !r.unchanged && !blocked && !busy && !contentMode;
+  // The site moved on since this review was worked out: Restore waits for the review to catch up, so what it says is what
+  // restoring does.
+  const stale = !!r && revision !== undefined && revision > r.revision;
+  const canRestore = !!r && !r.problem && !r.unchanged && !blocked && !busy && !contentMode && !stale;
   // A failure is said as one; a state that only holds things up (the AI working, read-only) is said as that.
   // Each keeps its own note: an earlier failure never takes the place of the reason the form is held now.
   const failure = error ?? info?.problem ?? null;
@@ -368,9 +376,18 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
           </Tooltip>
           {note}
           {contentMode && <p className="muted">Restoring brings back the version’s design too. {CONTENT_MODE_UNLOCK}</p>}
-          {!r ? (
+          {stale && refreshFailed ? (
+            <HistoryNote tone="danger" icon={<CircleAlert aria-hidden="true" />}>
+              The site changed, and what restoring it would change now could not be worked out: {refreshFailed}{' '}
+              <button type="button" className="link" onClick={() => (setRefreshFailed(null), void review(open.version, null, true))}>
+                Try again
+              </button>
+            </HistoryNote>
+          ) : stale && aiBusy ? (
+            <p className="muted">The site has changed since this review. It updates once the AI finishes.</p>
+          ) : !r || stale ? (
             <p className="version-loading">
-              <Spinner decorative /> Checking what restoring it changes…
+              <Spinner decorative /> {r ? 'The site changed: updating what restoring it changes…' : 'Checking what restoring it changes…'}
             </p>
           ) : r.problem ? (
             <HistoryNote tone="danger" icon={<CircleAlert aria-hidden="true" />}>
@@ -414,8 +431,12 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
         <>
           <div className={`history-pinned${scrolled ? ' scrolled' : ''}`}>
             {note}
-            <p className="history-intro">Save the site as it is now under a name, to come back to after a redesign or a review. A saved version is kept until you delete it; pin one to protect it from being deleted.</p>
-            <form className="version-save" onSubmit={(e) => void save(e)}>
+            {info?.problem ? (
+              <p className="history-intro">Your recent edits are still under Changes.</p>
+            ) : (
+              <p className="history-intro">Save the site as it is now, to come back to later.</p>
+            )}
+            <form className="version-save" hidden={!!info?.problem} onSubmit={(e) => void save(e)}>
               <input ref={nameField} className="input" aria-label="Version name" data-autofocus={blocked || !openedHere ? undefined : true} placeholder="Name, such as “Approved by client”" maxLength={NAME_MAX} value={name} disabled={!!blocked || busy} onChange={(e) => setName(e.target.value)} />
               <button className="btn btn-primary" type="submit" disabled={!!blocked || busy || !name.trim()}>
                 {busy && !renaming ? <Spinner decorative /> : <BookmarkPlus />} Save version
@@ -438,7 +459,7 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                   const who = twin ? `“${v.name}” (saved ${twin.precise}, ${twin.place})` : `“${v.name}”`;
                   return (
                     <li key={v.id} data-version={v.id} className={editing ? 'renaming' : undefined}>
-                      {v.auto ? <ArchiveRestore aria-label={v.restored ? 'Saved automatically after a restore' : 'Saved automatically'} /> : <Bookmark aria-label="Saved by you" />}
+                      {v.auto ? <ArchiveRestore aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
                       <span className="grow version-text">
                         {editing ? (
                           <input
@@ -468,8 +489,8 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                             onBlur={() => !renameSettled.current && ((renameSettled.current = true), void rename(v, renaming.name, false))}
                           />
                         ) : (
-                          <Tooltip label={v.name}>
-                            <span className="ellipsis version-name">{v.name}</span>
+                          <Tooltip label={v.name} skip={untruncated}>
+                            <span className="version-name">{v.name}</span>
                           </Tooltip>
                         )}
                         <Tooltip label={fullWhen(v.time)}>
@@ -479,9 +500,9 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                                 <Pin aria-hidden="true" /> Pinned ·{' '}
                               </span>
                             )}
-                            {v.auto ? 'Saved automatically · ' : ''}
-                            {savedAt(v.time)}
-                            {twin ? ` (${twin.precise})` : ''} · {plural(v.pages, 'page', 'pages')}
+                            {v.restored ? 'Saved automatically after a restore · ' : v.auto ? 'Saved automatically · ' : ''}
+                            {/* Versions sharing a name are told apart by the second each was saved. */}
+                            {twin ? savedAt(v.time).replace(/\d{1,2}:\d{2}(\s?[AP]M)?$/i, twin.precise) : savedAt(v.time)} · {plural(v.pages, 'page', 'pages')}
                             {twin ? ` · ${twin.place}` : ''}
                             {v.missing.length ? ` · ${plural(v.missing.length, 'file', 'files')} missing` : ''}
                           </small>

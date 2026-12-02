@@ -45,7 +45,7 @@ export interface LiveProjectSnapshot {
  * was synced from, which can name a file anywhere on the host's computer.
  */
 export type LiveProjectState = Omit<ProjectState, 'brief' | 'tasks' | 'handover' | 'sources' | 'manifest' | 'components' | 'collections' | 'assets'> & {
-  manifest: Omit<ProjectManifest, 'workingCopyName' | 'editingMode' | 'generatedPackageName'>;
+  manifest: Omit<ProjectManifest, 'workingCopyName' | 'editingMode' | 'publishPostsLive' | 'generatedPackageName'>;
   components: Record<string, Omit<ComponentDefinition, 'sourcePath' | 'source'>>;
   collections: Record<string, Omit<Collection, 'entries'> & { entries: Record<string, Omit<EntryDoc, 'source' | 'imported'>> }>;
   assets: Omit<AssetsDoc, 'assets'> & { assets: Record<string, Omit<AssetRecord, 'originalName' | 'edit'>> };
@@ -281,8 +281,9 @@ const shareCollection = (c: Collection): LiveProjectState['collections'][string]
 export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly string[]): LiveProjectSnapshot {
   const { brief: _brief, tasks: _tasks, handover: _handover, sources: _sources, manifest, components, collections, assets, ...documents } = source.state;
   // The host's own Content mode (#2403) is the host's: its check refuses a guest's design edits all the same.
-  // Nor is the package name the project was made with, which may be a former client's (#2755).
-  const { workingCopyName: _name, editingMode: _mode, generatedPackageName: _package, ...sharedManifest } = manifest;
+  // Nor is the package name the project was made with, which may be a former client's (#2755), nor whether the host's
+  // writer updates the live site (#3069): a guest never publishes.
+  const { workingCopyName: _name, editingMode: _mode, publishPostsLive: _live, generatedPackageName: _package, ...sharedManifest } = manifest;
   const state: LiveProjectState = {
     ...documents,
     manifest: sharedManifest,

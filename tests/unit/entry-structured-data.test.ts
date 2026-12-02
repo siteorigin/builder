@@ -200,6 +200,15 @@ describe('what an entry’s page is about', () => {
       }
     });
 
+    it('states the address of a page of the connected store, and says one without a store can’t be used (#3219)', () => {
+      const s = shop({ type: 'url', target: 'https://shop.example/cup' });
+      (s.collections.shop.entries.en_cup.values as Record<string, unknown>).buy = { type: 'storefront', target: 'products/cup' };
+      expect(inspect(s).issues).toEqual([expect.objectContaining({ fact: 'offerUrl', message: expect.stringMatching(/store page the site doesn’t have/) })]);
+      s.site.shopify = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'mock.shop', apiVersion: '2026-10' };
+      expect(inspect({ ...s }).issues).toEqual([]);
+      expect(offerOf({ ...s })?.url).toBe(`${ROOT}products/cup/`);
+    });
+
     it('says a link that is no web page can’t be used', () => {
       const found = inspect(shop({ type: 'email', target: 'shop@example.com' }));
       expect(found.issues).toEqual([expect.objectContaining({ fact: 'offerUrl', blocking: false, message: expect.stringMatching(/is a web page/) })]);

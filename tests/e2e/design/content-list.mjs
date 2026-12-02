@@ -195,7 +195,7 @@ if (count < 20) throw new Error(`only ${count} rows rendered`);
 // ---- 1440 window, the sidebar at its default 260px ----
 const DEFAULT = await sidebarWidth();
 if (Math.abs(DEFAULT - 260) > 2) throw new Error(`sidebar opened at ${DEFAULT}px, expected the 260px default`);
-await shot('list-1440', '.post-none', LIGHT, { full: true, width: 260 });
+await shot('list-1440', '.entry-list', LIGHT, { full: true, width: 260 });
 await shot('list-260-panel', '.posts-panel [data-post]', BOTH, { width: 260 });
 
 // A pointer on a row: its options button shows.
