@@ -50,7 +50,7 @@ const ENTRY = [
  * IDs it added (or a refusal). `t` is the page's side of the test: drops, the text's blocks, and what the bridge heard.
  */
 const BRIDGE = `
-  window.drop = { lookups: 0, reviews: [], imports: [], applies: 0 };
+  window.drop = { lookups: 0, reviews: [], imports: [], applies: 0, saved: [] };
   const answers = {
     'pathForFile': (file) => (window.drop.lookups++, file.name === 'nopath' ? '' : '/drops/' + file.name),
     // A HEIC photo is read until the test lets it go, and then needs the author to confirm its conversion.
@@ -61,7 +61,7 @@ const BRIDGE = `
       if (!paths[0].endsWith('.heic')) return Promise.resolve({ paths, rows: paths.map((path) => ({ path, action: 'import' })) });
       return new Promise((resolve) => (window.drop.read = () => resolve({ paths, rows: paths.map((path) => ({ path, action: 'convert', fingerprint: 'f', format: 'heic' })) })));
     },
-    'project.apply': () => (window.drop.applies++, Promise.resolve({ ok: true })),
+    'project.apply': (ops) => (window.drop.applies++, window.drop.saved.push(ops), Promise.resolve({ ok: true })),
     'project.importAssets': (paths, only, choices) => new Promise((resolve) => window.drop.imports.push({ paths, only, choices, release: (assetIds, message) => resolve({ ok: !message, assetIds, message }) }))
   };
   const any = (path) => new Proxy(function () {}, {
@@ -111,6 +111,8 @@ const BRIDGE = `
     select: (from, to) => { const r = text(); r.focus(); getSelection().setBaseAndExtent(r.children[to].firstChild, 3, r.children[from].firstChild, 1); },
     selection: () => { const s = getSelection(); const r = text(); const at = (n) => [...r.children].findIndex((b) => b.contains(n)); return [at(s.anchorNode), s.anchorOffset, at(s.focusNode), s.focusOffset]; },
     heard: () => ({ lookups: window.drop.lookups, reviews: window.drop.reviews, imports: window.drop.imports.map(({ paths, only, choices }) => ({ paths, only, choices })), applies: window.drop.applies }),
+    // What each save of the text sent: its steps, each the pictures in the body it saved.
+    saved: () => window.drop.saved.map((batch) => batch.operations.map((op) => (op.body ?? []).filter((b) => b.type === 'image').map((b) => b.assetId))),
     release: (i, ids, message) => window.drop.imports[i].release(ids, message),
     read: () => window.drop.read(),
     frames: (n) => new Promise((done) => { const next = (k) => (k ? requestAnimationFrame(() => next(k - 1)) : done()); next(n); })
@@ -367,10 +369,11 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
         { id: 'img_wheel', alt: 'A potter’s wheel, mid-spin', caption: null, decorative: false },
         { id: 'img_glaze', alt: 'Glaze buckets in a row', caption: null, decorative: false }
       ]);
-      // One save for all three: one step to undo.
+      // One save for all three, as one step to undo.
       await expect.poll(saves).toBe(before + 1);
       await t('frames', 4);
       expect(await saves()).toBe(before + 1);
+      expect((await t<string[][][]>('saved')).at(-1)).toEqual([['img_kiln', 'img_wheel', 'img_glaze']]);
     });
 
     it('asks for every picture to be described or decorative, focusing the first that is not, and leaves out what is taken out', async () => {
@@ -464,6 +467,44 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
       await land(0, [kiln.id, wheel.id], both);
       await expect.poll(toasts).toContain('2 pictures were added to Assets.');
       expect(await many().count()).toBe(0);
+    });
+
+    it('opens nothing for photos that finish importing after a dialog was opened and closed again meanwhile', async () => {
+      await drop(['kiln.jpg', 'wheel.jpg'], 1);
+      await expect.poll(imports).toBe(1);
+      await page.locator('#writer [data-tool="image"]').click();
+      await dialog().waitFor();
+      await dialog().getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => dialog().count()).toBe(0);
+      const both = structuredClone(withKiln);
+      both.assets.assets[wheel.id] = wheel;
+      await land(0, [kiln.id, wheel.id], both);
+      await expect.poll(toasts).toContain('2 pictures were added to Assets.');
+      expect(await many().count()).toBe(0);
+      expect(await blocks()).toEqual(TEXT);
+    });
+
+    it('says the one picture that arrived of several stays in Assets when its dialog is cancelled', async () => {
+      await drop(['kiln.jpg', 'notes.txt'], 1);
+      await expect.poll(imports).toBe(1);
+      await t('release', 0, [kiln.id], 'notes.txt is not an image.');
+      await so('change', withKiln);
+      await dialog().getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(toasts).toContain('“kiln.jpg” was added to Assets, not to the text.');
+      expect(await blocks()).toEqual(TEXT);
+    });
+
+    it('leaves out a picture taken out of the library while the dialog is open, and counts only what is left in Assets', async () => {
+      await drop(['kiln.jpg', 'wheel.jpg', 'glaze.jpg'], 1);
+      await land(0, [kiln.id, wheel.id, glaze.id], withAll);
+      await many().waitFor();
+      const gone = structuredClone(withAll);
+      delete gone.assets.assets[glaze.id];
+      await so('change', gone);
+      await expect.poll(rows).toEqual(['kiln.jpg', 'wheel.jpg']);
+      await many().getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(toasts).toContain('The 2 pictures were added to Assets, not to the text.');
+      expect(await blocks()).toEqual(TEXT);
     });
   });
 

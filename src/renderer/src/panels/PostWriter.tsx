@@ -327,13 +327,15 @@ type Dialog =
       tried?: number;
       /** The picture being edited left the text while the dialog was open. */
       stale?: boolean;
+      /** The picture arrived in Assets from several files dropped at once: Cancel says it stays there. */
+      dropped?: string[];
     }
   | {
       /** Several pictures dropped at once (#3033), each described before they all go in, in the order dropped. */
       kind: 'images';
       pictures: BatchPicture[];
-      /** How many pictures the drop added to Assets, said when none of them go into the text. */
-      added: number;
+      /** The pictures the drop added to Assets, said to stay there when none of them go into the text. */
+      dropped: string[];
       at: HTMLElement | null;
       before?: boolean;
       index?: number;
@@ -437,6 +439,22 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // The saved text is shown while there is a conflict to settle (see SavedTextDialog below).
   const shownRef = useRef({ hidden, dialog, reviewing });
   shownRef.current = { hidden, dialog, reviewing: reviewing && status.problem?.kind === 'changed' };
+  /**
+   * The drop whose files are being copied into Assets, and whether the author has moved on meanwhile (#3033): the writer
+   * put away, or a dialog opened over it, even one closed again before the copying finished.
+   */
+  const copying = useRef<{ run: number; interrupted: boolean } | null>(null);
+  const awayNow = !!hidden || dialog !== null || shownRef.current.reviewing;
+  useEffect(() => {
+    if (awayNow && copying.current) copying.current.interrupted = true;
+  }, [awayNow]);
+  useEffect(
+    () =>
+      useStore.subscribe((s) => {
+        if (copying.current && (s.leaving || (s.modal && s.modal.kind !== 'import-review'))) copying.current.interrupted = true;
+      }),
+    []
+  );
   /** Where a picture being dragged in from the desktop would go: the line drawn there, from the top of the text. */
   const [dropLine, setDropLine] = useState<{ top: number; left: number; width: number } | null>(null);
   /**
@@ -1017,6 +1035,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const wanted = () => run === dropRun.current && mounted.current && getState().snapshot?.workspaceKey === opening;
     const plan = await reviewImport(paths, 'image', wanted).catch((e: Error) => (toast(`The image couldn’t be added: ${e.message}`, 'error'), null));
     if (!plan) return;
+    // From here on, the author moving away is remembered, even when they are back before the copying finishes.
+    const watch = { run, interrupted: false };
+    copying.current = watch;
     // The copying counts as a save in flight: closing the project waits for it, and the bar never says Saved before it.
     let landed!: (o: ApplyOutcome) => void;
     trackApply(new Promise<ApplyOutcome>((done) => (landed = done)));
@@ -1031,24 +1052,28 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (r.note) toast(r.note, 'info');
     if (r.message) toast(r.message, 'error');
     if (!r.assetIds.length) return;
-    // The new records reach this window with the next snapshot: the dialog lists the picture once they have.
-    const arrived = await assetArrived(r.assetIds[r.assetIds.length - 1], opening);
+    // The new records reach this window with the next snapshot: the dialog lists the pictures once they have. Each is
+    // waited for, since a file already in the library is listed before the new ones arrive.
+    const ids = [...new Set(r.assetIds)];
+    const arrived = await Promise.all(ids.map((id) => assetArrived(id, opening)));
+    if (copying.current === watch) copying.current = null;
     const snap = getState().snapshot;
-    if (!arrived || snap?.workspaceKey !== opening) return;
+    if (!arrived.some(Boolean) || snap?.workspaceKey !== opening) return;
     const assets = snap.state.assets.assets;
     // Every picture that arrived, once each, in the order the files were dropped.
-    const pictures = [...new Set(r.assetIds)].flatMap((id) => (Object.hasOwn(assets, id) && assets[id].kind === 'image' ? [assets[id]] : []));
+    const pictures = ids.flatMap((id) => (Object.hasOwn(assets, id) && assets[id].kind === 'image' ? [assets[id]] : []));
     if (!pictures.length) return;
     const now = shownRef.current;
-    if (!wanted() || now.hidden || now.dialog || now.reviewing || getState().modal || getState().leaving || root.current !== el || !picturesOn()) {
+    if (watch.interrupted || !wanted() || now.hidden || now.dialog || now.reviewing || getState().modal || getState().leaving || root.current !== el || !picturesOn()) {
       toast(addedNote(pictures), 'info');
       return;
     }
     const still = anchorIn(el, at, index);
     const place = { at: still, index: blockIndex(el, still), before: !!still && before, caret: savedSelection(el) };
     // One picture is offered in the picture dialog; several are described together, then go in together (#3033).
-    if (pictures.length === 1) setDialog({ kind: 'image', fig: null, ...place, value: { assetId: pictures[0].id, alt: pictures[0].altSuggestion ?? '' }, caption: '' });
-    else setDialog({ kind: 'images', ...place, added: pictures.length, pictures: pictures.map((a) => ({ assetId: a.id, alt: a.altSuggestion ?? '', caption: '' })) });
+    // The one picture that arrived of several dropped says, if it is not put in, that it stays in Assets.
+    if (pictures.length === 1) setDialog({ kind: 'image', fig: null, ...place, value: { assetId: pictures[0].id, alt: pictures[0].altSuggestion ?? '' }, caption: '', ...(paths.length > 1 ? { dropped: [pictures[0].id] } : {}) });
+    else setDialog({ kind: 'images', ...place, dropped: ids.filter((id) => pictures.some((a) => a.id === id)), pictures: pictures.map((a) => ({ assetId: a.id, alt: a.altSuggestion ?? '', caption: '' })) });
   };
   /** What a drop added to Assets, said when it goes no further. */
   const addedNote = (pictures: Array<{ name: string }>) => (pictures.length === 1 ? `“${pictures[0].name}” was added to Assets.` : `${pictures.length} pictures were added to Assets.`);
@@ -1083,10 +1108,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       if (next) placeCaret(el, { block: Array.prototype.indexOf.call(el.childNodes, next), offset: 0 });
     });
   };
-  /** Several dropped pictures not put in: the text stays as it was, and the pictures in Assets, which a note says. */
-  const cancelImages = (d: Extract<Dialog, { kind: 'images' }>) => {
+  /** Dropped pictures not put in: the text stays as it was, and the pictures (those still there) in Assets, which a note says. */
+  const cancelDropped = (d: NonNullable<Dialog>) => {
     cancelDialog(d);
-    toast(d.added === 1 ? 'The picture was added to Assets, not to the text.' : `The ${d.added} pictures were added to Assets, not to the text.`, 'info');
+    const dropped = d.kind === 'images' || d.kind === 'image' ? (d.dropped ?? []) : [];
+    const assets = getState().snapshot?.state.assets.assets ?? {};
+    const kept = dropped.filter((id) => Object.hasOwn(assets, id));
+    if (kept.length) toast(kept.length === 1 ? `“${assets[kept[0]].name}” was added to Assets, not to the text.` : `The ${kept.length} pictures were added to Assets, not to the text.`, 'info');
   };
   /**
    * Import from inside the picture dialog (#1375): through the file chooser (no paths) or files dropped on it, the
@@ -1889,7 +1917,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         return (
           <Modal
             title={dialog.fig ? 'Edit picture' : 'Add picture'}
-            onClose={() => cancelDialog(dialog)}
+            onClose={() => cancelDropped(dialog)}
             // Over a choice and words not yet in the text: only Cancel, Escape or the close button end it.
             dismissOnBackdrop={false}
             footer={
@@ -1900,7 +1928,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                   </button>
                 )}
                 <span className="grow" />
-                <button className="btn" onClick={() => cancelDialog(dialog)}>
+                <button className="btn" onClick={() => cancelDropped(dialog)}>
                   Cancel
                 </button>
                 {images && (
@@ -1961,7 +1989,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           missing={snap.missingAssets}
           onChange={(pictures) => setDialog({ ...dialog, pictures })}
           onApply={() => applyImages(dialog)}
-          onCancel={() => cancelImages(dialog)}
+          onCancel={() => cancelDropped(dialog)}
         />
       )}
       {dialog?.kind === 'link' && <LinkDialog dialog={dialog} state={state} self={post.entryId} home={post.collectionId} onChange={setDialog} onApply={applyLink} onCancel={cancelDialog} onRemove={removeLink} />}
