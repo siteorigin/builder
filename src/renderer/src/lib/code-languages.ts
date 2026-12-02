@@ -94,7 +94,9 @@ export function variablesProblem(text: string): { line: number; at: number; text
         return undefined;
       }
     });
-    if (at < 0) at = text.trimEnd().length;
+    // The slip is the first thing after it that can be seen, not the space before it; past the last, the last thing.
+    if (at >= 0) while (at < text.length && /\s/.test(text.charAt(at))) at++;
+    if (at < 0 || at >= text.trimEnd().length) at = Math.max(0, text.trimEnd().length - 1);
     return { line: lineAt(at), at, text: 'This can’t be read as JSON. The slip may be here or just before it: a missing comma, quote or bracket.' };
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) {

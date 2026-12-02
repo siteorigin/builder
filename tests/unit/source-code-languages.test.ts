@@ -15,10 +15,13 @@ describe('the variables of a GraphQL source as typed', () => {
   });
 
   it('places a slip on the line and at the character it is found', () => {
-    const text = '{\n  "first": 100\n  "after": null\n}';
-    const p = variablesProblem(text);
-    expect(p).toMatchObject({ line: 3, text: expect.stringContaining('can’t be read as JSON') });
-    expect(text.slice(p!.at)).toMatch(/^"after"/);
+    // However the lines are indented (an editor indents them as they are typed), the slip is a character that shows.
+    for (const indent of ['  ', '    ', '\t']) {
+      const text = `{\n${indent}"first": 100\n${indent}"after": null\n${indent}}`;
+      const p = variablesProblem(text);
+      expect(p).toMatchObject({ line: 3, text: expect.stringContaining('can’t be read as JSON') });
+      expect(text.slice(p!.at)).toMatch(/^"after"/);
+    }
     // Cut short, the slip is where it runs out.
     expect(variablesProblem('{ "first": ')).toMatchObject({ line: 1 });
     expect(variablesProblem('{ "a": 1, }')).toMatchObject({ line: 1, text: expect.stringContaining('JSON') });
