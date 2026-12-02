@@ -283,7 +283,7 @@ describe('a page a part at a time', () => {
       { kind: 'tool_result', callId: `f${n}`, name: 'fetch_web_page', content: JSON.stringify({ ok: true, revision: 1, url: 'https://a.com/', text: 'word '.repeat(words) }) } as CanonicalItem
     ];
     const first = (later: number) => {
-      const items: CanonicalItem[] = [{ kind: 'user', text: 'Rebuild it' }, ...look(0, 2000), ...look(1, later), ...[2, 3].flatMap((n) => look(n, 100).map((i) => JSON.parse(JSON.stringify(i).replaceAll('a.com', `b${n}.com`)) as CanonicalItem))];
+      const items: CanonicalItem[] = [{ kind: 'user', text: 'Rebuild it' }, ...look(0, 2000), ...look(1, later), ...[2, 3].flatMap((n) => look(n, 100 + (2000 - later) / 2).map((i) => JSON.parse(JSON.stringify(i).replaceAll('a.com', `b${n}.com`)) as CanonicalItem))];
       applyContextBudget(items, { system: 'x', tools: [], capabilities: { contextWindowTokens: 11000, maxOutputTokens: 2000 }, isMutation: () => false, revision: 1 } as unknown as Parameters<typeof applyContextBudget>[1]);
       return !!JSON.parse((items[2] as Extract<CanonicalItem, { kind: 'tool_result' }>).content).superseded;
     };
