@@ -1,7 +1,7 @@
 import './PostsPanel.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileUp, Globe, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileUp, Globe, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
 import { guestHeld, shellRole } from '../lib/remote-session';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
@@ -11,7 +11,7 @@ import { Picture } from '../components/AssetPicture';
 import { reviewPostImport } from './PostImportReview';
 import type { PostImportKind } from '@shared/api';
 import { isImeComposing } from '../lib/ime';
-import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, postSummaries, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostSummary, type PostStatus } from '../lib/posts';
+import { POST_SORTS, POST_STATUSES, changeDatePlan, futureDateWarning, futureDraftNote, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, postSummaries, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostSummary, type PostStatus } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { AddCollection } from './AddCollection';
@@ -29,7 +29,7 @@ import { saveOpenPost, savePostIfOpen, startOpenPost } from '../lib/post-draft';
 import { entryMarkdown } from '@generator/entry-markdown';
 import { typedAhead, typedAheadSettled } from '../lib/typed-ahead';
 import { trackApply } from '../lib/pending';
-import { todayDate } from '@shared/dates';
+import { isCalendarDate, formatCalendarDate, todayDate } from '@shared/dates';
 
 /** A term of a grouping as the list's grouping filter names it in its value: `grouping/term` (neither ID has a slash). */
 const groupKeyOf = (taxonomyId: string, termId: string) => `${taxonomyId}/${termId}`;
@@ -227,6 +227,66 @@ function DeletePostDialog({ target, onClose }: { target: PostRef; onClose: () =>
   );
 }
 
+/** One entry's Publication date, changed from the list without opening it (#3031). `onApply` is true once the dialog is done. */
+function ChangeDateDialog({ target, onApply, onClose }: { target: { collectionId: string; entryId: string; date: string }; onApply: (date: string) => Promise<boolean>; onClose: () => void }) {
+  const snap = useStore((s) => s.snapshot);
+  const [value, setValue] = useState(target.date);
+  const [busy, setBusy] = useState(false);
+  const c = snap && Object.hasOwn(snap.state.collections, target.collectionId) ? snap.state.collections[target.collectionId] : undefined;
+  const entry = c && Object.hasOwn(c.entries, target.entryId) ? c.entries[target.entryId] : undefined;
+  const noun = entryNounLower(c);
+  const today = todayDate();
+  const valid = isCalendarDate(value);
+  const warning = entry && valid ? futureDateWarning({ draft: entry.draft, publishedAt: value }, noun, snap?.state.site.language, today) : null;
+  const draftNote = entry && valid ? futureDraftNote({ draft: entry.draft, publishedAt: value }, noun, today) : null;
+  const apply = async () => {
+    if (busy || !valid) return;
+    setBusy(true);
+    const done = await onApply(value);
+    setBusy(false);
+    if (done) onClose();
+  };
+  return (
+    <Modal
+      title="Change date"
+      onClose={onClose}
+      busy={busy}
+      footer={
+        <>
+          <span className="grow" />
+          <button className="btn" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" onClick={() => void apply()} disabled={busy || !valid || value === target.date}>
+            Change date
+          </button>
+        </>
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void apply();
+        }}
+      >
+        <p className="posts-note">{entry?.title ?? ''}</p>
+        <Field
+          label="Publication date"
+          error={valid ? undefined : 'Enter a real date.'}
+          hint={
+            <>
+              {warning && <span className="field-warning">{warning} </span>}
+              {draftNote ?? `A date in the past backdates the ${noun}.`} Static exports don’t schedule publishing, and changing the date does not publish a draft.
+            </>
+          }
+        >
+          <input type="date" autoFocus value={value} onChange={(e) => setValue(e.target.value)} disabled={busy} data-testid="change-date-input" />
+        </Field>
+      </form>
+    </Modal>
+  );
+}
+
 /**
  * The categories and tags of several picked posts (#1507): each term checked when every one of them is filed under it,
  * part-checked when some are, and left as it is until changed. Apply files every one under the terms checked and takes
@@ -391,6 +451,8 @@ export function PostsPanel() {
   const pickedNow = useRef<{ collectionId: string | null; ids: string[]; shown: string[]; query: string; sort: PostSort; filter: { status: PostStatus; grouping?: PostGrouping } }>({ collectionId: null, ids: [], shown: [], query: '', sort: 'newest', filter: { status: 'all' } });
   /** The picked posts' categories and tags being changed, in a dialog. */
   const [filing, setFiling] = useState<string[] | null>(null);
+  /** One entry's date being changed, in a dialog, with the date it showed when it opened. */
+  const [dating, setDating] = useState<{ collectionId: string; entryId: string; date: string } | null>(null);
   /** A change to the picked posts on its way: one at a time. */
   const bulkBusy = useRef(false);
   /** A filing from the dialog on its way: its own change may take its posts out of the list (a category filter). */
@@ -1162,6 +1224,43 @@ export function PostsPanel() {
       toast(draft ? `Moved ${many(n)} to drafts: they come off the website at the next export.` : `Published ${many(n)}: they are on the website from the next export.`, 'success', undoOf(r));
     });
 
+  /**
+   * Change one entry's Publication date, the date only (#3031). The open entry is saved first when it is the one changed;
+   * another open entry is left alone, and its own saves land beside this change. True when the dialog is done: the date
+   * changed, or it could not be and said why. A date that is not valid keeps it open.
+   */
+  const changeDate = async (target: { collectionId: string; entryId: string; date: string }, next: string): Promise<boolean> => {
+    let done = false;
+    await bulk(async () => {
+      const workspaceKey = getState().snapshot?.workspaceKey;
+      const p = getState().post;
+      if (p && p.collectionId === target.collectionId && p.entryId === target.entryId && !(await openSaved())) return;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const s = getState().snapshot;
+        if (!s || s.workspaceKey !== workspaceKey) return void (done = true);
+        if (s.readOnly || guestNow()) return void (toast('The project is read-only here, so the date was not changed.', 'error'), (done = true));
+        const plan = changeDatePlan(s.state, target, target.date, next, noun);
+        if (!plan.ok) {
+          toast(plan.reason, 'error');
+          return void (done = plan.kind === 'gone');
+        }
+        if (plan.unchanged) return void (done = true);
+        const r = await commitOps(plan.ops, `Change ${noun} date`, undefined, s.revision, { replanStale: true });
+        if (!r) return;
+        if (!r.ok) continue;
+        done = true;
+        const fresh = postAt(getState().snapshot?.state ?? s.state, target);
+        const ahead = fresh && fresh.draft === false && next > todayDate();
+        toast(ahead ? `Changed the date. It is still published, so it is in the next export, dated ${formatCalendarDate(next, language)}. Static exports don’t schedule publishing.` : `Changed the ${noun}’s date to ${formatCalendarDate(next, language)}.`, ahead ? 'info' : 'success', undoOf(r));
+        return;
+      }
+      toast(`The project changed meanwhile, so the date was not changed. Try again.`, 'error');
+    });
+    return done;
+  };
+  /** Whether a live session's shell is a guest now: the host's dates are not theirs to change. */
+  const guestNow = () => shellRole(getState()) !== null;
+
   /** File the picked posts under terms, or take them out of them, as one change. True once it is made (or needs none). */
   const bulkTerms = async (ids: string[], changes: TermChange[]): Promise<boolean> => {
     let done = false;
@@ -1379,6 +1478,7 @@ export function PostsPanel() {
             // The entry opens in the writer and the chat becomes an edit of it alone, the message box ready.
             { label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void editWithAi(r.id) },
             { label: 'Duplicate as draft', icon: <Copy />, onSelect: () => void duplicate(r.id) },
+            { label: 'Change date…', icon: <CalendarDays />, onSelect: () => setDating({ collectionId: collection!.settings.id, entryId: r.id, date: postAt(state, { collectionId: collection!.settings.id, entryId: r.id })?.publishedAt ?? '' }) },
             { separator: true },
             { label: `Delete ${noun}…`, icon: <Trash2 />, danger: true, onSelect: () => void remove(r.id) }
           ])
@@ -1715,6 +1815,7 @@ export function PostsPanel() {
       {schema && <CollectionSchemaDialog collectionId={schema} onClose={() => setSchema(null)} />}
       {managing && <TermsManager collectionId={collection.settings.id} onClose={() => setManaging(false)} onRenamed={(tax, from, to) => group === groupKeyOf(tax, from) && setGroup(groupKeyOf(tax, to))} />}
       {deleting && <DeletePostDialog target={deleting} onClose={() => setDeleting(null)} />}
+      {dating && <ChangeDateDialog target={dating} onApply={(d) => changeDate(dating, d)} onClose={() => setDating(null)} />}
       {filing && <BulkTermsDialog collectionId={collection.settings.id} ids={filing} onApply={(changes) => bulkTerms(filing, changes)} onClose={() => setFiling(null)} />}
       <div className={`panel-body${scrolled ? ' scrolled' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
         {adding && !isReadOnlyCollection(formTarget) && (
