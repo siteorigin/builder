@@ -134,8 +134,15 @@ export function isApiEndpointFile(file: unknown): file is string {
 export function endpointOrigins(text: string): string[] {
   const found = new Set<string>();
   for (const m of text.matchAll(/\b(?:https?|wss?):\/\/[^\s'"`<>()\\{}[\]]+/gi)) {
+    let address = m[0];
+    // A template literal's `${...}` stops the match at its `$`: an address whose host is interpolated names no
+    // origin, and one interpolated further along is cut back to what is written before the `$`.
+    if (address.endsWith('$') && text[(m.index ?? 0) + address.length] === '{') {
+      address = address.slice(0, -1);
+      if (!/^[a-z]+:\/+[^/?#]+[/?#]/i.test(address)) continue;
+    }
     try {
-      const url = new URL(m[0]);
+      const url = new URL(address);
       if (url.hostname) found.add(url.origin.toLowerCase());
     } catch {
       // Not an address after all: nothing it could reach.

@@ -160,7 +160,7 @@ export const ENDPOINT_READ_CHARS = 16000;
 const cannot = () => toolError('SCOPE_MISMATCH', 'The site\'s API endpoints cannot be reached from this request: they need Developer mode, and are never a live-session guest\'s. Tell the author.', { recoverable: false });
 
 /** Whether `text` calls fetch with an address it does not spell out (a variable, a value built at run time). */
-export const fetchesElsewhere = (text: string) => /\bfetch\s*\(\s*(?!['"`](?:https?:\/\/|\/))/.test(text);
+export const fetchesElsewhere = (text: string) => /\bfetch\s*\(\s*(?!['"`](?!https?:\/+[^'"`\s/]*\$\{)(?:https?:\/\/|\/))/.test(text);
 
 const lines = (text: string) => (text === '' ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0));
 
@@ -222,9 +222,9 @@ const CONTENT_TYPE_NAMES = { json: 'application/json', form: 'application/x-www-
 
 /** The app's question before an endpoint is saved: what it is, where it sends requests, what it reads. */
 export function saveQuestion(path: string, route: string, before: string | null, after: string, { names, unnamed }: EndpointReads): string {
-  const change = before === null ? `the new endpoint ${path} (${route}, ${lines(after)} lines)` : (() => {
+  const change = before === null ? `new endpoint ${path} (${route}, ${lines(after)} lines)` : (() => {
     const { added, removed } = lineChange(before, after);
-    return `the change to ${path} (${route}: ${added} line${added === 1 ? '' : 's'} in, ${removed} out)`;
+    return `change to ${path} (${route}: ${added} line${added === 1 ? '' : 's'} in, ${removed} out)`;
   })();
   const had = new Set(before === null ? [] : endpointOrigins(before));
   const origins = endpointOrigins(after);

@@ -17,7 +17,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { createAgentEndpoints } from '../../src/main/project/agent-endpoints';
 import { Orchestrator } from '@agent/orchestrator';
 import { asksForEndpoint, toolsForRun } from '@agent/tools';
-import { CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_ARGS, deleteDetail, MAX_REVIEW_CHARS, saveQuestion, UPDATE_ENDPOINT_ARGS } from '@agent/endpoint-tools';
+import { CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_ARGS, deleteDetail, fetchesElsewhere, MAX_REVIEW_CHARS, saveQuestion, UPDATE_ENDPOINT_ARGS } from '@agent/endpoint-tools';
 import { endpointGuidance } from '@agent/orchestrator';
 import { endpointSyntax } from '../../src/main/project/agent-endpoints';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
@@ -649,6 +649,20 @@ describe('the endpoint tools’ host, its checks', () => {
 });
 
 describe('what the author is shown before a save', () => {
+  it('leaves out template-literal hosts and words the save question without a repeated article', () => {
+    expect(endpointOrigins('fetch(`https://${domain}/api`); fetch(`https://api.${d}.com/x`)')).toEqual([]);
+    expect(endpointOrigins('fetch(`https://api.example.com/${id}`); fetch(`https://${h}/a`)')).toEqual(['https://api.example.com']);
+    expect(fetchesElsewhere('fetch(`https://${d}/a`)')).toBe(true);
+    expect(fetchesElsewhere('fetch(`https:////${d}/a`)')).toBe(true);
+    expect(fetchesElsewhere('fetch(`https://a.com/${d}`)')).toBe(false);
+    expect(endpointOrigins('fetch(`https:////a.com/${d}`)')).toEqual(['https://a.com']);
+    const code = 'export const GET = () => fetch(`https://${domain}/api`);';
+    const create = saveQuestion(LEAD, '/api/x', null, code, reads(code));
+    expect(create).toMatch(/^Save the AI's new endpoint /);
+    expect(create).toContain('It names no outside address.');
+    expect(saveQuestion(LEAD, '/api/x', code, code + '\n// x', reads(code))).toMatch(/^Save the AI's change to /);
+  });
+
   it('names each outside address, new ones marked, and the variables the code reads', () => {
     expect(endpointOrigins(LEAD_CODE)).toEqual(['https://api.crm.example']);
     const ask = (before: string | null, after: string) => saveQuestion(LEAD, '/api/solar-lead', before, after, reads(after));
