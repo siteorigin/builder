@@ -165,9 +165,12 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
     headers['Shopify-Storefront-Private-Token'] = auth.token;
     secrets.push(auth.token);
     if (auth.buyerIp) {
-      if (!BUYER_IP.test(auth.buyerIp)) throw new TypeError('A buyer’s IP address is not an IP address.');
-      headers['Shopify-Storefront-Buyer-IP'] = auth.buyerIp;
-      secrets.push(auth.buyerIp);
+      // A link-local IPv6 address as Node reports a direct connection names its interface (`fe80::1%en0`): Shopify is
+      // sent the address alone.
+      const buyerIp = auth.buyerIp.includes(':') ? auth.buyerIp.replace(/%[0-9A-Za-z_.-]{1,32}$/, '') : auth.buyerIp;
+      if (!BUYER_IP.test(buyerIp)) throw new TypeError('A buyer’s IP address is not an IP address.');
+      headers['Shopify-Storefront-Buyer-IP'] = buyerIp;
+      secrets.push(buyerIp);
     }
   }
   const send = options.fetch ?? globalThis.fetch.bind(globalThis);
@@ -204,6 +207,7 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
         let stopped = false;
         const stop = () => {
           stopped = true;
+          controller.signal.removeEventListener('abort', stop);
           reject(new Error('stopped'));
         };
         controller.signal.addEventListener('abort', stop, { once: true });

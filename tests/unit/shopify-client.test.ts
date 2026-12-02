@@ -654,6 +654,10 @@ describe('signing in', () => {
     const noIp = fakeFetch(json(productsPage1));
     await createServerStorefrontClient(LIVE, { fetch: noIp.fetch, privateToken: PRIVATE_TOKEN }).listProducts();
     expect(noIp.sent[0].headers).not.toHaveProperty('Shopify-Storefront-Buyer-IP');
+    // A link-local address as Node reports a direct connection goes without its interface.
+    const local = fakeFetch(json(productsPage1));
+    await createServerStorefrontClient(LIVE, { fetch: local.fetch, privateToken: PRIVATE_TOKEN, buyerIp: 'fe80::1%en0' }).listProducts();
+    expect(local.sent[0].headers['Shopify-Storefront-Buyer-IP']).toBe('fe80::1');
   });
 
   it('refuses a private token in a browser, for Mock.shop, or empty, before sending anything', () => {
@@ -662,7 +666,7 @@ describe('signing in', () => {
     expect(() => createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken: '' })).toThrow(/empty/);
     // Sent exactly as matched for redaction: nothing a header would trim or refuse.
     for (const privateToken of [` ${PRIVATE_TOKEN}`, `${PRIVATE_TOKEN}\t`, 'two words']) expect(() => createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken }), JSON.stringify(privateToken)).toThrow(/not one run/);
-    for (const buyerIp of ['1.2.3.4\r\nX: y', ` ${BUYER_IP}`, 'localhost', 'dead', 'fe80::1%eth0']) expect(() => createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken: PRIVATE_TOKEN, buyerIp }), JSON.stringify(buyerIp)).toThrow(/not an IP address/);
+    for (const buyerIp of ['1.2.3.4\r\nX: y', ` ${BUYER_IP}`, 'localhost', 'dead', '203.0.113.7%en0', 'fe80::1%en0\r\n']) expect(() => createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken: PRIVATE_TOKEN, buyerIp }), JSON.stringify(buyerIp)).toThrow(/not an IP address/);
     for (const buyerIp of ['2001:db8::7', '::ffff:203.0.113.77', '::1']) expect(() => createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken: PRIVATE_TOKEN, buyerIp }), buyerIp).not.toThrow();
     vi.stubGlobal('document', {});
     try {
@@ -722,6 +726,7 @@ describe('signing in', () => {
     const f = fakeFetch(json(productsPage1));
     expect(() => storefrontTransport(LIVE, { kind: 'public', token: PRIVATE_TOKEN }, { fetch: f.fetch })).toThrow(/private or Admin API token/);
     expect(() => storefrontTransport(LIVE, { kind: 'public', token: `shpat_${'0123456789abcdef'.repeat(2)}` }, { fetch: f.fetch })).toThrow(/private or Admin API token/);
+    expect(() => storefrontTransport(LIVE, { kind: 'public', token: 'SHPSS_0123456789ABCDEF' }, { fetch: f.fetch })).toThrow(/private or Admin API token/);
     expect(() => storefrontTransport(LIVE, { kind: 'public', token: 'public' }, { fetch: f.fetch })).toThrow(/not one Shopify issues/);
     expect(() => storefrontTransport(LIVE, { kind: 'public', token: PUBLIC_TOKEN }, { fetch: f.fetch })).not.toThrow();
     expect(() => storefrontTransport(MOCK, { kind: 'public', token: 'public' }, { fetch: f.fetch })).not.toThrow();
