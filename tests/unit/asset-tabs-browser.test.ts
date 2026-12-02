@@ -168,6 +168,8 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         expect(box.x + box.width, 'Add fonts is clipped').toBeLessThanOrEqual(panel.x + panel.width);
         expect(box.x).toBeGreaterThanOrEqual(panel.x);
         const lib = (await page.locator('.panel-head .asset-lib').boundingBox())!;
+        expect(await page.locator('.panel-head .asset-lib').getAttribute('aria-label')).toBe('Font library');
+        expect(await page.locator('.panel-head .asset-lib-lbl').isVisible(), 'the icon-only form is drawn').toBe(false);
         expect(lib.x + lib.width, 'the buttons overlap').toBeLessThanOrEqual(box.x + 0.5);
         expect(await add.evaluate((e) => (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (e as unknown as { clientWidth: number }).clientWidth)).toBe(true);
       } finally {
