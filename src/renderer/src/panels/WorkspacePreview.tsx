@@ -1,6 +1,7 @@
 /**
  * The code workspace's preview (#1483): what was last saved, beside the code. A code component is shown on its own,
- * with its default content, as Insert previews it (@shared/component-preview); anything else shows a page of the
+ * with its default content, as Insert previews it (@shared/component-preview), and with the defaults edited in its
+ * Properties tab and not saved yet in place of the saved ones (#3152); anything else shows a page of the
  * site, the one open on the canvas by default, at any address of the site the developer types (a page of the
  * project's own, a concrete dynamic route). A save loads it again, which runs a changed loader or hook again too.
  *
@@ -19,6 +20,7 @@ import { MEASURING_SESSION_PREFIX } from '../lib/measuring-frame';
 import { StudioLoads } from '../lib/studio';
 import { shownView } from '../lib/template-view';
 import type { WorkspaceFile } from './CodeWorkspace';
+import { previewDefaults } from '../lib/prop-schema';
 
 /** An error the previewed page reported (it threw), for the workspace's checks to list. */
 export interface PreviewIssue {
@@ -29,6 +31,8 @@ export interface PreviewIssue {
 
 /** How long a component's preview gets to be prepared before the pane says it could not be. */
 const PREPARE_MS = 15_000;
+/** How long edited defaults settle before the preview is prepared with them, so a run of edits prepares it once. */
+export const DEFAULTS_SETTLE_MS = 300;
 
 /** A site address as typed: a path that starts at the site's root, or null when it is not one. */
 export function sitePath(typed: string): string | null {
@@ -54,7 +58,14 @@ export interface PreviewTools {
   pageTabId: string;
 }
 
-export function WorkspacePreview({ file, saves, onIssues, tools }: { file: WorkspaceFile | null; saves: number; onIssues: (issues: PreviewIssue[]) => void; tools?: PreviewTools }) {
+export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
+  file: WorkspaceFile | null;
+  saves: number;
+  /** The open component's defaults edited in Properties and not saved yet, by property name (#3152). */
+  defaults?: Record<string, unknown>;
+  onIssues: (issues: PreviewIssue[]) => void;
+  tools?: PreviewTools;
+}) {
   const runtime = useStore((s) => s.runtime);
   const def = useStore((s) => (file?.kind === 'component' ? s.snapshot?.state.components[file.definitionId] : undefined));
   // What the canvas shows (a page, or a collection's entry or index layout), where the page preview starts.
@@ -64,7 +75,8 @@ export function WorkspacePreview({ file, saves, onIssues, tools }: { file: Works
   // The address being typed, or null while the field shows where the preview is.
   const [typed, setTyped] = useState<string | null>(null);
   // The prepared component preview (its address, and the component it shows), and why there is none.
-  const [prepared, setPrepared] = useState<{ path: string; definitionId: string } | null>(null);
+  // `defaults` says it shows unsaved defaults, and `savedOnly` why it shows the saved ones in place of those asked for.
+  const [prepared, setPrepared] = useState<{ path: string; definitionId: string; defaults: boolean; savedOnly: string | null } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const loads = useMemo(() => new StudioLoads((key) => void api.project.releaseComponentPreview(key).catch(() => undefined)), []);
   useEffect(() => () => loads.end(), [loads]);
@@ -79,7 +91,21 @@ export function WorkspacePreview({ file, saves, onIssues, tools }: { file: Works
   // the preview's server.
   // Reload asks for it again too, which retries one that could not be prepared.
   const [retries, setRetries] = useState(0);
-  const componentKey = component ? JSON.stringify([component.id, component.source ?? '', component.properties, ready, saves, retries]) : null;
+  // The unsaved defaults it shows, once they have settled for a moment; none at once when they are gone (saved or
+  // put back), so a save prepares it only once.
+  const project = useStore((s) => s.snapshot?.state);
+  // Checked against the saved properties only when one of them, the project or the edits change, never per render.
+  const wanted = useMemo(() => (component && project ? previewDefaults(component, project, defaults) : null), [component, project, defaults]);
+  const wantedKey = wanted ? JSON.stringify(wanted) : null;
+  // Until new ones settle, those shown before stay.
+  const [calm, setCalm] = useState<string | null>(wantedKey);
+  useEffect(() => {
+    if (wantedKey === null) return setCalm(null);
+    const timer = setTimeout(() => setCalm(wantedKey), DEFAULTS_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [wantedKey]);
+  const shownDefaults = wantedKey === null || calm === null ? null : (JSON.parse(calm) as Record<string, unknown>);
+  const componentKey = component ? JSON.stringify([component.id, component.source ?? '', component.properties, ready, saves, retries, shownDefaults]) : null;
   useEffect(() => {
     if (!componentKey || !component || !ready) {
       // No component shown any more (a file is open now, or the server stopped): its preview's files are let go of.
@@ -98,10 +124,18 @@ export function WorkspacePreview({ file, saves, onIssues, tools }: { file: Works
       setProblem('The component preview took too long to prepare.');
     }, PREPARE_MS);
     const id = component.id;
+    const props = shownDefaults;
     void (async () => {
       let r: Awaited<ReturnType<typeof api.project.prepareComponentPreview>> | null;
+      let fellBack: string | null = null;
       try {
-        r = await api.project.prepareComponentPreview({ definitionId: id });
+        r = await api.project.prepareComponentPreview(props ? { definitionId: id, props } : { definitionId: id });
+        // Unsaved defaults the saved properties refuse (a number past a range widened in the same edit, a new
+        // choice): the saved defaults are shown instead, and the pane says so.
+        if (props && (!r || r.ok !== true) && !settled && loads.latest(request)) {
+          fellBack = r && r.ok === false ? r.message : 'The unsaved defaults could not be shown.';
+          r = await api.project.prepareComponentPreview({ definitionId: id });
+        }
       } catch (e) {
         clearTimeout(timer);
         if (!settled && loads.latest(request)) setProblem(`The component preview could not be prepared: ${e instanceof Error ? e.message : String(e)}`);
@@ -120,7 +154,7 @@ export function WorkspacePreview({ file, saves, onIssues, tools }: { file: Works
         return;
       }
       settled = true;
-      setPrepared({ path: r.path, definitionId: id });
+      setPrepared({ path: r.path, definitionId: id, defaults: !!props && fellBack === null, savedOnly: fellBack });
       setLoad((n) => n + 1);
     })();
     return () => clearTimeout(timer);
@@ -202,14 +236,17 @@ export function WorkspacePreview({ file, saves, onIssues, tools }: { file: Works
     setTyped(null);
   };
   const where = shownPath ?? pageRoute ?? '/';
-  const heading = component ? `${component.name}, on its own` : where;
+  // What the frame shows now: the heading never runs ahead of a preview still being prepared.
+  const shown = component && prepared?.definitionId === component.id ? prepared : null;
+  const savedOnly = shown?.savedOnly ?? null;
+  const heading = !component ? where : savedOnly ? `${component.name}, on its own, with its saved defaults` : shown?.defaults ? `${component.name}, on its own, with unsaved defaults` : `${component.name}, on its own`;
   return (
     <section className="cw-preview" aria-label={tools ? 'Preview and endpoint tools' : 'Preview'}>
       {tools ? tools.node : null}
       <div className="cw-preview-page" id={tools?.pageId} role={tools ? 'tabpanel' : undefined} tabIndex={tools ? 0 : undefined} aria-labelledby={tools?.pageTabId} hidden={!!tools && !tools.page}>
         <div className="cw-preview-head">
           {component ? (
-            <Tooltip label={heading} skip={untruncated}>
+            <Tooltip label={savedOnly ? `${heading}: ${savedOnly}` : heading} skip={savedOnly ? undefined : untruncated}>
               <span className="cw-preview-what grow">{heading}</span>
             </Tooltip>
           ) : (

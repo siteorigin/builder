@@ -7,7 +7,7 @@
 import { MAX_LIST_FIELD_CELLS, type ProjectState, type SourceConfig, type SourceDoc, type SourceListMapping, type SourceMapping, type SourcePagination, type SourceRemoval } from './types';
 import type { SourceDroppedLinks } from './api';
 import { isCollectionId, isTermId } from './collections';
-import { interpolatedSecretNames, isPath, secretTemplateProblem } from './source-paths';
+import { interpolatedSecretNames, isItemPath, isPath, ITEM_PATH, secretTemplateProblem } from './source-paths';
 
 /** A source's ID and folder name: a lowercase slug, like a collection's. */
 export const isSourceId = (id: unknown): id is string => isCollectionId(id);
@@ -402,12 +402,14 @@ const LIST_MAPPING_KEYS = new Set(['path', 'rowId', 'fields']);
 function listMappingProblem(f: string, m: Record<string, unknown>): string | null {
   for (const k of Object.keys(m)) if (!LIST_MAPPING_KEYS.has(k)) return `where its ${f} field’s rows are read from names one no list has (${k.slice(0, 40)}).`;
   if (!isPath(m.path)) return `where its ${f} field’s rows are read from is not a path ("acf.team_members").`;
-  if (m.rowId !== undefined && !isPath(m.rowId)) return `where its ${f} field’s rows’ keys are read from is not a path ("id").`;
+  if (m.rowId !== undefined && !isItemPath(m.rowId)) return `where its ${f} field’s rows’ keys are read from is not a path ("id"), or . for the item itself.`;
   if (!isPlain(m.fields) || !Object.keys(m.fields).length || Object.keys(m.fields).length > MAX_LIST_FIELD_CELLS) return `where its ${f} field’s cells are read from is damaged: name one to ${MAX_LIST_FIELD_CELLS} cells.`;
   for (const [cell, path] of Object.entries(m.fields)) {
     if (!FIELD_NAME.test(cell) || cell in Object.prototype || cell === 'id') return `one of its ${f} field’s cells has a name no cell can have.`;
-    if (!isPath(path)) return `where its ${f} field’s ${cell} is read from is not a path ("name").`;
+    if (!isItemPath(path)) return `where its ${f} field’s ${cell} is read from is not a path ("name"), or . for the item itself.`;
   }
+  // An item that is its own key is a word or number, which has no cells to read inside it.
+  if (m.rowId === ITEM_PATH && Object.values(m.fields).some((p) => p !== ITEM_PATH)) return `its ${f} field’s rows are keyed by the item itself, so each cell is read at . too.`;
   return null;
 }
 

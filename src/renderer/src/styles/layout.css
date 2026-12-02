@@ -7,6 +7,9 @@
   .rail-right { border-right: 0; border-left: 1px solid var(--border); }
   /* Past the panels' minimums (a high app zoom in a small window) the right side's panels give way, never the rail. */
   .workspace > :is(.dock, .ai-column) { flex-shrink: 1; min-width: 0; }
+  /* Focus writing mode (#3028): the rails, the seams and the side panels go out of sight, still mounted and as they were
+     (their own display is set inline, hence the weight), and the writer takes the width (Editor). */
+  .workspace.focus-writing > :is(.rail, .seam, #editor-sidebar, #editor-dock, #editor-ai) { display: none !important; }
   /* The first rail button is centred on the 44px panel heads beside it, so the rails and the panels' heads share one
      line. */
   .rail .icon-btn { width: 34px; height: 34px; border-radius: var(--r-sm); transition: background 120ms, color 120ms, box-shadow 120ms; }

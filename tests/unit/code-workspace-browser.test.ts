@@ -88,8 +88,8 @@ const BRIDGE = `
       return { ok: true };
     },
     readSource: async () => window.__source,
-    validateSource: async () => (window.__calls.push(['validate']), { ok: true, errors: [], diagnostics: [], props: null }),
-    prepareComponentPreview: async (spec) => (window.__calls.push(['prepare', spec.definitionId]), { ok: true, key: 'k-' + spec.definitionId, path: '/__preview/' + spec.definitionId, definitionId: spec.definitionId }),
+    validateSource: async (code) => (window.__calls.push(['validate']), { ok: true, errors: [], diagnostics: [], props: window.__taken ? window.__taken(code) : null }),
+    prepareComponentPreview: async (spec) => (window.__calls.push(['prepare', spec.definitionId, ...(spec.props ? [spec.props] : [])]), spec.props && window.__refuseProps ? { ok: false, message: 'Assumed minutes: 50 is more than 10.' } : { ok: true, key: 'k-' + spec.definitionId, path: '/__preview/' + spec.definitionId, definitionId: spec.definitionId }),
     releaseComponentPreview: async (key) => void window.__calls.push(['release', key]),
     openInEditor: async (opening, target) => (window.__calls.push(['editor', target, opening]), { ok: true }),
     checks: async () => [],
@@ -163,12 +163,13 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(errors).toEqual([]);
   });
 
-  const open = async (setup: { dev?: boolean; start?: unknown; files?: Record<string, { text: string; hash: string }>; styles?: boolean; viewport?: { width: number; height: number }; project?: unknown } = {}) => {
+  const open = async (setup: { dev?: boolean; start?: unknown; files?: Record<string, { text: string; hash: string }>; styles?: boolean; viewport?: { width: number; height: number }; project?: unknown; source?: string; taken?: string } = {}) => {
+    const code = setup.source ?? source;
     page = await (await browser.newContext({ viewport: setup.viewport ?? { width: 1400, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const files = setup.files ?? { 'src/lib/util.js': { text: 'export const a = 1;\n', hash: 'h-util' }, 'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' }, 'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' } };
-    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source, hash: sourceHash(source), path: def.sourcePath, editable: true })};`;
+    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source: code, hash: sourceHash(code), path: def.sourcePath, editable: true })};${setup.taken ? ` window.__taken = ${setup.taken};` : ''}`;
     await page.route(`${SITE}/**`, (route) => {
       if (new URL(route.request().url()).pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}${globals}</script><script src="/app.js"></script>` });
@@ -753,6 +754,62 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     const list = await box('.cw-check-problems');
     const panel = await box('.cw-checks-panel:not([hidden])');
     expect(list.y + list.height).toBeLessThanOrEqual(panel.y + panel.height + 0.5);
+  });
+
+  it('previews the defaults edited in Properties before they are saved, and writes them into the code on request (#3152)', async () => {
+    const code = `<script>\n\tlet { assumedMinutes = 5 } = $props();\n</script>\n<p>{assumedMinutes} minutes</p>\n`;
+    const project = structuredClone(state);
+    Object.assign(project.components[def.id], { source: code, properties: { assumedMinutes: { type: 'number', label: 'Assumed minutes', default: 5 } } });
+    // The check reads the default the code writes, and where it stands, as the app's does.
+    const taken = `(code) => { const m = /assumedMinutes = (\\d+)/.exec(code); return { props: [{ name: 'assumedMinutes', default: { value: Number(m[1]), at: [m.index + 17, m.index + m[0].length] } }], handed: false, axes: [] }; }`;
+    await open({ project, source: code, taken, start: { kind: 'component', definitionId: def.id } });
+    const prepared = async () => (await calls()).filter((c) => c[0] === 'prepare');
+    await page.waitForFunction(`window.__calls.some((c) => c[0] === 'prepare')`);
+    expect(await prepared()).toEqual([['prepare', def.id]]);
+    await page.getByRole('tab', { name: /^Properties/ }).click();
+    await page.locator('.schema-row-toggle').first().click();
+    const field = page.getByLabel('Assumed minutes, assumedMinutes default');
+    await field.fill('8');
+    await field.press('Enter');
+    // The preview shows the edited default before it is saved, and says so; nothing is saved.
+    await page.waitForFunction(`window.__calls.some((c) => c[0] === 'prepare' && c[2]?.assumedMinutes === 8)`);
+    expect((await prepared()).at(-1)).toEqual(['prepare', def.id, { assumedMinutes: 8 }]);
+    await page.locator('.cw-preview-what', { hasText: 'with unsaved defaults' }).waitFor();
+    // The code still writes 5: the note offers both ways to settle it.
+    const note = page.locator('.code-props-sync');
+    await note.waitFor();
+    expect(await note.textContent()).toContain('It writes 5 as the default for “Assumed minutes”, which has 8.');
+    await note.getByRole('button', { name: 'Declare from code' }).waitFor();
+    await note.getByRole('button', { name: 'Write default to code' }).click();
+    // The code now writes the property's default, shown in the Source tab, and the note goes.
+    await page.getByRole('tab', { name: /^Svelte source/, selected: true }).waitFor();
+    await page.waitForFunction(`document.querySelector('.cm-content')?.textContent?.includes('assumedMinutes = 8')`);
+    await note.waitFor({ state: 'detached' });
+    expect((await calls()).some((c) => c[0] === 'apply')).toBe(false);
+    // Putting the default back shows the saved one again, at once.
+    await page.getByRole('tab', { name: /^Properties/ }).click();
+    await field.fill('5');
+    await field.press('Enter');
+    await page.locator('.cw-preview-what', { hasText: 'with unsaved defaults' }).waitFor({ state: 'detached' });
+    expect((await prepared()).at(-1)).toEqual(['prepare', def.id]);
+  });
+
+  it('shows the saved defaults, and says so, when the preview refuses the edited ones (#3152)', async () => {
+    const project = structuredClone(state);
+    Object.assign(project.components[def.id], { properties: { assumedMinutes: { type: 'number', label: 'Assumed minutes', default: 5, max: 10 } } });
+    await open({ project, start: { kind: 'component', definitionId: def.id } });
+    await page.evaluate('window.__refuseProps = true');
+    await page.getByRole('tab', { name: /^Properties/ }).click();
+    await page.locator('.schema-row-toggle').first().click();
+    const field = page.getByLabel('Assumed minutes, assumedMinutes default');
+    await field.fill('8');
+    await field.press('Enter');
+    await page.locator('.cw-preview-what', { hasText: 'with its saved defaults' }).waitFor();
+    const prepared = (await calls()).filter((c) => c[0] === 'prepare');
+    expect(prepared.slice(-2)).toEqual([['prepare', def.id, { assumedMinutes: 8 }], ['prepare', def.id]]);
+    // The preview is shown, not an error in its place.
+    await page.waitForFunction(`document.querySelector('.cw-preview iframe')?.getAttribute('src') === ${json(`${PREVIEW}/__preview/${def.id}`)}`);
+    expect(await page.locator('.cw-preview [role="alert"]').count()).toBe(0);
   });
 
   it('keeps property labels, code names and component names whole in the Properties tab (#3154)', async () => {
