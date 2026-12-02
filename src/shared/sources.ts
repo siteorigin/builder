@@ -93,6 +93,53 @@ export const MAX_CONVERTER = 60_000;
 /** The converter's file, beside its source's settings. */
 export const CONVERTER_FILE = 'converter.mjs';
 
+/** Names that reach out of the converter, as a name or a property, written in any way the tree can see. */
+export const CONVERTER_FORBIDDEN_NAMES: ReadonlySet<string> = new Set([
+  'require',
+  'process',
+  'module',
+  'exports',
+  'global',
+  'globalThis',
+  'Buffer',
+  '__dirname',
+  '__filename',
+  'eval',
+  'Function',
+  'AsyncFunction',
+  'GeneratorFunction',
+  'constructor',
+  '__proto__',
+  'prototype',
+  '__defineGetter__',
+  '__defineSetter__',
+  '__lookupGetter__',
+  '__lookupSetter__',
+  'Reflect',
+  'Proxy',
+  'WebAssembly',
+  'Atomics',
+  'SharedArrayBuffer',
+  'getPrototypeOf',
+  'setPrototypeOf',
+  'getOwnPropertyDescriptor',
+  'getOwnPropertyDescriptors',
+  'defineProperty',
+  'defineProperties',
+  'prepareStackTrace',
+  'captureStackTrace',
+  'setTimeout',
+  'setInterval',
+  'setImmediate',
+  'queueMicrotask',
+  'fetch',
+  'XMLHttpRequest',
+  'WebSocket',
+  'importScripts',
+  'fs',
+  'child_process'
+]);
+
 /** What each kind of source takes in its settings, which it needs, and the credential slots it signs in with. */
 export interface AdapterSpec {
   label: string;
