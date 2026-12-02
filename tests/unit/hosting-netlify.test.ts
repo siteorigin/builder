@@ -59,7 +59,7 @@ function fakeNetlify() {
       published_at: string | null;
       async: boolean;
       /** Whether the site had form detection on when the deployment was made (#2991). */
-      formDetection: boolean;
+      formDetection?: boolean;
     }
   >();
   /** The variables set on site_1 (team acc_books), as Netlify keeps them. */
