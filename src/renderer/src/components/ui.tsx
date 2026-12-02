@@ -10,7 +10,7 @@ import { aiActivity, api, applyHeld, commitDraft, copyTextAction, discardHeld, d
 import { useTransitionAnnouncement } from '../lib/announce';
 import { afterLanding, isLeaving, isSettling, registerUnsent, reportRefused, retainRefused, type Refocusable } from '../lib/pending';
 import { fieldLabel } from '../lib/edit-label';
-import { heldPrompt, type HeldAction } from '../lib/held';
+import { heldHeading, heldPrompt, type HeldAction } from '../lib/held';
 import { dropKeptDraft, goneReport, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, tooLongReport, unsavedReport } from '../lib/kept-drafts';
 import { runPhase } from '../lib/savestate';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
@@ -2297,7 +2297,7 @@ function HeldEditRow({ h, aiRunId }: { h: HeldEdit; aiRunId: string | null }) {
       className="toast held"
       role="group"
       tabIndex={-1}
-      aria-label={`Edit not saved: ${h.label}, ${h.place}`}
+      aria-label={`Edit not saved: ${heldHeading(h.label, h.place)}`}
       onFocus={() => (hadFocus.current = true)}
       onBlur={(e) => {
         // Moving out of the row on purpose; a button removed under focus moves nowhere.
@@ -2311,7 +2311,7 @@ function HeldEditRow({ h, aiRunId }: { h: HeldEdit; aiRunId: string | null }) {
       <Pencil />
       <div className="grow held-body">
         <span className="held-where">
-          {h.label} · {h.place}
+          {heldHeading(h.label, h.place)}
         </span>
         {/* Why it waits comes before what was typed. Only what this edit's state says is announced when it changes,
             not the whole row. */}

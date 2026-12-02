@@ -4,7 +4,7 @@ import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { listThemes } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
-import { checkHeld, fieldKey, heldPrompt, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
+import { checkHeld, fieldKey, heldHeading, heldPrompt, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
 import { runPhase, settledState } from '../../src/renderer/src/lib/savestate';
 import { saveStatusAnnouncement as saveAnnouncement, toolbarAnnouncement, unseenRunAnnouncement } from '../../src/renderer/src/lib/announce';
 
@@ -539,5 +539,17 @@ describe('held custom field values (#675)', () => {
     expect(typedText(op)).toBe('Glazer');
     const read = readFields(base, [op])![0];
     expect(read.found && shownField(op, read.value)).toBe('Potter');
+  });
+});
+
+describe('heldHeading', () => {
+  it('says the place once when the label already names it', () => {
+    expect(heldHeading('Edit Hero on Home', 'Home')).toBe('Edit Hero on Home');
+    expect(heldHeading('Edit Logo in Header', 'Header')).toBe('Edit Logo in Header');
+    expect(heldHeading('Home', 'Home')).toBe('Home');
+  });
+  it('adds the place when the label does not name it', () => {
+    expect(heldHeading('Edit heading', 'Home')).toBe('Edit heading · Home');
+    expect(heldHeading('Edit Hero on About', 'Home')).toBe('Edit Hero on About · Home');
   });
 });
