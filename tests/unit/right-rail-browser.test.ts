@@ -523,23 +523,34 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     expect(await item('AI').getAttribute('aria-description')).toBe('Waiting for your answer');
     expect(await item('AI').getAttribute('data-run')).toBe('asking');
     // Waiting: the sparkle stays, with a question bubble in its corner, never a dot that reads as an unread badge.
-    expect(await item('AI').locator('svg.live-ask').count()).toBe(1);
-    expect(await item('AI').locator('.live').count()).toBe(0);
+    expect(await item('AI').locator('svg.ai-run-ask').count()).toBe(1);
+    expect(await item('AI').locator('.ai-run-mark').count()).toBe(0);
     expect(await item('AI').getAttribute('aria-pressed')).toBe('false');
-    expect(await page!.evaluate(`getComputedStyle(document.querySelector('.rail-right .rail-ai .live-ask')).position`)).toBe('absolute');
+    expect(await page!.evaluate(`getComputedStyle(document.querySelector('.rail-right .rail-ai .ai-run-ask')).position`)).toBe('absolute');
     await page!.evaluate(`window.__store.setState({ runStatus: 'running' })`);
     expect(await item('AI').getAttribute('data-run')).toBe('working');
     // Working: an open arc in the same corner, turning.
     const arc = await page!.evaluate<{ position: string; width: string; right: string }>(`(() => {
-      const cs = getComputedStyle(document.querySelector('.rail-right .rail-ai .live'));
+      const cs = getComputedStyle(document.querySelector('.rail-right .rail-ai .ai-run-mark'));
       return { position: cs.position, width: cs.width, right: cs.borderRightColor };
     })()`);
     expect(arc.position).toBe('absolute');
     expect(arc.width).toBe('12px');
     expect(arc.right).toBe('rgba(0, 0, 0, 0)');
-    expect(await item('AI').locator('svg.live-ask').count()).toBe(0);
+    // The canvas's AI notice (`.canvas-notice.ai-run`) keeps its card and stays still: the mark's turning arc is its own
+    // class, never one the notice carries, or the whole card would turn with it (checked with motion allowed, since this
+    // window reduces it).
+    await page!.emulateMedia({ reducedMotion: 'no-preference' });
+    const notice = await page!.evaluate<{ animation: string; height: string }>(`(() => {
+      const cs = getComputedStyle(document.querySelector('.canvas .canvas-notice.ai-run'));
+      return { animation: cs.animationName, height: cs.height };
+    })()`);
+    await page!.emulateMedia({ reducedMotion: 'reduce' });
+    expect(notice.animation).toBe('none');
+    expect(notice.height).not.toBe('10px');
+    expect(await item('AI').locator('svg.ai-run-ask').count()).toBe(0);
     await page!.evaluate(`window.__store.setState({ runStatus: null, activeRunId: null })`);
-    expect(await item('AI').locator('.live').count()).toBe(0);
+    expect(await item('AI').locator('.ai-run-mark').count()).toBe(0);
     expect(await item('AI').getAttribute('data-run')).toBeNull();
   });
 
