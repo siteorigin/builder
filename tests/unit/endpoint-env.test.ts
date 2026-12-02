@@ -255,19 +255,24 @@ describe('the project’s environment', () => {
     expect(unwatched('C:\\Users\\Ana\\site', 'win32')('C:/Users/Ana/site/.ENV')).toBe(true);
   });
 
-  it('finds a public variable made from a private one as the preview expands it, and none where it is not (#3045)', async () => {
+  it('finds every public variable the preview could make from a private one, and none where nothing refers to it (#3045)', async () => {
     const MARK = 'tok-private-marker-1234';
     const cases: Array<[Record<string, string>, string | null]> = [
       [{ '.env': 'VITE_SHOWN=${CMS_TOKEN}\n' }, 'VITE_SHOWN'],
       [{ '.env.local': 'VITE_SHOWN=${CMS_TOKEN:-fallback}\n' }, 'VITE_SHOWN'],
       [{ '.env.development': 'PUBLIC_SHOWN=pre-$CMS_TOKEN\n' }, 'PUBLIC_SHOWN'],
       [{ '.env.development.local': 'VITE_SHOWN="first line\n${CMS_TOKEN}"\n' }, 'VITE_SHOWN'],
-      // Through a private variable made from it.
+      // Through a private variable made from it, an escaped reference the preview turns into one included.
       [{ '.env': 'MIDDLE=${CMS_TOKEN}\n', '.env.local': 'VITE_SHOWN=${MIDDLE}\n' }, 'VITE_SHOWN'],
-      // Not: a comment, an escaped reference, a longer name, a private variable, or nothing at all.
-      [{ '.env': 'VITE_SHOWN=ok # ${CMS_TOKEN}\n' }, null],
-      [{ '.env': 'VITE_SHOWN=\\${CMS_TOKEN}\n' }, null],
+      [{ '.env': 'MID=\\${CMS_TOKEN}\nVITE_SHOWN=${CMS_TOKEN}\nVITE_SHOWN=prefix-${MID}\n' }, 'VITE_SHOWN'],
+      [{ '.env': 'OUTER=${CMS_TOKEN:-${OTHER}}\nVITE_SHOWN=$OUTER\n' }, 'VITE_SHOWN'],
+      // Wider than the preview, never narrower: a reference in a comment, an escaped one, one replaced by a later file.
+      [{ '.env': 'VITE_SHOWN=ok # ${CMS_TOKEN}\n' }, 'VITE_SHOWN'],
+      [{ '.env': 'VITE_SHOWN=\\${CMS_TOKEN}\n' }, 'VITE_SHOWN'],
+      [{ '.env': 'VITE_SHOWN=${CMS_TOKEN}\n', '.env.local': 'VITE_SHOWN=off\n' }, 'VITE_SHOWN'],
+      // Not: a longer name, a key no reference can be, a private variable, or nothing at all.
       [{ '.env': 'VITE_SHOWN=${CMS_TOKENS}\n' }, null],
+      [{ '.env': 'DEV[=${CMS_TOKEN}\nVITE_SHOWN=${DEV}\n' }, null],
       [{ '.env': 'SERVER_ONLY=${CMS_TOKEN}\n' }, null],
       [{}, null]
     ];
@@ -277,10 +282,16 @@ describe('the project’s environment', () => {
       for (const [f, text] of Object.entries(files)) if (f !== '.env') writeFileSync(join(dir, f), text);
       const label = JSON.stringify(files);
       expect(await publicEnvAlias(dir, 'CMS_TOKEN'), label).toBe(alias);
-      // As the preview itself reads them: the value reaches a public variable exactly when one is found.
-      const shown = Object.values(loadEnv('development', dir, ['VITE_', 'PUBLIC_'])).some((v) => v.includes(MARK));
-      expect(shown, label).toBe(alias !== null);
+      // As the preview itself reads them: wherever the value reaches a public variable, one is found.
+      if (Object.values(loadEnv('development', dir, ['VITE_', 'PUBLIC_'])).some((v) => v.includes(MARK))) expect(alias, label).not.toBeNull();
     }
+    // A long chain written backwards is followed once, not scanned again for each link.
+    const long = temp();
+    const chain = Array.from({ length: 3500 }, (_, i) => `K${3500 - i}=\${${3500 - i === 1 ? 'CMS_TOKEN' : `K${3499 - i}`}}`);
+    writeFileSync(join(long, '.env'), `CMS_TOKEN=${MARK}\n${chain.join('\n')}\nVITE_SHOWN=\${K3500}\n`);
+    const started = performance.now();
+    expect(await publicEnvAlias(long, 'CMS_TOKEN')).toBe('VITE_SHOWN');
+    expect(performance.now() - started).toBeLessThan(1000);
     // A file it cannot read cannot be said to hold none.
     const dir = temp();
     writeFileSync(join(dir, '.env'), 'CMS_TOKEN=x\n');

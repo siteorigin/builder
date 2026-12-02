@@ -6411,7 +6411,7 @@ export class Controller {
       if (env !== undefined && typeof value === 'string') {
         const v = value.trim();
         if (v.length < MIN_SECRET_LENGTH) return { ok: false, message: `A secret is at least ${MIN_SECRET_LENGTH} characters.` };
-        const over = await this.envOverrideProblem(s, env, name);
+        const over = await this.envOverrideProblem(s, env, name, false);
         if (over) return { ok: false, message: over };
         const r = await this.changeEndpointVariable({ name: env, value: v }, opening);
         return r.ok ? { ok: true } : { ok: false, message: r.message };
@@ -6672,10 +6672,11 @@ export class Controller {
    * environment file the preview reads in place of .env sets it too, so the source and the endpoints would sign in with
    * two different values; or a public variable is made from it, which would send the source's credential to browsers.
    */
-  private async envOverrideProblem(s: ProjectSession, env: string, secret: string): Promise<string | null> {
+  private async envOverrideProblem(s: ProjectSession, env: string, secret: string, copied: boolean): Promise<string | null> {
     try {
-      // The project's own declarations decide which variables are public, which nothing here can tell.
-      if ((await readEndpointEnvironment(s.dir)).declarations === 'own')
+      // The project's own declarations decide which variables are public, which nothing here can tell: a saved value is
+      // not copied there. A new one typed for a shared secret goes there as one typed in the Endpoints panel would.
+      if (copied && (await readEndpointEnvironment(s.dir)).declarations === 'own')
         return `This project declares its variables itself (in its own src/env.js or src/env.ts), which decides whether ${env}’s value is sent to browsers, so "${secret}" is not given to ${env} from here. Give ${env} its value in the Endpoints panel.`;
       const over = await localEnvOverride(s.dir, env);
       if (over) return `${over} sets ${env} too, and the preview reads that value in place of the one in .env, so "${secret}" cannot share it. Remove ${env} from ${over} first.`;
@@ -6728,7 +6729,7 @@ export class Controller {
     }
     // Refused before anything is written: shared with a variable the preview reads from elsewhere, the secret could
     // not sign in with it, and its own value would be gone.
-    const over = typeof rest.name === 'string' && !envNameProblem(rest.name) ? await this.envOverrideProblem(at.s, rest.name, from) : null;
+    const over = typeof rest.name === 'string' && !envNameProblem(rest.name) ? await this.envOverrideProblem(at.s, rest.name, from, true) : null;
     if (over) return { ok: false, message: over };
     // Added as a new variable, it never replaces the value of one already there, which the panel may not have shown yet:
     // checked as .env is written, so two added at once cannot both.

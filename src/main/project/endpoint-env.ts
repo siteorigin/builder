@@ -114,31 +114,33 @@ export async function localEnvOverride(dir: string, name: string): Promise<strin
 }
 
 /**
- * A public variable (`PUBLIC_…`, `VITE_…`) in .env or a file read after it whose value is made from `name`, directly
- * (`VITE_TOKEN=${NAME}`, `${NAME:-fallback}`, `$NAME`) or through other variables made from it, which sends `name`'s
- * value to browsers as the preview expands them; or null. Values are read as the preview reads them (Node's parseEnv:
- * quoted values over several lines, comments left out). Throws for a file it cannot read, which cannot be said not to
- * hold one.
+ * A public variable (`PUBLIC_…`, `VITE_…`) in .env or a file read after it whose value could be made from `name` as
+ * the preview expands it, directly or through other variables: it would send `name`'s value to browsers; or null.
+ * Read wider than the preview reads, never narrower: every assignment, every name a `$` could refer to (`${A}`,
+ * `${A:-x}`, `${A:+x}`, `$A`), escaped too, since `\$A` becomes a reference that a variable made from it expands.
+ * Throws for a file it cannot read, which cannot be said not to hold one.
  */
 export async function publicEnvAlias(dir: string, name: string): Promise<string | null> {
-  const values: Array<[string, string]> = [];
+  const usedBy = new Map<string, Set<string>>();
+  const uses = (key: string, value: string) => {
+    for (const [, ref] of value.matchAll(/\$\{?([^${}+\-\s]*)/g))
+      for (const n of [ref, ref.replace(/:$/, ''), /^[A-Za-z_]\w*/.exec(ref)?.[0] ?? '']) usedBy.set(n, (usedBy.get(n) ?? new Set()).add(key));
+  };
   for (const f of [LOCAL_ENV_FILE, ...LOCAL_ENV_OVERRIDES]) {
     const at = lookPlain(dir, f);
     if (at.kind === 'missing') continue;
     if (at.kind === 'other' || (await fs.stat(at.abs)).size > MAX_DOTENV_BYTES) throw new Error(`${f} is not a plain file in the project, or is too large to read here.`);
-    for (const [k, v] of Object.entries(parseEnv(await fs.readFile(at.abs, 'utf8')))) if (typeof v === 'string') values.push([k, v]);
+    const text = await fs.readFile(at.abs, 'utf8');
+    for (const [k, v] of Object.entries(parseEnv(text))) if (typeof v === 'string') uses(k, v);
+    for (const [, k, v] of text.matchAll(/^\s*(?:export\s+)?([\w.-]+)\s*[=:](.*)$/gm)) uses(k, v);
   }
-  // dotenv-expand's references, never one escaped as `\$`: `${NAME}`, `${NAME:-x}`, `${NAME-x}` and `$NAME`.
-  const refers = (value: string, n: string) => new RegExp(`(^|[^\\\\])\\$(\\{${n}(?=[}:-])|${n}(?![A-Za-z0-9_]))`).test(value);
   const from = new Set([name]);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const [k, v] of values)
-      if (!from.has(k) && [...from].some((n) => refers(v, n))) {
+  for (const next = [name]; next.length; )
+    for (const k of usedBy.get(next.pop()!) ?? [])
+      if (!from.has(k)) {
         from.add(k);
-        grew = true;
+        next.push(k);
       }
-  }
   return [...from].find((k) => k !== name && /^(PUBLIC_|VITE_)/i.test(k)) ?? null;
 }
 

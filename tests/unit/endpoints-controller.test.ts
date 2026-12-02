@@ -268,7 +268,7 @@ describe('the Endpoints panel', () => {
     expect(restarts()).toBe(before + 2);
   });
 
-  it('adds a variable from a source secret only where none has a value, two at once included, and never where the project declares its own (#3045)', async () => {
+  it('adds a variable from a source secret only where none has a value, two at once included, and copies none where the project declares its own (#3045)', async () => {
     await updateSettings({ developerMode: true });
     const { c, dir, opening } = await opened();
     const projectId = c.session!.state.manifest.projectId;
@@ -297,8 +297,11 @@ describe('the Endpoints panel', () => {
     writeFileSync(join(dir, 'src', 'env.ts'), "export const variables = {};\n");
     const own = 'This project declares its variables itself (in its own src/env.js or src/env.ts), which decides whether';
     expect(await c.changeEndpointVariable({ name: 'OTHER_KEY', declare: true, fromSourceSecret: lost }, opening)).toEqual({ ok: false, message: expect.stringContaining(own) });
-    expect(await c.setSourceSecret(won, 'tok-rotated-here', opening)).toEqual({ ok: false, message: expect.stringContaining(own) });
     expect(readFileSync(join(dir, '.env'), 'utf8')).toBe(`SHARED_KEY=${won === 'cms-token' ? 'tok-cms-first-1' : 'tok-api-first-1'}\n`);
+    // A new value typed for the shared secret is not a saved one copied: it goes to the variable, as one typed in the
+    // Endpoints panel would.
+    expect(await c.setSourceSecret(won, 'tok-rotated-here', opening)).toEqual({ ok: true });
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('SHARED_KEY=tok-rotated-here\n');
     expect(await secrets.resolve(projectId, [lost])).toEqual({ [lost]: lost === 'cms-token' ? 'tok-cms-first-1' : 'tok-api-first-1' });
   });
 
