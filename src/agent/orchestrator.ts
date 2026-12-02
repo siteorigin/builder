@@ -13,6 +13,7 @@ import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import { hasSources, type SourceToolHost } from './source-tools';
 import type { EndpointToolHost } from './endpoint-tools';
+import { SHOPIFY_GUIDANCE, type ShopifyToolHost } from './shopify-tools';
 import { runsOnNode } from '@shared/deploy-target';
 import type { AssetRecord, ElementRef, GraphNode, ProjectState } from '@shared/types';
 import { withoutNoteFeedback, type LiveNote, type NoteChange } from '@shared/live/notes';
@@ -35,13 +36,14 @@ import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, readsBriefNotes, updateBr
 import { NoteStage, noteChangeLabels, noteGuidance, noteOutside, notesAsked, notesNamed, noteToolHost, stillApplying } from './note-tools';
 import type { BriefWriteGrant } from '@shared/brief';
 import type { TaskWriteGrant } from '@shared/tasks';
+import type { ShopifyWriteGrant } from '@shared/shopify-setup';
 import { activityLabel } from './activity-label';
 import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
 import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksAboutImportingPosts, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
 import { CONFIRMED_GROUPS, GROUP_IMPLIES, GROUP_TOOLS, offeredGroups, requestToolsTool, TOOL_GROUPS, type ToolGroup } from './tool-groups';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForShopify, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -215,7 +217,7 @@ export interface RunSession {
    */
   apply(
     batch: { operations: EditOperation[]; expectedRevision?: number },
-    opts: { label: string; source: 'ai'; runId: string; history: boolean; idempotencyKey?: string; collectionWrite?: CollectionWriteGrant; sourceWrite?: SourceWriteGrant; sourceConnect?: SourceConnectGrant; sourceRemove?: SourceRemoveGrant; briefWrite?: BriefWriteGrant; taskWrite?: TaskWriteGrant; formRouting?: FormRoutingGrant; guard?: (next: ProjectState | null) => ToolError | null }
+    opts: { label: string; source: 'ai'; runId: string; history: boolean; idempotencyKey?: string; collectionWrite?: CollectionWriteGrant; sourceWrite?: SourceWriteGrant; sourceConnect?: SourceConnectGrant; sourceRemove?: SourceRemoveGrant; briefWrite?: BriefWriteGrant; taskWrite?: TaskWriteGrant; shopifyWrite?: ShopifyWriteGrant; formRouting?: FormRoutingGrant; guard?: (next: ProjectState | null) => ToolError | null }
   ): Promise<{ ok: boolean; revision: number; results?: unknown[]; error?: ToolError }>;
   /** The main process's single-use grant for a form routing review the user allowed when the app asked; null when it no longer holds. */
   grantFormRouting(reviewId: string): FormRoutingGrant | null;
@@ -301,6 +303,11 @@ export interface OrchestratorDeps {
    * are never offered.
    */
   endpoints?(session: RunSession, runId: string, signal: AbortSignal): EndpointToolHost | null;
+  /**
+   * The site's Shopify store as the Shopify tools connect, read and install it (#3222), for run `runId` in `session`,
+   * ended with `signal`: null when that project is no longer open. Without it the tools are never offered.
+   */
+  shopify?(session: RunSession, runId: string, signal: AbortSignal): ShopifyToolHost | null;
   onBusyChange(busy: boolean): void;
   /** Whether code components may be created or edited (Developer mode). */
   codeEnabled?(): Promise<boolean>;
@@ -2733,6 +2740,8 @@ export class Orchestrator {
     const blockAsked = asksForBlocks(gateText, session.state) || (CONTINUE.test(gateText) && !!requestGate && asksForBlocks(requestGate, session.state));
     /** A request about the site's own API endpoints (#1974): only then is a run offered their tools. */
     const endpointAsked = asksForEndpoint(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForEndpoint(requestGate));
+    /** A request about the site's shop (#3222): only then is a run offered the Shopify tools. */
+    const shopifyAsked = asksForShopify(gateText, session.state) || (CONTINUE.test(gateText) && !!requestGate && asksForShopify(requestGate, session.state));
     // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
     // (#1407). Never a guest's, a question, or the request a "Continue" carries on. A layout's run is offered it once the
     // author lets it change more than the layout (withBriefTool).
@@ -2851,6 +2860,9 @@ export class Orchestrator {
     // The site's own API endpoints (#1974): only with Developer mode as Settings says it (never taken as on when the app
     // cannot say), never for a collaborator, and only in the project the run started in.
     const endpointHost = !delegation && codeEnabled && this.deps.codeEnabled && this.deps.endpoints ? this.deps.endpoints(session, runId, signal) : null;
+    // The site's Shopify store (#3222): never for a collaborator, whose request never reaches which store the site sells
+    // from, and only in the project the run started in.
+    const shopifyHost = !delegation && this.deps.shopify ? this.deps.shopify(session, runId, signal) : null;
     /**
      * A run the user could turn Developer mode on for, whose answer says the request needs it, offers Settings at that
      * switch. So does one that changed nothing after a question on the way said so ("Build a static version instead?",
@@ -3000,6 +3012,8 @@ export class Orchestrator {
         ...(blockAsked ? { blockRequest: true } : {}),
         ...(endpointHost ? { endpoints: true } : {}),
         ...(endpointAsked ? { endpointRequest: true } : {}),
+        ...(shopifyHost ? { shopify: true } : {}),
+        ...(shopifyAsked ? { shopifyRequest: true } : {}),
         ...(delegation ? { delegated: true } : {}),
         ...(open('open_page') ? { pageRequest: true } : {}),
         ...(open('editor_views') ? { openRequest: true } : {}),
@@ -3221,6 +3235,8 @@ export class Orchestrator {
           ...(constrainedJson && !ask && !codeEnabled ? {} : { customCode: codeEnabled ? 'allowed (code is checked before saving)' : `not available for components: use theme components, primitives and styles only (a source's converter is not component code)${delegation ? '' : '. Developer mode is off: when what the user asks needs code, say that it needs Developer mode, which they can turn on in Settings > General (you cannot)'}` }),
           // The site's own server code, while its tools are offered (#1974): what they reach and who allows what.
           ...(current.tools.some((t) => t.name === 'list_endpoints') ? { apiEndpoints: endpointGuidance(current.tools.some((t) => t.name === 'create_endpoint'), runsOnNode(readState().site)) } : {}),
+          // The site's Shopify store, while its tools are offered (#3222).
+          ...(current.tools.some((t) => t.name === 'list_shopify_catalogue') ? { shopify: SHOPIFY_GUIDANCE } : {}),
           allowedScope: ask
             ? 'nothing: this is a read-only question'
             : authority.kind === 'site'
@@ -3899,7 +3915,7 @@ export class Orchestrator {
           const send = (formRouting?: FormRoutingGrant) =>
             session.apply(
               { operations, expectedRevision },
-              { label, source: 'ai', runId, history: false, idempotencyKey: `${runId}:${key}`, ...(collectionWrite ? { collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.sourceConnect ? { sourceConnect: grants.sourceConnect } : {}), ...(grants?.sourceRemove ? { sourceRemove: grants.sourceRemove } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}), ...(formRouting ? { formRouting } : {}), ...(guard ? { guard } : {}) }
+              { label, source: 'ai', runId, history: false, idempotencyKey: `${runId}:${key}`, ...(collectionWrite ? { collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.sourceConnect ? { sourceConnect: grants.sourceConnect } : {}), ...(grants?.sourceRemove ? { sourceRemove: grants.sourceRemove } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}), ...(grants?.shopifyWrite ? { shopifyWrite: grants.shopifyWrite } : {}), ...(formRouting ? { formRouting } : {}), ...(guard ? { guard } : {}) }
             );
           res = await send();
           // Asked once: a batch refused again, with the user's say, changes something they were not shown. Never asked of
@@ -3933,6 +3949,7 @@ export class Orchestrator {
       // A collaborator's request never reaches the project's external sources, whose settings name the host's secrets.
       ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal, runId) } : {}),
       ...(endpointHost ? { endpoints: endpointHost } : {}),
+      ...(shopifyHost ? { shopify: shopifyHost } : {}),
       attachedFile: (id) => attachedFiles.get(id) ?? null,
       ...(groupPossible('download') ? { makeDownload: (file: { name: string; format: DownloadFormat; content: string; bytes: number }) => keepDownload(file) } : {}),
       ask: (question, choices, widenScope, images, descriptions) => askUser(question, choices, widenScope, images, 'running', undefined, undefined, descriptions),
@@ -4183,7 +4200,7 @@ export class Orchestrator {
         return;
       }
       v.status = 'done';
-      const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label })), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
+      const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label })), ...(shopifyHost?.changes() ?? []).map((label) => ({ label })), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
       const committed = await completeRun(`AI (partial): ${cutAtWord(plainText(requestText), 60)}`);
       msg.text = '';
       // Connecting links can take the project back to how it was: then nothing is kept, and nothing is partial.
@@ -4700,7 +4717,7 @@ export class Orchestrator {
             }
             const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
             // What it did to the site's endpoints and variables (#1974) is listed with its document changes.
-            const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label })), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
+            const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label })), ...(shopifyHost?.changes() ?? []).map((label) => ({ label })), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
             const label = turnName(finalText, userMsg.text);
             // The versions asked for as the changes leave the site (#1947) are saved only from a finished request whose last
             // change was made: never one that left pages unbuilt or a change refused.

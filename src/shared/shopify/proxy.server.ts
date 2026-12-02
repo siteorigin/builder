@@ -5,9 +5,10 @@
  * private token (SHOPIFY_STOREFRONT_PRIVATE_TOKEN in the server's environment), which never reaches a browser.
  *
  * What a visitor can ask is fixed: a page of products, one product, and changes to their own cart. No GraphQL, address,
- * header or token comes from the request. Each handler answers only while the server's SHOPIFY_STORE_DOMAIN names the
- * store the site is connected to, so a host still set up for another store (a demo the site was switched from) answers
- * 503 rather than anything of that store. A cart's ID holds its secret key, and so does each of its lines': the cart's
+ * header or token comes from the request. SHOPIFY_STORE_DOMAIN names the store the server's private token is for: while
+ * it names another store (a demo the site was switched from), or a private token is set with no store named, each
+ * handler answers 503 rather than anything of that store. With neither set, the server asks the site's own store as a
+ * browser would, with its public token or none (#3222), as endpoints the assistant installed do until a token is given. A cart's ID holds its secret key, and so does each of its lines': the cart's
  * is kept in an HttpOnly cookie, and neither is ever in an answer, nor in the words of an error Shopify gives. Lines are
  * named by the variant they hold. A demo store has no real checkout, so a demo site's cart never gives a checkout
  * address, and a live store's is given only as an https address. A change Shopify refuses keeps the visitor's cart: only
@@ -215,8 +216,9 @@ function variantLines(v: unknown, min: number): Array<{ merchandiseId: string; q
 export function shopifyProxy(connection: ShopifyConnection, env: ShopifyProxyEnv): { products: ShopifyProxyHandler; product: ShopifyProxyHandler; cart: ShopifyProxyHandler } {
   /** The client for one request, or the answer that says why there is none. */
   const clientFor = (event: ShopifyProxyEvent): StorefrontClient | Response => {
-    if ((env.domain ?? '').trim().toLowerCase() !== connection.shopDomain) return refuse(503, 'This site’s server is not set up for its Shopify store: set SHOPIFY_STORE_DOMAIN to the store’s address.');
+    const domain = (env.domain ?? '').trim().toLowerCase();
     const privateToken = env.privateToken?.trim();
+    if (domain ? domain !== connection.shopDomain : !!privateToken) return refuse(503, 'This site’s server is not set up for its Shopify store: set SHOPIFY_STORE_DOMAIN to the store’s address.');
     try {
       if (privateToken && connection.mode === 'live') {
         let buyerIp: string | undefined;

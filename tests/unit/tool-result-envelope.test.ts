@@ -36,6 +36,8 @@ import { applyContextBudget } from '@agent/budget';
 import { ProjectSession } from '../../src/main/project/session';
 import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
+import type { ShopifyToolHost } from '@agent/shopify-tools';
+import type { ShopifyBinding, ShopifyConnection } from '@shared/shopify/connection';
 import type { EndpointFile } from '@shared/endpoints';
 import { sourceConversionKey, sourceFingerprint } from '@shared/sources';
 
@@ -339,8 +341,69 @@ const CASES = {
   },
   delete_endpoint: { where: 'site', seed: siteRenamed, request: 'Delete the /api/search endpoint', ok: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE) }), fail: () => ({ file: 'src/routes/api/nothing/+server.ts', expectedHash: hashOf(SEARCH_CODE) }), code: 'INVALID_ARGUMENT' },
   declare_endpoint_variables: { where: 'site', seed: siteRenamed, request: 'Declare SEARCH_KEY for the /api/search endpoint', ok: () => ({ names: ['SEARCH_KEY'] }), fail: () => ({ names: ['VITE_KEY'] }), code: 'INVALID_ARGUMENT' },
-  test_endpoint: { where: 'site', request: 'Test the /api/search endpoint', ok: () => ({ method: 'GET', path: '/api/search?q=chairs' }), fail: () => ({ method: 'GET', path: '/api/nothing' }), code: 'VALIDATION_FAILED' }
+  test_endpoint: { where: 'site', request: 'Test the /api/search endpoint', ok: () => ({ method: 'GET', path: '/api/search?q=chairs' }), fail: () => ({ method: 'GET', path: '/api/nothing' }), code: 'VALIDATION_FAILED' },
+  // The site's Shopify store (#3222), offered to a request about it: only a Mock.shop demo, once the author allows it.
+  connect_shopify_demo: { where: 'site', request: 'Connect a Shopify demo store', ok: () => ({ store: 'candles.mock.shop' }), fail: () => ({ store: 'harbour-lane.myshopify.com' }), code: 'INVALID_ARGUMENT' },
+  list_shopify_catalogue: { where: 'ask', seed: (session) => shopConnected(session), request: 'Which Shopify products does the store have?', ok: () => ({ kind: 'product' }), fail: () => ({ kind: 'variant' }), code: 'INVALID_ARGUMENT' },
+  bind_shopify_product: {
+    where: 'site',
+    seed: (session) => shopConnected(session, true),
+    request: 'Show the Shopify candle in the hero',
+    ok: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'featured', connectionId: SHOP.connectionId, handle: 'deep-orange-soy-candle' }),
+    fail: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'featured', connectionId: 'shop-gone1', handle: 'deep-orange-soy-candle' }),
+    code: 'STALE_REVISION'
+  },
+  bind_shopify_collection: {
+    where: 'site',
+    seed: (session) => shopConnected(session, true),
+    request: 'Show the Shopify vessels collection in the hero',
+    ok: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'shelf', connectionId: SHOP.connectionId, id: 'gid://shopify/Collection/616' }),
+    fail: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'heading', connectionId: SHOP.connectionId, id: 'gid://shopify/Collection/616' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  inspect_unresolved_shopify_bindings: { where: 'ask', seed: (session) => shopConnected(session, true), request: 'Which Shopify products on the site can the store not show?', ok: () => ({}), fail: () => ({ offset: -1 }), code: 'INVALID_ARGUMENT' },
+  install_shopify_endpoints: { where: 'site', seed: (session) => shopConnected(session), request: 'Install the Shopify endpoints', ok: () => ({}), fail: () => ({ store: 'candles.mock.shop' }), code: 'INVALID_ARGUMENT' }
 } satisfies Record<ToolName, Case>;
+
+/** The Candles demo store, as the site is connected to it. */
+const SHOP: ShopifyConnection = { connectionId: 'shop-env01', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
+/** What the hero showed from a demo the site was switched from. */
+const OLD_PRODUCT: ShopifyBinding = { kind: 'product', connectionId: 'shop-old01', id: 'gid://shopify/Product/4444', handle: 'deep-orange-soy-candle' };
+const OLD_COLLECTION: ShopifyBinding = { kind: 'collection', connectionId: 'shop-old01', id: 'gid://shopify/Collection/616', handle: 'earthen-glow-vessels' };
+
+/**
+ * The site connected to the Candles demo, as the author connects it in Site settings; with `placed`, the hero showing a
+ * product and a collection from the demo it was switched from, as a component that shows them keeps them.
+ */
+async function shopConnected(session: ProjectSession, placed = false) {
+  await session.apply({ operations: [{ type: 'shopify.connect', connection: SHOP } as unknown as EditOperation], expectedRevision: session.revision }, { label: 'Connect the Candles demo' });
+  if (!placed) return;
+  const s = structuredClone(session.state);
+  const hero = home(s).nodes[rootAt(s, 0)] as InstanceNode;
+  hero.props = { ...hero.props, featured: { ...OLD_PRODUCT }, shelf: { ...OLD_COLLECTION } };
+  session.state = s;
+}
+
+/** The main process's side of the Shopify tools (#3222), as the Candles demo store answers them. */
+function shopifyOf(): ShopifyToolHost {
+  const items = { product: [{ id: 'gid://shopify/Product/4444', handle: 'deep-orange-soy-candle', title: 'Deep orange soy candle' }], collection: [{ id: 'gid://shopify/Collection/616', handle: 'earthen-glow-vessels', title: 'Earthen glow vessels' }] };
+  let installed = false;
+  const plan = { files: [{ file: 'src/routes/api/shopify/products/+server.ts', text: 'export const GET = () => new Response("[]");\n' }], variables: ['SHOPIFY_STORE_DOMAIN'] };
+  return {
+    testDemo: async (domain) => ({ ok: true, connection: { ...SHOP, shopDomain: domain } }),
+    catalogue: async ({ kind }) => ({ ok: true, connectionId: SHOP.connectionId, items: items[kind], after: null }),
+    lookup: async ({ kind, connectionId, id, handle }) => {
+      const found = items[kind].find((i) => i.id === id || i.handle === handle);
+      return found ? { ok: true, binding: { kind, connectionId, id: found.id, handle: found.handle }, title: found.title } : { ok: false, message: `The store has no ${kind} like that.` };
+    },
+    endpointsPlan: async () => ({ ok: true, ...(installed ? { files: [], variables: [] } : plan) }),
+    installEndpoints: async (asked) => {
+      installed = true;
+      return { ok: true, files: asked.files.map((f) => f.file), variables: asked.variables };
+    },
+    changes: () => []
+  };
+}
 
 /** A document change first, so a file write that reports a revision of its own (none moves it) is told apart. */
 function siteRenamed(session: ProjectSession) {
@@ -348,7 +411,7 @@ function siteRenamed(session: ProjectSession) {
 }
 
 /** Endpoint tools change project files, never a document: the revision stays as it was. */
-const FILE_WRITES = new Set<ToolName>(['create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables']);
+const FILE_WRITES = new Set<ToolName>(['create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'install_shopify_endpoints']);
 /** Changes to the pinned notes (#2270): kept with the run's step once it is, so they move no revision and say what they staged. */
 const STAGED_WRITES = new Set<ToolName>(['pin_note', 'resolve_notes']);
 
@@ -469,12 +532,13 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     apply: (operations, expectedRevision, label, key, grants) =>
       session.apply(
         { operations, expectedRevision },
-        { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.sourceConnect ? { sourceConnect: grants.sourceConnect } : {}), ...(grants?.sourceRemove ? { sourceRemove: grants.sourceRemove } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}) }
+        { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.sourceConnect ? { sourceConnect: grants.sourceConnect } : {}), ...(grants?.sourceRemove ? { sourceRemove: grants.sourceRemove } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}), ...(grants?.shopifyWrite ? { shopifyWrite: grants.shopifyWrite } : {}) }
       ),
     briefWrite: () => ({ actions: BRIEF_ACTIONS }),
     taskWrite: () => ({ actions: TASK_ACTIONS }),
     sources: sourcesOf(session),
     endpoints: endpointsOf(),
+    shopify: shopifyOf(),
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [], images: { total: 0, loaded: 0, failed: 0, unverified: 0 } }),
     inspectComponent: async (steps) => steps.map(measured),
@@ -664,6 +728,7 @@ function runner(session: ProjectSession, turns: Array<(req: CanonicalModelReques
     onBusyChange: () => undefined,
     sources: (_signal, runId) => sourcesOf(session, runId),
     endpoints: () => endpointsOf(),
+    shopify: () => shopifyOf(),
     controlPreview: previewAnswer,
     reviewEditions: async () => [],
     captureReviewEdition: async () => ({ ok: false, message: 'Review pages cannot be captured here.' }),

@@ -185,6 +185,29 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
   };
 
   /**
+   * Whether `url` asks a Shopify store's API: a store's own address (`*.myshopify.com`), a Mock.shop demo's, or any
+   * address with the Storefront API's path (`/api/{version}/graphql.json`, a live store's own domain included).
+   */
+  const shopifyApiAddress = (url: unknown): boolean => {
+    if (typeof url !== 'string') return false;
+    let u: URL;
+    try {
+      u = new URL(url.trim());
+    } catch {
+      return false;
+    }
+    const host = u.hostname.toLowerCase().replace(/\.$/, '');
+    if (host === 'myshopify.com' || host.endsWith('.myshopify.com') || host === 'mock.shop' || host.endsWith('.mock.shop')) return true;
+    let path = u.pathname;
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      // A path that does not decode is looked at as it is.
+    }
+    return /\/api\/(?:unstable|\d{4}-\d{2})\/graphql(?:\.json)?\/?$/i.test(path.replace(/\/{2,}/g, '/'));
+  };
+
+  /**
    * The settings `change` makes of collection `change.collectionId`'s source (#1964): over its saved ones when it has
    * a source of that kind (each setting left out stays), afresh for a new source or another kind. Its mapping or
    * converter stays unless a mapping is given, and a converter is only ever the author's to change here.
@@ -236,6 +259,12 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     }
     const draft = draftOf(state, change, existing);
     if ('message' in draft) return fail(draft.message, true, { issues: [{ stage: 'settings', message: draft.message }] });
+    // A Shopify store is read only through the assistant's Shopify tools and their fixed requests (#3222), never with
+    // a query of the model's own, whatever kind of source would send it.
+    if (shopifyApiAddress(draft.config.url)) {
+      const message = 'That address is a Shopify store’s API, which the assistant reads only through its Shopify tools (list_shopify_catalogue), never with a query of its own. Nothing was connected.';
+      return fail(message, false, { code: 'shopify', issues: [{ stage: 'settings', message }] });
+    }
     const { secrets, approvals } = deps.stores(project);
     const made = await sourceDraftState(state, draft, secrets);
     if ('message' in made) return fail(made.message, true, { issues: [{ stage: 'settings', message: made.message }] });

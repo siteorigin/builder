@@ -63,6 +63,32 @@ import {
   UPDATE_ENDPOINT_DESCRIPTION,
   type EndpointToolHost
 } from './endpoint-tools';
+import {
+  BIND_SHOPIFY_COLLECTION_ARGS,
+  BIND_SHOPIFY_COLLECTION_BRIEF,
+  BIND_SHOPIFY_COLLECTION_DESCRIPTION,
+  BIND_SHOPIFY_PRODUCT_ARGS,
+  BIND_SHOPIFY_PRODUCT_BRIEF,
+  BIND_SHOPIFY_PRODUCT_DESCRIPTION,
+  CONNECT_SHOPIFY_DEMO_ARGS,
+  CONNECT_SHOPIFY_DEMO_BRIEF,
+  CONNECT_SHOPIFY_DEMO_DESCRIPTION,
+  INSPECT_UNRESOLVED_SHOPIFY_ARGS,
+  INSPECT_UNRESOLVED_SHOPIFY_BRIEF,
+  INSPECT_UNRESOLVED_SHOPIFY_DESCRIPTION,
+  INSTALL_SHOPIFY_ENDPOINTS_ARGS,
+  INSTALL_SHOPIFY_ENDPOINTS_BRIEF,
+  INSTALL_SHOPIFY_ENDPOINTS_DESCRIPTION,
+  LIST_SHOPIFY_CATALOGUE_ARGS,
+  LIST_SHOPIFY_CATALOGUE_BRIEF,
+  LIST_SHOPIFY_CATALOGUE_DESCRIPTION,
+  runBindShopify,
+  runConnectShopifyDemo,
+  runInspectUnresolvedShopify,
+  runInstallShopifyEndpoints,
+  runListShopifyCatalogue,
+  type ShopifyToolHost
+} from './shopify-tools';
 import { CONNECT_SOURCE_ARGS, CONNECT_SOURCE_BRIEF, CONNECT_SOURCE_DESCRIPTION, hasSources, INSPECT_SOURCE_ARGS, INSPECT_SOURCE_BRIEF, INSPECT_SOURCE_DESCRIPTION, REMOVE_SOURCE_ARGS, REMOVE_SOURCE_BRIEF, REMOVE_SOURCE_DESCRIPTION, runConnectSource, runInspectSource, runRemoveSource, runSyncSource, runWriteSource, SYNC_SOURCE_ARGS, SYNC_SOURCE_BRIEF, SYNC_SOURCE_DESCRIPTION, WRITE_SOURCE_ARGS, WRITE_SOURCE_BRIEF, WRITE_SOURCE_DESCRIPTION, type SourceToolHost } from './source-tools';
 import { collectionCompanionSchemas, collectionToolSchemas, OPEN_COLLECTION_ID, REORDER_ENTRIES_ARGS, REORDER_ENTRIES_BRIEF, REORDER_ENTRIES_DESCRIPTION, runReorderEntries, runUpdateTerm, UPDATE_TERM_ARGS, UPDATE_TERM_BRIEF, UPDATE_TERM_DESCRIPTION, DEFINE_COLLECTION_ARGS, DEFINE_COLLECTION_BRIEF, DEFINE_COLLECTION_DESCRIPTION, defineCollectionSchema, runDefineCollection, UPSERT_PINNED_ENTRY_BRIEF, UPSERT_PINNED_ENTRY_DESCRIPTION, LIST_ENTRIES_ARGS, LIST_ENTRIES_BRIEF, LIST_ENTRIES_DESCRIPTION, READ_ENTRY_ARGS, READ_ENTRY_BRIEF, READ_ENTRY_DESCRIPTION, runListEntries, runReadEntry, runUpsertEntry, UPSERT_ENTRY_ARGS, UPSERT_ENTRY_BRIEF, UPSERT_ENTRY_DESCRIPTION } from './collection-tools';
 import { PROJECT_SECTIONS } from './budget';
@@ -308,6 +334,12 @@ export const TOOL_ARGS = {
   delete_endpoint: DELETE_ENDPOINT_ARGS,
   declare_endpoint_variables: DECLARE_ENDPOINT_VARIABLES_ARGS,
   test_endpoint: TEST_ENDPOINT_ARGS,
+  connect_shopify_demo: CONNECT_SHOPIFY_DEMO_ARGS,
+  list_shopify_catalogue: LIST_SHOPIFY_CATALOGUE_ARGS,
+  bind_shopify_product: BIND_SHOPIFY_PRODUCT_ARGS,
+  bind_shopify_collection: BIND_SHOPIFY_COLLECTION_ARGS,
+  inspect_unresolved_shopify_bindings: INSPECT_UNRESOLVED_SHOPIFY_ARGS,
+  install_shopify_endpoints: INSTALL_SHOPIFY_ENDPOINTS_ARGS,
   update_project_brief: UPDATE_BRIEF_ARGS,
   update_project_tasks: UPDATE_TASKS_ARGS,
   read_layout: z.object({ owner: LAYOUT_OWNER.optional().describe('The collection layout to read, in a request that may change the whole site.'), nodeId: z.string().optional().describe('Optional subtree to read.') }),
@@ -445,6 +477,12 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   delete_endpoint: DELETE_ENDPOINT_DESCRIPTION,
   declare_endpoint_variables: DECLARE_ENDPOINT_VARIABLES_DESCRIPTION,
   test_endpoint: TEST_ENDPOINT_DESCRIPTION,
+  connect_shopify_demo: CONNECT_SHOPIFY_DEMO_DESCRIPTION,
+  list_shopify_catalogue: LIST_SHOPIFY_CATALOGUE_DESCRIPTION,
+  bind_shopify_product: BIND_SHOPIFY_PRODUCT_DESCRIPTION,
+  bind_shopify_collection: BIND_SHOPIFY_COLLECTION_DESCRIPTION,
+  inspect_unresolved_shopify_bindings: INSPECT_UNRESOLVED_SHOPIFY_DESCRIPTION,
+  install_shopify_endpoints: INSTALL_SHOPIFY_ENDPOINTS_DESCRIPTION,
   update_project_brief: UPDATE_BRIEF_DESCRIPTION,
   update_project_tasks: UPDATE_TASKS_DESCRIPTION,
   read_layout: "Read the collection layout this request may change, as it is now: its sections with their props, styles, bindings and nested content, or one node's subtree. Its owner is the layout's, for every operation.",
@@ -526,6 +564,12 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   delete_endpoint: DELETE_ENDPOINT_BRIEF,
   declare_endpoint_variables: DECLARE_ENDPOINT_VARIABLES_BRIEF,
   test_endpoint: TEST_ENDPOINT_BRIEF,
+  connect_shopify_demo: CONNECT_SHOPIFY_DEMO_BRIEF,
+  list_shopify_catalogue: LIST_SHOPIFY_CATALOGUE_BRIEF,
+  bind_shopify_product: BIND_SHOPIFY_PRODUCT_BRIEF,
+  bind_shopify_collection: BIND_SHOPIFY_COLLECTION_BRIEF,
+  inspect_unresolved_shopify_bindings: INSPECT_UNRESOLVED_SHOPIFY_BRIEF,
+  install_shopify_endpoints: INSTALL_SHOPIFY_ENDPOINTS_BRIEF,
   update_project_brief: UPDATE_BRIEF_BRIEF,
   update_project_tasks: UPDATE_TASKS_BRIEF,
   read_layout: 'The layout this request may change, as it is now, or one node of it.',
@@ -831,6 +875,13 @@ const SOURCE_CHANGE_TOOLS: ToolName[] = ['connect_external_source', 'sync_extern
  */
 const ENDPOINT_READS: ToolName[] = ['list_endpoints', 'read_endpoint'];
 const ENDPOINT_TOOLS: ToolName[] = [...ENDPOINT_READS, 'create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'test_endpoint'];
+/**
+ * The site's Shopify store (#3222): offered by toolsForRun only with a host for it (never to a live-session guest) to a
+ * request about the shop, the reads to a question too, never as part of the general set. The endpoints' install needs
+ * Developer mode and a site with a server, as every endpoint does.
+ */
+const SHOPIFY_READS: ToolName[] = ['list_shopify_catalogue', 'inspect_unresolved_shopify_bindings'];
+const SHOPIFY_TOOLS: ToolName[] = ['connect_shopify_demo', ...SHOPIFY_READS, 'bind_shopify_product', 'bind_shopify_collection', 'install_shopify_endpoints'];
 /** Offered by task mode (see toolsForRun), never as part of the general set. */
 /** The editor's own controls (#1405): offered by toolsForRun when the app can run them, never as part of the general set. */
 const EDITOR_TOOLS: ToolName[] = ['set_preview', 'step_history'];
@@ -853,7 +904,7 @@ export const asksToFindText = (text: string): boolean =>
 
 /** A file the author asked for to save (#1926): offered by toolsForRun when the request asks for one. */
 const DOWNLOAD_TOOLS: ToolName[] = ['create_download'];
-const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SOURCE_CHANGE_TOOLS, ...ENDPOINT_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'request_tools', 'open_in_editor', 'save_version', 'list_versions', 'review_version', 'restore_version', 'list_review_editions', 'capture_review_edition', ...NOTE_TOOLS, 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
+const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SOURCE_CHANGE_TOOLS, ...ENDPOINT_TOOLS, ...SHOPIFY_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'request_tools', 'open_in_editor', 'save_version', 'list_versions', 'review_version', 'restore_version', 'list_review_editions', 'capture_review_edition', ...NOTE_TOOLS, 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
 /**
  * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
  * health diagnostics and a build of its components in memory (validate_project), measurements of its pages in the
@@ -863,7 +914,7 @@ const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT
 export const ASK_TOOLS: readonly ToolName[] = ['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'search_site_content', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification'];
 /** inspect_layout as a small model's question has it: the whole page at a width, never chosen elements. */
 const ASK_FOCUSED_INSPECT_BRIEF = 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots.';
-export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'restore_version', 'write_source_converter', ...SOURCE_CHANGE_TOOLS, 'create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'update_project_brief', 'update_project_tasks', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS, 'pin_note', 'resolve_notes']);
+export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'restore_version', 'write_source_converter', ...SOURCE_CHANGE_TOOLS, 'create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'connect_shopify_demo', 'bind_shopify_product', 'bind_shopify_collection', 'install_shopify_endpoints', 'update_project_brief', 'update_project_tasks', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS, 'pin_note', 'resolve_notes']);
 
 /** Below this window a model only gets the focused tools: the general operation schema alone would crowd it out. */
 export { FOCUSED_WINDOW_TOKENS };
@@ -1137,6 +1188,10 @@ export function toolsForRun(
     endpoints?: boolean;
     /** The request asks about endpoints (see asksForEndpoint): only then are their tools offered, whatever the window. */
     endpointRequest?: boolean;
+    /** The run has a host for the site's Shopify store (#3222): never a live-session guest's. */
+    shopify?: boolean;
+    /** The request asks about the shop (see asksForShopify): only then are the Shopify tools offered, whatever the window. */
+    shopifyRequest?: boolean;
     /** The request asks about pinned notes (#2000): list, and resolve or pin when it asks to. */
     notesRequest?: { list: boolean; resolve: boolean; pin: boolean };
   }
@@ -1151,7 +1206,7 @@ export function toolsForRun(
   // The export's measurements are the author's: never a collaborator's to read. A small window keeps its room for the
   // edit itself unless the request is about speed (as Project health's Improve with AI is).
   const dropped = opts.delegated || (all.focused && all.mode !== 'ask' && !opts.performanceRequest);
-  const run = withEndpointTools(dropped ? { ...all, tools: all.tools.filter((t) => t.name !== 'audit_performance') } : all, opts);
+  const run = withShopifyTools(withEndpointTools(dropped ? { ...all, tools: all.tools.filter((t) => t.name !== 'audit_performance') } : all, opts), opts);
   if (!run.focused || !run.tools.some((t) => t.name === 'validate_project')) return run;
   const schema = z.toJSONSchema(z.object({ profile: VALIDATE_ARGS.shape.profile.unwrap().extract(['schema', 'component']).optional() }), { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
   delete schema.$schema;
@@ -1192,6 +1247,9 @@ const CONTENT_MODE_WITHHELD: ReadonlySet<string> = new Set<string>([
   'write_source_converter',
   ...SOURCE_CHANGE_TOOLS,
   ...ENDPOINT_TOOLS.filter((n) => !ENDPOINT_READS.includes(n)),
+  // Which store the site sells from, and the server code that asks it (#3222).
+  'connect_shopify_demo',
+  'install_shopify_endpoints',
   ...DEFINITION_TOOLS
 ]);
 
@@ -1256,6 +1314,33 @@ function withEndpointTools(
   const names = run.mode === 'site' ? ENDPOINT_TOOLS : run.mode === 'ask' && !scoped ? ENDPOINT_READS : [];
   const extra = names.filter((n) => !run.tools.some((t) => t.name === n)).map(plainTool);
   return extra.length ? { ...run, tools: [...run.tools, ...extra] } : run;
+}
+
+/**
+ * The site's Shopify store beside a run's tools (#3222): every tool to a whole-site run, the reads to a question,
+ * nothing to a run limited to less (it asks to widen first). Only with a host for it, never for a live-session guest,
+ * and only when the request asks about the shop, as the endpoint tools are. The endpoints' install only where endpoints
+ * are offered (Developer mode); on a site without a server it says that is the author's to change first.
+ */
+function withShopifyTools(
+  run: RunTools,
+  opts: { shopify?: boolean; shopifyRequest?: boolean; endpoints?: boolean; codeEnabled: boolean; delegated?: boolean; selection?: unknown; entry?: unknown; layout?: unknown; definitionTarget?: unknown }
+): RunTools {
+  if (!opts.shopify || opts.delegated || run.task || !opts.shopifyRequest) return run;
+  const scoped = !!(opts.selection || opts.entry || opts.layout || opts.definitionTarget);
+  const install = !!opts.endpoints && opts.codeEnabled;
+  const names = run.mode === 'site' ? SHOPIFY_TOOLS.filter((n) => n !== 'install_shopify_endpoints' || install) : run.mode === 'ask' && !scoped ? SHOPIFY_READS : [];
+  const extra = names.filter((n) => !run.tools.some((t) => t.name === n)).map(plainTool);
+  return extra.length ? { ...run, tools: [...run.tools, ...extra] } : run;
+}
+
+/**
+ * Whether a request asks about the site's shop (#3222): Shopify, Mock.shop, a storefront, a shop's catalogue or checkout
+ * in so many words; or, once the site sells from a store, its products, collections, cart or the shop itself.
+ */
+export function asksForShopify(text: string, state?: ProjectState): boolean {
+  if (/\b(?:shopify|mock\.shop|storefronts?|e-?commerce|online\s+(?:shop|store)|web\s?shop|shopping\s+cart|checkout|product\s+catalog(?:ue)?s?)\b/i.test(text)) return true;
+  return !!state?.site.shopify && /\b(?:products?|collections?|catalog(?:ue)?s?|shop|store|cart|merch(?:andise)?|sell(?:s|ing)?|buy(?:ing)?)\b/i.test(text);
 }
 
 /** Whether a request asks about the site's own API endpoints, their code, or the variables they read. */
@@ -1909,6 +1994,8 @@ export interface ToolHost {
   sources?: SourceToolHost;
   /** The site's own API endpoints as the endpoint tools read, write and test them (#1974), ended with the run. */
   endpoints?: EndpointToolHost;
+  /** The site's Shopify store as the Shopify tools connect, read and install it (#3222), ended with the run. */
+  shopify?: ShopifyToolHost;
   /** Change the editor's preview controls (set_preview); without it the tool says it cannot run. */
   controlPreview?(settings: PreviewControlSettings): Promise<PreviewControlResult>;
   /** Step the project's History for this run (step_history); without it the tool says it cannot run. */
@@ -3082,6 +3169,18 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       return runDeclareEndpointVariables(args as z.infer<typeof DECLARE_ENDPOINT_VARIABLES_ARGS>, host);
     case 'test_endpoint':
       return runTestEndpoint(args as z.infer<typeof TEST_ENDPOINT_ARGS>, host);
+    case 'connect_shopify_demo':
+      return runConnectShopifyDemo(args as z.infer<typeof CONNECT_SHOPIFY_DEMO_ARGS>, host, callId);
+    case 'list_shopify_catalogue':
+      return runListShopifyCatalogue(args as z.infer<typeof LIST_SHOPIFY_CATALOGUE_ARGS>, host);
+    case 'bind_shopify_product':
+      return runBindShopify('product', args as z.infer<typeof BIND_SHOPIFY_PRODUCT_ARGS>, host, callId);
+    case 'bind_shopify_collection':
+      return runBindShopify('collection', args as z.infer<typeof BIND_SHOPIFY_COLLECTION_ARGS>, host, callId);
+    case 'inspect_unresolved_shopify_bindings':
+      return runInspectUnresolvedShopify(args as z.infer<typeof INSPECT_UNRESOLVED_SHOPIFY_ARGS>, host);
+    case 'install_shopify_endpoints':
+      return runInstallShopifyEndpoints(host, callId);
     case 'update_project_brief':
       return runUpdateBrief(args as z.infer<typeof UPDATE_BRIEF_ARGS>, host, callId);
     case 'update_project_tasks':

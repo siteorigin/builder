@@ -95,6 +95,17 @@ describe('the products and product endpoints', () => {
     expect(f.sent).toHaveLength(1);
   });
 
+  it('ask the site’s store as a browser would when the server names no store and has no private token (#3222)', async () => {
+    const f = storefront({ ListProducts: productsPage1 });
+    for (const domain of [undefined, '', '  ']) expect((await shopifyProxy(LIVE, { domain }).products(get('/api/shopify/products'))).status, String(domain)).toBe(200);
+    expect((await shopifyProxy(LIVE, { domain: undefined, privateToken: '  ' }).products(get('/api/shopify/products'))).status).toBe(200);
+    expect(f.sent.every((s) => !('Shopify-Storefront-Private-Token' in s.headers))).toBe(true);
+    // Another store named, or a private token with no store named, still answers nothing.
+    for (const env of [{ domain: 'other.myshopify.com' }, { domain: 'candles.mock.shop' }, { domain: undefined, privateToken: PRIVATE_TOKEN }])
+      expect((await shopifyProxy(LIVE, env).products(get('/api/shopify/products'))).status, JSON.stringify(env)).toBe(503);
+    expect(f.sent).toHaveLength(4);
+  });
+
   it('refuse a page they can’t ask Shopify for', async () => {
     const f = storefront({ ListProducts: productsPage1 });
     const products = shopifyProxy(LIVE, { domain: LIVE.shopDomain }).products;

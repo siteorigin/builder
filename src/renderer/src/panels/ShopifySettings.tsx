@@ -242,8 +242,9 @@ function EndpointsPart({ opening, connection, status, refresh, held, onChecked }
   const live = connection.mode === 'live';
   const hasToken = !!e.local[SHOPIFY_PRIVATE_TOKEN_ENV];
   const none = e.installed.length === 0 && e.changed.length === 0;
-  // Installed, but for another store, with no store named at all, or a variable they read not declared.
-  const elsewhere = e.installed.length > 0 && (e.domain !== connection.shopDomain || !e.declared);
+  // Installed, but for another store, with a private token and no store named, or a variable they read not declared.
+  // With neither a store nor a token in .env, they ask the site's store as a browser would (#3222).
+  const elsewhere = e.installed.length > 0 && ((e.domain ? e.domain !== connection.shopDomain : hasToken) || !e.declared);
   const repair = !none && e.changed.length === 0 && (e.missing.length > 0 || elsewhere);
   const off = busy || held;
   const run = async (task: () => Promise<ShopifyEndpointsChange>, done: string) => {
@@ -289,7 +290,7 @@ function EndpointsPart({ opening, connection, status, refresh, held, onChecked }
               </li>
             ))}
           </ul>
-          {elsewhere && <p className="field-hint shopify-error">{!e.declared ? 'An install stopped partway: a variable the endpoints read is not declared.' : e.domain ? `The endpoints name ${e.domain} in .env, not this store, so they answer nothing.` : 'No store is named for the endpoints in .env, so they answer nothing.'}</p>}
+          {elsewhere && <p className="field-hint shopify-error">{!e.declared ? 'An install stopped partway: a variable the endpoints read is not declared.' : e.domain ? `The endpoints name ${e.domain} in .env, not this store, so they answer nothing.` : 'The private token in .env names no store, so the endpoints answer nothing.'}</p>}
           {!elsewhere && live && <p className="field-hint">{hasToken ? 'Signs in with the private token saved in .env.' : 'Signs in with the public token: give it a private token to sign in as a server.'}</p>}
           {tokenField}
           <div className="shopify-actions">

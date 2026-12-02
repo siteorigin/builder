@@ -275,6 +275,22 @@ describe('after the endpoints are installed', () => {
     expect(await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV)).toBe(PRIVATE_TOKEN);
   });
 
+  it('names the store beside a private token given to endpoints that named none yet, as the assistant installs them (#3222)', async () => {
+    const dir = temp();
+    await installShopifyEndpoints(dir, { domain: DOMAIN }, open);
+    // The assistant's install declares the names and sets no value.
+    await changeEndpointVariable(dir, { name: SHOPIFY_DOMAIN_ENV, value: null }, open);
+    expect(await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV)).toBeNull();
+    expect(await setShopifyPrivateToken(dir, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toEqual({ ok: true, changed: true });
+    expect(await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({ [SHOPIFY_DOMAIN_ENV]: DOMAIN, [SHOPIFY_PRIVATE_TOKEN_ENV]: PRIVATE_TOKEN });
+    // Taking a token away names no store that was not named before it.
+    const other = temp();
+    await installShopifyEndpoints(other, { domain: DOMAIN }, open);
+    await changeEndpointVariable(other, { name: SHOPIFY_DOMAIN_ENV, value: '' }, open);
+    expect(await setShopifyPrivateToken(other, { domain: DOMAIN, token: null }, open)).toMatchObject({ ok: true });
+    expect(await readLocalEnvValue(other, SHOPIFY_DOMAIN_ENV)).toBe('');
+  });
+
   it('changes nothing of names the endpoints did not install, on a switch of store', async () => {
     const dir = temp();
     await changeEndpointVariable(dir, { name: SHOPIFY_DOMAIN_ENV, declare: true, value: 'mine.myshopify.com' }, open);

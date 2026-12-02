@@ -7,7 +7,9 @@
  * when a product there has the same ID or handle: it waits, flagged, until the author chooses its product again
  * (`shopify.remapBinding`). Nothing is matched by guess.
  */
-import { shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';
+import { isShopifyConnection, MOCK_SHOP_STORES, shopifyBindingProblem, type ShopifyBinding, type ShopifyConnection } from '@shared/shopify/connection';
+import type { ShopifyWriteGrant } from '@shared/shopify-setup';
+import type { EditOperation } from '@shared/ops';
 import type { CheckedTree } from './validation-cache';
 import type { GraphNode, OwnerRef, ProjectState, ValuePlace } from '@shared/types';
 import { allTrees, fail, getTree } from './tree';
@@ -111,4 +113,55 @@ export function remapShopifyBinding(state: ProjectState, place: ValuePlace, from
   const now = holder && typeof holder === 'object' && Object.hasOwn(holder as object, last) ? (holder as Record<string | number, unknown>)[last] : undefined;
   if (!isShopifyBinding(now) || now.kind !== from.kind || now.connectionId !== from.connectionId || now.id !== from.id || now.handle !== from.handle) fail('That value changed since it was found: look at it again.');
   (holder as Record<string | number, unknown>)[last] = { kind: to.kind, connectionId: to.connectionId, id: to.id, handle: to.handle };
+}
+
+/** A binding said as one value, to tell it from another. */
+const bindingKey = (b: ShopifyBinding): string => JSON.stringify([b.kind, b.connectionId, b.id, b.handle]);
+
+/** Whether two values are the same binding. */
+const sameBinding = (a: unknown, b: ShopifyBinding): boolean => isShopifyBinding(a) && bindingKey(a) === bindingKey(b);
+
+/**
+ * The bindings a batch of the assistant's writes that the project does not hold already, nor `allowed` (the one its
+ * bind tool looked up in the store, #3222): a product or collection the model named itself, which nothing checked is
+ * in the store. One copied from a placement that has it (a section duplicated, say) is the project's already.
+ */
+export function unverifiedShopifyBindings(state: ProjectState, ops: readonly EditOperation[], allowed?: ShopifyBinding): ShopifyBinding[] {
+  const found: ShopifyBinding[] = [];
+  for (const op of ops) bindingsIn(op, [], (b) => found.push(b));
+  if (!found.length) return [];
+  const held = new Set(shopifyBindingUses(state).map((u) => bindingKey(u.binding)));
+  if (allowed) held.add(bindingKey(allowed));
+  return found.filter((b) => !held.has(bindingKey(b)));
+}
+
+/** Whether two connections are the same, setting by setting. */
+function sameConnection(a: unknown, b: ShopifyConnection): boolean {
+  if (!isShopifyConnection(a)) return false;
+  const keys = (c: ShopifyConnection) => JSON.stringify([c.connectionId, c.provider, c.mode, c.shopDomain, c.apiVersion, c.publicToken ?? null, c.market?.country ?? null, c.market?.language ?? null]);
+  return Object.keys(a).every((k) => CONNECTION_KEYS.has(k)) && keys(a) === keys(b);
+}
+const CONNECTION_KEYS = new Set(['connectionId', 'provider', 'mode', 'shopDomain', 'apiVersion', 'publicToken', 'market']);
+
+/**
+ * Why a batch asks for more than an assistant's Shopify tool was granted (#3222), or null. connect_shopify_demo saves
+ * exactly the Mock.shop demo connection it tested, with no token, over the connection the site had when the author
+ * allowed it, and never over a live store's. A bind tool sets exactly the binding it looked up, in one placement's own
+ * property, or puts it in place of the one binding there.
+ */
+export function shopifyGrantRefusal(state: ProjectState, ops: readonly EditOperation[], grant: ShopifyWriteGrant): string | null {
+  const op = ops[0];
+  if (ops.length !== 1 || !op) return 'A Shopify tool writes one change, and nothing else.';
+  if (grant.kind === 'connect') {
+    if (op.type !== 'shopify.connect') return 'connect_shopify_demo connects a demo store, and nothing else.';
+    const now = state.site.shopify;
+    if (now?.mode === 'live') return 'The site sells from a live Shopify store, which only the author changes, in Site settings > Shopify.';
+    if ((typeof now?.connectionId === 'string' ? now.connectionId : null) !== grant.base) return 'The site’s Shopify store changed since the author allowed this, so nothing was connected. Look again.';
+    const c = grant.connection;
+    if (c.mode !== 'mock' || c.publicToken !== undefined || !MOCK_SHOP_STORES.some((s) => s.domain === c.shopDomain)) return 'The assistant connects only one of Mock.shop’s demo stores, with no token.';
+    return sameConnection(op.connection, c) ? null : 'connect_shopify_demo saves only the demo store it tested.';
+  }
+  if (op.type === 'shopify.remapBinding') return sameBinding(op.to, grant.binding) ? null : 'A Shopify bind tool puts in only the product or collection it looked up.';
+  if (op.type === 'instance.setProp' && op.itemId === undefined && op.field === undefined) return sameBinding(op.value, grant.binding) ? null : 'A Shopify bind tool sets only the product or collection it looked up.';
+  return 'A Shopify bind tool sets one placement’s product or collection, and nothing else.';
 }
