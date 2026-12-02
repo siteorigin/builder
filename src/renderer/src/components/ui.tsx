@@ -179,8 +179,9 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
  * it, except with `dismissOnBackdrop={false}`: a dialog over work in progress, whose close would cancel that
  * work, ends only by its own buttons, Escape, or the close button. While `busy`, Escape does nothing, unless
  * `onBusyEscape` says what it does instead: call the work off, leaving the dialog open (a website export, #1891).
+ * `closeLabel` names the close button when closing does more than close (New project's setup: "Cancel setup").
  */
-export function Modal({ title, icon, onClose, children, footer, wide, describedBy, busy, onBusyEscape, dismissOnBackdrop = true, actions }: { title: ReactNode; icon?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; describedBy?: string; busy?: boolean; onBusyEscape?: () => void; dismissOnBackdrop?: boolean; /** Controls in the header, before Close (the code workspace's toolbar). */ actions?: ReactNode }) {
+export function Modal({ title, icon, onClose, children, footer, wide, describedBy, busy, onBusyEscape, dismissOnBackdrop = true, actions, closeLabel = 'Close' }: { title: ReactNode; icon?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; describedBy?: string; busy?: boolean; onBusyEscape?: () => void; dismissOnBackdrop?: boolean; /** Controls in the header, before Close (the code workspace's toolbar). */ actions?: ReactNode; closeLabel?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // While busy (creating a project, opening a trusted one), only the dialog's own buttons can end it.
@@ -198,8 +199,8 @@ export function Modal({ title, icon, onClose, children, footer, wide, describedB
               {title}
             </h2>
             {actions}
-            <Tooltip label={busy ? undefined : 'Close'}>
-              <button className="icon-btn" onClick={close} disabled={busy} aria-label="Close">
+            <Tooltip label={busy ? undefined : closeLabel}>
+              <button className="icon-btn" onClick={close} disabled={busy} aria-label={closeLabel}>
                 <X />
               </button>
             </Tooltip>

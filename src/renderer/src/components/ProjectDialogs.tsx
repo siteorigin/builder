@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Check, CircleAlert, CloudAlert, CloudDownload, Copy, CopyCheck, FileArchive, FolderOpen, Info, LayoutTemplate, ShieldAlert, TriangleAlert } from 'lucide-react';
+import { Check, CircleAlert, CloudDownload, CloudOff, Copy, CopyCheck, FileArchive, FolderOpen, Info, LayoutTemplate, ShieldAlert, TriangleAlert } from 'lucide-react';
 import type { DuplicateProjectResult, ProgressEvent, ProjectTrustSummary, TrustRequest, Unpacking, WebsiteTools } from '@shared/api';
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
@@ -107,10 +107,11 @@ function starterPages(starter: StarterId, themeId: string): PageSketch[] {
   ];
 }
 
+/** What each starter makes, pages first: the card's one line under its name. */
 const STARTER_BLURBS: Record<StarterId, string> = {
-  business: 'Sample text, services, a gallery and testimonials, ready to make your own.',
-  blank: 'One empty page with a header and footer.',
-  showcase: 'Every component the theme ships, a page for each kind.'
+  business: 'Home, About and Contact pages, with sample text ready to make your own.',
+  blank: 'One empty Home page with your header and footer.',
+  showcase: 'Every component the theme ships, on a page for each kind.'
 };
 const ALL_STARTERS = CATALOGUE_STARTERS.map((s) => ({ id: s.id, name: s.id === 'business' ? 'Business' : s.name, blurb: STARTER_BLURBS[s.id], devOnly: !!s.devOnly }));
 
@@ -782,7 +783,7 @@ export function UnpackingModal() {
 // ---------- New project ----------
 
 /** What to do when the website tools could not be downloaded, said the same way on the step and to a screen reader. */
-const OFFLINE_STEP = 'Not downloaded. Choose Try again in the preview once you’re connected.';
+const OFFLINE_STEP = 'Your project opens without its preview. Once you’re connected, choose “Try again” in the preview.';
 
 const STEPS: Array<{ id: ProgressEvent['step']; label: string }> = [
   { id: 'files', label: 'Preparing files' },
@@ -849,6 +850,7 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
   const [toolsMissing, setToolsMissing] = useState(false);
   const [stepSince, setStepSince] = useState<number | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  const chooseRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   // Progress belongs to this dialog's own attempt, named in its create call: another attempt still running (from a
   // window closed meanwhile, or one that replaced the open project and is starting its preview) reports nothing
@@ -858,17 +860,22 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
   const chosenParent = useRef(false);
   const live = useRef(true);
   const stepRef = useRef<ProgressEvent['step'] | null>(null);
-  // A long destination wraps; the previews give back the height of its extra lines (--np-path), so the form still
-  // fits the window rather than scrolling.
+  // A long destination wraps, and a problem appears beneath the name and folder; the previews give back whatever height
+  // that adds to the row (--np-extra), so the form still fits the window and the dialog keeps its height.
   const pathWatch = useRef<ResizeObserver | null>(null);
   const watchPath = useCallback((form: HTMLDivElement | null) => {
     pathWatch.current?.disconnect();
     pathWatch.current = null;
-    const path = form?.querySelector<HTMLElement>('#new-project-path');
-    if (!form || !path) return;
-    const one = parseFloat(getComputedStyle(path).minHeight) || 0;
-    pathWatch.current = new ResizeObserver(() => form.style.setProperty('--np-path', `${Math.max(0, path.offsetHeight - one)}px`));
-    pathWatch.current.observe(path);
+    const row = form?.querySelector<HTMLElement>('.np-identity');
+    const field = row?.firstElementChild as HTMLElement | null | undefined;
+    if (!form || !row || !field) return;
+    // The body reserves a classic scrollbar's gutter (#2143) inside its right padding, so the form still lines up
+    // with the header and the footer's buttons. An overlay scrollbar reserves nothing.
+    const body = form.parentElement;
+    if (body) body.style.setProperty('--np-gutter', `${Math.max(0, body.offsetWidth - body.clientWidth)}px`);
+    // The name field is the row's height when the destination is one line and nothing is wrong.
+    pathWatch.current = new ResizeObserver(() => form.style.setProperty('--np-extra', `${Math.max(0, row.offsetHeight - field.offsetHeight)}px`));
+    pathWatch.current.observe(row);
   }, []);
   // The form on screen, and the check of the website tools settled, which Create waits for (src/shared/perf.ts).
   useLayoutEffect(() => perfMarkAtCommit('newProject.formShown'), []);
@@ -877,7 +884,11 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
   }, [tools]);
   useEffect(() => {
     live.current = true;
-    void api.dialogs.defaultProjectsFolder().then((d) => !chosenParent.current && setParent(d), () => undefined);
+    // Without a suggested folder there is nowhere to create the project until one is chosen, so the form says so.
+    void api.dialogs.defaultProjectsFolder().then(
+      (d) => !chosenParent.current && setParent(d),
+      () => live.current && !chosenParent.current && setProblem({ about: 'location', text: 'Builder couldn’t suggest a folder. Choose where to create the project.' })
+    );
     void api.projects.websiteTools().then(
       (t) => live.current && setTools(t),
       () => live.current && setTools('unknown')
@@ -912,11 +923,12 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (lastStep) keepFocusInDialog(cancelRef.current);
   }, [lastStep]);
-  // Back on the form with a problem: the fields it talks about are in view, and focus is on the first of them.
+  // Back on the form with a problem: the fields it talks about are in view, and focus is on what fixes it: Choose…
+  // when only another folder answers it (as Duplicate project does), the name otherwise.
   useEffect(() => {
     if (!problem) return;
     nameRef.current?.closest('.modal-body')?.scrollTo({ top: 0 });
-    nameRef.current?.focus();
+    (problem.about === 'location' ? chooseRef : nameRef).current?.focus();
   }, [problem]);
   // The folder main makes, worked out the same way, so the one shown is the one created.
   const slug = projectFolderName(name.trim());
@@ -936,11 +948,11 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
       ? problem.text
       : ''
     : cancelling && !lastStep
-      ? 'Stopping setup, and removing what it made so far.'
+      ? 'Canceling setup, and removing what it made so far.'
       : idx < 0
         ? progress.message
         : toolsMissing && idx === 2
-          ? `Step 3 of ${STEPS.length}. Opening your project without its preview. ${OFFLINE_STEP} Setup can no longer be canceled.`
+          ? `Step 3 of ${STEPS.length}. Website tools not downloaded. ${OFFLINE_STEP} Setup can no longer be canceled.`
           : `Step ${idx + 1} of ${STEPS.length}. ${STEPS[idx].label}.${progress.detail ? ` ${progress.detail}` : ''}${lastStep ? ' Setup can no longer be canceled.' : ''}`;
   const status = (
     <div className="sr-only" role="status">
@@ -990,7 +1002,13 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
       if (!canCancel) return;
       keepFocusInDialog(cancelRef.current);
       setCancelling(true);
-      void api.projects.cancelCreate().catch(() => setCancelling(false));
+      // Setup goes on when the request to stop it fails: said so, with Cancel back under focus to try again.
+      void api.projects.cancelCreate().catch(() => {
+        if (!live.current) return;
+        setCancelling(false);
+        toast('Setup could not be canceled, and is still running. Try Cancel again.', 'error');
+        requestAnimationFrame(() => cancelRef.current?.focus());
+      });
     };
     const downloading = tools !== 'local' || /\bdownload/i.test(progress.detail ?? '');
     const waitHint = cancelling ? null : idx === 1 && downloading ? 'Downloads can take a few minutes on a slow connection.' : null;
@@ -999,6 +1017,7 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
         title={`Creating ${name.trim()}`}
         icon={<LayoutTemplate />}
         onClose={cancel}
+        closeLabel="Cancel setup"
         busy={!canCancel}
         dismissOnBackdrop={false}
         describedBy="setup-steps"
@@ -1006,15 +1025,20 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
           <>
             <span className="foot-note">
               {lastStep ? (
-                'Opening your project now'
-              ) : cancelling ? (
-                <>
-                  <Spinner decorative /> Stopping setup…
-                </>
+                'Setup can no longer be canceled'
               ) : null}
             </span>
             {/* Once the new project is starting its preview it has replaced the open one: nothing is left to cancel. */}
-            <button ref={cancelRef} className="btn busy-cancel" onClick={cancel} disabled={!canCancel}>
+            {/* data-autofocus: focus lands here from Create, so its ring shows even after a pointer press. */}
+            <button
+              ref={cancelRef}
+              className="btn busy-cancel"
+              data-autofocus
+              // Enter held down to create lands its repeats here: only a fresh press cancels.
+              onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
+              onClick={cancel}
+              disabled={!canCancel}
+            >
               {cancelling && !lastStep ? 'Canceling…' : 'Cancel'}
             </button>
           </>
@@ -1029,10 +1053,10 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
                 const done = i < idx || progress.step === 'done';
                 const warn = toolsMissing && i === 1;
                 const active = i === idx;
-                const label = toolsMissing && i === 2 ? 'Opening your project' : s.label;
+                const label = warn ? 'Website tools not downloaded' : toolsMissing && i === 2 ? 'Opening your project' : s.label;
                 return (
                   <li key={s.id} className={`progress-step${warn ? ' warn' : done ? ' done' : active ? ' active' : ''}`} aria-current={active ? 'step' : undefined}>
-                    <span className="dot">{warn ? <CloudAlert aria-hidden="true" /> : done ? <Check aria-hidden="true" /> : active && !(cancelling && !lastStep) ? <Spinner decorative /> : active ? <span className="stop" /> : null}</span>
+                    <span className="dot">{warn ? <CloudOff aria-hidden="true" /> : done ? <Check aria-hidden="true" /> : active && !(cancelling && !lastStep) ? <Spinner decorative /> : active ? <span className="stop" /> : null}</span>
                     <span className="step-label">
                       {done && !warn ? <span className="sr-only">Done: </span> : null}
                       {label}
@@ -1044,7 +1068,7 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
                     )}
                     {warn && <span className="progress-detail">{OFFLINE_STEP}</span>}
                     {active && cancelling && !lastStep ? (
-                      <span className="progress-detail">Stopping, and removing what setup made so far…</span>
+                      <span className="progress-detail">Removing what setup made so far…</span>
                     ) : active && progress.detail && !(toolsMissing && i === 2) ? (
                       <span className="progress-detail">{progress.detail}</span>
                     ) : null}
@@ -1065,9 +1089,10 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
 
   const onName = shown?.about === 'name';
   const onLocation = shown?.about === 'name' || shown?.about === 'location';
-  // What happens offline is in view from the moment the check says setup downloads, before anything is typed, so
-  // the dialog never grows under the pointer while a name is entered (#905).
+  // What happens offline is in view from the moment the check says setup downloads, before anything is typed (#905).
+  // It is the status's second line, in room the footer always keeps, so the dialog never grows as the check settles.
   const showToolsNote = tools === 'download' || tools === 'unknown';
+  const oneTheme = themes.length <= 1;
   return (
     <Modal
       title="New project"
@@ -1075,26 +1100,29 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       footer={
         <>
-          {/* Read out as it settles, and describes Create, so nobody creates a project without hearing it. */}
+          {/* Read out as it settles, and describes Create, so nobody creates a project without hearing it: what Create
+              does about the website tools, then, when it downloads them, what happens without a connection. */}
           <span id="new-project-tools" className="foot-note tools-note" data-tools={tools ?? 'checking'} role="status">
-            {tools === null ? (
-              <>
-                <Spinner decorative /> Checking website tools…
-              </>
-            ) : tools === 'local' ? (
-              <>
-                <Check aria-hidden="true" /> Website tools are on this computer
-              </>
-            ) : (
-              <>
-                <CloudDownload aria-hidden="true" /> {tools === 'download' ? 'Setup downloads website tools' : 'Setup may download website tools'}
-              </>
-            )}
+            {tools === null ? <Spinner decorative /> : tools === 'local' ? <Check aria-hidden="true" /> : <CloudDownload aria-hidden="true" />}
+            <span className="tools-text">
+              <span className="tools-what">
+                {tools === null
+                  ? 'Checking website tools…'
+                  : tools === 'local'
+                    ? 'Website tools are already on this computer'
+                    : `Creating your project ${tools === 'download' ? 'downloads' : 'may download'} the website tools that build and preview your site.`}
+              </span>
+              {showToolsNote && (
+                <span id="new-project-tools-note" className="tools-offline">
+                  If you’re offline, your project still opens, just without its preview.
+                </span>
+              )}
+            </span>
           </span>
           <button className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn btn-primary" disabled={!canCreate} aria-describedby={showToolsNote ? 'new-project-tools new-project-tools-note' : 'new-project-tools'} onClick={() => void create()}>
+          <button className="btn btn-primary" disabled={!canCreate} aria-describedby="new-project-tools" onClick={() => void create()}>
             Create project
           </button>
         </>
@@ -1118,7 +1146,8 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
                 // A clash with a folder of that name follows the destination; a problem with the chosen folder stays.
                 if (problem?.about === 'canceled') setProblem(null);
               }}
-              onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && void create()}
+              // Only a fresh press: Enter held through a cancel that hands focus back here must not start again.
+              onKeyDown={(e) => e.key === 'Enter' && !e.repeat && !isImeComposing(e) && void create()}
             />
           </Field>
           <div className="field">
@@ -1128,7 +1157,10 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
             <div className="np-path-row">
               <PathReadout id="new-project-path" path={target} pending={name.trim() ? undefined : 'your-site'} className={onLocation ? 'invalid' : ''} />
               <button
+                ref={chooseRef}
                 className="btn"
+                // Focus lands here after a folder failure: its ring shows even when Create was pressed by pointer.
+                data-autofocus={shown?.about === 'location' ? '' : undefined}
                 aria-describedby={onLocation ? 'new-project-path-label new-project-path new-project-error' : 'new-project-path-label new-project-path'}
                 onClick={async () => {
                   const d = await api.dialogs.chooseFolder('Choose where to create the project', parent);
@@ -1151,39 +1183,50 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
           )}
         </div>
         <div className="np-start">
-          {/* The theme heads the choice it changes: what it is for beside it, and the previews below drawn in it. */}
-          <div className="np-theme">
-            {themes.length > 1 ? (
-              <>
-                <label className="field-label" htmlFor="new-project-theme">
-                  Theme
-                </label>
-                <select id="new-project-theme" className="select" value={theme.id} aria-describedby="new-project-theme-about" onChange={(e) => setThemeId(e.target.value)}>
-                  {themes.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </>
-            ) : (
-              <>
-                <span className="field-label">Theme</span>
-                <strong className="np-theme-name">{theme.name}</strong>
-              </>
+          {/* The theme heads the choice it changes, and the previews below are drawn in it. With one theme there is
+              nothing to choose, so it is said quietly beside the choice rather than drawn as a setting. */}
+          {!oneTheme && (
+            <div className="np-theme">
+              <label className="field-label" htmlFor="new-project-theme">
+                Theme
+              </label>
+              <select id="new-project-theme" className="select" value={theme.id} aria-describedby="new-project-theme-about" onChange={(e) => setThemeId(e.target.value)}>
+                {themes.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+              <p className="np-theme-about" id="new-project-theme-about">
+                {theme.description} <span className="np-theme-later">You can change it any time in Site styles.</span>
+              </p>
+            </div>
+          )}
+          <div className="np-start-head">
+            <div className="field-label" id="new-project-starter-label">
+              Start from
+            </div>
+            {oneTheme && (
+              <p className="np-theme-note" id="new-project-theme-about">
+                <span className="np-theme-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span className="np-theme-name">{theme.name} theme.</span> {theme.description}
+              </p>
             )}
-            <p className="np-theme-about" id="new-project-theme-about">
-              {theme.description} {themes.length > 1 && <span className="np-theme-later">You can change it any time in Site styles.</span>}
-            </p>
-          </div>
-          <div className="field-label" id="new-project-starter-label">
-            Start from
           </div>
           <div
             className="starter-grid"
             role="radiogroup"
             aria-labelledby="new-project-starter-label"
+            aria-describedby={oneTheme ? 'new-project-theme-about' : undefined}
             onKeyDown={(e) => {
+              // Enter creates from a starter as from the name, as a form's radio buttons submit it.
+              if (e.key === 'Enter' && !e.repeat) {
+                e.preventDefault();
+                void create();
+                return;
+              }
               if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
               e.preventDefault();
               const group = e.currentTarget;
@@ -1195,9 +1238,6 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
           >
             {STARTERS.map((s) => {
               const on = starter === s.id;
-              const names = starterPages(s.id, theme.id).map((p) => p.name);
-              // A long list of pages is counted rather than named, so the card's title keeps its room.
-              const chips = names.length > 3 ? [`${names.length} pages`] : names;
               return (
                 <button
                   key={s.id}
@@ -1205,7 +1245,7 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
                   role="radio"
                   aria-checked={on}
                   aria-labelledby={`starter-${s.id}-name`}
-                  aria-describedby={`starter-${s.id}-pages starter-${s.id}-blurb`}
+                  aria-describedby={`starter-${s.id}-blurb`}
                   tabIndex={on ? 0 : -1}
                   onClick={() => setStarter(s.id)}
                 >
@@ -1216,14 +1256,6 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
                         {on && <Check />}
                       </span>
                       <strong id={`starter-${s.id}-name`}>{s.name}</strong>
-                      <span className="pages" aria-hidden="true">
-                        {chips.map((p) => (
-                          <span key={p}>{p}</span>
-                        ))}
-                      </span>
-                      <span className="sr-only" id={`starter-${s.id}-pages`}>
-                        {names.length === 1 ? 'One page: Home.' : `${names.length} pages: ${names.join(', ')}.`}
-                      </span>
                     </span>
                     <span className="blurb" id={`starter-${s.id}-blurb`}>
                       {s.blurb}
@@ -1236,18 +1268,12 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
           {/* The same height for either starter, so choosing one never moves the buttons under the pointer. */}
           <div className="np-option">
             {starterTakesSamples(starter) ? (
-              <SwitchRow checked={images} onChange={setImages} label="Include sample images" hint="Interior photos fill the image spaces, shown empty in the previews. Replace them any time." />
+              <SwitchRow checked={images} onChange={setImages} label="Include sample images" hint="Adds photos to the empty spaces when your site is created." />
             ) : (
-              <p className="np-option-note">Starts with nothing to replace: no sample text or images.</p>
+              <p className="np-option-note">A blank site has no sample images to include.</p>
             )}
           </div>
         </div>
-        {showToolsNote && (
-          <div id="new-project-tools-note" className="scope-note info">
-            <Info aria-hidden="true" />
-            <span>Offline? Your project still opens. Choose Try again in its preview later.</span>
-          </div>
-        )}
       </div>
     </Modal>
   );
