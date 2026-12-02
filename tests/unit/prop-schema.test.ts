@@ -397,7 +397,7 @@ describe('writing the properties’ defaults into the code (#3152)', () => {
   const script = (props: string) => `<script>\n\tlet { ${props} } = $props();\n</script>\n<p>{title}</p>\n`;
   const write = async (source: string, properties: Record<string, unknown>) => {
     const taken = (await codePropsTaken(source))!;
-    return writeDefaultsToCode(source, defaultsForCode(rowsFromProperties(properties), taken));
+    return writeDefaultsToCode(source, defaultsForCode(rowsFromProperties(properties), taken, source));
   };
 
   it('writes an edited default over the literal the code writes, which the code then reads back', async () => {
@@ -406,7 +406,7 @@ describe('writing the properties’ defaults into the code (#3152)', () => {
       title: { type: 'string', label: 'Title', default: 'It’s "new" </script> \\ ok' },
       minutes: { type: 'number', label: 'Minutes', default: 8 },
       open: { type: 'boolean', label: 'Open', default: true },
-      hero: { type: 'string', label: 'Hero', default: 'Big\nlead' },
+      hero: { type: 'string', label: 'Hero', multiline: true, default: 'Big\nlead' },
       tag: { type: 'string', label: 'Tag', default: 'a\r`b` ${x}' }
     };
     const next = (await write(source, properties))!;
@@ -448,18 +448,34 @@ describe('writing the properties’ defaults into the code (#3152)', () => {
     expect(await write(source, properties)).toBe(script('a = 5, b = count * 2, c, d = - /* keep */ 2, e = [1], title = "y"'));
     // Nothing to write at all.
     expect(await write(script('title = "y"'), { title: { type: 'string', label: 'Title', default: 'y' } })).toBeNull();
+    // Only what it can write is offered, so the action never says it writes a default it leaves.
+    const mixed = script("mode = 'light', limit = - /* keep */ 2, title");
+    const rows = rowsFromProperties({ mode: { type: 'string', label: 'Mode', default: 'dark' }, limit: { type: 'number', label: 'Limit', default: 1 }, title: { type: 'string', label: 'Title' } });
+    expect(defaultsForCode(rows, (await codePropsTaken(mixed))!, mixed).map((d) => d.name)).toEqual(['mode']);
+  });
+
+  it('never writes a default the property itself refuses: past its range, not one of its choices, not a date', async () => {
+    const source = script(`count = $bindable(5), tone = 'light', day = '2026-01-01', title`);
+    const properties = {
+      count: { type: 'number', label: 'Count', default: -1, min: 1, max: 10 },
+      tone: { type: 'enum', label: 'Tone', default: 'loud', options: [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] },
+      day: { type: 'string', label: 'Day', format: 'date', default: 'soon' },
+      title: { type: 'string', label: 'Title' }
+    };
+    expect(await write(source, properties)).toBeNull();
+    expect(await write(source, { ...properties, count: { ...properties.count, default: 10 } })).toBe(script(`count = $bindable(10), tone = 'light', day = '2026-01-01', title`));
   });
 
   it('writes nothing while two properties share a code name, and keeps offsets apart from line endings', async () => {
     const source = script(`title = 'Hi'`);
     const rows = rowsFromProperties({ title: { type: 'string', label: 'Title', default: 'A' } });
     const taken = (await codePropsTaken(source))!;
-    expect(defaultsForCode([...rows, { ...rows[0], key: 'other' }], taken)).toEqual([]);
+    expect(defaultsForCode([...rows, { ...rows[0], key: 'other' }], taken, source)).toEqual([]);
     // Offsets are in the code the check read: with Windows line endings and a wide character before the literal.
     const crlf = `<script>\r\n\t// 😀\r\n\tlet { title = 'Hi' } = $props();\r\n</script>\r\n<p>{title}</p>\r\n`;
     const at = (await codePropsTaken(crlf))!.props[0].default!.at!;
     expect(crlf.slice(...at)).toBe("'Hi'");
-    expect(writeDefaultsToCode(crlf, defaultsForCode(rows, (await codePropsTaken(crlf))!))).toBe(crlf.replace("'Hi'", "'A'"));
+    expect(writeDefaultsToCode(crlf, defaultsForCode(rows, (await codePropsTaken(crlf))!, crlf))).toBe(crlf.replace("'Hi'", "'A'"));
   });
 });
 
@@ -485,5 +501,13 @@ describe('the defaults edited and not saved yet, for the preview (#3152)', () =>
     rows = edit(rows, 'title', { schema: { type: 'number', label: 'Title', default: 3 } });
     rows = [...rows.map((r) => (r.name === 'tone' ? { ...r, schema: { type: 'string', label: 'Tone', default: undefined } } : r)), { key: 'new', name: 'extra', schema: { type: 'string', label: 'Extra', default: 'x' } }];
     expect(unsavedDefaults(rows, saved)).toEqual({});
+  });
+
+  it('leaves out a default edited together with the rest of its property, which the saved one would refuse', () => {
+    const ranged = { minutes: { type: 'number', label: 'Minutes', default: 5, max: 10 }, title: { type: 'string', label: 'Title', default: 'Old' } };
+    let rows = rowsFromProperties(ranged);
+    rows = edit(rows, 'minutes', { schema: { ...ranged.minutes, max: 60, default: 50 } });
+    rows = edit(rows, 'title', { schema: { ...ranged.title, default: 'New' } });
+    expect(unsavedDefaults(rows, ranged)).toEqual({ title: 'New' });
   });
 });

@@ -1,6 +1,7 @@
 /**
  * The code workspace's preview (#1483): what was last saved, beside the code. A code component is shown on its own,
- * with its default content, as Insert previews it (@shared/component-preview); anything else shows a page of the
+ * with its default content, as Insert previews it (@shared/component-preview), and with the defaults edited in its
+ * Properties tab and not saved yet in place of the saved ones (#3152); anything else shows a page of the
  * site, the one open on the canvas by default, at any address of the site the developer types (a page of the
  * project's own, a concrete dynamic route). A save loads it again, which runs a changed loader or hook again too.
  *
@@ -86,7 +87,8 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
   // The address being typed, or null while the field shows where the preview is.
   const [typed, setTyped] = useState<string | null>(null);
   // The prepared component preview (its address, and the component it shows), and why there is none.
-  const [prepared, setPrepared] = useState<{ path: string; definitionId: string } | null>(null);
+  // `defaults` says it shows unsaved defaults, and `savedOnly` why it shows the saved ones in place of those asked for.
+  const [prepared, setPrepared] = useState<{ path: string; definitionId: string; defaults: boolean; savedOnly: string | null } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const loads = useMemo(() => new StudioLoads((key) => void api.project.releaseComponentPreview(key).catch(() => undefined)), []);
   useEffect(() => () => loads.end(), [loads]);
@@ -113,8 +115,6 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
     return () => clearTimeout(timer);
   }, [wantedKey]);
   const shownDefaults = wantedKey === null || calm === null ? null : (JSON.parse(calm) as Record<string, unknown>);
-  // The unsaved defaults the preview could not show (one the saved properties do not take yet), and why.
-  const [savedOnly, setSavedOnly] = useState<string | null>(null);
   const componentKey = component ? JSON.stringify([component.id, component.source ?? '', component.properties, ready, saves, retries, shownDefaults]) : null;
   useEffect(() => {
     if (!componentKey || !component || !ready) {
@@ -123,7 +123,6 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
       setPrepared(null);
       // What went wrong preparing it was about it alone.
       setProblem(null);
-      setSavedOnly(null);
       return;
     }
     const request = loads.begin();
@@ -165,8 +164,7 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
         return;
       }
       settled = true;
-      setSavedOnly(fellBack);
-      setPrepared({ path: r.path, definitionId: id });
+      setPrepared({ path: r.path, definitionId: id, defaults: !!props && fellBack === null, savedOnly: fellBack });
       setLoad((n) => n + 1);
     })();
     return () => clearTimeout(timer);
@@ -248,7 +246,10 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
     setTyped(null);
   };
   const where = shownPath ?? pageRoute ?? '/';
-  const heading = !component ? where : savedOnly ? `${component.name}, on its own, with its saved defaults` : shownDefaults ? `${component.name}, on its own, with unsaved defaults` : `${component.name}, on its own`;
+  // What the frame shows now: the heading never runs ahead of a preview still being prepared.
+  const shown = component && prepared?.definitionId === component.id ? prepared : null;
+  const savedOnly = shown?.savedOnly ?? null;
+  const heading = !component ? where : savedOnly ? `${component.name}, on its own, with its saved defaults` : shown?.defaults ? `${component.name}, on its own, with unsaved defaults` : `${component.name}, on its own`;
   return (
     <section className="cw-preview" aria-label={tools ? 'Preview and endpoint tools' : 'Preview'}>
       {tools ? tools.node : null}

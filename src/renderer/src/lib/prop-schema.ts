@@ -439,16 +439,21 @@ export function declareFromCode(rows: SchemaRow[], sync: CodePropsSync, drop: st
 
 /**
  * The defaults the properties have that the code writes otherwise, which writing them into the code can settle (#3152):
- * where the code writes one plain literal of the same kind (text, number, on/off) as the property's default, whether
- * or not the property could take the code's own. Nothing while two properties share a code name.
+ * where the code writes one plain literal of the same kind (text, number, on/off) that can be written over as it is,
+ * and the property takes its own default (in its range, one of its choices), whether or not it could take the code's.
+ * Nothing while two properties share a code name. `source` is the code the check read, which the offsets are in.
  */
-export function defaultsForCode(rows: SchemaRow[], taken: CodePropsTaken): Array<{ name: string; value: string | number | boolean; code: unknown; at: [number, number] }> {
+export function defaultsForCode(rows: SchemaRow[], taken: CodePropsTaken, source: string): Array<{ name: string; value: string | number | boolean; code: unknown; at: [number, number] }> {
   const names = rows.map((r) => r.name.trim());
   if (new Set(names).size !== names.length) return [];
   const byName = new Map(rows.map((r) => [r.name.trim(), r]));
   return taken.props.flatMap(({ name, default: written }) => {
-    const value = byName.get(name)?.schema.default;
-    if (!written?.at || !isPrimitive(value) || !isPrimitive(written.value) || typeof value !== typeof written.value || value === written.value) return [];
+    const row = byName.get(name);
+    const value = row?.schema.default;
+    if (!row || !written?.at || !isPrimitive(value) || !isPrimitive(written.value) || typeof value !== typeof written.value || value === written.value) return [];
+    const [start, end] = written.at;
+    if (!(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= source.length)) return [];
+    if (!takesLiteral(row.schema, value) || codeLiteral(value, source.slice(start, end)) === null) return [];
     return [{ name, value, code: written.value, at: written.at }];
   });
 }
@@ -492,19 +497,29 @@ function codeLiteral(value: string | number | boolean, written: string): string 
 
 /**
  * The defaults edited in the rows that differ from the saved ones (`saved`, the schema the rows were made from), by
- * property name: only of properties kept under their saved name and type, and only defaults that are set.
+ * property name: only of properties kept under their saved name with nothing else about them changed, and only
+ * defaults that are set.
  */
 export function unsavedDefaults(rows: SchemaRow[], saved: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const row of rows) {
     const name = row.name.trim();
-    const was = row.orig === name && Object.hasOwn(saved, name) ? (saved[name] as { type?: unknown; default?: unknown } | undefined) : undefined;
-    const value = row.schema.default;
-    if (!was || value === undefined || was.type !== row.schema.type || JSON.stringify(value) === JSON.stringify(was.default)) continue;
+    const was = row.orig === name && Object.hasOwn(saved, name) ? (saved[name] as Record<string, unknown> | undefined) : undefined;
+    const schema = schemaOf(row);
+    const value = schema.default;
+    if (!was || value === undefined || JSON.stringify(value) === JSON.stringify(was.default)) continue;
+    // Only where nothing but the default changed: the saved property is what the preview checks it against, so a
+    // range widened or a choice added in the same edit would have it refused.
+    const { default: _now, ...rest } = schema;
+    const { default: _was, ...savedRest } = was;
+    if (JSON.stringify(sorted(rest)) !== JSON.stringify(sorted(savedRest))) continue;
     out[name] = value;
   }
   return out;
 }
+
+/** An object with its keys in order, for comparing two schemas however their keys were written. */
+const sorted = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 
 /** The rows without the properties named. */
 export function removeProperties(rows: SchemaRow[], names: string[]): SchemaRow[] {

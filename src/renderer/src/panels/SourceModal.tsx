@@ -405,7 +405,8 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
   };
   // The defaults edited in Properties and not saved yet, of the properties saved under the same name and type: what
   // the preview shows in place of the saved ones until the save.
-  const draftDefaults = JSON.stringify(src?.editable ? unsavedDefaults(rows, JSON.parse(savedProps) as Record<string, unknown>) : {});
+  // None while the saved properties changed under the edits: those are measured against a schema no longer saved.
+  const draftDefaults = JSON.stringify(src?.editable && propsKey === savedProps ? unsavedDefaults(rows, JSON.parse(savedProps) as Record<string, unknown>) : {});
   const toldDefaults = useRef(onDraftDefaults);
   toldDefaults.current = onDraftDefaults;
   useEffect(() => toldDefaults.current?.(JSON.parse(draftDefaults) as Record<string, unknown>), [draftDefaults]);
@@ -893,7 +894,7 @@ function CodePropsNote({ rows, taken, disabled, onRows, onCode, onReview, untouc
   const { sync, declares, drop, unread, fits } = plan(rows);
   // The properties' own defaults, written into the code in place of the ones it writes: also those the properties
   // could not take from the code (a number outside a property's range, a choice).
-  const writes = onCode ? defaultsForCode(rows, taken.props) : [];
+  const writes = onCode ? defaultsForCode(rows, taken.props, taken.source) : [];
   const toCode = writeDefaultsToCode(taken.source, writes);
   if (sync.ambiguous || (!declares && toCode === null && !sync.manual.length && !sync.invalid.length && !unread.length)) return null;
   const labelOf = (name: string) => `“${String(rows.find((x) => x.name.trim() === name)?.schema.label || name)}”`;
