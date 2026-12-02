@@ -39,8 +39,9 @@
   /* A code component's number or text, tried in the preview: about as wide as a select. */
   .studio-control .studio-prop-input { width: 140px; }
   .studio-control .studio-prop-input[type='number'] { width: 80px; }
-  /* Text over several lines starts one line high, as tall as a select, and grows with its lines. */
-  .studio-control textarea.studio-prop-input { min-height: 26px; max-height: 120px; padding-top: 4px; padding-bottom: 4px; font-size: 12px; line-height: 16px; resize: vertical; }
+  /* Text over several lines is one line high, as tall as a select, so the band never crowds the preview; its handle
+     makes it taller. */
+  .studio-control textarea.studio-prop-input { height: 26px; min-height: 26px; max-height: 120px; field-sizing: fixed; padding-top: 4px; padding-bottom: 4px; font-size: 12px; line-height: 16px; resize: vertical; }
   .studio-reset-slot { display: inline-flex; width: 16px; margin-left: -4px; }
   .studio-reset-slot .reset-dot { margin: -4px; }
   /* The shared dot's hover is the accent's tint; on the band it takes the mode's, like Done editing. */

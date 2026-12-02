@@ -189,7 +189,8 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
               changed ? `Show ${label} ${view.sample === 'defaults' ? 'at its starting value' : 'as the sample fills it'}` : null,
               () => tryProp(name, undefined),
               // A value tried under another sample that this one already shows is still held: committing lets it go.
-              (id) => <PropInput id={id} name={name} schema={schema} value={value} held={!changed && !!view.props && Object.hasOwn(view.props, name)} onChange={(v) => tryProp(name, v)} />,
+              // Keyed by the component, so text typed for one is never applied to the next one opened.
+              (id) => <PropInput key={def.id} id={id} name={name} schema={schema} value={value} held={!changed && !!view.props && Object.hasOwn(view.props, name)} onChange={(v) => tryProp(name, v)} />,
               schema.description
             );
           })}
