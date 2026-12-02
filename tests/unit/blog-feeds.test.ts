@@ -1168,6 +1168,24 @@ describe('a Featured post pinned to one entry (#3142)', () => {
     const finding = validateState(drafted).find((d) => d.code === 'SECTION_EMPTY' && d.owner?.kind === 'template' && d.nodeId === n.id);
     expect(finding?.message).toContain('“Our pick”');
     expect(finding?.message).toContain('Its pinned entry, “Wheel basics”, is a draft');
+    const layoutFindings = (state: ProjectState) => validateState(state).filter((d) => d.code === 'SECTION_EMPTY' && d.owner?.kind === 'template');
+    // Hidden at every size, or reading what it shows from each entry, it is not reported.
+    const hidden = structuredClone(drafted);
+    hidden.collections.posts.settings.template.nodes[n.id].styles = { base: { hidden: true } } as never;
+    expect(layoutFindings(hidden)).toEqual([]);
+    const bound = structuredClone(drafted);
+    (bound.collections.posts.settings.template.nodes[n.id] as InstanceNode).props.collection = { $entry: 'title' } as never;
+    expect(layoutFindings(bound)).toEqual([]);
+  });
+
+  it('is named by Project health in an archive layout whose pin cannot show', () => {
+    const archive: OwnerRef = { kind: 'archive', id: 'posts' };
+    let s = run(blog(), { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation);
+    s = run(s, { type: 'node.insert', owner: archive, parentId: null, componentId: 'blog.featured', props: { heading: 'Editor’s pick', entry: 'en_open' } } as EditOperation);
+    const archived = (state: ProjectState) => validateState(state).filter((d) => d.code === 'SECTION_EMPTY' && d.owner?.kind === 'archive');
+    expect(archived(s)).toEqual([]);
+    s = run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_open' } as EditOperation);
+    expect(archived(s).map((d) => d.message)).toEqual([expect.stringContaining('Its pinned entry no longer exists')]);
   });
 
   it('respects a count of none, and a list of several shows the pinned entry alone', () => {

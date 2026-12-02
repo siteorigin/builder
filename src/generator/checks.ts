@@ -16,7 +16,7 @@ import { resolveArchivePreset } from '@shared/archive-presets';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { listCellLabel, listCellText, listFieldRows } from '@shared/list-field';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
-import { entryQuery, feedRows, listsEntries, pinState } from '@shared/entry-feed';
+import { ENTRY_QUERY_PROPS, entryQuery, feedRows, listsEntries, pinState } from '@shared/entry-feed';
 import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder, websiteShellMarks } from '@engine/tree';
 import { englishLanguageName, shellLanguages, shellMarkFor } from '@shared/shell-languages';
 import { isCalendarDate } from '@shared/dates';
@@ -1464,16 +1464,22 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
 }
 
 /**
- * The feeds placed in a collection's layout whose pinned entry cannot show on any of its entries' pages (a draft, one
- * removed, one of another collection), each as an empty section: the layout is checked without the values of the
- * entries it shows (see emptySections), but a pin it holds is the same on every page.
+ * The feeds placed in a collection's entry or archive layout whose pinned entry cannot show on any of its pages (a
+ * draft, one removed, one of another collection), each as an empty section: a layout is checked without the values of
+ * the entries it shows (see emptySections), but a pin it holds is the same on every page. A feed that reads what it
+ * shows from each entry, or that visitors never see at any size, is not reported.
  */
-export function layoutPinProblems(state: ProjectState, tree: NodeTree, collectionId: string): EmptySection[] {
+export function layoutPinProblems(state: ProjectState, tree: NodeTree, entry?: { collectionId: string; entryId: string }): EmptySection[] {
   const out: EmptySection[] = [];
+  const hidden = (id: string) => {
+    const path: Array<{ n: GraphNode; scope: Scope; def: undefined }> = [];
+    for (let at: string | null = id; at && Object.hasOwn(tree.nodes, at); at = findParent(tree, at)?.parentId ?? null) path.unshift({ n: tree.nodes[at], scope: {} as Scope, def: undefined });
+    return hiddenOnPath(path);
+  };
   for (const n of Object.values(tree.nodes)) {
     const def = n.kind === 'instance' ? state.components[n.definitionId] : undefined;
-    if (n.kind !== 'instance' || !def || !listsEntries(def)) continue;
-    const fix = pinFix(state, def, n.props, { collectionId, entryId: '' });
+    if (n.kind !== 'instance' || !def || !listsEntries(def) || ENTRY_QUERY_PROPS.some((k) => isBinding(n.props[k])) || hidden(n.id)) continue;
+    const fix = pinFix(state, def, n.props, entry);
     const list = Object.values(def.properties).find((p) => p.type === 'list' && p.feed);
     if (fix) out.push({ nodeId: n.id, placementId: n.id, name: displayName(state, n), heading: plainText(n.props.heading), what: ((typeof list?.label === 'string' && list.label.trim()) || 'entries').toLowerCase(), fix });
   }
