@@ -4,7 +4,8 @@
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/new-project.mjs
 //
-// Drives the real (built) app and writes `{state}--{theme}.png`. The main process's own IPC handlers are swapped for
+// Drives the real (built) app and writes `{state}--{theme}.png`. It shows New project as a packaged build offers it
+// (the development-only Component showcase left out); `new-dev-starters` shows a development run's third starter. The main process's own IPC handlers are swapped for
 // fixtures, so a state that normally lasts a moment (a step of setup, a project opening) holds still with realistic
 // names and paths. Every capture checks its state on screen after it settles and throws rather than writing a wrong
 // image. Reduced motion is emulated so spinners and dialog entrances cannot blur a frame. Dialog states are cropped
@@ -45,7 +46,7 @@ const NO_PERMISSION = 'SiteOrigin Builder does not have permission to write to t
 
 // The renderer's seam: every channel it reads for this flow answers from a fixture the script controls.
 await app.evaluate(({ ipcMain }) => {
-  const c = (globalThis.__capture = { recents: [], tools: 'local', open: { ok: false }, create: 'hold', attempt: null });
+  const c = (globalThis.__capture = { recents: [], tools: 'local', open: { ok: false }, create: 'hold', attempt: null, dev: false });
   const hold = () => new Promise(() => undefined);
   const swap = (channel, fn) => {
     ipcMain.removeHandler(channel);
@@ -63,6 +64,8 @@ await app.evaluate(({ ipcMain }) => {
   swap('projects:cancelOpen', () => undefined);
   swap('projects:trustAndOpen', () => hold());
   swap('dialogs:defaultProjectsFolder', () => '/Users/alex/Websites');
+  // Packaged unless a capture asks for a development run, which offers the development-only starters too.
+  swap('app:info', () => ({ version: '1.0.0', platform: process.platform, dev: c.dev }));
 });
 
 const send = (channel, payload) =>
@@ -73,7 +76,7 @@ const send = (channel, payload) =>
 
 /** A fresh renderer over the given fixtures, so no state leaks from the capture before it. */
 async function fresh(fixture = {}, viewport = FULL) {
-  await app.evaluate((_, f) => Object.assign(globalThis.__capture, { recents: [], tools: 'local', open: { ok: false }, create: 'hold', attempt: null }, f), fixture);
+  await app.evaluate((_, f) => Object.assign(globalThis.__capture, { recents: [], tools: 'local', open: { ok: false }, create: 'hold', attempt: null, dev: false }, f), fixture);
   await win.setViewportSize(viewport);
   await win.reload();
   await win.waitForSelector('.welcome');
@@ -119,11 +122,20 @@ async function shot(state, check, { themes = BOTH, text = null, full = false, re
   await setTheme('light');
 }
 
-const openNew = async () => {
+const openNew = async (starters = 2) => {
   await win.locator('.welcome-action', { hasText: 'New project' }).click();
   await win.waitForSelector('.starter-grid');
+  await win.waitForFunction((n) => document.querySelectorAll('.starter-card').length === n, starters);
   await pause(200);
 };
+/** The form's layout, logged with each window size so the previews' height budget can be read off a run. */
+const metrics = (label) =>
+  win.evaluate(() => {
+    const b = document.querySelector('.modal-body');
+    const art = document.querySelector('.new-project-form .starter-art');
+    const m = document.querySelector('.modal');
+    return { over: b.scrollHeight - b.clientHeight, art: Math.round(art.getBoundingClientRect().height), modal: Math.round(m.getBoundingClientRect().height), vh: innerHeight };
+  }).then((m) => console.log('metrics', label, JSON.stringify(m)));
 const nameIt = (name = 'Harbour Lane Studio') => win.fill('#new-project-name', name);
 // The pointer leaves Create once it is pressed, so a returning form never shows it hovered.
 const create = async () => {
@@ -144,12 +156,21 @@ await shot('new-default', '.starter-grid', { full: true, ready: ART });
 
 await nameIt();
 await shot('new-filled', '.starter-grid', { ready: ART });
+// Where Create sits with an ordinary name: a name long enough to wrap the folder must not move it.
+const createAt = () => win.getByRole('button', { name: /^Create/ }).boundingBox().then((b) => Math.round(b.y));
+const createY = await createAt();
 
 // Blank site chosen from the keyboard, so the radio's focus shows.
 await win.locator('.starter-card[aria-checked="true"]').focus();
 await win.keyboard.press('ArrowRight');
 await pause(150);
 await shot('new-blank', '.starter-card[aria-checked="true"]:focus-visible', { themes: LIGHT, text: 'Blank' });
+
+// A development run offers the Component showcase as a third starter.
+await fresh({ recents: RECENTS, dev: true });
+await openNew(3);
+await nameIt();
+await shot('new-dev-starters', '.starter-grid', { themes: LIGHT, text: 'Component showcase', ready: ART });
 
 // The theme the dialog offers (Foundation is the only one that ships), judged from the previews and the line about it.
 await fresh({ recents: RECENTS });
@@ -167,6 +188,7 @@ for (const [label, width, height] of [['short', 1280, 800], ['shorter', 1280, 73
   await nameIt();
   await pause(200);
   await shot(`new-${label}`, '.starter-art[data-theme="foundation"]', { themes: LIGHT, full: true, ready: ART });
+  await metrics(`${width}x${height}`);
   // The previews take the room the window can spare, never more: the ordinary form fits without scrolling.
   const over = await win.locator('.modal-body').evaluate((b) => b.scrollHeight - b.clientHeight);
   if (over > 1) throw new Error(`the form scrolls in a ${width}x${height} window (${over}px over)`);
@@ -177,19 +199,22 @@ await fresh({ recents: RECENTS });
 await openNew();
 await nameIt(LONG_NAME);
 await shot('new-long-name', '.starter-grid', { themes: LIGHT, ready: ART });
+if ((await createAt()) !== createY) throw new Error(`Create moved when the folder wrapped (${createY} → ${await createAt()})`);
 
 await fresh({ recents: RECENTS, tools: 'download' });
 await openNew();
 await nameIt();
 await shot('new-download', '#new-project-tools-note', { ready: ART });
-// At the ordinary window the offline note sits whole above the footer: the body neither scrolls nor cuts it.
+await metrics('download 1440x900');
+// The note on what happens offline sits whole in the footer beside Create, and the body does not scroll.
 {
-  const m = await win.locator('.modal-body').evaluate((b) => {
+  const m = await win.evaluate(() => {
+    const b = document.querySelector('.modal-body');
     const n = document.getElementById('new-project-tools-note').getBoundingClientRect();
-    const r = b.getBoundingClientRect();
-    return { over: b.scrollHeight - b.clientHeight, cut: n.bottom - r.bottom };
+    const f = document.querySelector('.modal-foot').getBoundingClientRect();
+    return { over: b.scrollHeight - b.clientHeight, out: Math.max(f.top - n.top, n.bottom - f.bottom) };
   });
-  if (m.over > 1 || m.cut > 0.5) throw new Error(`the offline note is cut or scrolls at 1440x900 (${JSON.stringify(m)})`);
+  if (m.over > 1 || m.out > 0.5) throw new Error(`the offline note is cut, or the form scrolls, at 1440x900 (${JSON.stringify(m)})`);
 }
 
 await fresh({ recents: RECENTS, tools: 'hold' });
@@ -228,6 +253,7 @@ await nameIt();
 await create();
 await pause(250);
 await shot('new-smallest', '.modal [role="alert"]', { themes: LIGHT, full: true });
+await metrics('smallest 1100x700');
 // The failure can be retried, so what happens offline stays in view beside it, and the whole form still fits.
 if (!(await win.locator('#new-project-tools-note').isVisible())) throw new Error('the offline guidance went with a retryable failure');
 const overflow = await win.locator('.modal-body').evaluate((b) => b.scrollHeight - b.clientHeight);
@@ -247,6 +273,7 @@ for (const [label, viewport, fixture] of [
     await pause(250);
   }
   await shot(label, '.starter-grid', { themes: LIGHT, full: true, ready: ART });
+  await metrics(label);
   const over = await win.locator('.modal-body').evaluate((b) => b.scrollHeight - b.clientHeight);
   if (over > 1) throw new Error(`${label}: the form scrolls with a wrapped folder (${over}px over)`);
 }
@@ -263,9 +290,9 @@ await shot('progress-files', '.progress-steps', { themes: LIGHT, text: 'Preparin
 await step('dependencies', 'Setting up website tools…', 'A saved copy of the website tools could not be used, so it is being downloaded again…');
 await step('dependencies', 'Setting up website tools…', 'npm warn deprecated inflight@1.0.6: This module is not supported');
 await shot('progress-tools', '.progress-steps', { text: 'being downloaded again' });
-await win.locator('.modal').getByRole('button', { name: /Cancel/ }).click();
+await win.locator('.modal').getByRole('button', { name: 'Cancel', exact: true }).click();
 await pause(150);
-await shot('progress-cancelling', '.modal', { themes: LIGHT, text: 'Stopping' });
+await shot('progress-cancelling', '.modal', { themes: LIGHT, text: 'Canceling' });
 
 await fresh({ recents: RECENTS });
 await openNew();

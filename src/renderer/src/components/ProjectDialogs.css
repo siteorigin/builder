@@ -7,7 +7,9 @@
   .new-project-form { display: flex; flex-direction: column; gap: 18px; }
   /* Name and folder are one decision, side by side so the starting point below has the height; a problem with either
      spans both. */
-  .np-identity { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; gap: 12px; }
+  /* Two equal columns on the starters' own grid, so the name stands over the first starter and the folder over the
+     second. */
+  .np-identity { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 12px; }
   .np-identity > .scope-note { grid-column: 1 / -1; }
   .np-path-row { display: flex; align-items: flex-start; gap: 8px; }
   .np-path-row > .path-readout { flex: 1; }
@@ -15,6 +17,8 @@
   .new-project-form .scope-note { font-size: 12px; }
   .new-project-form .scope-note > svg { margin-top: 2px; }
   .new-project-form .scope-note > span, .progress-detail { text-wrap: pretty; }
+  /* The folder's readout stands the height of the name field and Choose… beside it while it is one line. */
+  .new-project-form .path-readout { min-height: 30px; padding-block: 6px; }
 
   /* A whole path, selectable: the folders it sits in quiet, the folder it names in full ink. */
   /* Duplicate project (#176): the copy's name with the line on what it is for, then its folder, spaced as New project
@@ -37,6 +41,8 @@
   .path-readout { display: flex; align-items: flex-start; gap: 8px; min-width: 0; min-height: 32px; margin: 0; padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel-2); font-size: 12px; line-height: 16px; color: var(--text-2); user-select: text; }
   .path-readout > svg { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--text-3); }
   .path-readout .path-text { min-width: 0; overflow-wrap: anywhere; }
+  /* Sunk below the dialog in dark as in light, as read-only fields are (primitives.css), so it never reads as a field. */
+  :where(:root[data-appearance='dark']) .path-readout { background: var(--bg); }
   .path-readout .path-leaf { color: var(--text); font-weight: 600; }
   /* Before a name is typed: where the project's own folder will go. */
   .path-readout .path-pending { color: var(--text-3); font-style: italic; user-select: none; }
@@ -44,22 +50,26 @@
   .path-group { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 
   .np-start { display: flex; flex-direction: column; gap: 8px; }
-  /* The theme, then what it is for. Two lines are kept for the description whichever theme is chosen, so switching
-     never moves the previews or the buttons. */
-  .np-theme { display: grid; grid-template-columns: auto 176px minmax(0, 1fr); align-items: start; column-gap: 10px; margin-bottom: 6px; }
-  .np-theme > .field-label, .np-theme-name { line-height: 30px; }
-  .np-theme-name { font-size: 13px; font-weight: 600; }
-  /* Two lines beside a 30px select: the first line sits level with the select's text. */
+  /* Several themes (development runs): the theme heads the choice it changes, its description right after it. Two
+     lines are kept for the description whichever theme is chosen, so switching never moves the previews. */
+  .np-theme { display: grid; grid-template-columns: auto minmax(0, 176px) minmax(0, 1fr); align-items: start; column-gap: 10px; margin-bottom: 6px; }
+  .np-theme > .field-label { line-height: 30px; }
   .np-theme > .np-theme-about { padding-top: 6px; }
   .np-theme-about { min-height: calc(2 * 18px + 6px); margin: 0 0 0 4px; font-size: 13px; line-height: 18px; color: var(--text-2); text-wrap: pretty; }
   /* Kept whole: a shorter description puts it on the second line rather than leaving its last words there. */
   .np-theme-later { color: var(--text-3); white-space: nowrap; }
-  /* Business draws three pages and gets the room for them; a blank site is one page at the same scale, and the
-     showcase its Home beside two of its pages. */
-  .starter-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr); gap: 12px; }
+  /* The choice's label, and with one theme what the previews are drawn in, said quietly on the same line: it is a
+     fact about the starters, not a setting. */
+  .np-start-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .np-start-head > .field-label { flex: none; }
+  .np-theme-note { min-width: 0; margin: 0; overflow: hidden; font-size: 12px; color: var(--text-3); text-overflow: ellipsis; white-space: nowrap; }
+  .np-theme-note .np-theme-sep { margin-right: 8px; }
+  .np-theme-note .np-theme-name { color: var(--text-2); font-weight: 500; }
+  /* The starters side by side as equals, each drawing its pages at the same scale, so they compare at a glance. */
+  .starter-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
   .starter-card { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 0; border-radius: var(--r-md); border: 1px solid var(--border-control); background: var(--raised); color: var(--text); text-align: left; overflow: hidden; transition: border-color 120ms, box-shadow 120ms; }
   /* Hover keeps the control edge and lifts the surface, and the empty ring firms up. */
-  .starter-card:hover:not([aria-checked='true']) { background: var(--panel-2); }
+  .starter-card:hover:not([aria-checked='true']) { background: color-mix(in srgb, var(--text) 5%, var(--raised)); }
   .starter-card:hover:not([aria-checked='true']) .mark { box-shadow: inset 0 0 0 1.5px var(--text-2); }
   .starter-card[aria-checked='true'] { border-color: var(--accent); }
   /* The selected ring is two pixels all the way round, the second drawn inside, so a focus ring keeps its full gap. */
@@ -71,10 +81,16 @@
   .starter-card .mark { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--border-control); }
   .starter-card[aria-checked='true'] .mark { background: var(--accent-fill); box-shadow: none; color: var(--on-accent); }
   .starter-card .mark svg { width: 11px; height: 11px; stroke-width: 3; }
-  .starter-card strong { font-size: 13px; font-weight: 600; }
-  .starter-card .pages { display: flex; gap: 4px; margin-left: auto; }
-  .starter-card .pages span { white-space: nowrap; padding: 1px 7px; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); font-size: 13px; line-height: 18px; color: var(--text-2); }
-  .starter-card .blurb { padding-left: 24px; font-size: 13px; line-height: 18px; color: var(--text-2); }
+  /* Forced colours drop the ring drawn as a shadow: the empty mark takes a real edge, the chosen one the system's
+     selected colours, and the chosen card a Highlight edge. */
+  @media (forced-colors: active) {
+    .starter-card .mark { border: 1.5px solid CanvasText; box-shadow: none; }
+    .starter-card[aria-checked='true'] .mark { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+    .starter-card[aria-checked='true'] { border-color: Highlight; }
+    .starter-card[aria-checked='true']::after { box-shadow: none; border: 1px solid Highlight; }
+  }
+  .starter-card strong { min-width: 0; font-size: 13px; font-weight: 600; }
+  .starter-card .blurb { padding-left: 24px; font-size: 13px; line-height: 18px; color: var(--text-2); text-wrap: pretty; }
 
   /* The starter's pages on a quiet desk, in the site's own colours and type (set inline from its theme), light in
      either app theme: Home tall on the left and running on below the card's edge, each other page's top beside it.
@@ -101,46 +117,67 @@
   .starter-art .sheet-page { display: flex; flex-direction: column; }
   .starter-art .sheet-shot { overflow: hidden; }
   .starter-art .sheet-shot img { display: block; width: 100%; height: auto; }
-  .starter-art .sheet-empty { flex: 1; display: grid; place-items: center; margin: 4cqw; border: 1px dashed var(--site-border, var(--border)); border-radius: 3px; font-family: var(--site-display, inherit); font-size: clamp(8px, 5cqw, 16px); color: var(--site-muted, var(--text-2)); }
+  .starter-art .sheet-empty { flex: 1; min-height: 0; overflow: hidden; display: grid; place-items: center; margin: 4cqw; border: 1px dashed var(--site-border, var(--border)); border-radius: 3px; font-family: var(--site-display, inherit); font-size: clamp(8px, 5cqw, 16px); color: var(--site-muted, var(--text-2)); }
   .starter-art .sheet-foot { flex: none; display: flex; align-items: center; min-width: 0; height: clamp(18px, 9.6cqw, 30px); padding: 0 0.8em; background: var(--site-inverse, var(--ink)); color: var(--site-on-inverse, var(--panel)); font-family: var(--site-body, inherit); font-size: clamp(6.5px, 3.6cqw, 11px); }
   /* New project's previews take what the window can spare, from a strip that still shows each page's top on the
      smallest window to most of Home's first screen on a tall one, so a few pixels of height never step them. A
-     problem or the offline note takes its own height from the previews, so Create stays where it was. The budget is
-     the dialog's own height limit (89vh less its margin, primitives.css) less the rest of the form at its spacing. */
-  .new-project-form { --np-rest: 475px; --np-problem: 0px; --np-note: 0px; --np-path: 0px; }
-  .new-project-form:has(> .np-identity > .scope-note) { --np-problem: 44px; }
-  .new-project-form:has(> #new-project-tools-note) { --np-note: 50px; }
-  /* The previews' height depends on whether the destination wraps (--np-path), and the destination wraps by the body's
+     wrapped folder or a problem takes its own height from the previews (--np-extra), so Create stays where it was. The
+     budget is the dialog's own height limit (primitives.css: the window less its margin and any notice's band) less
+     --np-rest, the rest of the dialog at its spacing (head, fields, captions, option, footer). */
+  .new-project-form { --np-rest: 372px; --np-extra: 0px; }
+  .new-project-form:has(> .np-start > .np-theme) { --np-rest: 434px; }
+  /* The previews' height depends on whether the destination wraps (--np-extra), and the destination wraps by the body's
      width, which a classic scrollbar takes from. Reserving the scrollbar's room always keeps that width fixed, so the
      two never feed each other near the wrap point (#2143). */
   .modal-body:has(> .new-project-form) { scrollbar-gutter: stable; }
-  .new-project-form .starter-art { height: clamp(80px, calc(89vh - var(--np-rest) - var(--np-problem) - var(--np-note) - var(--np-path)), 300px); container: np-art / size; }
+  /* The reserved gutter (--np-gutter, measured by the form) comes out of the body's right padding, so the form lines up
+     with the header and the footer's buttons. */
+  .modal-body:has(> .new-project-form) { padding-right: max(0px, calc(18px - var(--np-gutter, 0px))); }
+  /* The previews give back the height of a problem and of a wrapped destination at every window size, up to their
+     ceiling as well as below it, so the dialog keeps its height and Create its place while a name is typed. */
+  .new-project-form .starter-art { height: clamp(80px, calc(100vh - 32px - max(32px, var(--toast-band, 0px)) - var(--np-rest) - var(--np-extra)), calc(300px - var(--np-extra))); container: np-art / size; }
   /* At its shallowest, Business shows About alone beside Home, whole enough to read, rather than two slivers. */
   @container np-art (max-height: 150px) {
     .starter-art .sheet.side:last-child:not(:first-child) { display: none; }
     .starter-art .sheet.side:first-child { border-radius: 3px 3px 0 0; margin-bottom: -1px; }
   }
-  .new-project-form .starter-art.blank .sheet.home { flex-basis: 92%; }
-  /* The minimum window: the tallest form (a problem and its note) fits without scrolling. */
+  /* A blank site's one page at the scale of the other starters' Home, so the two compare page for page. */
+  .new-project-form .starter-art.blank .sheet.home { flex-basis: 60%; }
+  /* The minimum window: the tallest form (a problem with a wrapped destination) fits without scrolling. */
   @media (max-height: 740px) {
-    .new-project-form { --np-rest: 444px; gap: 6px; }
-    .new-project-form:has(> #new-project-tools-note) { --np-note: 44px; }
-    .new-project-form .np-identity { gap: 6px; }
+    /* The starters' label sits nearer its cards than the fields above it. */
+    .new-project-form { --np-rest: 342px; gap: 9px; }
+    .new-project-form:has(> .np-start > .np-theme) { --np-rest: 397px; }
+    .new-project-form .np-start { gap: 5px; }
+    /* Rows closer, columns kept on the starters' 12px so the fields still stand over their cards. */
+    .new-project-form .np-identity { row-gap: 6px; }
     .new-project-form .starter-art { padding-top: 10px; }
+    .new-project-form .starter-art.blank { padding-bottom: 10px; }
     .new-project-form .np-theme { margin-bottom: 2px; }
     .starter-card .copy { gap: 2px; padding: 6px 12px 8px; }
   }
 
-  /* Either starter's option takes the same height, so switching never moves the buttons. */
+  /* Either starter's option takes the same height, so switching never moves the buttons. The switch stays within the
+     first starter's width, beside its words rather than across the dialog. */
   .np-option { display: flex; align-items: center; min-height: 42px; }
-  @media (max-height: 740px) { .np-option { min-height: 34px; } }
-  .np-option > .switch-row { flex: 1; }
-  .np-option-note { margin: 0; font-size: 13px; color: var(--text-2); }
+  @media (max-height: 740px) { .np-option { min-height: 36px; } }
+  .np-option > .switch-row { flex: 0 1 calc((100% - 12px) / 2); min-width: 0; }
+  .np-option-note { margin: 0; font-size: 12px; color: var(--text-3); }
+  /* What Create does about the website tools, then, when it downloads them, what happens offline. The footer keeps two
+     lines' room whichever it says, so it never grows as the check settles. */
+  .tools-note { min-height: 32px; }
+  .tools-note:has(.tools-offline) { align-items: flex-start; }
+  .tools-note:has(.tools-offline) > svg { margin-top: 1px; }
+  .tools-text { display: flex; flex-direction: column; min-width: 0; line-height: 16px; }
+  .tools-what, .tools-offline { overflow-wrap: anywhere; }
+  .tools-offline { color: var(--text-3); }
   .tools-note[data-tools='local'] svg { color: var(--green); }
 
   /* Setup: the starter being made beside its steps and the folder it goes in. */
   .setup { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 22px; align-items: stretch; padding-top: 4px; }
-  .setup > .starter-art { height: auto; min-height: 176px; padding: 14px 14px 0; border: 1px solid var(--border); border-radius: var(--r-md); }
+  /* The steps set the row's height and the starter fills it, whichever starter it is: its pages are cut by the frame
+     rather than stretching the dialog. */
+  .setup > .starter-art { height: auto; min-height: 176px; contain: size; padding: 14px 14px 0; border: 1px solid var(--border); border-radius: var(--r-md); }
   .setup > .starter-art.blank { padding-bottom: 14px; }
   .setup.stopping > .starter-art { opacity: 0.6; }
   .setup-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
@@ -151,7 +188,8 @@
   /* The rail joining each step to the next. */
   .progress-step:not(:last-child)::before { content: ''; position: absolute; left: 9px; top: 24px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--border); }
   .progress-step.done:not(:last-child)::before { background: color-mix(in srgb, var(--green) 45%, transparent); }
-  .progress-step .dot { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--panel); box-shadow: inset 0 0 0 1.5px var(--border-control); }
+  /* A step still to come is a quiet ring: lighter than the running step's spinner, so the eye stays on that one. */
+  .progress-step .dot { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--panel); box-shadow: inset 0 0 0 1.5px var(--border-strong); }
   .progress-step .dot svg { width: 12px; height: 12px; stroke-width: 2.5; }
   .progress-step.warn .dot svg { width: 13px; height: 13px; stroke-width: 2; }
   /* A step being stopped keeps its ring, with a stop mark in it. */
