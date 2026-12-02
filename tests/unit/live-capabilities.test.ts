@@ -35,6 +35,8 @@ const REFUSED_OPERATIONS = [
   'shopify.connect',
   'shopify.disconnect',
   'shopify.remapBinding',
+  // Making a storefront template the project's own creates a component, as component.create does (#3219).
+  'storefront.customize',
   'redirect.add',
   'redirect.update',
   'redirect.remove',
