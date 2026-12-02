@@ -134,7 +134,9 @@ export function describeEntryPlace(state: ProjectState, place: EntryPlace): Plac
   const [head, name, row, cell] = place.path;
   if (head === 'featuredImage' && place.path.length === 1) return { icon: 'post', where, what: 'Featured image', post: { ...at, field: 'featuredImageAlt' } };
   if (head === 'values' && typeof name === 'string') {
-    const entry = { icon: 'post' as const, where, post: { ...at, value: name } };
+    // A picture field opens at its control; a gallery's photo or a list's row opens the entry, since the field's
+    // control would be another photo's or row's when that one is not the one open.
+    const entry = { icon: 'post' as const, where, post: place.path.length === 2 ? { ...at, value: name } : at };
     const fields = state.collections[place.collectionId]?.settings.fields ?? {};
     const f = Object.hasOwn(fields, name) ? fields[name] : undefined;
     const value = e.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined;

@@ -107,8 +107,8 @@ describe('replacing an image everywhere lists its uses in collection entries for
     expect(altChecks(r.state, 'a_new', review).map((c) => [c.icon, c.where, c.what, c.post])).toEqual([
       ['page', 'Home', expect.any(String), undefined],
       ['post', 'Town hall', 'Featured image', { collectionId: 'projects', entryId: 'en_hall', field: 'featuredImageAlt' }],
-      ['post', 'Town hall', 'Photos: photo 2', { collectionId: 'projects', entryId: 'en_hall', value: 'photos' }],
-      ['post', 'Town hall', 'Steps › Shot: row 1', { collectionId: 'projects', entryId: 'en_hall', value: 'steps' }]
+      ['post', 'Town hall', 'Photos: photo 2', { collectionId: 'projects', entryId: 'en_hall' }],
+      ['post', 'Town hall', 'Steps › Shot: row 1', { collectionId: 'projects', entryId: 'en_hall' }]
     ]);
     // A field's default is in no one entry: it shows the new picture, keeps its words, and is not listed.
     expect(r.state.collections.projects.settings.fields!.hero.default).toEqual({ assetId: 'a_new', alt: 'Our usual hero' });
@@ -128,8 +128,10 @@ describe('replacing an image everywhere lists its uses in collection entries for
       ['en_hall', ['values', 'photos', 'p2', 'image'], 'custom', 'The doors, open'],
       ['en_hall', ['values', 'steps', 's1', 'shot'], 'custom', 'Surveying the steps']
     ]);
-    const labels = altChecks(r.state, 'a_bare', r.results[0].altReview as AltReview[]).map((c) => `${c.where}: ${c.what}`);
-    expect(labels).toEqual(expect.arrayContaining(['Corner shop: Featured image', 'Town hall: Hero', 'Town hall: Photos: photo 1']));
+    const checks = altChecks(r.state, 'a_bare', r.results[0].altReview as AltReview[]);
+    expect(checks.map((c) => `${c.where}: ${c.what}`)).toEqual(expect.arrayContaining(['Corner shop: Featured image', 'Town hall: Hero', 'Town hall: Photos: photo 1']));
+    // A picture field opens at its own control.
+    expect(checks.find((c) => c.what === 'Hero' && c.where === 'Town hall')?.post).toEqual({ collectionId: 'projects', entryId: 'en_hall', value: 'hero' });
   });
 
   it('drops a check once it is written, the image suggests a description, or the photos are reordered it still holds', () => {

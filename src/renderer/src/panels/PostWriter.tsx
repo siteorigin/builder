@@ -1336,12 +1336,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       </Field>
     </div>
   );
+  // Words of the entry's own for its featured image, rather than the library's (a hand-edited value that isn't text has none).
+  const ownFeaturedAlt = typeof entry.featuredImageAlt === 'string' && !!entry.featuredImageAlt.trim();
   const featuredImageField = (
     <div className="post-image-field">
       <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} describedBy={`${groupId}-featured`} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />
       {/* Its description is the picture's own in Assets unless the entry gives its own below: said before it is needed. */}
       <p className="field-hint post-image-hint" id={`${groupId}-featured`}>
-        {entry.featuredImage ? (entry.featuredImageDecorative ? 'Screen readers skip it.' : entry.featuredImageAlt?.trim() ? `Described in this ${nounLower}’s own words.` : 'Described as it is in Assets.') : 'Its description comes from Assets.'}
+        {entry.featuredImage ? (entry.featuredImageDecorative ? 'Screen readers skip it.' : ownFeaturedAlt ? `Described in this ${nounLower}’s own words.` : 'Described as it is in Assets.') : 'Its description comes from Assets.'}
       </p>
       {/* Wherever the post shows it, a decorative picture is described as nothing, never with the library's words (#2786). */}
       {entry.featuredImage && (
@@ -1355,7 +1357,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             void update({ featuredImageDecorative: on }, on ? 'Mark featured image decorative' : 'Describe featured image');
           }}
           label="Decorative featured image"
-          hint={entry.featuredImageDecorative ? (entry.featuredImageAlt?.trim() ? `Turn this off to describe it in this ${nounLower}’s own words again.` : 'Turn this off to describe it as it is in Assets.') : undefined}
+          hint={entry.featuredImageDecorative ? (ownFeaturedAlt ? `Turn this off to describe it in this ${nounLower}’s own words again.` : 'Turn this off to describe it as it is in Assets.') : undefined}
         />
       )}
     </div>
