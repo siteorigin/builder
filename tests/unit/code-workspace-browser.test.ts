@@ -99,8 +99,8 @@ const BRIDGE = `
     listEndpoints: async () => ({
       ok: true,
       endpoints: Object.keys(window.__files)
-        .filter((f) => /^src\/routes\/.*\/[+]server[.](js|ts)$/.test(f))
-        .map((file) => ({ file, route: '/' + file.split('/').slice(2, -1).join('/'), language: file.endsWith('.ts') ? 'ts' : 'js', methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].filter((m) => new RegExp('export (async )?function ' + m + '\\b').test(window.__files[file].text)) }))
+        .filter((f) => /^src[/]routes[/].*[/][+]server[.](js|ts)$/.test(f))
+        .map((file) => ({ file, route: '/' + file.split('/').slice(2, -1).filter((p) => !p.startsWith('(')).join('/'), language: file.endsWith('.ts') ? 'ts' : 'js', methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].filter((m) => window.__files[file].text.includes('function ' + m + '(')) }))
     }),
     sendEndpointRequest: async (request, opening) => {
       window.__calls.push(['send', request, opening]);
