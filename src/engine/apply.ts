@@ -84,6 +84,7 @@ import { videoAssetId } from '@shared/video';
 import { audioFormat, isAudioMime } from '@shared/audio-files';
 import { audioAssetId } from '@shared/audio';
 import { listCellDefaults, listFieldCells } from '@shared/list-field';
+import { GALLERY_ITEM_ID } from '@shared/gallery-field';
 import { getTheme, listThemes, themeLockEntry } from '@catalogue/index';
 import { resolveFontStack } from '@catalogue/fonts';
 import { codeTakesBlocks, designHasMedia, effectiveTokens, generateStandaloneComponent, isDraftPage, variantProp, CUSTOM_DIR } from '@generator/index';
@@ -759,20 +760,37 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       // entry's featured image and the pictures in its text, their picture fields' defaults, each entry's value and
       // each photo of its galleries.
       // A description that was the old image's suggestion follows the new one, as above. A picture in a post's text is
-      // listed for the author to check as a page's is (#1862); the other entry uses have no place in the list yet.
+      // listed for the author to check as a page's is (#1862), and so are an entry's featured image and the pictures of
+      // its picture fields, galleries and lists (#3115); a field's default, in no one entry, is not.
       if (!op.uses) {
-        for (const e of collectionEntries(state)) {
-          // An entry's description of its featured image is always its own words, never a copy of a suggestion, so it
-          // is kept for the author to check, as a picture field's own is; without one, the new image's suggestion shows.
-          if (e.featuredImage === op.assetId) e.featuredImage = op.withAssetId;
-          if (entrySharingImage(e) === op.assetId) e.seo!.socialImage = op.withAssetId;
+        // An entry's description of its featured image is always its own words, never a copy of a suggestion, so it
+        // is kept for the author to check, as a picture field's own is; without one, the new image's suggestion shows,
+        // and with no suggestion either it has none (#3115).
+        for (const { entry: e, place } of entryFeaturedImages(state, op.assetId)) {
+          e.featuredImage = op.withAssetId;
+          if (op.keepAlt || e.featuredImageDecorative === true) continue;
+          // Kept on one line, as the entry stores it: compared that way.
+          const left = typeof e.featuredImageAlt === 'string' ? e.featuredImageAlt : '';
+          if (!left.trim()) {
+            if (!now) altReview.push({ ...place, reason: 'missing', alt: left });
+          } else if (oneLine(left) !== oneLine(now)) altReview.push({ ...place, reason: 'custom', alt: left });
         }
-        for (const v of collectionImageValues(state, op.assetId)) {
+        for (const e of collectionEntries(state)) if (entrySharingImage(e) === op.assetId) e.seo!.socialImage = op.withAssetId;
+        // A picture field's value left with no words of its own shows the new image's suggestion, as the featured image
+        // does: listed as having none only when there is none to show (#3115).
+        for (const { value: v, place } of collectionImageValues(state, op.assetId)) {
           v.assetId = op.withAssetId;
-          if (!op.keepAlt && !v.decorative && (typeof v.alt === 'string' ? v.alt.trim() : '') === was) v.alt = now;
+          if (op.keepAlt || v.decorative) continue;
+          const alt = typeof v.alt === 'string' ? v.alt.trim() : '';
+          if (alt === was) v.alt = now;
+          if (!place) continue;
+          const left = typeof v.alt === 'string' ? v.alt : '';
+          if (!left.trim()) {
+            if (!now) altReview.push({ ...place, reason: 'missing', alt: left });
+          } else if (alt !== was && alt !== now) altReview.push({ ...place, reason: 'custom', alt: left });
         }
         // A picture in an article keeps its description on one line, as it stores it: compared and written that way.
-        const line = (t: string) => t.replace(/\s+/g, ' ').trim();
+        const line = oneLine;
         for (const { value: v, place } of entryBodyImages(state, op.assetId)) {
           v.assetId = op.withAssetId;
           if (op.keepAlt || v.decorative) continue;
@@ -821,8 +839,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       if (a.kind !== 'image') return {};
       // Another picture now shows wherever the image is used, so its suggested alt text, written for the old one, goes.
       // Every description a use carries over is listed for the author to check against the new picture (one with none
-      // too), as a replacement lists them; a decorative use and a background describe nothing. A picture in a post's
-      // text is listed too; the other entry uses have no place in the list yet.
+      // too), as a replacement lists them; a decorative use and a background describe nothing. The uses in collection
+      // entries are listed too, but a picture field's default, in no one entry.
       delete a.altSuggestion;
       const altReview: AltReview[] = [];
       for (const u of imageUses(state, op.assetId)) {
@@ -830,6 +848,18 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         if (!u.place || !v || u.background || v.decorative) continue;
         const alt = typeof v.alt === 'string' ? v.alt : '';
         altReview.push({ ...u.place, reason: alt.trim() ? 'custom' : 'missing', alt });
+      }
+      // An entry's featured image and its picture fields' values (#3115): words of their own are carried over, and one
+      // with none has none to show now, the suggestion having gone.
+      for (const { entry: e, place } of entryFeaturedImages(state, op.assetId)) {
+        if (e.featuredImageDecorative === true) continue;
+        const alt = typeof e.featuredImageAlt === 'string' ? e.featuredImageAlt : '';
+        altReview.push({ ...place, reason: alt.trim() ? 'custom' : 'missing', alt });
+      }
+      for (const { value: v, place } of collectionImageValues(state, op.assetId)) {
+        if (!place || v.decorative) continue;
+        const alt = typeof v.alt === 'string' ? v.alt : '';
+        altReview.push({ ...place, reason: alt.trim() ? 'custom' : 'missing', alt });
       }
       for (const { value: v, place } of entryBodyImages(state, op.assetId)) {
         if (v.decorative) continue;
@@ -1025,6 +1055,9 @@ function collectionUses(state: ProjectState): Map<string, number> {
   return out;
 }
 
+/** Text as one line, its runs of spaces and line breaks single spaces, as an entry stores a picture's description. */
+const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
+
 /** Every entry of every collection. */
 const collectionEntries = (state: ProjectState) => Object.values(state.collections ?? {}).flatMap((c) => Object.values(c.entries));
 
@@ -1048,30 +1081,47 @@ function entryBodyImages(state: ProjectState, assetId: string): Array<{ value: {
 /**
  * The picture values of collections' image and gallery fields showing `assetId`: each picture field's default and each
  * entry's value, the picture of each photo of each entry's gallery, and each picture cell of a list field: its default,
- * and each row's own (#2935).
+ * and each row's own (#2935). An entry's own value comes with its place there (#3115); a default, which no one entry
+ * holds, and a photo or row with no ID to find it by have none.
  */
-function collectionImageValues(state: ProjectState, assetId: string): ImageValue[] {
-  const out: ImageValue[] = [];
-  const pick = (v: unknown) => {
-    if (v && typeof v === 'object' && (v as ImageValue).assetId === assetId) out.push(v as ImageValue);
+function collectionImageValues(state: ProjectState, assetId: string): Array<{ value: ImageValue; place?: EntryPlace }> {
+  const out: Array<{ value: ImageValue; place?: EntryPlace }> = [];
+  const pick = (v: unknown, place?: EntryPlace) => {
+    if (v && typeof v === 'object' && (v as ImageValue).assetId === assetId) out.push({ value: v as ImageValue, ...(place ? { place } : {}) });
   };
-  for (const c of Object.values(state.collections ?? {}))
+  for (const [collectionId, c] of Object.entries(state.collections ?? {}))
     for (const [name, f] of Object.entries(c.settings.fields ?? {})) {
+      const at = (entryId: string, path: Array<string | number>): EntryPlace => ({ collectionId, entryId, path: ['values', name, ...path] });
       if (f?.type === 'gallery') {
         // The photo's own picture value, so its ID, place, caption and description stay as they are.
-        for (const e of Object.values(c.entries)) if (Object.hasOwn(e.values ?? {}, name) && Array.isArray(e.values[name])) for (const row of e.values[name] as unknown[]) pick((row as { image?: unknown } | null)?.image);
+        for (const [entryId, e] of Object.entries(c.entries))
+          if (Object.hasOwn(e.values ?? {}, name) && Array.isArray(e.values[name]))
+            (e.values[name] as unknown[]).forEach((row, i, rows) => {
+              // Found again by its ID, which finds the first photo holding it: only that one, with a valid ID, has a place.
+              const id = (row as { id?: unknown } | null)?.id;
+              const first = typeof id === 'string' && GALLERY_ITEM_ID.test(id) && rows.findIndex((r) => (r as { id?: unknown } | null)?.id === id) === i;
+              pick((row as { image?: unknown } | null)?.image, first ? at(entryId, [id, 'image']) : undefined);
+            });
         continue;
       }
       if (f?.type === 'list') {
         // The row's own picture value, so its row, the row's other cells and its description stay as they are.
         for (const [, cell] of listCellDefaults(f, ['image'])) pick(cell.default);
-        for (const e of Object.values(c.entries)) if (Object.hasOwn(e.values ?? {}, name)) for (const cell of listFieldCells(f, e.values[name], ['image'])) pick(cell.value);
+        for (const [entryId, e] of Object.entries(c.entries)) if (Object.hasOwn(e.values ?? {}, name)) for (const cell of listFieldCells(f, e.values[name], ['image'])) pick(cell.value, at(entryId, [cell.rowId, cell.key]));
         continue;
       }
       if (f?.type !== 'image') continue;
       pick(f.default);
-      for (const e of Object.values(c.entries)) if (Object.hasOwn(e.values ?? {}, name)) pick(e.values[name]);
+      for (const [entryId, e] of Object.entries(c.entries)) if (Object.hasOwn(e.values ?? {}, name)) pick(e.values[name], at(entryId, []));
     }
+  return out;
+}
+
+/** Each entry whose featured image is `assetId`, with its place in the alt text checks (see entryFeaturedPicture). */
+function entryFeaturedImages(state: ProjectState, assetId: string): Array<{ entry: EntryDoc; place: EntryPlace }> {
+  const out: Array<{ entry: EntryDoc; place: EntryPlace }> = [];
+  for (const [collectionId, c] of Object.entries(state.collections ?? {}))
+    for (const [entryId, e] of Object.entries(c.entries)) if (e && typeof e === 'object' && e.featuredImage === assetId) out.push({ entry: e, place: { collectionId, entryId, path: ['featuredImage'] } });
   return out;
 }
 

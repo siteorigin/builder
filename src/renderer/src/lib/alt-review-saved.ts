@@ -1,6 +1,7 @@
 import { altStillToCheck } from '@engine/alt-review';
 import type { ProjectSnapshot, SavedAltReview } from '@shared/api';
 import type { AltReview } from '@shared/types';
+import { GALLERY_ITEM_ID } from '@shared/gallery-field';
 
 // Read as a project opens (App), so kept apart from the labels and places the Assets panel names them by (alt-review).
 
@@ -36,13 +37,21 @@ export function withoutAltReview<T extends SavedAltReview>(reviews: readonly T[]
 /** Where a use is, whatever alt text it was left with. */
 export const placeKey = ({ reason: _reason, alt: _alt, ...place }: AltReview) => JSON.stringify(place);
 
+const isEntryPath = (p: Array<string | number>): boolean => {
+  if (p[0] === 'body') return p.length === 2 && Number.isInteger(p[1]) && (p[1] as number) >= 0;
+  if (p[0] === 'featuredImage') return p.length === 1;
+  // A photo's or row's ID as a gallery or list keeps it; a list's picture cell by its name.
+  return p[0] === 'values' && typeof p[1] === 'string' && !!p[1] && (p.length === 2 || (p.length === 4 && typeof p[2] === 'string' && GALLERY_ITEM_ID.test(p[2]) && typeof p[3] === 'string' && !!p[3]));
+};
+
 const isPlace = (u: unknown): u is AltReview => {
   if (!u || typeof u !== 'object') return false;
   const r = u as Record<string, unknown>;
   if ((r.reason !== 'custom' && r.reason !== 'missing') || typeof r.alt !== 'string' || !Array.isArray(r.path) || !r.path.every((s) => typeof s === 'string' || typeof s === 'number')) return false;
+  // A use in an entry (EntryPlace): a picture in its text, by its block's position there; its featured image; a picture
+  // field's value; and a gallery's photo or a list row's picture cell, by the photo's or row's ID (#3115).
+  if (r.collectionId !== undefined || r.entryId !== undefined) return typeof r.collectionId === 'string' && typeof r.entryId === 'string' && r.definitionId === undefined && r.owner === undefined && r.nodeId === undefined && isEntryPath(r.path);
   if (typeof r.definitionId === 'string') return true;
-  // A picture in a post's text, by its block's position there (EntryPlace).
-  if (r.collectionId !== undefined || r.entryId !== undefined) return typeof r.collectionId === 'string' && typeof r.entryId === 'string' && r.path.length === 2 && r.path[0] === 'body' && Number.isInteger(r.path[1]) && (r.path[1] as number) >= 0;
   const owner = r.owner as Record<string, unknown> | null;
   return !!owner && typeof owner === 'object' && typeof owner.kind === 'string' && typeof owner.id === 'string' && typeof r.nodeId === 'string';
 };

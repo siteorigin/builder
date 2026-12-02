@@ -5,6 +5,8 @@ import { imageUses, isBackgroundPath, useKey } from '@engine/image-uses';
 import { parseStyleScopeKey } from '@shared/types';
 import { STATE_WORDS } from '@shared/styles';
 import { placeRoot } from '@engine/alt-review';
+import { galleryRows } from '@shared/gallery-field';
+import { listFieldCells } from '@shared/list-field';
 import { allTrees, displayName } from '@engine/tree';
 import type { EntryDoc, EntryPlace, GraphNode, ImageUseTarget, OwnerRef, ProjectState, ValuePlace } from '@shared/types';
 
@@ -32,8 +34,12 @@ export interface PlaceLabel {
   /** For a starting value: the property it is the starting value of, and for an object property, which field. */
   prop?: string;
   part?: string;
-  /** A collection entry's featured image or a picture in its text opens that entry in Posts, at picture `n` of its text. */
-  post?: { collectionId: string; entryId: string; n?: number };
+  /**
+   * A collection entry's featured image or a picture in its text opens that entry in Posts, at picture `n` of its text;
+   * an alt text check opens it at the control that changes the words (#3115): the featured image's alt text (`field`),
+   * or the picture, gallery or list field `value`.
+   */
+  post?: { collectionId: string; entryId: string; n?: number; field?: 'featuredImageAlt'; value?: string };
 }
 
 /** The row of a list property an image is in ("Image 3: Custom"): its position, and its title when it has one. */
@@ -116,18 +122,42 @@ export function describePlace(state: ProjectState, place: ValuePlace, trees = ne
 }
 
 /**
- * A picture in a post's text named as the Assets panel names it, opening that picture in the writer; null when the
- * entry has gone or the place is not a picture in its text.
+ * A use in a collection entry named as the Assets panel names it (see imageUseRows): a picture in a post's text, which
+ * opens that picture in the writer, or the entry's featured image or a picture of one of its picture fields, galleries
+ * or lists (#3115), which open the entry. Null when the entry, the field or the picture has gone.
  */
 export function describeEntryPlace(state: ProjectState, place: EntryPlace): PlaceLabel | null {
   const e = placeRoot(state, place) as EntryDoc | undefined;
+  if (!e || typeof e !== 'object') return null;
+  const where = typeof e.title === 'string' && e.title ? e.title : e.id;
+  const at = { collectionId: place.collectionId, entryId: place.entryId };
+  const [head, name, row, cell] = place.path;
+  if (head === 'featuredImage' && place.path.length === 1) return { icon: 'post', where, what: 'Featured image', post: { ...at, field: 'featuredImageAlt' } };
+  if (head === 'values' && typeof name === 'string') {
+    // A picture field opens at its control; a gallery's photo or a list's row opens the entry, since the field's
+    // control would be another photo's or row's when that one is not the one open.
+    const entry = { icon: 'post' as const, where, post: place.path.length === 2 ? { ...at, value: name } : at };
+    const fields = state.collections[place.collectionId]?.settings.fields ?? {};
+    const f = Object.hasOwn(fields, name) ? fields[name] : undefined;
+    const value = e.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined;
+    if (f?.type === 'image' && place.path.length === 2) return { ...entry, what: f.label || 'Picture' };
+    if (f?.type === 'gallery' && place.path.length === 4 && cell === 'image') {
+      const n = galleryRows(value).findIndex((r) => r.id === row) + 1;
+      return n ? { ...entry, what: `${f.label || 'Gallery'}: photo ${n}` } : null;
+    }
+    if (f?.type === 'list' && place.path.length === 4) {
+      const c = listFieldCells(f, value, ['image']).find((x) => x.rowId === row && x.key === cell);
+      return c ? { ...entry, what: `${f.label} › ${c.cell.label || c.key}: row ${c.index + 1}` } : null;
+    }
+    return null;
+  }
   const i = place.path[1];
-  if (!e || typeof e !== 'object' || place.path[0] !== 'body' || place.path.length !== 2 || typeof i !== 'number' || !Array.isArray(e.body)) return null;
+  if (head !== 'body' || place.path.length !== 2 || typeof i !== 'number' || !Array.isArray(e.body)) return null;
   const block = e.body[i] as { type?: unknown } | undefined;
   if (!block || block.type !== 'image') return null;
   // Counted from 1 among the text's pictures, as the writer shows them (see entryImageUses).
   const n = e.body.slice(0, i + 1).filter((b) => !!b && typeof b === 'object' && (b as { type?: unknown }).type === 'image').length;
-  return { icon: 'post', where: typeof e.title === 'string' && e.title ? e.title : e.id, what: `Picture ${n} in the text`, post: { collectionId: place.collectionId, entryId: place.entryId, n } };
+  return { icon: 'post', where, what: `Picture ${n} in the text`, post: { collectionId: place.collectionId, entryId: place.entryId, n } };
 }
 
 /** One use of an image, as the Assets panel lists it and a replacement in some places chooses it. */
