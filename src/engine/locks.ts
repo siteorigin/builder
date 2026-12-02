@@ -112,6 +112,7 @@ export function refuseLocked(state: ProjectState, op: EditOperation): void {
     case 'instance.setProp':
     case 'instance.resetProp':
     case 'instance.setListSource':
+    case 'instance.setChoiceSource':
     case 'instance.listInsert':
     case 'instance.listRemove':
     case 'instance.listMove':
