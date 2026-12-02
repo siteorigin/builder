@@ -249,15 +249,25 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
     await title.click();
     await page!.keyboard.press('End');
     await page!.keyboard.type(' draft');
-    await inPage<void>(`document.querySelector('.post-title-input').setSelectionRange(2, 6, 'backward');`);
+    // Once what typing set off has settled, with the title in view again (the writer scrolls itself meanwhile).
+    await page!.waitForTimeout(1500);
+    await inPage<void>(`
+      document.querySelector('.post-writer-holder .post-scroll').scrollTop = 0;
+      document.querySelector('.post-title-input').setSelectionRange(2, 6, 'backward');`);
+    await page!.waitForTimeout(100);
     const field = () => inPage<{ active: boolean; start: number; end: number; dir: string; value: string }>(`
       const t = document.querySelector('.post-title-input');
-      return { active: document.activeElement === t, start: t.selectionStart, end: t.selectionEnd, dir: t.selectionDirection, value: t.value };`);
+      return { active: document.activeElement === t, start: t.selectionStart, end: t.selectionEnd, dir: t.selectionDirection, value: t.value, top: Math.round(t.getBoundingClientRect().top) };`);
     const before = await field();
-    expect(before).toEqual({ active: true, start: 2, end: 6, dir: 'backward', value: 'Spring open studio draft' });
+    expect({ ...before, top: undefined }).toEqual({ active: true, start: 2, end: 6, dir: 'backward', value: 'Spring open studio draft', top: undefined });
     await press();
     await expect.poll(focusing).toBe(true);
-    expect(await field()).toEqual(before);
+    await page!.waitForTimeout(200);
+    const on = await field();
+    // Its text and selection stay, and it stays in view: at the writer's top, only the bar above it unwrapping moves it.
+    expect({ ...on, top: undefined }).toEqual({ ...before, top: undefined });
+    expect(on.top).toBeGreaterThan(0);
+    expect(on.top).toBeLessThanOrEqual(before.top);
     // Escape puts the field's saved text back, and only that; the next one, with the field left, ends the mode.
     await page!.keyboard.press('Escape');
     expect(await focusing()).toBe(true);
@@ -319,6 +329,7 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
     await set({ postView: 'preview', mode: 'preview' });
     await expect.poll(focusing).toBe(false);
     expect(await store()).toEqual(panels);
+    expect(await inPage<boolean>(`return document.querySelector('.post-writer-holder').hidden;`)).toBe(true);
     expect(await inPage<boolean>(`return document.querySelector('.workspace').classList.contains('focus-writing');`)).toBe(false);
   });
 

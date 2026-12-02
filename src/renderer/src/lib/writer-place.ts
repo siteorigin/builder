@@ -30,9 +30,13 @@ type Place = () => number | null;
 /** The place to hold: the caret in the prose or the field being typed in, while in view, else the block at the top. */
 function placeIn(scroller: HTMLElement): Place | null {
   const view = scroller.getBoundingClientRect();
-  // Clear of the sticky bars, which stay put whatever the scroll.
+  // Clear of the sticky bars stuck at the writer's top, which stay put whatever the scroll; one further down (the
+  // formatting bar above the prose, scrolled to) hides nothing.
   let clear = view.top;
-  for (const el of scroller.querySelectorAll(STICKY)) clear = Math.max(clear, el.getBoundingClientRect().bottom);
+  for (const el of scroller.querySelectorAll(STICKY)) {
+    const r = el.getBoundingClientRect();
+    if (r.top <= clear + 1 && r.bottom > clear) clear = r.bottom;
+  }
   const seen = (top: number, bottom: number) => bottom > clear && top < view.bottom;
   const held = (el: Element) => scroller.contains(el) && !el.closest(STICKY);
   const of =
@@ -58,13 +62,16 @@ function placeIn(scroller: HTMLElement): Place | null {
     const top = line();
     if (top !== null && seen(top, top + 1)) return line;
   }
-  // The first of the article's blocks showing below the sticky bars, partly or whole.
+  // The first of the article's blocks starting below the sticky bars, else (one block filling the view) the one showing.
+  let partly: Element | null = null;
   for (const el of scroller.querySelectorAll('.post-page > *, .post-body > *')) {
     if (!held(el) || el.querySelector(STICKY)) continue;
     const r = el.getBoundingClientRect();
-    if (seen(r.top, r.bottom)) return of(el);
+    if (!seen(r.top, r.bottom)) continue;
+    if (r.top >= clear) return of(el);
+    partly ??= el;
   }
-  return null;
+  return partly && of(partly);
 }
 
 /**
@@ -88,7 +95,7 @@ export function holdingWriterPlace(change: () => void): void {
   const hold = (): boolean => {
     const now = place();
     // Out of sight (the writer hidden, the article gone), or scrolled since this last set it: no longer this one's.
-    if (now === null || !scroller.getClientRects().length || (set >= 0 && Math.abs(scroller.scrollTop - set) > 1)) return false;
+    if (now === null || !scroller.getClientRects().length || (set >= 0 && scroller.scrollTop !== set)) return false;
     scroller.scrollTop += now - at;
     set = scroller.scrollTop;
     return true;
