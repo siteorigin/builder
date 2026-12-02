@@ -21,7 +21,6 @@ import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, 
 import { draftCount, HELD_DRAFT, refusedDraftCount, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
 import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, sameValue, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
-import { applyOperations } from '@engine/apply';
 import type { RevealedItem, TypedText } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
@@ -2022,6 +2021,17 @@ function recordOwnRevision(opening: string, revision: number): void {
   ownRevisions.set(opening, seen.slice(-OWN_REVISIONS));
 }
 
+type ApplyOperations = typeof import('@engine/apply').applyOperations;
+let applyEdits: ApplyOperations | null = null;
+
+/**
+ * The engine's editing, handed over by the editor when it loads (editor-entry.ts), so that Welcome's launch never
+ * evaluates the engine (#958) while an open project's saves can still be read back (savedFields).
+ */
+export function provideEditing(apply: ApplyOperations): void {
+  applyEdits = apply;
+}
+
 /** Whether every revision after `from`, up to and including `to`, is one of this window's own saves. */
 function ownSince(opening: string, from: number, to: number): boolean {
   const seen = ownRevisions.get(opening);
@@ -2042,8 +2052,10 @@ const sameFields = (current: unknown[], saved: unknown[] | null) => !!saved && s
 function savedFields(field: string, revision: number, operations: EditOperation[]): unknown[] | null {
   const save = lastTypedSave;
   if (!save || save.field !== field || save.revision !== revision) return null;
+  // The engine comes with the editor (editor-entry.ts), which a save from an open project has loaded.
+  if (!applyEdits) return null;
   try {
-    const reads = readFields(applyOperations(save.from, save.operations).state, operations);
+    const reads = readFields(applyEdits(save.from, save.operations).state, operations);
     return reads && reads.every((r) => r.found) ? reads.map((r) => (r.found ? r.value : undefined)) : null;
   } catch {
     return null;

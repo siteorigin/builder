@@ -118,6 +118,8 @@ interface Measured {
   fold: number | null;
   route: number;
   overflow: boolean;
+  /** The page's title, so a row is named in what fails. */
+  name: string;
 }
 const MEASURE_ROWS = `[...document.querySelectorAll('.pages-list .page-row')].map((el) => {
   const box = (selector) => el.querySelector(selector)?.getBoundingClientRect();
@@ -131,7 +133,8 @@ const MEASURE_ROWS = `[...document.querySelectorAll('.pages-list .page-row')].ma
     depth: Number(el.style.getPropertyValue('--depth')),
     fold: box('.page-fold')?.right ?? null,
     route: box('.page-route')?.width ?? 0,
-    overflow: !!meta && meta.scrollWidth > meta.clientWidth
+    overflow: !!meta && meta.scrollWidth > meta.clientWidth,
+    name: el.querySelector('.page-title')?.textContent ?? ''
   };
 })`;
 
@@ -644,6 +647,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
         // Rows with and without subpages line their icons up, one indent step to a level.
         expect(r.icon - r.depth * 24, at).toBeCloseTo(rows[0].icon, 0);
         if (r.fold !== null) expect(r.fold, at).toBeLessThanOrEqual(r.icon + 0.5);
+        // Home alone has nothing to say on a second line; every other row shows its address there.
+        if (r.name === 'Home') expect([r.meta, r.route], at).toEqual([0, 0]);
+        else expect([r.meta > 0, r.route > 0], at).toEqual([true, true]);
       }
       // The long address keeps a part of its line, and every mark is on it too.
       expect(rows[4].route).toBeGreaterThan(30);

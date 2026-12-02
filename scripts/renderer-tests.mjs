@@ -17,7 +17,7 @@ import { dirname, join, posix, relative, resolve } from 'node:path';
 
 const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
 const rel = (p) => relative(root, p).split('\\').join('/');
-const ALIASES = { '@shared': 'src/shared', '@engine': 'src/engine', '@generator': 'src/generator', '@catalogue': 'src/catalogue', '@agent': 'src/agent', '@runtime': 'src/runtime' };
+const ALIASES = { '@shared': 'src/shared', '@engine': 'src/engine', '@generator': 'src/generator', '@catalogue': 'src/catalogue', '@agent': 'src/agent', '@runtime': 'src/runtime', '@renderer': 'src/renderer/src' };
 const EXTENSIONS = ['', '.ts', '.tsx', '.js', '.mjs', '.css', '/index.ts', '/index.tsx', '/index.js'];
 const RENDERER = 'src/renderer/';
 
@@ -48,7 +48,9 @@ function resolveSpecifier(from, spec) {
   return EXTENSIONS.map((e) => base + e).find(isFile);
 }
 
-const IMPORT = /(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|@import\s+(?:url\()?\s*['"]([^'"]+)['"]/g;
+// Static and dynamic imports, re-exports, an asset's `new URL(path, import.meta.url)`, and CSS `@import`, quoted or not.
+const IMPORT = /(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|@import\s+(?:url\()?\s*['"]([^'"]+)['"]|new URL\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url|@import\s+url\(\s*([^'")\s]+)\s*\)/g;
+const specOf = (m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6];
 
 const graph = new Map();
 /** The files a source file imports. */
@@ -59,7 +61,7 @@ function importsOf(file) {
   if (!/\.(tsx?|m?js|css)$/.test(file)) return out;
   const text = readFileSync(join(root, file), 'utf8');
   for (const m of text.matchAll(IMPORT)) {
-    const target = resolveSpecifier(file, m[1] ?? m[2] ?? m[3] ?? m[4]);
+    const target = resolveSpecifier(file, specOf(m));
     if (target) out.push(target);
   }
   return out;
@@ -83,31 +85,37 @@ function testSources(file, seen = new Set()) {
   if (seen.has(file)) return [];
   seen.add(file);
   const text = readFileSync(join(root, file), 'utf8');
-  const helpers = [...text.matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]).filter((s) => s.startsWith('.')).map((s) => resolveSpecifier(file, s)).filter((p) => p && p.startsWith('tests/'));
+  const helpers = [...text.matchAll(IMPORT)].map(specOf).filter((s) => s.startsWith('.')).map((s) => resolveSpecifier(file, s)).filter((p) => p && p.startsWith('tests/'));
   return [text, ...helpers.flatMap((h) => testSources(h, seen))];
 }
 
 /**
- * The renderer files a test names, and whether it builds a path to one at run time that cannot be read from its
- * source (then it is taken to reach the whole renderer).
+ * The renderer files a test names, the folders it builds a path in at run time from a template (`styles/${name}.css`:
+ * any change under one reaches it), and whether it names a folder it joins a variable to without naming any file
+ * (then it is taken to reach the whole renderer).
  */
 function namedRendererFiles(sources) {
   const files = new Set();
+  const folders = new Set();
   let dynamic = false;
   for (const text of sources) {
     // Quoted strings anywhere, those inside a template literal (an entry module written as one) included, and the
     // template literals themselves.
     const quoted = [...text.matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)].map((m) => m[1] ?? m[2]);
     const templates = [...text.matchAll(/`([^`]*)`/g)].map((m) => m[1]);
-    for (const t of templates) if (t.includes('${') && /src\/renderer\/src[^'"\s]*\$\{/.test(t)) dynamic = true;
+    for (const t of templates) {
+      const at = t.indexOf(RENDERER);
+      const hole = t.indexOf('${', at);
+      if (at >= 0 && hole > at) folders.add(posix.dirname(`${t.slice(at, hole)}x`));
+    }
     for (const raw of [...quoted, ...templates.filter((t) => !t.includes('${'))]) {
-      const s = raw.startsWith('@renderer/') ? `${RENDERER}src/${raw.slice('@renderer/'.length)}` : raw;
+      const s = (raw.startsWith('@renderer/') ? `${RENDERER}src/${raw.slice('@renderer/'.length)}` : raw).replace(/\?.*$/, '');
       if (!s || s.length > 200) continue;
-      // A path written from the root, or relative to the test (`../../src/renderer/...`), or one the test hands to
-      // a folder of the renderer's sources or styles.
+      // A path written from the root, relative to the test (`../../src/renderer/...`), under `src` (`src('renderer/
+      // src/panels/Chat')`), or handed to a folder of the renderer's sources or styles.
       const at = s.indexOf(RENDERER);
       const own = at >= 0 ? s.slice(at) : s;
-      for (const candidate of [own, `${RENDERER}src/${s}`, `${RENDERER}src/styles/${s}`]) {
+      for (const candidate of [own, `src/${s}`, `${RENDERER}src/${s}`, `${RENDERER}src/styles/${s}`]) {
         const path = posix.normalize(candidate).replace(/\/$/, '');
         if (!path.startsWith(RENDERER)) continue;
         const file = EXTENSIONS.map((e) => path + e).find(isFile);
@@ -120,7 +128,7 @@ function namedRendererFiles(sources) {
     // run time; the strings handed to it are found above when the test names them.
     if (/resolve\(\s*['"]src\/renderer\/src(?:\/styles)?['"]\s*,\s*[A-Za-z_$][\w$]*\s*\)/.test(text) && files.size === 0) dynamic = true;
   }
-  return { files, dynamic };
+  return { files, folders, dynamic };
 }
 
 /** The tests the changed files (paths relative to the root) reach through the renderer files the tests name. */
@@ -128,14 +136,17 @@ export function rendererTests(changedFiles) {
   const changed = changedFiles.filter((f) => f.startsWith('src/'));
   if (!changed.length) return [];
   const changedRenderer = changed.some((f) => f.startsWith(RENDERER));
+  // A renderer file deleted or renamed away is in no graph of the tree as it is now: every renderer test may read it.
+  const removed = changed.some((f) => f.startsWith(RENDERER) && !isFile(f));
   const changedSet = new Set(changed);
   const selected = [];
   for (const test of walk('tests/unit').filter((f) => f.endsWith('.test.ts')).sort()) {
     const sources = testSources(test);
-    if (!sources.some((s) => s.includes('src/renderer') || s.includes("renderer('") || s.includes('@renderer/'))) continue;
-    const { files, dynamic } = namedRendererFiles(sources);
-    if (dynamic || files.size === 0) {
-      if (changedRenderer) selected.push(test);
+    if (!sources.some((s) => s.includes('renderer/src') || s.includes("renderer('") || s.includes('@renderer/'))) continue;
+    const { files, folders, dynamic } = namedRendererFiles(sources);
+    const unsure = dynamic || (files.size === 0 && folders.size === 0);
+    if (removed || (unsure && changedRenderer) || changed.some((f) => [...folders].some((d) => f.startsWith(`${d}/`)))) {
+      selected.push(test);
       continue;
     }
     for (const f of closure(files)) {
@@ -154,6 +165,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.
     console.error('Usage: node scripts/renderer-tests.mjs <base ref>');
     process.exit(2);
   }
-  const changed = execFileSync('git', ['diff', '--name-only', '--diff-filter=d', base, 'HEAD'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+  // A rename as the deletion of the old path and the addition of the new one, so both are seen.
+  const changed = execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', base, 'HEAD'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
   process.stdout.write(rendererTests(changed).map((t) => `${t}\n`).join(''));
 }
