@@ -118,7 +118,7 @@ export const createGuardedFetch =
         if (decoder) headers.delete('content-length');
         // A failure on the way reaches whoever reads the body, through the last stream of the pipeline.
         const body = decoder ? (pipeline(res, decoder, () => undefined) as unknown as Readable) : res;
-        done(new Response(Readable.toWeb(body) as ReadableStream<Uint8Array>, { status, headers }));
+        done(new Response(Readable.toWeb(body) as unknown as ReadableStream<Uint8Array>, { status, headers }));
       });
       req.end();
     });

@@ -5311,7 +5311,7 @@ export class Controller {
         if (!got.ok) return got;
         // Its file is written before its record exists, so the session holds off sweeping meanwhile.
         return this.serialImport(() =>
-          s.withImport(async () => {
+          s.withImport(async (): Promise<Awaited<ReturnType<AgentImages['add']>>> => {
             const now = held();
             if (now) return now;
             let made: Awaited<ReturnType<typeof importImageBytes>>;
