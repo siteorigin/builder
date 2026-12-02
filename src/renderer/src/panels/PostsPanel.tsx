@@ -75,7 +75,7 @@ function countsNeedStacking(row: HTMLElement): boolean {
  * The picture an entry is shown by in the list and its preview: its featured image, else the first image field it has
  * filled in (a team member's photo, a project's cover). Only a library image with a file; anything else shows none.
  */
-function entryPicture(state: ProjectState, collection: Collection, entryId: string): AssetRecord | null {
+export function entryPicture(state: ProjectState, collection: Collection, entryId: string): AssetRecord | null {
   const entry = Object.hasOwn(collection.entries, entryId) ? collection.entries[entryId] : undefined;
   if (!entry) return null;
   const image = (id: string | null | undefined) => {

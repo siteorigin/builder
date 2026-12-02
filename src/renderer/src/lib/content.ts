@@ -308,20 +308,6 @@ export function previewShowingNote(collection: Pick<Collection, 'settings'> | un
 }
 
 /**
- * What the Content workspace says while a collection is shown with no entry open, as the writer and the Inspector both
- * say it: its first entry (an empty collection, with the verb its own button uses), or one to choose. A synced
- * collection's entries are made at its source, so it never offers a new one, and nor does it to someone who can't add
- * one (`canAdd`: a live session's viewer, a project open read-only).
- */
-export function nothingOpenNote(collection: Collection, canAdd = true): string {
-  const noun = entryNounLower(collection);
-  const name = collection.settings.name;
-  if (!Object.keys(collection.entries).length)
-    return isReadOnlyCollection(collection) ? `Nothing in ${name} yet: its entries come from its source.` : canAdd ? `Nothing in ${name} yet. ${collection.settings.id === POSTS_COLLECTION_ID ? 'Write' : 'Add'} the first ${noun} from the sidebar.` : `Nothing in ${name} yet.`;
-  return isReadOnlyCollection(collection) || !canAdd ? `Choose ${withArticle(noun)} in the list.` : `Choose ${withArticle(noun)} in the list, or start a new one.`;
-}
-
-/**
  * What to do first, with nothing open, to ask the AI for a change: open an entry of the collection shown, or write or
  * add its first one when it has none. A synced collection's entries are changed at its source, never here. Each names
  * the collection, so two with the same noun never read alike. Starts in lower case unless it starts with that name, to
