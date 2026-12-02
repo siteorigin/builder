@@ -192,6 +192,17 @@ describe('fetch_web_page in a run (#3270)', () => {
     }
   });
 
+  it('takes nothing typed into the app’s own question for an address the author named', async () => {
+    const env = await setup([() => call('t', 'request_tools', { groups: ['save_version'] }), () => call('v', 'save_version', { name: 'Launch', when: 'now' })]);
+    env.answers.push('No, see https://acme.com');
+    await env.run('Make the heading shorter');
+    const q = env.orch.conversation!.messages.at(-1)!.questions![0];
+    expect(q).toMatchObject({ own: true, answered: 'No, see https://acme.com' });
+    expect(env.requests.map(offered)).not.toContain(true);
+    await env.run('Go further');
+    expect(offered(env.requests.at(-1)!)).toBe(false);
+  });
+
   it('never reaches the web for a collaborator', async () => {
     const env = await setup([() => call('f1', 'fetch_web_page', { url: 'http://acme.com' })]);
     await env.run('Rebuild http://acme.com', { mode: 'edit', scope: 'site' }, { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null });
@@ -251,6 +262,34 @@ describe('a page a part at a time', () => {
     expect(await runFetchWebPage({ url: 'https://acme.com', offset: 10 }, host(3000))).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
   });
 
+  it('keeps every result to its room, however long the address and wide the words', async () => {
+    const weigh = (v: unknown) => [...JSON.stringify(v)].reduce((n, c) => n + (c.charCodeAt(0) >= 0x2e80 ? 4 : c.charCodeAt(0) >= 0x80 ? 2 : 1), 0);
+    const wide = '界'.repeat(2000);
+    const far = `https://acme.com/${'u'.repeat(2000)}`;
+    const items = [0, 1, 2].map((n) => ({ text: wide.slice(0, 200), href: `${far}${n}` }));
+    const heavy: Partial<WebPage> = { url: far, title: wide, description: wide, canonical: far, text: wide, links: items, navigation: items, headings: [{ level: 1, text: wide.slice(0, 300) }], images: items.map((l) => ({ src: l.href, alt: wide.slice(0, 300) })), openGraph: { 'og:title': wide } };
+    for (const room of [3000, 8000, 16000])
+      for (const url of [far, 'https://acme.com/'])
+        for (const part of [undefined, 'text', 'links', 'navigation', 'headings', 'images'] as const) {
+          const r = await read({ url: 'https://acme.com', ...(part ? { part } : {}) }, host(room, { ...heavy, url }));
+          expect(weigh(r), `${room} ${part} ${url.length}`).toBeLessThanOrEqual(room);
+          if (part === 'links') expect(r.links[0].href).toBe(items[0].href);
+        }
+  });
+
+  it('keeps a fuller first look when a shorter one follows', () => {
+    const look = (n: number, words: number): CanonicalItem[] => [
+      { kind: 'assistant', text: '', toolCalls: [{ id: `f${n}`, name: 'fetch_web_page', arguments: JSON.stringify({ url: 'https://a.com/' }) }] } as CanonicalItem,
+      { kind: 'tool_result', callId: `f${n}`, name: 'fetch_web_page', content: JSON.stringify({ ok: true, revision: 1, url: 'https://a.com/', text: 'word '.repeat(words) }) } as CanonicalItem
+    ];
+    const first = (later: number) => {
+      const items: CanonicalItem[] = [{ kind: 'user', text: 'Rebuild it' }, ...look(0, 2000), ...look(1, later), ...[2, 3].flatMap((n) => look(n, 100).map((i) => JSON.parse(JSON.stringify(i).replaceAll('a.com', `b${n}.com`)) as CanonicalItem))];
+      applyContextBudget(items, { system: 'x', tools: [], capabilities: { contextWindowTokens: 11000, maxOutputTokens: 2000 }, isMutation: () => false, revision: 1 } as unknown as Parameters<typeof applyContextBudget>[1]);
+      return !!JSON.parse((items[2] as Extract<CanonicalItem, { kind: 'tool_result' }>).content).superseded;
+    };
+    expect([first(2000), first(300)]).toEqual([true, false]);
+  });
+
   it('gives up older pages only when a request would not fit, or is refused as too long', () => {
     const items = (): CanonicalItem[] => [
       { kind: 'user', text: 'Rebuild it' },
@@ -297,6 +336,6 @@ describe('a page a part at a time', () => {
     const room = newWebRoom(32_000);
     expect(room.left(1)).toBe(8000);
     room.took(15_000);
-    expect([room.left(1), room.left(2)]).toEqual([1000, 8000]);
+    expect([room.left(1), room.left(2)]).toEqual([0, 8000]);
   });
 });

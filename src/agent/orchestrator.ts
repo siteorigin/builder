@@ -137,7 +137,7 @@ const REUSABILITY_CHECKS = 5;
  * picture's name), or the app itself asked it. A stored question that cannot be read has none.
  */
 const typedAnswer = (q: NonNullable<ChatMessage['questions']>[number] | null | undefined): string | null =>
-  q && typeof q.answered === 'string' && Array.isArray(q.choices) && !q.choices.includes(q.answered) && !q.answeredAssetId && !q.formRouting && q.detail === undefined ? q.answered : null;
+  q && typeof q.answered === 'string' && Array.isArray(q.choices) && !q.choices.includes(q.answered) && !q.answeredAssetId && !q.formRouting && !q.own ? q.answered : null;
 
 /** Tools that ask the user a question and wait for the answer. */
 const QUESTION_TOOLS = new Set(['request_clarification', 'request_wider_scope']);
@@ -3502,7 +3502,7 @@ export class Orchestrator {
         };
         // Each question is added to the turn, so earlier questions and their answers stay with it.
         // Only the app's own question about where a form sends (approveRouting) carries its review, for its dialog.
-        (msg.questions ??= []).push({ id, text: question, choices: offered, ...(widen ? { widen: true } : {}), ...(!widen && descriptions?.some((d) => d) && descriptions.length === choices.length ? { choiceDescriptions: descriptions } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}), ...(!widen && own?.detail ? { detail: own.detail } : {}) });
+        (msg.questions ??= []).push({ id, text: question, choices: offered, ...(widen ? { widen: true } : {}), ...(!widen && descriptions?.some((d) => d) && descriptions.length === choices.length ? { choiceDescriptions: descriptions } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}), ...(!widen && own ? { own: true } : {}), ...(!widen && own?.detail ? { detail: own.detail } : {}) });
         run.learn?.({ type: 'question', question: msg.questions.at(-1) });
         this.setStatus('awaiting-input');
         this.emitMessage(msg, runId);

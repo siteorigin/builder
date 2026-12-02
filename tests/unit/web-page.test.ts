@@ -63,6 +63,7 @@ describe('what a page says', () => {
   it('takes an element that says it is navigation as one, and pictures and labels as a link’s words', () => {
     const p = extractWebPage('<div role="navigation"><a href="/a">About</a></div><a href="/b" aria-label="Basket"><svg></svg></a>', 'https://river.test/');
     expect(p).toMatchObject({ navigation: [{ text: 'About' }], links: [{ text: 'Basket' }], text: '' });
+    expect(extractWebPage('<a role="navigation" href="/a">Menu</a>', 'https://river.test/')).toMatchObject({ navigation: [{ text: 'Menu' }], links: [] });
   });
 
   it('keeps reading past damaged markup, and cuts a very long page short', () => {
@@ -101,6 +102,9 @@ describe('which addresses are read', () => {
     const card = { address: '2606:4700:10::5', cidr: '2606:4700:10::5/64' } as never;
     const wide = { address: '8.8.8.8', cidr: '8.8.8.8/0' } as never;
     expect(['2606:4700:10::5', '2606:4700:10::99', '8.8.8.8', '2606:4700:11::1', '1.1.1.1'].map((ip) => onOwnNetwork(ip, { en0: [card], utun: [wide] }))).toEqual([true, true, true, false, false]);
+    // And where a NAT64 address leads: a public-looking network this computer is on.
+    const office = { address: '93.184.216.2', cidr: '93.184.216.0/24' } as never;
+    expect(['93.184.216.9', '64:ff9b::93.184.216.9', '64:ff9b::5db8:d809', '64:ff9b::8.8.8.8'].map((ip) => onOwnNetwork(ip, { en0: [office] }))).toEqual([true, true, true, false]);
   });
 
   it.each(['http://localhost/', 'http://localhost./', 'http://app.localhost/', 'http://127.0.0.1/', 'http://2130706433/', 'http://0x7f.1/', 'http://0177.0.0.1/', 'http://[::1]/', 'http://[::ffff:127.0.0.1]/', 'http://router/', 'http://nas.local/', 'http://wiki.internal/', 'https://user:pw@acme.com/', 'https://acme.com:8443/', 'ftp://acme.com/', 'file:///etc/passwd'])('%s is refused as written', (url) => expect(addressProblem(new URL(url))).toBeTruthy());
@@ -194,6 +198,8 @@ describe('fetching', () => {
   it('says so of a file that is no page, by its type or its bytes', async () => {
     const pdf = await serve(html('%PDF', { 'content-type': 'application/pdf' }));
     await expect(fetchPage('http://acme.com/a.pdf', pdf)).rejects.toMatchObject({ kind: 'failed', message: expect.stringContaining('application/pdf') });
+    const bogus = await serve(html('PK\u0000\u0001', { 'content-type': 'text/html; charset=utf-16bogus' }));
+    await expect(fetchPage('http://acme.com/', bogus)).rejects.toMatchObject({ kind: 'failed', message: expect.stringContaining('binary') });
     const mislabelled = await serve(html('PK\u0000\u0001'));
     await expect(fetchPage('http://acme.com/', mislabelled)).rejects.toMatchObject({ kind: 'failed', message: expect.stringContaining('binary') });
   });
@@ -290,6 +296,16 @@ describe("a run's reads", () => {
     expect(await title('http://acme.com/old')).toBe('/team/');
     expect(await title('http://acme.com/team')).toBe('/team');
     expect(paths).toEqual(['acme.com/team', 'www.acme.com/team/', 'acme.com/old', 'acme.com/team/']);
+  });
+
+  it('keeps one reading of a page, whichever address led to it', async () => {
+    let edition = 0;
+    const { host } = await start((req, res) => {
+      if (req.url === '/old') res.writeHead(302, { location: '/new' }).end();
+      else html(`<title>${++edition}</title>`)(req, res);
+    });
+    host.name('http://acme.com/new and http://acme.com/old');
+    for (const url of ['http://acme.com/new', 'http://acme.com/old', 'http://acme.com/new']) expect(await host.read(url)).toMatchObject({ ok: true, page: { url: 'http://acme.com/new', title: '1' } });
   });
 
   it('asks over https for an address written without its scheme, whatever the model writes', async () => {

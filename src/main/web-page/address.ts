@@ -17,18 +17,23 @@ for (const [net, prefix] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16],
 const nat64 = new BlockList();
 nat64.addSubnet('64:ff9b::', 96, 'ipv6');
 
+/** The IPv4 address a NAT64 address asks for, or null for any other. */
+function translated(ip: string): string | null {
+  if (isIP(ip) !== 6 || ip.includes('%') || !nat64.check(ip, 'ipv6')) return null;
+  // Written by the platform with its last two groups in hexadecimal, whichever way it was given.
+  const groups = new URL(`http://[${ip}]`).hostname.slice(1, -1).split('::').at(-1)!.split(':');
+  const [hi, lo] = [0, 0, ...groups.map((g) => parseInt(g || '0', 16))].slice(-2);
+  return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+}
+
 /** Whether an IP address (as a name resolves to it, or as written) is one on the public internet. */
 export function isPublicAddress(ip: string): boolean {
   const family = isIP(ip);
   if (family === 4) return !v4.check(ip, 'ipv4');
   // A zone ("fe80::1%en0") only ever names a local link.
   if (family !== 6 || ip.includes('%')) return false;
-  if (nat64.check(ip, 'ipv6')) {
-    // Written by the platform with its last two groups in hexadecimal, whichever way it was given.
-    const groups = new URL(`http://[${ip}]`).hostname.slice(1, -1).split('::').at(-1)!.split(':');
-    const [hi, lo] = [0, 0, ...groups.map((g) => parseInt(g || '0', 16))].slice(-2);
-    return isPublicAddress(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
-  }
+  const inner = translated(ip);
+  if (inner) return isPublicAddress(inner);
   return v6Global.check(ip, 'ipv6') && !v6Reserved.check(ip, 'ipv6');
 }
 
@@ -47,7 +52,8 @@ export function onOwnNetwork(ip: string, interfaces = networkInterfaces()): bool
     // A prefix this wide is a tunnel to everywhere, not a network beside this computer.
     if (prefix >= (kind === 'ipv6' ? 32 : 8)) own.addSubnet(a.address, prefix, kind);
   }
-  return own.check(ip, family === 6 ? 'ipv6' : 'ipv4');
+  const inner = translated(ip);
+  return own.check(ip, family === 6 ? 'ipv6' : 'ipv4') || (!!inner && own.check(inner, 'ipv4'));
 }
 
 /** A URL's host as a name to look up, without an IPv6 address's brackets or the root's dot. */

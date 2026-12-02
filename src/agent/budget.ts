@@ -195,7 +195,8 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const url = String(body?.url ?? args.url ?? '');
     if (!url) return null;
     const target = `web:${JSON.stringify([url, args.part ? String(args.part) : null])}`;
-    if (!args.part) return { ...base, target };
+    // A first look is replaced only by one that shows as many of the page's words.
+    if (!args.part) return { ...base, target, range: [0, typeof body?.text === 'string' ? body.text.length : 0] };
     const from = Number(body?.offset ?? args.offset ?? 0);
     return { ...base, target, range: [from, Number(body?.nextOffset ?? body?.total ?? from)] };
   }

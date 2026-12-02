@@ -1388,6 +1388,8 @@ export interface ChatQuestion {
    * before and after. `choices` are [keep, allow].
    */
   formRouting?: FormRoutingPrompt;
+  /** The app's own question, not the model's: its answer is never a message from the author (#3270). */
+  own?: true;
   /**
    * Set only by the app itself, never by the model: what the question asks the user to allow, shown whole under it, as
    * written (#1974): the code an AI save of one of the site's API endpoints would write, or the test request it would

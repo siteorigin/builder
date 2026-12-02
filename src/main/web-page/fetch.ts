@@ -162,7 +162,7 @@ function decode(bytes: Buffer, contentType: string, html: boolean): string {
 }
 
 /** Whether a page's bytes look like no text at all: only text in UTF-16, which says so, has zeros in it. */
-const binary = (bytes: Buffer, contentType: string): boolean => !(bytes[0] >= 0xfe && bytes[1] >= 0xfe) && !/charset\s*=\s*["']?utf-?16/i.test(contentType) && bytes.subarray(0, 1024).includes(0);
+const binary = (bytes: Buffer, contentType: string): boolean => !(bytes[0] >= 0xfe && bytes[1] >= 0xfe) && !/charset\s*=\s*["']?utf-?16(?:le|be)?(?![\w:.-])/i.test(contentType) && bytes.subarray(0, 1024).includes(0);
 
 export async function fetchPage(address: string, opts: FetchPageOptions = {}): Promise<FetchedPage> {
   const deadline = AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS);

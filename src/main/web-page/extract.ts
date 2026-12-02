@@ -154,6 +154,7 @@ export function extractWebPage(html: string, address: string): WebPageContent {
     worded ||= text.trim() !== '';
   };
   const leave = (e: Open) => {
+    const inNav = nav > 0;
     if (e.nav) nav--;
     if (e.tag === 'pre') pre--;
     if (SILENT.has(e.tag)) silent--;
@@ -161,7 +162,7 @@ export function extractWebPage(html: string, address: string): WebPageContent {
       telling = telling.filter((t) => t !== e);
       const words = squash(e.words);
       if (e.tag === 'a') {
-        const [set, list] = nav ? [seen.nav, out.navigation] : [seen.link, out.links];
+        const [set, list] = inNav ? [seen.nav, out.navigation] : [seen.link, out.links];
         if (e.href && once(set, e.href)) list.push({ text: cut(words || e.label || '', 200), href: e.href });
       } else if (!silent && words && out.headings.length < MAX_LIST) out.headings.push({ level: Number(e.tag[1]), text: cut(words, 300) });
     }

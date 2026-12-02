@@ -111,9 +111,12 @@ export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptio
         const content = fetched.type === 'html' ? extractWebPage(fetched.body, fetched.url) : extractText(fetched.body);
         // Copied, so a page kept never holds on to the whole reply its words were cut from.
         const page = JSON.parse(JSON.stringify({ url: fetched.url, status: fetched.status, ...content })) as WebPage;
-        pages.set(href, page);
-        if (!pages.has(exact(at))) pages.set(exact(at), page);
         allow(at);
+        // A page already read is one reading to the end of the request, whichever address led to it.
+        const kept = pages.get(exact(at));
+        pages.set(href, kept ?? page);
+        if (kept) return { ok: true, page: kept };
+        pages.set(exact(at), page);
         for (const l of [...page.navigation, ...page.links]) {
           const to = new URL(l.href);
           if (/^https?:$/.test(to.protocol) && sameSite(at, to)) allow(to);
