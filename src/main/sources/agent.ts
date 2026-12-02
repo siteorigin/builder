@@ -205,6 +205,8 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     const { credentials: kept, ...saved }: SourceConfig = same ? structuredClone(existing!.config) : {};
     const credentials = change.token !== undefined ? { token: { $secret: change.token } } : kept;
     const config = { ...saved, ...structuredClone(given), ...(credentials && Object.keys(credentials).length ? { credentials } : {}) };
+    // An empty operation name clears the one kept: the query has a single operation now.
+    if (config.operationName === '') delete config.operationName;
     if (change.mapping && existing?.converter) return { message: `“${existing.name}” puts its records in shape with its converter.mjs: change it with write_source_converter, not a mapping.` };
     const shape = change.mapping ? { mapping: change.mapping } : existing?.converter && typeof existing.converter.code === 'string' ? { converter: existing.converter.code } : existing?.mapping ? { mapping: structuredClone(existing.mapping) } : {};
     const removal = change.removal ?? existing?.removal;

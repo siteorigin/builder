@@ -193,6 +193,21 @@ describe('connecting a collection from chat', () => {
     );
     expect(results[0], JSON.stringify(results[0]).slice(0, 300)).toMatchObject({ ok: true, connected: true, tested: { records: 2 } });
     expect(p.s.state.sources!.team).toMatchObject({ adapter: 'graphql', config: { itemsPath: 'data.team.nodes', operationName: 'Team', pagination } });
+    // A query of one operation again: an empty name clears the one kept, which it no longer has.
+    const single = 'query($after: String) { team(first: 1, after: $after) { nodes { uuid headline job } pageInfo { hasNextPage endCursor } } }';
+    await run(
+      p,
+      'Use just the team query',
+      [
+        () => [call('c2', 'connect_external_source', { collectionId: 'team', settings: { graphql: single, operationName: '' } })],
+        (req) => (results.push(lastResult(req)), finish('Done.'))
+      ],
+      'allow',
+      () => api.seen.length
+    );
+    expect(results[1], JSON.stringify(results[1]).slice(0, 300)).toMatchObject({ ok: true });
+    expect(p.s.state.sources!.team.config).toMatchObject({ graphql: single });
+    expect(p.s.state.sources!.team.config).not.toHaveProperty('operationName');
   });
 
   it('reads a new feed only once the author allows it, syncs it, and takes both back in one Undo and puts them back with Redo', async () => {

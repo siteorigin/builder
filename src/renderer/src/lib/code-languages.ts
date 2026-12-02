@@ -67,7 +67,8 @@ const graphqlParser = StreamLanguage.define<GraphqlState>({
     else if (c === '}' || c === ')' || c === ']') state.depth = Math.max(0, state.depth - 1);
     return c && '{}()[]'.includes(c) ? 'bracket' : 'punctuation';
   },
-  indent: (state, textAfter, cx) => Math.max(0, state.depth - (/^\s*[}\])]/.test(textAfter) ? 1 : 0)) * cx.unit,
+  // A block string's lines are its value, spaces and all: they are never reindented.
+  indent: (state, textAfter, cx) => (state.block ? null : Math.max(0, state.depth - (/^\s*[}\])]/.test(textAfter) ? 1 : 0)) * cx.unit),
   languageData: { commentTokens: { line: '#' }, indentOnInput: /^\s*[}\])]$/ }
 });
 

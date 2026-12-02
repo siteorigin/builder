@@ -385,7 +385,10 @@ function CodeEditor({ value, onChange, locked, labelledBy, describedBy, problems
       return [{ from: start, to: at !== undefined ? at + 1 : Math.max(start, line.to), severity: 'error', message: `Line ${p.line}: ${p.text}` }];
     });
     v.dispatch(setDiagnostics(v.state, marks));
-  }, [JSON.stringify(problems)]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A problem placed in the text (`at`) is the text's as it is now, so it is marked again whenever the text changes:
+    // an edit over its mark drops the mark, though the problem it leaves may read the same. One from a Test is of the
+    // text then, and its marks move with the edits instead.
+  }, [JSON.stringify(problems), problems.some((p) => p.at !== undefined) ? value : '']); // eslint-disable-line react-hooks/exhaustive-deps
   // The frame takes focus on Escape, and is named by the field's label there too.
   return <div ref={host} tabIndex={-1} role="group" aria-labelledby={labelledBy} className={`code-frame sd-script${invalid ? ' invalid' : ''}${focused ? ' focused' : ''}${selecting ? ' selecting' : ''}${locked ? ' locked' : ''}`} data-testid={testId} />;
 }
@@ -666,6 +669,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   const recordsHead = useRef<HTMLHeadingElement>(null);
   const replyHead = useRef<HTMLHeadingElement>(null);
   const scriptHandle = useRef<ScriptHandle | null>(null);
+  const variablesIssue = useMemo(() => variablesProblem(form?.variables ?? ''), [form?.variables]);
   const queryHandle = useRef<ScriptHandle | null>(null);
   const variablesHandle = useRef<ScriptHandle | null>(null);
   const sampleRef = useRef<HTMLElement>(null);
@@ -1160,7 +1164,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
               {text('url', 'Address', 'https://api.example.com/graphql')}
               {headers}
               {code('graphql', 'Query', 'graphql', queryHandle, 'query { people { id name } }', 'The GraphQL query that asks for the records.')}
-              {code('variables', 'Variables (JSON)', 'json', variablesHandle, '{ "first": 100 }', undefined, variablesProblem(form.variables))}
+              {code('variables', 'Variables (JSON)', 'json', variablesHandle, '{ "first": 100 }', undefined, variablesIssue)}
               {text('operationName', 'Operation to run', 'AllPeople', 'Leave empty when the query has one operation. With several, the name of the one that reads the records.')}
               {text('itemsPath', 'Where the records are in a reply', 'data.people', 'Leave empty to read the first list under data.')}
               <Field label="How it sends long lists" controlId={`${uid}-paging`}>

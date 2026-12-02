@@ -1059,7 +1059,11 @@ describe('a source’s settings', () => {
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query($f: In = { a: [1] }) { people(f: $f) { ...P } }\nfragment P on Person { id }' }))).toBeNull();
     // Several operations need the one run named: the server would refuse to choose.
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two }))).toMatch(/several operations/);
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a } query B { b }', operationName: 'B' }))).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a } query B { b }', operationName: 'B' }))).toMatch(/nameless operation beside others/);
+    // A description is no operation of its own; names are matched as written.
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ people { ...P } } "The fields" fragment P on Person { id }' }))).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query Drafts { drafts { id } } """People""" query People { people { id } }', operationName: 'People' }))).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'people' }))).toMatch(/no operation named people/);
     // The operation run declares the cursor, whatever another declares.
     const paged = { type: 'cursor', param: 'after', cursorPath: 'data.posts.pageInfo.endCursor' };
     const mixed = 'query A($after: String) { posts(after: $after) { nodes { id } } }\nquery B { posts { nodes { id } } }';

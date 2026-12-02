@@ -289,11 +289,16 @@ function graphqlCode(doc: string): string | null {
  * The operation a GraphQL document (as graphqlCode leaves it) runs when asked by `name`: the one so named, else its only
  * one; or why there is none. Fragments are no operation, and a nameless one is the shorthand `{ … }` or `query { … }`.
  */
-function graphqlOperation(code: string, name: string | undefined): { text: string; problem?: undefined } | { text?: undefined; problem: string } {
+function graphqlOperation(code: string, name: string | undefined): { ok: true; text: string } | { ok: false; problem: string } {
   const ops: { name: string | null; text: string }[] = [];
   for (let i = 0; i < code.length; ) {
     if (/[\s,]/.test(code[i])) {
       i++;
+      continue;
+    }
+    // A description (a string, which graphqlCode leaves as "") belongs to the definition after it.
+    if (code.startsWith('""', i)) {
+      i += 2;
       continue;
     }
     // A definition runs to the brace that closes its selection set, after its variables (and their default objects).
@@ -317,9 +322,11 @@ function graphqlOperation(code: string, name: string | undefined): { text: strin
     const head = /^(query|mutation|subscription|fragment)(?![_0-9A-Za-z])[\s,]*([_A-Za-z][_0-9A-Za-z]*)?/.exec(text);
     if (head?.[1] !== 'fragment') ops.push({ name: head?.[2] ?? null, text });
   }
-  if (name === undefined) return ops.length > 1 ? { problem: 'its GraphQL query has several operations: name the one that reads the records (operationName).' } : { text: ops[0]?.text ?? code };
+  // A nameless operation must be a document's only one, as a server reads it.
+  if (ops.length > 1 && ops.some((o) => o.name === null)) return { ok: false, problem: 'its GraphQL query has a nameless operation beside others: name each one, and the one that reads the records (operationName).' };
+  if (name === undefined) return ops.length > 1 ? { ok: false, problem: 'its GraphQL query has several operations: name the one that reads the records (operationName).' } : { ok: true, text: ops[0]?.text ?? code };
   const op = ops.find((o) => o.name === name);
-  return op ? { text: op.text } : { problem: `its GraphQL query has no operation named ${name}.` };
+  return op ? { ok: true, text: op.text } : { ok: false, problem: `its GraphQL query has no operation named ${name.slice(0, 40)}.` };
 }
 
 function paginationProblem(p: unknown): string | null {
@@ -392,7 +399,7 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
   if (adapter === 'graphql' && typeof config.graphql === 'string') {
     // The operation the server runs: the one named, else the document's only one. Its comments and strings say nothing.
     const run = graphqlOperation(graphqlCode(config.graphql) ?? '', config.operationName as string | undefined);
-    if (run.problem) return run.problem;
+    if (!run.ok) return run.problem;
     // A query that never declares the cursor variable would be sent its cursor in vain, and read its first page again:
     // the operation run declares it, whatever another in the document does. Its spaces and commas are nothing
     // (`$ after , : String`).

@@ -67,11 +67,11 @@ describe.skipIf(!browserInstalled)('the code editors of a GraphQL source (#3051)
   const variables = () => page.getByTestId('source-variables');
   /** What has focus: its test ID, or the test ID of the editor frame it is in, and whether it is the editable text. */
   const focus = () =>
-    page.evaluate(() => {
-      const el = (globalThis as unknown as { document: { activeElement: (Element & { dataset: Record<string, string> }) | null } }).document.activeElement;
-      const frame = el?.closest('[data-testid]') as (Element & { dataset: Record<string, string> }) | null;
-      return { in: frame?.dataset.testid ?? null, text: !!el?.classList.contains('cm-content'), label: el?.getAttribute('aria-label') ?? null };
-    });
+    page.evaluate(`(() => {
+      const el = document.activeElement;
+      const frame = el && el.closest('[data-testid]');
+      return { in: frame ? frame.dataset.testid : null, text: !!el && el.classList.contains('cm-content'), label: el ? el.getAttribute('aria-label') : null };
+    })()`) as Promise<{ in: string | null; text: boolean; label: string | null }>;
 
   beforeAll(async () => {
     const [bundled, launched] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -107,7 +107,7 @@ describe.skipIf(!browserInstalled)('the code editors of a GraphQL source (#3051)
     const colour = (word: string) =>
       query()
         .locator('.cm-line span')
-        .evaluateAll((spans, w) => spans.find((s) => s.textContent === w)?.className || null, word);
+        .evaluateAll((spans, w) => (spans as unknown as Array<{ textContent: string | null; className: string }>).find((s) => s.textContent === w)?.className || null, word);
     const [kw, variable, field] = await Promise.all([colour('query'), colour('$first'), colour('people')]);
     expect([kw, variable, field].every(Boolean)).toBe(true);
     expect(new Set([kw, variable, field]).size).toBe(3);
@@ -140,7 +140,17 @@ describe.skipIf(!browserInstalled)('the code editors of a GraphQL source (#3051)
     await page.keyboard.type(',');
     await error.waitFor({ state: 'detached' });
     expect(await content.getAttribute('aria-invalid')).toBeNull();
-    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+    // The same slip pasted over the whole text is marked again, though it reads as before.
+    const selectAll = process.platform === 'darwin' ? 'Meta+a' : 'Control+a';
+    await page.keyboard.press(selectAll);
+    await page.keyboard.insertText('{\n"first": 11\n"after": null\n}');
+    await expect.poll(() => variables().locator('.cm-lintRange-error').count()).toBe(1);
+    await error.waitFor();
+    await page.keyboard.press(selectAll);
+    await page.keyboard.insertText('{\n"first": 12\n"after": null\n}');
+    await expect.poll(() => variables().locator('.cm-lintRange-error').count()).toBe(1);
+    expect(await error.textContent()).toContain('Line 3');
+    await page.keyboard.press(selectAll);
     await page.keyboard.type('[1]');
     await page.locator('.field-error', { hasText: 'The variables are a JSON object' }).waitFor();
     expect(errors).toEqual([]);

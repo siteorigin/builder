@@ -3,7 +3,7 @@
  * first slip is, and its query coloured by GraphQL's tokens.
  */
 import { EditorState } from '@codemirror/state';
-import { ensureSyntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, getIndentation } from '@codemirror/language';
 import { describe, expect, it } from 'vitest';
 import { graphqlLanguage, variablesProblem } from '../../src/renderer/src/lib/code-languages';
 
@@ -50,5 +50,16 @@ describe('a GraphQL query in its editor', () => {
     const seen = tokens('{ a(note: """one {\ntwo } \\""" three""") { id } }');
     expect(seen.filter((t) => t.startsWith('string:'))).toEqual(['string:"""one {', 'string:two } \\""" three"""']);
     expect(seen).toContain('propertyName:id');
+  });
+
+  it('indents by its brackets, and leaves a block string’s lines as they are', () => {
+    const doc = '{\n  a(note: """\n      kept\n  """) {\n    id\n  }\n}';
+    const state = EditorState.create({ doc, extensions: [graphqlLanguage()] });
+    ensureSyntaxTree(state, doc.length, 5000);
+    const at = (n: number) => getIndentation(state, state.doc.line(n).from);
+    expect(at(2)).toBe(2);
+    expect(at(3)).toBeNull();
+    expect(at(5)).toBe(4);
+    expect(at(7)).toBe(0);
   });
 });
