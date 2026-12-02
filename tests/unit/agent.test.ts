@@ -1066,6 +1066,8 @@ describe('opening entries, sections and editor views, and saving versions, from 
       expect(asksToOpenInEditor('Open Deployment and API endpoints')).toBe(true);
       expect(asksToOpenInEditor('Show me the environment variables')).toBe(true);
       expect(asksToOpenInEditor('Add a /api/lead endpoint')).toBe(false);
+      expect(asksToOpenInEditor('Declare CRM_KEY as an environment variable, then take me there')).toBe(true);
+      expect(asksToOpenInEditor('Change the footer to display deployment')).toBe(false);
       const off = await setup([() => [call('a', 'open_in_editor', { view: 'api_endpoints' })], () => finish('It needs Developer mode.')], { codeEnabled: false });
       await off.run('Take me to the API endpoints', { mode: 'ask' });
       expect(offered(off.adapter)).toContain('open_in_editor');

@@ -208,6 +208,8 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
   const dir = session.dir;
   /** What the run did, in the card's words, by file or variable: the first word of a file's stays (made, then changed, is made). */
   const done = new Map<string, string>();
+  /** Whether each file the run touched was there before the run touched it, so the card says what it did overall. */
+  const existed = new Map<string, boolean>();
   const canceled = { ok: false as const, message: 'Canceled' };
 
   const apiEndpoints = async (): Promise<EndpointFile[]> => (await listEndpoints(dir)).filter((e) => isApiEndpointFile(e.file));
@@ -257,7 +259,9 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       if (signal.aborted) return canceled;
       const w = await session.writeRunFiles(runId, [{ path: file, expected: null, next: text }], deps.stillAllowed);
       if (!w.ok) return writeFailed(w);
-      done.set(file, `Made the ${route} endpoint (${file})`);
+      if (!existed.has(file)) existed.set(file, false);
+      // One the run deleted and made again was there all along: changed, if anything.
+      done.set(file, existed.get(file) ? `Changed the ${route} endpoint (${file})` : `Made the ${route} endpoint (${file})`);
       return { ok: true, hash: endpointHash(text), endpoint: { file, route, language, methods: endpointMethods(text) } };
     },
 
@@ -284,6 +288,7 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       const w = await session.writeRunFiles(runId, [{ path: file, expected: now, next: text }], deps.stillAllowed);
       if (!w.ok) return writeFailed(w);
       const route = endpointRoute(file);
+      if (!existed.has(file)) existed.set(file, true);
       if (!done.has(file)) done.set(file, `Changed the ${route} endpoint (${file})`);
       return { ok: true, hash: endpointHash(text), endpoint: { file, route, language: endpointLanguage(file), methods: endpointMethods(text) } };
     },
@@ -308,9 +313,10 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       const w = await session.writeRunFiles(runId, [{ path: file, expected: now, next: null }], deps.stillAllowed);
       if (!w.ok) return { ok: false, message: w.message, ...(w.conflict ? { conflict: true as const } : {}) };
       const route = endpointRoute(file);
+      if (!existed.has(file)) existed.set(file, true);
       // One this run made and then deleted leaves the site as it was: the card names neither.
-      if (done.get(file)?.startsWith('Made ')) done.delete(file);
-      else done.set(file, `Deleted the ${route} endpoint (${file})`);
+      if (existed.get(file)) done.set(file, `Deleted the ${route} endpoint (${file})`);
+      else done.delete(file);
       return { ok: true, file, route };
     },
 

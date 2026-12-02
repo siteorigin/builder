@@ -466,6 +466,8 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
   // Each read or change of the environment in turn: only the latest one's answer is shown, so a slow first read can
   // never take back a variable declared since, nor bring back the mark on an endpoint that imports it (#3050).
   const asked = useRef(0);
+  // A change or reload of the author's under way: its own answer is the fresh one, so Chat's read gives way to it.
+  const writing = useRef(0);
   useEffect(() => {
     const read = () => {
       const at = opening;
@@ -475,23 +477,32 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
         .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
         .then((r) => {
           if (current.current !== at || asked.current !== n) return;
-          if (r.ok) setEnv(r.environment);
-          else setError(r.message);
+          if (r.ok) {
+            setEnv(r.environment);
+            setError(null);
+          } else setError(r.message);
         });
     };
     read();
     // Read again as Chat brings the author here (#3062): a variable the AI declared since shows, to be given its value.
-    window.addEventListener(ENDPOINTS_SHOWN, read);
-    return () => window.removeEventListener(ENDPOINTS_SHOWN, read);
+    const shown = () => {
+      if (!writing.current) read();
+    };
+    window.addEventListener(ENDPOINTS_SHOWN, shown);
+    return () => window.removeEventListener(ENDPOINTS_SHOWN, shown);
   }, [opening]);
   const reload = async () => {
     setBusy(true);
     const at = opening;
     const n = ++asked.current;
+    writing.current++;
     const r = await api.project
       .reloadEndpointEnvironment(at)
       .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        writing.current--;
+        setBusy(false);
+      });
     if (current.current !== at) return;
     if (r.ok) {
       if (asked.current === n) setEnv(r.environment);
@@ -502,10 +513,14 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
     setBusy(true);
     const at = opening;
     const n = ++asked.current;
+    writing.current++;
     const r = await api.project
       .changeEndpointVariable(c, at)
       .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        writing.current--;
+        setBusy(false);
+      });
     if (current.current !== at) return false;
     if (!r.ok) {
       setError(r.message);

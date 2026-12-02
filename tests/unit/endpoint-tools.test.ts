@@ -17,7 +17,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { createAgentEndpoints } from '../../src/main/project/agent-endpoints';
 import { Orchestrator } from '@agent/orchestrator';
 import { asksForEndpoint, toolsForRun } from '@agent/tools';
-import { CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_ARGS, saveQuestion, UPDATE_ENDPOINT_ARGS } from '@agent/endpoint-tools';
+import { CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_ARGS, deleteDetail, MAX_REVIEW_CHARS, saveQuestion, UPDATE_ENDPOINT_ARGS } from '@agent/endpoint-tools';
 import { endpointGuidance } from '@agent/orchestrator';
 import { endpointSyntax } from '../../src/main/project/agent-endpoints';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
@@ -458,6 +458,36 @@ describe('the endpoint tools’ host', () => {
     expect(await h.save('src/routes/api/search/+server.js', 'export const GET = () => 1;', now.ok ? now.hash : '')).toMatchObject({ ok: true, endpoint: { route: '/api/search', methods: ['GET'] } });
     expect(readFileSync(join(dir, 'src/routes/api/search/+server.js'), 'utf8')).toBe('export const GET = () => 1;');
     expect(h.changes()).toEqual(['Changed the /api/search endpoint (src/routes/api/search/+server.js)']);
+  });
+
+  it('deletes from its own hash, and lists what the run did overall: nothing for one made then deleted (#3062)', async () => {
+    const { dir, h } = await host();
+    const SEARCH = 'src/routes/api/search/+server.js';
+    put(dir, SEARCH, 'export const GET = () => {};');
+    const read = await h.read(SEARCH);
+    expect(await h.remove(SEARCH, 'f'.repeat(64))).toMatchObject({ ok: false, conflict: true });
+    expect(await h.remove('src/routes/feed/+server.ts', read.ok ? read.hash : '')).toMatchObject({ ok: false });
+    expect(await h.remove(SEARCH, read.ok ? read.hash : '')).toEqual({ ok: true, file: SEARCH, route: '/api/search' });
+    expect(existsSync(join(dir, SEARCH))).toBe(false);
+    expect(h.changes()).toEqual([`Deleted the /api/search endpoint (${SEARCH})`]);
+    // Made again in the same run, then deleted again: the run started with it and ends without it.
+    const again = await h.create('/api/search', 'js', 'export const GET = () => 2;');
+    expect(again.ok).toBe(true);
+    expect(h.changes()).toEqual([`Changed the /api/search endpoint (${SEARCH})`]);
+    expect(await h.remove(SEARCH, again.ok ? again.hash : '')).toMatchObject({ ok: true });
+    expect(h.changes()).toEqual([`Deleted the /api/search endpoint (${SEARCH})`]);
+    // One the run made and deleted leaves nothing to list.
+    const made = await h.create('/api/quote', 'js', 'export const GET = () => {};');
+    expect(await h.remove('src/routes/api/quote/+server.js', made.ok ? made.hash : '')).toMatchObject({ ok: true });
+    expect(h.changes()).toEqual([`Deleted the /api/search endpoint (${SEARCH})`]);
+  });
+
+  it('shows the code of an endpoint about to be deleted, a very long line cut so the rest still shows (#3062)', () => {
+    const detail = deleteDetail(LEAD, `${'x'.repeat(70_000)}\nexport const GET = () => {};\n`);
+    expect(detail.length).toBeLessThan(MAX_REVIEW_CHARS);
+    expect(detail).toContain(`${LEAD}, 2 lines:`);
+    expect(detail).toContain('- export const GET = () => {};');
+    expect(detail).toContain('…');
   });
 
   it('declares names once, restarting the preview, and leaves the developer’s own declarations', async () => {

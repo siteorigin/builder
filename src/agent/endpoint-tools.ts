@@ -241,9 +241,16 @@ export function deleteQuestion(path: string, route: string): string {
   return `Delete the endpoint ${route} (${path}), as the AI asks? It stops answering in the preview and is left out of the next export; folders under src/routes/api it leaves empty are deleted with it. Undo puts it back. Its code is below.`;
 }
 
+/** The most of one line of an endpoint about to be deleted shown under its question, in characters. */
+const DELETE_LINE_CHARS = 2000;
+
 /** What the author is shown of an endpoint about to be deleted, under its question: its file, and as much of its code as one question holds. */
 export function deleteDetail(path: string, text: string): string {
-  const code = text.replace(/\n$/, '').split('\n').map((l) => `- ${l}`);
+  // A very long line (minified code) is cut, so the lines around it still show.
+  const code = text
+    .replace(/\n$/, '')
+    .split('\n')
+    .map((l) => `- ${l.length > DELETE_LINE_CHARS ? `${l.slice(0, DELETE_LINE_CHARS)}…` : l}`);
   const head = `${path}, ${lines(text)} line${lines(text) === 1 ? '' : 's'}:`;
   let shown = whole([head, ...code]);
   if (shown.length <= MAX_REVIEW_CHARS) return shown;

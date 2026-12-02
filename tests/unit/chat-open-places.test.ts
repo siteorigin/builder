@@ -87,8 +87,10 @@ describe('places Chat opens in the editor (#1937)', () => {
 
   it('opens API endpoints at their variables only with Developer mode on, never for a guest, read again first (#3062)', async () => {
     const said: string[] = [];
-    const was = window.dispatchEvent;
-    window.dispatchEvent = (e: Event) => (said.push(e.type), true);
+    // The window stubbed above: what the editor says on it as Chat opens API endpoints.
+    const win = (globalThis as unknown as { window: { dispatchEvent: (e: { type: string }) => boolean } }).window;
+    const was = win.dispatchEvent;
+    win.dispatchEvent = (e) => (said.push(e.type), true);
     try {
       openFromChat({ kind: 'view', view: 'api_endpoints' }, () => true);
       await settle();
@@ -103,7 +105,7 @@ describe('places Chat opens in the editor (#1937)', () => {
       await vi.waitFor(() => expect(store.getState()).toMatchObject({ leftTab: 'site', siteSettingsGroup: 'deployment' }));
       expect(said).toEqual(['siteorigin:endpoints-shown']);
     } finally {
-      window.dispatchEvent = was;
+      win.dispatchEvent = was;
     }
   });
 
