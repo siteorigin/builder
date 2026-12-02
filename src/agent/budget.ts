@@ -204,7 +204,10 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   if (item.name === 'map_website') {
     // A site's map (#3282), kept by the run: only a later result of the same view of it, from the same offset, stands in.
     const exclude = Array.isArray(args.exclude) ? [...args.exclude].map(String).sort() : [];
-    return { ...base, target: `map:${JSON.stringify([String(body?.origin ?? args.url ?? ''), exclude, Number(args.limit ?? 0), Number(body?.offset ?? args.offset ?? 0)])}` };
+    const from = Number(body?.offset ?? args.offset ?? 0);
+    const rows = Array.isArray(body?.pages) ? body.pages.length : 0;
+    // The pages it showed: only a later result that shows at least those stands in for it.
+    return { ...base, target: `map:${JSON.stringify([String(body?.origin ?? args.url ?? ''), exclude, Number(args.limit ?? 0), from])}`, range: [from, from + rows] };
   }
   if (item.name === 'audit_performance') {
     // The page it was narrowed to, the part it showed, and the measurement it read: a newer export is a new read.
@@ -231,7 +234,7 @@ function replaces(newer: ReadInfo, older: ReadInfo): boolean {
   if (newer.name === 'inspect_layout' && newer.scope !== undefined) return newer.scope === older.scope;
   // A part of an attached file is replaced only by one that returned all of its characters.
   if (newer.name === 'read_attached_file') return !newer.partial && newer.range![0] <= older.range![0] && newer.range![1] >= older.range![1];
-  if (newer.name === 'fetch_web_page' && newer.range && older.range) return !newer.partial && newer.range[0] <= older.range[0] && newer.range[1] >= older.range[1];
+  if ((newer.name === 'fetch_web_page' || newer.name === 'map_website') && newer.range && older.range) return !newer.partial && newer.range[0] <= older.range[0] && newer.range[1] >= older.range[1];
   // Only a complete read is known to show every line it covers.
   if (newer.name === 'read_source') return !newer.partial && newer.lines![0] <= older.lines![0] && newer.lines![1] >= older.lines![1];
   return true;

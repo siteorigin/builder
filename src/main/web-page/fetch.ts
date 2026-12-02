@@ -218,7 +218,8 @@ export async function fetchPage(address: string, opts: FetchPageOptions = {}): P
     const mime = contentType.split(';')[0].trim().toLowerCase();
     const sitemap = opts.kind === 'sitemap';
     const html = !sitemap && (mime === '' || mime === 'text/html' || mime === 'application/xhtml+xml');
-    if (sitemap ? mime && !SITEMAP_TYPES.test(mime) && !/^text\/(?:plain|html)$|^application\/xhtml\+xml$/.test(mime) : !html && mime !== 'text/plain' && mime !== 'text/markdown') throw new WebPageError('failed', `That address is not a web page: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}. Only HTML and plain text can be read.`);
+    if (sitemap && mime && !SITEMAP_TYPES.test(mime) && !/^text\/(?:plain|html)$|^application\/xhtml\+xml$/.test(mime)) throw new WebPageError('failed', `It is not a sitemap: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}.`);
+    if (!sitemap && !html && mime !== 'text/plain' && mime !== 'text/markdown') throw new WebPageError('failed', `That address is not a web page: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}. Only HTML and plain text can be read.`);
     const sent = await readBody(res, max, signal);
     // A sitemap can be a gzip file of its own, whatever it was sent as: unpacked within the same limit.
     const bytes = sitemap && sent[0] === 0x1f && sent[1] === 0x8b ? gunzipped(sent, max) : sent;

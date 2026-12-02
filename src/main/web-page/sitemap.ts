@@ -69,6 +69,8 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
     home = await fetch(root.href, { ...opts, kind: 'page', signal, redirect: (from, to) => (sameSite(from, to) ? null : `The site’s home page redirects to another site or an unencrypted address, which was not read: ${to.origin.slice(0, 200)}. Ask the author for the address if that is the site they mean.`) });
   } catch (e) {
     if (opts.signal.aborted) throw new WebPageError('cancelled', 'Canceled');
+    // The map's own deadline is not the run being stopped.
+    if (deadline.aborted) throw new WebPageError('failed', 'The site took too long to answer. Try again later.');
     if (e instanceof WebPageError) throw e;
     throw new WebPageError('failed', 'The site could not be read.');
   }
@@ -81,7 +83,8 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
   const add = (href: string, source: SiteMapPage['source'], title?: string): void => {
     if (!URL.canParse(href)) return;
     const u = new URL(href);
-    if (!/^https?:$/.test(u.protocol)) return;
+    // An address that signs in is never read, so it is no page a map can offer.
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password) return;
     if (!sameOrigin(u)) return void offSite++;
     u.hash = '';
     if (pages.has(u.href)) return;
@@ -111,7 +114,8 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
   const seen = new Set<string>();
   let reads = 0;
   let sitemapPages = 0;
-  const walk = async (start: URL[]) => {
+  /** `listed`: sitemaps the site names, whose failure leaves the map short; the usual addresses are only tried. */
+  const walk = async (start: URL[], listed: boolean) => {
     const queue = start.map((u) => ({ u, depth: 0 }));
     for (let next = queue.shift(); next; next = queue.shift()) {
       const { u, depth } = next;
@@ -123,16 +127,14 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
         break;
       }
       reads++;
+      const failures = failed.length;
       const got = await read(u, 'sitemap', stay);
-      if (!got) continue;
-      seen.add(new URL(got.url).href);
-      if (got.status >= 400) {
-        failed.push({ url: u.href, reason: `It answered ${got.status}.` });
-        continue;
-      }
-      const map = parseSitemap(got.body);
-      if (map.kind === 'none') {
-        failed.push({ url: u.href, reason: 'It is not a sitemap.' });
+      const map = got && got.status < 400 ? parseSitemap(got.body) : null;
+      if (got) seen.add(new URL(got.url).href);
+      if (got && !map) failed.push({ url: u.href, reason: `It answered ${got.status}.` });
+      else if (map?.kind === 'none') failed.push({ url: u.href, reason: 'It is not a sitemap.' });
+      if (!map || map.kind === 'none') {
+        if ((listed || depth) && failed.length > failures) reasons.add('A sitemap the site lists could not be read.');
         continue;
       }
       sitemaps.push(got.url);
@@ -145,18 +147,20 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
       }
       for (const loc of map.locs) {
         const child = URL.canParse(loc) ? new URL(loc) : null;
-        if (!child || !sameOrigin(child)) offSite++;
+        if (!child || !sameOrigin(child) || child.username || child.password) offSite++;
         else if (depth + 1 > MAX_DEPTH) reasons.add('A sitemap index nests deeper than a map reads.');
         else if (queue.length < MAX_SITEMAPS * 4) queue.push({ u: child, depth: depth + 1 });
         else reasons.add(`The site lists more sitemaps than the ${MAX_SITEMAPS} a map reads.`);
       }
     }
   };
-  await walk(listed);
+  await walk(listed, true);
   // Without a sitemap its robots.txt names, or one that could be read, where sites usually keep one.
-  for (const p of USUAL) if (!sitemaps.length) await walk([new URL(p, origin)]);
+  for (const p of USUAL) if (!sitemaps.length) await walk([new URL(p, origin)], false);
   // Without any pages from a sitemap, the home page's other links stand in.
   if (!sitemapPages) for (const l of page?.links ?? []) if (/^https?:/.test(l.href) && !FILE.test(new URL(l.href).pathname)) add(l.href, 'link', l.text);
+  // A home page that answered with an error, and no sitemap to stand in: nothing to map yet, and worth asking again.
+  if (home.status >= 400 && !sitemapPages) throw new WebPageError('failed', `The site’s home page answered ${home.status}, and no sitemap could be read. Try again later.`);
   if (full) reasons.add(`The site has more than the ${MAX_MAPPED} pages a map keeps.`);
   return { origin, title: page?.title ?? '', pages: [...pages.values()], sitemaps, failed: failed.slice(0, 20), offSite, partial: reasons.size ? [...reasons].join(' ') : null };
 }

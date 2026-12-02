@@ -56,17 +56,20 @@ const decoded = (path: string): string => {
   }
 };
 
-/** An exclusion as the path it leaves out, without a closing slash or wildcard: "/forums/*" and "https://acme.com/forums/" are "/forums". */
-function prefixOf(raw: string): string {
+/** A path's segments, split at its own slashes before each is read, so an escaped slash ("%2F") stays inside its segment. */
+const segmentsOf = (path: string): string[] => path.split('/').filter(Boolean).map(decoded);
+
+/** An exclusion as the segments it leaves out, without a wildcard: "/forums/*", "forums" and "https://acme.com/forums/" are ["forums"]. */
+function prefixOf(raw: string): string[] {
   const t = raw.trim();
   const path = /^https?:\/\//i.test(t) && URL.canParse(t) ? new URL(t).pathname : t.split(/[?#]/)[0];
-  return decoded(`/${path.replace(/^\/+/, '')}`).replace(/\*+$/, '').replace(/\/+$/, '');
+  return segmentsOf(path.replace(/\*+$/, ''));
 }
 
 /** Whether `path` is the excluded one or under it, a whole path segment at a time: "/forum" leaves "/forums" alone. */
-const under = (path: string, prefix: string): boolean => {
-  const p = decoded(path.split('?')[0]);
-  return !prefix || p === prefix || p.startsWith(`${prefix}/`);
+const under = (path: string, prefix: string[]): boolean => {
+  const p = segmentsOf(path.split('?')[0]);
+  return prefix.every((s, i) => p[i] === s);
 };
 
 /** A page's section: its first path segment, or "/" for a page at the top of the site. */
@@ -89,6 +92,12 @@ function size(v: unknown): number {
   return n;
 }
 const clip = (s: string, max: number): string => (s.length <= max ? s : `${s.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`);
+/** `s` cut to `max` characters, and to what fits in `room`. */
+function clipTo(s: string, max: number, room: number): string {
+  let out = clip(s, max);
+  while (size(out) > room && max > 20) out = clip(s, (max = Math.floor(max * 0.8)));
+  return out;
+}
 
 /** What a run maps, and the room the next result has in this step, shared with the pages it reads. */
 export interface SiteMapReads {
@@ -114,7 +123,7 @@ export async function runMapWebsite(a: z.infer<typeof MAP_WEBSITE_ARGS>, host: S
 
 /** What of a mapped site fits in `room`, for these arguments, and the addresses it shows. */
 export function summarize(site: MappedSite, a: Pick<z.infer<typeof MAP_WEBSITE_ARGS>, 'exclude' | 'limit' | 'offset'>, room: number): { content: Record<string, unknown>; shown: string[] } {
-  const prefixes = [...new Set((a.exclude ?? []).map(prefixOf))];
+  const prefixes = [...new Map((a.exclude ?? []).map((x) => prefixOf(x)).map((p) => [JSON.stringify(p), p])).values()];
   const eligible = site.pages.filter((p) => !prefixes.some((x) => under(p.path, x)));
   const limit = a.limit ?? DEFAULT_MAP_LIMIT;
   const kept = eligible.slice(0, limit);
@@ -123,9 +132,9 @@ export function summarize(site: MappedSite, a: Pick<z.infer<typeof MAP_WEBSITE_A
   const head: Record<string, unknown> = {
     note: NOTE,
     origin: site.origin,
-    ...(site.title && !offset ? { title: clip(site.title, 200) } : {}),
+    ...(site.title && !offset ? { title: clipTo(site.title, 200, room * 0.08) } : {}),
     total: eligible.length,
-    ...(site.partial ? { atLeast: true, partial: clip(site.partial, 400) } : {}),
+    ...(site.partial ? { atLeast: true, partial: clipTo(site.partial, 400, room * 0.12) } : {}),
     ...(prefixes.length ? { excluded: site.pages.length - eligible.length } : {}),
     ...(kept.length < eligible.length ? { beyondLimit: eligible.length - kept.length } : {})
   };
@@ -135,7 +144,10 @@ export function summarize(site: MappedSite, a: Pick<z.infer<typeof MAP_WEBSITE_A
     head.sources = sources;
     head.sitemapsRead = site.sitemaps.length;
     if (!site.sitemaps.length) head.noSitemap = 'No sitemap could be read: the pages are the home page’s links.';
-    if (site.failed.length) head.sitemapsFailed = site.failed.slice(0, 3).map((f) => ({ url: clip(f.url, 200), reason: clip(f.reason, 160) }));
+    // Those that fit in a tenth of the room: they only say why the map may be short.
+    let failedRoom = room * 0.1;
+    const failed = site.failed.slice(0, 3).map((f) => ({ url: clip(f.url, 200), reason: clip(f.reason, 160) })).filter((f) => (failedRoom -= size(f) + 1) >= 0);
+    if (failed.length) head.sitemapsFailed = failed;
     if (site.offSite) head.offSiteIgnored = site.offSite;
     // Sections by size, each with a few of its pages: what a whole site has at a glance, within a third of the room.
     const sections = new Map<string, SiteMapPage[]>();
@@ -149,11 +161,12 @@ export function summarize(site: MappedSite, a: Pick<z.infer<typeof MAP_WEBSITE_A
     const groups: Array<{ prefix: string; count: number; sample: string[] }> = [];
     let used = 2;
     for (const [prefix, list] of ranked) {
-      const group = { prefix: clip(prefix, 120), count: list.length, sample: list.slice(0, 3).map((p) => clip(p.path, 160)) };
-      if (used + size(group) + 1 > room / 3) break;
+      // Fewer samples before none, and a section too large for what is left never keeps out a smaller one after it.
+      const group = [3, 1, 0].map((n) => ({ prefix: clip(prefix, 120), count: list.length, sample: list.slice(0, n).map((p) => clip(p.path, 160)) })).find((g) => used + size(g) + 1 <= room / 3);
+      if (!group) continue;
       used += size(group) + 1;
       groups.push(group);
-      shown.push(...list.slice(0, 3).filter((p) => p.path.length <= 160).map((p) => p.url));
+      shown.push(...list.slice(0, group.sample.length).filter((p) => p.path.length <= 160).map((p) => p.url));
     }
     head.sections = groups;
     if (groups.length < ranked.length) head.sectionsOmitted = ranked.length - groups.length;
@@ -164,11 +177,15 @@ export function summarize(site: MappedSite, a: Pick<z.infer<typeof MAP_WEBSITE_A
   let at = offset;
   while (at < kept.length) {
     const p = kept[at];
-    const row: Record<string, string> = { path: clip(p.path, 600), ...(p.title ? { title: clip(p.title, 120) } : {}), source: p.source };
-    if (pages.length && used + size(row) + 1 > room) break;
+    let row: Record<string, string> = { path: clip(p.path, 600), ...(p.title ? { title: clip(p.title, 120) } : {}), source: p.source };
+    if (used + size(row) + 1 > room) {
+      if (pages.length) break;
+      // The first is always shown, so reading on always moves: without its title, and its path cut to what is left.
+      row = { path: clipTo(p.path, 600, Math.max(40, room - used - 40)), source: p.source };
+    }
     used += size(row) + 1;
     pages.push(row);
-    if (p.path.length <= 600) shown.push(p.url);
+    if (row.path === p.path) shown.push(p.url);
     at++;
   }
   return { content: { ...head, offset, pages, nextOffset: at < kept.length ? at : null }, shown };

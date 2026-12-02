@@ -180,6 +180,40 @@ describe('mapping a site', () => {
     host.grant(['http://acme.com/shown', 'http://acme.com/made-up']);
     expect(await host.read('http://acme.com/shown')).toMatchObject({ ok: true, page: { headings: [{ text: 'Shown' }] } });
     expect(await host.read('http://acme.com/made-up')).toMatchObject({ ok: false, kind: 'refused' });
+    // A page it mapped but no result showed.
+    expect(await host.read('http://acme.com/hidden')).toMatchObject({ ok: false, kind: 'refused' });
+  });
+});
+
+describe('a map that falls short', () => {
+  it('says so when a sitemap the site lists cannot be read, and leaves out an address that signs in', async () => {
+    const env = await sites({
+      'acme.com/': HOME,
+      'acme.com/robots.txt': { type: 'text/plain', body: 'Sitemap: http://acme.com/index.xml' },
+      'acme.com/index.xml': index('http://acme.com/a.xml', 'http://acme.com/b.xml'),
+      'acme.com/a.xml': urlset('http://acme.com/one', 'http://user:pw@acme.com/two'),
+      'acme.com/b.xml': { status: 503, body: 'Busy' }
+    });
+    const site = mapped(await env.host('Map http://acme.com').map('http://acme.com/'));
+    expect(site.partial).toMatch(/A sitemap the site lists could not be read/);
+    expect(site.pages.map((p) => p.path)).toEqual(['/', '/about', '/blog/', '/one']);
+  });
+
+  it('keeps nothing of a site whose home page fails without a sitemap, so it can be asked again', async () => {
+    let up = false;
+    const env = await sites({ 'acme.com/': () => (up ? HOME : { status: 503, body: 'Down' }) });
+    const host = env.host('Map http://acme.com');
+    expect(await host.map('http://acme.com/')).toMatchObject({ ok: false, kind: 'failed', message: expect.stringMatching(/answered 503/) });
+    up = true;
+    expect(mapped(await host.map('http://acme.com/')).pages.map((p) => p.path)).toEqual(['/', '/about', '/blog/', '/contact']);
+  });
+
+  it('gives the map’s own deadline on its home page as a failure, not a stop', async () => {
+    const env = await sites({ 'acme.com/': () => ({ body: '' }) });
+    const slow = createWebPageHost(new AbortController().signal, { port: (servers[0].address() as AddressInfo).port, lookup: async () => new Promise(() => undefined), isPublic: () => true, mapMs: 50 });
+    slow.name('http://acme.com');
+    expect(await slow.map('http://acme.com/')).toMatchObject({ ok: false, kind: 'failed', message: expect.stringMatching(/too long/) });
+    expect(env.asked).toEqual([]);
   });
 });
 

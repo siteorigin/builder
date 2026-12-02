@@ -373,6 +373,19 @@ describe('a page a part at a time', () => {
     expect(reads([{ url: 'https://a.com/:text' }, a(0, 100), other, { url: 'https://c.com/' }])).toHaveLength(4);
   });
 
+  it('lets a later look at a site’s map stand in only for one that showed no more of its pages', () => {
+    const maps = (rows: number[]) => {
+      const items: CanonicalItem[] = [{ kind: 'user', text: 'Rebuild it' }, ...rows.flatMap((n, i): CanonicalItem[] => [
+        { kind: 'assistant', text: '', toolCalls: [{ id: `m${i}`, name: 'map_website', arguments: JSON.stringify({ url: 'https://a.com/' }) }] } as CanonicalItem,
+        { kind: 'tool_result', callId: `m${i}`, name: 'map_website', content: JSON.stringify({ ok: true, revision: 1, origin: 'https://a.com', offset: 0, pages: Array.from({ length: n }, (_, k) => ({ path: `/p${k}-${'x'.repeat(120)}`, source: 'sitemap' })) }) } as CanonicalItem
+      ]), { kind: 'assistant', text: '', toolCalls: [{ id: 'o', name: 'fetch_web_page', arguments: '{"url":"https://b.com/"}' }] } as CanonicalItem, { kind: 'tool_result', callId: 'o', name: 'fetch_web_page', content: JSON.stringify({ ok: true, url: 'https://b.com/', text: 'word '.repeat(4000) }) } as CanonicalItem];
+      applyContextBudget(items, { system: 'x', tools: [], capabilities: { contextWindowTokens: 17000, maxOutputTokens: 2000 }, isMutation: () => false, revision: 1 } as unknown as Parameters<typeof applyContextBudget>[1]);
+      return items.flatMap((i) => (i.kind === 'tool_result' && i.name === 'map_website' ? [!!JSON.parse(i.content).superseded] : []));
+    };
+    expect(maps([80, 10])).toEqual([false, false]);
+    expect(maps([10, 80])).toEqual([true, false]);
+  });
+
   it('counts scripts a model reads a character at a time for more, and starts each step afresh', async () => {
     const latin = await read({ url: 'https://acme.com', part: 'text' }, host(8000, { text: 'a'.repeat(50_000) }));
     const cjk = await read({ url: 'https://acme.com', part: 'text' }, host(8000, { text: '界'.repeat(50_000) }));

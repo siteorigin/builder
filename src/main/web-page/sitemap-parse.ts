@@ -48,18 +48,20 @@ export function parseSitemap(body: string, max = MAX_SITEMAP_LOCS): SitemapConte
       }
       locs.push(t);
     }
-    return { kind: 'pages', locs, cutShort };
+    // Text without a single address (a message saying the file is unavailable) is no sitemap.
+    return { kind: locs.length ? 'pages' : 'none', locs, cutShort };
   }
   // Comments and declarations hold no element; CDATA is kept, as a <loc> can be written in one.
   const text = xml.replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/<\?[\s\S]*?(?:\?>|$)/g, '').replace(/<!DOCTYPE[^>]*>/gi, '');
   // The root element says which kind it is, and its prefix (if the sitemap's own namespace has one) is the one <loc> has.
-  const root = /<\s*(?:([\w.-]+):)?(sitemapindex|urlset)\b/i.exec(text);
+  const root = /^\s*<\s*(?:([\w.-]+):)?(sitemapindex|urlset)\b/i.exec(text);
   if (!root) return { kind: 'none', locs: [], cutShort: false };
   const kind = root[2].toLowerCase() === 'sitemapindex' ? 'index' : 'pages';
   const prefix = root[1] ? `${root[1]}:` : '';
   const name = `${prefix}loc`.replace(/[.-]/g, '\\$&');
   // One pass over the opening and closing <loc> tags alike, so a file of tags that never close is read in linear time.
-  const tags = new RegExp(`<(/?)${name}(?:\\s[^>]*)?>`, 'gi');
+  // Attributes are read a bounded way, so a tag that never closes cannot send each match on to the end of the file.
+  const tags = new RegExp(`<(/?)${name}(?:\\s[^<>]{0,500})?>`, 'gi');
   const locs: string[] = [];
   let cutShort = false;
   let from = -1;

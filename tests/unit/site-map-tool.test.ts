@@ -1,19 +1,22 @@
 /** What of a mapped site a map_website result shows (#3282): sections first, then pages a part at a time, within its room. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { runMapWebsite, summarize, type MappedSite, type SiteMapPage, type SiteMapReads } from '@agent/site-map-tool';
 
 const page = (path: string, source: SiteMapPage['source'] = 'sitemap', title?: string): SiteMapPage => ({ url: `https://acme.com${path}`, path, source, ...(title ? { title } : {}) });
 const siteOf = (pages: SiteMapPage[], over: Partial<MappedSite> = {}): MappedSite => ({ origin: 'https://acme.com', title: 'Acme', pages, sitemaps: ['https://acme.com/sitemap.xml'], failed: [], offSite: 0, partial: null, ...over });
 const paths = (content: Record<string, unknown>) => (content.pages as Array<{ path: string }>).map((p) => p.path);
-const size = (v: unknown) => JSON.stringify(v).length;
+/** Room as a result takes it: characters, with those of scripts a model reads a token or more each counted as four. */
+const size = (v: unknown) => [...JSON.stringify(v)].reduce((n, c) => n + (c.charCodeAt(0) >= 0x2e80 ? 4 : c.charCodeAt(0) >= 0x80 ? 2 : 1), 0);
 
 describe('leaving sections out', () => {
-  const site = siteOf([page('/'), page('/forum'), page('/forum/topic-1'), page('/forums/x'), page('/forum-news'), page('/th%72ead/9'), page('/thread'), page('/about?forum=1')]);
+  const site = siteOf([page('/'), page('/forum'), page('/forum/topic-1'), page('/forum?sort=new'), page('/forums/x'), page('/forum-news'), page('/th%72ead/9'), page('/thread'), page('/about?forum=1'), page('/forum%2Farchive')]);
 
   it('leaves out a path and what is under it, a whole segment at a time, however the prefix is written', () => {
     const { content } = summarize(site, { exclude: ['/forum'] }, 8000);
-    expect(paths(content)).toEqual(['/', '/forums/x', '/forum-news', '/th%72ead/9', '/thread', '/about?forum=1']);
-    expect(content).toMatchObject({ total: 6, excluded: 2 });
+    // An escaped slash belongs to its segment: "/forum%2Farchive" is a page of its own, not one under /forum.
+    expect(paths(content)).toEqual(['/', '/forums/x', '/forum-news', '/th%72ead/9', '/thread', '/about?forum=1', '/forum%2Farchive']);
+    expect(content).toMatchObject({ total: 7, excluded: 3 });
+    expect(paths(summarize(site, { exclude: ['/forum%2Farchive'] }, 8000).content)).toContain('/forum/topic-1');
     for (const exclude of [['/thread/'], ['/thread/*'], ['https://acme.com/thread/'], ['thread']]) expect(paths(summarize(site, { exclude }, 8000).content)).not.toContain('/thread');
     // An escaped path is the path it reads as.
     expect(paths(summarize(site, { exclude: ['/thread/'] }, 8000).content)).not.toContain('/th%72ead/9');
@@ -49,13 +52,27 @@ describe('a large site', () => {
     expect(seen).toEqual(pages.slice(0, 2000).map((p) => p.path));
   });
 
-  it('keeps wide titles and long paths to the room too, and always moves on', () => {
-    const wide = siteOf([page(`/${'长'.repeat(3000)}`, 'nav', '漢字'.repeat(500)), ...Array.from({ length: 50 }, (_, i) => page(`/p${i}`, 'nav', '漢字'.repeat(40)))]);
-    const first = summarize(wide, {}, 3000);
-    expect(paths(first.content)).toHaveLength(1);
-    expect(first.content.nextOffset).toBe(1);
-    // An address too long to show in full is never one fetch_web_page may read for it.
-    expect(first.shown).not.toContain(wide.pages[0].url);
+  it('keeps wide titles, long paths and reasons to the room too, and always moves on', () => {
+    const long = new URL(`https://acme.com/${'长'.repeat(80)}`).pathname;
+    const wide = siteOf([page(long, 'nav', '漢字'.repeat(500)), ...Array.from({ length: 50 }, (_, i) => page(`/p${i}`, 'nav', '漢字'.repeat(40)))], {
+      title: '題'.repeat(220),
+      partial: 'The map ran out of time before it read every sitemap. '.repeat(10),
+      failed: [1, 2, 3].map((n) => ({ url: `https://acme.com/${'s'.repeat(190)}${n}.xml`, reason: 'It answered 503. '.repeat(10) }))
+    });
+    for (const room of [1536, 3000]) {
+      const first = summarize(wide, {}, room);
+      expect(size(first.content)).toBeLessThanOrEqual(room);
+      const rows = paths(first.content).length;
+      expect(rows).toBeGreaterThanOrEqual(1);
+      expect(first.content.nextOffset).toBe(rows);
+      // An address too long to show in full is never one fetch_web_page may read for it.
+      expect(first.shown).not.toContain(wide.pages[0].url);
+    }
+  });
+
+  it('shows a smaller section rather than none when the largest is too wide for its share', () => {
+    const { content } = summarize(siteOf([...Array.from({ length: 5 }, (_, i) => page(`/docs/${'d'.repeat(150)}${i}`)), page('/'), page('/about')]), {}, 1536);
+    expect((content.sections as Array<{ prefix: string }>).map((g) => g.prefix)).toContain('/');
   });
 });
 
@@ -72,11 +89,14 @@ describe('map_website', () => {
     const out = await runMapWebsite({ url: 'https://acme.com/' }, r.host);
     expect(out).toMatchObject({ ok: true, content: { origin: 'https://acme.com', total: 3, nextOffset: null } });
     expect([...new Set(r.granted)].sort()).toEqual(['https://acme.com/', 'https://acme.com/a', 'https://acme.com/b']);
-    expect(r.took()).toBeGreaterThan(0);
+    expect(r.took()).toBe(size((out as { content: unknown }).content));
   });
 
   it('is busy once the step has read all the web it may, and refused where nothing may be read', async () => {
-    expect(await runMapWebsite({ url: 'https://acme.com/' }, reads(siteOf([]), 0).host)).toMatchObject({ ok: false, content: { error: { code: 'BUSY' } } });
+    const busy = reads(siteOf([]), 0);
+    const map = vi.spyOn(busy.host, 'map');
+    expect(await runMapWebsite({ url: 'https://acme.com/' }, busy.host)).toMatchObject({ ok: false, content: { error: { code: 'BUSY' } } });
+    expect(map).not.toHaveBeenCalled();
     expect(await runMapWebsite({ url: 'https://acme.com/' }, undefined)).toMatchObject({ ok: false, content: { error: { code: 'SCOPE_MISMATCH' } } });
     const refused: SiteMapReads = { map: async () => ({ ok: false, kind: 'refused', message: 'Private.' }), grant: () => undefined, room: () => 8000, took: () => undefined };
     expect(await runMapWebsite({ url: 'https://10.0.0.1/' }, refused)).toMatchObject({ ok: false, content: { error: { code: 'SCOPE_MISMATCH', message: 'Private.' } } });
