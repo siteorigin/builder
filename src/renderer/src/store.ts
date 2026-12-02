@@ -1980,9 +1980,11 @@ function inTurn<T>(opening: string, job: () => Promise<T>, unsent: UnsentText | 
 /** The revision this window's latest typed save made, by opening: a copy of the project behind it is read again. */
 const latestOwnSave = new Map<string, number>();
 
-/** The revision each field's latest typed save made, and the control it was typed in, by opening and field (see writeTyped),
- *  with what it left in the field when that can be told (savedFields). */
-const ownSaves = new Map<string, { revision: number; text: string | null; control?: object; left: unknown[] | null }>();
+/** The revision each field's latest typed save made, and the control it was typed in, by opening and field (see writeTyped). */
+const ownSaves = new Map<string, { revision: number; text: string | null; control?: object }>();
+/** The latest typed save of this window's own, with the project as it was written to (sent on its revision): what it left
+ *  in its field is read from that only when a later edit of the field needs it (savedFields). Only the latest is kept. */
+let lastTypedSave: { field: string; revision: number; from: ProjectState; operations: EditOperation[] } | null = null;
 /** Tentative typed saves on their way (sent as the author paused), by opening and field, with the control each was typed
  *  in: one this window may already show the result of before its answer comes (see writeTyped). */
 const ownSending = new Map<string, Set<{ sent: Promise<unknown>; control?: object }>>();
@@ -2012,13 +2014,16 @@ function ownSince(opening: string, from: number, to: number): boolean {
 const sameFields = (current: unknown[], saved: unknown[] | null) => !!saved && saved.length === current.length && current.every((v, i) => sameValue(v, saved[i]));
 
 /**
- * What a typed save of this window's own left in the fields it wrote: read from the project it was written to (`from`,
- * as it was at the revision the save was sent on) with its operations applied, as main applies them. Null when that
- * cannot be told: a later edit of the field is then never taken as written over only the author's own.
+ * What the latest typed save of this window's own (lastTypedSave) left in the fields `operations` write, when it is the
+ * save of that field that made `revision`: read from the project it was written to with its operations applied, as main
+ * applies them. Null when that cannot be told: a later edit of the field is then never taken as written over only the
+ * author's own.
  */
-function savedFields(from: ProjectState, operations: EditOperation[]): unknown[] | null {
+function savedFields(field: string, revision: number, operations: EditOperation[]): unknown[] | null {
+  const save = lastTypedSave;
+  if (!save || save.field !== field || save.revision !== revision) return null;
   try {
-    const reads = readFields(applyOperations(from, operations).state, operations);
+    const reads = readFields(applyOperations(save.from, save.operations).state, operations);
     return reads && reads.every((r) => r.found) ? reads.map((r) => (r.found ? r.value : undefined)) : null;
   } catch {
     return null;
@@ -2092,7 +2097,7 @@ async function writeTyped(
       const ownOnly =
         own !== undefined &&
         ((own === base.revision + 1 && own === snap.revision) ||
-          (check.kind === 'changed' && own > base.revision && own <= snap.revision && ownSince(base.workspaceKey, base.revision, snap.revision) && sameFields(current, save!.left)));
+          (check.kind === 'changed' && own > base.revision && own <= snap.revision && ownSince(base.workspaceKey, base.revision, snap.revision) && sameFields(current, savedFields(field, own, operations))));
       // Tab can start the next cell before this window hears that it saved the row's first cell.
       const rowName = check.kind === 'changed' ? tableRowNameEdit(operations, before, current) : null;
       const rowNameSave = rowName ? ownSaves.get(fieldOf(base.workspaceKey, [rowName])) : undefined;
@@ -2147,8 +2152,9 @@ async function writeTyped(
     if (r.ok) {
       const [op] = operations;
       const text = operations.length === 1 && op.type === 'instance.editTable' && op.action === 'setCell' ? typed.text : null;
-      // What it left is read only for a save sent on `snap`'s own revision (never one of the caller's).
-      ownSaves.set(field, { revision: r.revision, text, control: typed.control, left: expected === undefined ? savedFields(snap.state, operations) : null });
+      ownSaves.set(field, { revision: r.revision, text, control: typed.control });
+      // Read again only for a save sent on `snap`'s own revision (never one of the caller's).
+      lastTypedSave = expected === undefined ? { field, revision: r.revision, from: snap.state, operations } : null;
       latestOwnSave.set(base.workspaceKey, Math.max(r.revision, latestOwnSave.get(base.workspaceKey) ?? -1));
       recordOwnRevision(base.workspaceKey, r.revision);
       settled();
@@ -2653,7 +2659,8 @@ async function checkAndApply(c: CheckedCommit, operations: EditOperation[], labe
     // Nothing is written to refuse a check made on a copy that is behind, so it is made on the project's own.
     if (!refusal && c.checkOnly && fresh) return { kind: 'unchanged', where };
     if (!refusal && !c.checkOnly) {
-      const r = await sendEdit({ operations, expectedRevision: snap.revision }, { label, ...history, opening: base.workspaceKey }).catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED' as const, message: errorText(e) } }));
+      // Sent with what was typed for it, which a live session's host ending meanwhile offers back (see sendTyped).
+      const r = await sendEdit({ operations, expectedRevision: snap.revision }, { label, ...history, opening: base.workspaceKey }, c.unsent?.text).catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED' as const, message: errorText(e) } }));
       if (r.ok) {
         // The author's own save: a typed save in turn after it reads the project's own copy rather than spend a try.
         latestOwnSave.set(base.workspaceKey, Math.max(r.revision, latestOwnSave.get(base.workspaceKey) ?? -1));

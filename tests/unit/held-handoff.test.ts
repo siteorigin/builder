@@ -13,7 +13,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { written } from '../../src/main/project/save-error';
 import { saveStatusAnnouncement as saveAnnouncement } from '../../src/renderer/src/lib/announce';
 import { heldPrompt } from '../../src/renderer/src/lib/held';
-import { draftCount, readUnsent, settle } from '../../src/renderer/src/lib/pending';
+import { draftCount, readUnsent, settle, typedBeingSent } from '../../src/renderer/src/lib/pending';
 import { denyAccess } from './deny-access';
 import { renameLabels } from '../../src/renderer/src/lib/page-navigation';
 
@@ -1975,14 +1975,21 @@ describe('a post’s text saved while its fields save as the author pauses (#313
     expect(stored(session).excerpt).toBe('Written elsewhere');
   });
 
-  it('offers the text waiting its turn back as unsent, until it is on its way', async () => {
+  it('offers the text waiting its turn back as unsent, then hands it over with its save', async () => {
     const { session } = await post();
     const b = bridge();
     const was = b.apply;
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
+    // What each write is handed over with, for a live session's host to keep while it is on its way (sendTyped).
+    const handed: Array<string | null> = [];
+    const send = async (...a: unknown[]) => {
+      handed.push(typedBeingSent());
+      return was(...a);
+    };
     b.apply = async (...a: unknown[]) => {
-      b.apply = was;
+      b.apply = send;
+      handed.push(typedBeingSent());
       const r = await was(...a);
       await gate;
       return r;
@@ -1997,6 +2004,7 @@ describe('a post’s text saved while its fields save as the author pauses (#313
       b.apply = was;
     }
     expect(readUnsent()).toEqual([]);
+    expect(handed).toEqual(['A short look ahead', 'Opening day']);
     expect(stored(session).body).toEqual(body('Opening day'));
   });
 });
