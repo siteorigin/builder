@@ -597,6 +597,10 @@ export function PostsPanel() {
       addInput.current?.focus();
     });
   }, [request?.seq, listedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The date dialog goes with the collection it was opened for: with none shown, it is not kept to come back later.
+  useEffect(() => {
+    if (dating && !collection) setDating(null);
+  }, [dating, collection]);
   // Every grouping with terms to choose (categories, tags, the collection's own), each a group of the filter's options.
   const filterGroups = (collection ? postTaxonomies(collection) : []).map((g) => ({ ...g, terms: termsOf(collection, g.id) })).filter((g) => g.terms.length > 0);
   // A term renamed, deleted or undone away, or one of another collection, filters nothing.
@@ -1247,7 +1251,11 @@ export function PostsPanel() {
         if (plan.unchanged) return void (done = true);
         const r = await commitOps(plan.ops, `Change ${noun} date`, undefined, s.revision, { replanStale: true });
         if (!r) return;
-        if (!r.ok) continue;
+        if (!r.ok) {
+          // The renderer's copy of the project may trail the one that refused: planned again only once it has moved on.
+          for (let wait = 0; wait < 20 && getState().snapshot?.revision === s.revision; wait++) await new Promise((res) => setTimeout(res, 100));
+          continue;
+        }
         done = true;
         const fresh = postAt(getState().snapshot?.state ?? s.state, target);
         const ahead = fresh && fresh.draft === false && next > todayDate();
@@ -1257,6 +1265,13 @@ export function PostsPanel() {
       toast(`The project changed meanwhile, so the date was not changed. Try again.`, 'error');
     });
     return done;
+  };
+  /** The date dialog for one entry, with the date as it is stored now (a save the menu waited for has landed). */
+  const openDateDialog = (collectionId: string, entryId: string) => {
+    const s = getState().snapshot;
+    const e = s && !s.readOnly && !guestNow() && !isReadOnlyCollection(s.state.collections[collectionId]) ? postAt(s.state, { collectionId, entryId }) : undefined;
+    if (!e) return void toast(`The ${noun} can no longer have its date changed.`, 'error');
+    setDating({ collectionId, entryId, date: e.publishedAt ?? '' });
   };
   /** Whether a live session's shell is a guest now: the host's dates are not theirs to change. */
   const guestNow = () => shellRole(getState()) !== null;
@@ -1478,7 +1493,7 @@ export function PostsPanel() {
             // The entry opens in the writer and the chat becomes an edit of it alone, the message box ready.
             { label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void editWithAi(r.id) },
             { label: 'Duplicate as draft', icon: <Copy />, onSelect: () => void duplicate(r.id) },
-            { label: 'Change date…', icon: <CalendarDays />, onSelect: () => setDating({ collectionId: collection!.settings.id, entryId: r.id, date: postAt(state, { collectionId: collection!.settings.id, entryId: r.id })?.publishedAt ?? '' }) },
+            { label: 'Change date…', icon: <CalendarDays />, onSelect: () => openDateDialog(collection!.settings.id, r.id) },
             { separator: true },
             { label: `Delete ${noun}…`, icon: <Trash2 />, danger: true, onSelect: () => void remove(r.id) }
           ])
