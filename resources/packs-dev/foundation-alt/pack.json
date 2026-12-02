@@ -2801,6 +2801,93 @@
 				}
 			},
 			{
+				"id": "shop-product-grid-new",
+				"componentId": "shop.product-grid",
+				"keywords": [
+					"shop",
+					"shopify",
+					"products",
+					"grid",
+					"browse",
+					"catalogue",
+					"catalog"
+				],
+				"description": "A product grid, newest first. Choose a collection from the connected shop in the Inspector.",
+				"props": {
+					"heading": "Browse the shop",
+					"source": "collection",
+					"sort": "newest",
+					"pageSize": 12
+				}
+			},
+			{
+				"id": "shop-product-card-spotlight",
+				"componentId": "shop.product-card",
+				"keywords": [
+					"shopify",
+					"product",
+					"card",
+					"spotlight",
+					"featured"
+				],
+				"description": "A card for one product. Place the card, then choose the product in the Inspector.",
+				"props": {
+					"showVendor": true
+				}
+			},
+			{
+				"id": "shop-collection-grid-browse",
+				"componentId": "shop.collection-grid",
+				"keywords": [
+					"shop",
+					"shopify",
+					"collections",
+					"categories",
+					"browse"
+				],
+				"description": "Links to collections from the connected shop. Choose collections in the Inspector to show a particular selection.",
+				"props": {
+					"heading": "Shop by collection",
+					"count": 6
+				}
+			},
+			{
+				"id": "shop-search-products",
+				"componentId": "shop.search",
+				"keywords": [
+					"shop",
+					"shopify",
+					"search",
+					"find",
+					"products"
+				],
+				"description": "A search box for finding products in the connected shop.",
+				"props": {
+					"heading": "Find a product",
+					"label": "Search products",
+					"placeholder": "Search by name",
+					"pageSize": 12
+				}
+			},
+			{
+				"id": "shop-product-details-buy",
+				"componentId": "shop.product-details",
+				"keywords": [
+					"shopify",
+					"product",
+					"details",
+					"variants",
+					"buy",
+					"purchase"
+				],
+				"description": "A product gallery, options and a purchase button. Place it on a product layout or choose a product in the Inspector.",
+				"props": {
+					"showThumbnails": true,
+					"showQuantity": true,
+					"showDescription": true
+				}
+			},
+			{
 				"id": "block-download-menus",
 				"componentId": "block.download",
 				"keywords": [
@@ -3155,11 +3242,12 @@
 			"componentId": "shell.footer",
 			"contractVersion": 1,
 			"name": "Footer",
-			"description": "Site name, tagline and social links, a column of page links and one of contact details, each hung from one rule, over a small-print row with the copyright and policy links; or, as one row, the name and page links over the small print. For a newsletter signup, place a section with a signup block directly above the footer.",
+			"description": "Site name, tagline and social links, up to four titled columns of page links and one of contact details, each hung from one rule, over a small-print row with the copyright and policy links; or, as one row, the name and page links over the small print. Each link’s Column says which column shows it. For a newsletter signup, place a section with a signup block directly above the footer.",
 			"category": "shell",
 			"tags": [
 				"footer",
 				"links",
+				"columns",
 				"contact",
 				"copyright",
 				"privacy",
@@ -3184,8 +3272,23 @@
 				},
 				"linksHeading": {
 					"type": "string",
-					"label": "Links heading",
+					"label": "Column 1 heading",
 					"default": "Explore"
+				},
+				"links2Heading": {
+					"type": "string",
+					"label": "Column 2 heading",
+					"default": ""
+				},
+				"links3Heading": {
+					"type": "string",
+					"label": "Column 3 heading",
+					"default": ""
+				},
+				"links4Heading": {
+					"type": "string",
+					"label": "Column 4 heading",
+					"default": ""
 				},
 				"links": {
 					"type": "list",
@@ -3205,11 +3308,36 @@
 								"type": "none",
 								"target": ""
 							}
+						},
+						"column": {
+							"type": "enum",
+							"label": "Column",
+							"default": "1",
+							"options": [
+								{
+									"value": "1",
+									"label": "Column 1"
+								},
+								{
+									"value": "2",
+									"label": "Column 2"
+								},
+								{
+									"value": "3",
+									"label": "Column 3"
+								},
+								{
+									"value": "4",
+									"label": "Column 4"
+								}
+							],
+							"description": "Which column of links shows this one, under that column’s heading. Links keep their order within a column."
 						}
 					},
 					"default": [],
-					"max": 12,
-					"titleField": "label"
+					"max": 32,
+					"titleField": "label",
+					"description": "Up to four columns of page links, each link in the column its Column names, in list order."
 				},
 				"contactHeading": {
 					"type": "string",
@@ -3465,12 +3593,114 @@
 							}
 						]
 					}
+				},
+				{
+					"description": "A software product’s footer with three titled columns of links and its policies",
+					"props": {
+						"siteName": "Ledgerly",
+						"tagline": "Bookkeeping for small teams, from invoices to year-end.",
+						"linksHeading": "Product",
+						"links2Heading": "Company",
+						"links3Heading": "Help",
+						"links": [
+							{
+								"label": "Features",
+								"link": {
+									"type": "url",
+									"target": "/features/"
+								},
+								"column": "1"
+							},
+							{
+								"label": "Pricing",
+								"link": {
+									"type": "url",
+									"target": "/pricing/"
+								},
+								"column": "1"
+							},
+							{
+								"label": "Integrations",
+								"link": {
+									"type": "url",
+									"target": "/integrations/"
+								},
+								"column": "1"
+							},
+							{
+								"label": "About",
+								"link": {
+									"type": "url",
+									"target": "/about/"
+								},
+								"column": "2"
+							},
+							{
+								"label": "Careers",
+								"link": {
+									"type": "url",
+									"target": "/careers/"
+								},
+								"column": "2"
+							},
+							{
+								"label": "Press",
+								"link": {
+									"type": "url",
+									"target": "/press/"
+								},
+								"column": "2"
+							},
+							{
+								"label": "Help centre",
+								"link": {
+									"type": "url",
+									"target": "/help/"
+								},
+								"column": "3"
+							},
+							{
+								"label": "Status",
+								"link": {
+									"type": "url",
+									"target": "/status/"
+								},
+								"column": "3"
+							},
+							{
+								"label": "Contact us",
+								"link": {
+									"type": "url",
+									"target": "/contact/"
+								},
+								"column": "3"
+							}
+						],
+						"contact": [],
+						"copyright": "© {year} Ledgerly.",
+						"legal": [
+							{
+								"label": "Privacy",
+								"link": {
+									"type": "url",
+									"target": "/privacy/"
+								}
+							},
+							{
+								"label": "Terms",
+								"link": {
+									"type": "url",
+									"target": "/terms/"
+								}
+							}
+						]
+					}
 				}
 			],
 			"id": "foundation-alt.shell.footer",
 			"kind": "code",
 			"owner": "theme",
-			"source": "<script>\n\t/**\n\t * Footer: the site's name and tagline with its social links, then columns of page links and contact details, each\n\t * under a hairline, and a bottom row for the copyright and legal links. \"One row\" sets the name beside a single\n\t * row of links instead. Dark by default.\n\t */\n\timport { page } from '$app/state';\n\timport { has } from '../runtime/util.js';\n\timport SoIcon from '../runtime/Icon.svelte';\n\timport SoLink from '../runtime/Link.svelte';\n\n\tlet {\n\t\tsiteName = 'Studio',\n\t\ttagline = 'Thoughtful design for homes and small workplaces.',\n\t\tlinksHeading = 'Explore',\n\t\tlinks = [],\n\t\tcontactHeading = 'Contact',\n\t\tcontact = [],\n\t\tcopyright = `© ${new Date().getFullYear()} Studio. All rights reserved.`,\n\t\tlegal = [],\n\t\tsocial = [],\n\t\tvariant_tone = 'default',\n\t\tvariant_layout = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\t// Route IDs (\"/about\") do not depend on the base path the site is published under.\n\tconst current = $derived(page.route.id);\n\t/** Whether a link goes to the page being shown, as the header marks its own. */\n\tconst isCurrent = (link) => !!link?.href?.startsWith('/') && !link.href.includes('#') && (link.href.length > 1 && link.href.endsWith('/') ? link.href.slice(0, -1) : link.href) === current;\n</script>\n\n<footer class={['footer', `footer--tone-${variant_tone}`, `footer--layout-${variant_layout}`, so_o?.root, className]} id={so_id} data-search-ignore>\n\t<div class=\"footer__inner\">\n\t\t<div class=\"footer__top\">\n\t\t\t<div class=\"footer__brand\">\n\t\t\t\t<p data-so-text={so_text?.('siteName')} class={['footer__name', so_o?.brand]}>{siteName}</p>\n\t\t\t\t{#if has(tagline)}<p data-so-text={so_text?.('tagline')} class=\"footer__tagline\">{tagline}</p>{/if}\n\t\t\t\t{#if has(social)}\n\t\t\t\t\t<ul class=\"footer__social\">\n\t\t\t\t\t\t{#each social as item (item.id)}\n\t\t\t\t\t\t\t{#if has(item.link)}\n\t\t\t\t\t\t\t\t<li class=\"footer__social-item\">\n\t\t\t\t\t\t\t\t\t<SoLink link={item.link} card=\"span\" class=\"footer__social-link\" aria-label={has(item.label) ? item.label : undefined}>\n\t\t\t\t\t\t\t\t\t\t<SoIcon name={item.icon} class=\"footer__social-icon\" />\n\t\t\t\t\t\t\t\t\t</SoLink>\n\t\t\t\t\t\t\t\t</li>\n\t\t\t\t\t\t\t{/if}\n\t\t\t\t\t\t{/each}\n\t\t\t\t\t</ul>\n\t\t\t\t{/if}\n\t\t\t</div>\n\t\t\t{#if has(links)}\n\t\t\t\t<nav class=\"footer__group footer__explore\" aria-label={has(linksHeading) ? linksHeading : 'Explore'}>\n\t\t\t\t\t{#if has(linksHeading)}<h2 data-so-text={so_text?.('linksHeading')} class=\"footer__heading\">{linksHeading}</h2>{/if}\n\t\t\t\t\t<ul class=\"footer__list\">\n\t\t\t\t\t\t{#each links as item (item.id)}\n\t\t\t\t\t\t\t<li><SoLink data-so-text={so_text?.('links.label', item.id)} link={item.link} appearance=\"plain\" aria-current={isCurrent(item.link) ? 'page' : undefined} class={['footer__link', so_o?.link, isCurrent(item.link) && so_o?.linkCurrent]}>{item.label}</SoLink></li>\n\t\t\t\t\t\t{/each}\n\t\t\t\t\t</ul>\n\t\t\t\t</nav>\n\t\t\t{/if}\n\t\t\t{#if has(contact)}\n\t\t\t\t<div class=\"footer__group footer__contact\">\n\t\t\t\t\t{#if has(contactHeading)}<h2 data-so-text={so_text?.('contactHeading')} class=\"footer__heading\">{contactHeading}</h2>{/if}\n\t\t\t\t\t<ul class=\"footer__list\">\n\t\t\t\t\t\t{#each contact as item (item.id)}\n\t\t\t\t\t\t\t<li><SoLink data-so-text={so_text?.('contact.label', item.id)} link={item.link} appearance=\"plain\" aria-current={isCurrent(item.link) ? 'page' : undefined} class={['footer__link', so_o?.link, isCurrent(item.link) && so_o?.linkCurrent]}>{item.label}</SoLink></li>\n\t\t\t\t\t\t{/each}\n\t\t\t\t\t</ul>\n\t\t\t\t</div>\n\t\t\t{/if}\n\t\t</div>\n\t\t<div class=\"footer__bottom\">\n\t\t\t<p data-so-text={so_text?.('copyright')} class={['footer__copyright', so_o?.copyright]}>{copyright}</p>\n\t\t\t{#if has(legal)}\n\t\t\t\t<ul class=\"footer__legal\">\n\t\t\t\t\t{#each legal as item (item.id)}\n\t\t\t\t\t\t<li><SoLink data-so-text={so_text?.('legal.label', item.id)} link={item.link} appearance=\"plain\" aria-current={isCurrent(item.link) ? 'page' : undefined} class={['footer__link', so_o?.link, isCurrent(item.link) && so_o?.linkCurrent]}>{item.label}</SoLink></li>\n\t\t\t\t\t{/each}\n\t\t\t\t</ul>\n\t\t\t{/if}\n\t\t</div>\n\t</div>\n</footer>\n\n<style>\n\t/* Dark by default: what is drawn straight on it (focus rings, links) takes its light ink. */\n\t.footer {\n\t\t--so-surface-ink: var(--so-color-on-inverse);\n\t\t--so-surface-ink-text: var(--so-color-inverse);\n\t\t--so-surface-ink-hover: color-mix(in srgb, var(--so-color-on-inverse) 88%, var(--so-color-inverse));\n\t\tpadding-block: var(--so-space-section) var(--so-space-xl);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.footer:where(.footer--tone-light) {\n\t\t--so-surface-ink: initial;\n\t\t--so-surface-ink-text: initial;\n\t\t--so-surface-ink-hover: initial;\n\t\tbackground: var(--so-color-surface-alt);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.footer:where(.footer--layout-minimal) {\n\t\tpadding-block-start: var(--so-space-3xl);\n\t}\n\n\t.footer__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t/* Columns, each under a hairline in the text's colour; the brand takes the first row on a tablet. */\n\t.footer__top {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\talign-items: start;\n\t\tgap: var(--so-space-xl);\n\t}\n\t:where(.footer--layout-minimal) .footer__top {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\talign-items: baseline;\n\t\tjustify-content: space-between;\n\t\tgap: var(--so-space-xl) var(--so-space-2xl);\n\t}\n\n\t.footer__brand {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t\tgrid-column: 1 / -1;\n\t\tmin-width: 0;\n\t\tpadding-block-start: var(--so-space-md);\n\t\tborder-block-start: 1px solid currentColor;\n\t}\n\t:where(.footer--layout-minimal) .footer__brand {\n\t\tmax-width: 28em;\n\t\tpadding-block-start: 0;\n\t\tborder-block-start: none;\n\t}\n\t.footer__name {\n\t\tfont-family: var(--so-font-display);\n\t\tfont-size: var(--so-text-h3-size);\n\t\tline-height: var(--so-text-h3-line-height);\n\t\tfont-weight: var(--so-text-h3-weight);\n\t\tletter-spacing: var(--so-text-h3-tracking);\n\t\ttext-transform: var(--so-text-h3-transform, none);\n\t}\n\t.footer__tagline {\n\t\tmax-width: 22em;\n\t\tfont-family: var(--so-text-body-family);\n\t\tfont-size: var(--so-text-body-size);\n\t\tline-height: var(--so-text-body-line-height);\n\t\tfont-weight: var(--so-text-body-weight);\n\t\tletter-spacing: var(--so-text-body-tracking);\n\t\ttext-transform: var(--so-text-body-transform, none);\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t}\n\n\t/* Icon buttons a full touch target wide, pulled out so their icons line up with the text. */\n\t.footer__social {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\tmargin-inline: -12px;\n\t}\n\t.footer__social-item {\n\t\tdisplay: flex;\n\t}\n\t:where(.footer__social-item) :global(.footer__social-link) {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\tjustify-content: center;\n\t\twidth: 44px;\n\t\theight: 44px;\n\t\tborder-radius: var(--so-radius-sm);\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t}\n\t:where(.footer__social-item) :global(.footer__social-link:where(:active)) {\n\t\tbackground: color-mix(in srgb, currentColor 14%, transparent);\n\t\tcolor: inherit;\n\t}\n\t:where(.footer__social-item) :global(.footer__social-icon) {\n\t\twidth: 20px;\n\t\theight: 20px;\n\t}\n\n\t.footer__group {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmin-width: 0;\n\t\tpadding-block-start: var(--so-space-md);\n\t\tborder-block-start: 1px solid currentColor;\n\t}\n\t:where(.footer--layout-minimal) .footer__group {\n\t\tpadding-block-start: 0;\n\t\tborder-block-start: none;\n\t}\n\t/* One row has no room for the contact column or the links' heading (the links keep it as their name). */\n\t:where(.footer--layout-minimal) .footer__contact,\n\t:where(.footer--layout-minimal) .footer__heading {\n\t\tdisplay: none;\n\t}\n\t.footer__heading {\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: 600;\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t}\n\t.footer__list {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t}\n\t:where(.footer--layout-minimal) .footer__list {\n\t\tflex-direction: row;\n\t\tflex-wrap: wrap;\n\t\tjustify-content: end;\n\t\tgap: var(--so-space-xs) var(--so-space-xl);\n\t}\n\t:where(.footer__top, .footer__bottom) :global(.footer__link) {\n\t\t--so-btn-fg: color-mix(in srgb, currentColor 72%, transparent);\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t}\n\n\t.footer__bottom {\n\t\tdisplay: flex;\n\t\talign-items: start;\n\t\tjustify-content: space-between;\n\t\tgap: var(--so-space-xs) var(--so-space-xl);\n\t\tmargin-block-start: var(--so-space-2xl);\n\t\tpadding-block-start: var(--so-space-xl);\n\t\tborder-block-start: 1px solid color-mix(in srgb, currentColor 16%, transparent);\n\t}\n\t:where(.footer--layout-minimal) .footer__bottom {\n\t\tmargin-block-start: var(--so-space-xl);\n\t}\n\t.footer__copyright {\n\t\tflex-shrink: 0;\n\t\tmax-width: 30em;\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t\tfont-variant-numeric: tabular-nums;\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t}\n\t.footer__legal {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\tjustify-content: end;\n\t\tgap: var(--so-space-sm) var(--so-space-xl);\n\t\tmin-width: 0;\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t}\n\n\t/* Below desktop each link is a full touch target, and the rows of links start at the left. */\n\t@media (max-width: 1023.98px) {\n\t\t:where(.footer__top, .footer__bottom) :global(.footer__link) {\n\t\t\tdisplay: flex;\n\t\t\talign-items: center;\n\t\t\tmin-width: 44px;\n\t\t\tpadding-block: var(--so-space-sm);\n\t\t}\n\t\t:where(.footer__legal, .footer--layout-minimal .footer__list) :global(.footer__link) {\n\t\t\tjustify-content: center;\n\t\t}\n\t\t.footer__legal,\n\t\t:where(.footer--layout-minimal) .footer__list {\n\t\t\tjustify-content: start;\n\t\t\trow-gap: 0;\n\t\t}\n\t\t.footer__bottom {\n\t\t\tmargin-block-start: var(--so-space-xl);\n\t\t}\n\t}\n\n\t@media (max-width: 767.98px) {\n\t\t.footer:where(.footer--layout-minimal) {\n\t\t\tpadding-block-start: var(--so-space-2xl);\n\t\t}\n\t\t.footer__top {\n\t\t\tgrid-template-columns: minmax(0, 1fr);\n\t\t}\n\t\t:where(.footer--layout-minimal) .footer__top {\n\t\t\tflex-direction: column;\n\t\t\talign-items: start;\n\t\t\tgap: var(--so-space-xl);\n\t\t}\n\t\t.footer__brand {\n\t\t\tgrid-column: auto;\n\t\t}\n\t\t:where(.footer--layout-minimal) .footer__brand {\n\t\t\tmax-width: none;\n\t\t}\n\t\t.footer__bottom {\n\t\t\tflex-direction: column;\n\t\t}\n\t\t.footer__copyright {\n\t\t\tflex-shrink: 1;\n\t\t\torder: 1;\n\t\t}\n\t}\n\n\t@media (min-width: 768px) and (max-width: 1023.98px) {\n\t\t.footer__bottom {\n\t\t\tflex-wrap: wrap;\n\t\t}\n\t\t.footer__copyright {\n\t\t\tpadding-block-start: var(--so-space-sm);\n\t\t}\n\t}\n\n\t@media (min-width: 1024px) {\n\t\t.footer__top {\n\t\t\tgrid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));\n\t\t}\n\t\t.footer__brand {\n\t\t\tgrid-column: auto;\n\t\t}\n\t\t.footer__group {\n\t\t\tgap: var(--so-space-md);\n\t\t}\n\t\t:where(.footer--layout-default) .footer__list {\n\t\t\tgap: var(--so-space-sm);\n\t\t}\n\t\t:where(.footer--layout-minimal) .footer__explore {\n\t\t\tflex: 1 1 0;\n\t\t\tmin-width: 16rem;\n\t\t}\n\t}\n\n\t@media (hover: hover) {\n\t\t:where(.footer__social-item) :global(.footer__social-link:where(:hover)) {\n\t\t\tbackground: color-mix(in srgb, currentColor 8%, transparent);\n\t\t\tcolor: inherit;\n\t\t}\n\t}\n\t@media (prefers-reduced-motion: no-preference) {\n\t\t:where(.footer__social-item) :global(.footer__social-link) {\n\t\t\ttransition-property: color, background-color;\n\t\t\ttransition-duration: 150ms;\n\t\t\ttransition-timing-function: cubic-bezier(0.2, 0, 0, 1);\n\t\t}\n\t}\n\t/* Printed, the footer keeps who the publisher is, how to reach them and the copyright. Its page, social and legal\n\t   links only lead around the site, which a sheet of paper cannot. */\n\t@media print {\n\t\t.footer__social,\n\t\t.footer__explore,\n\t\t.footer__legal {\n\t\t\tdisplay: none;\n\t\t}\n\t}\n</style>\n",
+			"source": "<script>\n\t/**\n\t * Footer: the site's name and tagline with its social links, then up to four titled columns of page links (each link\n\t * in the column its `column` names) and one of contact details, each under a hairline, and a bottom row for the\n\t * copyright and legal links. \"One row\" sets the name beside a single row of every link instead. Dark by default.\n\t */\n\timport { page } from '$app/state';\n\timport { has } from '../runtime/util.js';\n\timport SoIcon from '../runtime/Icon.svelte';\n\timport SoLink from '../runtime/Link.svelte';\n\n\tlet {\n\t\tsiteName = 'Studio',\n\t\ttagline = 'Thoughtful design for homes and small workplaces.',\n\t\tlinksHeading = 'Explore',\n\t\tlinks2Heading = '',\n\t\tlinks3Heading = '',\n\t\tlinks4Heading = '',\n\t\tlinks = [],\n\t\tcontactHeading = 'Contact',\n\t\tcontact = [],\n\t\tcopyright = `© ${new Date().getFullYear()} Studio. All rights reserved.`,\n\t\tlegal = [],\n\t\tsocial = [],\n\t\tvariant_tone = 'default',\n\t\tvariant_layout = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\t// Route IDs (\"/about\") do not depend on the base path the site is published under.\n\tconst current = $derived(page.route.id);\n\t/** Whether a link goes to the page being shown, as the header marks its own. */\n\tconst isCurrent = (link) => !!link?.href?.startsWith('/') && !link.href.includes('#') && (link.href.length > 1 && link.href.endsWith('/') ? link.href.slice(0, -1) : link.href) === current;\n\n\t/**\n\t * The columns of page links the footer shows: each column that has links, in order, under its heading and named by\n\t * it for screen readers (by its number while it has none). A link without a column of its own is in the first.\n\t * \"One row\" shows every link in one row, in list order, named by the first column's heading.\n\t */\n\tconst columns = $derived.by(() => {\n\t\tconst all = [\n\t\t\t{ key: '1', heading: linksHeading, name: 'Explore' },\n\t\t\t{ key: '2', heading: links2Heading, name: 'Links, column 2' },\n\t\t\t{ key: '3', heading: links3Heading, name: 'Links, column 3' },\n\t\t\t{ key: '4', heading: links4Heading, name: 'Links, column 4' }\n\t\t];\n\t\tconst items = Array.isArray(links) ? links : [];\n\t\tif (variant_layout === 'minimal') return items.length ? [{ ...all[0], items }] : [];\n\t\tconst columnOf = (item) => (all.some((c) => c.key === item.column) ? item.column : '1');\n\t\treturn all.map((c) => ({ ...c, items: items.filter((item) => columnOf(item) === c.key) })).filter((c) => c.items.length);\n\t});\n\t/** How many groups of links stand beside the brand: the columns, and the contact details. */\n\tconst groups = $derived(columns.length + (has(contact) ? 1 : 0));\n</script>\n\n<footer class={['footer', `footer--tone-${variant_tone}`, `footer--layout-${variant_layout}`, columns.length > 1 && ['footer--columns', `footer--groups-${groups}`], so_o?.root, className]} id={so_id} data-search-ignore>\n\t<div class=\"footer__inner\">\n\t\t<div class=\"footer__top\">\n\t\t\t<div class=\"footer__brand\">\n\t\t\t\t<p data-so-text={so_text?.('siteName')} class={['footer__name', so_o?.brand]}>{siteName}</p>\n\t\t\t\t{#if has(tagline)}<p data-so-text={so_text?.('tagline')} class=\"footer__tagline\">{tagline}</p>{/if}\n\t\t\t\t{#if has(social)}\n\t\t\t\t\t<ul class=\"footer__social\">\n\t\t\t\t\t\t{#each social as item (item.id)}\n\t\t\t\t\t\t\t{#if has(item.link)}\n\t\t\t\t\t\t\t\t<li class=\"footer__social-item\">\n\t\t\t\t\t\t\t\t\t<SoLink link={item.link} card=\"span\" class=\"footer__social-link\" aria-label={has(item.label) ? item.label : undefined}>\n\t\t\t\t\t\t\t\t\t\t<SoIcon name={item.icon} class=\"footer__social-icon\" />\n\t\t\t\t\t\t\t\t\t</SoLink>\n\t\t\t\t\t\t\t\t</li>\n\t\t\t\t\t\t\t{/if}\n\t\t\t\t\t\t{/each}\n\t\t\t\t\t</ul>\n\t\t\t\t{/if}\n\t\t\t</div>\n\t\t\t{#each columns as column (column.key)}\n\t\t\t\t<nav class=\"footer__group footer__explore\" aria-label={has(column.heading) ? column.heading : column.name}>\n\t\t\t\t\t{#if has(column.heading)}\n\t\t\t\t\t\t{#if column.key === '1'}<h2 data-so-text={so_text?.('linksHeading')} class=\"footer__heading\">{linksHeading}</h2>\n\t\t\t\t\t\t{:else if column.key === '2'}<h2 data-so-text={so_text?.('links2Heading')} class=\"footer__heading\">{links2Heading}</h2>\n\t\t\t\t\t\t{:else if column.key === '3'}<h2 data-so-text={so_text?.('links3Heading')} class=\"footer__heading\">{links3Heading}</h2>\n\t\t\t\t\t\t{:else}<h2 data-so-text={so_text?.('links4Heading')} class=\"footer__heading\">{links4Heading}</h2>{/if}\n\t\t\t\t\t{/if}\n\t\t\t\t\t<ul class=\"footer__list\">\n\t\t\t\t\t\t{#each column.items as item (item.id)}\n\t\t\t\t\t\t\t<li><SoLink data-so-text={so_text?.('links.label', item.id)} link={item.link} appearance=\"plain\" aria-current={isCurrent(item.link) ? 'page' : undefined} class={['footer__link', so_o?.link, isCurrent(item.link) && so_o?.linkCurrent]}>{item.label}</SoLink></li>\n\t\t\t\t\t\t{/each}\n\t\t\t\t\t</ul>\n\t\t\t\t</nav>\n\t\t\t{/each}\n\t\t\t{#if has(contact)}\n\t\t\t\t<div class=\"footer__group footer__contact\">\n\t\t\t\t\t{#if has(contactHeading)}<h2 data-so-text={so_text?.('contactHeading')} class=\"footer__heading\">{contactHeading}</h2>{/if}\n\t\t\t\t\t<ul class=\"footer__list\">\n\t\t\t\t\t\t{#each contact as item (item.id)}\n\t\t\t\t\t\t\t<li><SoLink data-so-text={so_text?.('contact.label', item.id)} link={item.link} appearance=\"plain\" aria-current={isCurrent(item.link) ? 'page' : undefined} class={['footer__link', so_o?.link, isCurrent(item.link) && so_o?.linkCurrent]}>{item.label}</SoLink></li>\n\t\t\t\t\t\t{/each}\n\t\t\t\t\t</ul>\n\t\t\t\t</div>\n\t\t\t{/if}\n\t\t</div>\n\t\t<div class=\"footer__bottom\">\n\t\t\t<p data-so-text={so_text?.('copyright')} class={['footer__copyright', so_o?.copyright]}>{copyright}</p>\n\t\t\t{#if has(legal)}\n\t\t\t\t<ul class=\"footer__legal\">\n\t\t\t\t\t{#each legal as item (item.id)}\n\t\t\t\t\t\t<li><SoLink data-so-text={so_text?.('legal.label', item.id)} link={item.link} appearance=\"plain\" aria-current={isCurrent(item.link) ? 'page' : undefined} class={['footer__link', so_o?.link, isCurrent(item.link) && so_o?.linkCurrent]}>{item.label}</SoLink></li>\n\t\t\t\t\t{/each}\n\t\t\t\t</ul>\n\t\t\t{/if}\n\t\t</div>\n\t</div>\n</footer>\n\n<style>\n\t/* Dark by default: what is drawn straight on it (focus rings, links) takes its light ink. */\n\t.footer {\n\t\t--so-surface-ink: var(--so-color-on-inverse);\n\t\t--so-surface-ink-text: var(--so-color-inverse);\n\t\t--so-surface-ink-hover: color-mix(in srgb, var(--so-color-on-inverse) 88%, var(--so-color-inverse));\n\t\tpadding-block: var(--so-space-section) var(--so-space-xl);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.footer:where(.footer--tone-light) {\n\t\t--so-surface-ink: initial;\n\t\t--so-surface-ink-text: initial;\n\t\t--so-surface-ink-hover: initial;\n\t\tbackground: var(--so-color-surface-alt);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.footer:where(.footer--layout-minimal) {\n\t\tpadding-block-start: var(--so-space-3xl);\n\t}\n\n\t.footer__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t/* Columns, each under a hairline in the text's colour; the brand takes the first row on a tablet. */\n\t.footer__top {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\talign-items: start;\n\t\tgap: var(--so-space-xl);\n\t}\n\t:where(.footer--layout-minimal) .footer__top {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\talign-items: baseline;\n\t\tjustify-content: space-between;\n\t\tgap: var(--so-space-xl) var(--so-space-2xl);\n\t}\n\n\t.footer__brand {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t\tgrid-column: 1 / -1;\n\t\tmin-width: 0;\n\t\tpadding-block-start: var(--so-space-md);\n\t\tborder-block-start: 1px solid currentColor;\n\t}\n\t:where(.footer--layout-minimal) .footer__brand {\n\t\tmax-width: 28em;\n\t\tpadding-block-start: 0;\n\t\tborder-block-start: none;\n\t}\n\t.footer__name {\n\t\tfont-family: var(--so-font-display);\n\t\tfont-size: var(--so-text-h3-size);\n\t\tline-height: var(--so-text-h3-line-height);\n\t\tfont-weight: var(--so-text-h3-weight);\n\t\tletter-spacing: var(--so-text-h3-tracking);\n\t\ttext-transform: var(--so-text-h3-transform, none);\n\t}\n\t.footer__tagline {\n\t\tmax-width: 22em;\n\t\tfont-family: var(--so-text-body-family);\n\t\tfont-size: var(--so-text-body-size);\n\t\tline-height: var(--so-text-body-line-height);\n\t\tfont-weight: var(--so-text-body-weight);\n\t\tletter-spacing: var(--so-text-body-tracking);\n\t\ttext-transform: var(--so-text-body-transform, none);\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t}\n\n\t/* Icon buttons a full touch target wide, pulled out so their icons line up with the text. */\n\t.footer__social {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\tmargin-inline: -12px;\n\t}\n\t.footer__social-item {\n\t\tdisplay: flex;\n\t}\n\t:where(.footer__social-item) :global(.footer__social-link) {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\tjustify-content: center;\n\t\twidth: 44px;\n\t\theight: 44px;\n\t\tborder-radius: var(--so-radius-sm);\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t}\n\t:where(.footer__social-item) :global(.footer__social-link:where(:active)) {\n\t\tbackground: color-mix(in srgb, currentColor 14%, transparent);\n\t\tcolor: inherit;\n\t}\n\t:where(.footer__social-item) :global(.footer__social-icon) {\n\t\twidth: 20px;\n\t\theight: 20px;\n\t}\n\n\t.footer__group {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmin-width: 0;\n\t\tpadding-block-start: var(--so-space-md);\n\t\tborder-block-start: 1px solid currentColor;\n\t}\n\t:where(.footer--layout-minimal) .footer__group {\n\t\tpadding-block-start: 0;\n\t\tborder-block-start: none;\n\t}\n\t/* One row has no room for the contact column or the links' heading (the links keep it as their name). */\n\t:where(.footer--layout-minimal) .footer__contact,\n\t:where(.footer--layout-minimal) .footer__heading {\n\t\tdisplay: none;\n\t}\n\t.footer__heading {\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: 600;\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t}\n\t.footer__list {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\toverflow-wrap: anywhere;\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t}\n\t:where(.footer--layout-minimal) .footer__list {\n\t\tflex-direction: row;\n\t\tflex-wrap: wrap;\n\t\tjustify-content: end;\n\t\tgap: var(--so-space-xs) var(--so-space-xl);\n\t}\n\t:where(.footer__top, .footer__bottom) :global(.footer__link) {\n\t\t--so-btn-fg: color-mix(in srgb, currentColor 72%, transparent);\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t}\n\n\t.footer__bottom {\n\t\tdisplay: flex;\n\t\talign-items: start;\n\t\tjustify-content: space-between;\n\t\tgap: var(--so-space-xs) var(--so-space-xl);\n\t\tmargin-block-start: var(--so-space-2xl);\n\t\tpadding-block-start: var(--so-space-xl);\n\t\tborder-block-start: 1px solid color-mix(in srgb, currentColor 16%, transparent);\n\t}\n\t:where(.footer--layout-minimal) .footer__bottom {\n\t\tmargin-block-start: var(--so-space-xl);\n\t}\n\t.footer__copyright {\n\t\tflex-shrink: 0;\n\t\tmax-width: 30em;\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t\tfont-variant-numeric: tabular-nums;\n\t\tcolor: color-mix(in srgb, currentColor 72%, transparent);\n\t}\n\t.footer__legal {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\tjustify-content: end;\n\t\tgap: var(--so-space-sm) var(--so-space-xl);\n\t\tmin-width: 0;\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t}\n\n\t/* Below desktop each link is a full touch target, and the rows of links start at the left. */\n\t@media (max-width: 1023.98px) {\n\t\t:where(.footer__top, .footer__bottom) :global(.footer__link) {\n\t\t\tdisplay: flex;\n\t\t\talign-items: center;\n\t\t\tmin-width: 44px;\n\t\t\tpadding-block: var(--so-space-sm);\n\t\t}\n\t\t:where(.footer__legal, .footer--layout-minimal .footer__list) :global(.footer__link) {\n\t\t\tjustify-content: center;\n\t\t}\n\t\t.footer__legal,\n\t\t:where(.footer--layout-minimal) .footer__list {\n\t\t\tjustify-content: start;\n\t\t\trow-gap: 0;\n\t\t}\n\t\t.footer__bottom {\n\t\t\tmargin-block-start: var(--so-space-xl);\n\t\t}\n\t}\n\n\t@media (max-width: 767.98px) {\n\t\t.footer:where(.footer--layout-minimal) {\n\t\t\tpadding-block-start: var(--so-space-2xl);\n\t\t}\n\t\t.footer__top {\n\t\t\tgrid-template-columns: minmax(0, 1fr);\n\t\t}\n\t\t/* Several columns of links pair up on a phone; the contact details keep a row of their own. */\n\t\t:where(.footer--columns) .footer__top {\n\t\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\t\tcolumn-gap: var(--so-space-lg);\n\t\t}\n\t\t:where(.footer--columns) .footer__contact {\n\t\t\tgrid-column: 1 / -1;\n\t\t}\n\t\t:where(.footer--layout-minimal) .footer__top {\n\t\t\tflex-direction: column;\n\t\t\talign-items: start;\n\t\t\tgap: var(--so-space-xl);\n\t\t}\n\t\t.footer__brand {\n\t\t\tgrid-column: 1 / -1;\n\t\t}\n\t\t:where(.footer--layout-minimal) .footer__brand {\n\t\t\tmax-width: none;\n\t\t}\n\t\t.footer__bottom {\n\t\t\tflex-direction: column;\n\t\t}\n\t\t.footer__copyright {\n\t\t\tflex-shrink: 1;\n\t\t\torder: 1;\n\t\t}\n\t}\n\n\t@media (min-width: 768px) and (max-width: 1023.98px) {\n\t\t/* Several columns of links take three to a row under the brand: two or four when there are that many groups. */\n\t\t:where(.footer--columns) .footer__top {\n\t\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t\t}\n\t\t:where(.footer--groups-2) .footer__top {\n\t\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\t}\n\t\t:where(.footer--groups-4) .footer__top {\n\t\t\tgrid-template-columns: repeat(4, minmax(0, 1fr));\n\t\t}\n\t\t.footer__bottom {\n\t\t\tflex-wrap: wrap;\n\t\t}\n\t\t.footer__copyright {\n\t\t\tpadding-block-start: var(--so-space-sm);\n\t\t}\n\t}\n\n\t@media (min-width: 1024px) {\n\t\t.footer__top {\n\t\t\tgrid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));\n\t\t}\n\t\t/* The brand, four columns of links and the contact details fit one row from the narrowest desktop up. */\n\t\t:where(.footer--columns) .footer__top {\n\t\t\tgrid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));\n\t\t}\n\t\t.footer__brand {\n\t\t\tgrid-column: auto;\n\t\t}\n\t\t.footer__group {\n\t\t\tgap: var(--so-space-md);\n\t\t}\n\t\t:where(.footer--layout-default) .footer__list {\n\t\t\tgap: var(--so-space-sm);\n\t\t}\n\t\t:where(.footer--layout-minimal) .footer__explore {\n\t\t\tflex: 1 1 0;\n\t\t\tmin-width: 16rem;\n\t\t}\n\t}\n\n\t@media (hover: hover) {\n\t\t:where(.footer__social-item) :global(.footer__social-link:where(:hover)) {\n\t\t\tbackground: color-mix(in srgb, currentColor 8%, transparent);\n\t\t\tcolor: inherit;\n\t\t}\n\t}\n\t@media (prefers-reduced-motion: no-preference) {\n\t\t:where(.footer__social-item) :global(.footer__social-link) {\n\t\t\ttransition-property: color, background-color;\n\t\t\ttransition-duration: 150ms;\n\t\t\ttransition-timing-function: cubic-bezier(0.2, 0, 0, 1);\n\t\t}\n\t}\n\t/* Printed, the footer keeps who the publisher is, how to reach them and the copyright. Its page, social and legal\n\t   links only lead around the site, which a sheet of paper cannot. */\n\t@media print {\n\t\t.footer__social,\n\t\t.footer__explore,\n\t\t.footer__legal {\n\t\t\tdisplay: none;\n\t\t}\n\t}\n</style>\n",
 			"provenance": {
 				"pack": "foundation-alt",
 				"packVersion": "0.1.0",
@@ -13929,7 +14159,7 @@
 			"id": "foundation-alt.shop.search",
 			"kind": "code",
 			"owner": "theme",
-			"source": "<script>\n\t/**\n\t * Product search: searches the store as a visitor types. A search that is no longer the one typed is canceled. Suggestions are\n\t * plain links after the box, so Tab reaches them and Escape clears the search.\n\t */\n\timport { onMount } from 'svelte';\n\timport { has } from '../runtime/util.js';\n\timport ShopCard from '../runtime/ShopCard.svelte';\n\timport ShopNote from '../runtime/ShopNote.svelte';\n\timport { rememberSearch } from '../runtime/search-history.js';\n\timport { collectionHref, productHref, productSearch } from '../runtime/shop.svelte.js';\n\timport { fill, visitorText } from '../runtime/visitor-text.js';\n\n\tlet {\n\t\theading = 'Search our products',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\tlabel = '',\n\t\tplaceholder = '',\n\t\tpageSize = 12,\n\t\tshowVendor = false,\n\t\tshowBadge = true,\n\t\tquickAdd = false,\n\t\tquickAddLabel = '',\n\t\temptyMessage = '',\n\t\tloadingMessage = '',\n\t\terrorMessage = '',\n\t\tretryLabel = '',\n\t\tvariant_tone = 'default',\n\t\tvariant_layout = 'results',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst uid = $props.id();\n\tconst text = visitorText();\n\tlet input;\n\tconst search = productSearch(() => ({ suggest: variant_layout === 'suggestions', count: pageSize }));\n\tconst found = $derived(variant_layout === 'suggestions' ? search.suggestions : search.results);\n\tconst products = $derived(found.value?.products ?? found.value?.nodes ?? []);\n\tconst links = $derived(found.value?.collections ?? []);\n\n\t// Back from a product brings the search back, with what it found.\n\tonMount(() => rememberSearch(input, search.history));\n\n\tfunction submit(event) {\n\t\tevent.preventDefault();\n\t\tsearch.submit();\n\t}\n\tfunction keydown(event) {\n\t\t// Escape while an input method is composing belongs to the input method.\n\t\tif (event.isComposing || event.key !== 'Escape' || !search.typed) return;\n\t\tevent.preventDefault();\n\t\tsearch.clear();\n\t}\n</script>\n\n<section class={['shop-search', 'so-section', `shop-search--tone-${variant_tone}`, `shop-search--layout-${variant_layout}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"shop-search__inner\">\n\t\t{#if has(heading) || has(lead)}\n\t\t\t<div class=\"shop-search__intro\">\n\t\t\t\t{#if has(heading)}<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['shop-search__heading', so_o?.heading]}>{heading}</svelte:element>{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class={['shop-search__lead', so_o?.lead]}>{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t<form class=\"shop-search__form\" role=\"search\" onsubmit={submit} onkeydown={keydown}>\n\t\t\t<label class=\"so-visually-hidden\" for=\"{uid}-q\">{label || text().searchLabel}</label>\n\t\t\t<input class={['shop-search__field', so_o?.field]} id=\"{uid}-q\" type=\"search\" autocomplete=\"off\" {placeholder} bind:this={input} bind:value={search.typed} aria-controls=\"{uid}-found\" />\n\t\t</form>\n\t\t<div class=\"shop-search__found\" id=\"{uid}-found\">\n\t\t\t{#if search.query.length >= 2}\n\t\t\t\t<ShopNote status={found.status} empty={!products.length && !links.length} sampled={found.unreached} retry={found.retry} {loadingMessage} {emptyMessage} {errorMessage} {retryLabel} />\n\t\t\t\t{#if variant_layout === 'suggestions' && (products.length || links.length)}\n\t\t\t\t\t<ul class={['shop-search__suggestions', so_o?.suggestions]}>\n\t\t\t\t\t\t{#each products as item (item.id)}<li><a class=\"shop-search__link\" href={productHref(item.handle)}>{item.title}</a></li>{/each}\n\t\t\t\t\t\t{#each links as item (item.id)}<li><a class=\"shop-search__link\" href={collectionHref(item.handle)}>{item.title}</a></li>{/each}\n\t\t\t\t\t</ul>\n\t\t\t\t{:else if products.length}\n\t\t\t\t\t<ul class={['shop-search__grid', so_o?.grid]}>\n\t\t\t\t\t\t{#each products as product (product.id)}<li><ShopCard {product} sample={found.sampled} {showVendor} {showBadge} quickAddOn={quickAdd} {quickAddLabel} cardClass={so_o?.card} imageClass={so_o?.cardImage} titleClass={so_o?.cardTitle} vendorClass={so_o?.cardVendor} priceClass={so_o?.cardPrice} badgeClass={so_o?.cardBadge} actionClass={so_o?.cardAction} /></li>{/each}\n\t\t\t\t\t</ul>\n\t\t\t\t{/if}\n\t\t\t\t<p class=\"so-visually-hidden\" role=\"status\">{found.status === 'ready' && products.length + links.length ? fill(products.length + links.length === 1 ? text().browseOne : text().browseMany, { count: products.length + links.length }) : ''}</p>\n\t\t\t{/if}\n\t\t</div>\n\t</div>\n</section>\n\n<style>\n\t.shop-search {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.shop-search:where(.shop-search--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.shop-search:where(.shop-search--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.shop-search__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\t.shop-search__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.shop-search__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.shop-search__lead {\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\ttext-transform: var(--so-text-lead-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.shop-search--tone-inverse) .shop-search__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\t.shop-search__grid {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\tgap: var(--so-space-xl) var(--so-space-md);\n\t\tmargin: 0;\n\t\tpadding: 0;\n\t\tlist-style: none;\n\t}\n\t@media (min-width: 768px) {\n\t\t.shop-search__grid {\n\t\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t\t\tcolumn-gap: var(--so-space-lg);\n\t\t}\n\t}\n\t.shop-search__form {\n\t\tmax-width: 36rem;\n\t}\n\t.shop-search__field {\n\t\tbox-sizing: border-box;\n\t\twidth: 100%;\n\t\tmin-height: 48px;\n\t\tpadding: var(--so-space-sm) var(--so-space-md);\n\t\tborder: 1px solid color-mix(in srgb, currentColor 45%, transparent);\n\t\tborder-radius: var(--so-radius-md);\n\t\tbackground: transparent;\n\t\tcolor: inherit;\n\t\tfont: inherit;\n\t}\n\t.shop-search__suggestions {\n\t\tmax-width: 36rem;\n\t\tmargin: 0;\n\t\tpadding: 0;\n\t\tlist-style: none;\n\t}\n\t.shop-search__link {\n\t\tdisplay: block;\n\t\tpadding-block: var(--so-space-sm);\n\t\tcolor: inherit;\n\t}\n</style>\n",
+			"source": "<script>\n\t/**\n\t * Product search: searches the store as a visitor types. A search that is no longer the one typed is canceled. Suggestions are\n\t * plain links after the box, so Tab reaches them and Escape clears the search.\n\t */\n\timport { onMount } from 'svelte';\n\timport { has } from '../runtime/util.js';\n\timport ShopCard from '../runtime/ShopCard.svelte';\n\timport ShopNote from '../runtime/ShopNote.svelte';\n\timport { rememberSearch } from '../runtime/search-history.js';\n\timport { collectionHref, productHref, productSearch } from '../runtime/shop.svelte.js';\n\timport { fill, visitorText } from '../runtime/visitor-text.js';\n\n\tlet {\n\t\theading = 'Search our products',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\tlabel = '',\n\t\tplaceholder = '',\n\t\tpageSize = 12,\n\t\tshowVendor = false,\n\t\tshowBadge = true,\n\t\tquickAdd = false,\n\t\tquickAddLabel = '',\n\t\temptyMessage = '',\n\t\tloadingMessage = '',\n\t\terrorMessage = '',\n\t\tretryLabel = '',\n\t\tvariant_tone = 'default',\n\t\tvariant_layout = 'results',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst uid = $props.id();\n\tconst text = visitorText();\n\tlet input;\n\tconst search = productSearch(() => ({ suggest: variant_layout === 'suggestions', count: pageSize }));\n\tconst found = $derived(variant_layout === 'suggestions' ? search.suggestions : search.results);\n\tconst products = $derived(found.value?.products ?? found.value?.nodes ?? []);\n\tconst links = $derived(found.value?.collections ?? []);\n\n\t// Back from a product brings the search back, with what it found.\n\tonMount(() => rememberSearch(input, search.history));\n\n\tfunction submit(event) {\n\t\tevent.preventDefault();\n\t\tsearch.submit();\n\t}\n\tfunction keydown(event) {\n\t\t// Escape while an input method is composing belongs to the input method.\n\t\tif (event.isComposing || event.key !== 'Escape' || !search.typed) return;\n\t\tevent.preventDefault();\n\t\tsearch.clear();\n\t}\n</script>\n\n<section class={['shop-search', 'so-section', `shop-search--tone-${variant_tone}`, `shop-search--layout-${variant_layout}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"shop-search__inner\">\n\t\t{#if has(heading) || has(lead)}\n\t\t\t<div class=\"shop-search__intro\">\n\t\t\t\t{#if has(heading)}<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['shop-search__heading', so_o?.heading]}>{heading}</svelte:element>{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class={['shop-search__lead', so_o?.lead]}>{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t<form class=\"shop-search__form\" role=\"search\" onsubmit={submit}>\n\t\t\t<label class=\"so-visually-hidden\" for=\"{uid}-q\">{label || text().searchLabel}</label>\n\t\t\t<input class={['shop-search__field', so_o?.field]} id=\"{uid}-q\" type=\"search\" autocomplete=\"off\" {placeholder} bind:this={input} bind:value={search.typed} onkeydown={keydown} aria-controls=\"{uid}-found\" />\n\t\t</form>\n\t\t<div class=\"shop-search__found\" id=\"{uid}-found\">\n\t\t\t{#if search.query.length >= 2}\n\t\t\t\t<ShopNote status={found.status} empty={!products.length && !links.length} sampled={found.unreached} retry={found.retry} {loadingMessage} {emptyMessage} {errorMessage} {retryLabel} />\n\t\t\t\t{#if variant_layout === 'suggestions' && (products.length || links.length)}\n\t\t\t\t\t<ul class={['shop-search__suggestions', so_o?.suggestions]}>\n\t\t\t\t\t\t{#each products as item (item.id)}<li><a class=\"shop-search__link\" href={productHref(item.handle)}>{item.title}</a></li>{/each}\n\t\t\t\t\t\t{#each links as item (item.id)}<li><a class=\"shop-search__link\" href={collectionHref(item.handle)}>{item.title}</a></li>{/each}\n\t\t\t\t\t</ul>\n\t\t\t\t{:else if products.length}\n\t\t\t\t\t<ul class={['shop-search__grid', so_o?.grid]}>\n\t\t\t\t\t\t{#each products as product (product.id)}<li><ShopCard {product} sample={found.sampled} {showVendor} {showBadge} quickAddOn={quickAdd} {quickAddLabel} cardClass={so_o?.card} imageClass={so_o?.cardImage} titleClass={so_o?.cardTitle} vendorClass={so_o?.cardVendor} priceClass={so_o?.cardPrice} badgeClass={so_o?.cardBadge} actionClass={so_o?.cardAction} /></li>{/each}\n\t\t\t\t\t</ul>\n\t\t\t\t{/if}\n\t\t\t\t<p class=\"so-visually-hidden\" role=\"status\">{found.status === 'ready' && products.length + links.length ? fill(products.length + links.length === 1 ? text().browseOne : text().browseMany, { count: products.length + links.length }) : ''}</p>\n\t\t\t{/if}\n\t\t</div>\n\t</div>\n</section>\n\n<style>\n\t.shop-search {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.shop-search:where(.shop-search--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.shop-search:where(.shop-search--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.shop-search__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\t.shop-search__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.shop-search__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.shop-search__lead {\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\ttext-transform: var(--so-text-lead-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.shop-search--tone-inverse) .shop-search__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\t.shop-search__grid {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\tgap: var(--so-space-xl) var(--so-space-md);\n\t\tmargin: 0;\n\t\tpadding: 0;\n\t\tlist-style: none;\n\t}\n\t@media (min-width: 768px) {\n\t\t.shop-search__grid {\n\t\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t\t\tcolumn-gap: var(--so-space-lg);\n\t\t}\n\t}\n\t.shop-search__form {\n\t\tmax-width: 36rem;\n\t}\n\t.shop-search__field {\n\t\tbox-sizing: border-box;\n\t\twidth: 100%;\n\t\tmin-height: 48px;\n\t\tpadding: var(--so-space-sm) var(--so-space-md);\n\t\tborder: 1px solid color-mix(in srgb, currentColor 45%, transparent);\n\t\tborder-radius: var(--so-radius-md);\n\t\tbackground: transparent;\n\t\tcolor: inherit;\n\t\tfont: inherit;\n\t}\n\t.shop-search__suggestions {\n\t\tmax-width: 36rem;\n\t\tmargin: 0;\n\t\tpadding: 0;\n\t\tlist-style: none;\n\t}\n\t.shop-search__link {\n\t\tdisplay: block;\n\t\tpadding-block: var(--so-space-sm);\n\t\tcolor: inherit;\n\t}\n</style>\n",
 			"provenance": {
 				"pack": "foundation-alt",
 				"packVersion": "0.1.0",

@@ -716,3 +716,34 @@ describe('editor destinations for SEO findings', () => {
       expect(noteState(state, { message: 'x', destination }, [])).toBeNull();
   });
 });
+
+describe('the header’s search link counts as a link to the Search page (#3279)', () => {
+  const withSearch = (showSearch: boolean) => {
+    const { state } = auditSite();
+    const s = run(
+      state,
+      { type: 'page.create', pageId: 'pg_search', title: 'Search', route: '/search/' },
+      { type: 'page.update', pageId: 'pg_search', seoTitle: 'Search the studio · Riverside Studio', description: 'Search every page and post of the Riverside Studio website by the words you are looking for.' },
+      { type: 'node.insert', owner: { kind: 'page', id: 'pg_search' }, componentId: 'site.search', index: 0 }
+    );
+    const header = headerOf(s);
+    header.props = { ...header.props, showSearch };
+    return s;
+  };
+  const unlinked = (s: ProjectState) => only(s, 'SEO_PAGE_UNLINKED').map((f) => f.owner?.id);
+
+  it('is no warning while the shared header shows search', () => {
+    expect(unlinked(withSearch(true))).not.toContain('pg_search');
+  });
+
+  it('still warns while the header leaves search off', () => {
+    expect(unlinked(withSearch(false))).toContain('pg_search');
+  });
+
+  it('does not count a header only the Search page shows', () => {
+    const s = withSearch(true);
+    for (const id of s.site.pageOrder) s.pages[id].showHeader = id === 'pg_search';
+    s.collections = {};
+    expect(unlinked(s)).toContain('pg_search');
+  });
+});

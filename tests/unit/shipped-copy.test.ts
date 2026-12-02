@@ -55,6 +55,11 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
     'steps.description': ['“steps.description” at line 70 is inside <div>, which has an ID.'],
     'steps.image': ['“steps.image” at line 79 is inside <figure>, which has an ID.']
   },
+  'shell.footer': {
+    // The links are sorted into the columns their `column` names (#3274), each shown by its label as it is: rewording a
+    // link never moves it to another column.
+    'links.label': ['“links” at line 50 is used in a CallExpression, not only repeated.', '“links” at line 50 is used in a ConditionalExpression, not only repeated.']
+  },
   'contact.details': {
     // `value()` shows a value that is one email address as the parts emailParts() cuts it into, with a place to break
     // between each and nothing added: the same words, trimmed. Any other value it shows as it is.

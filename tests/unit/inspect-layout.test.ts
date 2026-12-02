@@ -236,6 +236,25 @@ describe('layout inspection readability checks', () => {
     expect(of(r, 'empty-link').map((i) => i.desc?.node)).toEqual(['empty']);
   }, 30000);
 
+  it.skipIf(!browserInstalled)('accepts a link named by an image alt, aria-labelledby, title or labelled svg, and flags decorative-only links (#3281)', async () => {
+    const r = await inspect(`<h1 ${so('title')}>Studio</h1><nav ${so('nav')}>
+      <a href="/" ${so('logo')}><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="Studio logo"></a>
+      <a href="/a/" ${so('labelled')} aria-labelledby="lbl"></a><span id="lbl">Go home</span>
+      <a href="/b/" ${so('titled')} title="Contact"></a>
+      <a href="/c/" ${so('svgnamed')}><svg width="10" height="10" role="img" aria-label="Menu"></svg></a>
+      <a href="/d/" ${so('emptyalt')}><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt=""></a>
+      <a href="/e/" ${so('hidden')}><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="x" aria-hidden="true"></a>
+      <a href="/f/" ${so('bare')}></a>
+      <a href="/g/" ${so('svgtitle')}><svg width="10" height="10"><title>Search</title></svg></a>
+      <a href="/h/" ${so('hiddensvgtitle')}><svg width="10" height="10" aria-hidden="true"><title>Menu</title></svg></a>
+      <a href="/i/" ${so('hiddentext')}><span aria-hidden="true">x</span></a>
+      <a href="/j/" ${so('dangling')} aria-labelledby="nope"></a>
+      <a href="/k/" ${so('refimg')} aria-labelledby="refimg"></a><img id="refimg" alt="Home" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+      <a href="/l/" ${so('imglabel')}><img alt="" aria-label="Home" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a>
+      <a href="/m/" ${so('nested')}><span><b><img alt="Deep" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></b></span></a></nav>`);
+    expect(of(r, 'empty-link').map((i) => i.desc?.node).sort()).toEqual(['bare', 'dangling', 'emptyalt', 'hidden', 'hiddensvgtitle', 'hiddentext']);
+  }, 30000);
+
   it.skipIf(!browserInstalled)('keeps measuring through form controls that hide the form\'s own properties', async () => {
     // A control named "children" or "childNodes" replaces form.children or form.childNodes on the form element.
     const r = await inspect(`<form ${so('form')} style="color:#ccc">Pale words in a form<input ${so('guests')} name="children" style="display:block;min-height:44px;width:200px"><input ${so('note')} name="childNodes" style="display:block;min-height:44px;width:200px"></form>

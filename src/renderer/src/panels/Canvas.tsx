@@ -969,7 +969,14 @@ export function Canvas() {
     setEditing(true);
     markDraft(CANVAS_DRAFT, true);
     // Marked text is edited as the text its property is: the page refuses an element that shows it otherwise.
-    post('beginTextEdit', { desc, editId, hit, ...(code ? { rich: code.rich } : {}), ...(within ? { within } : {}), ...(copyGrant(getState().snapshot) ? { copyOnly: true } : {}) });
+    // The canvas zoom, so the page draws its formatting toolbar at the editor's size, and the site's pages, which its
+    // link field suggests (as the Inspector's does).
+    post('beginTextEdit', { desc, editId, hit, scale: currentZoom(), pages: linkPages(), ...(code ? { rich: code.rich } : {}), ...(within ? { within } : {}), ...(copyGrant(getState().snapshot) ? { copyOnly: true } : {}) });
+  }
+  /** The site's pages, in the editor's order, as the canvas link field suggests them. */
+  function linkPages() {
+    const live = getState().snapshot?.state;
+    return live ? live.site.pageOrder.filter((p) => Object.hasOwn(live.pages, p)).map((p) => ({ title: live.pages[p].title, route: live.pages[p].route })) : [];
   }
   /** Edit text from the editor's own controls (the chip's Edit text, or the menu's): the page takes focus for it,
    *  after a menu has closed and handed focus back, so the edit keeps the focus it is given. */
@@ -2002,6 +2009,12 @@ export function Canvas() {
   useEffect(() => {
     if (ready) post('mode', { mode: studioPending.current ? 'edit' : mode, canvas: true });
   }, [mode, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The page draws the editor's own controls (the formatting toolbar) at the editor's size: it is told the zoom as it
+  // changes, a window resized at Fit included.
+  useEffect(() => {
+    if (ready) post('chromeScale', { scale: zoom });
+  }, [zoom, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * The hover, focus or pressed state the Inspector edits, shown on the selected element (or the part of it being
@@ -4686,18 +4699,26 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
   // (as a click anywhere else does), Escape on the page puts the text back.
   if (editing) {
     const what = /^[A-Z][a-z]/.test(name) ? name[0].toLowerCase() + name.slice(1) : name;
+    // Over a narrow frame (Phone at a small zoom) the hints give their room to what the edit is and to Done: Esc to
+    // cancel is left to the chip's description and Done's ⌘↩ to its key shortcut, rather than squeezing "Editing
+    // text" to a letter.
+    const hint = (view ? Math.min(frameWidth, view.right - view.left) : frameWidth) >= 300;
     return (
-      <div ref={ref} className="ov-chip strip editing" style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }} role="toolbar" aria-label={`Editing ${what}`} onKeyDown={onKeyDown} onFocus={trackFocus} onBlur={trackBlur}>
+      <div ref={ref} className="ov-chip strip editing" style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }} role="toolbar" aria-label={`Editing ${what}`} aria-description={hint ? undefined : 'Esc to cancel'} onKeyDown={onKeyDown} onFocus={trackFocus} onBlur={trackBlur}>
         <span className="name">
           <Pencil />
           <span className="label">Editing {what}</span>
-          <span className="dot" aria-hidden="true">
-            ·
-          </span>
-          <span className="of">Esc to cancel</span>
+          {hint && (
+            <>
+              <span className="dot" aria-hidden="true">
+                ·
+              </span>
+              <span className="of">Esc to cancel</span>
+            </>
+          )}
         </span>
         <button className="chip-text raised" aria-keyshortcuts={ariaKeys('Meta+Enter')} onClick={onDone}>
-          <Check /> Done <kbd>{keys('⌘↩')}</kbd>
+          <Check /> Done {hint && <kbd>{keys('⌘↩')}</kbd>}
         </button>
       </div>
     );

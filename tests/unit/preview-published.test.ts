@@ -26,6 +26,7 @@ vi.mock('../../src/main/settings', () => ({
 const servers = vi.hoisted(() => [] as Array<{ publish(revision: number, ticket?: number): void; notices: Array<[number, number]>; stopped: boolean }>);
 vi.mock('../../src/main/runtime/manager', () => ({
   dependenciesReady: async () => true,
+  keepToolsLocal: async () => {},
   prepareDependencies: async () => undefined,
   stageDependencies: () => ({ adopt: async () => undefined, discard: async () => undefined }),
   buildProject: async () => ({ ok: true, logs: [] }),

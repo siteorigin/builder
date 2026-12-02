@@ -489,6 +489,10 @@ describe('the footer’s links copied from the header menu (#575)', () => {
     const elsewhere = apply(copied, [{ type: 'instance.setProp', owner: shell('footer'), nodeId: footer.id, prop: 'links', itemId: links(copied, 'footer')[1].id, field: 'link', value: { type: 'page', target: 'pg_contact1' } }]).state;
     expect(labels(elsewhere, 'footer')).toEqual(labels(s, 'header'));
     expect(footerCopyPlan(elsewhere)!.matches).toBe(false);
+    // The same links, but one in another of the footer's columns, which copying would put back in the first (#3274).
+    const column = apply(copied, [{ type: 'instance.setProp', owner: shell('footer'), nodeId: footer.id, prop: 'links', itemId: links(copied, 'footer')[1].id, field: 'column', value: '2' }]).state;
+    expect(labels(column, 'footer')).toEqual(labels(s, 'header'));
+    expect(footerCopyPlan(column)!.matches).toBe(false);
     // Or one goes to a category's archive where the header's goes to the collection's index, or another term's (#3140).
     const blog = apply(copied, [{ type: 'collection.create', collectionId: 'posts' }, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Soil' }, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Clay' }]).state;
     const item = (side: 'header' | 'footer') => links(blog, side)[1].id;

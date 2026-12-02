@@ -43,6 +43,7 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock('../../src/main/runtime/manager', () => ({
   dependenciesReady: async () => env.ready,
+  keepToolsLocal: async () => {},
   prepareDependencies: () => {
     env.installs++;
     return new Promise<void>((resolve, reject) => {
