@@ -4075,18 +4075,19 @@ function PageStaticHtml({ page, state, upd }: { page: PageDoc; state: ProjectSta
 const shellSummary = (header: boolean, footer: boolean) => (header && footer ? 'Both shown' : header ? 'Header only' : footer ? 'Footer only' : 'Both hidden');
 
 /**
- * A page's Search & sharing settings, under Open in SEO view, where its previews are (#708), and Optimize with AI.
- * The title and description meters follow what is typed before it is saved. Its own component, so typing re-renders
- * only this.
+ * A page's Search & sharing settings, under Open in SEO view, where its previews are (#708), with Write or Improve
+ * with AI on its search title and description (#3109). The title and description meters, and those actions, follow
+ * what is typed before it is saved. Its own component, so typing re-renders only this.
  */
 function PageSearchSettings({ page, state, draft, upd }: { page: PageDoc; state: ProjectState; draft: boolean; upd: PageUpd }) {
   const subject = useMemo<SeoSubject>(() => ({ kind: 'page', pageId: page.id }), [page.id]);
   const { typed, on: typedOn } = useTypedSeo(subjectKey(subject));
-  const { overlay, doc: seoDoc } = useDocumentPreview(state, subject, typed);
+  const { doc: seoDoc } = useDocumentPreview(state, subject, typed);
+  const ai = useMemo(() => ({ typed, from: 'inline' as const }), [typed]);
   return (
     <>
-      <SeoInlineActions subject={subject} overlay={overlay} typed={typed} />
-      <PageSearchFields page={page} state={state} draft={draft} upd={upd} on={typedOn} doc={seoDoc} />
+      <SeoInlineActions subject={subject} />
+      <PageSearchFields page={page} state={state} draft={draft} upd={upd} on={typedOn} doc={seoDoc} ai={ai} />
     </>
   );
 }

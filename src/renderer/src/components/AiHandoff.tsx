@@ -8,13 +8,13 @@ import { Tooltip } from './Tooltip';
 import { aiHandoffOffered, guestAiWaits } from '../lib/remote-session';
 
 /**
- * Fix with AI and Optimize with AI (#599): opens the AI panel with a request in its message box, ready to send or
+ * Fix with AI, and Write or Improve with AI (#599, #3109): opens the AI panel with a request in its message box, ready to send or
  * change (lib/seoHandoff, actions' openSeoChat). `request` is worked out when it is pressed, so what it asks about is
  * what the project holds then; it may save something first (a post's fields), and a second press meanwhile does
  * nothing. A project open read-only takes no AI edits, so it offers none, nor does a live session's guest with no AI
  * view or none the host allows (#1854); while the AI works on another request it waits, as Write with AI does.
  */
-export function AiHandoffButton({ label, request, disabled, describedBy, className, iconOnly }: { label: string; request: () => SeoHandoff | null | Promise<SeoHandoff | null>; disabled?: boolean; describedBy?: string; className?: string; /** Only its icon, named by `label` (a row with little room, such as a pinned note's). */ iconOnly?: boolean }) {
+export function AiHandoffButton({ label, name, request, disabled, describedBy, className, iconOnly }: { label: string; /** Its accessible name, when `label` alone doesn't say what it acts on (one of several beside their fields). */ name?: string; request: () => SeoHandoff | null | Promise<SeoHandoff | null>; disabled?: boolean; describedBy?: string; className?: string; /** Only its icon, named by `label` (a row with little room, such as a pinned note's). */ iconOnly?: boolean }) {
   const runStatus = useStore((s) => s.runStatus);
   // A guest's request goes to the host's AI (#1854): it waits on the collaborator's own request there, or its allowance.
   const guestWaits = useStore(guestAiWaits);
@@ -29,7 +29,7 @@ export function AiHandoffButton({ label, request, disabled, describedBy, classNa
       className={className ?? (iconOnly ? 'icon-btn' : 'btn btn-sm')}
       disabled={disabled || working || !!guestWaits}
       aria-describedby={describedBy}
-      aria-label={iconOnly ? label : undefined}
+      aria-label={iconOnly ? label : name}
       onClick={() => {
         if (pending.current) return;
         let r: ReturnType<typeof request>;

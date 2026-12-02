@@ -10,13 +10,13 @@ import { DraftInput, Field, LockedFields, SwitchRow, useLockedFields } from '../
 import { CanonicalUrlField } from '../components/SeoFields';
 import { SHARING_IMAGE_SHAPE, type PictureStandIn } from '../lib/sharing';
 import { getState, useStore } from '../store';
-import { guestSeoScope } from '../lib/remote-session';
+import { aiHandoffOffered, guestSeoScope, isRemoteShell } from '../lib/remote-session';
 import { ImageEditor } from './PropEditors';
 import { openSiteSharing, useCropWarning } from './SharingPreview';
 import type { DocumentPreview } from '../lib/seo-preview';
 import { entryNounLower } from '../lib/content';
 import { postSeoEdit, type PostSeoChange, type PostSeoEdit } from '../lib/post-seo';
-import { LengthMeter, type TypedSeoOn } from './SeoPreview';
+import { LengthMeter, SeoFieldAiAction, type SeoFieldAi, type TypedSeoOn } from './SeoPreview';
 
 /**
  * A post's Search & sharing settings (#703): its search title and description with their length meters, its sharing
@@ -32,7 +32,8 @@ export function PostSearchFields({
   doc,
   on,
   save,
-  ids
+  ids,
+  ai
 }: {
   state: ProjectState;
   collection: Collection;
@@ -42,6 +43,8 @@ export function PostSearchFields({
   save: (edit: PostSeoEdit) => unknown;
   /** Starts the title's and description's ids, for a place that leads to them (the SEO view's findings). */
   ids?: string;
+  /** Puts Write or Improve with AI on the search title and description (#3109). */
+  ai?: SeoFieldAi;
 }) {
   // A live session's guest writes only what its role does (guestSeoScope, #2187): the rest shows, locked.
   const outer = useLockedFields();
@@ -50,6 +53,8 @@ export function PostSearchFields({
   const locked = outer || (scope !== 'all' && scope !== 'sharing');
   const hostLocked = outer || scope !== 'all';
   const cropId = useId();
+  // A live session's guest is offered a suggestion to paste in, since the host takes no edit of a post from one.
+  const suggests = useStore((s) => isRemoteShell(s) && aiHandoffOffered(s));
   // Where text a field refused is kept, so it is still there when the post shows again, here or in the writer.
   const home = `entry:${collection.settings.id}:${entry.id}`;
   const alive = () => {
@@ -86,6 +91,11 @@ export function PostSearchFields({
         ? `This ${noun} has no sharing image or featured image, so a shared link shows the site’s sharing image. Choose one to use a different image.`
         : `Neither this ${noun} nor the site has a sharing image, so a shared link to it shows no picture.`;
   const crop = useCropWarning(state, shownId);
+  const subject = { kind: 'entry' as const, collectionId: collection.settings.id, entryId: entry.id };
+  const withAi = !!ai && !textLocked;
+  // Each text field's AI action (#3109), named by what the field shows now, typed or saved.
+  const aiFor = (field: 'title' | 'description') => (ai && withAi ? <SeoFieldAiAction state={state} subject={subject} field={field} shown={ai.typed[field] ?? seo[field]} ai={ai} /> : undefined);
+  const guestNote = withAi && suggests ? ' The AI suggests one for you to paste in.' : '';
   /** Save a change, when it changes anything. */
   const change = (c: PostSeoChange) => {
     const edit = postSeoEdit(entry, c);
@@ -97,9 +107,10 @@ export function PostSearchFields({
       <div data-entry-field="seoTitle" style={{ display: 'contents' }}>
         <Field
           label="Search title"
+          action={aiFor('title')}
           hint={
             <>
-              The title search results and the browser tab show. {textLocked ? 'With none of its own it uses' : 'Leave empty to use'} “{defaultTitle}”.
+              The title search results and the browser tab show. {textLocked ? 'With none of its own it uses' : 'Leave empty to use'} “{defaultTitle}”.{guestNote}
               <LengthMeter kind="title" doc={doc} />
             </>
           }
@@ -110,9 +121,10 @@ export function PostSearchFields({
       <div data-entry-field="seoDescription" style={{ display: 'contents' }}>
         <Field
           label="Description"
+          action={aiFor('description')}
           hint={
             <>
-              Shown by search engines and link previews. Leave empty to use {entry.excerpt?.trim() ? `the ${noun}’s excerpt` : `the site’s description (this ${noun} has no excerpt)`}.
+              Shown by search engines and link previews. Leave empty to use {entry.excerpt?.trim() ? `the ${noun}’s excerpt` : `the site’s description (this ${noun} has no excerpt)`}.{guestNote}
               <LengthMeter kind="description" doc={doc} />
             </>
           }

@@ -14,13 +14,13 @@ import { Disclosure, Segmented, Switch, Tabs } from '../components/ui';
 import { seoSubjectKey, type SeoViewSubject } from '../lib/seo-view';
 import { lengthMeter, previewDocument, resultNoun, structuredPreview, withTypedSeo, type DocumentPreview, type LengthMeter as Meter, type StructuredPreview, type TypedSeo } from '../lib/seo-preview';
 import { openSiteSharing, SharingPreview } from './SharingPreview';
-import { previewHandoff } from '../lib/seoHandoff';
+import { previewHandoff, seoFieldActionLabel, type SeoTextField } from '../lib/seoHandoff';
 import { destinationLabel } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
 import type { GraphSection } from '../lib/structured-summary';
 import { AiHandoffButton } from '../components/AiHandoff';
 import { CopyText } from '../components/CopyText';
-import { aiHandoffOffered, isRemoteShell, seoViewOffered } from '../lib/remote-session';
+import { seoViewOffered } from '../lib/remote-session';
 import { perfCount } from '../lib/perf';
 
 type PreviewTab = 'search' | 'link' | 'data';
@@ -438,38 +438,46 @@ function StructuredData({ structured, noAddress, onEditType }: { structured: Str
 }
 
 /**
- * Optimize with AI for one document (#599): it opens the AI panel with an edit of its search title and description,
- * a page's or an entry's (a live session's guest, whose host takes no edit of an entry, asks for suggestions), with
- * what is typed in its fields now (`typed`, laid over the project as `overlay`). `from` says where it is pressed: beside the document's own
- * settings (the Inspector, the post writer), or in the SEO view on the document chosen there.
+ * What a document's search title and description fields need for their AI actions (#3109): the text typed in its
+ * fields now, and where they are (beside the document's own settings in the Inspector or the post writer, or in the SEO
+ * view on the document chosen there). Left out where no action is offered (settings that can't be changed).
  */
-export function SeoAiAction({ subject, overlay, typed, from, hint = true }: { subject: SeoSubject; overlay: ProjectState; typed: TypedSeo; from: 'inline' | 'view'; hint?: boolean }) {
-  const offered = useStore(aiHandoffOffered);
-  const guest = useStore(isRemoteShell);
-  if (!offered) return null;
+export interface SeoFieldAi {
+  typed: TypedSeo;
+  from: 'inline' | 'view';
+}
+
+/**
+ * Write with AI or Improve with AI beside a search title or description field (#599, #3109): it opens the AI panel with
+ * an edit of that field alone, a page's or an entry's (a live session's guest, whose host takes no edit of an entry,
+ * asks for a suggestion). Write while the field shows its default, Improve once it shows the author's own text (`shown`:
+ * typed or saved), and the request says the same.
+ */
+export function SeoFieldAiAction({ state, subject, field, shown, ai }: { state: ProjectState; subject: SeoSubject; field: SeoTextField; shown: string | undefined; ai: SeoFieldAi }) {
+  const label = seoFieldActionLabel(shown);
   return (
-    <div className="seo-preview-ai">
-      <AiHandoffButton
-        label="Optimize with AI"
-        request={() =>
-          // A page's request names the page alone. A post's other fields (its excerpt, its text) are saved first when
-          // the writer holds it, so the AI reads them as typed; its search title and description are what its fields
-          // show, typed or saved.
-          subject.kind === 'page' ? previewHandoff(overlay, subject) : postPreviewHandoff(subject, typed, from === 'view' ? 'view' : 'writer')
-        }
-      />
-      {hint && guest && subject.kind === 'entry' && <span className="field-hint">Suggests a title and description for you to paste in.</span>}
-    </div>
+    <AiHandoffButton
+      label={label}
+      name={`${label}: ${field === 'title' ? 'Search title' : 'Description'}`}
+      className="link-btn seo-field-ai"
+      request={() =>
+        // A page's request names the page alone. A post's other fields (its excerpt, its text) are saved first when
+        // the writer holds it, so the AI reads them as typed; its search title and description are what its fields
+        // show, typed or saved.
+        subject.kind === 'page' ? previewHandoff(state, subject, field, withTypedSeo(state, subject, ai.typed)) : postPreviewHandoff(subject, field, ai.typed, ai.from === 'view' ? 'view' : 'writer')
+      }
+    />
   );
 }
 
 /**
  * At the top of a page's or a post's Search & sharing settings beside the document itself (the Inspector, the post
  * writer), where its previews used to be (#708): Open in SEO view, which shows its search result, link preview and
- * structured data with the same fields beside them, and Optimize with AI. A field being typed in is left first, as a
- * click away leaves it, so what it holds is saved, or kept as refused, by its own control before the view opens on it.
+ * structured data with the same fields beside them. A field being typed in is left first, as a click away leaves it,
+ * so what it holds is saved, or kept as refused, by its own control before the view opens on it. The AI's actions are
+ * on the fields they write (SeoFieldAiAction).
  */
-export function SeoInlineActions({ subject, overlay, typed }: { subject: SeoSubject; overlay: ProjectState; typed: TypedSeo }) {
+export function SeoInlineActions({ subject }: { subject: SeoSubject }) {
   const ref = useRef<HTMLDivElement>(null);
   // A live session's viewer has no SEO view (#1854); a collaborator and a copy editor have (#2187).
   const offered = useStore(seoViewOffered);
@@ -492,14 +500,12 @@ export function SeoInlineActions({ subject, overlay, typed }: { subject: SeoSubj
     // The button goes with the settings it was in: focus moves to the view's way back to the overview.
     if (opened) requestAnimationFrame(() => document.querySelector<HTMLElement>('.seo-view .seo-back')?.focus());
   };
+  if (!offered) return null;
   return (
     <div className="seo-inline-actions" ref={ref}>
-      {offered && (
-        <button type="button" className="btn btn-sm" onClick={open}>
-          <SearchCheck aria-hidden /> Open in SEO view
-        </button>
-      )}
-      <SeoAiAction subject={subject} overlay={overlay} typed={typed} from="inline" />
+      <button type="button" className="btn btn-sm" onClick={open}>
+        <SearchCheck aria-hidden /> Open in SEO view
+      </button>
     </div>
   );
 }
@@ -508,8 +514,8 @@ export function SeoInlineActions({ subject, overlay, typed }: { subject: SeoSubj
  * A page's or a post's Search & sharing previews in the SEO view, in tabs: its search result on a computer or a phone,
  * the card a shared link makes, and its structured data with where it is published. `shown` says whether the previews
  * are on screen: the structured data, which reads the whole website, is worked out only while its tab shows. `overlay`
- * lays the text typed into the document's fields and not saved yet over the project. Optimize with AI sits with the
- * settings it changes (SeoView), not under the previews.
+ * lays the text typed into the document's fields and not saved yet over the project. The AI's actions sit on the
+ * fields they write, not under the previews.
  */
 export function SeoPreview({
   state,

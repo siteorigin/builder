@@ -2404,28 +2404,29 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
 }
 
 /**
- * A post's Search & sharing settings, under Open in SEO view, where its previews are (#708), and Optimize with AI.
- * The title and description meters follow what is typed before it is saved. Its own component, so typing re-renders
- * only this, not the writer.
+ * A post's Search & sharing settings, under Open in SEO view, where its previews are (#708), with Write or Improve
+ * with AI on its search title and description (#3109). The title and description meters, and those actions, follow
+ * what is typed before it is saved. Its own component, so typing re-renders only this, not the writer.
  */
 function PostSearchSettings({ state, post, collection, entry, update, off, hidden }: { state: ProjectState; post: PostRef; collection: Collection; entry: EntryDoc; update: (fields: Record<string, unknown>, label: string) => unknown; off?: boolean; hidden: boolean }) {
   const seoScope = seoSummary(entry.seo && typeof entry.seo === 'object' ? entry.seo : {});
   const seoSubject = useMemo<SeoSubject>(() => ({ kind: 'entry', collectionId: post.collectionId, entryId: post.entryId }), [post.collectionId, post.entryId]);
   const { typed: seoTyped, on: seoOn } = useTypedSeo(subjectKey(seoSubject));
-  // Put away, what the meters and the AI's offer read is worked out from the project as the writer last showed it (lib/
-  // hideable): where the post is published is read from the whole website. The fields stay live (the SEO view and
-  // Publish read what they hold).
+  // Put away, what the meters read is worked out from the project as the writer last showed it (lib/hideable): where
+  // the post is published is read from the whole website. The fields stay live (the SEO view and Publish read what they
+  // hold), without their AI actions, which act on the writer in front.
   const seen = useShownValue(state, hidden);
-  const { overlay: seoOverlay, doc: seoDoc } = useDocumentPreview(seen, seoSubject, seoTyped);
+  const { doc: seoDoc } = useDocumentPreview(seen, seoSubject, seoTyped);
+  const ai = useMemo(() => (hidden || off ? undefined : { typed: seoTyped, from: 'inline' as const }), [hidden, off, seoTyped]);
   return (
     <div className="post-details post-seo">
       <Section id="post-seo" title="Search & sharing" scope={seoScope || undefined} defaultOpen={false} keepMounted>
         <fieldset className="post-fieldset" disabled={off}>
           <div className="post-fields">
             <Hideable hidden={hidden}>
-              <SeoInlineActions subject={seoSubject} overlay={seoOverlay} typed={seoTyped} />
+              <SeoInlineActions subject={seoSubject} />
             </Hideable>
-            <PostSearchFields state={state} collection={collection} entry={entry} doc={seoDoc} on={seoOn} save={(edit) => update(edit.fields, edit.label)} />
+            <PostSearchFields state={state} collection={collection} entry={entry} doc={seoDoc} on={seoOn} save={(edit) => update(edit.fields, edit.label)} ai={ai} />
           </div>
         </fieldset>
       </Section>

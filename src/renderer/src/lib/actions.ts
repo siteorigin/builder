@@ -46,7 +46,7 @@ import { dropRefusal, savingProblems } from './insert-drop';
 import { draftFor, imagesFor, textFilesFor, withDraft } from './chatDrafts';
 import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
-import { guestCanSend, previewHandoff, type SeoHandoff } from './seoHandoff';
+import { guestCanSend, previewHandoff, type SeoHandoff, type SeoTextField } from './seoHandoff';
 import { admittedRemote, aiChatUnavailable, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered, shellRole } from './remote-session';
 import { openProjectSettings, openSiteSettings } from './site-settings';
 import type { SlotTarget } from './slot-target';
@@ -1446,7 +1446,7 @@ let seoOpening = false;
 
 /**
  * Open the AI chat with an SEO request in the message box (#599: Fix with AI in Project health and the export dialog,
- * Optimize with AI in Search & sharing; see lib/seoHandoff), closing the dialog it came from. An edit of one page opens
+ * Write or Improve with AI in Search & sharing; see lib/seoHandoff), closing the dialog it came from. An edit of one page opens
  * that page, as Write with AI does, and an edit of one element selects it there; an edit of an entry keeps it on screen,
  * or opens it in the writer; an edit of the whole site leaves the page on screen, out of a component edited everywhere
  * or a layout; a question leaves everything where it is. Nothing is sent: the author reads the request,
@@ -1551,15 +1551,15 @@ function showsEntry(s: State, h: { collectionId: string; entryId: string }): boo
 }
 
 /**
- * Optimize with AI on a post's Search & sharing previews (#599, #701): the request about the post (a question, from a
- * live session's guest), from `from`, the
+ * Write or Improve with AI on a post's search title or description (#599, #701, #3109): the request about that field of
+ * the post (a question, from a live session's guest), from `from`, the
  * previews in the post writer or in the SEO view (on the post chosen there). The writer holding this post saves what it
  * holds first, so the question quotes it as typed, whether it is in front or out of sight under the SEO view; a writer
  * holding another post is never saved. `typed` is the text typed into the previews' own fields, laid over the project
  * as it is once that save lands. Null, so nothing opens, when the author moved on at any point while it saved (another
  * post or document, the previews put away, a dialog, another project) or the post has gone.
  */
-export async function postPreviewHandoff(subject: Extract<SeoSubject, { kind: 'entry' }>, typed: TypedSeo, from: 'writer' | 'view'): Promise<SeoHandoff | null> {
+export async function postPreviewHandoff(subject: Extract<SeoSubject, { kind: 'entry' }>, field: SeoTextField, typed: TypedSeo, from: 'writer' | 'view'): Promise<SeoHandoff | null> {
   const post = { collectionId: subject.collectionId, entryId: subject.entryId };
   const here = (s: State) =>
     from === 'view' ? activeWorkspace(s) === 'seo' && sameSubject(s.seoSubject, subject) : postWorkspace(s) === 'write' && s.post?.collectionId === post.collectionId && s.post.entryId === post.entryId;
@@ -1581,7 +1581,7 @@ export async function postPreviewHandoff(subject: Extract<SeoSubject, { kind: 'e
   const now = getState();
   if (left || !now.snapshot || now.snapshot.workspaceKey !== opening || now.modal || !here(now)) return null;
   const st = now.snapshot.state;
-  return previewHandoff(st, subject, withTypedSeo(st, subject, typed), isRemoteShell(now));
+  return previewHandoff(st, subject, field, withTypedSeo(st, subject, typed), isRemoteShell(now));
 }
 
 /** Close Component Studio, on the page it was entered from: what is asked for next is of the website, not the component. */

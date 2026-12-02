@@ -9,11 +9,14 @@
   .seo-inline-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .post-fields > .seo-inline-actions { grid-column: 1 / -1; margin-bottom: 6px; }
   .seo-preview-ai { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  /* Write or Improve with AI at the end of a search title's or description's label row (#3109): as small as the label. */
+  .seo-field-ai { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
+  .seo-field-ai svg { width: 12px; height: 12px; flex: none; }
+  .seo-field-ai:is(:disabled, [aria-disabled="true"]) { color: var(--text-3); text-decoration: none; cursor: default; }
   /* Why the results page shows a page search engines won't list: over the page, which stays in sight while the
      settings scroll. */
   .seo-preview-state { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); color: var(--text-2); line-height: 1.45; }
   .seo-preview-state svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--text-3); }
-  .seo-preview-ai .field-hint { margin: 0; }
   .serp-previews { display: flex; flex-direction: column; gap: 8px; }
   .serp-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   .serp-theme { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }

@@ -48,7 +48,7 @@ const ENTRY = [
   'window.writer = () => { const host = document.body.appendChild(document.createElement("div")); host.id = "writer"; flushSync(() => createRoot(host).render(h(PostWriter, { hidden: false }))); };',
   'window.editor = () => {',
   '  const s = useStore.getState();',
-  '  return { group: s.siteSettingsGroup, workspace: s.workspace, leftTab: s.leftTab, mode: s.mode, postView: s.postView, pageId: s.pageId, post: s.post, contentCollection: s.contentCollection, subject: s.seoSubject, toasts: s.toasts.map((t) => t.text) };',
+  '  return { group: s.siteSettingsGroup, workspace: s.workspace, leftTab: s.leftTab, mode: s.mode, postView: s.postView, pageId: s.pageId, post: s.post, contentCollection: s.contentCollection, subject: s.seoSubject, toasts: s.toasts.map((t) => t.text), drafts: s.chatDrafts, aiOpen: s.aiOpen };',
   '};',
   'window.mount = (state, subject) => {',
   '  flushSync(() => useStore.setState({',
@@ -114,6 +114,8 @@ interface Editor {
   contentCollection: string | null;
   subject: unknown;
   toasts: string[];
+  drafts: Record<string, string>;
+  aiOpen: boolean;
 }
 
 describe.skipIf(!browserInstalled)('working through a site in the SEO view (#2302)', { timeout: 30_000 }, () => {
@@ -315,6 +317,42 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await page.locator('[data-seo-doc="page:pg_services"]').waitFor();
     await page.locator('aside .seo-open[data-seo="overview"]').click();
     await focusIn(page, 'aside .seo-open[data-seo="overview"]');
+  });
+
+  it('puts Write with AI or Improve with AI on the search title and the description, each asking for its own field (#3109)', async () => {
+    const chat = { conversation: { id: 'c_1' }, chatDrafts: {}, chatImages: {}, chatTextFiles: {}, runStatus: null };
+    const names = (page: Page) => page.locator('.seo-settings .seo-field-ai').evaluateAll((els) => (els as unknown as Marked).map((el) => el.getAttribute('aria-label')));
+    // A page with its own title and description: improve each.
+    const page = await open(services);
+    await page.evaluate((patch) => (globalThis as unknown as Win).set(patch), chat);
+    expect(await page.getByRole('button', { name: /Optimize/ }).count()).toBe(0);
+    expect(await names(page)).toEqual(['Improve with AI: Search title', 'Improve with AI: Description']);
+    // Each is beside its field's label, never inside it: the field keeps its own name.
+    expect(await page.getByRole('textbox', { name: 'Search title', exact: true }).count()).toBe(1);
+    // Cleared and not yet left, the field shows its default again: write one.
+    const title = page.locator('#seo-view-title');
+    await title.fill('');
+    await page.getByRole('button', { name: 'Write with AI: Search title' }).waitFor();
+    expect(await names(page)).toEqual(['Write with AI: Search title', 'Improve with AI: Description']);
+    await page.getByRole('button', { name: 'Write with AI: Search title' }).click();
+    await page.waitForFunction(() => !!(globalThis as unknown as { editor(): Editor }).editor().drafts.c_1);
+    expect((await editor(page)).drafts.c_1).toBe('Read the “Services” page and write a search title of its own for search results, link previews and AI answers, in its Search & sharing settings. Change only its search title.');
+
+    // A post with neither: write each, and typing in one makes it improve, quoting what is not saved yet.
+    const post = await open(spring);
+    await post.evaluate((patch) => (globalThis as unknown as Win).set(patch), chat);
+    expect(await names(post)).toEqual(['Write with AI: Search title', 'Write with AI: Description']);
+    await post.locator('#seo-view-description').fill('Six weeks of wheel classes from March: throwing, trimming and glazing, for beginners.');
+    await post.getByRole('button', { name: 'Improve with AI: Description' }).waitFor();
+    expect(await names(post)).toEqual(['Write with AI: Search title', 'Improve with AI: Description']);
+    // Put back with Escape, it shows the default again.
+    await post.locator('#seo-view-description').press('Escape');
+    await post.getByRole('button', { name: 'Write with AI: Description' }).waitFor();
+    await post.locator('#seo-view-description').fill('Six weeks of wheel classes from March.');
+    await post.getByRole('button', { name: 'Improve with AI: Description' }).click();
+    await post.waitForFunction(() => !!(globalThis as unknown as { editor(): Editor }).editor().drafts.c_1);
+    expect((await editor(post)).drafts.c_1).toMatch(/^Read the post “Spring pottery classes” and improve its meta description for search results, link previews and AI answers, in its Search & sharing settings\. Change only its meta description\.(\n|$)/);
+    expect((await editor(post)).drafts.c_1).not.toMatch(/search title/);
   });
 
   it('changes a page address, refuses one in use, and opens the page once what was typed is saved', async () => {

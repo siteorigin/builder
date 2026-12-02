@@ -11,7 +11,7 @@ import { SHARING_IMAGE_SHAPE, sharingView } from '../lib/sharing';
 import type { DocumentPreview } from '../lib/seo-preview';
 import { ImageEditor } from './PropEditors';
 import { openSiteSharing, useCropWarning } from './SharingPreview';
-import { LengthMeter, type TypedSeoOn } from './SeoPreview';
+import { LengthMeter, SeoFieldAiAction, type SeoFieldAi, type TypedSeoOn } from './SeoPreview';
 
 /**
  * A page's Search & sharing settings: its search title (the browser tab's too) and description with their length meters, sharing image,
@@ -19,10 +19,11 @@ import { LengthMeter, type TypedSeoOn } from './SeoPreview';
  * same fields in the Inspector and the SEO view (#702), saving through `upd` alike. Text typed and not saved yet is
  * reported through `on`, for the previews; `doc` is what those previews show, for the meters. Text refused for being
  * too long is kept under the page's own place, so the field finds it again wherever it next shows. `ids` starts each
- * field's id, so the two places never share one. A live session's guest writes only what its role does
+ * field's id, so the two places never share one. `ai` puts Write or Improve with AI on the search title and
+ * description (#3109). A live session's guest writes only what its role does
  * (guestSeoScope, #2187): the rest shows, locked.
  */
-export function PageSearchFields({ page, state, draft, upd, on, doc, ids = 'page-seo' }: { page: PageDoc; state: ProjectState; draft: boolean; upd: PageUpd; on: TypedSeoOn; doc: DocumentPreview | null; ids?: string }) {
+export function PageSearchFields({ page, state, draft, upd, on, doc, ids = 'page-seo', ai }: { page: PageDoc; state: ProjectState; draft: boolean; upd: PageUpd; on: TypedSeoOn; doc: DocumentPreview | null; ids?: string; ai?: SeoFieldAi }) {
   const isHome = page.id === state.site.homePageId;
   const outer = useLockedFields();
   const scope = useStore(guestSeoScope);
@@ -39,13 +40,15 @@ export function PageSearchFields({ page, state, draft, upd, on, doc, ids = 'page
   const defaultTitle = isHome ? state.site.name : `${page.title} · ${state.site.name}`;
   // Locked, the explanation says which image is in use, never what to do about it.
   const imageInfo = `${hostLocked ? sharing.imageNote.replace(/ Choose (one|another)[^.]*\.$/, '') : sharing.imageNote} ${SHARING_IMAGE_SHAPE}`;
+  // Each text field's AI action (#3109), named by what the field shows now, typed or saved.
+  const aiFor = (field: 'title' | 'description') => (ai && !textLocked ? <SeoFieldAiAction state={state} subject={{ kind: 'page', pageId: page.id }} field={field} shown={ai.typed[field] ?? page.seo[field]} ai={ai} /> : undefined);
   return (
     <>
       <LockedFields value={textLocked}>
-      <Field label="Search title" hint={<LengthMeter kind="title" doc={doc} />} info={page.seo.title ? `The title search results and the browser tab show. ${textLocked ? 'With none of its own it uses' : 'Leave empty to use'} “${defaultTitle}”.` : 'The title search results and the browser tab show.'}>
+      <Field label="Search title" action={aiFor('title')} hint={<LengthMeter kind="title" doc={doc} />} info={page.seo.title ? `The title search results and the browser tab show. ${textLocked ? 'With none of its own it uses' : 'Leave empty to use'} “${defaultTitle}”.` : 'The title search results and the browser tab show.'}>
         <DraftInput prose id={`${ids}-title`} limit={TEXT_LIMITS.seoTitle} keep={`page:${page.id}:seoTitle`} keepWhile={pageAlive(page.id)} value={page.seo.title ?? ''} placeholder={defaultTitle} quietCount onDirty={on.title} onCommit={(v) => upd({ seoTitle: v }, 'Change browser title')} />
       </Field>
-      <Field label="Description" hint={<LengthMeter kind="description" doc={doc} />}>
+      <Field label="Description" action={aiFor('description')} hint={<LengthMeter kind="description" doc={doc} />}>
         <DraftInput prose id={`${ids}-description`} multiline quietCount limit={TEXT_LIMITS.pageDescription} keep={`page:${page.id}:description`} keepWhile={pageAlive(page.id)} value={page.seo.description ?? ''} placeholder={state.site.description || 'Describe this page'} onDirty={on.description} onCommit={(v) => upd({ description: v }, 'Change page description')} />
       </Field>
       </LockedFields>
