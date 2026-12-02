@@ -480,6 +480,8 @@
     .posts-list.pictured .post-row { gap: 8px; min-height: 40px; }
     .posts-list.pictured .post-glyph { width: 28px; height: 28px; }
     .posts-panel .panel-head .btn.posts-head-add { width: 26px; padding: 0; justify-content: center; gap: 0; }
+    /* New is only its icon here, so the title has the rest of the line. */
+    .posts-head-main:has(> .posts-head-add) h3 { max-width: calc(100% - 32px); }
     .posts-panel .posts-list { padding-inline: 4px; }
     .posts-list .post-row { padding-left: 6px; gap: 6px; }
   }
