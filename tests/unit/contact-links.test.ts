@@ -461,6 +461,9 @@ describe('contact links in the shipped theme', () => {
     expect(rendered(breaks, '{@render shown(row.text)}')).toEqual([[], []]);
     expect(rendered('{#snippet shown(copy)}Email us{/snippet}', '{@render shown(way.text)}')).toEqual([[], []]);
     expect(rendered('{#snippet shown(copy)}{other.copy}{/snippet}', '{@render shown(way.text)}')).toEqual([[], []]);
+    // Named only in a comment or in words, it is not read either.
+    expect(rendered('{#snippet shown(copy)}<!-- {copy} -->Email us{/snippet}', '{@render shown(way.text)}')).toEqual([[], []]);
+    expect(rendered('{#snippet shown(copy)}<span title="copy">Email us</span>{/snippet}', '{@render shown(way.text)}')).toEqual([[], []]);
     expect(rendered(breaks, '{@render other(way.text)}')).toEqual([[], []]);
     expect(rendered(breaks, '{@html way.text}')).toEqual([[], []]);
     // No marker, a marker for another field or item, or a link or text of another item, pairs nothing.

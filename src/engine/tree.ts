@@ -167,8 +167,9 @@ const ITEM_FIELD = /^\s*([A-Za-z_$][\w$]*)\s*\.\s*([A-Za-z_$][\w$]*)\s*$/;
 const ITEM_CONTENT = /^\s*\{(?:@render\s+([A-Za-z_$][\w$]*)\s*\(([^{}()]*)\)\s*|([^{}@][^{}]*))\}\s*$/;
 
 /**
- * Whether a snippet of the source shows what it is given: its one parameter is read in its body. One that ignores it
- * (always "Email us") shows other words than the field it is handed, so it pairs nothing.
+ * Whether a snippet of the source shows what it is given: its one parameter is read in an expression of its body, a
+ * comment aside. One that ignores it (always "Email us") shows other words than the field it is handed, so it pairs
+ * nothing.
  */
 function snippetShowsParameter(source: string, name: string): boolean {
   const head = new RegExp(`\\{#snippet\\s+${name.replace(/\$/g, '\\$')}\\s*\\(\\s*([A-Za-z_$][\\w$]*)\\s*\\)\\s*\\}`).exec(source);
@@ -176,7 +177,9 @@ function snippetShowsParameter(source: string, name: string): boolean {
   const start = head.index + head[0].length;
   const end = source.indexOf('{/snippet}', start);
   if (end < 0) return false;
-  return new RegExp(`(^|[^\\w$.])${head[1].replace(/\$/g, '\\$')}(?![\\w$])`).test(source.slice(start, end));
+  const body = source.slice(start, end).replace(/<!--[\s\S]*?-->/g, '');
+  const read = new RegExp(`(?<![\\p{L}\\p{N}_$.])${head[1].replace(/\$/g, '\\$')}(?![\\p{L}\\p{N}_$])`, 'u');
+  return [...body.matchAll(/\{([^{}]*)\}/g)].some((m) => read.test(m[1]));
 }
 /** The text hook's call for an item's field (src/shared/code-text.ts): its list, field and the item it names. */
 const ITEM_TEXT_HOOK = new RegExp(`^\\s*${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])([A-Za-z][\\w]*)\\.([A-Za-z][\\w]*)\\1\\s*,\\s*([A-Za-z_$][\\w$]*)\\s*\\.`);

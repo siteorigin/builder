@@ -1755,9 +1755,9 @@ function restoreDraft(el) {
   if (d.theirs && !freshContent(el, d).length) el.replaceChild(d.theirs, d.ours);
   else el.removeChild(d.ours);
 }
-/** What the page has put in an element showing typed text, beside it: its anchors and empty text aside. */
+/** What the page has put in an element showing typed text, beside it: its anchors and blank text aside. */
 function freshContent(el, d) {
-  return [...el.childNodes].filter((n) => n !== d.ours && n.nodeType !== Node.COMMENT_NODE && (n.nodeType !== Node.TEXT_NODE || n.nodeValue));
+  return [...el.childNodes].filter((n) => n !== d.ours && n.nodeType !== Node.COMMENT_NODE && (n.nodeType !== Node.TEXT_NODE || /\S/.test(n.nodeValue)));
 }
 /** The page's own text for an element showing typed text. */
 function pageText(el, d) {

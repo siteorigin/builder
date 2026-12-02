@@ -403,6 +403,15 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
     await typedText('Typed again');
     expect((await shown()).text).toBe('Open 16:30–17:30');
     await typedText(null);
+    // A blank text node the page puts beside its own is no new content: the page's own text node comes back, still the
+    // one the page writes to.
+    await inFrame(`const p = doc.querySelector('#fresh p'); p.innerHTML = 'Saved hours<!---->'; window.ownHours = p.firstChild;`);
+    await typedText('Typed hours');
+    await inFrame(`const p = doc.querySelector('#fresh p'); p.insertBefore(doc.createTextNode(' '), p.lastChild); window.ownHours.nodeValue = 'Typed hours';`);
+    await typedText(null);
+    await page.waitForTimeout(400);
+    expect(await inFrame<boolean>(`return window.ownHours.parentNode === doc.querySelector('#fresh p');`)).toBe(true);
+    expect((await shown()).text).toBe('Typed hours ');
     await inFrame(`doc.querySelector('#fresh').remove();`);
   });
 
