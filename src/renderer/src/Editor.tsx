@@ -1144,7 +1144,7 @@ export function Editor() {
                 {/* The run's state in words beside the name, with its mark: the rail's mark says it while the column is hidden. */}
                 {aiRun && (
                   <span className={`col-status${aiRun.phase === 'asking' ? ' asking' : ''}`}>
-                    {aiRun.phase === 'asking' ? <MessageCircleQuestion className="ai-run-ask" aria-hidden="true" /> : <span className="ai-run" aria-hidden="true" />}
+                    {aiRun.phase === 'asking' ? <MessageCircleQuestion className="ai-run-ask" aria-hidden="true" /> : <span className="ai-run-mark" aria-hidden="true" />}
                     {aiRun.label}
                   </span>
                 )}
