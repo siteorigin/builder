@@ -164,6 +164,7 @@ const ENDPOINTS_BRIDGE = `
   window.__settings = [];
   const project = new Proxy({}, { get: (_, key) =>
     key === 'staticExportEndpoints' ? async (opening) => (opening === 'w1' ? { ok: true, routes: window.__routes ?? ['/api/search', '/api/posts/[id]'], complete: true } : { ok: false, message: 'No project is open.' })
+    : key === 'publicEnv' ? async () => ({ ok: true, variables: [] })
     : key === 'exportStatic' ? async () => (window.__exports = (window.__exports ?? 0) + 1, { ok: false, message: 'The website is set to Static site, which cannot answer API endpoints that need a server.', warnings: [], details: 'Encountered dynamic routes', fixes: [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }] })
     : key === 'reviewEditions' ? async () => []
     ${NO_GIT}
@@ -473,6 +474,12 @@ const HOSTING_BRIDGE = `
         window.__calls.push(['env', bindingId]);
         if (window.__envHold) await new Promise((r) => (window.__envReads = [...(window.__envReads ?? []), r]));
         return window.__envAnswer ?? { ok: true, variables: window.__env.map((v) => ({ ...v })) };
+      }
+    // A static website's public variables on this computer (#3041): window.__publicEnv, or window.__publicEnvAnswer;
+    // each read's opening in window.__publicEnvReads.
+    : key === 'publicEnv' ? async (opening) => {
+        window.__publicEnvReads = [...(window.__publicEnvReads ?? []), opening];
+        return window.__publicEnvAnswer ?? { ok: true, variables: (window.__publicEnv ?? []).map((v) => ({ ...v })) };
       }
     : key === 'hostingSetEnv' ? async (request) => {
         window.__calls.push(['setEnv', { ...request }]);
@@ -3437,6 +3444,63 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open({ developer: false });
     await page.getByTestId('publish-lock-in').waitFor();
     expect(await page.getByTestId('publish-open-deployment').count()).toBe(0);
+  });
+
+  describe('a static website’s public variables on this computer (#3041)', () => {
+    const PUBLIC = "window.__publicEnv = [{ name: 'PUBLIC_MAP_KEY', local: true }, { name: 'PUBLIC_FEED_URL', local: false }];";
+    const row = (name: string) => page.getByTestId('publish-env').locator(`[data-name="${name}"]`);
+
+    it('says which .env on this computer gives a value, setting nothing from here, and asks before publishing without one', async () => {
+      await open({ setup: PUBLIC });
+      await expect.poll(() => row('PUBLIC_FEED_URL').getAttribute('data-place')).toBe('none');
+      const section = page.getByTestId('publish-env');
+      expect(await section.getAttribute('data-review')).toBe('local');
+      expect(await section.getByRole('heading').innerText()).toBe('Public variables');
+      expect(await row('PUBLIC_MAP_KEY').textContent()).toContain('Set on this computer');
+      expect(await row('PUBLIC_FEED_URL').textContent()).toContain('No value on this computer');
+      expect(await section.getByRole('button').count()).toBe(0);
+      // Read for the project the dialog shows; the host is never asked for a static website's variables.
+      expect(await page.evaluate('window.__publicEnvReads[0]')).toBe('w1');
+      expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'env').length")).toBe(0);
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      const question = page.getByRole('dialog', { name: 'PUBLIC_FEED_URL has no value on this computer' });
+      await question.waitFor();
+      expect(await question.innerText()).toContain('built in from .env on this computer');
+      await question.getByRole('button', { name: 'Review variables' }).click();
+      await expect.poll(() => question.count()).toBe(0);
+      expect(await page.evaluate('window.__publishes.length')).toBe(0);
+      // Set meanwhile: read again as the publish starts, and nothing is asked.
+      await page.evaluate('window.__publicEnv[1].local = true');
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      expect((await lastPublish()).mode).toBe('static');
+      expect(await row('PUBLIC_FEED_URL').getAttribute('data-place')).toBe('local');
+    });
+
+    it('asks before publishing when they couldn’t be read, and goes ahead only when told to', async () => {
+      await open({ setup: `${PUBLIC} window.__publicEnvAnswer = { ok: false, message: '.env is too large to read here.' };` });
+      await page.getByTestId('publish-env').locator('.publish-env-problem').waitFor();
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      const question = page.getByRole('dialog', { name: 'The site’s public variables couldn’t be checked' });
+      await question.waitFor();
+      expect(await question.innerText()).toContain('.env is too large to read here.');
+      await question.getByRole('button', { name: 'Publish anyway' }).click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    });
+
+    it('opens from Publish changes at the first one with no value, and shows nothing for a site that has none', async () => {
+      await open({ setup: PUBLIC, ask: { kind: 'export', focus: 'env' } });
+      await expect.poll(() => page.evaluate(`document.activeElement?.closest('[data-testid="publish-env-row"]')?.dataset.name`)).toBe('PUBLIC_FEED_URL');
+      await page.context().close();
+      await open();
+      await expect.poll(() => page.evaluate('window.__publicEnvReads?.length ?? 0')).toBeGreaterThan(0);
+      expect(await page.getByTestId('publish-env').count()).toBe(0);
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    });
   });
 
   describe('a full site’s variables on its host (#2526)', () => {

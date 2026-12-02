@@ -143,7 +143,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
     if (r?.ok === true && Array.isArray(r.variables)) {
       setVariables(r.variables);
       setProblem('');
-    } else setProblem((r && !r.ok && typeof r.message === 'string' && r.message) || 'The variables on the host could not be read.');
+    } else setProblem((r && !r.ok && typeof r.message === 'string' && r.message) || (reviewNow.current === 'local' ? 'The site’s public variables could not be read.' : 'The variables on the host could not be read.'));
     return true;
   }, []);
 

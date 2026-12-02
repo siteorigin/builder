@@ -52,6 +52,7 @@ const BRIDGE = `
     key === 'hostingStatus' ? async () => ({ ok: true, connections: [{ provider: 'netlify', available: true, connected: true, accounts: [{ id: 'hc_0123456789abcdef01234567', name: 'Studio', method: 'token' }], capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } } }] })
     : key === 'hostingBinding' ? async () => ({ ok: true, binding: window.__binding })
     : key === 'staticExportEndpoints' ? async () => ({ ok: true, routes: [], complete: true })
+    : key === 'publicEnv' ? async () => ({ ok: true, variables: [] })
     : key === 'hostingProductionUrl' ? async () => ({ ok: true, url: 'https://test-studio.netlify.app/' })
     : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__settle = resolve; })
     : key === 'hostingCancel' ? async (id) => (window.__calls.push(['cancel', id]), 'requested')
