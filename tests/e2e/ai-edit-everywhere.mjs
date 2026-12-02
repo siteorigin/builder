@@ -23,7 +23,7 @@ try {
   assert.equal((await win.evaluate(() => window.builder.app.getSettings())).developerMode, false, 'Developer mode is off');
 
   const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-  const chips = () => win.locator('.composer .composer-context');
+  const chips = () => win.locator('.composer .composer-target');
   const log = () => win.locator('.chat-log');
   const message = () => win.getByRole('textbox', { name: 'Message' });
   /** The editor context a request was sent with, read from the user's message the way the model reads it. */
@@ -156,7 +156,7 @@ try {
   // The scaled frame can place Playwright's physical click over the sticky header; dispatch at the visible heading.
   await frame.locator(`[data-so-ctx$="|${home.rootIds[0]}"] h1`).first().dispatchEvent('click');
   await eventually(async () => assert.equal(await win.locator('[role="tree"][aria-label="Layers"] [data-node="heading"]').getAttribute('aria-selected'), 'true', 'the heading of the design is selected'));
-  await eventually(async () => assert.match(await chips().innerText(), /^Heading\b/));
+  await eventually(async () => assert.match(await chips().locator('.scope-chip').innerText(), /^Heading\b/));
   // Its menu offers the element or the whole component, and the whole site only when chosen (#1961).
   await chips().locator('.scope-chip').click();
   assert.deepEqual(await win.getByRole('menuitemradio').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))), ['Only Heading 1, in Split hero everywhere it is used', 'All of Split hero, everywhere it is used', 'Whole site · from Split hero']);

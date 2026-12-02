@@ -51,6 +51,8 @@ describe('AI image privacy notice', () => {
     const snapshot = { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } };
     store.state = { snapshot, pageId: state.site.homePageId, selection: null, settings: settings('openai', 'http://127.0.0.1:9/v1', false), providers: [], conversation: null, chatDrafts: {}, chatImages: {}, chatMode: 'edit', runStatus: 'idle', activeRunId: null, viewport: 1280, chatContextEnabled: { page: true, selection: true, scope: null } };
     const html = renderToStaticMarkup(createElement(Chat));
-    expect(html).toContain(`Page text and structure go to the provider you choose. ${TEXT_FILES} ${WORDING}`);
+    // Where the page goes is the line itself; what is sent of files and images is folded under it, in Settings' words.
+    expect(html).toContain('Page text and structure go to the provider you choose.');
+    expect(html).toContain(`${TEXT_FILES} ${WORDING}`);
   });
 });

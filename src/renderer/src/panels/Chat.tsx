@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, Download, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, Download, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { answeredImage, choiceDescription, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { entryLabel, inSentence, postEntryNoun } from '@shared/collections';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
@@ -82,7 +82,9 @@ function Spans({ spans }: { spans: TextSpan[] }) {
       {spans.map((s, i) => {
         if (typeof s === 'string') return s;
         if (s.kind === 'br') return <br key={i} />;
-        if (s.kind === 'code') return <code key={i}>{s.text}</code>;
+        // A short name (a file, a class, a value) never breaks inside itself: it moves to the next line whole, with the
+        // punctuation that touches it. Only a token too long for the column wraps.
+        if (s.kind === 'code') return <code key={i} className={s.text.length <= 28 ? 'whole' : undefined}>{s.text}</code>;
         if (s.kind === 'link')
           return (
             <MdLink key={i} href={s.href}>
@@ -327,6 +329,17 @@ export function openFrom(ctx: ChatContext, state?: ProjectState): string | null 
  * chosen reaches its page, or the whole site (as every one sent before the page could be chosen could), and says which
  * rather than naming only the page it started on.
  */
+/** The author's request a reply answers: the nearest user message before it. */
+function previousUser(msgs: ChatMessage[], i: number): ChatMessage | undefined {
+  for (let j = i - 1; j >= 0; j--) if (msgs[j].role === 'user') return msgs[j];
+  return undefined;
+}
+
+/** Whether a sent edit was allowed the whole site: its caption, by the same rule, says "Whole site". */
+function reachesSite(m?: ChatMessage): boolean {
+  return !!m?.context && m.context.mode !== 'ask' && scopeOf(m.context).startsWith('Whole site');
+}
+
 export function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string {
   if (!ctx) return '';
   // Whole site, chosen with an entry, a layout or a component's design open (#1961), from what was open.
@@ -502,6 +515,9 @@ export function Chat() {
   // Write with AI before an AI provider is connected: the box still takes the page's copy, which waits there as the
   // conversation's draft and is sent once a provider is connected.
   const [draftFirst, setDraftFirst] = useState(false);
+  // What is sent of files and images, folded under the empty conversation's privacy line.
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const privacyId = useId();
   const logRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   // Image files dragged over the composer from the desktop: it shows it takes them (#679), and how many drops are still
@@ -568,6 +584,8 @@ export function Chat() {
 
   const provider = providers.find((p) => p.id === settings?.ai.provider);
   const configured = !!provider?.configured;
+  /** Another provider is set up, which the model menu can switch to without Settings. */
+  const anyConfigured = providers.some((p) => p.configured);
   // The local server or model failed the last time anything asked it: Chat says so instead of offering starters.
   const notReady = configured && provider?.id === 'local' && provider.check && !provider.check.ok ? provider.check : null;
   const msgs = conversation?.messages ?? [];
@@ -1196,7 +1214,32 @@ export function Chat() {
   // The chip says how far an edit reaches in the house hues: plum for a component edited everywhere, amber for the
   // whole site, green for the shared header or footer. A question changes nothing, so it stays neutral.
   const keepWhere = scopeNow?.keepWhere && !shell ? ' keep-where' : '';
-  const scopeTone = wide ? ' site' : component ? ' def' : askMode || !scopeNow ? '' : scopeNow.value === 'site' ? ' site' : shell ? ' shared' : '';
+  const scopeTone = askMode || !scopeNow ? '' : wide ? ' site' : component ? ' def' : scopeNow.value === 'site' ? ' site' : shell ? ' shared' : '';
+  // The target leads the chip; the page it starts from is context, so when the two don't fit beside Edit or Ask the page
+  // goes as a whole word rather than as a stub, and the chip keeps hugging its words. A reach whose second word says
+  // what it means (the shared header, a component everywhere, a post) keeps it and shrinks instead.
+  const targetRow = useRef<HTMLDivElement | null>(null);
+  const targetSeen = useRef<ResizeObserver | null>(null);
+  const [targetRowWidth, setTargetRowWidth] = useState(0);
+  const targetRowRef = useCallback((row: HTMLDivElement | null) => {
+    targetSeen.current?.disconnect();
+    targetSeen.current = null;
+    targetRow.current = row;
+    if (!row) return;
+    targetSeen.current = new ResizeObserver(() => setTargetRowWidth(row.clientWidth));
+    targetSeen.current.observe(row);
+  }, []);
+  const [dropWhere, setDropWhere] = useState(false);
+  const whereDroppable = !!scopeNow?.where && !keepWhere && !shell && !component;
+  // Whenever the room or the words change, it is tried whole first, then measured.
+  useLayoutEffect(() => setDropWhere(false), [targetRowWidth, scopeNow?.chip, scopeNow?.where, askMode]);
+  useLayoutEffect(() => {
+    if (dropWhere || !whereDroppable) return;
+    const chip = targetRow.current?.querySelector<HTMLElement>('.scope-chip');
+    const cut = (el: Element | null | undefined) => !!el && el.scrollWidth > el.clientWidth + 1;
+    if (cut(chip?.querySelector('.scope-label')) || cut(chip?.querySelector('.scope-where'))) setDropWhere(true);
+  }, [dropWhere, whereDroppable, targetRowWidth, scopeNow?.chip, scopeNow?.where, askMode]);
+  const whereShown = scopeNow?.where && !(whereDroppable && dropWhere) ? scopeNow.where : '';
   /** The chip's name: its visible words first, then the full sentence of what it allows. */
   const scopeName = scopeNow ? `${askMode ? 'Your question is about' : 'What the AI may change'}: ${scopeNow.chip}${scopeNow.where ? ` · ${scopeNow.where}` : ''}` : '';
   const openScopeMenu = (el: HTMLElement, focusLast = false) =>
@@ -1320,6 +1363,25 @@ export function Chat() {
   // The model for the next message, which may differ from the one a running turn went to. The model is the part that
   // changes between requests, so it gets the room; the provider is in its name and title. It opens the model menu in
   // place: the composer chooses the model, and Settings only sets the providers up (#954).
+  // Before a provider is connected, or after this conversation's was removed: another provider already set up is offered
+  // by what it is, a connected model, not by the name of the model that cannot be reached.
+  const connectedModelButton = (primary: boolean, small = false) => (
+    <button
+      type="button"
+      className={`btn${small ? ' btn-sm' : ''}${primary ? ' btn-primary' : ' btn-ghost'} connected-model`}
+      {...modelMenu.triggerProps()}
+      onClick={(e) => openModelMenu(e.currentTarget)}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        openModelMenu(e.currentTarget, e.key === 'ArrowUp');
+      }}
+    >
+      <Cpu aria-hidden="true" />
+      Use a connected model
+      <ChevronDown className="caret" aria-hidden="true" />
+    </button>
+  );
   const modelButton = next ? (
     <Tooltip label="Change AI model" state={`Next message: ${recipientText(next)}`}>
     <button
@@ -1716,6 +1778,10 @@ export function Chat() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handed, conversation, running, sending, queuePending, configured, notice, msgs.length, next?.id, snap.workspaceKey]);
 
+  /** Whether Continue carries a turn on across the whole site: its request was allowed it, or was during the turn and
+   *  this conversation still allows it, as `continueRequest` decides. */
+  const continuesSite = (turn: ChatMessage, user?: ChatMessage) =>
+    reachesSite(user) || (!turn.guest && turnQuestions(turn).some((q) => grantsWider(q, q?.answered)) && !!conversation && Object.hasOwn(siteGrants, conversation.id));
   /** Carry on with an unfinished request, with that request's own page and selection, leaving the draft alone. */
   const continueRequest = (user: ChatMessage | undefined, turn?: ChatMessage) => {
     // A page or selection request that was allowed the whole site part way through goes on from it, while its
@@ -1933,14 +1999,16 @@ export function Chat() {
 
   // Where the next message goes, as Settings say now: the provider statuses that carry the warning can lag behind.
   const remoteHost = provider?.id === 'local' ? remoteServerHost(next?.localServer) : null;
-  const privacy =
+  // Where the page goes leads, in one line under the starters; what is sent of files and images is a click away.
+  const privacyLead =
     provider?.id === 'local' && configured
       ? provider.warning
-        ? `${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`
+        ? ''
         : remoteHost
-          ? `Page text and structure go to the server at ${remoteHost}, which is not this computer. ${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`
-          : `Page text and structure go to your local model, on this computer. ${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`
-      : `Page text and structure go to ${configured && provider ? provider.label : 'the provider you choose'}. ${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`;
+          ? `Page text and structure go to the server at ${remoteHost}, which is not this computer.`
+          : 'Page text and structure go to your local model, on this computer.'
+      : `Page text and structure go to ${configured && provider ? provider.label : 'the provider you choose'}.`;
+  const privacyMore = `${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`;
 
   return (
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
@@ -2005,26 +2073,33 @@ export function Chat() {
         }}
       >
         {msgs.length === 0 && (
-          // Quiet on purpose: it sits beside the user's own site. A ready panel anchors it to the composer the starters
-          // fill; setting up or recovering, nothing is below it, so it sits at the top.
-          <div className={`chat-empty${!configured || notReady ? ' top' : ''}`}>
+          // Quiet on purpose: it sits beside the user's own site. It starts at the top of the log, where the first
+          // request will land, so nothing jumps when one is sent.
+          <div className="chat-empty">
             {/* A local model that failed its check leads with the problem, not with what the panel could do. */}
             {!notReady && (
             <div className="chat-empty-head">
               <h3>
-                <Sparkles aria-hidden="true" />
-                {askMode && configured ? 'Ask how your site works' : 'Describe a change to your site'}
+                {!configured ? (anyConfigured && !draftFirst ? 'Choose a connected model' : 'Connect an AI provider') : askMode ? 'Ask how your site works' : 'Describe a change to your site'}
               </h3>
-              <p>{askMode && configured ? 'It answers without changing anything.' : 'You can undo anything it changes, like your own edits.'}</p>
+              <p>{!configured ? (anyConfigured && !draftFirst ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t connected. Another provider is.` : 'Then describe a change, or ask how your site works.') : askMode ? 'The AI answers without changing anything.' : 'You can undo anything the AI changes, like your own edits.'}</p>
             </div>
             )}
             {!configured ? (
               <div className="chat-connect-start">
-                <button className="btn btn-primary" onClick={openSettings}>
-                  <KeyRound /> Connect an AI provider
-                </button>
-                {/* Another provider may be set up already: the menu switches to it without Settings. */}
-                {!draftFirst && modelButton}
+                {/* Another provider may be set up already: switching to it is the way on, and leads; Settings follows. */}
+                {!draftFirst && anyConfigured ? (
+                  <>
+                    {connectedModelButton(true)}
+                    <button className="btn" onClick={openSettings}>
+                      <KeyRound /> Connect a provider
+                    </button>
+                  </>
+                ) : (
+                  <button className="btn btn-primary" onClick={openSettings}>
+                    <KeyRound /> Connect a provider
+                  </button>
+                )}
               </div>
             ) : notReady ? (
               <div className="chat-not-ready" role="status">
@@ -2074,7 +2149,20 @@ export function Chat() {
                 </div>
               )
             )}
-            {!configured && <p className="chat-privacy">{privacy}</p>}
+            {/* What leaves the computer, before the first message: where the page goes, then files and images. */}
+            <div className="chat-privacy">
+              <Info aria-hidden="true" />
+              <div className="chat-privacy-text">
+                {privacyLead && <span>{privacyLead} </span>}
+                <button className="chat-privacy-toggle" aria-expanded={privacyOpen} aria-controls={privacyId} onClick={() => setPrivacyOpen(!privacyOpen)}>
+                  {privacyLead ? 'Files and images' : 'What is sent of files and images'}
+                  <ChevronDown aria-hidden="true" />
+                </button>
+                <p id={privacyId} className="chat-privacy-more" hidden={!privacyOpen}>
+                  {privacyMore}
+                </p>
+              </div>
+            </div>
           </div>
         )}
         {msgs.map((m, i) =>
@@ -2097,6 +2185,9 @@ export function Chat() {
               onReview={onReviewTurn}
               continueNote={configured && notice ? noticeId : undefined}
               onContinue={m.id === resumable && !sending && configured ? onContinueTurn : undefined}
+              // Continue sends the request it carries on with that request's own reach: said on the button when it is
+              // the whole site and the composer, beside it, now says less.
+              continueLabel={m.id === resumable && scopeValue !== 'site' && scopeValue !== 'wide' && continuesSite(m, previousUser(msgs, i)) ? 'Continue whole-site edit' : undefined}
               onRetry={m.id === retryable && !sending && configured ? onRetryTurn : undefined}
             />
           )
@@ -2474,6 +2565,73 @@ export function Chat() {
               onPick={(row) => pickMention(row)}
             />
           )}
+          {/* What the next message does, and to what, before its words: Edit or Ask, then what it may change or is
+              about. Both are the same quiet menu buttons in either mode. While a question waits, the composer only
+              answers it, and both come back afterwards. */}
+          {!asking && (
+            <div className="composer-target" ref={targetRowRef}>
+              {/* Edit or Ask, as one quiet menu button: the current mode is on it, the other one a click away. */}
+              <Tooltip label="Change mode" state={askMode ? 'Ask is a read-only question: the AI reads the site and changes nothing.' : 'Edit: the AI makes the changes you describe.'}>
+              <button
+                type="button"
+                className={`btn btn-sm btn-ghost composer-mode${askMode ? ' ask' : ''}`}
+                aria-label={`What your next message does: ${askMode ? 'Ask, a read-only question' : 'Edit'}`}
+                {...modeMenu.triggerProps()}
+                onClick={(e) => openModeMenu(e.currentTarget)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                  e.preventDefault();
+                  openModeMenu(e.currentTarget, e.key === 'ArrowUp');
+                }}
+              >
+                {askMode ? <MessageCircleQuestionMark /> : <Pencil />}
+                {askMode ? 'Ask' : 'Edit'}
+                <ChevronDown className="caret" aria-hidden="true" />
+              </button>
+              </Tooltip>
+              {scopeNow && (
+                <>
+                {scopeChoices.length > 1 ? (
+                  <Tooltip label={askMode ? 'Change what the question is about' : 'Change what the AI may change'} state={scopeNow.title}>
+                  <button
+                    type="button"
+                    className={`chip scope-chip${scopeTone}${keepWhere}`}
+                    aria-label={scopeName}
+                    {...scopeMenu.triggerProps()}
+                    onClick={(e) => openScopeMenu(e.currentTarget)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                      e.preventDefault();
+                      openScopeMenu(e.currentTarget, e.key === 'ArrowUp');
+                    }}
+                  >
+                    {scopeNow.icon}
+                    <span className="scope-label ellipsis">{scopeNow.chip}</span>
+                    {whereShown && <span className="scope-where ellipsis">{whereShown}</span>}
+                    <ChevronDown className="caret" aria-hidden="true" />
+                  </button>
+                  </Tooltip>
+                ) : (
+                  <Tooltip state={scopeNow.title}>
+                    <span id={scope.empty && !askMode ? `${headroomId}-scope` : undefined} className={`chip scope-chip${scopeTone}${keepWhere}`}>
+                      <span className="sr-only">{askMode ? 'Your question is about: ' : 'What the AI may change: '}</span>
+                      {scopeNow.icon}
+                      <span className="scope-label ellipsis">{scopeNow.chip}</span>
+                      {whereShown && <span className="scope-where ellipsis">{whereShown}</span>}
+                    </span>
+                  </Tooltip>
+                )}
+                </>
+              )}
+            </div>
+          )}
+          {/* What Enter does, for a screen reader arriving in the box: the mode, the full reach and the model, as the
+              rows around it show them. */}
+          {!asking && (
+            <span id={`${headroomId}-sends`} className="sr-only">
+              {[askMode ? 'Ask, read only' : 'Edit', scopeName.replace(/^[^:]*: /, ''), next ? (next.id ? next.label : providerLabel(next.provider, next.localServer)) : ''].filter(Boolean).join(', ')}
+            </span>
+          )}
           <textarea
             ref={taRef}
             value={composerText}
@@ -2490,13 +2648,13 @@ export function Chat() {
                     ? 'Queue a follow-up…'
                     : running
                       ? 'Draft your next message…'
-                      : // What it applies to is named on the chip under the text, so the prompt can simply ask.
+                      : // What it applies to is named on the chip above the text, so the prompt can simply ask.
                         askMode
                         ? 'What would you like to know?'
                         : 'What would you like to change?'
             }
             aria-label={asking ? 'Your answer' : 'Message'}
-            aria-describedby={asking ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''} ai-question-hint` : [headroom ? headroomId : '', scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : ''].filter(Boolean).join(' ') || undefined}
+            aria-describedby={asking ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''} ai-question-hint` : [`${headroomId}-sends`, headroom ? headroomId : '', scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : ''].filter(Boolean).join(' ')}
             rows={1}
             // The `@` menu (#1999) lists what can be named; the cursor stays in the text while its rows are chosen.
             aria-autocomplete={asking ? undefined : 'list'}
@@ -2584,42 +2742,9 @@ export function Chat() {
           />
           {/* What goes with the message, under it: what it applies to, then its images. While a question waits, the
               composer only answers it, and both come back afterwards. */}
-          {!asking && (scopeNow || images.length > 0 || textFiles.length > 0) && (
-            <div className="composer-context">
-              {scopeNow && (
-                <>
-                {scopeChoices.length > 1 ? (
-                  <Tooltip label={askMode ? 'Change what the question is about' : 'Change what the AI may change'} state={scopeNow.title}>
-                  <button
-                    type="button"
-                    className={`chip scope-chip${scopeTone}${keepWhere}`}
-                    aria-label={scopeName}
-                    {...scopeMenu.triggerProps()}
-                    onClick={(e) => openScopeMenu(e.currentTarget)}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-                      e.preventDefault();
-                      openScopeMenu(e.currentTarget, e.key === 'ArrowUp');
-                    }}
-                  >
-                    {scopeNow.icon}
-                    <span className="ellipsis">{scopeNow.chip}</span>
-                    {scopeNow.where && <span className="scope-where ellipsis">{scopeNow.where}</span>}
-                    <ChevronDown className="caret" aria-hidden="true" />
-                  </button>
-                  </Tooltip>
-                ) : (
-                  <Tooltip state={scopeNow.title}>
-                    <span id={scope.empty && !askMode ? `${headroomId}-scope` : undefined} className={`chip scope-chip${scopeTone}${keepWhere}`}>
-                      <span className="sr-only">{askMode ? 'Your question is about: ' : 'What the AI may change: '}</span>
-                      {scopeNow.icon}
-                      <span className="ellipsis">{scopeNow.chip}</span>
-                      {scopeNow.where && <span className="scope-where ellipsis">{scopeNow.where}</span>}
-                    </span>
-                  </Tooltip>
-                )}
-                </>
-              )}
+          {/* What goes with the message, under its text: its images and documents, then its text files. */}
+          {!asking && (images.length > 0 || textFiles.length > 0) && (
+            <div className="composer-attachments">
               <ImageChips
                 images={images.map((id) => {
                   const ref = Object.hasOwn(st.assets.assets, id) ? attachableRef(st.assets.assets[id]) : null;
@@ -2644,27 +2769,6 @@ export function Chat() {
             </div>
           )}
           <div className="composer-foot">
-            {!asking && (
-              // Edit or Ask, as one quiet menu button: the current mode is on it, the other one a click away.
-              <Tooltip label="Change mode" state={askMode ? 'Ask is a read-only question: the AI reads the site and changes nothing.' : 'Edit: the AI makes the changes you describe.'}>
-              <button
-                type="button"
-                className={`btn btn-sm btn-ghost composer-mode${askMode ? ' ask' : ''}`}
-                aria-label={`What your next message does: ${askMode ? 'Ask, a read-only question' : 'Edit'}`}
-                {...modeMenu.triggerProps()}
-                onClick={(e) => openModeMenu(e.currentTarget)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-                  e.preventDefault();
-                  openModeMenu(e.currentTarget, e.key === 'ArrowUp');
-                }}
-              >
-                {askMode ? <MessageCircleQuestionMark /> : <Pencil />}
-                {askMode ? 'Ask' : 'Edit'}
-                <ChevronDown className="caret" aria-hidden="true" />
-              </button>
-              </Tooltip>
-            )}
             {!asking && modelButton}
             <span className="grow" />
             {takesImage(asking) && (takesNewImage(asking) || attachable.some((i) => i.kind !== 'document')) && (
@@ -2731,16 +2835,29 @@ export function Chat() {
           </div>
         </div>
       ) : null}
-      {/* What leaves the computer, said once under the box before the first message. */}
-      {configured && msgs.length === 0 && <p className="chat-privacy chat-footnote">{privacy}</p>}
       {!configured && !asking && (
         msgs.length > 0 && (
           <div className="chat-connect">
-            <span>Connect an AI provider to continue this conversation.</span>
-            {!draftFirst && modelButton}
-            <button className="btn btn-sm btn-primary" onClick={openSettings}>
-              <KeyRound /> Connect
-            </button>
+            {!draftFirst && anyConfigured ? (
+              <>
+                <span>{provider?.label ?? 'This conversation’s provider'} isn’t connected. Continue with a provider that is, or connect it again.</span>
+                <span className="chat-connect-actions">
+                  {connectedModelButton(true, true)}
+                  <button className="btn btn-sm" onClick={() => (provider ? openProviderSettings(provider.id) : openSettings())}>
+                    <KeyRound /> {provider ? `Reconnect ${provider.label}` : 'Connect'}
+                  </button>
+                </span>
+              </>
+            ) : (
+              <>
+                <span>Connect an AI provider to continue this conversation.</span>
+                <span className="chat-connect-actions">
+                  <button className="btn btn-sm btn-primary" onClick={openSettings}>
+                    <KeyRound /> Connect
+                  </button>
+                </span>
+              </>
+            )}
           </div>
         )
       )}
@@ -2879,13 +2996,15 @@ const UserMessage = memo(function UserMessage({ m, previous }: { m: ChatMessage;
   );
 });
 
-function Steps({ items, waiting, stopped, recent }: { items: ChatActivity[]; waiting?: boolean; stopped?: boolean; recent?: number }) {
+/** A turn's steps. A step that went wrong is marked in red only on a turn that failed: on any other it is a finding the
+ *  turn worked past, said in the quiet ink its checks use. */
+function Steps({ items, waiting, stopped, failed, recent }: { items: ChatActivity[]; waiting?: boolean; stopped?: boolean; failed?: boolean; recent?: number }) {
   const [all, setAll] = useState(false);
   // Folding a single step saves nothing, so at least two fold or none do.
   const extra = recent && items.length > recent + 1 ? items.length - recent : 0;
   const hidden = all ? 0 : extra;
   return (
-    <ul className="activity-list" aria-label="Steps">
+    <ul className={`activity-list${failed ? ' failed' : ''}`} aria-label="Steps">
       {extra > 0 && (
         <li className="activity earlier">
           <button className="steps-earlier" aria-expanded={all} onClick={() => setAll(!all)}>
@@ -2897,7 +3016,7 @@ function Steps({ items, waiting, stopped, recent }: { items: ChatActivity[]; wai
       {items.slice(hidden).map((a) => {
         // A step cut short by Stop is not an error, and a pause for your answer is not work in progress.
         const wasStopped = stopped && a.status === 'error' && !a.detail;
-        const icon = a.status === 'running' ? waiting ? <CircleHelp className="ask" /> : <Spinner decorative /> : a.status === 'done' ? <Check /> : wasStopped ? <CircleStop /> : <CircleAlert className="bad" />;
+        const icon = a.status === 'running' ? waiting ? <CircleHelp className="ask" /> : <Spinner decorative /> : a.status === 'done' ? <Check /> : wasStopped ? <CircleStop /> : failed ? <CircleAlert className="bad" /> : <TriangleAlert className="bad" />;
         return (
           <li key={a.id} className={`activity ${wasStopped ? 'stopped' : a.status}`}>
             <span className="activity-icon" aria-hidden="true">
@@ -3036,28 +3155,38 @@ function Reply({ m, recipient, latest = false, canCompose = false, children }: {
       {locations.length > 0 && <Locations list={locations} />}
       {files.length > 0 && <GeneratedFiles files={files} />}
       {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} onRetry={canCompose ? () => void putRequestBack(m, true) : undefined} />}
-      <div className="reply-foot">
+      <div className="reply-foot turn-foot">
         {hasDetails ? (
           <button className="reply-toggle" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}>
-            {label}
-            {steps.length > 0 && (
-              <span className="reply-count">
-                <span aria-hidden="true"> · </span>
-                <span className="sr-only">, </span>
-                {steps.length} {steps.length === 1 ? 'step' : 'steps'}
-              </span>
-            )}
+            <span className="reply-icon" aria-hidden="true">
+              {head.icon}
+            </span>
+            <span className="reply-label">
+              {head.label}
+              {steps.length > 0 && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span className="sr-only">, </span>
+                  {steps.length} {steps.length === 1 ? 'step' : 'steps'}
+                </>
+              )}
+            </span>
             <ChevronDown className="caret" aria-hidden="true" />
           </button>
         ) : (
           <span className="reply-outcome">{label}</span>
         )}
-        {replyText.trim() && <CopyText text={replyText} what="reply" className="reply-copy" />}
         {r.usage && devMode && <TokenCount usage={r.usage} />}
+        {replyText.trim() && <CopyText text={replyText} what="reply" className="reply-copy" compact />}
       </div>
       {open && (
         <div id={detailsId} className="reply-details">
           {steps.length > 0 && <Steps items={steps} />}
+          {passes.length > 0 && steps.length > 0 && (
+            <span className="result-label" aria-hidden="true">
+              Checks passed
+            </span>
+          )}
           {passes.length > 0 && (
             <ul className="checks" aria-label="Checks passed">
               {passes.map((v, i) => (
@@ -3151,7 +3280,7 @@ function opensIn(l: FieldLocation): { label: string; icon: ReactNode } {
   if (kind === 'site') return { label: 'Site settings', icon: <Settings2 /> };
   if (kind === 'colors') return { label: 'Site styles', icon: <Palette /> };
   if (kind === 'entry') return { label: 'Content', icon: <FileText /> };
-  return { label: 'inspector', icon: <SlidersHorizontal /> };
+  return { label: 'Inspector', icon: <SlidersHorizontal /> };
 }
 
 /** The places an answer points to, each with the way to open it. */
@@ -3162,9 +3291,24 @@ export function Locations({ list }: { list: FieldLocation[] }) {
         const at = opensIn(l);
         return (
           <li key={i}>
-            <span className="location-path">{l.path.join(' → ')}</span>
-            <button className="btn btn-sm" onClick={() => openLocation(l)}>
-              {at.icon} Open in {at.label}
+            {/* One row goes there: the place in the author's words, then where it opens, as the change rows do. */}
+            <button className="location-link" onClick={() => openLocation(l)}>
+              <span className="location-icon" aria-hidden="true">
+                {at.icon}
+              </span>
+              <span className="location-text">
+                {/* A short level keeps its words together, so a line breaks between levels, not inside a field's name. */}
+                <span className="location-path">
+                  {l.path.map((part, j) => (
+                    <Fragment key={j}>
+                      {j > 0 && ' → '}
+                      <span className={part.length <= 28 ? 'whole' : undefined}>{part}</span>
+                    </Fragment>
+                  ))}
+                </span>
+                <span className="location-where">Open in {at.label}</span>
+              </span>
+              <ChevronRight className="change-go" aria-hidden="true" />
             </button>
           </li>
         );
@@ -3187,7 +3331,8 @@ const AssistantMessage = memo(function AssistantMessage({
   onReview,
   onContinue,
   onRetry,
-  continueNote
+  continueNote,
+  continueLabel
 }: {
   m: ChatMessage;
   /** The first turn of the thread to go to its model, or one that went to another model than the turn before. */
@@ -3207,6 +3352,8 @@ const AssistantMessage = memo(function AssistantMessage({
   /** Send the request before this turn again (given this turn's ID), when it can be. */
   onRetry?: (id: string) => void;
   continueNote?: string;
+  /** Continue's words when the request it carries on reaches further than the composer does now. */
+  continueLabel?: string;
 }) {
   perfCount('chat.messageRenders');
   const r = m.result;
@@ -3265,7 +3412,7 @@ const AssistantMessage = memo(function AssistantMessage({
         </Reply>
       )}
       {r && !reply && (
-        <ResultCard m={m} recipient={modelLine ? null : recipient} undoable={undoable} reviewEntry={reviewEntry} latest={latest} canCompose={canCompose} onUndo={onUndo} onReview={onReview} onContinue={onContinue && (() => onContinue(m.id))} onRetry={onRetry && (() => onRetry(m.id))} continueNote={continueNote}>
+        <ResultCard m={m} recipient={modelLine ? null : recipient} undoable={undoable} reviewEntry={reviewEntry} latest={latest} canCompose={canCompose} onUndo={onUndo} onReview={onReview} onContinue={onContinue && (() => onContinue(m.id))} onRetry={onRetry && (() => onRetry(m.id))} continueNote={continueNote} continueLabel={continueLabel}>
           {answers.length > 0 ? answers : null}
         </ResultCard>
       )}
@@ -3474,6 +3621,7 @@ function ResultCard({
   onContinue,
   onRetry,
   continueNote,
+  continueLabel,
   children
 }: {
   m: ChatMessage;
@@ -3489,6 +3637,8 @@ function ResultCard({
   onRetry?: () => void;
   /** The note Continue and Try again are read with: what goes with them, when that is news to the model. */
   continueNote?: string;
+  /** Continue's words, when the request it carries on reaches further than the composer does now. */
+  continueLabel?: string;
   children?: ReactNode;
 }) {
   const history = useStore((s) => s.snapshot?.history);
@@ -3517,14 +3667,15 @@ function ResultCard({
   // Results saved before `repair` existed name a rejected key only in their wording.
   // Only the latest turn asks for a repair: once a later request has gone through, the setup it named works again.
   const repair = latest ? (r.repair ?? (r.error && /API key/i.test(r.summary) ? 'key' : undefined)) : undefined;
-  const openAiSettings = () => setState({ modal: { kind: 'settings', tab: 'ai' } });
+  // A rejected key is the failed turn's provider's: Settings opens at that one's setup.
+  const failedProvider = turnRecipient(m)?.provider;
+  const openAiSettings = () => setState({ modal: { kind: 'settings', tab: 'ai', ...(failedProvider ? { provider: failedProvider } : {}) } });
   const { issues, unverified, passes } = checksOf(r);
   const locations = storedLocations(r.locations);
   /** The client review edition the turn captured (#1984), offered to be saved however its changes ended. */
   const edition = typeof r.reviewEdition?.editionId === 'string' ? r.reviewEdition.editionId : null;
   /** The files the turn made (#1926): kept however its changes ended, so offered whatever became of them. */
   const files = storedGeneratedFiles(r.files);
-  const [showPasses, setShowPasses] = useState(false);
   const [showReport, setShowReport] = useState(false);
   // What the final checks found, said beside the outcome so a finished turn never reads cleaner than it was.
   // Once project history holds a turn as undone, that is its outcome; what it reported stays below as its record. Its
@@ -3543,11 +3694,17 @@ function ResultCard({
   const settled = !latest && !reverted && (r.status === 'completed' || r.status === 'no-changes') && !r.incomplete && !issues.length && !unverified.length && !undoable && !onContinue;
   // An older stopped or undone turn is history too: it keeps its retry, on the same quiet card.
   const quiet = settled || (!latest && ((failedOrStopped && !repair) || reverted));
-  // Only the latest turn keeps its passed checks in view; on an older one they wait in its steps.
-  const foldPasses = (settled || (!latest && !reverted)) && steps.length > 0;
+  // Passed checks are routine: they are counted on the card's last row and listed with its steps.
+  const passedText = passes.length ? `${passes.length} ${passes.length === 1 ? 'check' : 'checks'} passed` : '';
   // A failed, stopped or undone turn can be tried again from its original request, while there is a composer to write in.
   const retryable = (failedOrStopped || reverted) && canCompose;
   const retry = () => putRequestBack(m);
+  // Copy is for what the AI wrote: not the app's own words for a request stopped before it said anything, and not an
+  // undone turn's report until it is opened.
+  const stockStop = r.status === 'cancelled' && /^stopped\.?$/i.test(r.summary.trim());
+  const copyable = !!resultText.trim() && !stockStop && (!reverted || showReport);
+  // An older card whose only way on is to try again keeps that on its last row, quietly, rather than a footer of its own.
+  const inlineRetry = quiet && retryable && !(r.canUndo && undoable) && !reviewEntry && !repair && !onContinue && !onRetry && !edition;
   return (
     <div className={`result-card ${r.status}${quiet ? ' settled' : ''}${reverted ? ' reverted' : ''}`}>
       <div className="result-head">
@@ -3569,30 +3726,7 @@ function ResultCard({
             </span>
           )}
         </span>
-        {r.usage && devMode && <TokenCount usage={r.usage} />}
-        {steps.length > 0 && (
-          <button className="steps-toggle" aria-expanded={open} aria-controls={stepsId} onClick={() => setOpen(!open)}>
-            {steps.length} {steps.length === 1 ? 'step' : 'steps'}
-            <ChevronDown />
-          </button>
-        )}
       </div>
-      {open && (
-        <div id={stepsId} className="result-steps">
-          <Steps items={steps} stopped={stopped} />
-          {foldPasses && passes.length > 0 && (
-            <ul className="checks" aria-label="Checks passed">
-              {passes.map((v, i) => (
-                <li key={i}>
-                  <Check aria-hidden="true" />
-                  <span>{v}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {recipient && <HandledBy recipient={recipient} />}
-        </div>
-      )}
       <div className="result-body">
         {/* Undone: what was reverted leads, and what the turn reported at the time is kept one click away, so an old
             success or warning is never read as describing the site now. */}
@@ -3623,7 +3757,6 @@ function ResultCard({
         <div className="result-summary">
           <Md text={resultText} />
         </div>
-        {resultText.trim() && <CopyText text={resultText} what="summary" className="result-copy" />}
         {!reverted && note && <p id={reviewId} className="result-standing">{note}</p>}
         {locations.length > 0 && <Locations list={locations} />}
         {issues.length + unverified.length > 0 && (
@@ -3665,19 +3798,22 @@ function ResultCard({
             </div>
           ) : (
             <div className="result-section">
-            {/* A conflicted turn kept its changes for the author: they are what to review, so they are labelled that way. */}
-            {r.status === 'conflicted' && <span className="result-label">Kept for your review</span>}
+            {/* A conflicted turn kept its changes for the author: they are what to review, so they are labelled that way.
+                Every other list is labelled too, so a change that can't be opened still reads as one, not as prose. */}
+            <span className="result-label">{r.status === 'conflicted' ? 'Changes kept' : 'Changes'}</span>
             <ul className="changes" aria-label={r.status === 'conflicted' ? 'Changes kept for your review' : 'Changes'}>
               {r.changes.map((c, i) => {
                 const { label, operations } = changeText(c);
                 return (
                   <li key={i}>
+                    {/* A change that can be shown is a row that goes there, marked with the way; one that can't is its words. */}
                     {canOpen(c) ? (
                       <button className="change-link" onClick={() => openChange(c)}>
-                        {label}
+                        <span className="change-label">{label}</span>
+                        <ChevronRight className="change-go" aria-hidden="true" />
                       </button>
                     ) : (
-                      <span>{label}</span>
+                      <span className="change-label">{label}</span>
                     )}
                     {/* Technical detail: the operations behind the change, for people working on the site's code. */}
                     {devMode && operations.length > 0 && (
@@ -3690,44 +3826,67 @@ function ResultCard({
                 );
               })}
             </ul>
+            {/* Kept changes with no History entry to review them in are reviewed where they are. */}
+            {r.status === 'conflicted' && !reviewEntry && r.changes.some(canOpen) && <p className="result-hint">Open a change to check it on the page.</p>}
             </div>
           ))}
-        {passes.length > 0 && !foldPasses && (
-          <ul className="checks" aria-label="Checks passed">
-            {/* Routine passes fold into one line. */}
-            {passes.length > 1 && (
-              <li>
-                <button className="checks-toggle" aria-expanded={showPasses} onClick={() => setShowPasses(!showPasses)}>
-                  <Check aria-hidden="true" />
-                  {passes.length} checks passed
-                  <ChevronDown aria-hidden="true" />
-                </button>
-              </li>
-            )}
-            {(passes.length === 1 || showPasses) &&
-              passes.map((v, i) => (
-                <li key={`p${i}`} className={passes.length > 1 ? 'pass-detail' : undefined}>
-                  <Check aria-hidden="true" />
-                  <span>{v}</span>
-                </li>
-              ))}
-          </ul>
-        )}
         </>
         )}
         {files.length > 0 && <GeneratedFiles files={files} />}
         {children && <div className="result-answers">{children}</div>}
+        {/* The same last row as an answer's: its steps to the left, Copy to the right. What it did opens under it. */}
+        {(steps.length > 0 || passes.length > 0 || copyable || inlineRetry) && (
+          <div className="turn-foot">
+            {(steps.length > 0 || passes.length > 0) && (
+              <button className="reply-toggle" aria-expanded={open} aria-controls={stepsId} onClick={() => setOpen(!open)}>
+                <span className="reply-label">
+                  {[passedText, steps.length ? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(' · ')}
+                </span>
+                <ChevronDown className="caret" aria-hidden="true" />
+              </button>
+            )}
+            {inlineRetry && (
+              <button className="btn btn-sm btn-ghost turn-retry" onClick={() => void retry()}>
+                <Pencil /> Edit and try again
+              </button>
+            )}
+            {r.usage && devMode && <TokenCount usage={r.usage} />}
+            {copyable && <CopyText text={resultText} what="summary" className="reply-copy" compact />}
+          </div>
+        )}
+        {open && (
+          <div id={stepsId} className="reply-details">
+            {steps.length > 0 && <Steps items={steps} stopped={stopped} failed={r.status === 'failed'} />}
+            {/* The row's two counts, apart: the checks that passed are labelled under the steps, not run on from them. */}
+            {passes.length > 0 && steps.length > 0 && (
+              <span className="result-label" aria-hidden="true">
+                Checks passed
+              </span>
+            )}
+            {passes.length > 0 && (
+              <ul className="checks" aria-label="Checks passed">
+                {passes.map((v, i) => (
+                  <li key={i}>
+                    <Check aria-hidden="true" />
+                    <span>{v}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {recipient && <HandledBy recipient={recipient} />}
+          </div>
+        )}
       </div>
       {/* A turn the foot already offers to edit and try again puts its request back from there alone. */}
       {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} onRetry={canCompose && !retryable ? () => void putRequestBack(m, true) : undefined} />}
       {/* Retrying puts the request back in the composer, so it is offered only while there is one to write in. */}
-      {((r.canUndo && undoable) || reviewEntry || retryable || repair || onContinue || onRetry || edition) && (
+      {!inlineRetry && ((r.canUndo && undoable) || reviewEntry || retryable || repair || onContinue || onRetry || edition) && (
         <div className="result-foot">
           {edition && <SaveReviewSheet editionId={edition} />}
           {onContinue && (
             // Continue sends a new message at once: what goes with it, when that is news to the model, is read with it.
             <button className="btn btn-sm btn-primary" onClick={onContinue} aria-describedby={continueNote}>
-              <Play /> Continue
+              <Play /> {continueLabel ?? 'Continue'}
             </button>
           )}
           {repair === 'key' && (

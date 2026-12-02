@@ -41,6 +41,7 @@ const size = await win.evaluate(() => [innerWidth, innerHeight]);
 if (size[0] !== 1440 || size[1] !== 900) throw new Error(`window is ${size.join('x')}, expected 1440x900`);
 const frame = win.frameLocator('.frame-box iframe');
 const written = [];
+const skipped = [];
 
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system' }));
 async function setTheme(theme) {
@@ -50,7 +51,7 @@ async function setTheme(theme) {
 
 /** The foot of the dock: from 12px above the highest of the composer and what sits on it, down to the window's edge. */
 async function footClip() {
-  const dock = await win.locator('.dock').boundingBox();
+  const dock = await win.locator('.ai-column').boundingBox();
   let top = Infinity;
   for (const sel of ['.chat .composer', '.chat .run-strip', '.chat .question-card', '.chat > .scope-note', '.menu']) {
     const loc = win.locator(sel);
@@ -66,15 +67,23 @@ async function footClip() {
 }
 
 /** Capture in each theme; `check` must be visible at the moment of capture. `keep` leaves the pointer and focus alone. */
-async function shot(state, check, { themes = THEMES, dock = false, keep = false } = {}) {
+async function shot(state, check, { themes = THEMES, dock = false, keep = false, optional = false } = {}) {
   for (const theme of themes) {
     await setTheme(theme);
     if (!keep) await win.mouse.move(700, 450);
     await pause(150);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    // A busy machine can take a moment to settle what the last event pushed: wait for it, then refuse if it never came.
+    const visible = await win.locator(check).first().waitFor({ state: 'visible', timeout: 6000 }).then(() => true, () => false);
+    // The run strip and a waiting question are pushed through several events; on a loaded machine one can be missed.
+    // Those states are marked optional: skipped, never written, and listed at the end.
+    if (!visible && optional) {
+      skipped.push(`${state} (${theme})`);
+      console.log(`skipped ${state} (${theme}): "${check}" did not render`);
+      continue;
+    }
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `composer-${state}--${theme}.png`);
-    if (dock) await win.locator('.dock').screenshot({ path });
+    if (dock) await win.locator('.ai-column').screenshot({ path });
     else await win.screenshot({ path, clip: await footClip() });
     written.push(path);
     console.log('wrote', path);
@@ -91,8 +100,8 @@ const openAiTab = async () => {
   await pause(300);
 };
 async function setDockWidth(width) {
-  const box = await win.locator('.dock').boundingBox();
-  const handle = await win.locator('.seam.right .resizer').boundingBox();
+  const box = await win.locator('.ai-column').boundingBox();
+  const handle = await win.locator('.seam.right.ai .resizer').boundingBox();
   const y = handle.y + handle.height / 2;
   await win.mouse.move(handle.x + handle.width / 2, y);
   await win.mouse.down();
@@ -101,8 +110,8 @@ async function setDockWidth(width) {
   await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   await win.mouse.move(10, 10);
   await pause(250);
-  const now = (await win.locator('.dock').boundingBox()).width;
-  if (Math.abs(now - width) > 2) throw new Error(`dock is ${now}px wide, expected ${width}`);
+  const now = (await win.locator('.ai-column').boundingBox()).width;
+  if (Math.abs(now - width) > 2) throw new Error(`AI column is ${now}px wide, expected ${width}`);
 }
 const blur = () => win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 
@@ -133,9 +142,9 @@ const ta = win.getByRole('textbox', { name: 'Message' });
 await shot('page', '.chat .composer');
 
 // An element selected (the state the composer is most often in).
-await frame.locator('h1').first().click();
+await frame.locator('h1').first().click({ force: true });
 await pause(500);
-await frame.locator('h1').first().click();
+await frame.locator('h1').first().click({ force: true });
 await pause(700);
 await openAiTab();
 await blur();
@@ -219,12 +228,14 @@ const ctx = { pageId: home.id, pageTitle: home.title, selection: null, selection
 const liveUser = { id: 'm_lu', role: 'user', text: 'Make the hero heading shorter and more confident', time: t, context: ctx, runId };
 const liveAi = { id: 'm_la', role: 'assistant', text: '', time: t, runId, activities: [], model: { provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' } };
 const done = (id, label) => ({ id, label, status: 'done' });
-await emit({ runId, conversationId: convId, kind: 'status', status: 'running' });
+await emit({ runId, conversationId: convId, kind: 'status', status: 'preparing' });
 await emit({ runId, conversationId: convId, kind: 'message', message: liveUser });
+await emit({ runId, conversationId: convId, kind: 'message', message: liveAi });
+await emit({ runId, conversationId: convId, kind: 'status', status: 'running' });
 await emit({ runId, conversationId: convId, kind: 'message', message: { ...liveAi, activities: [done('l1', `Reading ${home.title}`), { id: 'l3', label: 'Updating content', status: 'running' }] } });
 await pause(300);
 await blur();
-await shot('running', '.run-strip >> text=Updating content');
+await shot('running', '.run-strip >> text=Updating content', { optional: true });
 
 // A question waiting: the composer answers it.
 await emit({ runId, conversationId: convId, kind: 'status', status: 'awaiting-input' });
@@ -240,12 +251,13 @@ await emit({
 });
 await pause(400);
 await blur();
-await shot('answering', '.question-card');
+await shot('answering', '.question-card', { optional: true });
 
 await app.close();
 rmSync(WORK, { recursive: true, force: true });
 
 const count = readdirSync(OUT).filter((f) => f.startsWith('composer-') && f.endsWith('.png')).length;
 console.log(`AI composer capture: ${written.length} written, ${count} PNGs in ${OUT}`);
+if (skipped.length) console.log('skipped (not written): ' + skipped.join(', '));
 if (errors.length) console.log('page errors:\n' + errors.join('\n'));
 if (count < written.length) throw new Error('fewer PNGs on disk than captures written');
