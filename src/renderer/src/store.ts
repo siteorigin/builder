@@ -217,8 +217,11 @@ export interface RenameOffer {
   also?: string;
 }
 
-/** Where a page is renamed and its offer shown: the page editor, with no workspace in front of it (#3107). */
-const inPageEditor = (s: State) => activeWorkspace(s) === null;
+/**
+ * Where a page is renamed and its offer shown: the page editor, with nothing over its canvas (#3107). A post's preview
+ * is on the canvas, with the Pages list beside it, so it counts.
+ */
+const inPageEditor = (s: State) => !canvasCovered(activeWorkspace(s));
 
 /** A rename on its way, for the edit to carry if it is held (see renamePage): its offer, before it is saved. */
 type PendingRename = Omit<RenameOffer, 'revision'>;
@@ -2437,7 +2440,7 @@ export async function updateRenameLabels(offer: RenameOffer, picked: ReadonlyArr
 useStore.subscribe((s, prev) => {
   const now = activeWorkspace(s);
   if (now === activeWorkspace(prev)) return;
-  const offer = s.renameOffer && now !== null ? { renameOffer: null } : {};
+  const offer = s.renameOffer && !inPageEditor(s) ? { renameOffer: null } : {};
   const toasts = s.toasts.some((t) => t.here) ? { toasts: s.toasts.filter((t) => !t.here) } : {};
   if ('renameOffer' in offer || 'toasts' in toasts) setState({ ...offer, ...toasts });
 });

@@ -902,6 +902,17 @@ describe('the labels a page rename leaves behind (#28)', () => {
     }
   });
 
+  it('offers the labels of a page renamed beside a post’s preview, which is on the canvas (#3107)', async () => {
+    const { about } = await setup([]);
+    const preview = { workspace: null, post: { collectionId: 'posts', entryId: 'p1' }, postView: 'preview', mode: 'preview' } as unknown as Partial<StoreState>;
+    store.setState(preview);
+    await rename(about, 'About', 'Our story');
+    expect(store.getState().renameOffer).toMatchObject({ to: 'Our story' });
+    // Back to the page from the preview: still the page editor.
+    store.setState({ postView: 'write', mode: 'edit', post: null } as unknown as Partial<StoreState>);
+    expect(store.getState().renameOffer).toMatchObject({ to: 'Our story' });
+  });
+
   it('offers nothing for a rename saved once the author has left the page editor (#3107)', async () => {
     const { about, session } = await setup([]);
     // The rename is on its way when the author opens Site settings (or leaves the title field for it).
