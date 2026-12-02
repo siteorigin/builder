@@ -135,7 +135,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Layout choice in In
       expect(await columns.isDisabled()).toBe(true);
       expect(await page.getByLabel('Author').isDisabled()).toBe(true);
       expect(await layout(page).getAttribute('aria-disabled')).toBe('true');
-      expect(await layout(page).evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(await layout(page).evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
       await page.evaluate('window.releaseApply()');
       await columns.selectOption('4');
       await layout(page).selectOption('full');

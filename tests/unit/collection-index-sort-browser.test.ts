@@ -139,7 +139,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Sort choice in Inde
       await direction(page).selectOption('desc');
       await expect.poll(() => field(page).isDisabled()).toBe(true);
       expect(await direction(page).getAttribute('aria-disabled')).toBe('true');
-      expect(await direction(page).evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(await direction(page).evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
       await page.evaluate('window.releaseApply()');
       await expect.poll(() => field(page).isDisabled()).toBe(false);
       expect(await direction(page).getAttribute('aria-disabled')).toBe(null);
