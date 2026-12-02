@@ -92,7 +92,7 @@ describe('the deployment target', () => {
   });
 
   it('gives a Node.js server no host’s redirect rules, keeping each old address’s page', () => {
-    const moved = run(starter(), { type: 'site.update', redirectHost: 'vercel' }, { type: 'redirect.add', from: '/old/', to: '/contact/' });
+    const moved = run(starter(), { type: 'redirect.add', from: '/old/', to: '/contact/' });
     expect(generateHostRedirects(moved)).not.toBeNull();
     expect(generateVercelConfig(moved)).not.toBeNull();
     const node = run(moved, { type: 'site.update', deployTarget: 'node' });
@@ -297,7 +297,7 @@ describe('what a Node.js server goes out with', () => {
   });
 
   it('a project README that says it is a Node.js server, which the app still knows as its own', () => {
-    const node = projectReadme('Harbour Lane', false, undefined, false, 'cloudflare', false, null, true);
+    const node = projectReadme('Harbour Lane', false, undefined, false, false, null, true);
     expect(node).toContain('node build/index.js');
     expect(node).toContain('src/env.js');
     expect(node).not.toContain('### Not-found page');
@@ -320,6 +320,6 @@ describe('what a Node.js server goes out with', () => {
     expect(node).not.toContain('It always holds `_headers`');
     expect(node).toContain('Markdown copies of pages.\n');
     expect(plain).toContain('Markdown copies of pages and `_redirects`. It always holds');
-    expect(plain).toContain('It always holds `_headers`, the caching rules Cloudflare Pages and Netlify read (see Caching above).');
+    expect(plain).toContain('It always holds `_headers`, the caching rules Cloudflare Pages and Netlify read (see Caching above), and `.htaccess`, the not-found page, redirect, caching and security header rules Apache and LiteSpeed read (see Redirects and Caching above).');
   });
 });

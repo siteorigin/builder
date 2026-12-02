@@ -1163,10 +1163,10 @@ function registerIpc() {
     if (!opts) return { ok: false, message: BAD_SOURCE_EXPORT_OPTIONS, warnings: [] };
     return readOnlyReason() ? { ok: false, message: readOnlyReason(), warnings: [] } : controller.exportSource(format === 'zip' ? 'zip' : 'folder', exportNotesConsent(notes), opts);
   });
-  handle('project:exportStatic', (format?: unknown, published?: unknown, id?: unknown) =>
+  handle('project:exportStatic', (format?: unknown, published?: unknown, id?: unknown, options?: unknown) =>
     readOnlyReason()
       ? { ok: false, message: readOnlyReason(), warnings: [] }
-      : controller.exportStatic(format === 'zip' ? 'zip' : 'folder', Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined, typeof id === 'string' ? id : undefined)
+      : controller.exportStatic(format === 'zip' ? 'zip' : 'folder', Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined, typeof id === 'string' ? id : undefined, { cloudflarePages: !!options && typeof options === 'object' && (options as { cloudflarePages?: unknown }).cloudflarePages === true })
   );
   // The author calls a website export off from its dialog (#1891): only the one asked for with that ID.
   handle('project:stopExport', (id: unknown) => controller.stopExport(id));

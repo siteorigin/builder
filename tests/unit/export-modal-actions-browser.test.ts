@@ -1551,6 +1551,44 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(calls[2][1]).toEqual(calls[0][1]);
   });
 
+  it('offers the password check for Cloudflare Pages beside a Password protected website’s export, off until chosen (#3101)', async () => {
+    const start = createStarterState('blank', 'Test Studio', false);
+    const password = { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' };
+    const locked = { ...start, site: { ...start.site, visibility: 'password' as const, password } };
+    await open(1100, 700, { quiet: true, bridge: LATER_BRIDGE, state: locked });
+    const gate = page.getByTestId('export-pages-gate').getByRole('switch', { name: 'Check the password on Cloudflare Pages' });
+    const status = page.locator('#export-site-visibility-line');
+    expect(await gate.getAttribute('aria-checked')).toBe('false');
+    // Off, the files check no password, and the dialog never says visitors need one.
+    expect(await status.innerText()).toContain('the website’s files check no password unless they are exported for Cloudflare Pages');
+    await gate.click();
+    expect(await gate.getAttribute('aria-checked')).toBe('true');
+    expect(await status.innerText()).toBe('Password protected is on: visitors need the password to see the site.');
+    // Chosen, it lasts only while the site is a Password protected static website.
+    const project = (site: object) => `window.__setProject(${JSON.stringify({ ...locked, site: { ...locked.site, ...site } }).replace(/</g, '\\u003c')})`;
+    await page.evaluate(project({ visibility: 'public' }));
+    expect(await page.getByTestId('export-pages-gate').count()).toBe(0);
+    await page.evaluate(project({}));
+    expect(await gate.getAttribute('aria-checked')).toBe('false');
+    await gate.click();
+    await page.locator('.export-card:not(.secondary)').click();
+    await expect.poll(() => page.evaluate<unknown[][]>('window.__calls.length')).toBe(1);
+    // The website export, asked for with the check that holds the password's hash.
+    expect((await page.evaluate<unknown[][]>('window.__calls'))[0][3]).toEqual({ cloudflarePages: true });
+  });
+
+  it('offers no password check for Cloudflare Pages to a public website or a Node.js server (#3101)', async () => {
+    const start = createStarterState('blank', 'Test Studio', false);
+    await open(1100, 700, { quiet: true, bridge: LATER_BRIDGE, state: start });
+    expect(await page.getByTestId('export-pages-gate').count()).toBe(0);
+    // A Node.js server checks its password itself, wherever it runs.
+    await page.evaluate(`window.__setProject(${JSON.stringify({ ...start, site: { ...start.site, visibility: 'password', deployTarget: 'node' } }).replace(/</g, '\\u003c')})`);
+    expect(await page.getByTestId('export-pages-gate').count()).toBe(0);
+    await page.locator('.export-card:not(.secondary)').click();
+    await expect.poll(() => page.evaluate<unknown[][]>('window.__calls.length')).toBe(1);
+    expect((await page.evaluate<unknown[][]>('window.__calls'))[0][3]).toEqual({});
+  });
+
   it('says in the result that the browser check is incomplete, lists every unchecked page, and checks them again from the same delivery (#1890)', async () => {
     await open(1480, 920, { quiet: true, bridge: PARTLY_CHECKED_BRIDGE });
     await page.locator('.export-card:not(.secondary)').click();

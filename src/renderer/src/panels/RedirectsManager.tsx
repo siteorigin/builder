@@ -1,32 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ProjectState, RedirectHost, SiteRedirect } from '@shared/types';
+import type { ProjectState, SiteRedirect } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { isDraftEntry, siteEntries } from '@shared/collections';
 import { redirectRecords, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { isDraftPage } from '@generator/index';
-import { redirectHost } from '@generator/host-redirects';
 import { runsOnNode } from '@shared/deploy-target';
 import { TriangleAlert } from 'lucide-react';
 import { Field, Segmented } from '../components/ui';
-import { api, applyOps } from '../store';
-import { HOSTING_TARGET_EVENT } from '../lib/hosting-target-event';
-import { HOSTING_PROVIDER_LABELS, isHostingProvider, type HostingProviderId } from '@shared/hosting';
-
-/** What each host choice writes beside the website, as the select's hint says it. */
-const HOST_HINTS: Record<RedirectHost, string> = {
-  cloudflare: 'Sends old addresses on with a 301 or 302 redirect, written to _redirects as Cloudflare Pages reads it. Other hosts still send visitors on from each old address’s own page.',
-  netlify: 'Writes _redirects as Netlify reads it, with each rule forced past the old address’s page.',
-  vercel: 'Writes vercel.json beside the website, and _redirects for Cloudflare Pages.',
-  apache: 'Writes .htaccess as Apache and LiteSpeed read it (the usual cPanel hosting): a 301 or 302 redirect for each old address, and the not-found page.'
-};
-/** The select's one-line hint: the file each host choice writes. */
-const HOST_LINES: Record<RedirectHost, string> = {
-  cloudflare: 'Written to _redirects, as Cloudflare Pages reads it',
-  netlify: 'Written to _redirects, as Netlify reads it',
-  vercel: 'Written to vercel.json, and _redirects for Cloudflare Pages',
-  apache: 'Written to .htaccess, as Apache and LiteSpeed read it'
-};
-const HOST_LABELS: Record<RedirectHost, string> = { cloudflare: 'Cloudflare Pages or another host', netlify: 'Netlify', vercel: 'Vercel', apache: 'Apache or LiteSpeed (cPanel)' };
+import { applyOps } from '../store';
 
 type Kind = 'page' | 'post' | 'path';
 /** The form adding a redirect (`from` null) or changing where one goes. */
@@ -69,47 +50,12 @@ function destination(state: ProjectState, r: SiteRedirect, live: LiveRedirect | 
 /**
  * Site settings, under Redirects: the old addresses the site keeps working, recorded when pages and posts move from an
  * address the website was exported with (or a published post's), or added
- * by the author, each with where it sends visitors and what Project health finds wrong with it, and the host the
- * website's redirect rules are written for. Each change is one step of the history, so Undo takes it back.
+ * by the author, each with where it sends visitors and what Project health finds wrong with it. The website carries
+ * every host's rules for them (generator/host-redirects.ts), so there is no host to choose. Each change is one step of
+ * the history, so Undo takes it back.
  */
-/**
- * The host the project publishes to straight from the app (#2492), or null when it has none or it can't be read: a
- * publish there writes that host's own rules, whatever Published on says (#2642).
- */
-function useBoundHost(): HostingProviderId | null {
-  const [bound, setBound] = useState<HostingProviderId | null>(null);
-  useEffect(() => {
-    let live = true;
-    // Only the latest read lands: one still on its way when the target changes would bring the target as it was.
-    let reads = 0;
-    const read = () => {
-      const n = ++reads;
-      Promise.resolve()
-        .then(() => api.project.hostingBinding())
-        .then((r) => {
-          const provider = r?.ok === true ? r.binding?.provider : undefined;
-          if (live && n === reads) setBound(isHostingProvider(provider) ? provider : null);
-        })
-        // A read that fails names no host: never the one an earlier read found.
-        .catch(() => void (live && n === reads && setBound(null)));
-    };
-    read();
-    window.addEventListener(HOSTING_TARGET_EVENT, read);
-    return () => {
-      live = false;
-      window.removeEventListener(HOSTING_TARGET_EVENT, read);
-    };
-  }, []);
-  return bound;
-}
-
-/** What Published on says while the project publishes to `host` straight from the app. */
-export const boundHostHint = (host: HostingProviderId) => `Publishing to ${HOSTING_PROVIDER_LABELS[host]} from SiteOrigin Builder writes ${HOSTING_PROVIDER_LABELS[host]}’s own rules, whatever this says. This setting decides for Export files and Git publishing.`;
-
-export function RedirectsFields({ state, problems, revision, boundHost }: { state: ProjectState; problems: ReadonlyArray<{ site?: string; message: string; severity: string }>; revision?: number; /** The host the project publishes to, given in place of reading it. */ boundHost?: HostingProviderId | null }) {
+export function RedirectsFields({ state, problems, revision }: { state: ProjectState; problems: ReadonlyArray<{ site?: string; message: string; severity: string }>; revision?: number }) {
   const uid = useId();
-  const readHost = useBoundHost();
-  const bound = boundHost === undefined ? readHost : boundHost;
   const root = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<{ field: 'from' | 'to' | 'target'; message: string } | null>(null);
@@ -147,7 +93,6 @@ export function RedirectsFields({ state, problems, revision, boundHost }: { stat
     }
     return [...by.values()];
   }, [posts]);
-  const host = redirectHost(state.site);
   const findings = (from: string) => problems.filter((d) => d.site === `redirect:${from}`);
 
   /** Focus where the author was once the form goes: the row's Edit button, or Add redirect. */
@@ -309,17 +254,7 @@ export function RedirectsFields({ state, problems, revision, boundHost }: { stat
       {/* A Node.js server reads no host's redirect rules: the server answers each old address itself (generator/host-redirects.ts). */}
       {runsOnNode(state.site) ? (
         <p className="faint so-redirects-node">The site is built as a Node.js server, so the server answers each old address with a permanent redirect (HTTP 301){list.some((r) => r.temporary) ? ', or a temporary one (302)' : ''}. No host rules are needed.</p>
-      ) : (
-        <Field label="Published on" info={HOST_HINTS[host]} hint={bound ? boundHostHint(bound) : HOST_LINES[host]}>
-          <select id="site-redirect-host" className="select" value={host} onChange={(e) => void applyOps([{ type: 'site.update', redirectHost: e.target.value as RedirectHost }], 'Update site settings')}>
-            {(['cloudflare', 'netlify', 'vercel', 'apache'] as const).map((h) => (
-              <option key={h} value={h}>
-                {HOST_LABELS[h]}
-              </option>
-            ))}
-          </select>
-        </Field>
-      )}
+      ) : null}
       {/* How many there are, and the way to add one, above the list, where it stays in reach as the list grows. */}
       <div className="so-redirects-head">
         <span className={list.length ? 'so-redirects-count' : 'field-hint'}>{list.length ? `${list.length} ${list.length === 1 ? 'redirect' : 'redirects'}` : 'No redirects yet · moving a page adds one'}</span>

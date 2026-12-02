@@ -4382,11 +4382,6 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (op.headerMenuOrder === 'follow') s.headerMenuOrder = 'follow';
     else delete s.headerMenuOrder;
   }
-  // The host redirect rules are written for (generator/host-redirects.ts), stored only while it is not the default.
-  if (op.redirectHost !== undefined) {
-    if (op.redirectHost === 'cloudflare') delete s.redirectHost;
-    else s.redirectHost = op.redirectHost;
-  }
   // How the website is built (shared/deploy-target.ts): null puts back the default, picked when it is published (#2798).
   if (op.deployTarget !== undefined) {
     if (op.deployTarget === null) delete s.deployTarget;

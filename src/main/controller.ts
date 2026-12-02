@@ -11,11 +11,11 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import { handoverPublicationOf } from '@shared/handover-note';
-import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, RedirectHost, SourceDoc } from '@shared/types';
+import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
@@ -38,7 +38,7 @@ import { EXPORT_HISTORY_FILE, keptExports, readExportHistory, writeExportHistory
 import { archivePages, deliveredArchives } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
-import { onHost, redirectHost, redirectHostOf, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { otherHostsFiles, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { publishDeployTarget, runsOnNode } from '@shared/deploy-target';
 import { ownServerHook } from './project/server-hook';
 import type { BuildFailureContext } from './build-failure';
@@ -261,8 +261,8 @@ import { BRIEF_FILE } from '@shared/brief';
 import { TASKS_FILE } from '@shared/tasks';
 import { perf, perfNow, serializedSize, timed } from './perf';
 import { trace, traced } from './trace';
-import { pagePerformance, unmeasuredPage, cacheFinding, HOST_NAMES, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
-import { exportCachePolicies, immutableFiles } from './cache-policy';
+import { pagePerformance, unmeasuredPage, cacheFinding, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
+import { exportCachePolicies, immutableFiles, staticHostOf } from './cache-policy';
 import { KeptPages } from './kept-pages';
 import type { KeptPageStore } from './kept-page-store';
 import type { KeptShot } from './kept-page-shot';
@@ -337,11 +337,6 @@ interface SnapshotOptions {
    * those still there and a review can show as the snapshot is taken (reviewState).
    */
   reviewDrafts?: ReviewDraftRoutes;
-  /**
-   * The host a publish goes straight to (#2642): the copy's redirect and header files are written for it, whatever the
-   * Redirects setting names.
-   */
-  host?: RedirectHost;
 }
 /** `provider`'s latest connection: the one a call that names none uses. */
 const latestConnection = (provider: HostingProviderId, connections: readonly HostingConnectionInfo[]): HostingConnectionInfo | undefined => connections.filter((c) => c.provider === provider).at(-1);
@@ -730,8 +725,11 @@ function templateFiles(): string {
   return join(resourcesDir(), 'templates', 'sveltekit-brochure', 'files');
 }
 
-/** What a new project's session writes at the top of its folder: the manifest, the documents, and the generated site. */
-const SESSION_ENTRIES = [MANIFEST_FILE, DOC_DIR, 'src', 'static'];
+/**
+ * What a new project's session writes at the top of its folder: the manifest, the documents, and the generated site,
+ * with the vercel.json every static website carries (#3101).
+ */
+const SESSION_ENTRIES = [MANIFEST_FILE, DOC_DIR, 'src', 'static', VERCEL_CONFIG_FILE];
 
 /**
  * Undo a creation that stopped part way, so the same name and folder can be used again. Only the top-level entries the
@@ -7336,12 +7334,15 @@ export class Controller {
     return this.exportSourceTo(dest, format, notes, options);
   }
 
-  /** Export the website, choosing where; with `id`, its stages are said and the author can call it off (#1891). */
-  exportStatic(format: ExportFormat = 'folder', published?: string[], id?: string): Promise<ExportResult> {
-    return timed('controller.exportStatic', () => this.siteExport(id, (job) => this.exportStaticNow(format, published, job)), (r) => ({ ok: r?.ok ?? false, format, ...(r?.cancelled ? { cancelled: true } : {}) }))();
+  /**
+   * Export the website, choosing where; with `id`, its stages are said and the author can call it off (#1891). With
+   * `options.cloudflarePages`, a Password protected static website carries the check Cloudflare Pages runs (#3101).
+   */
+  exportStatic(format: ExportFormat = 'folder', published?: string[], id?: string, options: StaticExportOptions = {}): Promise<ExportResult> {
+    return timed('controller.exportStatic', () => this.siteExport(id, (job) => this.exportStaticNow(format, published, job, options)), (r) => ({ ok: r?.ok ?? false, format, ...(r?.cancelled ? { cancelled: true } : {}) }))();
   }
 
-  private async exportStaticNow(format: ExportFormat, published: string[] | undefined, job: SiteExportJob): Promise<ExportResult> {
+  private async exportStaticNow(format: ExportFormat, published: string[] | undefined, job: SiteExportJob, options: StaticExportOptions): Promise<ExportResult> {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.session;
@@ -7349,9 +7350,10 @@ export class Controller {
     // website is the holding page alone: buildFromStaging looks at the mode again in the snapshot it builds.
     const drafts = holdingMode(s!.state.site) ? null : (draftLinksStop(s!.state) ?? publishedChanged(s!.state, published));
     if (drafts) return { ok: false, ...drafts };
-    // Password protected (#2618): only a Node.js server checks the password, once one is set. Said before a folder is
-    // chosen; the build looks again at the snapshot it builds.
-    const locked = passwordDeliveryStop(s!.state.site, runsOnNode(s!.state.site) ? 'node' : 'static');
+    // Password protected (#2618): a Node.js server, or a static website exported for Cloudflare Pages, checks the
+    // password once one is set; another static website leaves it to its host (#2620). Said before a folder is chosen;
+    // the build looks again at the snapshot it builds.
+    const locked = runsOnNode(s!.state.site) ? passwordDeliveryStop(s!.state.site, 'node') : options.cloudflarePages ? passwordDeliveryStop(s!.state.site, 'static') : null;
     if (locked) return { ok: false, message: locked, warnings: [] };
     // Said before a folder is chosen when it is already known; the build checks again when it copies the tools.
     const tools = await this.toolsUnready(s!);
@@ -7365,7 +7367,7 @@ export class Controller {
     if (job.signal.aborted) return this.calledOff(job.signal);
     if (!dest) return { ok: false, message: '', warnings: [] };
     if (typeof dest !== 'string') return { ok: false, message: dest.refused, warnings: [] };
-    return this.buildStaticNow(dest, format, published, job);
+    return this.buildStaticNow(dest, format, published, job, options);
   }
 
   /**
@@ -7574,6 +7576,10 @@ export class Controller {
         const one = plan.conflicts.length === 1;
         return refused(`${name} has ${one ? 'something' : 'things'} SiteOrigin Builder didn’t export, or that changed since it did, where the website puts its own files: ${namesList(plan.conflicts)}. Move or delete ${one ? 'it' : 'them'}, then export again; nothing in the folder was changed.`);
       }
+      // The only _worker.js an export delivers is the password check for Cloudflare Pages, which holds the password's
+      // hash and the session key: one changed since, which an update for any host would keep, could go out to a host
+      // that serves it as a public file (#3101).
+      if (plan.kept.includes(PAGES_GATE_FILE)) return refused(`${name} still holds the password check exported for Cloudflare Pages (${PAGES_GATE_FILE}), changed since, with the password’s hash in it. Delete it, or export for Cloudflare Pages again; nothing in the folder was changed.`);
       // The folder's earlier proofs (by identity, whatever the path was spelled as), found before the last check.
       const earlier: RecentExport[] = [];
       for (const old of this.recentExports) if (old.format === 'folder' && (await folderIdentity(old.path)) === id) earlier.push(old);
@@ -7731,11 +7737,11 @@ export class Controller {
    * Build the production site and copy it to `dest` (a new folder, or a ZIP file). Used by export and tests. With
    * `published`, the pages the author was shown as published, a snapshot that would publish others stops.
    */
-  buildStaticTo(dest: string, format: ExportFormat = 'folder', published?: string[], id?: string): Promise<ExportResult> {
-    return this.siteExport(id, (job) => this.buildStaticNow(dest, format, published, job));
+  buildStaticTo(dest: string, format: ExportFormat = 'folder', published?: string[], id?: string, options: StaticExportOptions = {}): Promise<ExportResult> {
+    return this.siteExport(id, (job) => this.buildStaticNow(dest, format, published, job, options));
   }
 
-  private async buildStaticNow(dest: string, format: ExportFormat, published: string[] | undefined, job: SiteExportJob): Promise<ExportResult> {
+  private async buildStaticNow(dest: string, format: ExportFormat, published: string[] | undefined, job: SiteExportJob, options: StaticExportOptions = {}): Promise<ExportResult> {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.session!;
@@ -7751,7 +7757,7 @@ export class Controller {
     if (job.signal.aborted) return this.calledOff(job.signal);
     // Build an isolated snapshot so the running preview and later edits cannot mix into the output.
     const held: Array<() => void> = [];
-    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, format, published, { held, job, ...(update ? { update: true } : {}) })).finally(() => held.forEach((release) => release()));
+    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, format, published, { held, job, ...(update ? { update: true } : {}), ...(options.cloudflarePages ? { cloudflarePages: true } : {}) })).finally(() => held.forEach((release) => release()));
   }
 
   /**
@@ -11070,8 +11076,7 @@ export class Controller {
       const asked = opts.reviewDrafts && { pages: stillAt(opts.reviewDrafts.pages, (id) => s.state.pages[id]?.route), entries: stillAt(opts.reviewDrafts.entries, (id) => entryAddress(s.state, id)) };
       const review = asked ? reviewState(s.state, publishedState(s.state), asked) : null;
       const shows = review && review.shown.pages.size + review.shown.entries.size ? review : undefined;
-      // A publish straight to a host carries that host's own redirect and header files (#2642).
-      const target = opts.host ? onHost(publishedState(shows?.state ?? s.state), opts.host) : shows && publishedState(shows.state);
+      const target = shows && publishedState(shows.state);
       // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, and no page of the author's own
       // (under src/routes, or in static/) answers beside it.
       const held = opts.forBuild && opts.website && !shows && holdingMode(s.state.site) ? holdingState(target || publishedState(s.state)) : undefined;
@@ -11117,7 +11122,7 @@ export class Controller {
     };
   }
 
-  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; reviewDrafts?: ReviewDraftRoutes; held?: Array<() => void>; job?: SiteExportJob; aiRun?: string; deploy?: DeployRun; update?: boolean } = {}): Promise<ExportResult> {
+  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; reviewDrafts?: ReviewDraftRoutes; held?: Array<() => void>; job?: SiteExportJob; aiRun?: string; deploy?: DeployRun; update?: boolean; cloudflarePages?: boolean } = {}): Promise<ExportResult> {
     const project = join(staging, 'project');
     const { job } = opts;
     // Called off (#1413, #1891): looked at between the stages, each of which stops at once or runs a moment at most.
@@ -11126,7 +11131,7 @@ export class Controller {
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.toolsWork.begun;
     // A review delivers nothing to visitors, so it saves no version either.
-    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review ? {} : { website: true }), ...(opts.deploy?.mode === 'static' ? { host: redirectHostOf(opts.deploy.provider) } : {}), ...(opts.review || !opts.held ? {} : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held, ...(opts.deploy ? { publishing: true } : {}) }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
+    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review ? {} : { website: true }), ...(opts.review || !opts.held ? {} : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held, ...(opts.deploy ? { publishing: true } : {}) }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     // The project's own endpoints the website is built with (#3052), read from the snapshot before the build touches it.
     // Not known when one could not be read: then the endpoints are said to have changed until an export can read them.
@@ -11153,14 +11158,13 @@ export class Controller {
     // change): check its links to drafts again, and that it publishes the pages the author was shown.
     const draftStop = holding ? null : (draftLinksStop(state) ?? publishedChanged(state, shown));
     if (draftStop) return { ok: false, ...draftStop };
-    // The published pages and the old addresses that lead to them, whose drafts are kept back, with the rules of the host
-    // a static site is published straight to (#2642), as the snapshot wrote its files. A full site answers old addresses itself.
-    const published = onHost(publishedState(state), opts.deploy?.mode === 'static' ? redirectHostOf(opts.deploy.provider) : null);
+    // The published pages and the old addresses that lead to them, whose drafts are kept back.
+    const published = publishedState(state);
     // What visitors get: those, or the holding website.
     const live = holding ? holdingState(published) : published;
     // Password protected, delivered for the host to check (#2620): a host's own protection the author confirmed, or a
-    // static website exported for another host than Cloudflare. Its files hold no gate.
-    const hostChecks = opts.deploy ? opts.deploy.hostProtected === true && isPasswordHost(opts.deploy.provider) : passwordLeftToHost(live.site);
+    // static website exported for any host, not for Cloudflare Pages (#3101). Its files hold no gate.
+    const hostChecks = opts.deploy ? opts.deploy.hostProtected === true && isPasswordHost(opts.deploy.provider) : !opts.cloudflarePages && passwordLeftToHost(live.site);
     // Password protected (#2618, #2619): otherwise the whole website, delivered only where its password is checked (a
     // Node.js server, Cloudflare Pages or a Cloudflare Worker), and only once a password is set; anywhere else would put
     // it live open.
@@ -11180,7 +11184,7 @@ export class Controller {
     // Built with the Public URL the author saw as they asked (#2641): a file changed outside the editor meanwhile stops it.
     if (opts.deploy?.publicUrl !== undefined && (state.site.baseUrl ?? '') !== opts.deploy.publicUrl) return { ok: false, message: PUBLIC_URL_CHANGED, warnings: [] };
     // A static site goes to its host with that host's redirect rules, or not at all (#2642).
-    const rulesStop = opts.deploy && !runsOnNode(live.site) ? await hostRulesStop(project, live) : null;
+    const rulesStop = opts.deploy && !runsOnNode(live.site) ? await hostRulesStop(project, live, opts.deploy.provider) : null;
     if (rulesStop) return { ok: false, message: rulesStop, warnings: [] };
     // The build is opened in Builder's hidden windows (its pages checked, a review photographed): none reports a visit
     // to the site's own self-hosted analytics either.
@@ -11318,7 +11322,7 @@ export class Controller {
     const pagesRoot = hostBuild ? join(out, ...mount) : node ? join(out, 'prerendered', ...mount) : out;
     const publicRoots = hostBuild ? [pagesRoot] : node ? [pagesRoot, join(out, 'client', ...mount)] : [out];
     // Vercel's redirect rules go beside the website's files, where it reads them. A Node.js server reads none.
-    const vercelStop = node ? null : await deliverVercelConfig(project, out, live, !!opts.deploy);
+    const vercelStop = node ? null : await deliverVercelConfig(project, out, live, opts.deploy?.provider ?? null);
     if (vercelStop) return { ok: false, message: vercelStop, warnings: [] };
     // What the export says about what it delivered, in order, with where to fix what the editor can fix.
     const notes: ExportNote[] = [];
@@ -11327,18 +11331,21 @@ export class Controller {
     if (snap.unsaved) warn(snap.unsaved);
     if (!opts.review && !opts.deploy && hostChecks && passwordProtected(live.site)) notes.push({ message: HOST_PASSWORD_EXPORT_NOTE, destination: { kind: 'site', field: 'visibility' } });
     notes.push(...hostRuleMessages(live).map((message): ExportNote => ({ message, destination: { kind: 'site', field: 'redirects' } })));
-    // Only Apache and LiteSpeed read .htaccess: any other host would serve one the build carries (the project's own, in
-    // static/) as a public file (#2643). A static website leaves it out, never the project; a host's build has already
-    // listed its files, so its publish stops instead. A Node.js server of its own serves no file whose name starts with a dot.
+    // Only Apache and LiteSpeed read .htaccess: a full site's host would serve one the build carries (the project's own,
+    // in static/; a site with a server gets none generated) as a public file (#2643), and its build has already listed
+    // its files, so its publish stops. A Node.js server of its own serves no file whose name starts with a dot.
     // A host's adapter may put the static files at the root of its served folder or under the site's sub-path.
-    const strays = await Promise.all([...new Set([out, pagesRoot])].map((root) => fs.lstat(join(root, '.htaccess')).catch(() => null)));
-    if (host && strays.some(Boolean)) return { ok: false, message: `The website has its own static/.htaccess, which only Apache and LiteSpeed read and ${SERVER_HOST_NAMES[host]} would serve as a public file, so nothing was published. Delete it or move it out of static/, then publish again.`, warnings: [] };
-    const served = redirectHost(live.site);
-    const stray = strays[0];
-    if (stray && !node && served !== 'apache' && !stray.isDirectory()) {
-      await fs.unlink(join(pagesRoot, '.htaccess'));
-      warn(`The project’s own static/.htaccess was left out of the website: only Apache and LiteSpeed read it, and ${HOST_NAMES[served]} would serve it as a public file. To publish it, choose Apache or LiteSpeed in Site settings, under Redirects.`);
+    if (host) {
+      const strays = await Promise.all([...new Set([out, pagesRoot])].map((root) => fs.lstat(join(root, '.htaccess')).catch(() => null)));
+      if (strays.some(Boolean)) return { ok: false, message: `The website has its own static/.htaccess, which only Apache and LiteSpeed read and ${SERVER_HOST_NAMES[host]} would serve as a public file, so nothing was published. Delete it or move it out of static/, then publish again.`, warnings: [] };
     }
+    // A static website carries every host's rule files (#3101): one published straight to a host leaves out those it
+    // would serve as public files. An export keeps them all, for whichever host it goes to.
+    if (opts.deploy?.mode === 'static')
+      for (const name of otherHostsFiles(opts.deploy.provider)) {
+        const there = join(out, name);
+        if ((await fs.lstat(there).catch(() => null))?.isFile()) await fs.unlink(there);
+      }
     // Every built file is read once, as it is cleaned (the images the build brought in from somewhere other than the
     // cleaned sources: a package, generated code). What the checks below need of each is noted then, from the file as
     // the build wrote it; they still decide in their own order, and read what the pass did not see.
@@ -11546,7 +11553,7 @@ export class Controller {
       if ((off = calledOff())) return off;
       if (opened.stop) return { ok: false, ...opened.stop };
       if (opened.unchecked?.length) browserCheck = { id: randomUUID(), total: reviewPages(live).length, basePath: basePath(state), ...(node ? { nodeServer: true } : {}), unchecked: opened.unchecked, failed: [] };
-      if (opened.checks) measured = await this.measuredPerformance(out, live, revision, opened.checks);
+      if (opened.checks) measured = await this.measuredPerformance(out, live, revision, opened.checks, opts.deploy?.provider);
     }
     // Password protected on Cloudflare Pages (#2619): the check Pages runs in front of the static website, written once
     // its pages have been checked as they are, before anything is handed over or put in place.
@@ -11622,7 +11629,7 @@ export class Controller {
     if (measured && this.session === s) this.performanceReports.set(s, { report: measured, epoch: snap.epoch });
     // How the host shows the not-found page, or how a Node.js server starts, is guidance, not a warning: it goes beside
     // the notes, never among them.
-    const hosting = node ? nodeServerHostNote(locked) : notFoundHostNote(basePath(state), redirectHost(live.site), (holding ? [] : notFoundLanguageSections(state)).map((section) => section.route), rootFiles);
+    const hosting = node ? nodeServerHostNote(locked) : notFoundHostNote(basePath(state), (holding ? [] : notFoundLanguageSections(state)).map((section) => section.route), rootFiles);
     const exportedAt = new Date().toISOString();
     this.exportPaths.add(dest);
     // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
@@ -11968,7 +11975,7 @@ export class Controller {
    * hashed files. Files are matched to the library pictures they are, or are copies of, by their addresses, and a
    * picture's `sizes` to the project's own code components on its page that write it (#2341).
    */
-  private async measuredPerformance(out: string, live: ProjectState, revision: number, checks: Array<{ page: ReviewPage; check: PageCheck }>): Promise<PerformanceReport> {
+  private async measuredPerformance(out: string, live: ProjectState, revision: number, checks: Array<{ page: ReviewPage; check: PageCheck }>, provider?: HostingProviderId): Promise<PerformanceReport> {
     const base = basePath(live);
     const pictures = new Map<string, string>();
     for (const a of Object.values(live.assets.assets)) {
@@ -11993,7 +12000,9 @@ export class Controller {
       const pageId = ids.get(page.route);
       return pageId ? { ...measured, pageId } : measured;
     });
-    const cache = await exportCachePolicies(out, redirectHost(live.site), base, await immutableFiles(out));
+    // A publish straight to a host is read as that host reads it; an export as Cloudflare Pages and Netlify read the
+    // `_headers` it carries for every host (#3101).
+    const cache = await exportCachePolicies(out, provider ? staticHostOf(provider) : 'cloudflare', base, await immutableFiles(out));
     // A Node.js server (adapter-node) gives its hashed files a year's caching itself: no host rule to advise.
     const finding = runsOnNode(live.site) ? null : cacheFinding(cache);
     return { measuredAt: new Date().toISOString(), revision, viewport: PERFORMANCE_VIEWPORT, budgets: { ...PERFORMANCE_BUDGETS }, pages, cache, findings: finding ? [finding] : [] };

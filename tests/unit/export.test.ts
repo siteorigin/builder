@@ -1161,41 +1161,24 @@ describe('source export helpers', () => {
     for (const entry of ['`src/`', '`static/`', '`siteorigin/`', '`robots.txt`', '`sitemap.xml`', '`rss.xml`', '`llms.txt`']) expect(readme).toContain(entry);
   });
 
-  it('writes the redirect rules of the host the site names into the README, and still knows it as its own', async () => {
-    const readmes = (['cloudflare', 'netlify', 'vercel'] as const).map((host) => projectReadme('Old', false, undefined, false, host));
-    const [cloudflare, netlify, vercel] = readmes;
-    expect(projectReadme('Old')).toBe(cloudflare);
-    expect(cloudflare).toContain('written for Cloudflare Pages');
-    expect(netlify).toContain('written for Netlify');
-    expect(netlify).toContain('`301!`');
-    expect(netlify).toContain('Netlify uses it automatically');
-    expect(vercel).toContain('copy `vercel.json` into `build/` after each build');
-    expect(vercel).toContain('Vercel uses it automatically');
-    for (const other of [cloudflare, netlify]) expect(other).not.toContain('vercel.json');
-    for (const readme of readmes) {
-      expect(readme).toContain('HTTP 301');
-      expect(isGeneratedReadme(readme)).toBe(true);
-    }
-    expect(vercel).toContain('leave the Vercel project’s Output Directory unset');
+  it('writes the redirect rules of every host into the README, and still knows it as its own (#3101)', () => {
+    const readme = projectReadme('Old');
+    expect(readme).toContain('The rules are written for Cloudflare Pages, Netlify, Vercel and Apache');
+    expect(readme).toContain('`301!`');
+    expect(readme).toContain('copy `vercel.json` into `build/` after each build');
+    expect(readme).toContain('leave the Vercel project’s Output Directory unset');
+    expect(readme).toContain('`static/.htaccess`, for Apache and LiteSpeed');
+    expect(readme).toContain('Cloudflare Pages, Netlify and Vercel use it automatically');
+    expect(readme).toContain('HTTP 301');
+    expect(readme).not.toContain('Site settings, under Redirects');
+    expect(isGeneratedReadme(readme)).toBe(true);
     // Each host that builds from the repository, with what it asks for (#2661).
-    for (const step of ['**Vercel**', 'publish directory `build`', 'deploy command, `npx wrangler deploy`', 'build output directory `.svelte-kit/cloudflare`', 'written for one host']) expect(cloudflare).toContain(step);
-    const server = projectReadme('Old', false, undefined, false, 'cloudflare', false, null, true);
+    for (const step of ['**Vercel**', 'publish directory `build`', 'deploy command, `npx wrangler deploy`', 'build output directory `.svelte-kit/cloudflare`', 'written for each of those hosts']) expect(readme).toContain(step);
+    const server = projectReadme('Old', false, undefined, false, false, null, true);
     for (const step of ['**Vercel**', 'publish directory `build`', '`npx wrangler deploy --keep-vars`, which keeps', 'cannot run this website’s server code']) expect(server).toContain(step);
     expect(isGeneratedReadme(server)).toBe(true);
-    // Each host's README is the app's with its drafts too.
-    for (const host of ['cloudflare', 'netlify', 'vercel'] as const)
-      for (const [drafts, entries] of [[true, false], [false, true], [true, true]]) expect(isGeneratedReadme(projectReadme('Old', drafts, undefined, entries, host))).toBe(true);
-    // The host chosen since the README was written replaces it on export.
-    for (const host of ['netlify', 'vercel'] as const) {
-      const state = createStarterState('blank', 'Old', false);
-      state.site.redirectHost = host;
-      const dest = temp();
-      write(dest, 'README.md', cloudflare);
-      write(dest, 'src/lib/siteorigin/fonts/NOTICE.txt', 'theme fonts');
-      write(dest, 'static/font-licenses.txt', 'served fonts');
-      await finishExportedSource(dest, state, join(dest, 'missing.md'));
-      expect(withoutHandoverSection(readFileSync(join(dest, 'README.md'), 'utf8'))).toBe(projectReadme('Old', false, undefined, false, host));
-    }
+    // The README is the app's with its drafts too.
+    for (const [drafts, entries] of [[true, false], [false, true], [true, true]]) expect(isGeneratedReadme(projectReadme('Old', drafts, undefined, entries))).toBe(true);
   });
 
   it('gives a new project a .gitignore without the library packaging folder it never makes', () => {

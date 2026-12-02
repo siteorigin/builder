@@ -77,16 +77,13 @@ describe('site-wide noindex', () => {
   });
 
   it('sends X-Robots-Tag: noindex for every file on Cloudflare Pages, Netlify and Vercel, keeping their other rules', () => {
-    const host = (s: ProjectState, redirectHost: 'cloudflare' | 'netlify' | 'vercel') => generateProject(run(s, { type: 'site.update', redirectHost }));
-    for (const h of ['cloudflare', 'netlify'] as const) {
-      expect(host(site(), h).get('static/_headers'), h).not.toContain('X-Robots-Tag');
-      const headers = host(hide(site()), h).get('static/_headers')!;
-      expect(headers, h).toMatch(/\n\/studio\/\*\n(?: {2}.*\n)*? {2}X-Robots-Tag: noindex\n/);
-      expect(headers, h).toContain('Cache-Control: public, max-age=31536000, immutable');
-      expect(headers, h).toContain('X-Content-Type-Options: nosniff');
-    }
+    expect(generateProject(site()).get('static/_headers')).not.toContain('X-Robots-Tag');
+    const headers = generateProject(hide(site())).get('static/_headers')!;
+    expect(headers).toMatch(/\n\/studio\/\*\n(?: {2}.*\n)*? {2}X-Robots-Tag: noindex\n/);
+    expect(headers).toContain('Cache-Control: public, max-age=31536000, immutable');
+    expect(headers).toContain('X-Content-Type-Options: nosniff');
     type VercelConfig = { headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }> };
-    const vercel = (s: ProjectState) => JSON.parse(host(s, 'vercel').get('vercel.json')!) as VercelConfig;
+    const vercel = (s: ProjectState) => JSON.parse(generateProject(s).get('vercel.json')!) as VercelConfig;
     expect(JSON.stringify(vercel(site()))).not.toContain('X-Robots-Tag');
     const all = vercel(hide(site())).headers.find((h) => h.source === '/studio(/.*)?')!;
     expect(all.headers).toContainEqual({ key: 'X-Robots-Tag', value: 'noindex' });

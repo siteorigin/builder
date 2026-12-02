@@ -743,6 +743,13 @@ export interface StorageInfo {
 
 /** Exports are written as a new folder or a single ZIP file. */
 export type ExportFormat = 'folder' | 'zip';
+/**
+ * How a website export is made: `cloudflarePages` puts the check Cloudflare Pages runs in front of a Password protected
+ * static website (#2619, #3101); without it, its files leave the password to the host (#2620).
+ */
+export interface StaticExportOptions {
+  cloudflarePages?: boolean;
+}
 
 /** Which of a project's private documents an editable export is asked to carry (#2194). */
 export interface ExportNotesChoice {
@@ -2491,7 +2498,7 @@ export interface BuilderApi {
      * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen. With `id`,
      * its stages are sent as `export:progress` events carrying it, and stopExport(id) calls it off (#1891).
      */
-    exportStatic(format?: ExportFormat, published?: string[], id?: string): Promise<ExportResult>;
+    exportStatic(format?: ExportFormat, published?: string[], id?: string, options?: StaticExportOptions): Promise<ExportResult>;
     /**
      * Call off the website export asked for with `id` (#1891), unless its files are already being put in place: it then
      * ends `cancelled`, having delivered and recorded nothing. Any other export, or one already saving, goes on.

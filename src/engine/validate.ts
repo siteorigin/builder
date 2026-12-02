@@ -34,7 +34,7 @@ import { trackedNestingChecker, type NestingProblem } from './semantic-tags';
 import { requiredDefaults, requiredPlacementProblems, type RequiredProblem } from './required';
 import { MAX_UI_STATES, acceptedTypes, bindingProblem, bindingSlots, boundSchema, dividerProblem, overlayProblem, repeatFilterProblem, stateActionProblem, stateRefProblem, uiStateProblem } from './schema';
 import { isCarouselTrack } from '@generator/card-links';
-import { apacheRuleMessage, overlongHostRules, overlongRuleMessage, unwrittenApacheRules } from '@generator/host-redirects';
+import { apacheRuleMessage, EXCESS_RULES_MESSAGE, excessHostRules, overlongHostRules, overlongRuleMessage, unwrittenApacheRules } from '@generator/host-redirects';
 import { showsSiteSearch } from '@generator/webmcp';
 import { checkSearchEndpoint, searchService } from '@shared/site-search';
 import { declaredTokens, findTokenCycle, forEachTokenPropRef } from './tokens';
@@ -323,6 +323,8 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
   for (const p of resolveRedirects(state, 'website').problems) if (p.kind !== 'invalid' && p.kind !== 'pending') out.push(redirectDiagnostic(p));
   const published = publishedState(state);
   for (const from of overlongHostRules(published)) out.push({ severity: 'warning', code: 'REDIRECT_TOO_LONG', message: overlongRuleMessage(from), site: redirectPlace(from) });
+  // More rules than Cloudflare Pages reads (#3101): one finding for the whole list, fixed under Redirects.
+  if (excessHostRules(published) !== null) out.push({ severity: 'warning', code: 'REDIRECT_TOO_MANY_RULES', message: EXCESS_RULES_MESSAGE, site: 'redirect:' });
   for (const from of unwrittenApacheRules(published)) out.push({ severity: 'warning', code: 'REDIRECT_UNWRITTEN', message: apacheRuleMessage(from), site: redirectPlace(from) });
   // Collections and their entries hold addresses of their own, in the same namespace.
   out.push(...collectionDiagnostics(state, routes));

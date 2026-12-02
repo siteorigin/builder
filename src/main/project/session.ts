@@ -136,10 +136,10 @@ const OBSOLETE_REDIRECTS_REASON = 'These redirect rules were edited outside Site
 /** Why a page's route module the page no longer has, edited outside the app, is in conflict (generator/static-pages.ts). */
 const OBSOLETE_PAGE_MODULE_REASON = 'This page’s route module was edited outside SiteOrigin Builder, and the page no longer has one, so a build would still serve the page as it says, perhaps without the scripts the page needs now. Restore it to remove it (your version is kept as a copy), or move it.';
 /** An obsolete generated file that stays claimed while edited outside the app, since a build would still act on it. */
-/** vercel.json, once the site's host is no longer Vercel: it holds Vercel's caching rule as well as any redirects. */
-const OBSOLETE_VERCEL_REASON = 'This vercel.json was edited outside SiteOrigin Builder, and the website is no longer published on Vercel, so Vercel would still follow its rules if the site went back there, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
-/** .htaccess, once the site's host is no longer Apache: it holds the not-found page as well as any redirects (#2643). */
-const OBSOLETE_HTACCESS_REASON = 'This .htaccess was edited outside SiteOrigin Builder, and the website is no longer published on Apache, so another host would serve it as a public file, and Apache would still follow its rules if the site went back there. Restore it to remove it (your version is kept as a copy), or rename it.';
+/** vercel.json, once the site is built as a Node.js server: it holds Vercel's caching rule as well as any redirects. */
+const OBSOLETE_VERCEL_REASON = 'This vercel.json was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Vercel would still follow its rules, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
+/** .htaccess, once the site is built as a Node.js server: it holds the not-found page as well as any redirects (#2643). */
+const OBSOLETE_HTACCESS_REASON = 'This .htaccess was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Apache would still follow its rules if the site went there as plain files. Restore it to remove it (your version is kept as a copy), or rename it.';
 const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path) || isPageModule(path);
 const UNREADABLE_REASON = 'Generated file could not be read, so SiteOrigin Builder left it as it is. Check that it is a file you can open, then restore it.';
 
@@ -3602,9 +3602,9 @@ export class ProjectSession extends EventEmitter {
       }
       if (!initial && diskHash !== null && !known(path)) {
         // A file we never wrote already lives here: never overwrite someone's own work. One that only tunes caching
-        // (the host's _headers, a vercel.json with no redirect) gives way to it unnamed.
+        // (the host's _headers), or one host's own configuration (.htaccess, vercel.json), gives way to it unnamed.
         delete nextFiles[path];
-        if (yieldsToOwnFile(path, content)) continue;
+        if (yieldsToOwnFile(path)) continue;
         this.conflicts.push({ path, reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.', kind: 'generated' });
         continue;
       }
