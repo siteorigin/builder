@@ -135,8 +135,10 @@ const NOINDEX_NO = /^(false|0|no|index)?$/i;
  * read. A term is named by its ID, or by its name in any case; a source's own term (an object) by its `slug` as an ID,
  * or its `name`, `title` or `label` as a name, never by its `id`, which is the source's own number for it. A value that
  * names two different terms (one by ID, another by name) is `ambiguous`. Strapi 4's `{ data: [...] }` is what it holds.
+ * Terms the grouping does not have are `unknown`: each as the source names it (a term of its own by its name, else its
+ * slug), once whatever its case, in the order given.
  */
-function termIds(v: unknown, terms: Record<string, string>): string[] | 'unknown' | 'ambiguous' | 'unread' {
+function termIds(v: unknown, terms: Record<string, string>): string[] | { unknown: string[] } | 'ambiguous' | 'unread' {
   const byName = new Map<string, string>();
   for (const [id, label] of Object.entries(terms)) if (!byName.has(label.trim().toLowerCase())) byName.set(label.trim().toLowerCase(), id);
   const asId = (x: unknown) => {
@@ -148,25 +150,88 @@ function termIds(v: unknown, terms: Record<string, string>): string[] | 'unknown
   // A relation's wrapper, not a term that happens to have a `data` detail.
   const list = v && typeof v === 'object' && !Array.isArray(v) && Object.hasOwn(v, 'data') && !named(v) ? (v as { data?: unknown }).data : v;
   const out: string[] = [];
+  const unknown = new Map<string, string>();
+  // Terms already found missing are said before a later problem in the same value.
+  const stop = (why: 'ambiguous' | 'unread') => (unknown.size ? { unknown: [...unknown.values()] } : why);
   for (const x of Array.isArray(list) ? list : [list]) {
     if (x === undefined || x === null || (typeof x === 'string' && !x.trim())) continue;
     let found: Array<string | undefined>;
-    if (typeof x === 'string' || typeof x === 'number') found = [asId(x), asName(x)];
-    else if (typeof x === 'object' && !Array.isArray(x)) {
+    let named: string;
+    if (typeof x === 'string' || typeof x === 'number') {
+      found = [asId(x), asName(x)];
+      named = String(x).trim();
+    } else if (typeof x === 'object' && !Array.isArray(x)) {
       // Strapi 4 keeps a related record's details in its `attributes`.
       const a = (x as { attributes?: unknown }).attributes;
       const o = (a && typeof a === 'object' && !Array.isArray(a) ? { ...x, ...a } : x) as Record<string, unknown>;
       const slug = o.slug && typeof o.slug === 'object' ? (o.slug as { current?: unknown }).current : o.slug;
-      if (![slug, o.name, o.title, o.label].some((t) => typeof t === 'string' || typeof t === 'number')) return 'unread';
+      const words = [o.name, o.title, o.label, slug].filter((t): t is string | number => (typeof t === 'string' && !!t.trim()) || typeof t === 'number');
+      if (![slug, o.name, o.title, o.label].some((t) => typeof t === 'string' || typeof t === 'number')) return stop('unread');
       found = [asId(slug), asName(o.name), asName(o.title), asName(o.label)];
-    } else return 'unread';
+      named = words.length ? String(words[0]).trim() : '';
+    } else return stop('unread');
     const ids = new Set(found.filter((t): t is string => !!t));
-    if (ids.size > 1) return 'ambiguous';
-    if (!ids.size) return 'unknown';
+    if (ids.size > 1) return stop('ambiguous');
+    if (!ids.size) {
+      // One with no name to say (an empty name) is still missing: counted, never said.
+      if (!unknown.has(named.toLowerCase())) unknown.set(named.toLowerCase(), named);
+      continue;
+    }
     const [id] = ids;
     if (!out.includes(id)) out.push(id);
   }
-  return out;
+  return unknown.size ? { unknown: [...unknown.values()] } : out;
+}
+
+/** A record names terms its grouping does not have: the records around it are read for the rest (missingTermsDetail). */
+export class MissingTermsError extends MappingError {}
+
+/** The longest term name said in a failure: a longer one is counted, never cut, so no part of a secret is left at a cut. */
+const SAID_TERM = 40;
+/** How long the words naming missing terms may grow, leaving room for a secret redacted inside them to grow too. */
+const SAID_TERMS = 260;
+
+/** `names`, each in quotes, then how many more there are. */
+function termList(names: readonly string[], more: number): string {
+  const parts = names.map((n) => `“${n}”`);
+  if (more) parts.push(`${more} more`);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : (parts[0] ?? '');
+}
+
+/**
+ * Why the records cannot be entries when they name terms their groupings do not have: every such term the records
+ * name, by grouping, each said once as the source names it, with where it is read and the first record naming one.
+ * A name too long to say whole, or one more than there is room for, is counted instead.
+ */
+export function missingTermsDetail(items: readonly unknown[], mapping: SourceMapping, taxonomies: TermNames, offset = 0): string {
+  const groups: Array<{ tax: string; path: string; first: number; names: string[] }> = [];
+  for (const [tax, path] of Object.entries(mapping.terms ?? {})) {
+    if (!Object.hasOwn(taxonomies, tax)) continue;
+    const seen = new Map<string, string>();
+    let first = -1;
+    items.forEach((item, i) => {
+      const ids = termIds(readPath(item, path), taxonomies[tax]);
+      if (typeof ids !== 'object' || Array.isArray(ids)) return;
+      if (first < 0) first = i + offset;
+      for (const n of ids.unknown) if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n);
+    });
+    if (seen.size) groups.push({ tax, path, first, names: [...seen.values()] });
+  }
+  if (!groups.length) return 'the records name terms their groupings do not have: add them in Content, then sync again';
+  const total = groups.reduce((n, g) => n + g.names.length, 0);
+  // Names said whole, while they fit: the last named of the last grouping is counted instead until they do.
+  const said = groups.map((g) => g.names.filter((n) => n && n.length <= SAID_TERM && n === n.replace(/\s+/g, ' ')).slice(0, 5));
+  const line = (g: (typeof groups)[number], names: string[]) => {
+    const at = g.path.slice(0, 60);
+    const missing = names.length ? termList(names, g.names.length - names.length) : g.names.length === 1 ? 'a term' : `${g.names.length} terms`;
+    return `the ${g.tax.slice(0, 60)} grouping is missing ${missing}, named at ${at} ${g.names.length === 1 ? 'in' : 'from'} record ${g.first + 1}`;
+  };
+  const text = () => groups.map((g, i) => line(g, said[i])).join('; ');
+  for (let i = groups.length - 1; text().length > SAID_TERMS && i >= 0; ) {
+    if (said[i].length) said[i].pop();
+    else i--;
+  }
+  return `${text()}: add ${total === 1 ? 'it' : 'them'} in Content, then sync again`;
 }
 
 const KIND_WORDS: Record<string, string> = { number: 'a number', boolean: 'true or false', date: DATE_WORDS, image: 'a picture’s web address', link: 'a web, email or phone address', richtext: 'text', audio: 'a recording’s https:// address' };
@@ -371,7 +436,7 @@ export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKi
     if (!Object.hasOwn(taxonomies, tax)) throw new MappingError(`the collection has no grouping “${tax.slice(0, 60)}” for ${where}’s ${path.slice(0, 60)}`);
     const ids = termIds(readPath(item, path), taxonomies[tax]);
     if (ids === 'unread') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} are not terms named by their IDs or names`);
-    if (ids === 'unknown') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names a term the grouping does not have: add it in Content, then sync again`);
+    if (typeof ids === 'object' && !Array.isArray(ids)) throw new MissingTermsError(missingTermsDetail([item], { terms: { [tax]: path } }, { [tax]: taxonomies[tax] }, index));
     if (ids === 'ambiguous') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names a term that is one term’s ID and another’s name: map its terms by one of them`);
     if (ids.length > MAX_ENTRY_TERMS) throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names more than ${MAX_ENTRY_TERMS} terms`);
     if (ids.length) terms[tax] = ids;

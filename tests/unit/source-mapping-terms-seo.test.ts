@@ -4,7 +4,7 @@
  * settings. A converter can give the last two as well. What cannot be read is said, never synced as nothing.
  */
 import { describe, expect, it } from 'vitest';
-import { mapRecord, MappingError, mappingFieldsProblem, richTextOf, shapeConverted } from '../../src/main/sources/mapping';
+import { mapRecord, MappingError, mappingFieldsProblem, missingTermsDetail, MissingTermsError, richTextOf, shapeConverted } from '../../src/main/sources/mapping';
 import { recordProblem, type SyncRequest, type TermNames } from '../../src/main/sources/protocol';
 import { runConverter } from '../../src/main/sources/converter';
 import { runSync } from '../../src/main/sources/run';
@@ -71,7 +71,7 @@ describe('an entry’s terms', () => {
   });
 
   it('says a term the grouping does not have, one named two ways, and a grouping the collection lacks', () => {
-    expect(() => map({ id: 1, title: 'A', cats: ['News', 'Recipes'] }, { terms: { categories: 'cats' } })).toThrow(/record 1’s categories at cats names a term the grouping does not have/);
+    expect(() => map({ id: 1, title: 'A', cats: ['News', 'Recipes'] }, { terms: { categories: 'cats' } })).toThrow(/^the categories grouping is missing “Recipes”, named at cats in record 1: add it in Content, then sync again$/);
     // Its slug is one term, its name another: which one it is cannot be told.
     expect(() => map({ id: 1, title: 'A', cats: [{ slug: 'news', name: 'How-to guides' }] }, { terms: { categories: 'cats' } })).toThrow(/one term’s ID and another’s name/);
     // So is a word that is one term's ID and another's name.
@@ -83,6 +83,50 @@ describe('an entry’s terms', () => {
     expect(mappingFieldsProblem({ terms: { tags: 'tags' } }, {}, TAXONOMIES)).toBeNull();
     expect(mappingProblem({ terms: { Tags: 'tags' } })).toMatch(/one of its groupings has an ID no grouping can have/);
     expect(mappingProblem({ terms: { tags: 'tags[' } })).toMatch(/where its tags are read from is not a path/);
+  });
+});
+
+describe('the terms records name that their groupings do not have (#3038)', () => {
+  it('names every one a record names, once whatever its case, as the source names it', () => {
+    const cats = ['Recipes', 'News', 'recipes', 42, { id: 7, name: 'Desserts', slug: 'desserts' }, { slug: { current: 'mains' } }, { name: '', slug: '' }];
+    expect(() => map({ id: 1, title: 'A', cats }, { terms: { categories: 'cats' } })).toThrow(MissingTermsError);
+    expect(() => map({ id: 1, title: 'A', cats }, { terms: { categories: 'cats' } })).toThrow(
+      /^the categories grouping is missing “Recipes”, “42”, “Desserts”, “mains” and 1 more, named at cats from record 1: add them in Content, then sync again$/
+    );
+    // A missing term is said before a later term that cannot be read, or one named two ways.
+    expect(() => map({ id: 1, title: 'A', cats: ['Recipes', { count: 3 }] }, { terms: { categories: 'cats' } })).toThrow(/is missing “Recipes”/);
+    expect(() => map({ id: 1, title: 'A', cats: [{ count: 3 }, 'Recipes'] }, { terms: { categories: 'cats' } })).toThrow(/are not terms named by their IDs or names/);
+    // A term with no name at all is still missing, counted rather than said.
+    expect(() => map({ id: 1, title: 'A', cats: [{ name: '' }] }, { terms: { categories: 'cats' } })).toThrow(/is missing a term, named at cats in record 1: add it in Content/);
+  });
+
+  it('names those of every record and grouping in one sync, so they are all added at once', async () => {
+    const items = [
+      { id: 'a', title: 'A', course: 'Mains', diet: ['beans'] },
+      { id: 'b', title: 'B', course: 'News', diet: [] },
+      { id: 'c', title: 'C', course: 'mains', diet: ['Vegan'] },
+      { id: 'd', title: 'D', course: ['Desserts', 'Sides'], diet: ['VEGAN', 'Halal'] }
+    ];
+    const reply = await runSync(
+      { id: 1, adapter: 'test', config: {}, secrets: {}, known: {}, taxonomies: TAXONOMIES, mapping: { externalId: 'id', title: 'title', terms: { categories: 'course', tags: 'diet' } } },
+      { adapters: { test: { origin: () => 'https://api.example', items: async () => items } } as never, env: {}, fetchImage: async () => expect.unreachable('no picture') }
+    );
+    expect(reply).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      detail: 'the categories grouping is missing “Mains”, “Desserts” and “Sides”, named at course from record 1; the tags grouping is missing “Vegan” and “Halal”, named at diet from record 3: add them in Content, then sync again'
+    });
+  });
+
+  it('counts names too long to say whole or too many to fit, never cutting one short', () => {
+    const long = `Secret-ish ${'x'.repeat(60)}`;
+    const many = Array.from({ length: 30 }, (_, i) => `Course number ${i + 1} with a long name`);
+    const detail = missingTermsDetail([{ cats: [long, ...many] }], { terms: { categories: 'cats' } }, TAXONOMIES);
+    expect(detail).not.toContain('Secret-ish');
+    expect(detail.length).toBeLessThanOrEqual(300);
+    expect(detail).toMatch(/^the categories grouping is missing “Course number 1 with a long name”, .* and \d+ more, named at cats from record 1: add them in Content, then sync again$/);
+    // Every name said is said whole.
+    for (const said of detail.match(/“[^”]*”/g) ?? []) expect(many).toContain(said.slice(1, -1));
   });
 });
 

@@ -14,7 +14,7 @@ import { fillSecrets, fillSecretsJson } from '@shared/source-paths';
 import { recordHash } from './hash';
 import { AdapterError, type AdapterEnv, type SourceAdapter } from './registry';
 import { createTransport, type Fetch } from './transport';
-import { mappingFieldsProblem, mapRecord, MappingError, shapeConverted } from './mapping';
+import { mappingFieldsProblem, mapRecord, MappingError, missingTermsDetail, MissingTermsError, shapeConverted } from './mapping';
 import { ConverterError, runConverter } from './converter';
 import { contentfulRichText, htmlRichText, markdownRichText, portableText, strapiBlocks, type LinkRead } from './richtext';
 import {
@@ -291,18 +291,24 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         if (wrong) return failed('invalid', wrong);
         read = await items();
         if (Array.isArray(read)) fetched = read;
-        shaped = read.map((item, i) => {
-          // A page address that holds a secret the source was sent (a server echoing its token into its links), in
-          // any way it can be spelled, is never read from: its query would ride along into the entry's links.
-          const page = adapter.pageOf?.(item);
-          const links: LinkRead = { base: page && !holdsSecretValue(addressViews(page), secrets) ? page : undefined, dropped: 0 };
-          const r = mapRecord(item, mapping, fields, i, links, req.taxonomies ?? {});
-          if (links.dropped) {
-            dropped.count += links.dropped;
-            if (dropped.records++ < DROPPED_LINK_RECORDS) dropped.first.push(i);
-          }
-          return r;
-        });
+        try {
+          shaped = read.map((item, i) => {
+            // A page address that holds a secret the source was sent (a server echoing its token into its links), in
+            // any way it can be spelled, is never read from: its query would ride along into the entry's links.
+            const page = adapter.pageOf?.(item);
+            const links: LinkRead = { base: page && !holdsSecretValue(addressViews(page), secrets) ? page : undefined, dropped: 0 };
+            const r = mapRecord(item, mapping, fields, i, links, req.taxonomies ?? {});
+            if (links.dropped) {
+              dropped.count += links.dropped;
+              if (dropped.records++ < DROPPED_LINK_RECORDS) dropped.first.push(i);
+            }
+            return r;
+          });
+        } catch (e) {
+          // Every term the records name that a grouping lacks is said at once, so they are all added in one go.
+          if (e instanceof MissingTermsError) return failed('invalid', missingTermsDetail(read, mapping, req.taxonomies ?? {}));
+          throw e;
+        }
       }
       records = shaped as NormalizedRecord[];
       if (req.mode === 'sample') raw = read.slice(0, SAMPLE_SIZE);
