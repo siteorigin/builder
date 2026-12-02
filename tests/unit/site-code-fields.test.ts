@@ -34,14 +34,15 @@ const site = (extra: Partial<SiteDoc>) => ({ name: 'Riverside', language: 'en', 
 const render = (C: Fields, props: { site: SiteDoc; developer?: boolean }) => renderToStaticMarkup(createElement(C, { ...props, onChange: () => undefined }));
 
 describe('closed headings', () => {
-  it('say which code the site has, and how many integrations are added', () => {
+  it('say which code the site has, and which integrations are added, or how many past two', () => {
     expect(siteCodeScope(site({}))).toBeUndefined();
     expect(siteCodeScope(site({ headCode: '  ' }))).toBeUndefined();
     expect(siteCodeScope(site({ headCode: '<meta name="a" content="b">' }))).toBe('Head code');
     expect(siteCodeScope(site({ globalCss: 'a { color: red }' }))).toBe('CSS');
     expect(siteCodeScope(site({ headCode: '<meta name="a" content="b">', globalCss: 'a { color: red }' }))).toBe('Head code and CSS');
     expect(integrationsScope(site({}))).toBeUndefined();
-    expect(integrationsScope(site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }))).toBe('1 added');
+    expect(integrationsScope(site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }))).toBe('Fathom Analytics');
+    expect(integrationsScope(site({ integrations: { fathom: { siteId: 'ABCDEFGH' }, plausible: { site: 'riverside.example' } } }))).toBe('Fathom Analytics and Plausible Analytics');
   });
 
   it('name the search engines the site has a verification code for', () => {
@@ -55,14 +56,14 @@ describe('closed headings', () => {
 describe('Custom code', () => {
   it('asks for Developer mode before any code can be added', () => {
     const html = render(SiteCodeFields, { site: site({}), developer: false });
-    expect(html).toContain('Turn on Developer mode in App settings to add your own head code and CSS');
+    expect(html).toMatch(/Head code and CSS of your own are added with Developer mode on\. <button type="button" class="link-btn">Open App settings<\/button>/);
     expect(html).not.toContain('<textarea');
   });
 
   it('shows the code a site has to read without Developer mode, and to edit with it', () => {
     const coded = site({ headCode: '<meta name="a" content="b">', globalCss: 'a { color: red }' });
     const locked = render(SiteCodeFields, { site: coded, developer: false });
-    expect(locked).toContain('Turn on Developer mode in App settings to change this code.');
+    expect(locked).toMatch(/This code changes with Developer mode on\. <button type="button" class="link-btn">Open App settings<\/button>/);
     expect(locked.match(/<textarea[^>]*readOnly=""/gi)).toHaveLength(2);
     const open = render(SiteCodeFields, { site: coded, developer: true });
     expect(open).not.toMatch(/readonly/i);
