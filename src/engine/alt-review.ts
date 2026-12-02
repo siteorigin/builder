@@ -24,13 +24,27 @@ export function placeRoot(state: ProjectState, place: ValuePlace | EntryPlace): 
 }
 
 /**
+ * The picture value at a place: an entry's featured image, whose description and decorative mark the entry holds
+ * beside it, as one (#3115).
+ */
+function pictureAt(state: ProjectState, place: ValuePlace | EntryPlace): unknown {
+  const root = placeRoot(state, place);
+  if (!('collectionId' in place) || place.path.length !== 1 || place.path[0] !== 'featuredImage') return valueAt(root, place.path);
+  const e = root as { featuredImage?: unknown; featuredImageAlt?: unknown; featuredImageDecorative?: unknown } | undefined;
+  return e && typeof e === 'object' ? { assetId: e.featuredImage, alt: e.featuredImageAlt, decorative: e.featuredImageDecorative === true } : undefined;
+}
+
+/**
  * The uses a replacement with `withId` left to check that still need it: each still shows that image, is not
  * decorative, and still has the alt text the replacement left it. One removed, given another image or edited since
- * drops out.
+ * drops out. A use in an entry other than a picture in its text shows the library's suggestion when it has no words of
+ * its own, so one listed for having none drops out once the image suggests some (#3115).
  */
 export function altStillToCheck(state: ProjectState, withId: string, review: readonly AltReview[]): AltReview[] {
+  const suggests = Object.hasOwn(state.assets.assets, withId) && !!state.assets.assets[withId].altSuggestion?.trim();
   return review.filter((r) => {
-    const v = valueAt(placeRoot(state, r), r.path) as { assetId?: unknown; alt?: unknown; decorative?: unknown } | undefined;
-    return !!v && typeof v === 'object' && v.assetId === withId && !v.decorative && (typeof v.alt === 'string' ? v.alt : '') === r.alt;
+    const v = pictureAt(state, r) as { assetId?: unknown; alt?: unknown; decorative?: unknown } | undefined;
+    if (!v || typeof v !== 'object' || v.assetId !== withId || v.decorative || (typeof v.alt === 'string' ? v.alt : '') !== r.alt) return false;
+    return !(r.reason === 'missing' && suggests && 'collectionId' in r && r.path[0] !== 'body');
   });
 }

@@ -1338,10 +1338,26 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const featuredImageField = (
     <div className="post-image-field">
       <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} describedBy={`${groupId}-featured`} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />
-      {/* Unlike an image field's, its description is the picture's own in Assets: said before it is needed. */}
+      {/* Its description is the picture's own in Assets unless the entry gives its own below: said before it is needed. */}
       <p className="field-hint post-image-hint" id={`${groupId}-featured`}>
-        {entry.featuredImage ? (entry.featuredImageDecorative ? 'Screen readers skip it.' : 'Described as it is in Assets.') : 'Its description comes from Assets.'}
+        {entry.featuredImage ? (entry.featuredImageDecorative ? 'Screen readers skip it.' : entry.featuredImageAlt?.trim() ? `Described in this ${nounLower}’s own words.` : 'Described as it is in Assets.') : 'Its description comes from Assets.'}
       </p>
+      {/* The entry's own words for it, which Replace everywhere lists for checking against a new picture (#3115). Left
+          empty, the picture's suggested alt text in Assets shows, as the placeholder says. */}
+      {entry.featuredImage && !entry.featuredImageDecorative && (
+        <div data-entry-field="featuredImageAlt" className="post-field-wide">
+          <Field label="Featured image alt text" hint="What the picture shows, for people who cannot see it. Leave empty to use its description in Assets.">
+            <DraftInput
+              autosave
+              wrap
+              value={entry.featuredImageAlt ?? ''}
+              limit={TEXT_LIMITS.imageAlt}
+              placeholder={(Object.hasOwn(state.assets.assets, entry.featuredImage) ? state.assets.assets[entry.featuredImage].altSuggestion?.trim() : '') || undefined}
+              onCommit={(v) => update({ featuredImageAlt: v.trim() || null }, 'Change featured image alt text')}
+            />
+          </Field>
+        </div>
+      )}
       {/* Wherever the post shows it, a decorative picture is described as nothing, never with the library's words (#2786). */}
       {entry.featuredImage && (
         <SwitchRow

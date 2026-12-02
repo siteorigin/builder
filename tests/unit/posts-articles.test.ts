@@ -286,7 +286,7 @@ describe('pictures in posts as uses of the library', () => {
     expect(applyOperations(s0, [{ type: 'asset.replace', assetId: 'img_a', withAssetId: 'img_b', uses: [{ kind: 'pageSharing', pageId: home }] }]).results[0].altReview).toEqual([]);
     // Saved with the workspace, the check comes back as it was.
     const snap = { revision: 1, history: { entries: [] }, state: r.state, aiBusy: false } as unknown as Parameters<typeof readAltReviews>[0];
-    const damaged = [{ ...review[0], path: ['body', 'x'] }, { ...review[0], path: ['values', 'hero'] }, { ...review[0], entryId: undefined }];
+    const damaged = [{ ...review[0], path: ['body', 'x'] }, { ...review[0], path: ['values', 0] }, { ...review[0], entryId: undefined }];
     expect(readAltReviews(snap, [{ entryId: 'h1', assetId: 'img_a', withId: 'img_b', review: [...review, ...damaged] }])[0]?.review).toEqual(review);
   });
 
