@@ -34,9 +34,9 @@ The app side's contract (paths, limits, request and response shapes) is in `src/
 
    A Shopify callback must also be Shopify's: its `hmac` is checked before it reaches the attempt (HMAC-SHA256 with
    the client secret over every other parameter but `signature`, sorted and form-encoded as Shopify's own library
-   does, compared in constant time), its `timestamp` must be within 90 seconds, no parameter may appear twice, and its
-   `shop` must be the attempt's store. A callback that fails any of these, a denial included, gets the same small page
-   and changes nothing: no code is claimed or pinned.
+   does, compared in constant time), its `timestamp` must be within 90 seconds, no signed parameter may appear twice,
+   and its `shop` must be the attempt's store. A callback that fails any of these, a denial included, gets the same
+   small page and changes nothing: no code is claimed or pinned.
 3. **Exchange.** The app posts `{ provider, state, code, codeVerifier }` to `POST /v1/exchange`. The Worker checks
    that the callback came, that the code is the one it pinned and that the verifier's S256 digest is the challenge.
    If any check fails it answers `400` and the attempt stays, so knowing a `state` alone can't cancel someone's
@@ -176,7 +176,7 @@ account to own the OAuth application.
    lands on `http://127.0.0.1:50000/oauth/shopify/callback?code=…&state=…`, which nothing answers; copy the code and
    state from its address and exchange them within five minutes:
    `curl -i -X POST https://signin.example.com/v1/exchange -H 'content-type: application/json' -d
-   '{"provider":"shopify","state":"…","code":"…","codeVerifier":"dBjftJeZ4CVP-mJ92K9qrmKRNVr4mhtbHwz4KIHQh7c"}'` (the
+   '{"provider":"shopify","state":"…","code":"…","codeVerifier":"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"}'` (the
    verifier for that challenge, from RFC 7636). A `302` to the loopback address shows Shopify's signature checked
    out, and a `200` with a token that Shopify accepted the token request. The fake store in the offline tests can't
    show either.
