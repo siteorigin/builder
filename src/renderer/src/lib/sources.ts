@@ -6,7 +6,8 @@
 import type { CollectionDoc, ProjectState, SourceAdapterId, SourceDoc, SourceListMapping, SourceMapping, SourcePagination, SourceRemoval } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { SourceSettingsDraft, SourceSyncCounts, SourceSyncResult } from '@shared/api';
-import { droppedLinksText, freeSourceId, isListMapping, SOURCE_ADAPTERS, sourceOfCollection, sourceSecretNames } from '@shared/sources';
+import { collectionHasBody } from '@shared/collections';
+import { CONVERTER_FORBIDDEN_NAMES, droppedLinksText, freeSourceId, isListMapping, SOURCE_ADAPTERS, sourceOfCollection, sourceSecretNames } from '@shared/sources';
 
 export const ADAPTER_IDS = Object.keys(SOURCE_ADAPTERS) as SourceAdapterId[];
 
@@ -87,24 +88,140 @@ export interface SourceForm {
   removal: SourceRemoval;
 }
 
-/** A converter to start from: each record's details read from where the source keeps them. */
-export const CONVERTER_TEMPLATE = `// convert gets every record the source sent, and gives back one entry for each.
-// helpers: get(value, "a.b[0]"), image(url, { alt }), date(value), and
-// richText.fromText / fromHtml / fromMarkdown / fromContentful / fromPortableText /
-// fromStrapiBlocks.
-export function convert(items, helpers) {
-  return items.map((item) => ({
-    // The key that names each record for good: its ID, uuid or slug, whatever the source calls it.
-    externalId: item.id,
-    title: item.title,
-    // slug: item.slug,
-    // publishedAt: helpers.date(item.createdAt),
-    // featuredImage: helpers.image(item.image?.url, { alt: item.image?.alt }),
-    // values: { role: item.role },
-    // body: helpers.richText.fromHtml(item.content),
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+/**
+ * `key: expr` in an object literal: the key bare when it is an identifier, otherwise quoted. A key a converter may not
+ * name as a property (`process`, `constructor`) is given as data, which the converter's check allows.
+ */
+const prop = (key: string, expr: string) =>
+  CONVERTER_FORBIDDEN_NAMES.has(key) ? `...Object.fromEntries([[${JSON.stringify(key)}, ${expr}]])` : `${IDENTIFIER.test(key) ? key : JSON.stringify(key)}: ${expr}`;
+/** Reading `key` from `of`: `of.key`, `of["key"]` for a key that is no identifier, and through helpers.get for one a converter may not name. */
+const read = (of: string, key: string) =>
+  CONVERTER_FORBIDDEN_NAMES.has(key) ? `helpers.get(${of}, ${JSON.stringify(key)})` : IDENTIFIER.test(key) ? `${of}.${key}` : `${of}[${JSON.stringify(key)}]`;
+/** One line of comment text: no line break can end the comment early. */
+const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/**
+ * Whether a script names fetchAll outside its comments: one that does reads its records itself. The starter's own
+ * comment says how to write one, and names nothing.
+ */
+export function namesFetchAll(code: string): boolean {
+  return /\bfetchAll\b/.test(code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1'));
+}
+
+/** The words a custom field's kind is called in the dialog's reference and the starter script's comments. */
+export const FIELD_KIND_WORDS: Readonly<Record<string, string>> = {
+  string: 'text',
+  number: 'number',
+  boolean: 'true or false',
+  enum: 'choice',
+  image: 'picture',
+  link: 'link',
+  richtext: 'rich text',
+  date: 'date',
+  reference: 'links to entries',
+  gallery: 'gallery',
+  audio: 'recording',
+  list: 'list of rows'
+};
+
+/** The expression a starter converter reads a value of kind `kind` with, from `at` (such as `item.role`). */
+function valueExpression(kind: string, at: string): string {
+  switch (kind) {
+    case 'richtext':
+      return `helpers.richText.fromHtml(${at})`;
+    case 'image':
+      return `helpers.image(${at}?.url, { alt: ${at}?.alt })`;
+    case 'date':
+      return `helpers.date(${at})`;
+    default:
+      return at;
+  }
+}
+
+/** What a custom field of the collection is: its key (what `values` names it by), label, kind, and for a list its cells. */
+export interface ConverterField {
+  key: string;
+  label: string;
+  type: string;
+  /** Why a sync never fills it in, for a kind it doesn't. */
+  unsynced?: string;
+  /** Options of a choice field, by value. */
+  options?: string[];
+  cells?: Array<{ key: string; label: string; type: string }>;
+}
+
+/** The collection's custom fields as a converter's `values` names them, in the order the collection keeps them. */
+export function converterFields(collection: CollectionDoc): ConverterField[] {
+  return Object.entries(collection.fields ?? {}).map(([key, f]) => ({
+    key,
+    label: f.label || key,
+    type: f.type,
+    ...(Object.hasOwn(UNSYNCED_FIELDS, f.type) ? { unsynced: UNSYNCED_FIELDS[f.type] } : {}),
+    ...(f.type === 'enum' ? { options: f.options.map((o) => o.value) } : {}),
+    ...(f.type === 'list' ? { cells: Object.entries(f.fields ?? {}).map(([cell, c]) => ({ key: cell, label: c.label || cell, type: c.type })) } : {})
   }));
 }
-`;
+
+/** The collection's groupings as a converter's `terms` names them, each with its terms' IDs. */
+export function converterGroupings(collection: CollectionDoc): Array<{ key: string; label: string; termIds: string[] }> {
+  return Object.entries(collection.taxonomies ?? {}).map(([key, t]) => ({ key, label: t.label || key, termIds: Object.keys(t.terms ?? {}) }));
+}
+
+/** The `values` lines of a starter converter, commented out: one per custom field a sync fills in. */
+function valuesLines(fields: ConverterField[]): string[] {
+  const synced = fields.filter((f) => !f.unsynced);
+  if (!synced.length) return [];
+  const lines = ['    // values: {'];
+  for (const f of synced) {
+    const at = read('item', f.key);
+    const about = `${oneLine(f.label)} (${FIELD_KIND_WORDS[f.type] ?? f.type}${f.options?.length ? `: ${f.options.map(oneLine).join(', ')}` : ''})`;
+    if (f.cells) {
+      lines.push(`    //   ${prop(f.key, `(${at} ?? []).map((row) => ({ // ${about}`)}`);
+      for (const c of f.cells) lines.push(`    //     ${prop(c.key, valueExpression(c.type, read('row', c.key)))}, // ${oneLine(c.label)} (${FIELD_KIND_WORDS[c.type] ?? c.type})`);
+      lines.push(`    //   }))${CONVERTER_FORBIDDEN_NAMES.has(f.key) ? ']])' : ''},`);
+    } else lines.push(`    //   ${prop(f.key, valueExpression(f.type, at))}, // ${about}`);
+  }
+  lines.push('    // },');
+  return lines;
+}
+
+/**
+ * The converter.mjs a new script starts from, for `collection`: each entry detail read from where a record might keep
+ * it, its custom fields under `values` by their exact keys, its groupings under `terms`, and its text under `body` only
+ * while its entries have text of their own. Every optional line is commented out, so it runs as it is.
+ */
+export function converterTemplate(collection: CollectionDoc): string {
+  const groupings = converterGroupings(collection);
+  const lines = [
+    '// convert gets every record the source sent, and gives back one entry for each.',
+    '// helpers: get(value, "a.b[0]"), image(url, { alt }), date(value), and',
+    '// richText.fromText / fromHtml / fromMarkdown / fromContentful / fromPortableText /',
+    '// fromStrapiBlocks.',
+    '//',
+    '// To read the records yourself (several addresses joined, or pages the source settings',
+    '// cannot follow), also export async function fetchAll(helpers): it returns the records',
+    '// convert gets, and its helpers add fetchJson(url, { method, headers, query, body }),',
+    '// which asks the source\'s own server.',
+    'export function convert(items, helpers) {',
+    '  return items.map((item) => ({',
+    '    // The key that names each record for good: its ID, uuid or slug, whatever the source calls it.',
+    '    externalId: item.id,',
+    '    title: item.title,',
+    '    // slug: item.slug,',
+    '    // publishedAt: helpers.date(item.createdAt),',
+    '    // featuredImage: helpers.image(item.image?.url, { alt: item.image?.alt }),',
+    ...valuesLines(converterFields(collection)),
+    ...(groupings.length
+      ? ['    // terms: {', ...groupings.map((g) => `    //   ${prop(g.key, read('item', g.key))}, // ${oneLine(g.label)}: a list of term IDs`), '    // },']
+      : []),
+    ...(collectionHasBody(collection) ? ['    // body: helpers.richText.fromHtml(item.content),'] : []),
+    '  }));',
+    '}',
+    ''
+  ];
+  return lines.join('\n');
+}
 
 export { freeSourceId, sourceOfCollection } from '@shared/sources';
 
@@ -158,7 +275,7 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
     shape: source?.converter ? 'converter' : 'mapping',
     mapping,
     bodyFormat: source?.mapping?.bodyFormat ?? '',
-    converter: source?.converter?.code ?? CONVERTER_TEMPLATE,
+    converter: source?.converter?.code ?? converterTemplate(collection),
     removal: source?.removal ?? 'unpublish'
   };
 }

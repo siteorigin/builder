@@ -8,7 +8,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { droppedLinksText, sourceDocProblem } from '@shared/sources';
 import type { EditOperation } from '@shared/ops';
-import { CONVERTER_TEMPLATE, detachOps, draftSecretNames, freeSourceId, kindChange, possessive, sourceDraft, sourceForm, sourceOfCollection, syncSummary } from '../../src/renderer/src/lib/sources';
+import { converterTemplate, detachOps, draftSecretNames, freeSourceId, kindChange, possessive, sourceDraft, sourceForm, sourceOfCollection, syncSummary } from '../../src/renderer/src/lib/sources';
 import { converterProblems } from '../../src/main/sources/converter';
 
 function project() {
@@ -21,7 +21,7 @@ describe('the Connect dialog’s settings', () => {
   it('make a REST source with its headers, pages and mapping, and read back into the same form', () => {
     const state = project();
     const form = sourceForm(state, state.collections.team.settings, undefined);
-    expect(form).toMatchObject({ sourceId: 'team', name: 'Team source', adapter: 'rest', shape: 'mapping', removal: 'unpublish', converter: CONVERTER_TEMPLATE });
+    expect(form).toMatchObject({ sourceId: 'team', name: 'Team source', adapter: 'rest', shape: 'mapping', removal: 'unpublish', converter: converterTemplate(state.collections.team.settings) });
     const draft = sourceDraft(
       {
         ...form,
@@ -124,10 +124,10 @@ describe('the Connect dialog’s settings', () => {
     expect(kindChange(restCursor, 'rest')).toEqual({});
     expect(sourceDraft({ ...form, name: ' ' }, 'team')).toBe('Give the source a name.');
     const converted = sourceDraft({ ...form, url: 'https://api.example/team', shape: 'converter', mapping: { title: 'x' } }, 'team');
-    expect(converted).toMatchObject({ converter: CONVERTER_TEMPLATE });
+    expect(converted).toMatchObject({ converter: converterTemplate(state.collections.team.settings) });
     expect(converted).not.toHaveProperty('mapping');
     // The converter it starts from is one that may run.
-    expect(converterProblems(CONVERTER_TEMPLATE)).toEqual([]);
+    expect(converterProblems(form.converter)).toEqual([]);
   });
 
   it('give a new source an ID no other source has', () => {

@@ -21,7 +21,7 @@ import { json as jsonCode } from '@codemirror/lang-json';
 import { tags as t } from '@lezer/highlight';
 import { Check, KeyRound, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { SourceSampleResult, SourceSettingsDraft } from '@shared/api';
-import type { CollectionFieldSchema, ListFieldSchema, SourceDoc } from '@shared/types';
+import type { CollectionDoc, CollectionFieldSchema, ListFieldSchema, SourceDoc } from '@shared/types';
 import { CONVERTER_FILE, SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, secretEnvName, sourceFingerprint } from '@shared/sources';
 import { api, confirmDialog, getState, shownAt, toast, useStore } from '../store';
 import { credentialsChanged, onCredentialsChanged } from '../lib/credentials';
@@ -29,7 +29,7 @@ import { syncSavedAction } from '../lib/source-sync';
 import { ChoiceField, Disclosure, Field, Modal } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { graphqlLanguage, variablesProblem } from '../lib/code-languages';
-import { ADAPTER_IDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT, UNSYNCED_FIELDS, draftSecretNames, kindChange, possessive, sourceDraft, sourceForm, sourceOfCollection, type PairRow, type SourceForm } from '../lib/sources';
+import { ADAPTER_IDS, FIELD_KIND_WORDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT, UNSYNCED_FIELDS, converterFields, converterGroupings, draftSecretNames, namesFetchAll, kindChange, possessive, sourceDraft, sourceForm, sourceOfCollection, type PairRow, type SourceForm } from '../lib/sources';
 // The app's code frame and syntax colours, as the Svelte editor draws them.
 import './SourceModal.css';
 import './SourceDialog.css';
@@ -629,6 +629,100 @@ const keptKey = (opening: string, collectionId: string) => JSON.stringify([openi
  * to start from in place of the saved ones, as the assistant drafted them (#1964) for the author to enter a secret they
  * name: nothing of them is saved until the author tests and saves them here.
  */
+/** The words of a kind of custom field, as the script reference names it. */
+const kindWords = (type: string) => FIELD_KIND_WORDS[type] ?? type;
+
+/**
+ * What a conversion script gives back, for `collection`: its entry details, its custom fields by the exact keys
+ * `values` names them by (with their labels and kinds, a list's cells, a choice's options), its groupings by the keys
+ * `terms` names them by (with their terms' IDs), and the helpers convert and fetchAll are given.
+ */
+function ScriptReference({ collection }: { collection: CollectionDoc }) {
+  const fields = converterFields(collection);
+  const groupings = converterGroupings(collection);
+  const details = ['externalId', 'title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt', 'featuredImage', 'seo', ...(collection.hasBody !== false ? ['body'] : [])];
+  return (
+    <Disclosure className="sd-script-ref" summary="Keys and helpers the script can use" testId="source-script-reference">
+      <div className="sd-script-ref-body">
+        <p className="sd-part-hint">
+          Each entry convert gives back may have {details.map((d, i) => (
+            <span key={d}>
+              {i ? ', ' : ''}
+              <code>{d}</code>
+            </span>
+          ))}
+          .{collection.hasBody === false ? ` ${possessive(collection.name)} entries have no text of their own, so they take no body.` : ''}
+        </p>
+        {fields.length > 0 && (
+          <>
+            <h4 className="sd-subhead">Fields, under values</h4>
+            <ul className="sd-script-ref-list" aria-label="Fields, under values">
+              {fields.map((f) => (
+                <li key={f.key}>
+                  <code>{f.key}</code> {f.label} ({kindWords(f.type)}
+                  {f.options?.length ? `: ${f.options.join(', ')}` : ''}){f.unsynced ? ` ${f.unsynced}` : ''}
+                  {f.cells && (
+                    <ul>
+                      {f.cells.map((c) => (
+                        <li key={c.key}>
+                          <code>{c.key}</code> {c.label} ({kindWords(c.type)})
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {groupings.length > 0 && (
+          <>
+            <h4 className="sd-subhead">Groupings, under terms (lists of term IDs)</h4>
+            <ul className="sd-script-ref-list" aria-label="Groupings, under terms">
+              {groupings.map((g) => (
+                <li key={g.key}>
+                  <code>{g.key}</code> {g.label}
+                  {g.termIds.length ? (
+                    <>
+                      {': '}
+                      {g.termIds.map((id, i) => (
+                        <span key={id}>
+                          {i ? ', ' : ''}
+                          <code>{id}</code>
+                        </span>
+                      ))}
+                    </>
+                  ) : (
+                    ': no terms yet'
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <h4 className="sd-subhead">Helpers</h4>
+        <ul className="sd-script-ref-list" aria-label="Helpers">
+          <li>
+            <code>helpers.get(value, &quot;a.b[0]&quot;)</code> reads a path in a record.
+          </li>
+          <li>
+            <code>helpers.image(url, {'{ alt }'})</code> makes a picture from its web address.
+          </li>
+          <li>
+            <code>helpers.date(value)</code> makes a date YYYY-MM-DD.
+          </li>
+          <li>
+            <code>helpers.richText.fromText</code>, <code>fromHtml</code>, <code>fromMarkdown</code>, <code>fromContentful</code>, <code>fromPortableText</code> and <code>fromStrapiBlocks</code> make rich text.
+          </li>
+          <li>
+            <code>export async function fetchAll(helpers)</code> reads the records itself, for several addresses joined or pages the settings above can’t follow: it returns the records convert gets, and its helpers add <code>helpers.fetchJson(url, {'{ method, headers, query, body }'})</code>, which asks the source’s own server.
+          </li>
+        </ul>
+      </div>
+    </Disclosure>
+  );
+}
+
 export function SourceDialog({ collectionId, onClose, opening: openedFor, draft: drafted }: { collectionId: string; onClose: () => void; opening?: string; draft?: SourceSettingsDraft }) {
   const snap = useStore((s) => s.snapshot);
   const [opening] = useState(() => openedFor ?? snap?.workspaceKey ?? '');
@@ -940,7 +1034,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     !!lastRaw &&
     (lastRaw.where !== whereOf(form, secretsRead) ||
       lastRaw.shape !== form.shape ||
-      (form.shape === 'converter' && lastRaw.converter !== form.converter && /\bfetchAll\b/.test(lastRaw.converter + form.converter)));
+      (form.shape === 'converter' && lastRaw.converter !== form.converter && (namesFetchAll(lastRaw.converter) || namesFetchAll(form.converter))));
   const showRecords = !!sample && !sample.result.ok && !!lastRaw?.raw.length && (freshRecords || (checkAgainst && form.shape === 'converter'));
   const recordsLink = freshRecords ? 'See the records the source sent' : lastRaw?.passed ? 'See records from the last passing test' : 'See records from an earlier test';
   const seeRecords = () => {
@@ -1393,6 +1487,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
               <div className="field-hint" id={`${uid}-script-hint`}>
                 Saved beside the project as converter.mjs. It receives the records the source sent and returns the entries to sync. Tab moves on to the next setting; {INDENT_KEYS} indent the lines the cursor is on.
               </div>
+              <ScriptReference collection={collection.settings} />
               {showRecords && !problems && (
                 <div className="field-hint">
                   <button type="button" className="link-btn" onClick={seeRecords}>

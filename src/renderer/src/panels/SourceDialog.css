@@ -58,6 +58,12 @@
   .sd-script-error { display: flex; flex-direction: column; gap: 2px; }
   .sd-script-error .link-btn { color: inherit; font-weight: 600; }
   .sd-script-error .sd-records-link { color: var(--accent-text); font-weight: 500; }
+  /* What the script can use: the collection's keys and the helpers, folded under the script until asked for. */
+  .sd-script-ref { margin-top: 4px; font-size: 12px; }
+  .sd-script-ref-body { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
+  .sd-script-ref-body .sd-part-hint { margin: 0; }
+  .sd-script-ref-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; line-height: 1.5; color: var(--text-2); }
+  .sd-script-ref-list ul { margin: 2px 0 0; padding-left: 16px; }
 
   /* The footer's status line. */
   .sd-status { min-width: 0; font-size: 12px; line-height: 1.4; }
