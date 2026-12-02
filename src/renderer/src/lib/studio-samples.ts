@@ -3,10 +3,10 @@
  * up. Never stored: they reach only the isolated preview (see @shared/component-preview), so a design is tried with
  * long copy or empty fields without touching its starting content or any placement.
  */
-import type { ComponentDefinition, ListItem, ListProp, ObjectProp, PropSchema, ScalarPropSchema } from '@shared/types';
+import type { ComponentDefinition, ListItem, ListProp, ObjectProp, PropSchema, ScalarPropSchema, StringProp } from '@shared/types';
 import { isImageBlock, isListBlock, mapRuns, spanRuns, toRichText, type RichBlock, type RichSpan, type RichText } from '@shared/richtext';
 import { MAX_RICH_BLOCKS, MAX_RICH_CHARS } from '@engine/values';
-import { namesFormFields } from '@shared/form-contract';
+import { FORM_SERVICES, namesFormFields, readsFormServices } from '@shared/form-contract';
 
 /** What the studio fills the component with: its starting content, long copy, or nothing in the fields that can be empty. */
 export type StudioSample = 'defaults' | 'long' | 'empty';
@@ -51,9 +51,47 @@ function longerRich(value: unknown): RichText | undefined {
   return longer.length > MAX_RICH_BLOCKS || richChars(longer) > MAX_RICH_CHARS ? undefined : longer;
 }
 
-/** A scalar's long sample, or undefined to keep its starting value (numbers, choices, links, images and icons). */
-function longScalar(schema: ScalarPropSchema, value: unknown): unknown {
-  if (schema.type === 'string') return longer(typeof value === 'string' ? value : typeof schema.default === 'string' ? schema.default : '', schema.maxLength, schema.multiline);
+/**
+ * Words of a property's name that mark a string a component reads as data rather than shows as copy: the last word
+ * (`feedUrl`, `propertySlug`, `APIKey`, `currencySymbol`, `latitude`, a map's `address`), or `currency` anywhere (`currencyCode`).
+ */
+const DATA_NAME_WORDS = new Set(['url', 'uri', 'href', 'src', 'slug', 'endpoint', 'path', 'id', 'key', 'token', 'symbol', 'currency', 'email', 'domain', 'host', 'latitude', 'longitude', 'lat', 'lng', 'lon', 'address']);
+const nameWords = (name: string) => name.split(/(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|[_-]/u).map((w) => w.toLowerCase());
+function dataNamed(name: string): boolean {
+  const words = nameWords(name);
+  return DATA_NAME_WORDS.has(words[words.length - 1]) || words.includes('currency');
+}
+
+/**
+ * Whether a string value is shaped like data, not prose: one unbroken token that is an address (a URL, a path, an
+ * anchor) or a lowercase slug or identifier (`cliffside-lantern`, `pk_live_123`). A single word of copy (`Services`),
+ * a price (`$49`) or a figure (`98%`) is still copy.
+ */
+function dataShaped(value: string): boolean {
+  const v = value.trim();
+  if (!v || /\s/.test(v)) return false;
+  return (
+    /^(?:https?|mailto|tel|wss?|ftp|data):/i.test(v) ||
+    /^(?:\.{0,2}\/|#|\?)/.test(v) ||
+    /^[^/]+(?:\/[^/]*){2,}$/.test(v) ||
+    /^[\p{Ll}\d]+(?:[-_.][\p{Ll}\d]+)+$/u.test(v)
+  );
+}
+
+/**
+ * Whether long copy leaves a string as it is: one with a format (a date) or that a component reads as data (a URL, a
+ * slug, an identifier, a symbol), judged by its name and its value, so a component that fetches with it still loads.
+ */
+function keepsAsData(name: string, schema: StringProp, value: string): boolean {
+  return !!schema.format || dataNamed(name) || dataShaped(value);
+}
+
+/** A scalar's long sample, or undefined to keep its starting value (numbers, choices, links, images, icons and data). */
+function longScalar(name: string, schema: ScalarPropSchema, value: unknown): unknown {
+  if (schema.type === 'string') {
+    const text = typeof value === 'string' ? value : typeof schema.default === 'string' ? schema.default : '';
+    return keepsAsData(name, schema, text) ? undefined : longer(text, schema.maxLength, schema.multiline);
+  }
   if (schema.type === 'richtext') return longerRich(value);
   return undefined;
 }
@@ -68,11 +106,11 @@ function emptyScalar(schema: ScalarPropSchema): unknown {
   return undefined;
 }
 
-function fieldsOf(fields: Record<string, ScalarPropSchema>, values: Record<string, unknown>, make: (schema: ScalarPropSchema, value: unknown) => unknown, keep?: string): Record<string, unknown> {
+function fieldsOf(fields: Record<string, ScalarPropSchema>, values: Record<string, unknown>, make: (schema: ScalarPropSchema, value: unknown, name: string) => unknown, keep?: string): Record<string, unknown> {
   const out: Record<string, unknown> = { ...values };
   for (const [name, schema] of Object.entries(fields)) {
     if (name === keep) continue;
-    const v = make(schema, Object.hasOwn(values, name) ? values[name] : schema.default);
+    const v = make(schema, Object.hasOwn(values, name) ? values[name] : schema.default, name);
     if (v !== undefined) out[name] = v;
   }
   return out;
@@ -88,8 +126,8 @@ function longFields(fields: Record<string, ScalarPropSchema>, values: Record<str
   const out = fieldsOf(
     fields,
     values,
-    (schema, value) => {
-      const v = longScalar(schema, value);
+    (schema, value, name) => {
+      const v = longScalar(name, schema, value);
       if (v === undefined && schema.type === 'richtext') fits = false;
       return v;
     },
@@ -131,6 +169,10 @@ export function studioSampleProps(def: ComponentDefinition, sample: StudioSample
   const out: Record<string, unknown> = {};
   // A form's fields are sent under their names: those stay, so no two fields share one.
   const formKey = namesFormFields(def) ? 'name' : undefined;
+  // Settings read as data however they are written: what a form service needs (a Netlify form name, an access key),
+  // and the collection, category and tag an entry feed lists.
+  const dataProps = new Set<string>(readsFormServices(def) ? Object.values(FORM_SERVICES).map((s) => s.prop) : []);
+  if (Object.values(def.properties).some((s) => s.type === 'list' && s.feed === 'entries')) for (const p of ['collection', 'category', 'tag']) dataProps.add(p);
   for (const [name, schema] of Object.entries(def.properties) as Array<[string, PropSchema]>) {
     let v: unknown;
     if (schema.type === 'list') {
@@ -142,7 +184,8 @@ export function studioSampleProps(def: ComponentDefinition, sample: StudioSample
       const values = (schema as ObjectProp).default ?? {};
       v = sample === 'long' ? longFields(schema.fields, values) : fieldsOf(schema.fields, values, (s) => emptyScalar(s));
     } else if (schema.type === 'table') continue;
-    else v = sample === 'long' ? longScalar(schema, schema.default) : emptyScalar(schema);
+    else if (sample === 'long' && dataProps.has(name)) continue;
+    else v = sample === 'long' ? longScalar(name, schema, schema.default) : emptyScalar(schema);
     if (v !== undefined) out[name] = v;
   }
   return Object.keys(out).length ? out : undefined;
