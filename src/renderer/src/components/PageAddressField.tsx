@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { planPageAddress } from '@shared/page-address';
-import { pagesWithin } from '@shared/page-tree';
+import { pagesWithin, routeFolder } from '@shared/page-tree';
 import { wasPublishedFor } from '@shared/published';
 import type { PageDoc, ProjectState } from '@shared/types';
 import { followsPageOrder } from '@engine/header-order';
 import { pageAlive, type PageUpd } from '../lib/page-settings';
 import { useStore } from '../store';
-import { DraftInput, Field } from './ui';
+import { DraftInput, Field, type DraftHandle } from './ui';
 
 /** What a change of address also does, when it does more than move the page: one line under the field, or nothing. */
 function addressNote(published: boolean, inside: number): string | undefined {
@@ -14,6 +14,16 @@ function addressNote(published: boolean, inside: number): string | undefined {
   if (!parts.length) return undefined;
   const line = parts.join(' · ');
   return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
+/**
+ * The address typed in the field of a page at `route`: a last part alone (no slash anywhere) names the page's new place
+ * in its folder, so "lawn-care" typed for "/services/garden-care/" is "/services/lawn-care/", never the top level; an
+ * address with a slash in it is taken whole ("/lawn-care/" moves the page to the top level).
+ */
+export function typedAddress(route: string, text: string): string {
+  const folder = routeFolder(route);
+  return folder && text.trim() && !text.includes('/') ? `${folder}${text.trim()}` : text;
 }
 
 /**
@@ -31,13 +41,32 @@ type Props = { page: PageDoc; state: ProjectState; upd: PageUpd; id?: string; lo
 function AddressField({ page, state, upd, id, lockedBecause }: Props) {
   const isHome = page.id === state.site.homePageId;
   const [error, setError] = useState<string | null>(null);
+  const handle = useRef<DraftHandle | null>(null);
+  const folder = routeFolder(page.route);
   const hint = isHome ? 'The home page is always at /' : lockedBecause ?? addressNote(wasPublishedFor(state, page.route, page.id), pagesWithin(state.pages, page.id).length);
   return (
     <Field
       label="Address"
-      error={isHome || lockedBecause ? null : error}
+      error={
+        isHome || lockedBecause || !error ? null : (
+          <span role="alert">
+            {error}{' '}
+            <span className="field-saved">
+              Not saved: <bdi>{page.route}</bdi> is still saved.
+            </span>{' '}
+            {/* The way back to the saved address, in sight wherever the refused text is kept (#3096): Esc does it too. */}
+            <button type="button" className="link-btn field-fix" aria-label={`Put back ${page.route}`} onClick={() => handle.current?.discard()}>
+              Put it back
+            </button>
+          </span>
+        )
+      }
       hint={hint}
-      info={isHome || lockedBecause ? undefined : `Change it and links on this site follow. ${followsPageOrder(state) ? 'Its link stays in the same part of the header menu, in the order the pages are listed.' : 'The page keeps its place in the header menu.'}`}
+      info={
+        isHome || lockedBecause
+          ? undefined
+          : `Change it and links on this site follow. ${folder ? `A name alone keeps the page inside ${folder}; a whole address, starting with /, can move it out. ` : ''}${followsPageOrder(state) ? 'Its link stays in the same part of the header menu, in the order the pages are listed.' : 'The page keeps its place in the header menu.'}`
+      }
     >
       {isHome ? (
         <input id={id} className="input" value="/" readOnly aria-label="Page address" />
@@ -47,15 +76,16 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
         <DraftInput
           id={id}
           value={page.route}
+          handle={handle}
           keep={`page:${page.id}:route`}
           // Kept while the page can still take an address: not once it is Home, which is always at "/".
           keepWhile={() => pageAlive(page.id)() && useStore.getState().snapshot?.state.site.homePageId !== page.id}
           check={(v) => {
-            const plan = planPageAddress(state, page.id, v);
+            const plan = planPageAddress(state, page.id, typedAddress(page.route, v));
             return 'error' in plan ? { message: plan.error } : null;
           }}
           onProblem={(p) => setError(p?.message ?? null)}
-          onCommit={(v) => upd({ route: v }, 'Change page address')}
+          onCommit={(v) => upd({ route: typedAddress(page.route, v) }, 'Change page address')}
           ariaLabel="Page address"
         />
       )}

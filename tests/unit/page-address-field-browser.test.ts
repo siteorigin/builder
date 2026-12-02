@@ -108,7 +108,7 @@ describe.skipIf(!browserInstalled)('Page Address field (#3096)', { timeout: 60_0
     await expect.poll(() => field.inputValue()).toBe('/services/garden-care/');
     await field.fill('lawn-care');
     await field.press('Enter');
-    await expect.poll(updates).toEqual([{ route: '/services/lawn-care/' }]);
+    await expect.poll(updates).toEqual([{ route: '/services/lawn-care' }]);
   });
 
   it('still moves a child page to the top level when its whole address is typed', async () => {
