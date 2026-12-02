@@ -20,7 +20,7 @@ import { api, getState, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
 import { Spinner } from '../components/ui';
 import { HostSignUp } from '../components/HostPlan';
-import { confirmDisconnect, HostAccounts, useHostAccount } from '../components/HostAccounts';
+import { cancelAdding, confirmDisconnect, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import { connectionMethodText, disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import { Disclosure } from '../components/Disclosure';
 import { HeadMark, HostHead, HostLink, HostProblem, HostTokenForm, HostVerified } from './HostPanelParts';
@@ -684,6 +684,14 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     to?.focus();
   });
 
+  // What the card said before another account was opened: a token tried for it and refused says nothing once it is
+  // called off, while a problem of the account already connected is said again.
+  const beforeAdding = useRef('');
+  // Only as adding opens: the problems said while it is open are the new account's.
+  useEffect(() => void (who.adding && (beforeAdding.current = problem)), [who.adding]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Another account no longer added (#3082): its form closes, and focus goes back to what opened it.
+  const stopAdding = () => (setTokenFirst(false), setProblem(beforeAdding.current), cancelAdding(who, root.current));
+
   return (
     <div className="host-panel" data-testid="host-panel-cloudflare" ref={root}>
       <HostHead
@@ -709,8 +717,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       </HostHead>
 
       {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
-      {connected && who.adding && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} />}
-      {(!connected || who.adding) && signIn && <HostSignIn provider="cloudflare" disabled={anyBusy} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), (focusToken.current = true))} />}
+      {connected && who.adding && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} headingId={`${id}-connect`} />}
+      {(!connected || who.adding) && signIn && <HostSignIn provider="cloudflare" disabled={anyBusy} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), (focusToken.current = true))} onCancel={who.adding ? stopAdding : undefined} />}
       {!connected || who.adding || replacing ? (
         signIn && !tokenFirst && !replacing ? null : (
         <HostTokenForm
@@ -718,7 +726,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           hintId={`${id}-token-hint`}
           labelledBy={`${id}-connect`}
           label="API token"
-          intro={replacing ? 'Paste a new API token from Cloudflare to test it and use it in place of the saved one.' : who.adding ? 'Paste an API token from the other Cloudflare account.' : signIn ? 'Or connect with an API token instead, in three steps.' : 'Connect your Cloudflare account in three steps. A token lets SiteOrigin Builder publish there for you.'}
+          intro={replacing ? 'Paste a new API token from Cloudflare to test it and use it in place of the saved one.' : who.adding ? undefined : signIn ? 'Or connect with an API token instead, in three steps.' : 'Connect your Cloudflare account in three steps. A token lets SiteOrigin Builder publish there for you.'}
           more={
             <Disclosure className="host-panel-more" summary="Which permissions it needs">
               <p className="host-panel-text">
@@ -734,11 +742,14 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           input={<input ref={tokenRef} id={`${id}-token`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the token here" readOnly={!!busy || signingIn} aria-invalid={(!!problem && !connected) || undefined} aria-describedby={[...(problem ? [`${id}-problem`] : []), `${id}-token-hint`].join(' ')} />}
           testing={busy === 'connect'}
           submitDisabled={anyBusy || signingIn}
-          secondary={signIn && !tokenFirst}
+          secondary={signIn && !tokenFirst && !replacing}
           problem={problem ? <HostProblem id={`${id}-problem`} testId="cloudflare-problem">{problem}</HostProblem> : null}
-          {...(who.adding || replacing
-            ? { links: <HostLink url={CLOUDFLARE_TOKEN_TEMPLATE_URL}>Create an API token in Cloudflare</HostLink> }
-            : { account: <HostSignUp provider="cloudflare" />, token: <HostLink url={CLOUDFLARE_TOKEN_TEMPLATE_URL}>Create an API token in Cloudflare</HostLink>, tokenNote: 'It opens with the permissions it needs filled in. Create it, then copy the token Cloudflare shows.' })}
+          token={<HostLink url={CLOUDFLARE_TOKEN_TEMPLATE_URL}>Create an API token in Cloudflare</HostLink>}
+          tokenNote="It opens with the permissions it needs filled in. Create it, then copy the token Cloudflare shows."
+          // Another account added, or a refused token replaced: two steps, as there is an account already (#3082).
+          account={who.adding || replacing ? undefined : <HostSignUp provider="cloudflare" />}
+          onCancel={who.adding && !replacing ? stopAdding : undefined}
+          cancelDisabled={anyBusy || signingIn}
           onSubmit={(e) => void connect(e)}
         />
         )
@@ -901,7 +912,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           )}
         </>
       )}
-      {connected && !asking && !who.adding && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} />}
+      {/* A refused token being replaced is that account's: no other is added meanwhile. */}
+      {connected && !replacing && !asking && !who.adding && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} />}
       {warning && <HostProblem testId="cloudflare-sign-out-warning">{warning}</HostProblem>}
       <span className="host-panel-status" role="status">
         {busy && (
