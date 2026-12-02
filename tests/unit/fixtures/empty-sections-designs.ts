@@ -1,5 +1,5 @@
 /**
- * Managed stand-ins for Foundation's Gallery, Carousel, News list and Page list, for the tests of sections that have
+ * Managed stand-ins for Foundation's Gallery, Carousel and Page list, for the tests of sections that have
  * nothing to show visitors and of the links a gallery's photos follow: the same definition IDs, names and properties
  * as the release's (so their default headings and list schemas, a feed or page teaser included, are the release's),
  * with a tree whose content list is a repeat in a container that collapses while it is empty, as the managed

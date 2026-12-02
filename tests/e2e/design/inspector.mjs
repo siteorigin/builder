@@ -277,8 +277,8 @@ async function insertNamed(name, query) {
 }
 await insertNamed('Video', 'video');
 await shot('instance-video', '.insp-head', LIGHT);
-await insertNamed('News list', 'news list');
-await shot('instance-news', '.insp-head', LIGHT);
+await insertNamed('Page list', 'page list');
+await shot('instance-pages', '.insp-head', LIGHT);
 await insertNamed('Data table', 'data table');
 await shot('instance-table', '.insp-head', LIGHT);
 await insertNamed('Contact form', 'contact form');

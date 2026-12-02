@@ -1,7 +1,7 @@
 /**
  * Insert's theme thumbnails, drawn as a pack build draws them (scripts/packs/previews.ts), in a real browser
  * (#905): a block such as a Stat card is shown at the width of the column it goes in and framed around what it
- * paints, and the Article header is shown with an article's date, byline and excerpt, so each fills its tile
+ * paints, and an article header is shown with an article's date, byline and excerpt, so each fills its tile
  * rather than leaving a speck of content in the corner of a whole desktop window.
  */
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
