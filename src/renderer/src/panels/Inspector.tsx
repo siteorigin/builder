@@ -191,11 +191,7 @@ function formServiceHint(service: FormServiceSetup, value: unknown, pick?: (rout
       {!!String(value ?? '').trim() && service.problem && <span className="field-warning">{service.problem}</span>}
       {service.setup}
       {service.files && <span className="field-hint-note">{service.files}</span>}
-      {service.projectEndpoints && pick && !isBinding(value) && (
-        <span className="field-hint-note">
-          <FormEndpointPicks value={value} onPick={pick} />
-        </span>
-      )}
+      {service.projectEndpoints && pick && !isBinding(value) && <FormEndpointPicks value={value} onPick={pick} />}
     </>
   );
 }
