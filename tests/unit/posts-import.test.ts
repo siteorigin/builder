@@ -486,8 +486,9 @@ describe('planning an import', () => {
     const entries = Object.values(first.collections.posts.entries);
     // Each entry remembers the WordPress post it came from, so a draft with no old address is known again too.
     expect(entries.map((e) => e.imported)).toEqual([
-      { kind: 'wordpress', site: 'https://riverside.example', postId: '12' },
-      { kind: 'wordpress', site: 'https://riverside.example', postId: '13' },
+      // With the address each had on the old site, which a move before the first export keeps working (#3093).
+      { kind: 'wordpress', site: 'https://riverside.example', postId: '12', address: '/2019/03/winter-workshop/' },
+      { kind: 'wordpress', site: 'https://riverside.example', postId: '13', address: '/2019/04/spring-menu/' },
       { kind: 'wordpress', site: 'https://riverside.example', postId: '14' }
     ]);
     const plan = planPostImport(first, await readWordPress(join(dir, 'export.xml'), {}), '2026-11-24');
@@ -756,7 +757,7 @@ describe('planning an import', () => {
     expect(Object.keys(posts.entries)).toHaveLength(4);
     expect(posts.entries[winter.id]).toEqual(winter);
     const autumn = Object.values(posts.entries).find((e) => e.title === 'Autumn')!;
-    expect(autumn.imported).toEqual({ kind: 'wordpress', site: 'https://riverside.example', postId: '20' });
+    expect(autumn.imported).toEqual({ kind: 'wordpress', site: 'https://riverside.example', postId: '20', address: '/2019/09/autumn/' });
     expect(JSON.stringify(autumn.body)).toContain(`{"type":"entry","target":"${winter.id}"}`);
     expect(skipped.plan.newTerms).toEqual({ categories: ['Harvest'], tags: [] });
     // The new post's old address alone: the old archive addresses kept the first time are kept once.
@@ -2648,7 +2649,9 @@ describe('importing posts into a collection other than Posts (#1917)', () => {
       for (const [from, to] of Object.entries(known.paths)) {
         const kept = both.site.redirects!.find((r) => r.from.toLowerCase() === from)!;
         const owner = Object.values(both.collections).flatMap((c) => Object.values(c.entries)).find((e) => e.id === kept.entryId)!;
-        expect(both.collections[into].entries[to.entryId].imported).toEqual(owner.imported);
+        // The same post: its address on the old site is kept by the copy that has it working.
+        const { address: _address, ...post } = owner.imported!;
+        expect(both.collections[into].entries[to.entryId].imported).toMatchObject(post);
       }
     }
   });
@@ -4095,30 +4098,40 @@ describe('updating the posts and pages of a WordPress export imported before (#2
 
 describe('an imported blog moved before the website is exported (#3093)', () => {
   it('keeps the addresses the old site had, retargeted, and mints none from the address it only had in the editor', async () => {
+    const news = '<category domain="category" nicename="news"><![CDATA[News]]></category>';
     const source = await readWordPress(
-      wxr(
-        [
-          item(20, { ...published, 'wp:post_name': 'nitrate', link: 'https://old.example/blog/nitrate/', category: 'News' }),
-          item(21, { ...published, title: 'Phosphate', 'wp:post_name': 'phosphate', link: 'https://old.example/2020/01/phosphate/' })
-        ]
-      ),
+      wxr([
+        item(20, { ...published, 'wp:post_name': 'nitrate', link: 'https://old.example/blog/nitrate/' }) + news,
+        item(21, { ...published, title: 'Phosphate', 'wp:post_name': 'phosphate', link: 'https://old.example/2020/01/phosphate/' }) + news
+      ]),
       {}
     );
     const { after } = commit(site(), source);
     const byTitle = (title: string) => Object.values(after.collections.posts.entries).find((e) => e.title === title)!;
-    const nitrate = byTitle('Nitrate');
-    const phosphate = byTitle('Phosphate');
-    // The old site had Nitrate at the very address it has now; Phosphate's is kept by a redirect.
-    expect(nitrate.imported).toMatchObject({ kind: 'wordpress', postId: '20', address: '/blog/nitrate/' });
-    expect(phosphate.imported?.address).toBeUndefined();
+    // Where the old site had each post is kept with it: Nitrate's very address, and Phosphate's, kept by a redirect.
+    expect(byTitle('Nitrate').imported).toMatchObject({ kind: 'wordpress', postId: '20', address: '/blog/nitrate/' });
+    expect(byTitle('Phosphate').imported).toMatchObject({ kind: 'wordpress', postId: '21', address: '/2020/01/phosphate/' });
     const sources = (s: ProjectState) => (s.site.redirects ?? []).map((r) => r.from).sort();
     const before = sources(after);
-    expect(before).toContain('/2020/01/phosphate/');
+    expect(before).toEqual(expect.arrayContaining(['/2020/01/phosphate/', '/category/news/']));
     const moved = applyOperations(after, [{ type: 'collection.update', collectionId: 'posts', route: '/journal/' }]).state;
     // Only Nitrate's old address joins them: nothing else under /blog/ was ever on a website.
     expect(sources(moved)).toEqual([...before, '/blog/nitrate/'].sort());
     const to = Object.fromEntries(resolveRedirects(moved, 'website').live.map((r) => [r.from, r.to]));
     expect(to['/blog/nitrate/']).toBe('/journal/nitrate/');
     expect(to['/2020/01/phosphate/']).toBe('/journal/phosphate/');
+    expect(to['/category/news/']).toBe('/journal/category/news/');
+    expect(to['/blog/category/news/']).toBeUndefined();
+  });
+
+  it('keeps an old site’s address the entry took for its own when it moves on again', async () => {
+    const source = await readWordPress(wxr([item(22, { ...published, title: 'Hello', 'wp:post_name': 'hello', link: 'https://old.example/journal/hello/' })]), {});
+    const { after } = commit(site(), source);
+    expect(after.site.redirects).toContainEqual({ from: '/journal/hello/', entryId: expect.any(String) });
+    // At /journal/ the post has that address again; moved on to /notes/, it is kept working once more.
+    const back = applyOperations(after, [{ type: 'collection.update', collectionId: 'posts', route: '/journal/' }]).state;
+    expect((back.site.redirects ?? []).map((r) => r.from)).not.toContain('/journal/hello/');
+    const on = applyOperations(back, [{ type: 'collection.update', collectionId: 'posts', route: '/notes/' }]).state;
+    expect((on.site.redirects ?? []).filter((r) => r.entryId).map((r) => r.from)).toEqual(['/journal/hello/']);
   });
 });

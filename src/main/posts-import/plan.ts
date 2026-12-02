@@ -1034,8 +1034,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
         notes.push(lostNote(p.oldPath!, why));
       }
     }
-    // The source had it at its very address on the website, which visitors know it by already.
-    let sourceAddress = from && lower(from) === lower(entryRoute) ? entryRoute : undefined;
+    // Where the source had it on the website, which visitors know it by: its very address, or one kept working for it.
+    // Kept with the entry, so a move before the first export keeps it working even once the entry has had it (#3093).
+    let sourceAddress = from && (lower(from) === lower(entryRoute) || redirectFrom) ? from : undefined;
     const addressRedirects: string[] = [];
     let lostAddresses = was && p.unread ? 0 : (p.unfitAddresses ?? 0);
     const detailPages = !existing || hasDetailPages(existing.settings);
@@ -1043,7 +1044,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       const at = onWebsite(mount, old);
       // The very address it is at needs nothing sent on.
       // Nor does one kept already, spelled another way.
-      if (at !== null && lower(at) === lower(entryRoute)) sourceAddress = entryRoute;
+      if (at !== null && lower(at) === lower(entryRoute)) sourceAddress ??= entryRoute;
       if (at !== null && (lower(at) === lower(entryRoute) || addressRedirects.some((a) => lower(a) === lower(at)))) continue;
       const why =
         at === null

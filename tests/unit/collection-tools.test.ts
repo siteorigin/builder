@@ -926,6 +926,8 @@ describe('the project lets a run reach a collection only through the post tool',
     // A new address for the published post lands under the same grant, and its old one, which an export delivered,
     // keeps working (#1953, #3093).
     expect(await s.recordPublished(publishedState(s.state))).toBeNull();
+    // With the blog's archive pages, by the collection they belong to.
+    expect(s.state.published?.archives).toMatchObject({ '/blog/': 'posts' });
     const moved = await s.apply({ operations: [{ ...update, slug: 'spring-studio' }] as EditOperation[] }, { ...ai, collectionWrite: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' } });
     expect(moved.error).toBeUndefined();
     expect(entry(s.state, 'en_spring').slug).toBe('spring-studio');

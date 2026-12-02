@@ -2151,8 +2151,8 @@ export interface EntryDoc {
  */
 export type EntryImport = ({ kind: 'wordpress'; site: string; postId: string } | { kind: 'markdown'; folder: string; file: string }) & {
   /**
-   * The address the source had the post at, lowercased, when it is the entry's own address on the website: nothing
-   * else records that visitors know it, so a move keeps it working as an export would (#3093).
+   * The address the source had the post at on the website, lowercased: its own there, or one the import kept working
+   * for it. Visitors know it before any export, so a move keeps it working as an export would (#3093).
    */
   address?: string;
 };

@@ -452,6 +452,11 @@ describe('the record of exported addresses', () => {
     expect(publishedDocProblem({ pages: {}, entries: {} })).toBeNull();
     expect(publishedDocProblem({ pages: {}, entries: {}, archives: [] })).toMatch(/archive/);
     expect(publishedDocProblem({ pages: { '/blog/': 'pg_blog' }, entries: {}, archives: { '/blog/': 'posts' } })).toMatch(/both/);
+    expect(publishedDocProblem({ pages: {}, entries: { '/blog/': 'en_blog' }, archives: { '/blog/': 'posts' } })).toMatch(/both/);
+    expect(publishedDocProblem({ pages: {}, entries: {}, archives: { blog: 'posts' } })).toMatch(/not an address/);
+    expect(publishedDocProblem({ pages: {}, entries: {}, archives: { '/blog/': 7 } })).toMatch(/not an address/);
+    // An archive added to a record with nothing else new is a change of its own.
+    expect(withPublished({ pages: {}, entries: {} }, { pages: {} }, [], [{ collectionId: 'posts', route: '/blog/' }])).toEqual({ pages: {}, entries: {}, archives: { '/blog/': 'posts' } });
   });
 
   it('is a canonical document of its own, written once there is a record', () => {

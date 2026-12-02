@@ -271,6 +271,10 @@ describe('old addresses of entries', () => {
       imported: { kind: 'wordpress', site: 'https://old.example.com', postId: '12', address: '/blog/kiln-day/' }
     });
     expect(kept(run(imported, { type: 'collection.update', collectionId: 'posts', route: '/journal/' }))).toEqual([{ from: '/blog/kiln-day/', entryId: 'en_kiln' }]);
+    // Renamed twice before any export, only that address is kept, leading straight to the newest; none for the slug between.
+    const twice = run(imported, rename('en_kiln', 'kiln'), rename('en_kiln', 'firing'));
+    expect(kept(twice)).toEqual([{ from: '/blog/kiln-day/', entryId: 'en_kiln' }]);
+    expect(liveRedirects(twice).map((r) => [r.from, r.to])).toEqual([['/blog/kiln-day/', '/blog/firing/']]);
     expect(() => run(imported, { type: 'entry.create', collectionId: 'posts', title: 'Bad', imported: { kind: 'wordpress', site: 'https://old.example.com', postId: '13', address: '/Blog/Bad/' } })).toThrow();
   });
 

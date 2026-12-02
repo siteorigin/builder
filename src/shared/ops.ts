@@ -483,7 +483,7 @@ const ENTRY_FIELDS = {
     .describe("ID of this entry in another language (an entry of a collection in that language): links them, joining any versions the other has, so each page names the others for search engines and the language switcher. Each version must be in its own language. null unlinks.")
 };
 
-/** The address the source had a post at, when it is the entry's own on the website (EntryImport.address). */
+/** The address the source had a post at on the website, its own there or one kept working for it (EntryImport.address). */
 const ENTRY_IMPORTED_ADDRESS = z.string().min(2).max(2000).regex(/^\/[^A-Z]*\/$/, 'a lowercased address').optional();
 
 /** Where a posts import made an entry from (see EntryImport). */
