@@ -117,6 +117,18 @@ describe.skipIf(!existsSync(chromium.executablePath()))('a Markdown table in an 
     });
   }
 
+  it('keeps a table readable when the entry sizes to its content', async () => {
+    const narrow = table([['Plan', 'Price'], ['Starter', '£20'], ['Studio', '£60']]).replace('<div class="so-rich__table">', '<div class="so-rich__table" style="margin:0">');
+    const p = await open(
+      `<!doctype html><html><head><meta charset="utf-8"><style>${getTheme('foundation').baseCss}\n${rules}\nbody{margin:0;font:16px/1.5 Arial,sans-serif}</style></head><body><div style="display:flex;align-items:flex-start"><div class="so-rich so-article-body" style="flex:none">${narrow}</div><p style="flex:1">Beside</p></div></body></html>`
+    );
+    const s = await sizes(p);
+    expect(s.box).toBe(256);
+    expect(s.table).toBe(s.box);
+    expect(s.page).toBeLessThanOrEqual(s.viewport);
+    await p.close();
+  });
+
   it('lets a narrow table fill the column without scrolling', async () => {
     const p = await open(page(table([['Plan', 'Price'], ['Starter', '£20'], ['Studio', '£60']])));
     expect(await splitWords(p)).toEqual([]);

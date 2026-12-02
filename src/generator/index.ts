@@ -6109,8 +6109,10 @@ export const ARTICLE_RULES = `	:global(.so-rich.so-article-body > :is(p, h2, h3,
 		max-inline-size: 100%;
 		overflow-x: auto;
 		/* The box takes its column's width and never asks for its table's: a table of whole words wider than the column
-		   scrolls here, and can't widen a row or grid the entry's text sits in. */
+		   scrolls here, and can't widen a row or grid the entry's text sits in. Where the text sizes to its content (a
+		   stack that doesn't grow, a fit-content box), the box asks for 16rem, narrower than any phone's column. */
 		contain: inline-size;
+		contain-intrinsic-inline-size: 16rem;
 	}
 	:global(.so-article-body .so-rich__table table) {
 		border-collapse: collapse;
