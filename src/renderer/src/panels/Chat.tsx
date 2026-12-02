@@ -2261,10 +2261,12 @@ export function Chat() {
           {/* The model it went to, when shown, in the quiet line a turn's model takes under the turn, beside Stop. */}
           {inFlight &&
             (runModelShown ? (
-              <span className="run-model" title={fullModelId(inFlight)}>
-                <span className="sr-only">Sent to </span>
-                <StripParts text={turnModelText(inFlight)} lead={<Cpu aria-hidden="true" />} />
-              </span>
+              <Tooltip label={fullModelId(inFlight)}>
+                <span className="run-model">
+                  <span className="sr-only">Sent to </span>
+                  <StripParts text={turnModelText(inFlight)} lead={<Cpu aria-hidden="true" />} />
+                </span>
+              </Tooltip>
             ) : (
               <span className="sr-only">Sent to {turnModelText(inFlight)}</span>
             ))}
@@ -3040,10 +3042,12 @@ function HandledBy({ recipient }: { recipient: TurnModel }) {
   return (
     <p className="turn-handled">
       <Cpu aria-hidden="true" />
-      <span title={fullModelId(recipient)}>
-        {recipient.unanswered ? 'Sent to ' : 'Handled by '}
-        {turnModelText(recipient)}
-      </span>
+      <Tooltip label={fullModelId(recipient)}>
+        <span>
+          {recipient.unanswered ? 'Sent to ' : 'Handled by '}
+          {turnModelText(recipient)}
+        </span>
+      </Tooltip>
     </p>
   );
 }
@@ -3419,10 +3423,12 @@ const AssistantMessage = memo(function AssistantMessage({
       {modelLine && recipient && (
         <div className="turn-model">
           <Cpu aria-hidden="true" />
-          <span title={fullModelId(recipient)}>
-            <span className="sr-only">{r && !recipient.unanswered ? 'Handled by ' : 'Sent to '}</span>
-            {turnModelText(recipient)}
-          </span>
+          <Tooltip label={fullModelId(recipient)}>
+            <span>
+              <span className="sr-only">{r && !recipient.unanswered ? 'Handled by ' : 'Sent to '}</span>
+              {turnModelText(recipient)}
+            </span>
+          </Tooltip>
         </div>
       )}
     </div>
