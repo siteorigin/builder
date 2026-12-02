@@ -120,8 +120,11 @@ function listPart<T>(list: readonly T[], offset: number, room: number, moving = 
   while (at < list.length && (used += size(list[at]) + 1) <= room) items.push(list[at++]);
   // One too long for that keeps its address whole, and the start of its words.
   if (moving && !items.length && at < list.length) {
-    const item = Object.fromEntries(Object.entries(list[at++] as object).map(([k, v]) => [k, typeof v === 'string' && k !== 'href' && k !== 'src' ? clip(v, 60) : v]));
-    items.push((size(item) <= room ? item : { ...item, href: undefined, src: undefined, omitted: 'Its address is too long to show.' }) as T);
+    const whole = list[at++] as object;
+    // Its address first: its words take what is left, down to none.
+    const cut = (max: number) => Object.fromEntries(Object.entries(whole).map(([k, v]) => [k, typeof v === 'string' && k !== 'href' && k !== 'src' ? (max ? clip(v, max) : '') : v]));
+    const item = [60, 20, 0].map(cut).find((v) => size(v) + 3 <= room) ?? cut(20);
+    items.push((size(item) + 3 <= room ? item : { ...item, href: undefined, src: undefined, omitted: 'Its address is too long to show.' }) as T);
   }
   return { items, nextOffset: at < list.length ? at : null };
 }

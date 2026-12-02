@@ -130,6 +130,16 @@ describe('which addresses are read', () => {
     }
   });
 
+  it('dials IPv4 alone while the network’s translator is unknown, and nothing where there is none', async () => {
+    const site = await serve(html('<p>Hi</p>'));
+    const v6 = { address: '2606:4700:64::a00:1', family: 6 };
+    for (const probe of [async () => [], () => Promise.reject(new Error('SERVFAIL')), () => new Promise<never>(() => undefined)]) {
+      const answering = (found: Array<{ address: string; family: number }>) => ({ ...site, probeMs: 50, isPublic: () => true, lookup: async (host: string) => (host === 'ipv4only.arpa' ? probe() : found) });
+      expect((await fetchPage('http://acme.com/', answering([v6, { address: '127.0.0.1', family: 4 }]))).body).toContain('Hi');
+      await expect(fetchPage('http://acme.com/', answering([v6]))).rejects.toMatchObject({ kind: 'failed', message: expect.stringContaining('could not be checked') });
+    }
+  });
+
   it('refuses a redirect to a private address or another scheme', async () => {
     for (const location of ['http://127.0.0.1/admin', 'http://169.254.169.254/latest/', 'file:///etc/passwd']) {
       const paths: string[] = [];

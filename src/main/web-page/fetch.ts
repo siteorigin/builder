@@ -43,6 +43,8 @@ export interface FetchPageOptions {
   /** Why a redirect from one address to another is not followed, or null. */
   redirect?: (from: URL, to: URL) => string | null;
   timeoutMs?: number;
+  /** How long the network's translator is waited for. */
+  probeMs?: number;
   maxBytes?: number;
   /** Stand-ins for tests: what names resolve to, which addresses are public, and the port dialled. */
   lookup?: (host: string) => Promise<Array<{ address: string; family: number }>>;
@@ -72,11 +74,14 @@ async function publicAddresses(u: URL, opts: FetchPageOptions, signal: AbortSign
   signal.throwIfAborted();
   if (!found.length) throw new WebPageError('failed', `The site ${host.slice(0, 120)} could not be found. Check the address with the author.`);
   const open = opts.isPublic ?? ((ip: string) => isPublicAddress(ip) && !onOwnNetwork(ip));
-  // An IPv6 address can be an IPv4 one, through this network's own translator.
-  const probed = found.some((a) => a.family === 6) ? (await until(look(NAT64_PROBE), signal).catch(() => [] as Address[])).map((a) => a.address) : [];
+  // An IPv6 address can be an IPv4 one, through this network's own translator. The name asked always has an address, so
+  // no answer, or none in time, leaves that unknown: then only IPv4 is dialled.
+  const probed = found.some((a) => a.family === 6) ? (await until(look(NAT64_PROBE), AbortSignal.any([signal, AbortSignal.timeout(opts.probeMs ?? 3000)])).catch(() => [] as Address[])).map((a) => a.address) : [];
   signal.throwIfAborted();
+  const dialled = probed.length ? found : found.filter((a) => a.family === 4);
+  if (!dialled.length) throw new WebPageError('failed', 'That site could not be checked as public from this network, so it was not read. Ask the author for the page’s text.');
   if (!found.every((a) => [a.address, ...translatedBy(a.address, probed)].every(open))) throw new WebPageError('refused', 'That site’s name leads to this computer or a private network, which is never read. Only public web pages can be.');
-  return found;
+  return dialled;
 }
 
 /** Ask for `u` at `addresses` alone: the name is for the server and its certificate, and is never looked up again. */

@@ -257,6 +257,9 @@ describe('a page a part at a time', () => {
     expect(first).toMatchObject({ links: [], more: { links: { total: 2, nextOffset: 0 } } });
     expect(await read({ url: 'https://acme.com', part: 'links', offset: 0 }, host(3000, { links: long }))).toMatchObject({ links: [{ text: `${'界'.repeat(59)}…`, href: long[0].href }], nextOffset: 1 });
     expect(await read({ url: 'https://acme.com', part: 'links', offset: 9 }, host(3000, { links: long }))).toMatchObject({ links: [], offset: 2, nextOffset: null });
+    // An address that fits only without its words is still shown, whole.
+    const tight = { text: '界'.repeat(200), href: `https://acme.com/${'x'.repeat(2375)}` };
+    expect((await read({ url: 'https://acme.com', part: 'links', offset: 0 }, host(3000, { links: [tight] }))).links[0].href).toBe(tight.href);
     // One hint too long to show hides none after it.
     expect(await read({ url: 'https://acme.com' }, host(3000, { stylesheets: [`https://acme.com/${'x'.repeat(700)}`, '/site.css'] }))).toMatchObject({ stylesheets: ['/site.css'], more: { stylesheets: { total: 2 } } });
     expect(await runFetchWebPage({ url: 'https://acme.com', offset: 10 }, host(3000))).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
