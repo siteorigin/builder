@@ -23,7 +23,7 @@ import { collectionDirection, collectionLanguage } from '@shared/languages';
 import { visitorTextFor } from '@shared/visitor-text';
 import { allTrees, childLists, displayName, fail, getNode } from './tree';
 import { newId } from '@shared/ids';
-import { CHOICE_SOURCE_TYPES, DEFAULT_CHOICE_LABEL_FIELD, FORM_FIELDS_PROP, choiceConnectionProblem, normalizeChoiceConnection, takesChoiceSources } from '@shared/form-choice-sources';
+import { CHOICE_SOURCE_TYPES, DEFAULT_CHOICE_LABEL_FIELD, FORM_FIELDS_PROP, choiceConnectionProblem, choiceLabelProblem, normalizeChoiceConnection, takesChoiceSources } from '@shared/form-choice-sources';
 import { normalizeChoices } from './values';
 import { placedDefaultItems, placedItemIndex } from './install';
 
@@ -560,12 +560,19 @@ export function instanceSetChoiceSource(state: ProjectState, tree: NodeTree, op:
   }
   if (!CHOICE_SOURCE_TYPES.includes(items[at].type as string)) fail(`“${name}” in ${displayName(state, node)} is not a dropdown or a single choice question, so it has no choices to take from a collection. Change its type first.`);
   // What the edit leaves out stays as the question has it: its query, the field that labels its choices, its extras.
-  const was = node.choiceSources && Object.hasOwn(node.choiceSources, itemId) ? normalizeChoiceConnection(node.choiceSources[itemId]) : null;
-  if (op.source.query === undefined && !was) fail(`“${name}” in ${displayName(state, node)} takes no choices from a collection yet: name the collection in its query.`);
-  const rawQuery = op.source.query ?? was!.query;
+  // Each saved part read on its own, so an edit repairing one that cannot be read keeps the others.
+  const saved = (node.choiceSources && Object.hasOwn(node.choiceSources, itemId) ? node.choiceSources[itemId] : undefined) as Partial<Record<'query' | 'labelField' | 'extras', unknown>> | undefined;
+  const wasQuery = saved && typeof saved === 'object' ? normalizeCollectionQuery(saved.query) : null;
+  const wasLabel = saved && typeof saved === 'object' && typeof saved.labelField === 'string' && saved.labelField ? saved.labelField : undefined;
+  const wasExtras = saved && typeof saved === 'object' && Array.isArray(saved.extras) ? normalizeChoiceConnection({ query: { collectionId: '-' }, labelField: '-', extras: saved.extras })?.extras ?? [] : [];
+  if (op.source.query === undefined && !wasQuery) fail(`“${name}” in ${displayName(state, node)} ${saved ? 'has a query that cannot be read' : 'takes no choices from a collection yet'}: name the collection in its query.`);
+  const rawQuery = op.source.query ?? wasQuery!;
   const query = normalizeCollectionQuery(rawQuery);
-  const extras = op.source.extras === undefined ? (was?.extras ?? []) : normalizeChoices(op.source.extras, `“${name}” → Extra choices`, was?.extras);
-  const connection: ChoiceConnection = { query: query ?? (rawQuery as unknown as CollectionQuery), labelField: op.source.labelField ?? was?.labelField ?? DEFAULT_CHOICE_LABEL_FIELD, ...(extras.length ? { extras } : {}) };
+  const extras = op.source.extras === undefined ? wasExtras : normalizeChoices(op.source.extras, `“${name}” → Extra choices`, wasExtras);
+  // A collection that lacks the field its choices were labelled with, chosen without naming another, labels them by title.
+  const target = query ? queryCollectionOf(state, op.owner, query) : undefined;
+  const kept = wasLabel && target && !choiceLabelProblem(target, wasLabel) ? wasLabel : op.source.query !== undefined && wasLabel && target ? DEFAULT_CHOICE_LABEL_FIELD : wasLabel;
+  const connection: ChoiceConnection = { query: query ?? (rawQuery as unknown as CollectionQuery), labelField: op.source.labelField ?? kept ?? DEFAULT_CHOICE_LABEL_FIELD, ...(extras.length ? { extras } : {}) };
   const problem = choiceConnectionProblem(state, connection) ?? queryProblem(state, op.owner, connection.query);
   if (problem) fail(`“${name}” in ${displayName(state, node)} ${problem}`);
   node.choiceSources = { ...(node.choiceSources ?? {}), [itemId]: normalizeChoiceConnection(connection)! };

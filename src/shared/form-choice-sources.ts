@@ -36,6 +36,8 @@ const ENTRY_CHOICE = 'entry:';
 
 /** What the form's code reads a question's choices with, however it is spaced: a copy that still reads them this way takes them from a collection. */
 const CHOICES_SOURCE = /\bfunction\s+choicesOf\s*\(\s*field\s*\)/;
+/** And what it reads them from: the question's own `options`, where the generator puts a collection's entries. */
+const OPTIONS_READ = /\bfield\??\.options\b/;
 
 /** What a choice's label has to be: plain text, as an entry field shows it. */
 const LABEL_TARGET: StringProp = { type: 'string', label: 'Choice label', default: '' };
@@ -67,7 +69,7 @@ export function normalizeChoiceConnection(raw: unknown): ChoiceConnection | null
  */
 export function takesChoiceSources(def: ComponentDefinition | undefined): boolean {
   if (offersFormChoices(def)) return true;
-  if (!def || def.kind !== 'code' || !isFormDefinition(def) || !CHOICES_SOURCE.test(def.source ?? '')) return false;
+  if (!def || def.kind !== 'code' || !isFormDefinition(def) || !CHOICES_SOURCE.test(def.source ?? '') || !OPTIONS_READ.test(def.source ?? '')) return false;
   const fields = def.properties[FORM_FIELDS_PROP];
   return fields?.type === 'list' && fields.fields.options?.type === 'choices' && fields.fields.type?.type === 'enum' && fields.fields.type.options.some((o) => CHOICE_SOURCE_TYPES.includes(o.value));
 }

@@ -269,6 +269,54 @@ describe('a question with nothing to offer, and connections that cannot work', (
   });
 });
 
+describe('edits that change one part of a connection', () => {
+  it('labels by title when another collection lacks the field the choices were labelled with', () => {
+    const { s: base, formId, questionId } = studio();
+    let s = run(base, { type: 'collection.create', collectionId: 'classes', kind: 'structured', singularName: 'Class', hasBody: false, pages: { detail: false, archive: false }, fields: {} } as EditOperation, { type: 'entry.create', collectionId: 'classes', entryId: 'en_life', title: 'Life drawing', draft: false } as EditOperation);
+    s = connect(s, formId, questionId, { query: { collectionId: 'workshops' }, labelField: 'field.availability' });
+    s = connect(s, formId, questionId, { query: { collectionId: 'classes' } });
+    expect((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources![questionId].labelField).toBe('title');
+    expect(offered(generateProject(s), s).map(([l]) => l)).toEqual(['Life drawing']);
+  });
+
+  it('repairs a query that cannot be read, keeping the label field and extra choices saved beside it', () => {
+    const { s: base, formId, questionId } = studio();
+    let s = structuredClone(connect(base, formId, questionId, { query: { collectionId: 'workshops' }, labelField: 'slug', extras: ['Not sure'] }));
+    const saved = (s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources![questionId];
+    (saved as unknown as { query: unknown }).query = { collectionId: 'workshops', where: 'open' };
+    const extras = saved.extras;
+    // Its label or extras alone cannot be saved on a query that cannot be read.
+    expect(refusal(s, { type: 'instance.setChoiceSource', owner: home(s), nodeId: formId, itemId: questionId, source: { labelField: 'title' } } as EditOperation)).toMatch(/has a query that cannot be read/);
+    s = connect(s, formId, questionId, { query: { collectionId: 'workshops', where: [OPEN] } });
+    expect((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources![questionId]).toEqual({ query: { collectionId: 'workshops', where: [OPEN] }, labelField: 'slug', extras });
+  });
+
+  it('reports disconnecting a question whose saved query cannot be read', () => {
+    const { s: base, formId, questionId } = studio();
+    const s = structuredClone(connect(base, formId, questionId, { query: { collectionId: 'workshops' } }));
+    (s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources![questionId] = { labelField: 'title' } as never;
+    const ops = [{ type: 'instance.setChoiceSource', owner: home(s), nodeId: formId, itemId: questionId, source: null } as EditOperation];
+    const r = applyOperations(s, ops);
+    expect(describeOps(ops, s, r.state, r.results).map((c) => c.label)).toEqual([expect.stringMatching(/^Gave the “Workshop” question in .* its own choices again$/)]);
+  });
+
+  it('refuses to swap the form for a design that cannot take its questions’ collections, unless the loss is accepted', () => {
+    const { s: base, formId, questionId } = studio();
+    let s = connect(base, formId, questionId, { query: { collectionId: 'workshops' } });
+    s = run(s, { type: 'component.makeUnique', owner: home(s), nodeId: formId } as EditOperation);
+    const node = s.pages[s.site.homePageId].nodes[formId] as InstanceNode;
+    // A copy whose code reads its choices some other way.
+    s = structuredClone(s);
+    const other = { ...structuredClone(s.components[node.definitionId]), id: 'proj_other', name: 'Other form' };
+    other.source = other.source!.replaceAll('choicesOf', 'answersOf');
+    s.components[other.id] = other;
+    expect(takesChoiceSources(other)).toBe(false);
+    expect(refusal(s, { type: 'instance.swapComponent', owner: home(s), nodeId: formId, definitionId: other.id } as EditOperation)).toMatch(/the collections its questions take their choices from/);
+    const swapped = run(s, { type: 'instance.swapComponent', owner: home(s), nodeId: formId, definitionId: other.id, allowDrops: true } as EditOperation);
+    expect((swapped.pages[swapped.site.homePageId].nodes[formId] as InstanceNode).choiceSources).toBeUndefined();
+  });
+});
+
 describe('the connection follows its question', () => {
   it('goes when its question is removed, and only its own', () => {
     const { s: base, formId, questionId } = studio();
@@ -321,6 +369,7 @@ describe('the connection follows its question', () => {
     // Its code read however it is spaced; code that reads its choices some other way takes none.
     expect(takesChoiceSources({ ...copy, source: copy.source!.replace('function choicesOf(field)', 'function choicesOf (  field )') })).toBe(true);
     expect(takesChoiceSources({ ...copy, source: copy.source!.replaceAll('choicesOf', 'answersOf') })).toBe(false);
+    expect(takesChoiceSources({ ...copy, source: copy.source!.replace(/\bfield\??\.options\b/g, 'FIXED_CHOICES') })).toBe(false);
   });
 
   it('connects a question of a placement still showing the form’s own questions, copying them first', () => {

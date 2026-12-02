@@ -713,9 +713,11 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
         const fix = connected ? "Change which entries it lists, add an extra choice, or add entries to its collection." : 'Add its choices, or change its type.';
         out.push({ severity: 'warning', code: 'FORM_NO_CHOICES', message: `${label}: the ${formNoun(def)}'s ${what} field has no choices to pick from, ${outcome}. ${fix}`, owner, nodeId: n.id, ...row(i) });
       }
-    } else if (n.choiceSources && takesChoiceSources(def) && !isBinding(props.fields)) {
-      // A copy of the form (made unique) is its author's code, checked for nothing else here; but a question it lets a
-      // collection fill can empty as entries change in Content, which is said as for the theme's own form.
+    }
+    // A form the checks above do not read choices of (a copy made unique, or one whose questions offer no single choice)
+    // is its author's code, checked for nothing else here; but a question it lets a collection fill can empty as
+    // entries change in Content, which is said as for the theme's own form.
+    if (n.choiceSources && takesChoiceSources(def) && !isBinding(props.fields) && !(namesFormFields(def) && offersFormChoices(def))) {
       const fields = formFieldsAsSent(def, withChoiceSources(state, def, n, FORM_FIELDS_PROP, props.fields));
       for (const i of formUnchoosable(fields)) {
         const id = fields[i]?.id;

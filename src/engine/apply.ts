@@ -2477,6 +2477,9 @@ function instanceSwap(state: ProjectState, op: Op<'instance.swapComponent'>): Op
   const target = op.componentId !== undefined ? state.components[installComponent(state, op.componentId)] : found;
   const plan = planSwap(state, op.owner, tree, node, target);
   if (plan.problems.length) fail(plan.problems[0]);
+  // Questions taking their choices from a collection lose it in a design whose code cannot take them.
+  if (node.choiceSources && Object.keys(node.choiceSources).length && (!takesChoiceSources(target) || isBinding(plan.props.fields)))
+    plan.dropped.push({ label: 'the collections its questions take their choices from', reason: 'the new design does not read choices from them' });
   if (plan.dropped.length && !op.allowDrops) {
     const lost = plan.dropped.map((d) => (d.reason ? `${d.label} (${d.reason})` : d.label));
     fail(`Changing “${node.name ?? def.name}” to “${target.name}” would drop ${lost.join('; ')}: the new design has no place for ${lost.length === 1 ? 'it' : 'them'}. Pick another design, or remove that content first if it should go.`);
