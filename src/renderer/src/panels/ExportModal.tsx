@@ -70,8 +70,9 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   notices: '[data-testid="export-notice-review"]',
   'source-sync': '[data-testid="export-source-sync-review"]',
   'host-password': '[data-testid="publish-host-password"] input',
-  // The first variable the host doesn't have, once they are read; or why they couldn't be.
-  env: '[data-testid="publish-env-row"]:not([data-place="host"]), .publish-env-problem'
+  // The first variable the host doesn't have, or a static website's public one with no value here (#3041), once they
+  // are read; or why they couldn't be.
+  env: '[data-testid="publish-env-row"][data-missing], .publish-env-problem'
 };
 const NO_SAMPLES: SampleContactGroup[] = [];
 const NO_SYNCS: FailedSourceSync[] = [];
@@ -863,7 +864,8 @@ export function ExportModal() {
   // The way it publishes (#2525): Site settings › Deployment's, a site set to run as a server going out as a full site.
   const mode: HostingPublishMode = node ? 'full' : 'static';
   const hosting = useHostingPublish(workspaceKey, mode);
-  // A full site's variables on its host (#2526), reviewed and set before it is published.
+  // A full site's variables on its host (#2526), reviewed and set before it is published; a static website's public
+  // ones on this computer (#3041), which it has built in.
   const env = useHostingEnv(workspaceKey, hosting, mode);
   // The target's address, to set or check the Public URL against (#2641): read while its host can be asked.
   const boundConnection = hosting.binding ? hosting.connections?.find((c) => c.provider === hosting.binding!.provider) : undefined;
@@ -1371,7 +1373,9 @@ export function ExportModal() {
         const settled = code && settledDeployTarget(now.snapshot?.state.site ?? {}, code, !!now.settings?.developerMode);
         // The scan is kept as found, so the tab follows it at once.
         if (settled && (settled === 'node' ? 'full' : 'static') !== asked) return null;
-        if (asked === 'full' && !(await env.confirmMissing(bindingId))) return null;
+        // The variables the website reads where it goes: a full site's on its host, a static website's public ones on
+        // this computer, which it has built in (#3041). One missing asks first.
+        if (!(await env.confirmMissing(bindingId))) return null;
         const publicUrl = await publicAddress.prepare(urlAsked, stopped);
         return publicUrl === null ? null : { publicUrl };
       }

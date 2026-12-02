@@ -1,6 +1,6 @@
 import './PostsPanel.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowLeft, Bold, Check, ChevronRight, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, Heading3, Heading4, ImageOff, ImagePlus, Info, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, LayoutTemplate, Library, ListOrdered, Minus, Newspaper, Pilcrow, Plus, Quote, Redo2, Search, Send, Settings2, SquareCode, Table, TriangleAlert, Undo2, Unlink, Upload } from 'lucide-react';
+import { ArrowLeft, Bold, Check, ChevronRight, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, Heading3, Heading4, ImageOff, ImagePlus, Info, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, LayoutTemplate, Library, ListOrdered, Maximize2, Minimize2, Minus, Newspaper, Pilcrow, Plus, Quote, Redo2, Search, Send, Settings2, SquareCode, Table, TriangleAlert, Undo2, Unlink, Upload } from 'lucide-react';
 import type { Collection, EntryDoc, ImageValue, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
@@ -17,7 +17,9 @@ import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
 import { backFromContent, backLabel } from '../lib/collection-jumps';
-import { api, applyOps, applyWith, claimRefusals, commitIfUnchanged, commitOps, confirmDialog, getConfirm, onConfirmChange, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
+import { api, applyOps, applyWith, claimRefusals, commitIfUnchanged, commitOps, confirmDialog, getConfirm, onConfirmChange, tentativeCommit, getState, markDraft, projectHistory, setState, toast, toggleFocusWriting, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
+import { focusWritingShown } from '../lib/focus-writing';
+import { holdingWriterPlace } from '../lib/writer-place';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow } from '../components/ui';
 import { guestHeld, shellRole } from '../lib/remote-session';
@@ -523,6 +525,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const liveTarget = useStore(liveUpdateTarget);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey ?? '');
   const liveRunning = useStore((s) => !!s.hostingRun?.busy && s.hostingRun.opening === s.snapshot?.workspaceKey);
+  // Focus writing mode (#3028): the rails and side panels out of sight while this article is written.
+  const focusing = useStore(focusWritingShown);
+  const focusToggle = useRef<HTMLButtonElement>(null);
   /** The latest drop of image files, and whether this writer is still mounted: a late import is checked against both. */
   const dropRun = useRef(0);
   const mounted = useRef(true);
@@ -1787,6 +1792,29 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               <Tooltip state={`Takes the ${nounLower} off the website ${websiteUpdate(site).at} and keeps it as a draft`}>
                 <button className="btn btn-sm btn-ghost" disabled={held} onClick={() => void publish(true)}>
                   Move to drafts
+                </button>
+              </Tooltip>
+            )}
+            {/* A record's form has no body to write: the mode is the article writer's (#3028). */}
+            {!structured && (
+              <Tooltip state={focusing ? 'Show the rails and panels again. Esc in the writer does the same.' : `Hide the rails and panels while you write the ${nounLower}`}>
+                <button
+                  ref={focusToggle}
+                  className="btn btn-sm btn-ghost post-focus-btn"
+                  aria-pressed={focusing}
+                  aria-keyshortcuts={focusing ? 'Escape' : undefined}
+                  // A press from the text keeps its caret and selection, and the field its unsaved words: no blur.
+                  onMouseDown={(e) => {
+                    if (document.activeElement?.closest('.post-writer-holder')) e.preventDefault();
+                  }}
+                  onClick={() => {
+                    let on = false;
+                    holdingWriterPlace(() => (on = toggleFocusWriting()));
+                    // Focus in a panel that goes out of sight comes here, never left inside a hidden pane.
+                    if (on && !document.activeElement?.closest('.post-writer-holder')) focusToggle.current?.focus();
+                  }}
+                >
+                  {focusing ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />} Focus writing
                 </button>
               </Tooltip>
             )}

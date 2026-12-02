@@ -422,6 +422,7 @@
   .publish-env-row:first-child { border-top: 0; padding-top: 0; }
   .publish-env-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
   .publish-env-name { font-family: var(--mono); font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+  .publish-env-public { flex: none; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--text-2); }
   .publish-env-place { display: inline-flex; align-items: center; gap: 4px; flex: 1; min-width: 0; font-size: 12px; color: var(--text-2); }
   .publish-env-place.is-host > svg { color: var(--green); }
   .publish-env-place.is-none { color: var(--red); }

@@ -246,10 +246,10 @@ import { fitNotePlace, NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type GuestNotes, type Live
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, endpointDigests, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
-import { changeEndpointVariable, LocalEnvReferenceError, localEnvOverride, publicEnvAlias, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, type EnvChange } from './project/endpoint-env';
+import { changeEndpointVariable, LocalEnvReferenceError, localEnvOverride, publicEnvAlias, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, readPublicEnvValues, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
-import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, type EndpointEnvironment, type EndpointVariableChange } from '@shared/endpoint-env';
+import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envLinkProblem, envNameProblem, envValueProblem, isPublicEnvName, type EndpointEnvironment, type EndpointVariableChange, type PublicEnvResult } from '@shared/endpoint-env';
 import { defaultAssetName } from '@shared/asset-name';
 import { newId } from '@shared/ids';
 import { MAX_PACKAGE_BYTES, packageFileName, type ComponentPackage } from '@shared/component-package';
@@ -608,6 +608,12 @@ interface DeployRun {
 }
 
 /** What a publish says when the website it staged has another Public URL than the one it was asked with (#2641). */
+/** What a static website's export says of the public variables it was built without (#3041). */
+export function publicEnvMissingNote(names: readonly string[], again: 'export' | 'publish'): string {
+  const one = names.length === 1;
+  const list = one ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${list} ${one ? 'has' : 'have'} no value in .env on this computer, so the website was built without ${one ? 'it' : 'them'}: the site’s code reads nothing there. Set ${one ? 'it' : 'them'} in API endpoints, then ${again} again.`;
+}
 const PUBLIC_URL_CHANGED = 'The Public URL changed before the website was built, so nothing was published. Check it, then publish again.';
 
 /** Why a website set to run as a server is not published as a static site (#2492, #2522). */
@@ -6467,7 +6473,7 @@ export class Controller {
         await secrets.set(projectId, name, linked.value);
         return { ok: true };
       }
-      const problem = typeof env === 'string' ? envNameProblem(env) : 'Name the endpoint variable.';
+      const problem = typeof env === 'string' ? envLinkProblem(env) : 'Name the endpoint variable.';
       if (problem) return { ok: false, message: problem };
       const at = await this.endpointsSession(opening, { write: true });
       if ('message' in at) return { ok: false, message: at.message };
@@ -6525,6 +6531,26 @@ export class Controller {
       return { ok: true, ...found, ...(hook ? { hook } : {}) };
     } catch (e) {
       return { ok: false, message: (e as Error).message };
+    }
+  }
+
+  /**
+   * The public variables the open project declares (#3041), and whether .env on this computer gives each a value, for
+   * the Publish dialog's review of a static website, which has them built in from there: asked with Developer mode off
+   * too, and only in the opening the dialog was shown in. Never a value, and never a private variable's name.
+   */
+  async publicEnv(opening: unknown): Promise<PublicEnvResult> {
+    const s = this.session;
+    if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
+    // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, built with none of them.
+    if (holdingMode(s.state.site) !== null) return { ok: true, variables: [] };
+    try {
+      const names = (await readDeclaredEnvNames(s.dir)).filter(isPublicEnvName);
+      const { missing } = await readPublicEnvValues(s.dir, names);
+      if (this.session !== s || this.closing || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
+      return { ok: true, variables: names.map((name) => ({ name, local: !missing.includes(name) })) };
+    } catch (e) {
+      return { ok: false, message: `The site’s public variables could not be read. ${e instanceof Error ? e.message : ''}`.trim() };
     }
   }
 
@@ -6716,6 +6742,9 @@ export class Controller {
       return { ok: true, environment: await this.withSourceSecrets(at.s, r.environment) };
     }
     if (!isSecretName(from) || rest.value !== undefined) return { ok: false, message: 'That source secret cannot be used here.' };
+    // Never into a public variable, whose value goes to every visitor (#3041): refused before the value is copied.
+    const linkProblem = typeof rest.name === 'string' ? envLinkProblem(rest.name) : null;
+    if (linkProblem) return { ok: false, message: linkProblem };
     const projectId = at.s.state.manifest.projectId;
     const secrets = sourceStores(at.s).secrets;
     let value: string;
@@ -11396,6 +11425,19 @@ export class Controller {
     // server names them in its README, its .env.example and the note on how to start it. Names only, never .env. Held,
     // it has no endpoints of the author's own to read them.
     const envNames = runsOnNode(live.site) && !opts.deploy && !holding ? await nodeServerEnvNames(project) : [];
+    // A static website has its public variables built in (#3041): those the copy's declarations name (src/env-names.json)
+    // with the values .env on this computer gives them, read from the project, as the copy has no .env. Only public ones:
+    // no private value ever reaches the build this way. A site with a server, a Node.js server's included, reads them
+    // where it runs, as it does its private ones. A holding page reads none of the site's, so for one they are given
+    // as far as they can be read, and none missing, or a .env that can't be read, stops it or is said.
+    let publicEnv: { values: Record<string, string>; missing: string[] } = { values: {}, missing: [] };
+    if (!runsOnNode(live.site)) {
+      try {
+        publicEnv = await readPublicEnvValues(s.dir, await readDeclaredEnvNames(project));
+      } catch (e) {
+        if (!holding) return { ok: false, message: `The website’s public variables could not be read from this project’s .env, so it wasn’t built. ${e instanceof Error ? e.message : String(e)}`, warnings: [] };
+      }
+    }
     job?.stage({ phase: 'build' });
     // A full site (#2522, #2524) is built with the host's own SvelteKit adapter (hostingServerBuilder) in place of
     // adapter-node, then checked below as every website is, in the folders that adapter writes, and handed over with
@@ -11406,7 +11448,7 @@ export class Controller {
     const build =
       host && serverBuilder
         ? await timed('export.serverBuild', () => serverBuilder({ projectDir: project, provider: host, signal: job?.signal ?? new AbortController().signal }).catch((e: unknown): BuildOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e), logs: [], exited: true })), (b) => ({ ok: b?.ok ?? false }))()
-        : await timed('export.build', () => buildProject(project, job?.signal), (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) }))();
+        : await timed('export.build', () => buildProject(project, job?.signal, { publicEnv: publicEnv.values }), (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) }))();
     // Kept for the next export only once the build's worker is gone, so nothing it ran is still writing in the copy. A
     // Node.js server keeps them until its pages have been opened: the packages its server code imports at run time
     // (the project's own dependencies, which adapter-node leaves out of its bundle) are loaded from them. A host's
@@ -11475,6 +11517,8 @@ export class Controller {
     const warn = (...messages: string[]) => void notes.push(...messages.map((message) => ({ message })));
     const warnings = () => notes.map((n) => n.message);
     if (snap.unsaved) warn(snap.unsaved);
+    // A public variable .env on this computer doesn't set went out without a value: the site's code reads none (#3041).
+    if (!opts.review && !holding && publicEnv.missing.length) notes.push({ message: publicEnvMissingNote(publicEnv.missing, opts.deploy ? 'publish' : 'export'), destination: { kind: 'siteSection', section: 'site-endpoints' } });
     if (!opts.review && !opts.deploy && hostChecks && passwordProtected(live.site)) notes.push({ message: HOST_PASSWORD_EXPORT_NOTE, destination: { kind: 'site', field: 'visibility' } });
     notes.push(...hostRuleMessages(live).map((message): ExportNote => ({ message, destination: { kind: 'site', field: 'redirects' } })));
     // Only Apache and LiteSpeed read .htaccess: a full site's host would serve one the build carries (the project's own,

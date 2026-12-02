@@ -15,7 +15,7 @@ import { isAbsolute } from 'node:path';
 import { atomicWrite } from '../project/fsutil';
 import { LocalEnvReferenceError, localEnvOverride, readLocalEnvValue } from '../project/endpoint-env';
 import { isSecretName, MIN_SECRET_LENGTH } from '@shared/sources';
-import { envNameProblem } from '@shared/endpoint-env';
+import { envLinkProblem } from '@shared/endpoint-env';
 
 /** A secret as kept: its own value, or a link to the endpoint variable whose value it takes from the folder's .env. */
 type Kept = string | { env: string };
@@ -68,7 +68,7 @@ export interface SecretFileStore {
 export class SecretStoreError extends Error {}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const isLink = (v: unknown): v is { env: string } => isRecord(v) && Object.keys(v).length === 1 && typeof v.env === 'string' && !envNameProblem(v.env);
+const isLink = (v: unknown): v is { env: string } => isRecord(v) && Object.keys(v).length === 1 && typeof v.env === 'string' && !envLinkProblem(v.env);
 
 /** Whether `value` may be signed in with, and so taken out of what a source says: no shorter or longer than a saved secret. */
 const sound = (value: unknown): boolean => typeof value === 'string' && value.length >= MIN_SECRET_LENGTH && value.length <= MAX_SECRET_LENGTH;
@@ -166,7 +166,7 @@ export function createSecretStore(file: () => string): SecretFileStore {
             v = value.trim();
             if (v.length < MIN_SECRET_LENGTH || v.length > MAX_SECRET_LENGTH) return Promise.reject(new SecretStoreError(v.length > MAX_SECRET_LENGTH ? 'That secret is too long.' : `A secret is at least ${MIN_SECRET_LENGTH} characters.`));
           } else {
-            const problem = typeof value?.env === 'string' ? envNameProblem(value.env) : 'Name the endpoint variable.';
+            const problem = typeof value?.env === 'string' ? envLinkProblem(value.env) : 'Name the endpoint variable.';
             if (problem) return Promise.reject(new SecretStoreError(problem));
             v = { env: value.env };
           }

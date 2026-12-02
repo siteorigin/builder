@@ -1,6 +1,6 @@
 import type { PaletteScheme } from './color-scheme';
 import type { EndpointDelete, EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
-import type { EndpointEnvironment, EndpointVariableChange } from './endpoint-env';
+import type { EndpointEnvironment, EndpointVariableChange, PublicEnvResult } from './endpoint-env';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
 import type { RecordTable } from './record-table';
@@ -2146,8 +2146,11 @@ export type SourceSyncResult =
  * hands the props object on, where a property may be read without the check seeing it.
  */
 export interface CodePropsTaken {
-  /** `computed` says the code writes a default that is not a literal value (`= format(price)`). */
-  props: Array<{ name: string; default?: { value: unknown }; computed?: boolean }>;
+  /**
+   * `computed` says the code writes a default that is not a literal value (`= format(price)`). `at` is where a default
+   * written as one text, number or on/off literal stands in the source checked (start and end offsets).
+   */
+  props: Array<{ name: string; default?: { value: unknown; at?: [number, number] }; computed?: boolean }>;
   handed: boolean;
   /** The props the component's variant axes arrive in: never properties, whether the code takes them or not. */
   axes: string[];
@@ -2475,6 +2478,11 @@ export interface BuilderApi {
      * Developer mode off too (#2141). `hook`: the project's own server hook, when it has one (#2798).
      */
     staticExportEndpoints(opening: string): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }>;
+    /**
+     * The public variables the project declares, and whether .env on this computer gives each a value, for a static
+     * website's publish, which has them built in from there (#3041); with Developer mode off too. Never a value.
+     */
+    publicEnv(opening: string): Promise<PublicEnvResult>;
     /** Send one test request to the project's preview server, calling off any still under way; `id` names it to stop. */
     sendEndpointRequest(req: EndpointRequest, opening: string, id?: string): Promise<EndpointResponse>;
     /** Call off the test request under way: only the one sent with `id`, when given (#3056). */

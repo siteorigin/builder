@@ -114,6 +114,28 @@ describe('the Endpoints panel', () => {
     expect(await c.staticExportEndpoints(opening)).toEqual({ ok: true, routes: ['/api/search'], complete: true });
   });
 
+  it('says which public variables .env gives a value, for a static website’s publish, with Developer mode off and never a value (#3041)', async () => {
+    await updateSettings({ developerMode: false });
+    const { c, dir, opening } = await opened();
+    // None declared: nothing to review, and .env is not needed.
+    expect(await c.publicEnv(opening)).toEqual({ ok: true, variables: [] });
+    writeFileSync(join(dir, 'src/env-names.json'), JSON.stringify(['CRM_KEY', 'PUBLIC_MAP_KEY', 'PUBLIC_FEED_URL', 'PUBLIC_MADE']));
+    writeFileSync(join(dir, '.env'), 'CRM_KEY=sk_live_secret\nPUBLIC_MAP_KEY=pk_123\nPUBLIC_MADE=${CRM_KEY}\n');
+    const r = await c.publicEnv(opening);
+    // Only the public ones, in order; one made from another variable is never built in, so it has no value here.
+    expect(r).toEqual({ ok: true, variables: [{ name: 'PUBLIC_MAP_KEY', local: true }, { name: 'PUBLIC_FEED_URL', local: false }, { name: 'PUBLIC_MADE', local: false }] });
+    expect(JSON.stringify(r)).not.toMatch(/sk_live_secret|pk_123|CRM_KEY/);
+    expect(await c.publicEnv('another opening')).toEqual({ ok: false, message: 'No project is open.' });
+    // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, built with none: nothing to
+    // review, and a .env that can't be read stops nothing.
+    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'maintenance' }] })).ok).toBe(true);
+    rmSync(join(dir, '.env'));
+    mkdirSync(join(dir, '.env'));
+    expect(await c.publicEnv(opening)).toEqual({ ok: true, variables: [] });
+    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'public' }] })).ok).toBe(true);
+    expect(await c.publicEnv(opening)).toMatchObject({ ok: false, message: expect.stringContaining('The site’s public variables could not be read.') });
+  });
+
   it('names the project’s own server hook beside the endpoints, never the generated one every site has (#2798)', async () => {
     await updateSettings({ developerMode: false });
     const { c, dir, opening } = await opened();
@@ -348,6 +370,8 @@ describe('the Endpoints panel', () => {
     expect(await c.setSourceSecret('api-key', 'tok-api-own-1', opening)).toEqual({ ok: true });
     expect(await c.linkSourceSecret('api-key', 'CMS_TOKEN', opening)).toEqual({ ok: false, message: expect.stringContaining('which has no value on this computer') });
     expect(await c.linkSourceSecret('api-key', 'cms-token', opening)).toMatchObject({ ok: false, message: expect.stringContaining('letters, numbers and underscores') });
+    // Nor a public variable, whose value goes to every visitor (#3041).
+    expect(await c.linkSourceSecret('api-key', 'PUBLIC_TOKEN', opening)).toMatchObject({ ok: false, message: expect.stringContaining('sent to the browser') });
     await c.changeEndpointVariable({ name: 'CMS_TOKEN', value: 'tok-cms-fourth-4' }, opening);
     expect(await c.linkSourceSecret('api-key', 'CMS_TOKEN', opening)).toEqual({ ok: true });
     expect(await secrets.resolve(projectId, ['api-key', 'cms-token'])).toEqual({ 'api-key': 'tok-cms-fourth-4', 'cms-token': 'tok-cms-fourth-4' });
@@ -370,6 +394,9 @@ describe('the Endpoints panel', () => {
     writeFileSync(join(dir, '.env'), 'CMS_TOKEN=tok-cms-fifth-5\nVITE_SHOWN=${OTHER_TOKEN}\n');
     expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({ ok: false, message: 'VITE_SHOWN is made from OTHER_TOKEN, and a public variable’s value is sent to browsers, so "api-key" is not given to OTHER_TOKEN.' });
     writeFileSync(join(dir, '.env'), 'CMS_TOKEN=tok-cms-fifth-5\n');
+    // Nor to a public variable itself (#3041): refused before the secret's value is written anywhere.
+    expect(await c.changeEndpointVariable({ name: 'PUBLIC_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({ ok: false, message: expect.stringContaining('sent to the browser') });
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('CMS_TOKEN=tok-cms-fifth-5\n');
     // Nor, as a variable added, to one that already has a value: that is its own Change value.
     expect(await c.changeEndpointVariable({ name: 'CMS_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({ ok: false, message: 'CMS_TOKEN already has a value here: give it api-key’s value with its Change value instead.' });
     expect(await secrets.entries(projectId)).toEqual([

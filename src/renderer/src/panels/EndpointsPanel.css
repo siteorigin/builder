@@ -44,6 +44,10 @@
   .ep-headers summary { cursor: pointer; font-size: 12px; color: var(--text-2); }
   .ep-pre { margin: 0; padding: 8px 10px; border-radius: var(--r-md); background: var(--panel-2); font-family: var(--mono); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
   .ep-vars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .ep-var-group { display: flex; flex-direction: column; gap: 4px; }
+  .ep-var-group-label { font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+  .ep-var-group-label .faint { font-weight: 400; }
+  .ep-var-public-note { flex-basis: 100%; }
   .ep-var { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 10px; border-radius: var(--r-md); background: var(--panel-2); }
   .ep-var-name { font-size: 12px; overflow-wrap: anywhere; }
   .ep-var-state { font-size: 11.5px; }
