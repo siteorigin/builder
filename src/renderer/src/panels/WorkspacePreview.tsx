@@ -29,6 +29,21 @@ export interface PreviewIssue {
 
 /** How long a component's preview gets to be prepared before the pane says it could not be. */
 const PREPARE_MS = 15_000;
+/** How long edited defaults settle before the preview is prepared with them, so a run of edits prepares it once. */
+export const DEFAULTS_SETTLE_MS = 300;
+
+/**
+ * The unsaved defaults a component's preview shows in place of its saved ones (#3152): those of properties it has
+ * saved, with the same type, that differ from the saved default. Null when there are none.
+ */
+export function previewDefaults(properties: Record<string, unknown>, defaults: Record<string, unknown> | undefined): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(defaults ?? {})) {
+    const saved = Object.hasOwn(properties, name) ? (properties[name] as { type?: unknown; default?: unknown } | undefined) : undefined;
+    if (saved && value !== undefined && value !== null && JSON.stringify(value) !== JSON.stringify(saved.default)) out[name] = value;
+  }
+  return Object.keys(out).length ? out : null;
+}
 
 /** A site address as typed: a path that starts at the site's root, or null when it is not one. */
 export function sitePath(typed: string): string | null {
@@ -54,7 +69,14 @@ export interface PreviewTools {
   pageTabId: string;
 }
 
-export function WorkspacePreview({ file, saves, onIssues, tools }: { file: WorkspaceFile | null; saves: number; onIssues: (issues: PreviewIssue[]) => void; tools?: PreviewTools }) {
+export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
+  file: WorkspaceFile | null;
+  saves: number;
+  /** The open component's defaults edited in Properties and not saved yet, by property name (#3152). */
+  defaults?: Record<string, unknown>;
+  onIssues: (issues: PreviewIssue[]) => void;
+  tools?: PreviewTools;
+}) {
   const runtime = useStore((s) => s.runtime);
   const def = useStore((s) => (file?.kind === 'component' ? s.snapshot?.state.components[file.definitionId] : undefined));
   // What the canvas shows (a page, or a collection's entry or index layout), where the page preview starts.
@@ -79,7 +101,21 @@ export function WorkspacePreview({ file, saves, onIssues, tools }: { file: Works
   // the preview's server.
   // Reload asks for it again too, which retries one that could not be prepared.
   const [retries, setRetries] = useState(0);
-  const componentKey = component ? JSON.stringify([component.id, component.source ?? '', component.properties, ready, saves, retries]) : null;
+  // The unsaved defaults it shows, once they have settled for a moment; none at once when they are gone (saved or
+  // put back), so a save prepares it only once.
+  const wanted = component ? previewDefaults(component.properties, defaults) : null;
+  const wantedKey = wanted ? JSON.stringify(wanted) : null;
+  // Until new ones settle, those shown before stay.
+  const [calm, setCalm] = useState<string | null>(wantedKey);
+  useEffect(() => {
+    if (wantedKey === null) return setCalm(null);
+    const timer = setTimeout(() => setCalm(wantedKey), DEFAULTS_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [wantedKey]);
+  const shownDefaults = wantedKey === null || calm === null ? null : (JSON.parse(calm) as Record<string, unknown>);
+  // The unsaved defaults the preview could not show (one the saved properties do not take yet), and why.
+  const [savedOnly, setSavedOnly] = useState<string | null>(null);
+  const componentKey = component ? JSON.stringify([component.id, component.source ?? '', component.properties, ready, saves, retries, shownDefaults]) : null;
   useEffect(() => {
     if (!componentKey || !component || !ready) {
       // No component shown any more (a file is open now, or the server stopped): its preview's files are let go of.
@@ -87,6 +123,7 @@ export function WorkspacePreview({ file, saves, onIssues, tools }: { file: Works
       setPrepared(null);
       // What went wrong preparing it was about it alone.
       setProblem(null);
+      setSavedOnly(null);
       return;
     }
     const request = loads.begin();
@@ -98,10 +135,18 @@ export function WorkspacePreview({ file, saves, onIssues, tools }: { file: Works
       setProblem('The component preview took too long to prepare.');
     }, PREPARE_MS);
     const id = component.id;
+    const props = shownDefaults;
     void (async () => {
       let r: Awaited<ReturnType<typeof api.project.prepareComponentPreview>> | null;
+      let fellBack: string | null = null;
       try {
-        r = await api.project.prepareComponentPreview({ definitionId: id });
+        r = await api.project.prepareComponentPreview(props ? { definitionId: id, props } : { definitionId: id });
+        // Unsaved defaults the saved properties refuse (a number past a range widened in the same edit, a new
+        // choice): the saved defaults are shown instead, and the pane says so.
+        if (props && (!r || r.ok !== true) && !settled && loads.latest(request)) {
+          fellBack = r && r.ok === false ? r.message : 'The unsaved defaults could not be shown.';
+          r = await api.project.prepareComponentPreview({ definitionId: id });
+        }
       } catch (e) {
         clearTimeout(timer);
         if (!settled && loads.latest(request)) setProblem(`The component preview could not be prepared: ${e instanceof Error ? e.message : String(e)}`);
@@ -120,6 +165,7 @@ export function WorkspacePreview({ file, saves, onIssues, tools }: { file: Works
         return;
       }
       settled = true;
+      setSavedOnly(fellBack);
       setPrepared({ path: r.path, definitionId: id });
       setLoad((n) => n + 1);
     })();
@@ -202,14 +248,14 @@ export function WorkspacePreview({ file, saves, onIssues, tools }: { file: Works
     setTyped(null);
   };
   const where = shownPath ?? pageRoute ?? '/';
-  const heading = component ? `${component.name}, on its own` : where;
+  const heading = !component ? where : savedOnly ? `${component.name}, on its own, with its saved defaults` : shownDefaults ? `${component.name}, on its own, with unsaved defaults` : `${component.name}, on its own`;
   return (
     <section className="cw-preview" aria-label={tools ? 'Preview and endpoint tools' : 'Preview'}>
       {tools ? tools.node : null}
       <div className="cw-preview-page" id={tools?.pageId} role={tools ? 'tabpanel' : undefined} tabIndex={tools ? 0 : undefined} aria-labelledby={tools?.pageTabId} hidden={!!tools && !tools.page}>
         <div className="cw-preview-head">
           {component ? (
-            <Tooltip label={heading} skip={untruncated}>
+            <Tooltip label={savedOnly ? `${heading}: ${savedOnly}` : heading} skip={savedOnly ? undefined : untruncated}>
               <span className="cw-preview-what grow">{heading}</span>
             </Tooltip>
           ) : (

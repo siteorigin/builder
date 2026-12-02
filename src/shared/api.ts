@@ -2141,8 +2141,11 @@ export type SourceSyncResult =
  * hands the props object on, where a property may be read without the check seeing it.
  */
 export interface CodePropsTaken {
-  /** `computed` says the code writes a default that is not a literal value (`= format(price)`). */
-  props: Array<{ name: string; default?: { value: unknown }; computed?: boolean }>;
+  /**
+   * `computed` says the code writes a default that is not a literal value (`= format(price)`). `at` is where a default
+   * written as one text, number or on/off literal stands in the source checked (start and end offsets).
+   */
+  props: Array<{ name: string; default?: { value: unknown; at?: [number, number] }; computed?: boolean }>;
   handed: boolean;
   /** The props the component's variant axes arrive in: never properties, whether the code takes them or not. */
   axes: string[];

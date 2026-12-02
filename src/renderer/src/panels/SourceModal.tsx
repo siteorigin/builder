@@ -13,7 +13,7 @@ import { propertiesHash } from '@shared/ops';
 import { CODE_STARTER, CODE_STARTER_PROPERTIES } from '@shared/code-starter';
 import { pageFile } from '@generator/index';
 import { EXTERNAL_SOURCE_REFUSED, type CodePropsTaken, type SourceManifest } from '@shared/api';
-import { MAX_PROPERTIES, codePropsSync, declareFromCode, removeProperties, sourceDefaults, starterUntouched } from '../lib/prop-schema';
+import { MAX_PROPERTIES, codePropsSync, declareFromCode, defaultsForCode, removeProperties, sourceDefaults, starterUntouched, unsavedDefaults, writeDefaultsToCode } from '../lib/prop-schema';
 import { CodeWorkspace } from './CodeWorkspace';
 
 /** False once the modal has closed; closing also cancels an automatic code fix still running. */
@@ -285,7 +285,15 @@ export function SourceModal({ definitionId }: { definitionId: string }) {
  * The editor of one code component's Svelte source and properties, framed by the code workspace (`frame`). A
  * component made from its settings shows its generated source, read only.
  */
-export function ComponentSourceEditor({ definitionId, frame, leave, onSaved }: { definitionId: string; frame: (f: EditorFrame) => ReactElement; leave: LeaveGuard; /** Told after each save that landed, so the preview can show it. */ onSaved?: () => void }) {
+export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onDraftDefaults }: {
+  definitionId: string;
+  frame: (f: EditorFrame) => ReactElement;
+  leave: LeaveGuard;
+  /** Told after each save that landed, so the preview can show it. */
+  onSaved?: () => void;
+  /** Told the defaults edited in Properties and not saved yet, by property name, so the preview can show them (#3152). */
+  onDraftDefaults?: (defaults: Record<string, unknown>) => void;
+}) {
   const def = useStore((s) => s.snapshot?.state.components[definitionId]);
   const canFix = useStore((s) => !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured);
   const [src, setSrc] = useState<{ source: string; hash: string; path: string; editable: boolean } | null>(null);
@@ -395,6 +403,13 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved }: {
     seenKey.current = now;
     setErrors([]);
   };
+  // The defaults edited in Properties and not saved yet, of the properties saved under the same name and type: what
+  // the preview shows in place of the saved ones until the save.
+  const draftDefaults = JSON.stringify(src?.editable ? unsavedDefaults(rows, JSON.parse(savedProps) as Record<string, unknown>) : {});
+  const toldDefaults = useRef(onDraftDefaults);
+  toldDefaults.current = onDraftDefaults;
+  useEffect(() => toldDefaults.current?.(JSON.parse(draftDefaults) as Record<string, unknown>), [draftDefaults]);
+  useEffect(() => () => toldDefaults.current?.({}), []);
   const code = edit ?? src?.source ?? '';
   const codeDirty = !!src && edit !== null && edit !== src.source;
   const dirty = !!src && (codeDirty || propsDirty || typing);
@@ -505,6 +520,11 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved }: {
     setCheckedOk(false);
     setErrors((e) => (e.length ? [] : e));
     setTab('manifest');
+  };
+  /** Write the properties' defaults into the code, then show the result to review (Undo in the editor takes it back). */
+  const syncCode = (next: string) => {
+    changeCode(next);
+    setTab('source');
   };
   /** Settle a code conflict: take the newer code (Undo in the editor brings the edits back), or keep the edits. */
   const takeNewerCode = () => {
@@ -807,10 +827,11 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved }: {
         {src?.editable && (
           <CodePropsNote
             rows={rows}
-            taken={taken && sameCode(taken.source, code) ? taken.props : null}
+            taken={taken?.props && sameCode(taken.source, code) ? { source: taken.source, props: taken.props } : null}
             // A newer version of the code or the properties on its way, or one refused: settle that first.
             disabled={saving || loading || refreshFailed || !!refused || codeStale || propsStale || behind}
             onRows={syncRows}
+            onCode={syncCode}
             onReview={() => setTab('manifest')}
             stored
           />
@@ -842,13 +863,18 @@ const quoted = (v: unknown) => (typeof v === 'string' ? `“${v.length > 40 ? `$
  * been done to removed when the code never reads them). The other properties it never reads are removed in the
  * Properties tab, with that tab's Undo, or here for a new component's, which nothing has set yet. Either action shows
  * its result in the Properties tab, to review before saving, and works out what it does from the rows as they are
- * when it is pressed. `taken` is what the check found in the code as it stands, or null while it has yet to say.
+ * when it is pressed. The other way round, a default the properties have that the code writes otherwise is written
+ * into the code (#3152), shown in the Source tab, where Undo takes it back. `taken` is what the check found in the
+ * code as it stands, or null while it has yet to say.
  */
-function CodePropsNote({ rows, taken, disabled, onRows, onReview, untouched, stored }: {
+function CodePropsNote({ rows, taken, disabled, onRows, onCode, onReview, untouched, stored }: {
   rows: SchemaRow[];
-  taken: CodePropsTaken | null;
+  /** What the check found in the code, and the code it read (which the defaults' places in it are offsets into). */
+  taken: { source: string; props: CodePropsTaken } | null;
   disabled: boolean;
   onRows: (edit: (rows: SchemaRow[]) => SchemaRow[]) => void;
+  /** Put this code in the editor: the code with the properties' defaults written into it (#3152). */
+  onCode?: (code: string) => void;
   /** Show the properties to remove the unread ones by hand. */
   onReview: () => void;
   /** Properties nothing has been done to yet (a new component's starter ones), which declaring removes when unread. */
@@ -858,19 +884,24 @@ function CodePropsNote({ rows, taken, disabled, onRows, onReview, untouched, sto
 }) {
   if (!taken) return null;
   const plan = (r: SchemaRow[]) => {
-    const sync = codePropsSync(r, taken);
+    const sync = codePropsSync(r, taken.props);
     const declares = sync.add.length > 0 || sync.defaults.length > 0;
     const drop = declares && untouched ? r.filter((x) => sync.unread.includes(x.name.trim()) && untouched(x)) : [];
     const unread = sync.unread.filter((n) => !drop.some((x) => x.name.trim() === n));
     return { sync, declares, drop, unread, fits: r.length - drop.length + sync.add.length <= MAX_PROPERTIES };
   };
   const { sync, declares, drop, unread, fits } = plan(rows);
-  if (sync.ambiguous || (!declares && !sync.manual.length && !sync.invalid.length && !unread.length)) return null;
+  // The properties' own defaults, written into the code in place of the ones it writes: also those the properties
+  // could not take from the code (a number outside a property's range, a choice).
+  const writes = onCode ? defaultsForCode(rows, taken.props) : [];
+  const toCode = writeDefaultsToCode(taken.source, writes);
+  if (sync.ambiguous || (!declares && toCode === null && !sync.manual.length && !sync.invalid.length && !unread.length)) return null;
   const labelOf = (name: string) => `“${String(rows.find((x) => x.name.trim() === name)?.schema.label || name)}”`;
   const said: string[] = [];
   if (sync.add.length) said.push(`The code takes ${joined(sync.add.map((a) => a.name))}, which ${sync.add.length === 1 ? 'is not a property' : 'are not properties'}.`);
-  if (sync.defaults.length === 1) said.push(`It writes ${quoted(sync.defaults[0].value)} as the default for ${labelOf(sync.defaults[0].name)}, which has ${sync.defaults[0].was === undefined ? 'none' : quoted(sync.defaults[0].was)}.`);
-  else if (sync.defaults.length) said.push(`It writes other defaults for ${joined(sync.defaults.map((d) => labelOf(d.name)))}.`);
+  const differ = [...sync.defaults, ...(toCode === null ? [] : writes.filter((w) => !sync.defaults.some((d) => d.name === w.name)).map((w) => ({ name: w.name, was: w.value, value: w.code })))];
+  if (differ.length === 1) said.push(`It writes ${quoted(differ[0].value)} as the default for ${labelOf(differ[0].name)}, which has ${differ[0].was === undefined ? 'none' : quoted(differ[0].was)}.`);
+  else if (differ.length) said.push(`It writes other defaults for ${joined(differ.map((d) => labelOf(d.name)))}.`);
   if (drop.length) said.push(`Declaring removes ${joined(drop.map((x) => labelOf(x.name.trim())))}, which it never reads.`);
   if (declares && !fits) said.push(`That would make more than ${MAX_PROPERTIES} properties, the most a component can have: take fewer props in the code first.`);
   if (sync.manual.length) said.push(`Declare ${joined(sync.manual)} by hand: no property declared from ${sync.manual.length === 1 ? 'its default' : 'their defaults'} would hand the code ${sync.manual.length === 1 ? 'it' : 'them'} as written.`);
@@ -894,6 +925,11 @@ function CodePropsNote({ rows, taken, disabled, onRows, onReview, untouched, sto
           }
         >
           Declare from code
+        </button>
+      )}
+      {toCode !== null && (
+        <button className="btn btn-sm" disabled={disabled} onClick={() => onCode?.(toCode)}>
+          {writes.length === 1 ? 'Write default to code' : 'Write defaults to code'}
         </button>
       )}
       {unread.length > 0 &&
@@ -1201,8 +1237,14 @@ export function NewCodeComponentModal() {
         />
         <CodePropsNote
             rows={rows}
-            taken={taken && sameCode(taken.source, source) ? taken.props : null}
+            taken={taken?.props && sameCode(taken.source, source) ? { source: taken.source, props: taken.props } : null}
             disabled={saving}
+            onCode={(next) => {
+              setSource(next);
+              setCheckedOk(false);
+              setErrors((e) => (e.length ? [] : e));
+              setTab('source');
+            }}
             untouched={starterUntouched}
             onReview={() => setTab('manifest')}
             onRows={(edit) => {

@@ -310,8 +310,11 @@ export const parseOptions = (s: string) =>
 export interface CodePropsSync {
   /** Props the code takes that no property declares, as the properties declaring them would be. */
   add: Array<{ name: string; schema: Record<string, unknown> }>;
-  /** Properties whose default is not the one the code writes for them, with the default they have and the code's. */
-  defaults: Array<{ name: string; was: unknown; value: string | number | boolean }>;
+  /**
+   * Properties whose default is not the one the code writes for them, with the default they have and the code's, and
+   * where the code writes it (`at`, offsets in the code checked) when it is one plain literal there.
+   */
+  defaults: Array<{ name: string; was: unknown; value: string | number | boolean; at?: [number, number] }>;
   /**
    * Props the code takes that no property declares, whose default no property declared from it would hand the code
    * as it is (a list, an object, null, a value it works out, text too long for a default): declared by hand.
@@ -367,7 +370,7 @@ export function codePropsSync(rows: SchemaRow[], taken: CodePropsTaken): CodePro
     const value = written?.value;
     const row = byName.get(name);
     if (row) {
-      if (isPrimitive(value) && row.schema.default !== value && takesDefault(row.schema, value)) out.defaults.push({ name, was: row.schema.default, value });
+      if (isPrimitive(value) && row.schema.default !== value && takesDefault(row.schema, value)) out.defaults.push({ name, was: row.schema.default, value, ...(written?.at ? { at: written.at } : {}) });
       continue;
     }
     try {
@@ -432,6 +435,75 @@ export function declareFromCode(rows: SchemaRow[], sync: CodePropsSync, drop: st
   const defaults = new Map(sync.defaults.map((d) => [d.name, d.value]));
   const next = rows.filter((r) => !drop.includes(r.key)).map((r) => (defaults.has(r.name.trim()) ? { ...r, schema: { ...r.schema, default: defaults.get(r.name.trim()) } } : r));
   return [...next, ...sync.add.map((a): SchemaRow => ({ key: rowKey(), name: a.name, schema: structuredClone(a.schema) }))];
+}
+
+/**
+ * The defaults the properties have that the code writes otherwise, which writing them into the code can settle (#3152):
+ * where the code writes one plain literal of the same kind (text, number, on/off) as the property's default, whether
+ * or not the property could take the code's own. Nothing while two properties share a code name.
+ */
+export function defaultsForCode(rows: SchemaRow[], taken: CodePropsTaken): Array<{ name: string; value: string | number | boolean; code: unknown; at: [number, number] }> {
+  const names = rows.map((r) => r.name.trim());
+  if (new Set(names).size !== names.length) return [];
+  const byName = new Map(rows.map((r) => [r.name.trim(), r]));
+  return taken.props.flatMap(({ name, default: written }) => {
+    const value = byName.get(name)?.schema.default;
+    if (!written?.at || !isPrimitive(value) || !isPrimitive(written.value) || typeof value !== typeof written.value || value === written.value) return [];
+    return [{ name, value, code: written.value, at: written.at }];
+  });
+}
+
+/**
+ * The code with each default `defaultsForCode` found written in place of the literal there, as that literal is
+ * quoted, leaving any it cannot write as it is; null when it writes none. `source` is the code the check read, which
+ * the offsets are in.
+ */
+export function writeDefaultsToCode(source: string, defaults: ReturnType<typeof defaultsForCode>): string | null {
+  let out = source;
+  let limit = source.length;
+  let wrote = false;
+  for (const { value, at } of [...defaults].sort((a, b) => b.at[0] - a.at[0])) {
+    const [start, end] = at;
+    if (!(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= limit)) continue;
+    const literal = codeLiteral(value, source.slice(start, end));
+    if (literal === null) continue;
+    out = out.slice(0, start) + literal + out.slice(end);
+    limit = start;
+    wrote = true;
+  }
+  return wrote ? out : null;
+}
+
+/** `value` as the code writes a literal in the place of `written` (the literal there now, whose quotes it keeps); null when `written` is not a literal of that kind. */
+function codeLiteral(value: string | number | boolean, written: string): string | null {
+  if (typeof value === 'boolean') return written === 'true' || written === 'false' ? String(value) : null;
+  // A number as written (`2`, `-2`, `- 2`), never one with a comment inside it to keep.
+  if (typeof value === 'number') return /^-?\s*(?:\d|\.\d)[\w.+-]*$/.test(written) && Number.isFinite(value) ? String(Object.is(value, -0) ? 0 : value) : null;
+  const quote = written[0];
+  if (!['"', "'", '`'].includes(quote) || written[written.length - 1] !== quote || written.length < 2) return null;
+  // Never a closing script tag inside the component's script.
+  const safe = (text: string) => text.replace(/<\//g, '<\\/');
+  // A carriage return written as one, since a template literal reads a written one as a line feed.
+  if (quote === '`') return safe(`\`${value.replace(/[\\`]/g, '\\$&').replace(/\$\{/g, '\\${').replace(/\r/g, '\\r')}\``);
+  const json = JSON.stringify(value);
+  if (quote === '"') return safe(json);
+  return safe(`'${json.slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'")}'`);
+}
+
+/**
+ * The defaults edited in the rows that differ from the saved ones (`saved`, the schema the rows were made from), by
+ * property name: only of properties kept under their saved name and type, and only defaults that are set.
+ */
+export function unsavedDefaults(rows: SchemaRow[], saved: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const row of rows) {
+    const name = row.name.trim();
+    const was = row.orig === name && Object.hasOwn(saved, name) ? (saved[name] as { type?: unknown; default?: unknown } | undefined) : undefined;
+    const value = row.schema.default;
+    if (!was || value === undefined || was.type !== row.schema.type || JSON.stringify(value) === JSON.stringify(was.default)) continue;
+    out[name] = value;
+  }
+  return out;
 }
 
 /** The rows without the properties named. */
