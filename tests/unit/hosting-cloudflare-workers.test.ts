@@ -1030,12 +1030,18 @@ describe('a Worker’s secrets', () => {
     // A 404 while the list still has it is no removal.
     cf.hook = (r) => (r.method === 'DELETE' ? refusal(404, 10056, 'Secret not found.') : undefined);
     expect(await failure(adapter.removeEnv!(TOKEN, target, 'MAIL_TOKEN'))).toMatchObject({ code: 'failed', message: expect.stringContaining('did not remove MAIL_TOKEN') });
+    // Nor is a list that does not name its entries.
+    cf.hook = (r) => (r.method === 'DELETE' ? refusal(404, 10056, 'Secret not found.') : r.method === 'GET' && r.path.endsWith('/secrets') ? envelope([{}]) : undefined);
+    expect(await failure(adapter.removeEnv!(TOKEN, target, 'MAIL_TOKEN'))).toMatchObject({ code: 'failed', message: expect.stringContaining('could not be read') });
     cf.hook = null;
     expect(w.secrets.has('MAIL_TOKEN')).toBe(true);
 
     // The Worker itself gone is not a secret removed.
     cf.workers.get(ACCOUNT)!.delete('bookshop');
+    cf.requests.splice(0);
     expect(await failure(adapter.removeEnv!(TOKEN, target, 'MAIL_TOKEN'))).toMatchObject({ code: 'not-found', message: expect.stringContaining('no Worker named bookshop') });
+    // Told by Cloudflare's own code: its secrets are not listed to find out.
+    expect(cf.requests.map((r) => r.method)).toEqual(['DELETE']);
     expect(await failure(adapter.removeEnv!(TOKEN, { ...target, kind: 'pages' }, 'MAIL_TOKEN'))).toMatchObject({ code: 'unsupported-target' });
   });
 

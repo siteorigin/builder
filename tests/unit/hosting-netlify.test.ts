@@ -1488,6 +1488,14 @@ describe('Netlify: environment variables', () => {
     for (const name of ['ALL', 'ALL_AND_PROD']) expect(await failing(a.removeEnv!(TOKEN, target, name)), name).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('every deploy context') });
     expect(await failing(a.removeEnv!(TOKEN, target, 'BUILD_ONLY'))).toMatchObject({ code: 'invalid', message: expect.stringContaining('other uses than the site’s functions') });
     for (const name of ['NO_ID', 'TWICE']) expect(await failing(a.removeEnv!(TOKEN, target, name)), name).toMatchObject({ code: 'failed' });
+    // Not found by its name while the site's list still has it: no proof it is gone.
+    net.intercept = (r) => (r.method === 'GET' && r.path.startsWith('/accounts/acc_books/env/ALL?') ? { status: 404, json: { message: 'Not Found' } } : undefined);
+    expect(await failing(a.removeEnv!(TOKEN, target, 'ALL'))).toMatchObject({ code: 'failed' });
+    // A read that failed sent nothing: said as a failure, not as a removal that may have happened.
+    for (const status of [502, 408]) {
+      net.intercept = (r) => (r.method === 'GET' ? { status } : undefined);
+      expect(await failing(a.removeEnv!(TOKEN, target, 'ALL')), String(status)).toMatchObject({ code: 'failed' });
+    }
     expect(net.requests.filter((r) => r.method !== 'GET')).toEqual([]);
   });
 

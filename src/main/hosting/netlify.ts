@@ -1042,6 +1042,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     const unknown = () => (removing ? new HostingError('outcome-unknown', `Netlify may or may not still have ${name}. Check the site’s variables at Netlify, or remove it again.`) : unknownEnv(name));
     if (e instanceof Stopped) return mayHave ? unknown() : new HostingError('cancelled', `${name} was not ${removing ? 'removed from' : 'set on'} Netlify.`);
     if (e instanceof NetlifyHttpError) {
+      // A removal never sent, or refused outright, is a read that failed: nothing was removed.
+      if (removing && !mayHave && (e.status === 408 || e.status >= 500)) return failure(e);
       if (e.status === 408 || e.status >= 500) return unknown();
       if (e.status === 401 || e.status === 403 || e.status === 404 || e.status === 429) return failure(e);
       return new HostingError('failed', removing ? `Netlify did not remove ${name} (error ${e.status}). Try again, or remove it in the site’s settings at Netlify.` : `Netlify did not set ${name} (error ${e.status}). Try again, or set it in the site’s settings at Netlify.`);

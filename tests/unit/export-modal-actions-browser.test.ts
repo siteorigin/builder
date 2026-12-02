@@ -3634,6 +3634,17 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await removeCalls()).toEqual([]);
       expect(await place('HOST_KEY')).toBe('host');
 
+      // Gone at the host while the question is open, as a read since says: confirming it sends nothing.
+      await remove.click();
+      await question.waitFor();
+      await page.evaluate('window.__env[0].host = false; window.dispatchEvent(new Event("focus"))');
+      await expect.poll(() => place('HOST_KEY')).toBe('local');
+      await question.getByRole('button', { name: 'Remove variable' }).click();
+      await expect.poll(() => question.count()).toBe(0);
+      expect(await removeCalls()).toEqual([]);
+      await page.evaluate('window.__env[0].host = true; window.dispatchEvent(new Event("focus"))');
+      await expect.poll(() => place('HOST_KEY')).toBe('host');
+
       // Confirmed: sent once, and Publish waits for the host's answer.
       await page.evaluate('window.__removeHold = true');
       await remove.click();
@@ -3659,6 +3670,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await open({ state: full(), setup: ENV });
       await expect.poll(() => place('HOST_KEY')).toBe('host');
       const unsure = 'The host stopped answering while HOST_KEY was removed, so it may or may not still have it. Check it at the host, or remove it again.';
+      // Set from the dialog first: once its removal may or may not have happened, it is no longer said to stay as set.
+      await row('HOST_KEY').getByRole('button', { name: 'Replace HOST_KEY from this computer’s .env' }).click();
+      await expect.poll(() => page.getByTestId('publish-env-changed').count()).toBe(1);
       await page.evaluate('window.__removeHold = true');
       await row('HOST_KEY').getByRole('button', { name: 'Remove HOST_KEY from Netlify' }).click();
       await page.getByRole('dialog', { name: 'Remove HOST_KEY from Netlify?' }).getByRole('button', { name: 'Remove variable' }).click();

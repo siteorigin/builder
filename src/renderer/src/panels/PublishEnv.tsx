@@ -142,6 +142,9 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   const host = binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '';
   const provider = binding?.provider;
   const [variables, setVariables] = useState<HostingEnvVariable[] | null>(null);
+  // The variables as last read, for a question answered after a read since.
+  const latest = useRef(variables);
+  latest.current = variables;
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -230,6 +233,8 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
             const names = c.key === within ? c.names : [];
             return { key: within, names: names.includes(name) ? names : [...names, name], removed: c.key === within ? c.removed.filter((n) => n !== name) : [] };
           });
+        // One the host may or may not have set is no longer said to stay removed.
+        if (!r.ok && r.code === 'outcome-unknown' && mounted.current) setChanged((c) => (c.key === within ? { ...c, removed: c.removed.filter((n) => n !== name) } : c));
         if (live.current !== at) return false;
         if (r.ok) setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: true } : v)) ?? now);
         else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be set on the host.` }));
@@ -251,18 +256,18 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       const at = live.current;
       const within = scoped.current;
       // Only a host's variables are removed from here: a static website's are this computer's, set in API endpoints.
-      if (!at || reviewNow.current !== 'host' || savingNow.current || busy.current) return false;
-      const variable = variables?.find((v) => v.name === name);
+      if (!at || reviewNow.current !== 'host' || savingNow.current || busy.current || askingRemove.current) return false;
+      const variable = latest.current?.find((v) => v.name === name);
       if (!variable?.host) return false;
       const ask = `publish-env-remove-${++warnings}`;
       askingRemove.current = ask;
       const answer = await confirmDialog({
         title: `Remove ${name} from ${host}?`,
-        body: `Code on the live site that reads ${name} may stop working until it is set again.`,
+        body: `Live endpoints that read ${name} may stop working until it is set again.`,
         subject: name,
         details: [
           { kind: 'risk', text: removedWhen(provider, host) },
-          { kind: 'final', text: `${host} keeps no copy: to put it back, set its value again.` },
+          { kind: 'final', text: `SiteOrigin Builder doesn’t keep its value: to put it back, set it again.` },
           ...(variable.local ? [{ kind: 'keep' as const, text: `Its value in .env on this computer stays as it is.` }] : [])
         ],
         confirmLabel: 'Remove variable',
@@ -272,8 +277,10 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         key: ask
       });
       if (askingRemove.current === ask) askingRemove.current = null;
-      // Answered for this target, with nothing else under way since: anything else asks nothing of the host.
+      // Answered for this target, with nothing else under way since, and the host still having it as last read:
+      // anything else asks nothing of the host.
       if (answer !== true || !mounted.current || live.current !== at || reviewNow.current !== 'host' || savingNow.current || busy.current || stopping.current) return false;
+      if (!latest.current?.some((v) => v.name === name && v.host)) return false;
       const bindingId = at.slice(at.indexOf('\n') + 1);
       savingNow.current = name;
       setSaving(name);
@@ -288,6 +295,8 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
             const removed = c.key === within ? c.removed : [];
             return { key: within, names: c.key === within ? c.names.filter((n) => n !== name) : [], removed: removed.includes(name) ? removed : [...removed, name] };
           });
+        // One the host may or may not have removed is no longer said to stay as set.
+        if (!r.ok && r.code === 'outcome-unknown' && mounted.current) setChanged((c) => (c.key === within ? { ...c, names: c.names.filter((n) => n !== name) } : c));
         if (live.current !== at) return false;
         if (r.ok) setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: false } : v)) ?? now);
         else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be removed from the host.` }));
@@ -302,7 +311,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         }
       }
     },
-    [refresh, variables, host, provider]
+    [refresh, host, provider]
   );
 
   const confirmMissing = useCallback(
@@ -415,6 +424,7 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
   const off = disabled || !!env.saving;
   const failure = env.failures[variable.name];
   const opener = useRef<HTMLButtonElement>(null);
+  const item = useRef<HTMLLIElement>(null);
   const reopen = useRef(false);
   // Nothing typed is kept once the row closes, and it closes as a publish starts: the field is never left holding it.
   useEffect(() => {
@@ -439,7 +449,7 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
     if (await env.set({ name: variable.name, source: 'entered', value: typed })) close();
   };
   return (
-    <li className="publish-env-row" data-testid="publish-env-row" data-name={variable.name} data-place={place} data-missing={envMissing('host', variable) || undefined}>
+    <li ref={item} className="publish-env-row" data-testid="publish-env-row" data-name={variable.name} data-place={place} data-missing={envMissing('host', variable) || undefined}>
       <div className="publish-env-head">
         <code className="publish-env-name">{variable.name}</code>
         {isPublicEnvName(variable.name) && <PublicTag />}
@@ -467,7 +477,14 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
               data-testid="publish-env-remove"
               aria-label={`Remove ${variable.name} from ${env.host}`}
               aria-disabled={off || undefined}
-              onClick={() => !off && void env.remove(variable.name).then((ok) => ok && opener.current?.focus())}
+              onClick={() =>
+                !off &&
+                void env.remove(variable.name).then((ok) => {
+                  // Only where the focus was on the row, or went with its button: never from where the author moved it.
+                  const at = document.activeElement;
+                  if (ok && (!at || at === document.body || item.current?.contains(at))) opener.current?.focus();
+                })
+              }
             >
               {removing ? 'Removing…' : 'Remove'}
             </button>

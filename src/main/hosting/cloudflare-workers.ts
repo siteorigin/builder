@@ -919,7 +919,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
       } catch (e) {
         throw secretError(e, null, target);
       }
-      if (!Array.isArray(listed)) throw new HostingError('failed', 'Cloudflare’s list of the Worker’s secrets could not be read. Try again.');
+      // Only a list whose every entry is named says the secret is gone.
+      if (!Array.isArray(listed) || !listed.every((s) => isObject(s) && typeof s.name === 'string')) throw new HostingError('failed', 'Cloudflare’s list of the Worker’s secrets could not be read. Try again.');
       if (listed.some((s) => isObject(s) && s.name === name)) throw new HostingError('failed', `Cloudflare did not remove ${name} from the Worker. Try again.`);
       // Nothing was deployed for it.
       return false;
