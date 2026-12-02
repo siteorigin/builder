@@ -36,6 +36,9 @@
   .studio-control > label::after { content: attr(data-label); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
   .studio-control.changed > label { color: var(--text); font-weight: 600; }
   .studio-control .select { width: auto; max-width: 180px; }
+  /* A code component's number or line of text, tried in the preview: about as wide as a select. */
+  .studio-control .studio-prop-input { width: 140px; }
+  .studio-control .studio-prop-input[type='number'] { width: 80px; }
   .studio-reset-slot { display: inline-flex; width: 16px; margin-left: -4px; }
   .studio-reset-slot .reset-dot { margin: -4px; }
   /* The shared dot's hover is the accent's tint; on the band it takes the mode's, like Done editing. */

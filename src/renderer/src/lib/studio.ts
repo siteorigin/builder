@@ -5,13 +5,16 @@
  * the value of each UI state variable) is the author's view, never saved: only edits to the design itself change the
  * project.
  */
-import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
+import type { BooleanProp, ComponentDefinition, EnumProp, NumberProp, OwnerRef, ProjectState, StringProp } from '@shared/types';
 import { declaredState, stateValueFits } from '@engine/schema';
+import { DEFAULT_TEXT_MAX } from '@engine/values';
+import { isCalendarDate } from '@shared/dates';
+import { isEmptyPropValue } from '@shared/required';
 import { instancesOf, placementContent, type PlacementContent, type PlacementRef } from '@engine/tree';
 import { resolveInstanceProps } from '@generator/index';
 import type { ComponentPreviewSpec } from '@shared/component-preview';
 import { axesOf } from '@shared/variants';
-import { isStudioSample, studioSampleProps, type StudioSample } from './studio-samples';
+import { STUDIO_SAMPLES, isStudioSample, sampleChanges, studioSampleProps, type StudioSample } from './studio-samples';
 
 /** What the studio shows the component with. Kept in the view only: never in the project, its history or the chat. */
 export interface StudioView {
@@ -28,7 +31,19 @@ export interface StudioView {
    * naming a value the state no longer has, shows where the design starts it.
    */
   states?: Record<string, boolean | string | number>;
+  /**
+   * A code component's property values tried in the preview, by name, over the sample content (a layout mode, a
+   * filter, an item ID): never stored on the design or any placement. One no longer declared, or no longer fitting
+   * its property, shows the sample's value.
+   */
+  props?: Record<string, StudioPropValue>;
 }
+
+/** A value Component Studio previews a property at. */
+export type StudioPropValue = string | number | boolean;
+
+/** The kinds of property Component Studio offers a preview value for. */
+export type StudioPropSchema = StringProp | NumberProp | BooleanProp | EnumProp;
 
 /** The component edited everywhere, the page that editing returns to, and (in Component Studio) how it is shown. */
 export type DefinitionMode = { definitionId: string; returnPageId: string; studio?: StudioView } | null;
@@ -67,6 +82,69 @@ export function studioStates(def: ComponentDefinition, view: StudioView): Record
     const mine = view.states && Object.hasOwn(view.states, name) ? view.states[name] : undefined;
     const fits = stateValueFits(declared, mine);
     out[name] = fits ? mine! : declared.initial;
+  }
+  return out;
+}
+
+/**
+ * The properties of a code component the studio offers a preview value for, in their declared order: each choice,
+ * switch, number and line of text. Text over several lines is left to the samples (Long copy, Empty fields), and a
+ * managed design's properties are filled in where it is placed.
+ */
+export function studioPropSchemas(def: ComponentDefinition): Array<[string, StudioPropSchema]> {
+  if (def.kind !== 'code' || !def.properties || typeof def.properties !== 'object') return [];
+  const out: Array<[string, StudioPropSchema]> = [];
+  for (const [name, schema] of Object.entries(def.properties)) {
+    if (!schema || typeof schema !== 'object') continue;
+    if (schema.type === 'boolean' || schema.type === 'number' || (schema.type === 'enum' && Array.isArray(schema.options) && schema.options.length > 0) || (schema.type === 'string' && !schema.multiline)) out.push([name, schema]);
+  }
+  return out;
+}
+
+/**
+ * The kinds of choice Component Studio's preview bar offers for `def`, as its Inspector names them: a variant axis,
+ * property values to try (see studioPropSchemas), and sample content (a sample that changes some field, or a placement).
+ */
+export function studioChoices(state: ProjectState, def: ComponentDefinition): string[] {
+  const out: string[] = [];
+  if (axesOf(def).length) out.push('a variant');
+  if (studioPropSchemas(def).length) out.push('its properties');
+  if (STUDIO_SAMPLES.some((o) => o.value !== 'defaults' && sampleChanges(def, o.value)) || instancesOf(state, def.id).length) out.push('sample content');
+  return out;
+}
+
+/** Whether `v` is a value `schema` takes, as an edit to a placement would take it. */
+export function studioPropFits(schema: StudioPropSchema, v: unknown): v is StudioPropValue {
+  switch (schema.type) {
+    case 'boolean':
+      return typeof v === 'boolean';
+    case 'enum':
+      return typeof v === 'string' && schema.options.some((o) => o.value === v);
+    case 'number':
+      return typeof v === 'number' && Number.isFinite(v) && (schema.min === undefined || v >= schema.min) && (schema.max === undefined || v <= schema.max);
+    case 'string':
+      if (typeof v !== 'string' || v.length > (schema.maxLength ?? DEFAULT_TEXT_MAX) || /\n/.test(v)) return false;
+      if (schema.required && isEmptyPropValue(schema, v)) return false;
+      return schema.format !== 'date' || v === '' || isCalendarDate(v);
+  }
+}
+
+/** What the sample content fills a property with, else its starting value: what the preview shows with nothing tried. */
+export function studioPropBase(def: ComponentDefinition, view: StudioView, name: string, sample = view.placement ? undefined : studioSampleProps(def, view.sample)): unknown {
+  return sample && Object.hasOwn(sample, name) ? sample[name] : (def.properties[name] as { default?: unknown } | undefined)?.default;
+}
+
+/**
+ * The property values the author is trying in the studio that the component still takes and that differ from what
+ * the preview shows without them, by name. None while a placement's content is shown.
+ */
+export function studioProps(def: ComponentDefinition, view: StudioView): Record<string, StudioPropValue> {
+  const out: Record<string, StudioPropValue> = {};
+  if (!view.props || view.placement) return out;
+  const sample = studioSampleProps(def, view.sample);
+  for (const [name, schema] of studioPropSchemas(def)) {
+    const v = Object.hasOwn(view.props, name) ? view.props[name] : undefined;
+    if (studioPropFits(schema, v) && v !== studioPropBase(def, view, name, sample)) out[name] = v;
   }
   return out;
 }
@@ -134,10 +212,11 @@ export function studioContentValue(view: StudioView, placements: readonly Studio
  * otherwise still be shown), and a placement is shown over the starting content. Null for a value the select no
  * longer offers.
  */
-export function studioContentChoice(value: string, placements: readonly StudioPlacement[]): Pick<StudioView, 'sample' | 'placement'> | null {
+export function studioContentChoice(value: string, placements: readonly StudioPlacement[]): Pick<StudioView, 'sample' | 'placement' | 'props'> | null {
   if (isStudioSample(value)) return { sample: value, placement: undefined };
   const p = placements.find((o) => placementOption(o) === value);
-  return p ? { sample: 'defaults', placement: { owner: { kind: p.owner.kind, id: p.owner.id }, nodeId: p.nodeId } } : null;
+  // A placement's content is shown as it is saved, so the property values being tried go with the choice.
+  return p ? { sample: 'defaults', placement: { owner: { kind: p.owner.kind, id: p.owner.id }, nodeId: p.nodeId }, props: undefined } : null;
 }
 
 /** The chosen placement's own content, while it is still a placement of `def`; null once it is not (or with none chosen). */
@@ -150,7 +229,7 @@ function chosenContent(state: ProjectState | undefined, def: ComponentDefinition
  * placement's own while it exists (a placement gone since shows the starting content), else the sample's.
  */
 export function studioContent(state: ProjectState | undefined, def: ComponentDefinition, view: StudioView): Record<string, unknown> | undefined {
-  if (!view.placement) return studioSampleProps(def, view.sample);
+  if (!view.placement) return withTried(studioSampleProps(def, view.sample), studioProps(def, view));
   const own = chosenContent(state, def, view);
   if (!own || !state) return undefined;
   // A list connected to a collection, or one that fills itself (a list of posts), holds the rows the
@@ -169,6 +248,11 @@ export function studioContent(state: ProjectState | undefined, def: ComponentDef
   }
 }
 
+/** Sample content with the property values being tried over it; undefined when neither sets anything. */
+function withTried(sample: Record<string, unknown> | undefined, tried: Record<string, StudioPropValue>): Record<string, unknown> | undefined {
+  return Object.keys(tried).length ? { ...sample, ...tried } : sample;
+}
+
 /** The isolated preview request for what the studio shows: the design, its variant options, its sample content and its UI state. */
 export function studioSpec(def: ComponentDefinition, view: StudioView, styled?: Styled, state?: ProjectState): ComponentPreviewSpec {
   const all = studioVariants(def, view, styled);
@@ -179,7 +263,7 @@ export function studioSpec(def: ComponentDefinition, view: StudioView, styled?: 
   // A placement's content is read by the preview from the project as it is saved, so the request only names it; one
   // gone since is the plain request for the starting content.
   const placed = view.placement && chosenContent(state, def, view) ? { placement: { owner: { kind: view.placement.owner.kind, id: view.placement.owner.id }, nodeId: view.placement.nodeId } } : null;
-  const props = placed || view.placement ? undefined : studioSampleProps(def, view.sample);
+  const props = placed || view.placement ? undefined : withTried(studioSampleProps(def, view.sample), studioProps(def, view));
   return { definitionId: def.id, ...(Object.keys(variants).length ? { variants } : {}), ...(props ? { props } : {}), ...(placed ?? {}), ...(Object.keys(states).length ? { states } : {}) };
 }
 

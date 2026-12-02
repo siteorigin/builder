@@ -9,13 +9,13 @@
  * in full ink) and carries the editor's reset dot.
  * The preview's width is the editor's own (Desktop, Tablet and Phone in the toolbar).
  */
-import { useEffect, useId, useMemo, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactElement } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { ComponentDefinition } from '@shared/types';
 import { axesOf } from '@shared/variants';
 import { getState, setState, useStore } from '../store';
 import { setStudioView } from '../lib/actions';
-import { placementOption, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioStates, studioVariants } from '../lib/studio';
+import { placementOption, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioPropBase, studioPropFits, studioProps, studioPropSchemas, studioStates, studioVariants, type StudioPropSchema, type StudioPropValue } from '../lib/studio';
 import { itemStatePositions } from '../lib/ui-state';
 import { declaredState } from '@engine/schema';
 import { STUDIO_SAMPLES, sampleChanges } from '../lib/studio-samples';
@@ -60,7 +60,11 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
           : declared.options.map((o) => ({ ...o, initial: o.value === declared.initial }));
     return { name, value, declared, options };
   });
-  if (!axes.length && !stateRows.length && contentChoices < 2) return null;
+  // A code component's own settings (a layout mode, a filter, an item ID), tried over the sample: none while a
+  // placement's content is shown, which is shown as it is saved.
+  const propRows = view.placement ? [] : studioPropSchemas(def);
+  const tried = studioProps(def, view);
+  if (!axes.length && !stateRows.length && !propRows.length && contentChoices < 2) return null;
 
   // Showing another option of the axis whose look is being styled: the Style section goes back to the base design, so
   // a style is never set on a look that is not on screen.
@@ -70,6 +74,13 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
     setStudioView({ variants: { ...view.variants, [axis]: option } });
   };
   const showState = (name: string, value: boolean | string | number) => setStudioView({ states: { ...view.states, [name]: value } });
+  // A value the preview already shows without it is let go, so the property reads as unchanged.
+  const tryProp = (name: string, value: StudioPropValue | undefined) => {
+    const props = { ...view.props };
+    if (value === undefined || value === studioPropBase(def, view, name)) delete props[name];
+    else props[name] = value;
+    setStudioView({ props: Object.keys(props).length ? props : undefined });
+  };
 
   /**
    * One preview choice: its name, its select, then a slot for the reset dot every changed value in the editor carries.
@@ -164,6 +175,24 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
           })}
         </div>
       )}
+      {propRows.length > 0 && (
+        <div className="studio-group" role="group" aria-label="Properties">
+          {propRows.map(([name, schema]) => {
+            const label = schema.label || name;
+            const changed = Object.hasOwn(tried, name);
+            const base = studioPropBase(def, view, name);
+            const value = changed ? tried[name] : base;
+            return control(
+              `prop-${name}`,
+              label,
+              changed ? `Show ${label} ${view.sample === 'defaults' ? 'at its starting value' : 'as the sample fills it'}` : null,
+              () => tryProp(name, undefined),
+              (id) => <PropInput id={id} name={name} schema={schema} value={value} onChange={(v) => tryProp(name, v)} />,
+              schema.description
+            );
+          })}
+        </div>
+      )}
       {stateRows.length > 0 && (
         <div className="studio-group" role="group" aria-label="UI states, as a visitor’s click would leave them">
           {stateRows.map(({ name, value, declared, options }) => {
@@ -190,5 +219,60 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A preview value for one property: a choice or a switch as a select (its starting value marked "(default)"), a
+ * number or a line of text as a field that applies on Enter or on leaving it, Escape putting back what it shows. A
+ * value the property would refuse (past its limits, a required one left empty, a date not written YYYY-MM-DD) is not
+ * applied and the field goes back to what the preview shows.
+ */
+function PropInput({ id, name, schema, value, onChange }: { id: string; name: string; schema: StudioPropSchema; value: unknown; onChange: (v: StudioPropValue) => void }) {
+  if (schema.type === 'boolean' || schema.type === 'enum') {
+    const options = schema.type === 'boolean' ? [{ value: 'true', label: 'On' }, { value: 'false', label: 'Off' }] : schema.options;
+    return (
+      <select id={id} className="select sm" data-studio-prop={name} value={String(value)} onChange={(e) => onChange(schema.type === 'boolean' ? e.target.value === 'true' : e.target.value)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label || o.value}
+            {o.value === String(schema.default) ? ' (default)' : ''}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  return <PropField id={id} name={name} schema={schema} value={value == null ? '' : String(value)} onChange={onChange} />;
+}
+
+function PropField({ id, name, schema, value, onChange }: { id: string; name: string; schema: StudioPropSchema & { type: 'string' | 'number' }; value: string; onChange: (v: StudioPropValue) => void }) {
+  const [draft, setDraft] = useState(value);
+  // What the preview shows changed from elsewhere (a reset, another sample): the field shows it.
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => {
+    const next = schema.type === 'number' ? (draft.trim() === '' ? NaN : Number(draft)) : draft;
+    if (studioPropFits(schema, next)) {
+      if (String(next) !== value) onChange(next);
+    } else setDraft(value);
+  };
+  const number = schema.type === 'number';
+  return (
+    <input
+      id={id}
+      className="input sm studio-prop-input"
+      data-studio-prop={name}
+      type={number ? 'number' : schema.format === 'date' ? 'date' : 'text'}
+      value={draft}
+      {...(number ? { min: schema.min, max: schema.max, step: schema.step ?? 'any' } : { maxLength: schema.maxLength })}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit();
+        else if (e.key === 'Escape') {
+          e.stopPropagation();
+          setDraft(value);
+        }
+      }}
+    />
   );
 }
