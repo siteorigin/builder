@@ -584,22 +584,35 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
         assumedMinutes: { type: 'number', label: 'Assumed minutes', default: 30 },
         releaseTitle: { type: 'string', label: 'Release title', default: '' },
         backgroundImage: { type: 'image', label: 'Background image' },
-        showCountdown: { type: 'boolean', label: 'Show countdown', default: true }
+        showCountdown: { type: 'boolean', label: 'Show countdown', default: true },
+        // A list's item fields sit in a narrower table of their own inside its open row.
+        slides: { type: 'list', label: 'Slides', itemLabel: 'Slide', fields: { overlayOpacityLimit: { type: 'number', label: 'Overlay opacity limit', default: 1 } }, default: [] }
       }
     });
     const whole = async () =>
       (await page.evaluate(`[...document.querySelectorAll('.schema-row .schema-label, .schema-row .schema-name')].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.value)`)) as string[];
-    for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 1024, height: 768 }]) {
-      await open({ styles: true, viewport, project, start: { kind: 'component', definitionId: def.id } });
+    // 1440, 1280 and 1024 wide, and 1100 wide at 200% with the files asked for beside the editor.
+    for (const [viewport, files] of [[{ width: 1440, height: 900 }, false], [{ width: 1280, height: 800 }, false], [{ width: 1024, height: 768 }, false], [{ width: 550, height: 800 }, true]] as const) {
+      await open({ styles: true, viewport: files ? { width: 1400, height: 900 } : viewport, project, start: { kind: 'component', definitionId: def.id } });
+      if (files) {
+        await resize(viewport.width, viewport.height);
+        await page.getByRole('button', { name: 'Files', exact: true }).click();
+        await page.locator('.cw-files').waitFor();
+      }
       await page.getByRole('tab', { name: /^Properties/ }).click();
-      await page.locator('.schema-row .schema-name').first().waitFor();
-      // Every label and code name shows whole, none cut mid-word.
+      await page.locator('.schema-row-toggle[aria-label^="slides settings"]').click();
+      await page.locator('.schema-field .schema-name').waitFor();
+      // Every label and code name shows whole, the item fields' among them, none cut mid-word.
       expect(await whole(), `at ${viewport.width}px`).toEqual([]);
       // The settings summary keeps a readable share of the row.
       expect((await box('.schema-row-toggle')).width, `at ${viewport.width}px`).toBeGreaterThanOrEqual(120);
-      // The component's name in the list stays on one line.
+      // The component's name in the list stays on one line, cut short with an ellipsis where it has to be.
       const name = page.locator('.cw-file.component .cw-file-name', { hasText: 'ReleaseTime' });
-      expect((await name.boundingBox())!.height, `at ${viewport.width}px`).toBeLessThan(24);
+      if (await name.isVisible()) {
+        expect(await page.evaluate(`getComputedStyle(document.querySelector('.cw-file.component .cw-file-name')).whiteSpace`), `at ${viewport.width}px`).toBe('nowrap');
+        expect((await name.boundingBox())!.height, `at ${viewport.width}px`).toBeLessThan(24);
+      }
+      expect(errors).toEqual([]);
       await page.context().close();
     }
     await open({ styles: true, viewport: { width: 1440, height: 900 }, project, start: { kind: 'component', definitionId: def.id } });
