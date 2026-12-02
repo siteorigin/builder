@@ -1978,7 +1978,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(failed).toMatchObject({
       ok: false,
       code: 'smoke-failed',
-      message: 'The new version is live at the host, but it does not answer as it should: the old address /venue/old/ answered HTTP 200 instead of a permanent redirect to where it leads now; the API endpoint at /venue/api/hello answered HTTP 404. Check the site at the host, then publish again.',
+      message: expect.stringMatching(/^The old address \/venue\/old\/ answered HTTP 200 instead of a permanent redirect to where it leads now; the API endpoint at \/venue\/api\/hello answered HTTP 404 during the check\. Open the live site\. If it still isn’t right, check it at .+, then publish again\.$/),
       receiptSaved: true,
       receipt: { deployId: 'dpl_2', mode: 'full', smoke: { status: 'failed' } }
     });
@@ -2054,7 +2054,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(c.hostingCancel('p')).toBe('too-late');
     await c.close();
     const r = await run;
-    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('closed before it could be checked'), receipt: { deployId: 'dpl_1', smoke: { status: 'interrupted', checks: [] } }, receiptSaved: true });
+    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('closed before the live site could be checked'), receipt: { deployId: 'dpl_1', smoke: { status: 'interrupted', checks: [] } }, receiptSaved: true });
     expect(host.servers).toHaveLength(1);
     // Opened again, the project knows what went live, kept as the host confirmed it, before it was checked.
     const again = await open(dir);
@@ -2144,7 +2144,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     const r = await publish(at.c, 's');
     expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receiptSaved: true, receipt: { smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', answer: 'a sign-in to the host' }] } } });
     if (r.ok || !('receipt' in r)) throw new Error('not checked');
-    expect(r.message).toMatch(/visitors can’t see it: Netlify asks them to sign in instead of showing the website/);
+    expect(r.message).toMatch(/Visitors can’t see it: Netlify asks them to sign in instead of showing the website/);
     expect(r.message).toMatch(/private to your Netlify team.*Make it public/);
     expect(r.message).not.toMatch(/is live/);
     // The same website again: nothing is sent, and visitors are asked again, still turned away.
@@ -3195,7 +3195,7 @@ describe('whether the live site is up to date (#2649)', () => {
     const first = await publish(c, 'p1');
     if (!first.ok) throw new Error(first.message);
     expect(first.warnings.join(' ')).not.toContain('Saved versions');
-    expect(status(c)).toEqual({ state: 'live', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: first.receipt.url, hostTarget: { bindingId: expect.any(String), host: 'Netlify', site: expect.any(String), provider: 'netlify', state: 'live', publishedAt: first.receipt.publishedAt }, publishedAt: first.receipt.publishedAt });
+    expect(status(c)).toEqual({ state: 'live', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: first.receipt.url, hostTarget: { bindingId: expect.any(String), host: 'Netlify', site: expect.any(String), url: first.receipt.url, provider: 'netlify', state: 'live', publishedAt: first.receipt.publishedAt }, publishedAt: first.receipt.publishedAt });
     expect(published(c)).toEqual([ROW]);
     const original = c.snapshot()!.versions!.list.find((v) => v.name === ROW)!;
 
@@ -3691,7 +3691,7 @@ describe('publishing a Password protected site to a host that checks the passwor
   it('says a site the host serves to anyone may be open, keeping its receipt, and sends it again to check again', async () => {
     const at = await protectedAt('netlify', { answer: () => new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } }) });
     await at.protect();
-    expect(await at.go({ hostProtected: true })).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('it may be open to anyone'), receipt: { mode: 'static', smoke: { status: 'failed' } } });
+    expect(await at.go({ hostProtected: true })).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('It may be open to anyone'), receipt: { mode: 'static', smoke: { status: 'failed' } } });
     expect(await at.c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { hostProtected: true, smoke: { status: 'failed' } } } });
     expect(await at.go({ hostProtected: true })).toMatchObject({ ok: false, code: 'smoke-failed' });
     expect(at.sent()).toBe(2);

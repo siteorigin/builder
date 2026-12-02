@@ -946,9 +946,14 @@ export interface PublishStatus {
    * and only while that binding is still the one bound. With its own state and last publish there (#2898), which a Git
    * repository published to since leaves as they were.
    */
-  hostTarget?: { bindingId: string; host: string; site: string; provider: HostingProviderId; state: 'live' | 'changes' | 'never'; publishedAt?: string };
+  hostTarget?: { bindingId: string; host: string; site: string; /** Its whole address, once published there. */ url?: string; provider: HostingProviderId; state: 'live' | 'changes' | 'never'; publishedAt?: string; checkFailed?: string };
   /** When it was last published there (ISO 8601): absent before the first. */
   publishedAt?: string;
+  /**
+   * What the check at the host found after the last publish there, when it didn't pass (smoke.ts): the site is live,
+   * but didn't answer as it should. Said until the next publish there, edits saved since or not.
+   */
+  checkFailed?: string;
 }
 
 /**

@@ -148,12 +148,13 @@ try {
   await go.click();
   const banner = dialog.locator('.export-progress');
   await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), 300000, 500), 310000, 'The first publish');
-  await eventually(async () => assert.match(await banner.innerText(), /Uploading to Netlify \(Sam Example\)…/));
+  await eventually(async () => assert.match(await banner.innerText(), /Uploading files…/));
   // Set before the website was built (#2641): the host's address, said in the readiness checks.
   assert.equal(await publicUrl(), LIVE.replace(/\/$/, ''), 'the Public URL is the site’s address');
   const files = (await fake()).files;
   assert.ok(files > 0, 'the built website has files');
-  assert.match(await banner.innerText(), new RegExp(`1 of ${files} files sent`), 'the banner counts the files sent');
+  // The target card counts the files, once; the banner only announces the stage on Publish to web.
+  assert.match(await dialog.getByTestId('publish-target-progress').innerText(), new RegExp(`1 of ${files} files sent`), 'the target card counts the files sent');
   await tab('Export files').click({ force: true });
   assert.equal(await tab('Publish to web').getAttribute('aria-selected'), 'true', 'the tab stays while it publishes');
   const foot = win.locator('.modal-foot');
@@ -192,7 +193,7 @@ try {
   await win.keyboard.press(`${MOD}+e`);
   await dialog.waitFor();
   await eventually(async () => assert.equal(await target.getByTestId('publish-receipt-url').innerText(), LIVE));
-  assert.match(await target.innerText(), /Last published .*, revision \d+\./);
+  assert.match(await target.innerText(), /Last published (today at|on) .+\./);
 
   step('disconnected, the project keeps its site and receipt, and publishing waits');
   await eventually(async () => assert.equal(await account.innerText(), 'Connected as Sam Example'));
