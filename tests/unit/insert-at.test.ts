@@ -768,3 +768,25 @@ describe('the theme’s blocks go inside a layout (#664)', () => {
     expect(signup).toContain('padding: var(--so-space-lg);');
   });
 });
+
+describe('an element inserted with a repeat selected goes inside the loop (#3117)', () => {
+  it('a selected repeat takes the element among its repeated children, not beside the loop', () => {
+    const p = exhibitors();
+    const owner: OwnerRef = { kind: 'component', id: p.cardDef };
+    const def = p.state.components[p.cardDef];
+    const root = def.tree!.rootIds[0];
+    const para = (def.tree!.nodes[root] as ElementNode).children[0];
+    // The card's paragraph moved into a loop over its rows.
+    def.tree!.nodes.rows = { id: 'rows', kind: 'repeat', list: { $prop: 'rows' }, children: [para] };
+    (def.tree!.nodes[root] as ElementNode).children = ['rows'];
+    expect(placeFor(p.state, owner, 'element', ref(owner, 'rows'))).toEqual({ owner, parentId: 'rows' });
+    expect(insertAt(p.state, owner, 'element', ref(owner, 'rows'))).toEqual({ owner, parentId: 'rows' });
+    // Another component placed there goes in the loop too.
+    expect(insertAt(p.state, owner, 'element', ref(owner, 'rows'), p.bandDef)).toEqual({ owner, parentId: 'rows' });
+    // A repeated child selected still takes the new element beside it, inside the loop.
+    expect(insertAt(p.state, owner, 'element', ref(owner, para))).toEqual({ owner, parentId: 'rows', slot: undefined, index: 1 });
+    // And the heading lands as the loop's last child.
+    const out = apply(p.state, insertOps(insertAt(p.state, owner, 'element', ref(owner, 'rows'))!, { primitive: 'heading' }, 'element'));
+    expect(out.state.components[p.cardDef].tree!.nodes.rows).toMatchObject({ kind: 'repeat', children: [para, out.results.at(-1)!.nodeId] });
+  });
+});
