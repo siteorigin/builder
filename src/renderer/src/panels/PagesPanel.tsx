@@ -94,9 +94,11 @@ function newPageRoute(st: ProjectState, title: string, parent = '/'): { route: s
 }
 
 const levels = (route: string) => route.split('/').filter(Boolean).length;
-/** Whether a row cuts its title, its address or its date short. */
+/** Whether a row cuts its title, its address or its date short (or leaves the date out, in a narrow sidebar). */
 const rowClipped = (row: HTMLElement) =>
-  [...row.querySelectorAll<HTMLElement>('.page-title, .page-route-dir, .page-route-leaf, .page-date')].some((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+  [...row.querySelectorAll<HTMLElement>('.page-title, .page-route-dir, .page-route-leaf, .page-date')].some(
+    (el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || !el.getClientRects().length
+  );
 
 /** What Add page can start a page with, in the order it offers them. */
 const PAGE_STARTERS: Array<[PageStarter, string]> = [
@@ -123,7 +125,10 @@ function starterNote(st: ProjectState, starter: PageStarter): string {
  * worked out on the whole address, and an address matched only in its folders keeps its start in view instead.
  */
 function RouteText({ route, words, within }: { route: string; words: string[]; within?: string }) {
-  const shown = within && routeWithin(route, within) ? `…${route.slice(within.length - 1)}` : route;
+  const rel = within && routeWithin(route, within) ? `…${route.slice(within.length - 1)}` : route;
+  // While finding, a word found only in the part left off (the section's folders) brings the whole address back, so
+  // every match shows why it matched.
+  const shown = rel !== route && words.some((w) => fold(route).includes(w) && !fold(rel).includes(w)) ? route : rel;
   const chars = [...shown];
   const hit = found(shown, words);
   const cut = chars.length > 1 ? chars.lastIndexOf('/', chars.length - 2) : 0;
@@ -203,6 +208,11 @@ export function PagesPanel() {
   // Whether the author chose the menu option themselves: choosing a section then leaves it alone.
   const navChosen = useRef(false);
   const [query, setQuery] = useState('');
+  // The sections folded away while finding, for the query they were folded for: a new query shows every match again,
+  // and the outline's own folds are left as they were.
+  const [findFolds, setFindFolds] = useState<{ query: string; ids: ReadonlySet<string> }>({ query: '', ids: NONE_FOLDED });
+  // Once the query changes they are dropped, so typing the same words again later starts with every match showing.
+  if (findFolds.query !== query && findFolds.ids.size) setFindFolds({ query: '', ids: NONE_FOLDED });
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameBox, setRenameBox] = useState<{ top: number; left: number; width: number } | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -503,15 +513,26 @@ export function PagesPanel() {
   const depthOf = (id: string) => place.get(id)?.depth ?? 0;
   const words = fold(query).split(/\s+/).filter(Boolean);
   const finding = words.length > 0;
-  // Find looks through every page, folded away or not.
-  const shown = finding ? order.filter((id) => pageMatches(st.pages[id], query)) : visiblePages(order, place, folded);
+  // Find looks through every page, folded away or not. What it shows keeps its place in the outline: each match, under
+  // the sections it sits in (shown as context, a quiet line each), so where a page lives is read from the outline
+  // rather than worked out from its address.
+  const matches = finding ? new Set(order.filter((id) => pageMatches(st.pages[id], query))) : null;
+  const context = matches ? new Set([...matches].flatMap((id) => ancestorsOf(place, id)).filter((id) => !matches.has(id))) : null;
+  const findRows = matches ? order.filter((id) => matches.has(id) || context!.has(id)) : null;
+  // A find folds as the outline does, on its own marks.
+  const findFolded = findFolds.query === query ? findFolds.ids : NONE_FOLDED;
+  const shown = findRows ? visiblePages(findRows, place, findFolded) : visiblePages(order, place, folded);
+  /** How many of a page's subpages a find shows (folded or not); browsing, all of them. */
+  const kidsOf = (id: string) => (findRows ? findRows.filter((x) => place.get(x)?.parent === id).length : subpages(id));
+  /** The first row a find shows that is a match, not context. */
+  const firstMatch = matches ? shown.find((id) => matches.has(id)) : undefined;
   const showFind = order.length >= FIND_FROM || finding;
   /** The page's row, or that of the nearest page it is folded away under. */
   const rowFor = (id: string) => [id, ...ancestorsOf(place, id)].find((x) => shown.includes(x));
   const tabStop = focusedRow && shown.includes(focusedRow) ? focusedRow : ((pageId && rowFor(pageId)) ?? shown[0]);
-  // The rows listed under one page (or at the top level), for each row's place among them. What a find shows is one
-  // flat list. A page's siblings are shown whenever it is, so these are all of them.
-  const setKey = (id: string) => (finding ? undefined : place.get(id)?.parent);
+  // The rows listed under one page (or at the top level), for each row's place among them. Browsing, a page's siblings
+  // are shown whenever it is, so these are all of them; a find counts the ones it shows.
+  const setKey = (id: string) => place.get(id)?.parent;
   const sets = new Map<string | undefined, string[]>();
   for (const id of shown) {
     const set = sets.get(setKey(id));
@@ -529,19 +550,30 @@ export function PagesPanel() {
   /** Fold a page's subpages away, or show them again. The page open and what is selected stay as they are. */
   const setFold = (id: string, away: boolean) => {
     setPeek(null);
-    setFolded((ids) => void (away ? ids.add(id) : ids.delete(id)));
-    setAnnounce(`${st.pages[id].title} ${away ? 'collapsed' : 'expanded'}, ${countOf(subpages(id))}`);
+    if (finding) {
+      const ids = new Set(findFolded);
+      if (away) ids.add(id);
+      else ids.delete(id);
+      setFindFolds({ query, ids });
+    } else setFolded((ids) => void (away ? ids.add(id) : ids.delete(id)));
+    setAnnounce(`${st.pages[id].title} ${away ? 'collapsed' : 'expanded'}, ${countOf(kidsOf(id))}`);
   };
 
   /** Show every page, a mark kept for a page with no subpages for now included. */
   const expandAll = () => {
     setPeek(null);
-    setFolded((ids) => ids.clear());
+    // While finding, the find's own folds; the outline's are left for when it clears.
+    if (finding) setFindFolds({ query, ids: NONE_FOLDED });
+    else setFolded((ids) => ids.clear());
     setAnnounce('All subpages expanded');
   };
   /** Fold every page that has subpages, except those the open page is under: it stays, or comes back, in the list. */
   const collapseAll = () => {
     setPeek(null);
+    if (findRows) {
+      setFindFolds({ query, ids: new Set(findRows.filter((id) => kidsOf(id) > 0)) });
+      return setAnnounce('All subpages collapsed');
+    }
     const keep = new Set(pageId ? ancestorsOf(place, pageId) : []);
     // A page that was folded away comes back, and its row is brought into view.
     if ([...keep].some((id) => folded.has(id))) setRevealed((n) => n + 1);
@@ -862,10 +894,10 @@ export function PagesPanel() {
     if (isImeComposing(e)) return;
     if (e.key === 'ArrowDown' && shown.length) {
       e.preventDefault();
-      rowEl(finding || !shown.includes(tabStop) ? shown[0] : tabStop)?.focus();
-    } else if (e.key === 'Enter' && finding && shown.length) {
+      rowEl(firstMatch ?? (!shown.includes(tabStop) ? shown[0] : tabStop))?.focus();
+    } else if (e.key === 'Enter' && firstMatch) {
       e.preventDefault();
-      open(shown[0], true);
+      open(firstMatch, true);
     } else if (e.key === 'Escape') {
       // Clears the find, then gives focus back to the list, on the row that is its tab stop once all pages show.
       e.stopPropagation();
@@ -989,13 +1021,13 @@ export function PagesPanel() {
           )}
         </div>
       )}
-      {finding && shown.length > 0 && (
+      {matches && matches.size > 0 && (
         <p className="pages-find-count" aria-hidden="true">
-          {shown.length} of {order.length} pages
+          {matches.size} of {order.length} pages
         </p>
       )}
       <span className="sr-only" aria-live="polite">
-        {finding ? (shown.length ? `${shown.length} of ${order.length} pages` : 'No page matches') : ''}
+        {matches ? (matches.size ? `${matches.size} of ${order.length} pages` : 'No page matches') : ''}
       </span>
       <span className="sr-only" aria-live="polite">
         {announce}
@@ -1136,7 +1168,8 @@ export function PagesPanel() {
         <div className="pages-list-wrap" ref={wrapRef}>
           <div
             id="pages-tree"
-            className={`list pages-list${finding ? ' finding' : ''}`}
+            // The chevron lane, while any row shown can have a chevron in it.
+            className={`list pages-list${finding ? ' finding' : ''}${(findRows ? findRows.some((id) => depthOf(id) > 0) : hasSubpages) ? ' lane' : ''}`}
             role="tree"
             aria-label={finding ? `Pages matching “${query.trim()}”` : 'Pages'}
             // A tree's own keys (arrows, folding, type-ahead) go without saying: only what this one adds is said.
@@ -1165,8 +1198,16 @@ export function PagesPanel() {
               // and a screen reader have it with its year.
               const date = article ? shortDate(article.date, p.language ?? language) : null;
               const fullDate = article ? shortDate(article.date, p.language ?? language, { withYear: true }) : null;
-              const d = finding ? 0 : depthOf(id);
-              const prevId = order[order.indexOf(id) - 1];
+              const d = depthOf(id);
+              // While finding: a section shown only because a match sits in it.
+              const isContext = !!context?.has(id);
+              // The row above in the order (a folded section's last page, so the group still ends), or above in a find.
+              const prevId = finding ? shown[shown.indexOf(id) - 1] : order[order.indexOf(id) - 1];
+              // Versions in other languages that changed since this one was last updated (#2127).
+              const behind = p.translationReview ? translationsToReview(st, p) : [];
+              // Home with nothing else to say is one line: its house glyph says what "/" would. A find's context rows
+              // are one line too, unless it is the open page or has a status to show.
+              const solo = (isContext && !selected && !draft && !behind.length) || (isHome && !draft && !date && !behind.length && !finding);
               const cls = [
                 'list-item',
                 'page-row',
@@ -1177,23 +1218,25 @@ export function PagesPanel() {
                 renaming === id && 'renaming',
                 justAdded === id && 'just-added',
                 // A top-level page after a section's last page opens a new group in the outline.
-                !finding && d === 0 && prevId && depthOf(prevId) > 0 && 'after-section',
+                d === 0 && prevId && (depthOf(prevId) > 0 || kidsOf(id) > 0) && 'after-section',
+                subpages(id) > 0 && 'branch',
+                solo && 'solo',
+                isContext && 'context',
                 dropAt?.id === id && (dropAt.after ? 'drop-after' : 'drop-before')
               ]
                 .filter(Boolean)
                 .join(' ');
-              // Versions in other languages that changed since this one was last updated (#2127).
-              const behind = p.translationReview ? translationsToReview(st, p) : [];
               const status = [isHome && 'home page', draft && 'draft, left out of the website', article && `article dated ${fullDate}`, behind.length && 'translation needs review'].filter(Boolean).join(', ');
               const section = d > 0 ? place.get(id)?.parent : undefined;
               // Beside another mark or a date, "Needs review" is an icon, so the address keeps its room on the one line.
               const crowded = draft || !!date;
               // Each level's guide stops at the last page of its section: the levels the next row does not reach.
               const nextId = shown[shown.indexOf(id) + 1];
-              const kids = finding ? 0 : subpages(id);
-              const closed = kids > 0 && folded.has(id);
+              const kids = kidsOf(id);
+              const closed = kids > 0 && (finding ? findFolded : folded).has(id);
               // The page open is folded away under this one.
-              const holdsCurrent = closed && !!pageId && ancestorsOf(place, pageId).includes(id);
+              // (While finding, only when the open page is among what the find shows.)
+              const holdsCurrent = closed && !!pageId && ancestorsOf(place, pageId).includes(id) && (!findRows || findRows.includes(pageId));
               const siblings = sets.get(setKey(id))!;
               const goesOn = Math.min(d, nextId ? depthOf(nextId) : 0);
               return (
@@ -1210,7 +1253,7 @@ export function PagesPanel() {
                   aria-selected={selected}
                   aria-label={status ? `${p.title}, ${status}` : p.title}
                   // The rows folded away aren't there to be counted, so a collapsed page says how many it holds.
-                  aria-description={[p.route, closed && countOf(kids), holdsCurrent && 'the open page is among its subpages'].filter(Boolean).join(', ')}
+                  aria-description={[p.route, closed && countOf(kids), holdsCurrent && `${st.pages[pageId!].title} is open, among its subpages`].filter(Boolean).join(', ')}
                   // What a find shows keeps its place: nothing there moves. Browsing alone renames and moves nothing.
                   aria-keyshortcuts={!canEdit ? 'Shift+F10' : finding ? 'F2 Shift+F10' : `F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown`}
                   style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
@@ -1265,13 +1308,13 @@ export function PagesPanel() {
                       requestAnimationFrame(() => (rowEl(to)?.scrollIntoView({ block: 'nearest' }), rowEl(to)?.focus({ preventScroll: true })));
                     }
                     // Left folds a page's subpages away, or goes to the page it is under; Right shows them, or goes to the first.
-                    if (!finding && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                    if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
                       e.preventDefault();
                       if (e.key === 'ArrowLeft') {
                         if (kids && !closed) setFold(id, true);
                         else if (place.get(id)?.parent) rowEl(place.get(id)!.parent!)?.focus();
                       } else if (closed) setFold(id, false);
-                      else if (kids) rowEl(order[order.indexOf(id) + 1])?.focus();
+                      else if (kids) rowEl(shown[shown.indexOf(id) + 1])?.focus();
                     }
                     // Shift+Cmd/Ctrl+Up/Down moves the page in the order, as it moves a layer in Layers.
                     if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -1312,9 +1355,7 @@ export function PagesPanel() {
                         <ChevronRight aria-hidden="true" />
                       </button>
                     </Tooltip>
-                  ) : (
-                    hasSubpages && !finding && <span className="page-fold-space" aria-hidden="true" />
-                  )}
+                  ) : null}
                   <span className="page-glyph" aria-hidden="true">
                     {isHome ? <House /> : draft ? <FilePen /> : article ? <Newspaper /> : <FileText />}
                   </span>
@@ -1325,7 +1366,7 @@ export function PagesPanel() {
                       </span>
                       {/* How many pages are folded away under this one. */}
                       {closed && (
-                        <Tooltip side="right" label={`${countOf(kids)} folded away`}>
+                        <Tooltip side="right" label={holdsCurrent ? `${countOf(kids)} folded away, with ${st.pages[pageId!].title} open` : `${countOf(kids)} folded away`}>
                           <span className={`page-fold-count${holdsCurrent ? ' holds-current' : ''}`} aria-hidden="true">
                             {kids}
                           </span>
@@ -1351,20 +1392,22 @@ export function PagesPanel() {
                         </Tooltip>
                       </span>
                     </span>
-                    <span className="page-meta">
-                      {draft && <span className="badge amber page-draft">Draft</span>}
-                      {behind.length > 0 && (
-                        <Tooltip side="right" label={crowded ? 'Needs review' : undefined} state={`${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}>
-                          <span className={`badge amber page-review${crowded ? ' compact' : ''}`}>{crowded ? <Languages aria-hidden="true" /> : 'Needs review'}</span>
-                        </Tooltip>
-                      )}
-                      <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
-                      {date && (
-                        <Tooltip side="right" label={fullDate !== date ? fullDate! : undefined}>
-                          <span className="page-date">{date}</span>
-                        </Tooltip>
-                      )}
-                    </span>
+                    {!solo && (
+                      <span className="page-meta">
+                        {draft && <span className="badge amber page-draft">Draft</span>}
+                        {behind.length > 0 && (
+                          <Tooltip side="right" label={crowded ? 'Needs review' : undefined} state={`${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}>
+                            <span className={`badge amber page-review${crowded ? ' compact' : ''}`}>{crowded ? <Languages aria-hidden="true" /> : 'Needs review'}</span>
+                          </Tooltip>
+                        )}
+                        <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
+                        {date && (
+                          <Tooltip side="right" label={fullDate !== date ? fullDate! : undefined}>
+                            <span className="page-date">{date}</span>
+                          </Tooltip>
+                        )}
+                      </span>
+                    )}
                   </span>
                 </div>
               );
