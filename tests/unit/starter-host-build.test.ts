@@ -270,14 +270,16 @@ describe('a website built as a server, for each host', () => {
     const fn = functionFor('/venue/api/hello');
     expect(functionFor('/venue/old/')).toBe(fn);
     expect(realpathSync(join(output, 'functions/api/hello.func'))).toBe(fn);
+    // Handed over as plain files: the route's link is gone, and its route leads to the function itself. Its settings are
+    // read as handed over: built on Windows, the handler is only written as Vercel reads it then (windowsHandler).
+    const { artifact } = await expectHandedOver('vercel');
     const vc = JSON.parse(readFileSync(join(fn, '.vc-config.json'), 'utf8'));
     expect(vc).toMatchObject({ launcherType: 'Nodejs', framework: { slug: 'sveltekit' } });
     expect(vc.runtime).toMatch(/^nodejs\d+\.x$/);
+    expect(vc.handler).not.toContain('\\');
     expect(existsSync(join(fn, vc.handler))).toBe(true);
     expect(holding(fn, HOOK).length).toBeGreaterThan(0);
     expectServerCode(await answers(fn, join(fn, vc.handler), '(r) => m.default.fetch(r)'));
-    // Handed over as plain files: the route's link is gone, and its route leads to the function itself.
-    const { artifact } = await expectHandedOver('vercel');
     expect(artifact.server.entries).toEqual([`${relative(join(output, 'functions'), fn).split('\\').join('/')}/${vc.handler}`]);
     expect(existsSync(join(output, 'functions/api/hello.func'))).toBe(false);
   }, CASE_MS);
