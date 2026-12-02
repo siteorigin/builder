@@ -75,13 +75,13 @@ const ITEM_TYPES: Array<[PropType, string]> = [...TYPES.filter(([t]) => t !== 'l
 export const MAX_ITEM_FIELDS = 20;
 
 /**
- * The types a row can pick from, plus its own type when they leave it out (several choices, set in code). A token
+ * The types a row can pick from, plus its own type when they leave it out (several choices, or a Shopify product or collection, set in code). A token
  * type is offered for each group in `groups` (those the site has tokens of), and for the row's own group.
  */
 export function typeOptions(type: TypeChoice, inList: boolean, groups: ReadonlySet<TokenGroup> = new Set()): Array<[TypeChoice, string]> {
   const tokens = TOKEN_TYPES.filter(([g]) => groups.has(g) || type === `token:${g}`).map(([g, label]): [TypeChoice, string] => [`token:${g}`, label]);
   const types: Array<[TypeChoice, string]> = [...(inList ? ITEM_TYPES : TYPES), ...tokens];
-  return types.some(([t]) => t === type) ? types : [[type, type === 'choices' ? 'Multiple choice' : type], ...types];
+  return types.some(([t]) => t === type) ? types : [[type, type === 'choices' ? 'Multiple choice' : type === 'shopify' ? 'Shopify product or collection' : type], ...types];
 }
 
 let rowSeq = 0;

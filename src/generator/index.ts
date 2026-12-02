@@ -141,11 +141,12 @@ import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerS
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from './embed';
 import { SHOPIFY_LIBRARY } from './shopify-files.generated';
+import { SHOP_ADDRESS_FILE, SHOP_CONNECTION_FILE, shopAddressJs, shopConnectionJs, shopRuntime, usesShop } from './commerce';
 import { storefrontPath } from '@shared/storefront/routes';
 import { customTemplate, TEMPLATE_KINDS, withStorefrontTemplates } from '@engine/storefront-templates';
 import { addStorefront, CART_LOADER, CART_LOADER_FILE, listsStorefront, STOREFRONT_SITEMAP, STOREFRONT_TEXT_PREFIX, storefrontPaths } from './storefront';
 import { CART_CONTENTS_FILE, CART_DRAWER_FILE, CART_ENDPOINT_FILE, CART_PAGE_FILE, CART_TEXT_KEYS, SHOPIFY_CART_CSS, SHOPIFY_CART_FILE, SHOPIFY_CART_JS, cartConfigJs, cartContentsSvelte, cartDrawerSvelte, cartEndpointJs, cartPageSvelte, keepsCartOnServer, sellsOnline } from './shopify-cart';
-import { isShopifyConnection, type ShopifyConnection } from '@shared/shopify/connection';
+import { isShopifyConnection, shopifyBindingProblem, type ShopifyBinding, type ShopifyConnection } from '@shared/shopify/connection';
 import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
 import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
@@ -180,6 +181,8 @@ export interface GenerateOptions {
    * inside it, a page's placements) keeps the author's own Show to edit.
    */
   previewOpen?: string;
+  /** Sample products in the shop components, also in a block drawn outside its section: a pack's thumbnails and a component's isolated preview. */
+  shopSamples?: boolean;
 }
 
 export type FileMap = Map<string, string>;
@@ -686,6 +689,11 @@ export function resolveValue(schema: PropSchema | undefined, value: unknown, ctx
       // A token choice is the token's CSS variable, so a placement follows later edits to the token itself.
       const ref = value && typeof value === 'object' && typeof (value as { token?: unknown }).token === 'string' ? (value as { token: string }).token : schema.default.token;
       return `var(${tokenVar(ref)})`;
+    }
+    case 'shopify': {
+      // Only what a binding holds, and only one of the property's kind: a hand edit's anything else is nothing chosen.
+      const b = value as ShopifyBinding | null | undefined;
+      return b && shopifyBindingProblem(b) === null && b.kind === schema.bindingKind ? { kind: b.kind, connectionId: b.connectionId, id: b.id, handle: b.handle } : null;
     }
     default:
       return value ?? schema.default;
@@ -7277,11 +7285,19 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   }
   // The Shopify Storefront library, as the editor itself runs it, while the site's Shopify connection can be used: a
   // connection a hand edit broke writes none (its diagnostic says so), so nothing can call a store it does not name.
+  // A shop component reads it too (a price's format, a description), so the site has it while it has one.
+  const shop = usesShop(state);
+  if (shop || isShopifyConnection(state.site.shopify)) for (const [name, source] of SHOPIFY_LIBRARY) put(`${SHOPIFY_DIR}/${name}`, () => SHOPIFY_NOTE + source);
+  // The connection itself, for the site's own code: the endpoints Site settings > Shopify installs read it (#3218).
   if (isShopifyConnection(state.site.shopify)) {
-    for (const [name, source] of SHOPIFY_LIBRARY) put(`${SHOPIFY_DIR}/${name}`, () => SHOPIFY_NOTE + source);
-    // The connection itself, for the site's own code: the endpoints Site settings > Shopify installs read it (#3218).
     const connection = state.site.shopify;
     put(SHOPIFY_STORE_FILE, () => shopifyStoreTs(connection));
+  }
+  if (shop) {
+    const samples = opts.shopSamples ? 'alone' : opts.instrument ? 'page' : false;
+    put(`${RUNTIME_DIR}/${SHOP_CONNECTION_FILE}`, () => file(`${SHOP_CONNECTION_FILE}#${samples || 'clean'}`, (s) => shopConnectionJs(s, samples)));
+    put(`${RUNTIME_DIR}/${SHOP_ADDRESS_FILE}`, () => shopAddressJs(!!opts.instrument));
+    for (const [name, source] of shopRuntime(!!opts.instrument)) put(`${RUNTIME_DIR}/${name}`, () => source);
   }
   // The buyer's cart, its drawer and what they show, with the library (see generator/shopify-cart.ts); the layout that
   // makes the cart, and the /cart/ page, are written after them.

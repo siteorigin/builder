@@ -11,7 +11,7 @@ import { isVideoValue } from '@shared/video';
 import { VIDEO_LARGE_BYTES, largeVideoMessage } from '@shared/video-files';
 import { bytesText } from '@shared/performance';
 import { audioValuesIn } from '@shared/audio';
-import type { BackgroundImageValue, ComponentDefinition, GraphNode, ImageValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, StyleTokenRef, StyleValue } from '@shared/types';
+import type { BackgroundImageValue, ComponentDefinition, GraphNode, ImageValue, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleTokenRef, StyleValue } from '@shared/types';
 import { STYLE_PROP_MAP, containerStyleError, isStateStyleProp, isStylePropRef, linkShapeError, stateStyleError, styleBindingProblem, validateStyleValue } from '@shared/styles';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { effectiveItem, followsPage } from '@shared/page-teasers';
@@ -32,6 +32,7 @@ import { normalizeObject, tableCell } from './values';
 import { slotAccepts, slotDecl, slotDeclProblem, slotFill } from './slots';
 import { trackedNestingChecker, type NestingProblem } from './semantic-tags';
 import { requiredDefaults, requiredPlacementProblems, type RequiredProblem } from './required';
+import { fieldsOf } from '@shared/required';
 import { MAX_UI_STATES, acceptedTypes, bindingProblem, bindingSlots, boundSchema, dividerProblem, overlayProblem, repeatFilterProblem, stateActionProblem, stateRefProblem, uiStateProblem } from './schema';
 import { isCarouselTrack } from '@generator/card-links';
 import { apacheRuleMessage, EXCESS_RULES_MESSAGE, excessHostRules, overlongHostRules, overlongRuleMessage, unwrittenApacheRules } from '@generator/host-redirects';
@@ -58,7 +59,7 @@ import { emptyHeadingDiagnostics, pageAccessibilityDiagnostics, paletteContrastD
 import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } from '@shared/site-code';
 import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
 import { STOREFRONT_PAGES } from '@shared/storefront/routes';
-import { isShopifyConnection, shopifyConnectionProblem } from '@shared/shopify/connection';
+import { isShopifyConnection, shopifyBindingProblem, shopifyConnectionProblem, type ShopifyBinding } from '@shared/shopify/connection';
 import { definitionShopifyBindings, placeKey, treeShopifyBindings, unresolvedBindingMessage, unresolvedShopifyBindings } from './shopify-bindings';
 import { verificationProblems } from '@shared/site-verification';
 import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
@@ -635,6 +636,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
           if (problem) out.push({ severity: 'warning', code: 'TABLE_DAMAGED', message: `${label}: part of a table in ${displayName(state, n)} cannot be read (${problem}). Editing the table keeps the rows and columns that can.`, owner, nodeId: n.id });
         }
     }
+    if (n.kind === 'instance') append(out, shopifyBindingDiagnostics(state, n, owner, label));
     if (!seen.has(n.id)) out.push({ severity: 'warning', code: 'NODE_DETACHED', message: `${label}: ${displayName(state, n)} is not attached to the tree.`, owner, nodeId: n.id });
   }
   // References inside literal values
@@ -768,6 +770,31 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
         out.push({ severity: 'warning', code: 'FORM_NO_CHOICES', message: `${label}: the ${formNoun(def)}'s ${what} field has no choices to pick from, so visitors may not be able to send the form. Change which entries it lists, add an extra choice, or add entries to its collection.`, owner, nodeId: n.id, site: `${n.id}|fields|${id}` });
       }
     }
+  }
+  return out;
+}
+
+/**
+ * The Shopify products and collections a placement names (#3220) that a hand edit damaged, or that are of the wrong
+ * kind for their property: each shows nothing. One of a store the site is not connected to is a sound binding, which
+ * coreValidation flags with the rest of the project's (SHOPIFY_BINDING_UNRESOLVED, engine/shopify-bindings.ts).
+ */
+function shopifyBindingDiagnostics(state: ProjectState, n: InstanceNode, owner: OwnerRef, label: string): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  const check = (schema: PropSchema | ScalarPropSchema, v: unknown, site: string) => {
+    if (schema.type !== 'shopify' || v === null || v === undefined || isBinding(v)) return;
+    const named = `“${schema.label}” in ${displayName(state, n)}`;
+    const again = `Choose the ${schema.bindingKind} again in the Inspector.`;
+    const problem = shopifyBindingProblem(v) ?? ((v as ShopifyBinding).kind === schema.bindingKind ? null : `it is a ${(v as ShopifyBinding).kind}, not a ${schema.bindingKind}.`);
+    if (problem) out.push({ severity: 'warning', code: 'SHOPIFY_BINDING_INVALID', message: `${label}: ${named} cannot be used, so it shows nothing: ${problem} ${again}`, owner, nodeId: n.id, site });
+  };
+  for (const [k, schema] of Object.entries(state.components[n.definitionId]?.properties ?? {})) {
+    // What the placement shows: its own value, or the default it follows.
+    const v = Object.hasOwn(n.props, k) ? n.props[k] : schema.default;
+    check(schema, v, `${n.id}|${k}`);
+    if (schema.type === 'list' && !schema.feed && Array.isArray(v))
+      for (const item of v as Array<Record<string, unknown> | null>) for (const [f, field] of fieldsOf(schema)) check(field, item?.[f], `${n.id}|${k}|${String(item?.id)}|${f}`);
+    else if (schema.type === 'object' && v && typeof v === 'object' && !isBinding(v)) for (const [f, field] of fieldsOf(schema)) check(field, (v as Record<string, unknown>)[f], `${n.id}|${k}|${f}`);
   }
   return out;
 }

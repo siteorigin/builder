@@ -13,6 +13,7 @@
  * - icon: no icon name.
  * - choices: no choices.
  * - token: no token named.
+ * - shopify: no product or collection chosen.
  * - list: no items. Its items' own required fields are checked on every item, whether the list is required or not.
  * - table: no rows.
  * - object: every field empty. Its own required fields are checked on their own, whether the object is required or not.
@@ -62,6 +63,8 @@ export function isEmptyPropValue(schema: PropSchema, v: unknown): boolean {
       return !Array.isArray(v) || !v.length;
     case 'token':
       return typeof v !== 'object' || blank((v as { token?: unknown }).token);
+    case 'shopify':
+      return typeof v !== 'object' || blank((v as { id?: unknown }).id);
     case 'list':
       return !Array.isArray(v) || !v.length;
     case 'table':
@@ -94,6 +97,8 @@ export function requiredHint(schema: PropSchema): string {
       return 'it needs one of its options other than none';
     case 'choices':
       return 'it needs at least one choice';
+    case 'shopify':
+      return `it needs a ${schema.bindingKind} from the Shopify store`;
     case 'list':
       return `it needs at least one ${schema.itemLabel.toLowerCase()}`;
     case 'table':

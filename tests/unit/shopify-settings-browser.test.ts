@@ -228,7 +228,7 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await mount(state);
     await expect.poll(() => page.getByText('Chosen from another store (1)').count()).toBe(1);
     // Two pages of the store's products: the second asked for with the first's cursor.
-    await page.evaluate(`window.answers['project.shopifyCatalogue'] = (req) => req.after === 'page-1' ? { ok: true, connectionId: 'shop-live1', choices: [{ id: 'gid://shopify/Product/9001', handle: 'soy-candle', title: 'Soy Candle' }], after: null } : { ok: true, connectionId: 'shop-live1', choices: [{ id: 'gid://shopify/Product/9000', handle: 'beeswax-candle', title: 'Beeswax Candle' }], after: 'page-1' }`);
+    await page.evaluate(`window.answers['project.shopifyCatalogue'] = (req) => req.after === 'page-1' ? { ok: true, connectionId: 'shop-live1', items: [{ id: 'gid://shopify/Product/9001', handle: 'soy-candle', title: 'Soy Candle' }], cursor: null } : { ok: true, connectionId: 'shop-live1', items: [{ id: 'gid://shopify/Product/9000', handle: 'beeswax-candle', title: 'Beeswax Candle' }], cursor: 'page-1' }`);
     await answer('project.shopifyRemap', { ok: true, revision: 3 });
     await button('Choose again').click();
     expect(await page.getByRole('textbox', { name: 'Search the store’s products' }).inputValue()).toBe('deep orange soy candle');
@@ -241,14 +241,14 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await button('Soy Candle').click();
     await expect.poll(() => calls('project.shopifyRemap')).toEqual([[{ connectionId: 'shop-live1', place: { owner: at.owner, nodeId: node.id, path: ['props', 'featured'] }, from, id: 'gid://shopify/Product/9001' }, 'w1']]);
     expect(await calls('project.shopifyCatalogue')).toEqual([
-      [{ kind: 'product', query: 'deep orange soy candle' }, 'w1'],
-      [{ kind: 'product', query: 'deep orange soy candle', after: 'page-1' }, 'w1']
+      [{ kind: 'product', search: 'deep orange soy candle' }, 'w1'],
+      [{ kind: 'product', search: 'deep orange soy candle', after: 'page-1' }, 'w1']
     ]);
     // Words changed since: the results go, so a choice is never made from a search for other words.
     await page.getByRole('textbox', { name: 'Search the store’s products' }).fill('apron');
     expect(await button('Soy Candle').count()).toBe(0);
     // A search answered from another store (the site switched meanwhile) offers nothing to choose.
-    await answer('project.shopifyCatalogue', { ok: true, connectionId: 'shop-other', choices: [{ id: 'gid://shopify/Product/1', handle: 'apron', title: 'Apron' }], after: null });
+    await answer('project.shopifyCatalogue', { ok: true, connectionId: 'shop-other', items: [{ id: 'gid://shopify/Product/1', handle: 'apron', title: 'Apron' }], cursor: null });
     await button('Search').click();
     await expect.poll(() => page.getByText('The site’s store changed meanwhile. Search again.').count()).toBe(1);
     expect(await button('Apron').count()).toBe(0);

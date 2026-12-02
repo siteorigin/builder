@@ -66,7 +66,7 @@ describe('Component showcase starter', () => {
   const blocksPage = () => {
     const s = createStarterState('showcase', 'Showcase', false, 'foundation');
     const blocks = Object.values(s.pages).find((p) => p.title === 'Blocks')!;
-    const blockIds = FOUNDATION.components.filter((c) => c.insertAs === 'element').map((c) => c.componentId);
+    const blockIds = FOUNDATION.components.filter((c) => c.insertAs === 'element' && c.category !== 'commerce').map((c) => c.componentId);
     return { s, blocks, roots: blocks.rootIds.map((id) => blocks.nodes[id]), blockIds };
   };
 
@@ -84,6 +84,19 @@ describe('Component showcase starter', () => {
     expect(roots.map((n) => n.kind === 'instance' && s.components[n.definitionId].componentId)).toEqual(['layout.section', 'layout.split']);
     const inSlots = roots.flatMap((n) => (n.kind === 'instance' ? Object.values(n.slots ?? {}).flat() : []));
     expect(inSlots.map((id) => s.components[(blocks.nodes[id] as InstanceNode).definitionId].componentId).sort()).toEqual([...blockIds].sort());
+  });
+
+  it('puts the shop’s blocks inside the shop sections they work in', () => {
+    const s = createStarterState('showcase', 'Showcase', false, 'foundation');
+    const shop = Object.values(s.pages).find((p) => p.title === 'Pricing')!;
+    const inside = (id: string) => {
+      const node = shop.rootIds.map((r) => shop.nodes[r] as InstanceNode).find((n) => s.components[n.definitionId].componentId === id)!;
+      return { variants: node.variants, slots: Object.fromEntries(Object.entries(node.slots ?? {}).map(([k, ids]) => [k, ids.map((n) => s.components[(shop.nodes[n] as InstanceNode).definitionId].componentId)])) };
+    };
+    expect(inside('shop.product-grid').slots).toEqual({ filters: ['shop.collection-filters'] });
+    expect(inside('shop.product-details')).toEqual({ variants: { content: 'blocks' }, slots: { gallery: ['shop.product-gallery'], details: ['shop.variant-selector', 'shop.price', 'shop.purchase'] } });
+    // No block stands outside a section.
+    expect(shop.rootIds.every((r) => s.components[(shop.nodes[r] as InstanceNode).definitionId].insertAs !== 'element')).toBe(true);
   });
 
   it('links every page from the header and footer, and gives the post lists something to show', () => {
@@ -228,5 +241,7 @@ describe('Component showcase starter', () => {
     expect(kind('logos.strip')).toBe('proof');
     expect(kind('contact.form')).toBe('contact');
     expect(kind('media.gallery')).toBe('media');
+    expect(kind('shop.product-grid')).toBe('pricing');
+    expect(kind('shop.price')).toBe('pricing');
   });
 });

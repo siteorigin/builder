@@ -16,7 +16,7 @@ import { validateOperation, type ApplyResult, type EditBatch, type EditOperation
 import { formRoutingReview } from '@engine/form-routing';
 import { handoverPublicationOf } from '@shared/handover-note';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
-import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
+import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
@@ -250,6 +250,8 @@ import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, endpointDigests, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
 import { envValueWarning } from './project/env-value-warning';
 import { changeEndpointVariable, LocalEnvReferenceError, localEnvOverride, publicEnvAlias, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, readLocalEnvValues, readPublicEnvValues, type EnvChange } from './project/endpoint-env';
+import { listShopifyCatalogue } from './shopify-catalogue';
+import { sameValue } from '@shared/same';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envLinkProblem, envNameProblem, envValueProblem, isPublicEnvName, type EndpointEnvironment, type EndpointVariableChange, type PublicEnvResult } from '@shared/endpoint-env';
@@ -263,7 +265,7 @@ import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, re
 import { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
 import { BRIEF_FILE } from '@shared/brief';
 import { TASKS_FILE } from '@shared/tasks';
-import { failureCheck, isShopifyOp, SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV, shopifyDeliveryStop, type ShopifyChange, type ShopifyCheck, type ShopifyChoice, type ShopifyEndpointsChange, type ShopifySaved, type ShopifyStatus, type ShopifyTestOutcome } from '@shared/shopify-setup';
+import { failureCheck, isShopifyOp, SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV, shopifyDeliveryStop, type ShopifyChange, type ShopifyCheck, type ShopifyEndpointsChange, type ShopifySaved, type ShopifyStatus, type ShopifyTestOutcome } from '@shared/shopify-setup';
 import { isShopifyConnection, type ShopifyConnection } from '@shared/shopify/connection';
 import { createStorefrontClient } from '@shared/shopify/client';
 import { isShopifyGid } from '@shared/shopify/gid';
@@ -6685,29 +6687,39 @@ export class Controller {
     return { ok: true, demoAllowed: false };
   }
 
-  /** A page of the connected store's products or collections, to choose one from by name, with the connection read. */
-  async shopifyCatalogue(request: unknown, opening: unknown): Promise<{ ok: true; connectionId: string; choices: ShopifyChoice[]; after: string | null } | { ok: false; message: string }> {
+  /** The store listings under way, by the ID each was asked for with: each is in shopifyRuns too, so it ends with its project. */
+  private shopifyListings = new Map<string, AbortController>();
+
+  /**
+   * A page of the open project's own Shopify store's products or collections, to choose one from by name (the
+   * Inspector's picker, #3220, and Site settings > Shopify's, #3218), read with the connection the project holds. Its
+   * answer is given only while the project, and its connection, are still the ones it was asked of. `id` names it to stop.
+   */
+  async shopifyCatalogue(request: unknown, opening: unknown, id?: unknown): Promise<ShopifyCatalogueResult> {
     const at = this.shopifySession(opening);
     if ('message' in at) return { ok: false, message: at.message };
-    const connection = at.s.state.site.shopify;
-    if (!isShopifyConnection(connection)) return { ok: false, message: 'The site is not connected to a Shopify store.' };
-    const r = (request && typeof request === 'object' ? request : {}) as { kind?: unknown; query?: unknown; after?: unknown };
-    if (r.kind !== 'product' && r.kind !== 'collection') return { ok: false, message: 'Choose products or collections.' };
-    const query = typeof r.query === 'string' && r.query.trim() ? r.query.trim().slice(0, 100) : undefined;
-    const after = typeof r.after === 'string' && r.after && r.after.length <= 512 ? r.after : undefined;
-    const abort = new AbortController();
-    this.shopifyRuns.add(abort);
+    const s = at.s;
+    const connection = s.state.site.shopify;
+    if (!isShopifyConnection(connection)) return { ok: false, message: 'The site is not connected to a Shopify store. Connect one first.' };
+    const job = new AbortController();
+    const named = typeof id === 'string' && id ? id : newId('shopify');
+    this.shopifyListings.get(named)?.abort();
+    this.shopifyListings.set(named, job);
+    this.shopifyRuns.add(job);
     try {
-      const client = createStorefrontClient(connection);
-      const page = r.kind === 'product' ? await client.listProducts({ first: 20, query, after, signal: abort.signal }) : await client.listCollections({ first: 20, query, after, signal: abort.signal });
-      if (!this.stillOpen(at.s, opening)) return { ok: false, message: 'No project is open.' };
-      return { ok: true, connectionId: connection.connectionId, choices: page.nodes.map((n) => ({ id: n.id, handle: n.handle, title: n.title })), after: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null };
-    } catch (e) {
-      const kind = e instanceof StorefrontError ? e.kind : 'unknown';
-      return { ok: false, message: failureCheck(kind, connection.mode)?.message ?? 'The store could not be read.' };
+      const answer = await listShopifyCatalogue(connection, request, { signal: job.signal });
+      if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the store answered.', stopped: true };
+      if (!sameValue(s.state.site.shopify, connection)) return { ok: false, message: 'The site’s store connection changed before the store answered. Try again.' };
+      return answer;
     } finally {
-      this.shopifyRuns.delete(abort);
+      this.shopifyRuns.delete(job);
+      if (this.shopifyListings.get(named) === job) this.shopifyListings.delete(named);
     }
+  }
+
+  /** Call off the store's listing asked for with `id`. */
+  stopShopifyCatalogue(id: unknown) {
+    if (typeof id === 'string') this.shopifyListings.get(id)?.abort();
   }
 
   /**

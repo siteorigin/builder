@@ -100,6 +100,8 @@ describe('word forms in Insert (#1360)', () => {
     const ranked = (items: ReturnType<typeof item>[], q: string) => searchItems(items, q).map((it) => it.name);
     // Listed worst first, so panel order alone would give the reverse.
     expect(ranked([item('Rates', 'a price list'), item('All pricing options'), item('Pricing: seasonal'), item('Pricing'), item('Price card')], 'price')).toEqual(['Price card', 'Pricing', 'Pricing: seasonal', 'All pricing options', 'Rates']);
+    // Another form counts in any word of the search, not only its first.
+    expect(ranked([item('Featured product price'), item('Product Pricing Grid')], 'product price')).toEqual(['Product Pricing Grid', 'Featured product price']);
     // A project's own component, listed first, does not displace the section named for the search.
     expect(ranked([item('Pricing plans comparison'), item('Pricing comparison')], 'price comparison')).toEqual(['Pricing comparison', 'Pricing plans comparison']);
   });

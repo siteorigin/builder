@@ -151,7 +151,7 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec): Comp
   const module = generateIsolatedInstance(shown, PREVIEW_MODULE, node, previewCtx(def.id), pageId);
   // The preview's icons are the project's and those its sample values name, in place of the library's own.
   const icons = `${RUNTIME_DIR}/icons.js`;
-  const library = libraryFiles(shown, { instrument: true, previewOpen: def.id }, previewMaker(shown));
+  const library = libraryFiles(shown, { instrument: true, previewOpen: def.id, shopSamples: true }, previewMaker(shown));
   // Tokens, base styles and fonts are the project's own; page styles belong to pages.
   const unused = (path: string) => path === icons || path.startsWith(`${FONTS_DIR}/`) || (path.startsWith(`${STYLES_DIR}/`) && path !== PREVIEW_COMPONENT_STYLES);
   const code = new Set(Object.values(shown.components).flatMap((d) => (d.kind === 'code' ? [defFile(d)] : [])));
