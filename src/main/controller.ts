@@ -16,7 +16,7 @@ import { validateOperation, type ApplyResult, type EditBatch, type EditOperation
 import { formRoutingReview } from '@engine/form-routing';
 import { handoverPublicationOf } from '@shared/handover-note';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
-import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
+import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
@@ -250,6 +250,9 @@ import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, endpointDigests, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
 import { envValueWarning } from './project/env-value-warning';
 import { changeEndpointVariable, LocalEnvReferenceError, localEnvOverride, publicEnvAlias, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, readPublicEnvValues, type EnvChange } from './project/endpoint-env';
+import { listShopifyCatalogue } from './shopify-catalogue';
+import { isShopifyConnection } from '@shared/shopify/connection';
+import { sameValue } from '@shared/same';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envLinkProblem, envNameProblem, envValueProblem, isPublicEnvName, type EndpointEnvironment, type EndpointVariableChange, type PublicEnvResult } from '@shared/endpoint-env';
@@ -6697,6 +6700,36 @@ export class Controller {
     else this.endpointRequest?.abort();
   }
 
+  /** The store listings under way, by the ID each was asked for with. */
+  private shopifyListings = new Map<string, AbortController>();
+
+  /**
+   * A page of the open project's own Shopify store's products or collections (#3220), read with the connection the
+   * project holds. Its answer is given only while the project, and its connection, are still the ones it was asked of.
+   */
+  async shopifyCatalogue(req: unknown, opening: unknown, id?: unknown): Promise<ShopifyCatalogueResult> {
+    const s = this.session;
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'No project is open.' };
+    const connection = s.state.site.shopify;
+    if (!isShopifyConnection(connection)) return { ok: false, message: 'The site is not connected to a Shopify store. Connect one first.' };
+    const job = new AbortController();
+    const named = typeof id === 'string' && id ? id : newId('shopify');
+    this.shopifyListings.get(named)?.abort();
+    this.shopifyListings.set(named, job);
+    try {
+      const answer = await listShopifyCatalogue(connection, req, { signal: job.signal });
+      if (this.session !== s || opening !== this.workspaceKey) return { ok: false, message: 'The project was closed before the store answered.', stopped: true };
+      if (!sameValue(s.state.site.shopify, connection)) return { ok: false, message: 'The site’s store connection changed before the store answered. Try again.' };
+      return answer;
+    } finally {
+      if (this.shopifyListings.get(named) === job) this.shopifyListings.delete(named);
+    }
+  }
+
+  stopShopifyCatalogue(id: unknown) {
+    if (typeof id === 'string') this.shopifyListings.get(id)?.abort();
+  }
+
   /** The endpoints' environment variables: names, and whether each has a local value. Never a value. */
   async endpointEnvironment(opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
     const at = await this.endpointsSession(opening);
@@ -12539,6 +12572,8 @@ export class Controller {
     // A test request to the project's endpoints is the project's too.
     this.endpointRequest?.abort();
     for (const job of this.endpointRequestsNamed.values()) job.abort();
+    // So is a listing of its store.
+    for (const job of this.shopifyListings.values()) job.abort();
   }
 
   /** A file the author saved from the app outside the project (a generated chat file, #1926): it can be revealed. */

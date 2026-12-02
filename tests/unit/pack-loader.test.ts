@@ -365,6 +365,12 @@ describe('loading a theme pack release', () => {
     ['a token property without its group (issue #96)', (d) => edit(d, (m) => {
       (m.components[2].properties as Record<string, unknown>).accent = { type: 'token', label: 'Accent', default: { token: 'color.brand' } };
     }), /the token property "accent" has no token group/],
+    ['a Shopify property that names neither products nor collections (#3220)', (d) => edit(d, (m) => {
+      (m.components[2].properties as Record<string, unknown>).item = { type: 'shopify', label: 'Item', default: null };
+    }), /the Shopify property "item" names neither products nor collections, or has a default/],
+    ['a Shopify property with one store’s product as its default (#3220)', (d) => edit(d, (m) => {
+      (m.components[2].properties as Record<string, unknown>).item = { type: 'shopify', label: 'Item', bindingKind: 'product', default: { kind: 'product', connectionId: 'demo', id: 'gid://shopify/Product/1', handle: 'x' } };
+    }), /the Shopify property "item" names neither products nor collections, or has a default/],
     ['a slot limit that is not a whole number (issue #96)', (d) => edit(d, (m) => {
       const def = m.components.find((c) => c.slots)!;
       (def.slots![Object.keys(def.slots!)[0]] as { max?: unknown }).max = -1;

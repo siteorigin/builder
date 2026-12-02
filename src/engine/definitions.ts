@@ -7,7 +7,7 @@ import type { Collection, ComponentDefinition, Comparison, EntryBinding, GraphNo
 import { slotDecl, slotDeclProblem, slotFill } from './slots';
 import { propBindingName, propBindingSchema } from '@shared/bindings';
 import { isCalendarDate } from '@shared/dates';
-import { repeatProp, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, TEXT_TAGS, conditionRef, isBinding, isBindingRef, isEntryBinding, isEntryListLoop, isStateRef, slotChildren } from '@shared/types';
+import { repeatProp, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, TEXT_TAGS, conditionRef, isBinding, isBindingRef, isEntryBinding, isEntryListLoop, isStateRef, sameValueType, slotChildren } from '@shared/types';
 import { rowFieldSchema } from '@shared/collection-rows';
 import { loopMembers, loopScope, type RowScope } from './collection-sources';
 import { formDestinationLookup } from './form-destinations';
@@ -229,8 +229,8 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
   }
   // Changing the type of a property that has content keeps that content only where the conversion is lossless.
   const lossless: Record<string, string[]> = { string: ['richtext', 'enum', 'number'], richtext: ['string'], enum: ['string'], number: ['string'] };
-  // A token property that takes another group is as much a change of type: no value of the old group fits it.
-  const retyped = prev && (prev.type !== schema.type || (prev.type === 'token' && schema.type === 'token' && prev.tokenGroup !== schema.tokenGroup));
+  // A token property that takes another group (or a Shopify property another kind) is as much a change of type: no value of the old one fits it.
+  const retyped = prev && !sameValueType(prev, schema);
   const carried = movedTokenFields(prev, schema);
   // List items carry IDs, and each placement needs its own, as a new placement gets them. A property that starts
   // holding items now gives every placement without a value its own copy of the default items, so no two share an
@@ -258,7 +258,7 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
       // Bound straight through from an enclosing component: both ends must keep the same type.
       const parent = owner.kind === 'component' ? state.components[owner.id] : undefined;
       const from = parent ? boundSchema(parent, node.id, v) : undefined;
-      if (from && (from.type !== schema.type || (from.type === 'token' && schema.type === 'token' && from.tokenGroup !== schema.tokenGroup)))
+      if (from && !sameValueType(from, schema))
         fail(`"${parent!.name}" passes its ${typeName(from)} property to "${name}". Change both together, or unbind it there first.`);
       // What arrives through the binding must never be empty where the property now requires a value.
       const source = from ?? bindingSource(state, owner, node, v, schema);
@@ -301,11 +301,11 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
   def.properties[name] = schema;
 }
 
-/** A property's type as a message names it: a token property takes one group's tokens and no other. */
-const typeName = (schema: PropSchema | ScalarPropSchema) => (schema.type === 'token' ? `${schema.tokenGroup} token` : schema.type);
+/** A property's type as a message names it: a token property takes one group's tokens and no other, a Shopify one products or collections. */
+const typeName = (schema: PropSchema | ScalarPropSchema) => (schema.type === 'token' ? `${schema.tokenGroup} token` : schema.type === 'shopify' ? `Shopify ${schema.bindingKind}` : schema.type);
 
 /**
- * Carries a placement's list items or object through a change of a field to or from a token, or to another token group:
+ * Carries a placement's list items or object through a change of a field to or from a token or a Shopify product or collection, or to another token group or kind:
  * no value of the old field fits the new one, so a value still at what it started with (the object's own default for
  * the field, else the field's) takes the new start. Anything else is left for the new schema to refuse: a new item's
  * ID does not say which starting item it came from.
@@ -316,9 +316,9 @@ function movedTokenFields(prev: PropSchema | undefined, schema: PropSchema): (v:
   const next = schema as ListProp | ObjectProp;
   const moves = Object.entries(next.fields).flatMap(([field, now]) => {
     const was = own(prev.fields, field);
-    if (!was || (was.type !== 'token' && now.type !== 'token')) return [];
-    const same = was.type === 'token' && now.type === 'token' ? was.tokenGroup === now.tokenGroup : was.type === now.type;
-    return same ? [] : [{ field, was, now }];
+    const bare = (s: ScalarPropSchema) => s.type === 'token' || s.type === 'shopify';
+    if (!was || (!bare(was) && !bare(now))) return [];
+    return sameValueType(was, now) ? [] : [{ field, was, now }];
   });
   if (!moves.length) return kept;
   const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && !isBinding(v);
@@ -446,6 +446,8 @@ export function orderProperties(state: ProjectState, op: Op<'component.orderProp
 export function setPropDefault(state: ProjectState, op: Op<'component.setPropDefault'>): OpResult {
   const def = projectDef(state, op.definitionId);
   const schema = own(def.properties, op.prop) ?? fail(`"${def.name}" has no property "${op.prop}".`);
+  // A design never starts with one store's product (normalizePropSchema): each placement chooses its own.
+  if (schema.type === 'shopify' && op.value !== null) fail(`${def.name} → ${schema.label}: its default must be null, since each placement chooses its own ${schema.bindingKind}.`);
   // An object's default can change one field at a time; the fields left out keep theirs.
   (schema as { default: unknown }).default = normalizeProp(schema, op.value, state, `${def.name} → ${schema.label}`, schema.type === 'object' ? schema.default : undefined);
   return {};

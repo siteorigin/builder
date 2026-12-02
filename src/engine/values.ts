@@ -16,6 +16,7 @@ import { ASSET_ICON_PREFIX, assetIconProblem, parseAssetIcon } from '@shared/ass
 import { normalizeTable, TABLE_LIMITS, type CellReader } from './table';
 import { declaredTokens } from './tokens';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
+import { shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';
 import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from '@shared/required';
 
 const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.hasOwn(rec, key) ? rec[key] : undefined);
@@ -640,7 +641,23 @@ function scalarValue(schema: ScalarPropSchema, v: unknown, state: ProjectState, 
       return normalizeChoices(v, label, stored);
     case 'token':
       return normalizeTokenRef(schema.tokenGroup, v, state, label, stored);
+    case 'shopify':
+      return normalizeShopifyBinding(schema.bindingKind, v, label);
   }
+}
+
+/**
+ * A Shopify property's value: a product or collection of the kind it takes, or null for none. Only its form is checked:
+ * one that names a store the site is not (or no longer) connected to is kept for its author to choose again, and the
+ * project reports it (engine/validate.ts).
+ */
+export function normalizeShopifyBinding(kind: ShopifyBinding['kind'], v: unknown, label: string): ShopifyBinding | null {
+  if (v === null || v === undefined) return null;
+  const problem = shopifyBindingProblem(v);
+  if (problem) fail(`${label}: expected a Shopify ${kind} chosen from the store, or null for none, but ${problem}`);
+  const b = v as ShopifyBinding;
+  if (b.kind !== kind) fail(`${label}: expected a Shopify ${kind}, not a ${b.kind}.`);
+  return { kind: b.kind, connectionId: b.connectionId, id: b.id, handle: b.handle } as ShopifyBinding;
 }
 
 /**

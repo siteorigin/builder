@@ -20,6 +20,7 @@ import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewS
 import type { PreviewControlRequest, PreviewControlResult } from './preview-control';
 import type { ComponentThumb } from './component-thumbs';
 import type { ProjectChange } from './project-feed';
+import type { ShopifyBinding } from './shopify/connection';
 import type { ThemePack } from '@catalogue/pack';
 import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library';
 import type { FontCoverage } from './font-scripts';
@@ -48,6 +49,20 @@ export interface InspectLayoutOptions {
    */
   scheme?: PaletteScheme;
 }
+
+/** What the Inspector's picker asks of the project's Shopify store: never an address, a token or a query of its own. */
+export interface ShopifyCatalogueRequest {
+  kind: ShopifyBinding['kind'];
+  /** Words of the title, or none for everything. */
+  search?: string;
+  /** Where the page starts: the last one's `cursor`. */
+  after?: string | null;
+}
+
+export type ShopifyCatalogueResult =
+  /** `connectionId` is the store it came from; `cursor` is where the next page starts, or null for the last. */
+  | { ok: true; connectionId: string; items: Array<{ id: string; handle: string; title: string }>; cursor: string | null }
+  | { ok: false; message: string; /** The asker called it off. */ stopped?: true };
 
 export interface RecentProject {
   dir: string;
@@ -2487,6 +2502,13 @@ export interface BuilderApi {
     sendEndpointRequest(req: EndpointRequest, opening: string, id?: string): Promise<EndpointResponse>;
     /** Call off the test request under way: only the one sent with `id`, when given (#3056). */
     stopEndpointRequest(id?: string): Promise<void>;
+    /**
+     * A page of the open project's own Shopify store's products or collections, for the Inspector's picker (#3220):
+     * the connection is the project's, never the caller's. `id` names it to stop.
+     */
+    shopifyCatalogue(req: ShopifyCatalogueRequest, opening: string, id?: string): Promise<ShopifyCatalogueResult>;
+    /** Call off the store's listing asked for with `id`. */
+    stopShopifyCatalogue(id: string): Promise<void>;
     /** The endpoints' environment variables: their names and whether each has a local value in .env, never a value. */
     endpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Declare a variable or take it away, and set or remove its local value; the preview starts again after a change. */

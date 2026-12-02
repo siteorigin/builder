@@ -1124,6 +1124,8 @@ function registerIpc() {
   handle('project:publicEnv', (opening: unknown) => controller.publicEnv(opening));
   handle('project:sendEndpointRequest', (req: unknown, opening: unknown, id: unknown) => controller.sendEndpointRequest(req, opening, id));
   handle('project:stopEndpointRequest', (id: unknown) => controller.stopEndpointRequest(id));
+  handle('project:shopifyCatalogue', (req: unknown, opening: unknown, id: unknown) => controller.shopifyCatalogue(req, opening, id));
+  handle('project:stopShopifyCatalogue', (id: unknown) => controller.stopShopifyCatalogue(id));
   handle('project:endpointEnvironment', (opening: unknown) => controller.endpointEnvironment(opening));
   handle('project:changeEndpointVariable', (change: unknown, opening: unknown) => controller.changeEndpointVariable(change, opening));
   handle('project:reloadEndpointEnvironment', (opening: unknown) => controller.reloadEndpointEnvironment(opening));

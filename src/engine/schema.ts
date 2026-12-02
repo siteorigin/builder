@@ -16,7 +16,7 @@ import { declaredTokens } from './tokens';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
 
-const PROP_TYPES = ['string', 'richtext', 'number', 'boolean', 'enum', 'link', 'image', 'video', 'audio', 'icon', 'choices', 'token', 'list', 'table', 'object'] as const;
+const PROP_TYPES = ['string', 'richtext', 'number', 'boolean', 'enum', 'link', 'image', 'video', 'audio', 'icon', 'choices', 'token', 'shopify', 'list', 'table', 'object'] as const;
 /** The property types a live session's Copy Editor may be allowed to change (see engine/copy-editor.ts). */
 const COPY_EDITABLE_TYPES: readonly string[] = ['string', 'richtext', 'image'];
 /** Token groups a token property can choose from. A text style is several values at once, so no style can bind one. */
@@ -224,6 +224,13 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
       out.default = { token: first.id };
       break;
     }
+    case 'shopify':
+      if (r.bindingKind !== 'product' && r.bindingKind !== 'collection') fail(`${label}: bindingKind must be product or collection.`);
+      // A design never starts with one store's product: each placement chooses its own.
+      if (r.default !== undefined && r.default !== null) fail(`${label}: its default must be null, since each placement chooses its own ${r.bindingKind}.`);
+      out.bindingKind = r.bindingKind;
+      out.default = null;
+      break;
     case 'object': {
       out.fields = fieldSchemas(r.fields, state, name, label, 'an object');
       out.default = {};
@@ -268,6 +275,8 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
   }
   const schema = out as unknown as PropSchema;
   if (schema.type === 'list' && schema.feed) return schema;
+  // Nothing chosen is a Shopify property's only default, also while it is required (each placement is then asked for one).
+  if (schema.type === 'shopify') return schema;
   const value = r.default === undefined ? (schema.type === 'list' && schema.min ? Array.from({ length: schema.min }, () => ({})) : schema.default) : r.default;
   (schema as { default: unknown }).default = normalizeProp(schema, value, state, `${label} default`);
   return schema;
@@ -498,13 +507,15 @@ export function bindingProblem(state: ProjectState, site: Pick<BindingSite, 'nod
     }
   }
   // A whole object or token passed on to a nested component must mean the same there: the same fields, the same group.
-  if (field === 'prop' && node.kind === 'instance' && (schema.type === 'object' || schema.type === 'token')) {
+  if (field === 'prop' && node.kind === 'instance' && (schema.type === 'object' || schema.type === 'token' || schema.type === 'shopify')) {
     const nested = state.components[node.definitionId];
     const to = nested && site.prop !== undefined && Object.hasOwn(nested.properties, site.prop) ? nested.properties[site.prop] : undefined;
     if (to?.type === 'object' && schema.type === 'object' && fieldShape(to) !== fieldShape(schema))
       return `passes "${schema.label}" to "${to.label}" of "${nested!.name}", whose fields differ (${fieldShape(to) || 'none'}).`;
     if (to?.type === 'token' && schema.type === 'token' && to.tokenGroup !== schema.tokenGroup)
       return `passes the ${schema.tokenGroup} token "${schema.label}" to "${to.label}" of "${nested!.name}", which takes a ${to.tokenGroup} token.`;
+    if (to?.type === 'shopify' && schema.type === 'shopify' && to.bindingKind !== schema.bindingKind)
+      return `passes the Shopify ${schema.bindingKind} "${schema.label}" to "${to.label}" of "${nested!.name}", which takes a ${to.bindingKind}.`;
   }
   // A required property of the nested component must never receive an empty value, on any placement.
   if (field === 'prop' && node.kind === 'instance') {
@@ -522,6 +533,8 @@ export function bindingProblem(state: ProjectState, site: Pick<BindingSite, 'nod
         const from = Object.hasOwn(schema.fields, k) ? schema.fields[k] : undefined;
         if (f.type === 'token' && from && (from.type !== 'token' || from.tokenGroup !== f.tokenGroup))
           return `passes "${schema.label}" to "${to.label}" of "${nested!.name}", whose "${k}" takes ${f.tokenGroup} tokens, not ${from.type === 'token' ? `${from.tokenGroup} tokens` : `a ${from.type}`}.`;
+        if (f.type === 'shopify' && from && (from.type !== 'shopify' || from.bindingKind !== f.bindingKind))
+          return `passes "${schema.label}" to "${to.label}" of "${nested!.name}", whose "${k}" takes a Shopify ${f.bindingKind}, not a ${from.type === 'shopify' ? from.bindingKind : from.type}.`;
         // A recording reaches code as its address and download name (#1945): only an audio field takes one, and an
         // audio field takes nothing else.
         if (from && (f.type === 'audio') !== (from.type === 'audio')) {
@@ -576,8 +589,8 @@ const fieldShape = (o: { fields: Record<string, ScalarPropSchema> }) =>
     .sort()
     .map((k) => {
       const f = o.fields[k];
-      // A choice's options and a token's group are part of what the field can hold.
-      const detail = f.type === 'token' ? `(${f.tokenGroup})` : f.type === 'enum' ? JSON.stringify((Array.isArray(f.options) ? f.options : []).map((x) => x?.value).sort()) : '';
+      // A choice's options and a token's group (or a Shopify property's kind) are part of what the field can hold.
+      const detail = f.type === 'token' ? `(${f.tokenGroup})` : f.type === 'shopify' ? `(${f.bindingKind})` : f.type === 'enum' ? JSON.stringify((Array.isArray(f.options) ? f.options : []).map((x) => x?.value).sort()) : '';
       return `${k}:${f.type}${detail}`;
     })
     .join(', ');

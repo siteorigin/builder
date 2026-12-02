@@ -141,7 +141,8 @@ import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerS
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from './embed';
 import { SHOPIFY_LIBRARY } from './shopify-files.generated';
-import { isShopifyConnection } from '@shared/shopify/connection';
+import { SHOP_ADDRESS_FILE, SHOP_CONNECTION_FILE, shopAddressJs, shopConnectionJs, shopRuntime, usesShop } from './commerce';
+import { isShopifyConnection, shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';
 import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
 import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
@@ -176,6 +177,8 @@ export interface GenerateOptions {
    * inside it, a page's placements) keeps the author's own Show to edit.
    */
   previewOpen?: string;
+  /** Sample products in the shop components without the editor's instrumentation: a pack's thumbnails, which read no store. */
+  shopSamples?: boolean;
 }
 
 export type FileMap = Map<string, string>;
@@ -657,6 +660,11 @@ export function resolveValue(schema: PropSchema | undefined, value: unknown, ctx
       // A token choice is the token's CSS variable, so a placement follows later edits to the token itself.
       const ref = value && typeof value === 'object' && typeof (value as { token?: unknown }).token === 'string' ? (value as { token: string }).token : schema.default.token;
       return `var(${tokenVar(ref)})`;
+    }
+    case 'shopify': {
+      // Only what a binding holds, and only one of the property's kind: a hand edit's anything else is nothing chosen.
+      const b = value as ShopifyBinding | null | undefined;
+      return b && shopifyBindingProblem(b) === null && b.kind === schema.bindingKind ? { kind: b.kind, connectionId: b.connectionId, id: b.id, handle: b.handle } : null;
     }
     default:
       return value ?? schema.default;
@@ -7195,7 +7203,15 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   }
   // The Shopify Storefront library, as the editor itself runs it, while the site's Shopify connection can be used: a
   // connection a hand edit broke writes none (its diagnostic says so), so nothing can call a store it does not name.
-  if (isShopifyConnection(state.site.shopify)) for (const [name, source] of SHOPIFY_LIBRARY) put(`${SHOPIFY_DIR}/${name}`, () => SHOPIFY_NOTE + source);
+  // A shop component reads it too (a price's format, a description), so the site has it while it has one.
+  const shop = usesShop(state);
+  if (shop || isShopifyConnection(state.site.shopify)) for (const [name, source] of SHOPIFY_LIBRARY) put(`${SHOPIFY_DIR}/${name}`, () => SHOPIFY_NOTE + source);
+  if (shop) {
+    const samples = !!opts.instrument || !!opts.shopSamples;
+    put(`${RUNTIME_DIR}/${SHOP_CONNECTION_FILE}`, () => file(`${SHOP_CONNECTION_FILE}${samples ? '#samples' : ''}`, (s) => shopConnectionJs(s, samples)));
+    put(`${RUNTIME_DIR}/${SHOP_ADDRESS_FILE}`, () => shopAddressJs(!!opts.instrument));
+    for (const [name, source] of shopRuntime(!!opts.instrument)) put(`${RUNTIME_DIR}/${name}`, () => source);
+  }
   // The entrance observer, while a page of the site can show an entrance (see generator/appear.ts); the layout that
   // starts it is written after it. Like search, asked of the plain state: it decides only whether the file exists.
   if (appearPlumbing(state)) put(`${RUNTIME_DIR}/${APPEAR_FILE}`, () => appearJs(!!opts.instrument));

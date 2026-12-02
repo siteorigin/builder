@@ -55,6 +55,7 @@ import { openPost, selectPage } from '../lib/actions';
 import { placedFeedRows, resolveRef, sampleQuery } from '../lib/model';
 import { groupFields, listItemImage, listRowTitle, type PropGroup } from '@shared/fields';
 import type { TableEdit } from '@engine/table';
+import { ShopifyBindingField } from './ShopifyBindingField';
 import { TableEditor } from './TableEditor';
 import { menuGroups, menuRoom, shownUnder } from '@engine/tree';
 import { suppliedDescription } from '@engine/sample-content';
@@ -2380,6 +2381,8 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
       return <IconPicker id={id} describedBy={describedBy} value={String(value ?? schema.default)} onChange={onChange} label={label ?? schema.label} />;
     case 'choices':
       return <ChoicesEditor schema={schema} value={value} onChange={onChange} label={label} />;
+    case 'shopify':
+      return <ShopifyBindingField schema={schema} value={value} onChange={onChange} state={state} label={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} everywhere={everywhere} />;
     case 'token': {
       // The site's tokens of the property's group, by name. One a theme switch took away stays shown until changed.
       const ref = value && typeof value === 'object' ? (value as { token?: unknown }).token : undefined;

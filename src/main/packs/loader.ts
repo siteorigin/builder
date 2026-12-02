@@ -305,7 +305,7 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
     // A pack has no library of its own: a background image would name a picture no project it installs into has.
     if (def.kind === 'managed' && designHasMedia(def)) refuse(`${where} sets a background image, which can only name a picture in a project's own library.`);
     for (const [name, p] of Object.entries(def.properties)) {
-      const prop = p as { type: string; fields?: unknown; default?: unknown; options?: unknown; tokenGroup?: unknown; sampleDefault?: unknown; feed?: unknown };
+      const prop = p as { type: string; fields?: unknown; default?: unknown; options?: unknown; tokenGroup?: unknown; bindingKind?: unknown; sampleDefault?: unknown; feed?: unknown };
       // A computed list fills itself from a feed this version has: a collection's entries.
       if (prop.type === 'list' && prop.feed !== undefined && !(LIST_FEEDS as readonly unknown[]).includes(prop.feed))
         refuse(`${where}: the list property "${name}" fills itself from ${JSON.stringify(prop.feed)?.slice(0, 40)}, which this app does not have. A computed list's feed is ${LIST_FEEDS.map((f) => `"${f}"`).join(' or ')}.`);
@@ -318,10 +318,13 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
       const tokenOk = (t: { tokenGroup?: unknown; default?: unknown }) => typeof t.tokenGroup === 'string' && isRecord(t.default) && typeof (t.default as { token?: unknown }).token === 'string';
       if (prop.type === 'object' && (!isRecord(prop.fields) || !Object.keys(prop.fields as object).length || !isRecord(prop.default))) refuse(`${where}: the object property "${name}" has no fields or no default.`);
       if (prop.type === 'token' && !tokenOk(prop)) refuse(`${where}: the token property "${name}" has no token group or no default token.`);
+      // A Shopify property says what it takes, and starts with nothing: a pack knows no project's store.
+      const shopifyOk = (t: { bindingKind?: unknown; default?: unknown }) => (t.bindingKind === 'product' || t.bindingKind === 'collection') && t.default === null;
+      if (prop.type === 'shopify' && !shopifyOk(prop)) refuse(`${where}: the Shopify property "${name}" names neither products nor collections, or has a default.`);
       if ((prop.type === 'object' || prop.type === 'list') && isRecord(prop.fields))
         for (const [f, field] of Object.entries(prop.fields as Record<string, unknown>)) {
           const r = field as { type?: unknown; default?: unknown; tokenGroup?: unknown };
-          if (!isRecord(field) || typeof r.type !== 'string' || r.default === undefined || (r.type === 'token' && !tokenOk(r))) refuse(`${where}: the field "${f}" of "${name}" has no type or no default.`);
+          if (!isRecord(field) || typeof r.type !== 'string' || r.default === undefined || (r.type === 'token' && !tokenOk(r)) || (r.type === 'shopify' && !shopifyOk(r))) refuse(`${where}: the field "${f}" of "${name}" has no type or no default.`);
           if (r.type === 'enum' && !Array.isArray((field as { options?: unknown }).options)) refuse(`${where}: the choice field "${f}" of "${name}" has no options.`);
           const fieldSample = sampleDefaultProblem(field as { type?: unknown; sampleDefault?: unknown }, true);
           if (fieldSample) refuse(`${where}: the field "${f}" of "${name}" is marked wrongly: ${fieldSample}.`);

@@ -3,7 +3,7 @@
  * and every value has a concrete type, so the same schema works for native tool calling and for
  * grammar-constrained decoding on a local model.
  */
-import type { ComponentDefinition, PropSchema, ScalarPropSchema } from '@shared/types';
+import type { ComponentDefinition, PropSchema, ScalarPropSchema, ShopifyBindingProp } from '@shared/types';
 import { teaserFields } from '@shared/page-teasers';
 import { MAX_CHOICES } from '@engine/values';
 import { TABLE_LIMITS } from '@engine/table';
@@ -101,6 +101,8 @@ function compactScalarType(s: ScalarPropSchema): JsonSchema {
   switch (s.type) {
     case 'choices':
       return choicesSchema();
+    case 'shopify':
+      return shopifySchema(s);
     case 'number':
       return { type: 'number', ...(s.min !== undefined ? { minimum: s.min } : {}), ...(s.max !== undefined ? { maximum: s.max } : {}) };
     case 'boolean':
@@ -152,7 +154,20 @@ function scalarType(s: ScalarPropSchema): JsonSchema {
       );
     case 'token':
       return { type: 'string', maxLength: 80, description: `${description}. The ID of one of the site's ${s.tokenGroup} tokens, such as ${TOKEN_EXAMPLES[s.tokenGroup] ?? `${s.tokenGroup}.name`}.` };
+    case 'shopify':
+      return { ...shopifySchema(s), description: `${description}. The Shopify ${s.bindingKind} it shows, copied exactly as another placement on this site holds it. Never make one up: the author chooses it in the Inspector.` };
   }
+}
+
+/** A Shopify product or collection as a placement holds it, or null for none unless one is required. */
+function shopifySchema(s: ShopifyBindingProp): JsonSchema {
+  const text = (maxLength: number): JsonSchema => ({ type: 'string', maxLength });
+  return {
+    type: s.required ? 'object' : ['object', 'null'],
+    properties: { kind: { type: 'string', enum: [s.bindingKind] }, connectionId: text(64), id: text(300), handle: text(255) },
+    required: ['kind', 'connectionId', 'id', 'handle'],
+    additionalProperties: false
+  };
 }
 
 /** A token ID of each group, as an example in a token property's description. */

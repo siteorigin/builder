@@ -9,5 +9,8 @@ export * from './connection';
 export * from './gid';
 export * from './money';
 export * from './operations';
+export * from './variants';
+export * from './browse';
+export * from './description';
 export * from './transport';
 export * from './client';

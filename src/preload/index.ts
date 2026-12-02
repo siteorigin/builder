@@ -118,6 +118,8 @@ const api: BuilderApi = {
     publicEnv: invoke('project:publicEnv'),
     sendEndpointRequest: invoke('project:sendEndpointRequest'),
     stopEndpointRequest: invoke('project:stopEndpointRequest'),
+    shopifyCatalogue: invoke('project:shopifyCatalogue'),
+    stopShopifyCatalogue: invoke('project:stopShopifyCatalogue'),
     endpointEnvironment: invoke('project:endpointEnvironment'),
     changeEndpointVariable: invoke('project:changeEndpointVariable'),
     reloadEndpointEnvironment: invoke('project:reloadEndpointEnvironment'),

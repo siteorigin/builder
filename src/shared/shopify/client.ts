@@ -31,8 +31,10 @@ import {
   type PredictiveSearchResults,
   type Product,
   type ProductFilter,
+  type ProductPurchase,
   type ProductSortKey,
   type ProductSummary,
+  type ProductVariant,
   type SearchResults,
   type SearchSortKey,
   type SelectedOption
@@ -62,6 +64,18 @@ export interface StorefrontClient {
   listProducts(opts?: PageOptions & { sortKey?: ProductSortKey; reverse?: boolean; query?: string }): Promise<Page<ProductSummary>>;
   /** A product, or null when the store has none by that handle or ID (or it is not for sale on this channel). */
   getProduct(lookup: Lookup & RequestOptions & { selectedOptions?: SelectedOption[] }): Promise<Product | null>;
+  /**
+   * The variant one exact combination of options makes (a value for every option), however many the product has: null
+   * when the product has no such combination, and 'no-product' when the store has no such product. A sold-out variant
+   * is returned, `availableForSale` false.
+   */
+  getProductVariant(opts: RequestOptions & { id: string; selectedOptions: SelectedOption[] }): Promise<ProductVariant | null | 'no-product'>;
+  /** A product's first two variants, for a Quick add; null when the store has no such product. */
+  getProductPurchase(opts: RequestOptions & { id: string }): Promise<ProductPurchase | null>;
+  /** Products by their IDs, in that order; null where the store has none (or it is not for sale on this channel). At most 250. */
+  getProductsById(ids: string[], opts?: RequestOptions): Promise<Array<ProductSummary | null>>;
+  /** Collections by their IDs, the same way. */
+  getCollectionsById(ids: string[], opts?: RequestOptions): Promise<Array<CollectionSummary | null>>;
   listCollections(opts?: PageOptions & { sortKey?: CollectionSortKey; reverse?: boolean; query?: string }): Promise<Page<CollectionSummary>>;
   /** A collection with a page of its products, or null when the store has none by that handle or ID. */
   getCollection(lookup: Lookup & PageOptions & { sortKey?: CollectionProductSortKey; reverse?: boolean; filters?: ProductFilter[] }): Promise<Collection | null>;
@@ -124,6 +138,15 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
     transport<T>({ document: DOCUMENTS[name], variables: variables({ ...vars, ...(name === 'getCheckoutUrl' ? {} : context) }), mutation: MUTATIONS.has(name), signal: opts.signal });
   const mutate = async (name: OperationName, field: string, vars: Record<string, unknown>, opts?: RequestOptions) => cartResult((await run<Record<string, unknown>>(name, vars, opts))[field]);
 
+  /** What each ID names, in the order asked: a resource of another type answers with no fields, and counts as none. */
+  const byId = async <T extends { id: string }>(name: OperationName, ids: string[], opts?: RequestOptions): Promise<Array<T | null>> => {
+    if (!ids.length) return [];
+    if (ids.length > MAX_PAGE) throw new RangeError(`At most ${MAX_PAGE} at a time.`);
+    const { nodes } = await run<{ nodes: Array<T | null> }>(name, { ids }, opts);
+    const found = new Map((nodes ?? []).flatMap((n) => (n && typeof n.id === 'string' ? [[n.id, n] as const] : [])));
+    return ids.map((id) => found.get(id) ?? null);
+  };
+
   return {
     async listProducts(opts = {}) {
       const data = await run<{ products: Page<ProductSummary> }>('listProducts', { first: pageSize(opts.first), after: opts.after ?? undefined, sortKey: opts.sortKey, reverse: opts.reverse, query: opts.query }, opts);
@@ -133,6 +156,15 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
       const data = await run<{ product: Product | null }>('getProduct', { ...lookupVariables(lookup), selectedOptions: lookup.selectedOptions }, lookup);
       return data.product ?? null;
     },
+    async getProductVariant(opts) {
+      const data = await run<{ product: { variantBySelectedOptions: ProductVariant | null } | null }>('getProductVariant', { id: opts.id, selectedOptions: opts.selectedOptions }, opts);
+      return data.product ? (data.product.variantBySelectedOptions ?? null) : 'no-product';
+    },
+    async getProductPurchase(opts) {
+      return (await run<{ product: ProductPurchase | null }>('getProductPurchase', { id: opts.id }, opts)).product ?? null;
+    },
+    getProductsById: (ids, opts) => byId<ProductSummary>('getProductsById', ids, opts),
+    getCollectionsById: (ids, opts) => byId<CollectionSummary>('getCollectionsById', ids, opts),
     async listCollections(opts = {}) {
       const data = await run<{ collections: Page<CollectionSummary> }>('listCollections', { first: pageSize(opts.first), after: opts.after ?? undefined, sortKey: opts.sortKey, reverse: opts.reverse, query: opts.query }, opts);
       return data.collections;
