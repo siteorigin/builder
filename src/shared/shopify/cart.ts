@@ -737,8 +737,10 @@ export function cartController(opts: CartControllerOptions) {
       if (!command) return Promise.resolve(INVALID);
       if (state.checkingOut) return Promise.resolve(CHECKING_OUT);
       return queue(async () => {
+        // A move no longer wanted is dropped before anything is read or said of it.
+        if (still && !still()) return { ok: true, warnings: [] };
         // A cart that could not be read may be one to move: it is read first, and nothing is kept while it cannot be.
-        if ((!state.ready || state.stale) && !(await reread())) return failed('failed');
+        if ((!state.ready || state.stale) && !(await reread())) return still && !still() ? { ok: true, warnings: [] } : failed('failed');
         if (still && !still()) return { ok: true, warnings: [] };
         const before = state.cart;
         if (!before || before.countryCode === countryCode) {

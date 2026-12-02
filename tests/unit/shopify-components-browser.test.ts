@@ -305,7 +305,10 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       await page.getByRole('button', { name: 'Show more' }).click();
       await expect.poll(titles).toEqual(['Candle 1', 'Candle 2', 'Candle 3', 'Candle 4']);
       expect(new URL(page.url()).searchParams.get('candles.show')).toBe('4');
-      // The longer list is kept as the list the address names: nothing asked for it again.
+      // The longer list is kept as the list the address names: nothing asked for it again, once the grid has settled.
+      await expect.poll(() => page.locator('[aria-busy="true"]').count()).toBe(0);
+      await settled(page);
+      await settled(page);
       expect(asked.filter((a) => a.op === 'GetCollection').map((a) => a.v.first)).toEqual([2, 2]);
       // A product and back: the address brings the same products, in one request.
       const address = page.url();

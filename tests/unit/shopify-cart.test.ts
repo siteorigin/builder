@@ -643,6 +643,13 @@ describe('the buyer’s market (#3223)', () => {
     expect((await again.changeCountry('GB', moved)).ok).toBe(false);
     expect(moved).toHaveBeenCalledTimes(1);
     expect([...first.shop.carts.values()][0].country).toBe('CA');
+    // A move no longer wanted by its turn is dropped, not said to have failed, whether or not the cart can be read.
+    const later = cartController({ run, checkout: 'live' });
+    first.shop.fault('getCart', { kind: 'throttled', commit: false });
+    first.shop.calls.length = 0;
+    expect(await later.changeCountry('GB', moved, () => false)).toEqual({ ok: true, warnings: [] });
+    expect(first.shop.calls).toEqual([]);
+    expect(moved).toHaveBeenCalledTimes(1);
   });
 });
 

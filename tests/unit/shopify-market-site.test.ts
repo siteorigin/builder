@@ -265,13 +265,14 @@ describe('a website with a server', () => {
 });
 
 describe('a static website', () => {
-  type Ask = { page: (kind: string, e: unknown) => Promise<{ storefront: { product: { title: string; priceRange: { minVariantPrice: { currencyCode: string } } } } | null; foreign?: boolean }> };
+  type Answer = { product: { title: string; priceRange: { minVariantPrice: { currencyCode: string } } } };
+  type Ask = { page: (kind: string, e: unknown) => Promise<{ storefront: Answer | null; foreign?: boolean }>; ask: (kind: string, o: unknown) => Promise<Answer | null> };
   const s = site();
   const cookie = marketCookieName(s);
 
   /** ask.js in a visitor's browser that arrived at `arrived`, a page the build made, with the buyer's market in its cookie. */
-  async function browser(arrived: string, market: string | null, search = '') {
-    const prelude = `globalThis.document = { cookie: ${JSON.stringify(market ? `theme=dark; ${cookie}=${market}` : 'theme=dark')}, querySelector: () => ({}) };\nglobalThis.location = { pathname: ${JSON.stringify(arrived)}, search: ${JSON.stringify(search)} };\n`;
+  async function browser(arrived: string, market: string | null) {
+    const prelude = `globalThis.document = { cookie: ${JSON.stringify(market ? `theme=dark; ${cookie}=${market}` : 'theme=dark')}, querySelector: () => ({}) };\nglobalThis.location = { pathname: ${JSON.stringify(arrived)} };\n`;
     return built<Ask>(s, `${STOREFRONT_DIR}/ask.js`, { '$app/env': 'export const building = false;', '@sveltejs/kit': KIT }, { prelude });
   }
   const load = (ask: Ask, path: string) => {
@@ -297,21 +298,18 @@ describe('a static website', () => {
     expect(sent.map((x) => x.variables.country)).toEqual(['US', 'CA', 'CA']);
   });
 
-  it('asks again in the buyer’s market for a page the build found nothing for, and calls that answer theirs', async () => {
+  it('starts a page the build found nothing for as its HTML does, then lets it ask in the buyer’s market, never calling it not found', async () => {
     const ask = await browser('/products/candle/', 'CA-FR');
     // The site's own market does not sell it; Canada does.
-    const sent = storefront({ missing: { US: ['candle'] } });
+    const sent = storefront({ missing: { US: ['candle'], CA: ['gone'] } });
     const first = await load(ask, '/products/candle/');
-    expect(first.data.storefront?.product.priceRange.minVariantPrice.currencyCode).toBe('CAD');
-    expect(first.data.foreign).toBe(false);
+    expect(first.data).toEqual({ storefront: null });
+    // StorefrontPage's \`again\`, once the page has started: asked in the buyer's market.
+    const again = (await ask.ask('product', { handle: 'candle', url: new URL('https://harbour-lane.example/products/candle/'), fetch: globalThis.fetch }))!;
+    expect(again.product.priceRange.minVariantPrice.currencyCode).toBe('CAD');
     expect(sent.map((x) => x.variables.country)).toEqual(['US', 'CA']);
-  });
-
-  it('asks in the buyer’s market at once on a page the build did not make (one with a query)', async () => {
-    const ask = await browser('/shop/', 'CA-FR', '?after=abc');
-    const sent = storefront();
-    await load(ask, '/products/candle/');
-    expect(sent.map((x) => x.variables.country)).toEqual(['CA']);
+    // A later page the store has no such product for is not found.
+    await expect(load(ask, '/products/gone/')).rejects.toMatchObject({ status: 404 });
   });
 
   it('asks in the site’s own market for a buyer who chose none, never calling its first page another market’s', async () => {

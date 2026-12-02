@@ -227,11 +227,8 @@ const LISTED = import.meta.env.SSR && typeof __SO_CATALOG__ !== 'undefined' ? __
  */
 export const replayed = !building && typeof document !== 'undefined' && !!document.querySelector('script[data-sveltekit-fetched]');
 
-/**
- * The page the visitor arrived at, which the build made in the site's own market. One with a query (a later page of a
- * list, a search) was not built: it asks in the buyer's market at once.
- */
-let arrived = replayed && !location.search ? location.pathname : null;
+/** The page the visitor arrived at, which the build made in the site's own market. */
+let arrived = replayed ? location.pathname : null;
 
 /** The market a page asks in: the site's own while it is built, else the buyer's when they chose one (runtime/shopify-market.svelte.js). */
 const marketNow = () => (building || typeof document === 'undefined' ? CONNECTION.market : (marketFromCookies(document.cookie, MARKET_COOKIE) ?? CONNECTION.market));
@@ -268,15 +265,12 @@ export async function page(kind, { params, url, fetch, depends }) {
 	const market = replay ? CONNECTION.market : buyer;
 	const storefront = await ask(kind, { ...about, market }).catch(() => undefined);
 	if (storefront === undefined) return { storefront: null, failed: true };
-	// A page built while the store had no such product replays that answer: only the store's word now, in the buyer's
-	// market (which may sell what the site's own does not), is the last one.
-	const again = storefront === null && replayed;
-	const now = again ? await ask(kind, { handle: params.handle, url, market: buyer }).catch(() => undefined) : storefront;
-	if (now === undefined) return { storefront: null, failed: true };
-	if (now === null) error(404, 'Not found');
+	// A page built while the store had no such product starts as its HTML does; once it has started it asks again, in the
+	// buyer's market (which may sell what the site's own does not), and the store's word then is the last one.
+	if (storefront === null && replay) return { storefront: null };
+	if (storefront === null) error(404, 'Not found');
 	// Whether what this page shows first is another market's than the buyer's: never left on screen should asking again fail.
-	const shownIn = again ? buyer : market;
-	return { storefront: now, foreign: shownIn !== buyer && !sameMarket(shownIn, buyer) };
+	return { storefront, foreign: replay && market !== buyer && !sameMarket(market, buyer) };
 }
 `;
 

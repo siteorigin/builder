@@ -136,9 +136,12 @@ export function provideShopifyMarket(config, cart) {
 		} else await invalidate(MARKET_DEPENDENCY);
 	}
 
-	/** The store's countries and languages, named in the market now. */
+	/** The store's countries and languages, named in the market now. An answer a later question has replaced is dropped. */
+	let asking = 0;
 	async function load() {
+		const mine = ++asking;
 		const asked = market.active ? marketText(market.active) : '';
+		const current = () => mine === asking && asked === (market.active ? marketText(market.active) : '');
 		const known = kept(localizationKey, asked);
 		if (known) {
 			localization = known;
@@ -150,7 +153,7 @@ export function provideShopifyMarket(config, cart) {
 				const response = await fetch(config.endpoint, { credentials: 'same-origin', cache: 'no-store', signal: stop?.signal });
 				answer = response.ok ? localizationOf((await response.json())?.localization) : null;
 			} else answer = await createStorefrontClient(config.connection, { market: market.active ?? undefined }).getLocalization({ signal: stop?.signal });
-			if (!localizationOf(answer) || stop?.signal.aborted) return;
+			if (!localizationOf(answer) || stop?.signal.aborted || !current()) return;
 			localization = answer;
 			try {
 				sessionStorage.setItem(localizationKey, JSON.stringify({ asked, at: Date.now(), localization: answer }));
@@ -184,8 +187,16 @@ export function provideShopifyMarket(config, cart) {
 	 * the pages asked again. Says whether it moved; a cart Shopify would not move keeps the market as it was, and the cart
 	 * says why. \`still\` (for a move nobody asked for) drops it once the buyer has chosen another meanwhile.
 	 */
-	async function choose(wanted, still) {
-		if (guest) return false;
+	let turn = Promise.resolve();
+	function choose(wanted, still) {
+		// One at a time, each deciding what to do once the one before it is done: the last choice is the one kept.
+		const run = turn.then(() => chooseNow(wanted, still));
+		turn = run.catch(() => {});
+		return run;
+	}
+
+	async function chooseNow(wanted, still) {
+		if (guest || (still && !still())) return false;
 		const next = localization ? marketWithin(localization, wanted, config.fallback) : wanted;
 		const was = market.active;
 		const there = !cart?.state?.cart || cart.state.cart.countryCode === next?.country;
@@ -197,6 +208,7 @@ export function provideShopifyMarket(config, cart) {
 			keep(next);
 			moved = true;
 		};
+		const noticeBefore = cart?.state?.notice;
 		try {
 			const outcome = cart ? await cart.changeCountry(next.country, move, still) : (!still || still()) && (move(), { ok: true });
 			if (!outcome?.ok) {
@@ -207,7 +219,7 @@ export function provideShopifyMarket(config, cart) {
 			// The cart's lines, in the new language; its prices came with the move. What the move took out or repriced is
 			// shown at once, before another change can say something else.
 			const notice = cart?.state?.notice;
-			if (notice?.kind === 'market' && (notice.unavailable.length || notice.repriced.length)) cart.show();
+			if (notice !== noticeBefore && notice?.kind === 'market' && (notice.unavailable.length || notice.repriced.length)) cart.show();
 			if (cart && was?.language !== next.language) cart.refresh();
 			await reload();
 			await load();
@@ -225,7 +237,7 @@ export function provideShopifyMarket(config, cart) {
 	 * longer: they are moved to the closest one it does, the site's own first.
 	 */
 	function repair() {
-		if (!chosen || !localization || busy) return;
+		if (!chosen || !localization) return;
 		const offered = marketWithin(localization, chosen, config.fallback);
 		if (!sameMarket(offered, chosen)) choose(offered, stillIn(chosen));
 	}
@@ -248,7 +260,8 @@ export function provideShopifyMarket(config, cart) {
 		},
 		/** Whether the store offers the buyer a choice of country or language. */
 		get offered() {
-			return !guest && offersMarkets(localization);
+			// A buyer in a market the store no longer sells in is shown the one it does, even when it is the only one.
+			return !guest && !!localization && (offersMarkets(localization) || (!!chosen && !sameMarket(marketWithin(localization, chosen, config.fallback), chosen)));
 		},
 		/** A move is on its way. */
 		get busy() {
