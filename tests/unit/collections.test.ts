@@ -522,6 +522,9 @@ describe('collections', () => {
     expect(() => normalizeLink({ ...soil, term: 'soil' }, s, 'Link')).toThrow(/\{ taxonomy, id \}/);
     expect(() => normalizeLink('collection:nothing/categories/soil', s, 'Link')).toThrow(/collection "nothing" does not exist/);
     expect(() => normalizeLink('collection:posts/categories/', s, 'Link')).toThrow(/collection:<ID>\/<grouping>\/<term>/);
+    expect(() => normalizeLink('collection:posts/categories/ ', s, 'Link')).toThrow(/collection:<ID>\/<grouping>\/<term>/);
+    // The index by its address is still the index.
+    expect(normalizeLink('/blog/', s, 'Link')).toEqual({ type: 'collection', target: 'posts' });
     // By the archive's address too, as a browser copies it.
     expect(normalizeLink('/blog/category/soil/', s, 'Link')).toEqual(soil);
     expect(normalizeLink('/blog/tag/tools', s, 'Link')).toEqual(tools);
@@ -530,8 +533,10 @@ describe('collections', () => {
     const issues: Array<{ field: string; message: string }> = [];
     const ctaOf = (state: ProjectState) => (state.site.shell.header.nodes[header.id] as InstanceNode).props.ctaLink;
     const checked = checkProps(s.components[header.definitionId], { ctaLink: '/blog/category/soil/' }, s, 'props', issues);
-    expect([checked.props.ctaLink, checked.deferred, issues]).toEqual(['/blog/category/soil/', [], []]);
-    expect(ctaOf(run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: checked.props.ctaLink }))).toEqual(soil);
+    expect([checked.props.ctaLink, checked.deferred, issues]).toEqual([soil, [], []]);
+    // Written without its slashes, as a model may, it is the same archive.
+    expect(checkProps(s.components[header.definitionId], { ctaLink: 'blog/tag/tools' }, s, 'props', issues).props.ctaLink).toEqual(tools);
+    expect(issues).toEqual([]);
     s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: soil });
     expect(ctaOf(s)).toEqual(soil);
     expect(validateState(s).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
