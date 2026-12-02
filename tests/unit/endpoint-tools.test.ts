@@ -514,8 +514,12 @@ describe('the endpoint tools’ host', () => {
     // A later name joins the ones declared before.
     expect(await h.declare(['SITE_TOKEN'])).toMatchObject({ ok: true, declared: ['SITE_TOKEN'] });
     expect(JSON.parse(readFileSync(join(dir, ENV_NAMES_FILE), 'utf8'))).toEqual(['CRM_URL', 'CRM_KEY', 'SITE_TOKEN']);
-    expect(await h.declare(['PUBLIC_KEY'])).toMatchObject({ ok: false });
-    expect(h.changes()).toEqual(['Declared the CRM_URL variable', 'Declared the CRM_KEY variable', 'Declared the SITE_TOKEN variable']);
+    expect(await h.declare(['VITE_KEY'])).toMatchObject({ ok: false });
+    // A public one too (#3041), for $app/env/public.
+    expect(await h.declare(['PUBLIC_MAP_KEY'])).toMatchObject({ ok: true, declared: ['PUBLIC_MAP_KEY'] });
+    expect(JSON.parse(readFileSync(join(dir, ENV_NAMES_FILE), 'utf8'))).toEqual(['CRM_URL', 'CRM_KEY', 'SITE_TOKEN', 'PUBLIC_MAP_KEY']);
+    expect(readFileSync(join(dir, ENV_DECLARATIONS_FILE), 'utf8')).toContain("public: name.startsWith('PUBLIC_')");
+    expect(h.changes()).toEqual(['Declared the CRM_URL variable', 'Declared the CRM_KEY variable', 'Declared the SITE_TOKEN variable', 'Declared the PUBLIC_MAP_KEY variable']);
     const own = await host();
     put(own.dir, ENV_DECLARATIONS_FILE, '// mine\n');
     expect(await own.h.declare(['API_TOKEN'])).toMatchObject({ ok: true, environment: { declarations: 'own' } });

@@ -217,20 +217,21 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     }
     await fit(1640, { publish });
     const state = page!.getByTestId('publish-state');
-    expect(await state.innerText()).toMatch(/^Changes not published\n.*2025 · Cloudflare$/);
+    expect(await state.innerText()).toMatch(/^Edits waiting\n.*2025 · Cloudflare$/);
     expect(await state.getAttribute('title')).toBeNull();
-    expect(await state.getAttribute('aria-label')).toContain('Changes not published. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on ');
-    expect((await hoverTip(page!, state)).name).toContain('Changes not published. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on ');
+    expect(await state.getAttribute('aria-label')).toContain('Edits waiting. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on ');
+    expect((await hoverTip(page!, state)).name).toContain('Edits waiting. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on ');
     if (macFonts) {
       const words = TOOLBAR_FULL_MIN.local + TOOLBAR_PUBLISH_STATE_ROOM.local;
       await fit(words, { publish });
-      expect(await page!.getByTestId('publish-state').innerText()).toContain('Changes not published');
+      expect(await page!.getByTestId('publish-state').innerText()).toContain('Edits waiting');
+      // Below that, its short word alone: never a bare icon.
       await fit(words - 1, { publish });
-      expect(await page!.getByTestId('publish-state').innerText()).toBe('');
+      expect(await page!.getByTestId('publish-state').innerText()).toBe('Edits');
     }
     await fit(1280, { publish });
-    expect(await page!.getByTestId('publish-state').innerText()).toBe('');
-    expect(await page!.getByTestId('publish-state').getAttribute('aria-label')).toContain('Changes not published. Cloudflare:');
+    expect(await page!.getByTestId('publish-state').innerText()).toBe('Edits');
+    expect(await page!.getByTestId('publish-state').getAttribute('aria-label')).toContain('Edits waiting. Cloudflare:');
     expect(await page!.getByRole('button', { name: 'Publish', exact: true }).count()).toBe(1);
     await fit(1640);
     expect(await page!.getByTestId('publish-state').count()).toBe(0);

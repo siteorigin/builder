@@ -216,6 +216,9 @@ describe.skipIf(!browserInstalled)('a post’s category boxes while other saves 
   });
 
   it('says why beside the box when the project’s copy never arrives in time', async () => {
+    // A timer may come a little before the clock reaches its time (a delay is whole milliseconds; a busy runner): the
+    // wait for the copy then ends just short of the deadline, and is still the end of trying.
+    await page.evaluate(`(() => { const set = window.setTimeout; window.setTimeout = (f, ms, ...rest) => set(f, ms > 1000 ? ms - 20 : ms, ...rest); })()`);
     await mount();
     await so((s) => ((s.main.hold = true), s.elsewhere('Spring classes, booking now')));
     await box('News').check();

@@ -390,7 +390,7 @@ function shown(v: unknown, rows = false): string {
   if (v && typeof v === 'object' && '$image' in v) return String((v as { $image?: { url?: unknown } }).$image?.url ?? '');
   // A list field's rows: each by its cells' words and pictures.
   if (rows && Array.isArray(v) && v.length)
-    return `${v.map((r) => (r && typeof r === 'object' ? Object.entries(r).flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)])).join(', ') : shown(r))).join(' · ')} (${v.length} ${v.length === 1 ? 'row' : 'rows'})`;
+    return `${v.map((r) => (r && typeof r === 'object' ? Object.entries(r).flatMap(([k, c]) => (k === 'id' || isEmpty(c) ? [] : [shown(c)])).join(', ') || 'Empty' : shown(r))).join(' · ')} (${v.length} ${v.length === 1 ? 'row' : 'rows'})`;
   if (Array.isArray(v)) return v.length && typeof v[0] === 'object' ? `${richWords(v)} (formatted, ${v.length} ${v.length === 1 ? 'block' : 'blocks'})` : v.join(', ');
   return JSON.stringify(v);
 }
@@ -548,7 +548,7 @@ function ListMapping({ uid, name, field, mapping, onChange }: { uid: string; nam
         <input id={`${uid}-map-values-${name}`} className="input" placeholder="Not read" value={path} onChange={(e) => onChange({ ...mapping, [`values.${name}`]: e.target.value })} />
       </Field>
       {input(`rowId.${name}`, `Each ${field.itemLabel || 'row'}’s key`, 'Not read', 'Keeps a row’s ID when the source edits or moves it.')}
-      {cells.map(([cell, c]) => input(`cells.${name}.${cell}`, `${field.itemLabel || 'Row'} › ${c?.label || cell}`, 'Not read'))}
+      {cells.map(([cell, c], i) => input(`cells.${name}.${cell}`, `${field.itemLabel || 'Row'} › ${c?.label || cell}`, 'Not read', i === 0 ? 'Where it is in each item, such as name, or . for the item itself in a list of words or numbers.' : undefined))}
     </div>
   );
 }

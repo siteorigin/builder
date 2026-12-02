@@ -479,6 +479,8 @@ export interface HostingSmokeCheck {
 export interface HostingSmoke {
   status: 'passed' | 'failed' | 'interrupted';
   checks: HostingSmokeCheck[];
+  /** What the site was expected to answer when checked: its holding page (`unavailable`) or its password (`locked`). */
+  expect?: 'unavailable' | 'locked';
 }
 
 /**

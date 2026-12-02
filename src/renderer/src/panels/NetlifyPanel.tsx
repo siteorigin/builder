@@ -489,7 +489,8 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
           )
         }
       >
-        {connected && (
+        {/* Not while another account is being added: Cancel beside the form is the way out of that. */}
+        {connected && !who.adding && (
           <button type="button" className="btn btn-ghost" aria-disabled={off || undefined} onClick={() => void disconnect()}>
             {working === 'disconnect' ? (method === 'oauth' ? 'Signing out…' : 'Disconnecting…') : disconnectLabel(method)}
           </button>
