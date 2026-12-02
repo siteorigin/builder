@@ -524,7 +524,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
         }
       >
         {connected && (
-          <button type="button" className="btn btn-sm btn-ghost" aria-disabled={!canDisconnect || undefined} onClick={() => void disconnect()}>
+          <button type="button" className="btn btn-ghost" aria-disabled={!canDisconnect || undefined} onClick={() => void disconnect()}>
             {disconnectLabel(method)}
           </button>
         )}
@@ -643,7 +643,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
               </p>
               <div className="host-connect-links">
                 <HostLink url={CLOUDFLARE_TOKEN_URL}>Open API tokens in Cloudflare</HostLink>
-                <button type="button" className="btn btn-sm btn-ghost" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && void list()}>
+                <button type="button" className="btn btn-ghost" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && void list()}>
                   <RefreshCw size={13} aria-hidden /> Refresh
                 </button>
               </div>
@@ -652,7 +652,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
             // Read once on connecting: one that failed keeps the way to read them again beside what it said.
             problem && !busy ? (
               <div className="host-panel-actions">
-                <button type="button" className="btn btn-sm" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && void list()}>
+                <button type="button" className="btn" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && void list()}>
                   <RefreshCw size={13} aria-hidden /> Try again
                 </button>
               </div>

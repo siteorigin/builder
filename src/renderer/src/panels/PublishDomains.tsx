@@ -626,7 +626,7 @@ function ManagedDnsChoices({ name, host, www, attached, settings, disabled, onUs
               {host} says which record to add for {www} at your registrar. Then set up forwarding there from {name} to https://{www}, so visitors who type {name} arrive there.
             </span>
             <span className="publish-domain-choice-actions">
-              <button type="button" className="btn btn-sm btn-primary" aria-disabled={disabled || undefined} onClick={() => !disabled && onUseWww(www)}>
+              <button type="button" className="btn btn-primary" aria-disabled={disabled || undefined} onClick={() => !disabled && onUseWww(www)}>
                 Use {www}
               </button>
             </span>
@@ -642,7 +642,7 @@ function ManagedDnsChoices({ name, host, www, attached, settings, disabled, onUs
             <span>Before you change nameservers, check that {host} copied your email records (MX, SPF, DKIM and DMARC). Any it missed stop email to {name} from arriving.</span>
           </span>
           <span className="publish-domain-choice-actions">
-            <button type="button" className="btn btn-sm" onClick={() => void api.app.openExternal(settings)}>
+            <button type="button" className="btn" onClick={() => void api.app.openExternal(settings)}>
               Open {host} dashboard <ExternalLink size={12} aria-hidden />
             </button>
           </span>
@@ -714,7 +714,7 @@ function DomainRow({
         {writable && (
           <button
             type="button"
-            className="btn btn-sm btn-ghost btn-danger publish-domain-remove"
+            className="btn btn-ghost btn-danger publish-domain-remove"
             data-testid="publish-domain-remove"
             aria-label={`Remove ${domain.name}`}
             aria-disabled={removeDisabled || undefined}
@@ -741,7 +741,7 @@ function DomainRow({
       <div className="publish-domain-check" data-testid="publish-domain-check-row">
         <button
           type="button"
-          className="btn btn-sm"
+          className="btn"
           data-testid="publish-domain-check"
           aria-label={`Check now for ${domain.name}`}
           aria-disabled={checkDisabled || undefined}
@@ -764,7 +764,7 @@ function DomainRow({
         ) : (
           <span className="publish-domain-offer" data-testid="publish-domain-offer">
             <span id={`${ids}-offer`}>{offer.reason || 'Make it your website’s address, so links in search results, social previews, the sitemap and RSS use it.'}</span>
-            <button type="button" className="btn btn-sm" aria-describedby={`${ids}-offer`} aria-disabled={disabled || !offer.editable || undefined} onClick={() => !disabled && offer.editable && offer.onUse()}>
+            <button type="button" className="btn" aria-describedby={`${ids}-offer`} aria-disabled={disabled || !offer.editable || undefined} onClick={() => !disabled && offer.editable && offer.onUse()}>
               Use as your address and publish
             </button>
           </span>
@@ -942,7 +942,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
             Add your domain in {host}’s domain settings. Once it is live there, it is picked up as the website’s address when you publish.
           </p>
           <span>
-            <button type="button" className="btn btn-sm" data-testid="publish-domains-settings" onClick={() => void api.app.openExternal(settings)}>
+            <button type="button" className="btn" data-testid="publish-domains-settings" onClick={() => void api.app.openExternal(settings)}>
               Open {host} domain settings <ExternalLink size={12} aria-hidden />
             </button>
           </span>

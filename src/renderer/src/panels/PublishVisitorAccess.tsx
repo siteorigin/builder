@@ -47,7 +47,7 @@ export function PublishVisitorAccess({ binding, disabled, published }: { binding
       </p>
       <div className="host-connect-links">
         {binding.provider === 'netlify' && <HostLink url={netlifyVisibilityUrl(binding.siteName)}>Open its visibility settings at Netlify</HostLink>}
-        <button type="button" className="btn btn-sm" aria-disabled={disabled || checking || undefined} onClick={() => !disabled && !checking && setAsks((n) => n + 1)}>
+        <button type="button" className="btn" aria-disabled={disabled || checking || undefined} onClick={() => !disabled && !checking && setAsks((n) => n + 1)}>
           {checking ? 'Checking…' : 'Check again'}
         </button>
       </div>

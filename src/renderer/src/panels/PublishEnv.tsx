@@ -285,12 +285,12 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
         </span>
         <span className="publish-env-actions">
           {variable.local && !editing && (
-            <button type="button" className="btn btn-sm" aria-label={`${variable.host ? 'Replace' : 'Send'} ${variable.name} from this computer’s .env`} aria-disabled={off || undefined} onClick={() => !off && void env.set({ name: variable.name, source: 'local' })}>
+            <button type="button" className="btn" aria-label={`${variable.host ? 'Replace' : 'Send'} ${variable.name} from this computer’s .env`} aria-disabled={off || undefined} onClick={() => !off && void env.set({ name: variable.name, source: 'local' })}>
               {saving ? 'Sending…' : variable.host ? 'Replace with this computer’s' : 'Send from this computer'}
             </button>
           )}
           {!editing && (
-            <button ref={opener} type="button" className="btn btn-sm" aria-label={`${variable.host ? 'Replace' : 'Set'} the value of ${variable.name}`} aria-disabled={off || undefined} onClick={() => !off && setEditing(true)}>
+            <button ref={opener} type="button" className="btn" aria-label={`${variable.host ? 'Replace' : 'Set'} the value of ${variable.name}`} aria-disabled={off || undefined} onClick={() => !off && setEditing(true)}>
               {variable.host ? 'Replace value' : 'Set value'}
             </button>
           )}

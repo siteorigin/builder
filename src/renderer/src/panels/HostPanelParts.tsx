@@ -56,7 +56,7 @@ export const HeadMark = ({ provider }: { provider: HostingProviderId }) => <Host
 /** A link out to the host's own pages, opened in the browser: the same style and the same trailing glyph everywhere. */
 export function HostLink({ url, children, disabled, emphasis, onOpened }: { url: string; children: ReactNode; disabled?: boolean; /** The step's action now (a token to make before one is pasted): drawn as the primary button. */ emphasis?: boolean; /** Opened in the browser: where the author goes next here (the field to paste into, say). */ onOpened?: () => void }) {
   return (
-    <button type="button" className={emphasis ? 'btn btn-sm btn-primary host-step-go' : 'link-btn host-plan-link'} disabled={disabled} onClick={() => (void api.app.openExternal(url), onOpened?.())}>
+    <button type="button" className={emphasis ? 'btn btn-primary host-step-go' : 'link-btn host-plan-link'} disabled={disabled} onClick={() => (void api.app.openExternal(url), onOpened?.())}>
       {children} <ExternalLink size={12} aria-hidden />
     </button>
   );
@@ -213,11 +213,11 @@ export function HostSiteList({ headId, host, rows, boundId, onUse, disabled, emp
             <CircleCheck aria-hidden /> Publishing here
           </span>
         ) : s.note ? (
-          <button type="button" className="btn btn-sm" aria-disabled={disabled || undefined} aria-describedby={s.url ? `${nameId} ${nameId}-url` : nameId} onClick={() => !disabled && onUse(s.id)}>
+          <button type="button" className="btn" aria-disabled={disabled || undefined} aria-describedby={s.url ? `${nameId} ${nameId}-url` : nameId} onClick={() => !disabled && onUse(s.id)}>
             Use this site
           </button>
         ) : (
-          <button type="button" className="btn btn-sm" aria-disabled={disabled || undefined} aria-describedby={s.url ? `${nameId} ${nameId}-url` : nameId} onClick={() => !disabled && onUse(s.id)}>
+          <button type="button" className="btn" aria-disabled={disabled || undefined} aria-describedby={s.url ? `${nameId} ${nameId}-url` : nameId} onClick={() => !disabled && onUse(s.id)}>
             Replace this site…
           </button>
         )}

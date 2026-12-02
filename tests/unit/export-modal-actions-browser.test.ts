@@ -579,6 +579,32 @@ const chooseDestination = async (page: Page, name: string) => {
   if ((await destinationSelect(page).getAttribute('aria-expanded')) !== 'true') await destinationSelect(page).click();
   await destinationOption(page, name, false).click();
 };
+/**
+ * Every row of boxed controls showing in the Publish dialog shares one height (#2986): buttons, fields and selects that
+ * sit side by side (overlapping vertically, wrapped or not) match. The violations are returned so
+ * a failure names the controls.
+ */
+const uneven = (page: Page) =>
+  page.evaluate<string[]>(`(() => {
+    const root = document.querySelector('[role="dialog"][aria-modal="true"]');
+    if (!root) return ['no dialog'];
+    const rect = (el) => el.getBoundingClientRect();
+    const controls = [...root.querySelectorAll('button.btn, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select')].filter((el) => {
+      const r = rect(el);
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.classList.contains('btn-ghost');
+    });
+    const name = (el) => el.tagName.toLowerCase() + ' “' + (el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || '').trim().slice(0, 40) + '”';
+    const out = [];
+    for (const a of controls) {
+      for (const b of controls) {
+        if (a === b) continue;
+        const ra = rect(a);
+        const rb = rect(b);
+        if (ra.top < rb.bottom - 1 && rb.top < ra.bottom - 1 && Math.abs(ra.height - rb.height) > 0.5) out.push(name(a) + ' (' + ra.height + 'px) beside ' + name(b) + ' (' + rb.height + 'px)');
+      }
+    }
+    return [...new Set(out)];
+  })()`);
 /** Whether a destination can be chosen now: the select is free and the option itself isn't unavailable. */
 const destinationChoosable = async (page: Page, name: string) => !(await destinationSelect(page).isDisabled()) && (await destinationOption(page, name).getAttribute('aria-disabled')) !== 'true';
 
@@ -2010,6 +2036,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: 'abcdef0123456789abcdef0123456789abcdef01' }`);
     await section.getByRole('button', { name: 'Check branch' }).click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (abcdef0)');
+    // Publish and Check branch share one height, as does every other row in the panel (#2986).
+    expect(await uneven(page)).toEqual([]);
     expect(await section.getByTestId('git-publish-outcome').getAttribute('role')).toBe('alert');
     expect(await page.evaluate('window.__calls.at(-1)'), 'the connection shown is the one checked').toEqual(['check', 'rb_0123456789abcdef01234567']);
     // Another destination shown, then Git chosen again: what the check said stays.
@@ -5631,14 +5659,16 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       state.site.deployTarget = 'node';
       await open({
         state,
-        setup: `${DOMAINS} window.__binding = { ...window.__binding, mode: 'full' }; window.__envOn = true; window.__env = [{ name: 'API_SECRET', host: false, local: false }];`
+        setup: `${DOMAINS} window.__binding = { ...window.__binding, mode: 'full' }; window.__envOn = true; window.__env = [{ name: 'API_SECRET', host: false, local: true }];`
       });
       await openDomains();
       // Add domain matches its input height.
       expect(await boxHeight(section().getByRole('button', { name: 'Add domain' }))).toBe(await boxHeight(section().getByRole('textbox', { name: 'Your domain' })));
+      expect(await uneven(page)).toEqual([]);
 
       // PublishEnv secret value Save and Cancel buttons match their password input height and share one row.
       await page.getByTestId('publish-env').getByRole('button', { name: 'Set the value of API_SECRET' }).click();
+      expect(await uneven(page)).toEqual([]);
       const envInputH = await boxHeight(page.getByTestId('publish-env').locator('input[type="password"]'));
       const envSaveBox = (await page.getByTestId('publish-env').getByRole('button', { name: 'Save on Netlify' }).boundingBox())!;
       const envCancelBox = (await page.getByTestId('publish-env').getByRole('button', { name: 'Cancel' }).boundingBox())!;
@@ -5652,6 +5682,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await chooseDestination(page, 'Vercel');
       const vercelPanel = page.locator('.publish-host:not([hidden])');
       expect(await boxHeight(vercelPanel.getByRole('button', { name: 'Test and connect' }))).toBe(await boxHeight(vercelPanel.getByLabel('Access token')));
+      expect(await uneven(page)).toEqual([]);
 
       // Static Web server card Folder input and Browse… button match heights too.
       await page.context().close();
@@ -5659,6 +5690,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await chooseDestination(page, 'Web server');
       const webServerPanel = page.locator('.publish-host:not([hidden])');
       expect(await boxHeight(webServerPanel.getByRole('button', { name: 'Browse…' }))).toBe(await boxHeight(webServerPanel.getByLabel('Folder')));
+      expect(await uneven(page)).toEqual([]);
     });
   });
 });
