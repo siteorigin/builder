@@ -78,18 +78,23 @@ export async function startPublicProxy(opts: PublicProxyOptions = {}): Promise<P
   const interfaces = opts.interfaces ?? networkInterfaces();
   const allow = opts.allow ?? ((ip: string) => isPublicAddress(ip) && !onOwnNetwork(ip, interfaces));
   /**
-   * Where this network's translator puts the IPv4 internet (RFC 7050), asked once: an IPv6 address can be an IPv4 one
-   * through it, a private one included. No answer, or none in time, leaves that unknown.
+   * Where this network's translator puts the IPv4 internet (RFC 7050): an IPv6 address can be an IPv4 one through it, a
+   * private one included. No answer, or none in time, leaves that unknown for the connection waiting; an answer that
+   * comes later is kept for the next, and a lookup that failed is asked again.
    */
-  let translator: Promise<string[]> | null = null;
-  const translators = () =>
-    (translator ??= new Promise<string[]>((done) => {
-      const timer = setTimeout(() => done([]), opts.probeMs ?? 3000);
-      lookup(NAT64_PROBE).then(
-        (found) => done(found.map((a) => a.address)),
-        () => done([])
-      ).finally(() => clearTimeout(timer));
-    }));
+  let translator: string[] | null = null;
+  let probing: Promise<void> | null = null;
+  const translators = async (): Promise<string[]> => {
+    if (translator) return translator;
+    probing ??= lookup(NAT64_PROBE).then(
+      (found) => void (translator = found.map((a) => a.address)),
+      () => void (probing = null)
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([probing, new Promise<void>((done) => (timer = setTimeout(done, opts.probeMs ?? 3000)))]);
+    clearTimeout(timer);
+    return translator ?? [];
+  };
   const connect = opts.connect ?? ((ip, port) => netConnect({ host: ip, port }));
   const maxOpen = opts.maxOpen ?? 48;
   const maxTotal = opts.maxTotal ?? 400;

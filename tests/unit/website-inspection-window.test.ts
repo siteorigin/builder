@@ -245,6 +245,11 @@ describe('the website inspection windows', () => {
     expect(callback).toHaveBeenCalledWith();
   });
 
+  it('opens no page fetch_web_page would not read: one at a port of its own is refused before any window', async () => {
+    const result = await createWebsiteInspector().inspect('https://studio.example.org:8443/menu');
+    expect(result).toMatchObject({ ok: false, reason: 'blocked', message: expect.stringContaining('port') });
+  });
+
   it('says the page itself was refused when its address is one inspections never open', async () => {
     const result = await createWebsiteInspector().inspect('https://www.google-analytics.com/');
     expect(result).toMatchObject({ ok: false, reason: 'blocked', message: 'The page’s address is one inspections never open.' });

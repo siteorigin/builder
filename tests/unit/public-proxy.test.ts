@@ -197,6 +197,24 @@ describe('the public proxy', () => {
     expect(own.dials).toEqual([]);
   });
 
+  it('keeps a translator answer that came too late for one connection for the next', async () => {
+    const port = await echoPort();
+    let answer: (found: Array<{ address: string }>) => void = () => undefined;
+    proxy = await startPublicProxy({
+      lookup: async (host) => (host === 'ipv4only.arpa' ? new Promise((r) => (answer = r)) : [{ address: '2606:4700::1' }]),
+      interfaces: interfacesOn([]),
+      probeMs: 100,
+      connect: () => connect({ host: '127.0.0.1', port })
+    });
+    const early = await ask('v6only.example.org', 443);
+    expect(early.code).toBe(0x04);
+    early.socket.destroy();
+    answer([{ address: '64:ff9b::c000:aa' }]);
+    const late = await ask('v6only.example.org', 443);
+    expect(late.code).toBe(0x00);
+    late.socket.destroy();
+  });
+
   it('says a name that cannot be found is unreachable, and refuses ports browsers refuse', async () => {
     const { dials } = await start({ 'mail.example.org': ['93.184.216.34'] }, await echoPort());
     const missing = await ask('nowhere.example.org', 443);

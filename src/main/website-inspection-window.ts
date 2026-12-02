@@ -11,6 +11,7 @@ import { guardedSession, inHiddenPage, within } from './hidden-page';
 import { inspectWebsitePage, VIEW_WIDTH, type WebsitePageResult } from './website-inspection';
 import { startPublicProxy, type PublicProxy, type PublicProxyOptions } from './public-proxy';
 import { checkRemoteUrl } from '@shared/remote-url';
+import { addressProblem } from './web-page/address';
 import { quietRequest } from '@shared/integrations';
 
 /** The windows' own sessions, one for each inspection under way at once: in memory, shared with nothing else. */
@@ -75,6 +76,9 @@ export function createWebsiteInspector(opts: { proxy?: PublicProxyOptions } = {}
   const inspect = async (url: string, { signal, picture = true }: WebsiteInspectOptions = {}): Promise<WebsitePageResult> => {
     const checked = checkRemoteUrl(url);
     if (!checked.ok) return { ok: false, reason: 'blocked', message: checked.message };
+    // The page itself is one fetch_web_page would read (#3270): at the web's own ports, never a name kept for a network.
+    const problem = addressProblem(new URL(checked.url));
+    if (problem) return { ok: false, reason: 'blocked', message: problem };
     if (signal?.aborted) return stopped();
     const generation = disposals;
     const job = new AbortController();
