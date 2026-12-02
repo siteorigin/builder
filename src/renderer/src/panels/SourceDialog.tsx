@@ -547,6 +547,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   /** The last Test stopped inside the script: those records stay on show while it is fixed, until a Test passes. */
   const [checkAgainst, setCheckAgainst] = useState(false);
   const recordsHead = useRef<HTMLHeadingElement>(null);
+  const replyHead = useRef<HTMLHeadingElement>(null);
   const scriptHandle = useRef<ScriptHandle | null>(null);
   const sampleRef = useRef<HTMLElement>(null);
   const sampleHead = useRef<HTMLHeadingElement>(null);
@@ -740,6 +741,20 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     recordsHead.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
     recordsHead.current?.focus({ preventScroll: true });
   };
+  /**
+   * The reply of the last Test, when it had no list of records where the settings say (#3048): where they are is read
+   * from it, kept on show while the path is put right, until the next Test.
+   */
+  const reply = sample && !sample.result.ok ? sample.result.reply : undefined;
+  const seeReply = () => {
+    replyHead.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+    replyHead.current?.focus({ preventScroll: true });
+  };
+  /** Gives the settings the path of a list the reply holds, and takes the person to it. */
+  const usePath = (path: string) => {
+    set({ itemsPath: path });
+    goTo(`${uid}-itemsPath`);
+  };
   const showScript = (line?: number) => {
     if (line) scriptHandle.current?.goTo(line);
     else scriptHandle.current?.focus();
@@ -766,7 +781,25 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
         </button>
       </span>
     ) : sample && failed && !sample.result.ok ? (
-      <span className="field-error">{sample.result.message}</span>
+      // A failure the records it was refused on explain is a click away from them, as a script's is.
+      <span className="field-error">
+        {sample.result.message}
+        {showRecords ? (
+          <>
+            {' '}
+            <button type="button" className="link-btn" onClick={seeRecords}>
+              {recordsLink}
+            </button>
+          </>
+        ) : reply ? (
+          <>
+            {' '}
+            <button type="button" className="link-btn" onClick={seeReply}>
+              See the reply from the source
+            </button>
+          </>
+        ) : null}
+      </span>
     ) : sample && current && sample.result.ok ? (
       <span className="sd-status-ok">
         <span className="badge green">
@@ -1176,6 +1209,44 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                 </Fold>
               ))}
             </div>
+          </section>
+        )}
+        {reply && (
+          // A reply with no list of records where the settings say: where they are is read from the reply itself.
+          <section className="sd-part sd-sample stale" aria-labelledby={`${uid}-reply`} data-testid="source-reply">
+            <h3 id={`${uid}-reply`} ref={replyHead} tabIndex={-1}>
+              Reply from the source
+            </h3>
+            <p className="sd-sample-stale">
+              <TriangleAlert aria-hidden="true" />
+              <span>
+                The source answered, but its records are not where the settings say. {reply.clipped ? 'Its reply is shortened here.' : 'Here is its reply.'}
+                {!current && ' It is from the previous test: the settings have changed since.'}
+              </span>
+            </p>
+            {form.adapter !== 'rest' && form.adapter !== 'graphql' ? null : reply.paths.length ? (
+              <div className="sd-reply-paths">
+                <span className="field-hint">Lists of records in this reply:</span>
+                <ul>
+                  {reply.paths.map((path) => (
+                    <li key={path}>
+                      <button type="button" className="link-btn" disabled={form.itemsPath === path} onClick={() => usePath(path)}>
+                        {path ? (
+                          <>
+                            Read the records at <code>{path}</code>
+                          </>
+                        ) : (
+                          'Read the reply itself as the list (leave the path empty)'
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="field-hint">No list of records was found in it.</p>
+            )}
+            <Raw value={reply.value} label="The reply as the source sent it" />
           </section>
         )}
         {sample?.result.ok && (

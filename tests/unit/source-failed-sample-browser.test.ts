@@ -104,6 +104,7 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     await expect.poll(() => page.getByTestId('source-test').isEnabled()).toBe(true);
   };
   const records = () => page.getByTestId('source-sample-last');
+  const focused = () => page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id);
 
   it('shows them for a mapping, with the keys the details can be read from', async () => {
     await answer(refused(VENDORS));
@@ -114,9 +115,12 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     const text = (await records().textContent()) ?? '';
     for (const word of ['The first 2 records the source sent at this test', 'Record 1', 'Record 2', 'vendor_uuid', 'company_title', 'Globex']) expect(text).toContain(word);
     expect(await note()).not.toContain('earlier settings');
-    // The link beside the mapping takes the person to them.
-    await page.getByRole('button', { name: 'See the records the source sent' }).click();
-    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id)).toBe(await records().getByRole('heading').getAttribute('id'));
+    // The link beside the mapping takes the person to them, and so does the one beside the failure in the footer (#3048).
+    for (const link of [page.locator('.field-hint').getByRole('button', { name: 'See the records the source sent' }), page.getByTestId('source-status').getByRole('button', { name: 'See the records the source sent' })]) {
+      await page.getByTestId('source-test').focus();
+      await link.click();
+      await expect.poll(focused).toBe(await records().getByRole('heading').getAttribute('id'));
+    }
     // Read with a mapping, they may not be what a script's fetchAll reads.
     await page.getByRole('radio', { name: 'By a script you write' }).check();
     expect(await note()).toContain('They were read with earlier settings for the source.');
@@ -190,6 +194,41 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     expect(await records().count()).toBe(0);
     await testOnce();
     expect(await records().count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+  it('shows the reply a Test found no list of records in, and fills the path from it (#3048)', async () => {
+    const reply = { value: { clinic: { name: 'North' }, departments: [...VENDORS, '(37 more not shown here.)'] }, paths: ['departments', 'clinic.wards.open'], clipped: true };
+    await answer({ ok: false, code: 'invalid', message: '“Vendors” could not be tested: the source sent records that cannot be entries (there is no list of records at the reply).', reply });
+    await testOnce();
+    const shown = page.getByTestId('source-reply');
+    await expect.poll(() => shown.isVisible()).toBe(true);
+    expect(await records().count()).toBe(0);
+    expect(await shown.getByRole('heading').textContent()).toBe('Reply from the source');
+    const text = (await shown.textContent()) ?? '';
+    for (const word of ['Its reply is shortened here.', 'clinic', 'company_title', '37 more not shown here']) expect(text).toContain(word);
+    // The footer takes the person to it.
+    await page.getByTestId('source-status').getByRole('button', { name: 'See the reply from the source' }).click();
+    await expect.poll(focused).toBe(await shown.getByRole('heading').getAttribute('id'));
+    // A list it names is a click from being where the records are read.
+    await shown.getByRole('button', { name: 'Read the records at clinic.wards.open' }).click();
+    const path = page.getByLabel('Where the records are in a reply');
+    expect(await path.inputValue()).toBe('clinic.wards.open');
+    await expect.poll(focused).toBe(await path.getAttribute('id'));
+    // Kept while the path is put right, said as the previous test's.
+    expect(await shown.textContent()).toContain('It is from the previous test');
+    expect(await shown.getByRole('button', { name: 'Read the records at clinic.wards.open' }).isDisabled()).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  it('shows no reply once a Test reads records', async () => {
+    await answer({ ok: false, code: 'invalid', message: '“Vendors” could not be tested: there is no list of records at the reply.', reply: { value: {}, paths: [], clipped: false } }, refused(VENDORS));
+    await testOnce();
+    const shown = page.getByTestId('source-reply');
+    await expect.poll(() => shown.isVisible()).toBe(true);
+    expect(await shown.textContent()).toContain('No list of records was found in it.');
+    await testOnce();
+    await expect.poll(() => records().isVisible()).toBe(true);
+    expect(await shown.count()).toBe(0);
     expect(errors).toEqual([]);
   });
 });

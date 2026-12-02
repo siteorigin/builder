@@ -475,6 +475,36 @@ describe('connecting a collection to an external source', () => {
     }
   });
 
+  it('shows the reply a Test found no list of records in, with every secret taken out (#3048)', async () => {
+    const departments = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, name: `Department ${i + 1}` }));
+    const api = await server(() => ({ json: { clinic: { name: 'North', note: `echoed ${SECRET} as a value`, [SECRET]: 'echoed as a key', tokens: { [SECRET]: [{ id: 1 }] } }, departments } }));
+    const { test } = await setup();
+    const base: SourceSettingsDraft = { sourceId: 'depts', name: 'Departments', adapter: 'rest', collectionId: 'team', config: { url: api.origin } };
+    // Detail by detail, with no path or a wrong one, and by a script: the reply never reaches the script.
+    for (const draft of [base, { ...base, config: { ...base.config, itemsPath: 'clinic.departments' } }, { ...base, converter: CONVERTER_TEMPLATE }]) {
+      const failed = await test(draft);
+      expect(failed).toMatchObject({ ok: false, code: 'invalid' });
+      if (failed.ok) throw new Error('The Test passed');
+      expect(failed.message).toMatch(/no list of records/);
+      expect(failed).not.toHaveProperty('raw');
+      expect(failed.reply?.paths).toEqual(['departments']);
+      expect(failed.reply?.clipped).toBe(true);
+      expect(failed.reply?.value).toEqual({ clinic: { name: 'North', note: 'echoed [secret] as a value', tokens: {} }, departments: [...departments.slice(0, 3), '(37 more not shown here.)'] });
+      expect(JSON.stringify(failed)).not.toContain(SECRET);
+    }
+    // Read where the reply says, its records pass.
+    expect(await test({ ...base, config: { ...base.config, itemsPath: 'departments' }, mapping: { title: 'name' } })).toMatchObject({ ok: true, total: 40 });
+  });
+
+  it('never shows a reply that still holds a secret once its text is taken out (#3048)', async () => {
+    // A secret written in another case is one the slug of an entry would hold: nothing of the reply is shown.
+    const api = await server(() => ({ json: { clinic: { note: SECRET.toUpperCase() } } }));
+    const { test } = await setup();
+    const failed = await test({ sourceId: 'depts', name: 'Departments', adapter: 'rest', collectionId: 'team', config: { url: api.origin } });
+    expect(failed).toMatchObject({ ok: false, code: 'invalid' });
+    expect(failed).not.toHaveProperty('reply');
+  });
+
   it('detaches into a local collection: no source on the collection or its entries, which are edited as any other', async () => {
     const api = await server(() => ({ json: cda }));
     const { dir, s, deps, save } = await setup({ contentful: api.origin });

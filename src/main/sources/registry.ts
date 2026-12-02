@@ -13,7 +13,9 @@ import type { Transport } from './transport';
 export class AdapterError extends Error {
   constructor(
     public readonly code: SyncFailure,
-    public readonly detail?: string
+    public readonly detail?: string,
+    /** The reply read, when it is what was wrong: one with no list of records where the settings say. */
+    public readonly reply?: unknown
   ) {
     super(code);
   }

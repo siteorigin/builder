@@ -15,7 +15,7 @@ import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExpo
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, RedirectHost, SourceDoc } from '@shared/types';
-import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
+import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
@@ -6300,7 +6300,7 @@ export class Controller {
    * Save source settings `draft`, once a Test of them now passes: a source is never saved that its next sync would
    * refuse, so a bad converter or mapping never claims its collection. Saved against the project as it was tested.
    */
-  async saveSource(draft: SourceSettingsDraft, opening: string, base: string | null = null): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[] }> {
+  async saveSource(draft: SourceSettingsDraft, opening: string, base: string | null = null): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }> {
     const s = this.session;
     if (!s || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'The project was closed before the source was saved.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
