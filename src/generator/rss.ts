@@ -46,7 +46,7 @@ import { perRun } from './structured-data';
 import { publishedState } from './index';
 import { RSS_FILE, collectionFeedFile } from '@shared/rss-files';
 
-export { COLLECTION_FEEDS_DIR, RSS_FILE, RSS_PATH, collectionFeedFile, collectionFeedPath, isRssPath } from '@shared/rss-files';
+export { COLLECTION_FEEDS_DIR, RSS_FILE, RSS_HREF, RSS_PATH, collectionFeedFile, collectionFeedPath, isRssPath } from '@shared/rss-files';
 
 /** One post as the feed lists it. */
 export interface FeedItem {

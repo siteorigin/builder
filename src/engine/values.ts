@@ -6,6 +6,7 @@ import { asPlainLine, articleLines, articleOnly, cleanBlocks, cleanSpans, MAX_TA
 import { collectionRoutes, findEntry, isArchiveGrouping, isTermId } from '@shared/collections';
 import { archivePages, collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
+import { RSS_HREF } from '@shared/rss-files';
 import { newId } from '@shared/ids';
 import { isCalendarDate } from '@shared/dates';
 import { fail, topLevelCount } from './tree';
@@ -81,6 +82,8 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     if (v.startsWith(DOCUMENT_LINK_PREFIX)) return normalizeLink({ type: 'document', target: v.slice(DOCUMENT_LINK_PREFIX.length) }, state, label);
     // An entry's page by the entry's ID, with an optional ?query.
     if (v.startsWith(ENTRY_LINK_PREFIX)) return normalizeLink({ type: 'entry', ...entryTarget(v.slice(ENTRY_LINK_PREFIX.length)) }, state, label);
+    // The site's RSS feed, at its address on this site (#3139).
+    if (v.toLowerCase() === RSS_HREF) return { type: 'feed', target: RSS_HREF };
     // A page by its ID or route, with an optional #anchor for a section on it, as rich text links take one.
     const hash = v.indexOf('#');
     const path = hash < 0 ? v : v.slice(0, hash);
@@ -91,7 +94,7 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     // Or a collection's index, by its address (the list of posts at /blog/), or one of its terms' archive.
     const archive = hash < 0 ? archiveAt(state, path) : undefined;
     if (archive) return archive;
-    fail(`${label}: "${v}" is not a page ID, route (with an optional #anchor), the address of a collection's index, entry:<entry ID>, https URL, mailto:, tel: or #anchor.`);
+    fail(`${label}: "${v}" is not a page ID, route (with an optional #anchor), the address of a collection's index, entry:<entry ID>, /rss.xml (the site's RSS feed), https URL, mailto:, tel: or #anchor.`);
   }
   if (typeof v !== 'object') fail(`${label}: expected a link object.`);
   const l = v as Partial<LinkValue>;
@@ -144,6 +147,12 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       // An index is one list from its top: it has no sections to jump to, and opens a tab of its own when asked to.
       return { type, target, ...(term ? { term } : {}), ...(l.newTab ? { newTab: true } : {}) };
     }
+    case 'feed':
+      // The site's RSS feed, which has one address: it goes there while the site has a feed, and shows its words alone
+      // while it has none (no Public URL, or no published entry listed in it), as a link to an unpublished entry does.
+      if (target.toLowerCase() !== RSS_HREF) fail(`${label}: a feed link goes to "${RSS_HREF}", the site's RSS feed.`);
+      // A file to read, from its top: no section or query, and a tab of its own when asked for.
+      return { type, target: RSS_HREF, ...(l.newTab ? { newTab: true } : {}) };
     case 'entry': {
       if (!findEntry(state, target)) fail(`${label}: entry "${target.slice(0, 60)}" does not exist.`);
       // An entry has no sections to jump to yet.

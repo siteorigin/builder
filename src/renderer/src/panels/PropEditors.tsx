@@ -47,6 +47,7 @@ import { effectiveItem, teaserPage } from '@shared/page-teasers';
 import { isCalendarDate } from '@shared/dates';
 import { ENTRY_QUERY_PROPS, entryQuery, feedCollection, feedLimit, hasCollections, listedEntries, pinState, publishedEntries, termsNamed, type EntryQuery, type PinState } from '@shared/entry-feed';
 import { entryPickerLabel, entryTitleCounts, findEntry, hasDetailPages, isDraftEntry } from '@shared/collections';
+import { RSS_HREF, listedInFeed, siteFeedGap } from '@shared/rss-files';
 import { linkIndexes, linkTerms } from '../lib/link-indexes';
 import { linkableEntries } from '../lib/linkable-entries';
 import { openPost, selectPage } from '../lib/actions';
@@ -633,12 +634,17 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
   // one it last went to. Whether there is any decides whether Entry is offered.
   const linkable = useMemo(() => (type === 'entry' || v.type === 'entry' ? linkableEntries(state) : []), [state, type, v.type]);
   const anyLinkable = useMemo(() => Object.values(state.collections ?? {}).some((c) => hasDetailPages(c.settings) && hasAny(c.entries)), [state.collections]);
+  // Whether the site lists any collection in its RSS feed, which decides whether the feed is offered (#3139), and what
+  // a feed link still waits for before it goes anywhere.
+  const anyFeed = useMemo(() => Object.values(state.collections ?? {}).some((c) => listedInFeed(c?.settings)), [state.collections]);
+  const feedGap = type === 'feed' && !pending ? siteFeedGap(state) : null;
   const lastEntry = useRef<string | null>(null);
   if (v.type === 'entry' && linkable.some((e) => e.id === v.target)) lastEntry.current = v.target;
   const pickType = (t: LinkValue['type']) => {
     if (t === v.type) return setPending(null);
     if (t === 'none') onChange({ type: 'none', target: '' });
     else if (t === 'collection' && indexes.length) onChange({ type: t, target: indexes.find((x) => x.id === lastIndex.current)?.id ?? indexes[0].id, ...(v.newTab ? { newTab: true } : {}) });
+    else if (t === 'feed') onChange({ type: t, target: RSS_HREF, ...(v.newTab ? { newTab: true } : {}) });
     else if (t === 'entry' && lastEntry.current && linkableEntries(state).some((e) => e.id === lastEntry.current)) onChange({ type: t, target: lastEntry.current, ...(v.newTab ? { newTab: true } : {}) });
     else if (t === 'document' && lastDocument.current && Object.hasOwn(state.assets.assets, lastDocument.current) && isLibraryDocument(state.assets.assets[lastDocument.current])) onChange({ type: t, target: lastDocument.current });
     else if (t === 'page') {
@@ -671,7 +677,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
   const still = pending && v.type !== 'none' ? `Until you choose where it goes, the link still ${saved}.` : problem && v.type === type && v.target ? `Until it’s corrected, the link still ${saved}.` : null;
   const kindId = givenKindId ?? `${pendingId}-kind`;
   const destId = `${pendingId}-dest`;
-  const destLabel = type === 'page' ? 'Page' : type === 'collection' ? 'Collection' : type === 'entry' ? 'Entry' : type === 'document' ? 'Document' : type === 'anchor' ? 'Section' : type === 'tel' ? 'Number' : 'Address';
+  const destLabel = type === 'page' ? 'Page' : type === 'collection' ? 'Collection' : type === 'entry' ? 'Entry' : type === 'document' ? 'Document' : type === 'feed' ? 'Feed' : type === 'anchor' ? 'Section' : type === 'tel' ? 'Number' : 'Address';
   const destMissing = !pending && v.type === 'collection' && !indexes.some((x) => x.id === v.target);
   // An entry link whose entry is gone, or has no page of its own any more.
   const linkedEntry = v.type === 'entry' ? findEntry(state, v.target) : undefined;
@@ -691,6 +697,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
             {(indexes.length > 0 || type === 'collection' || v.type === 'collection') && <option value="collection">Collection index</option>}
             {(anyLinkable || type === 'entry' || v.type === 'entry') && <option value="entry">Entry</option>}
             <option value="document">Document</option>
+            {(anyFeed || type === 'feed' || v.type === 'feed') && <option value="feed">RSS feed</option>}
           </optgroup>
           <optgroup label="Elsewhere">
             <option value="url">Web address</option>
@@ -800,6 +807,18 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
                     ) : null
                   }
                 />
+              ) : type === 'feed' ? (
+                // The site has one feed: its address is shown, not picked, and what it still waits for is said under it.
+                <>
+                  <span className="insp-link-fixed" id={destId} aria-describedby={feedGap ? missingId : undefined}>
+                    {RSS_HREF}
+                  </span>
+                  {feedGap && (
+                    <div className="field-hint" id={missingId} data-feed-gap={feedGap}>
+                      {feedGap === 'public-url' ? 'The site makes its RSS feed once it has a Public URL: set one in Site details. Until then the link shows its words alone.' : 'The RSS feed lists no published entry yet, so the link shows its words alone until one is published.'}
+                    </div>
+                  )}
+                </>
               ) : type === 'anchor' && everywhere ? (
                 // A design's section "on this page" is one every page placing it must have: shown, not re-picked here.
                 <span className="insp-link-fixed" id={destId}>
@@ -928,7 +947,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
         )}
       </div>
       {/* A new tab only means something for pages and web addresses; mail and phone links open their own apps. */}
-      {!pending && !sameTab && (v.type === 'page' || v.type === 'url' || v.type === 'collection' || v.type === 'entry') && <SwitchRow checked={!!v.newTab} onChange={(n) => onChange({ ...v, newTab: n })} label="Open in a new tab" />}
+      {!pending && !sameTab && (v.type === 'page' || v.type === 'url' || v.type === 'collection' || v.type === 'entry' || v.type === 'feed') && <SwitchRow checked={!!v.newTab} onChange={(n) => onChange({ ...v, newTab: n })} label="Open in a new tab" />}
       {/* A form's next page is gone to by script, never by a link: nothing there is read by search engines. */}
       {!pending && !sameTab && v.type === 'url' && <LinkRelDisclosure value={v.rel} onChange={(rel) => onChange(withRels(v, rel))} />}
     </div>
@@ -1137,6 +1156,7 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
     return found && hasDetailPages(found.collection.settings) ? `goes to ${found.entry.title}` : 'goes nowhere';
   }
   if (v.type === 'document') return Object.hasOwn(state.assets.assets, v.target) && isLibraryDocument(state.assets.assets[v.target]) ? `downloads ${state.assets.assets[v.target].name}` : 'goes nowhere';
+  if (v.type === 'feed') return siteFeedGap(state) ? 'goes nowhere' : 'goes to the RSS feed';
   if (v.type === 'email') return `emails ${v.target}`;
   if (v.type === 'tel') return `calls ${v.target}`;
   // In a shared header or footer, a section some of its pages lack still works on the ones that have it.

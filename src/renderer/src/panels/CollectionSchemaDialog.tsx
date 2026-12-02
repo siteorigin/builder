@@ -13,6 +13,8 @@ import { COLLECTION_FIELD_TYPES, MAX_LIST_FIELD_CELLS, type Collection, type Col
 import { ENTRY_FACT_LABELS, ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, ENTRY_TYPE_FACTS, PRICED_TYPES, PUBLISHER_ROLES, defaultEntryType, typePhrase } from '@shared/entry-structured-data';
 import { RECORD_CARD_FACTS, isFactField } from '@shared/entry-feed';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
+import { publicUrl } from '@shared/public-url';
+import { RSS_HREF } from '@shared/rss-files';
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { ADDABLE_CELL_TYPES, FIELD_TYPE_LABELS, addCell, cellProblems, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldRow, normalizePrefix, retypeCell, retypeRow, rowCells, rowTitleKey, rowWithCells, titleChoices, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CellRow, type CollectionFieldType, type FieldRow, type ListCellType, type SchemaDraft } from '../lib/content';
@@ -226,6 +228,12 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                 <button type="button" className="btn btn-sm cs-add" onClick={() => set({ rss: undefined })}>
                   Leave it to the kind
                 </button>
+              )}
+              {/* The feed's file is made only once the site has a full address to give its entries (#3139). */}
+              {draftInFeed(draft) && snap && !publicUrl(snap.state.site) && (
+                <p className="cs-note" data-feed-inactive="">
+                  The site has no RSS feed at {RSS_HREF} yet: set a Public URL in Site details, and it is made with each published entry listed.
+                </p>
               )}
               {/* Readers who read posts in their feed reader get the whole article; others a summary that leads to the page. */}
               {draftInFeed(draft) && draft.hasBody && (
