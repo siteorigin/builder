@@ -113,7 +113,7 @@ import { copySelection, pasteFromMenu } from '../lib/clipboard';
 import type { FocusImage } from './FocusEditor';
 import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { turnIntoSlotItem, turnIntoSlotTarget } from '../lib/turn-into-slot';
-import { emptyContentNote, emptyContentWays, sharedReach, type SharedReach } from '../lib/component-reach';
+import { editReach, emptyContentNote, emptyContentWays, sharedReach, type SharedReach } from '../lib/component-reach';
 import { slotOverviews } from '../lib/slot-overview';
 import { editWithAiOffered, isRemoteShell } from '../lib/remote-session';
 import { assetUrl, createComponentTarget, definitionView, isCodePart, ownerLabel, placedFeedRows, placedSlot, placementsOn, refLabel, resolveRef, shellPageNames, shellReach, shownOrDefault, throughPlacement, treeFor, withoutSlot } from '../lib/model';
@@ -1475,6 +1475,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const styledPart = partStyled;
   // Making a code component unique copies its source into the project, which is only editable in developer mode.
   const canMakeUnique = def.kind === 'managed' || dev;
+  // How far Edit everywhere reaches, for the Content note of a placement with no settings of its own.
+  const designReach = editReach(state, def);
   // Whether the Component section has anything to offer beyond its name and use count.
   const componentActions = def.kind === 'managed' || canMakeUnique || canDuplicate(def, dev) || dev;
   // An entrance lands on the design's root element, or where code places data-appear={so_appear}.
@@ -1710,7 +1712,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
       <EntryFieldsSection state={state} owner={owner} node={node} />
       <Section title="Content" id="content" level={LEVEL} remember={fields.length > 0}>
         {fields.length === 0 && (() => {
-          const empty = { noun, slots: slotRows, managed: def.kind === 'managed', canMakeUnique, locked: designLocked };
+          const empty = { noun, slots: slotRows, managed: def.kind === 'managed', canMakeUnique, locked: designLocked, placements: designReach.count, wide: designReach.wide };
           const ways = emptyContentWays(empty);
           return (
             <>

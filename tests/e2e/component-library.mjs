@@ -50,6 +50,17 @@ const componentSection = async () => {
 };
 
 const pageId = (await snapshot()).site.homePageId;
+/** A copy just made unique opens for editing on its placement (#3166): finished, and its placement selected again. */
+const editedAndBack = async (name) => {
+  await win.locator('.mode-band', { hasText: name }).waitFor();
+  await win.locator('.mode-band-done').click();
+  await win.locator('.mode-band').waitFor({ state: 'detached' });
+  const s = await snapshot();
+  const placed = Object.values(s.pages[pageId].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.name === name);
+  await openRail('Layers');
+  await win.locator(`[role="treeitem"][data-owner="page:${pageId}"][data-node="${placed.id}"]`).click();
+  await win.locator('#dock-panel-inspect .insp-name h3', { hasText: name }).waitFor();
+};
 const owner = { kind: 'page', id: pageId };
 
 step('Create component starts a blank one without Developer mode, opens its design, and one Undo takes it back (#172)');
@@ -127,6 +138,8 @@ await nameField.fill('Exhibitor card blue');
 await nameField.press('Enter');
 await dialog.waitFor({ state: 'detached' });
 await eventually(async () => assert.deepEqual(await library(), { 'Exhibitor card': 1, 'Exhibitor card blue': 1 }, 'the copy takes the chosen name'));
+// The copy's design opens on its placement, with no Edit everywhere step in between (#3166).
+await editedAndBack('Exhibitor card blue');
 
 step('accepting suggestions twice never stacks "(unique)"');
 for (const expected of ['Exhibitor card blue (unique)', 'Exhibitor card blue (unique 2)']) {
@@ -136,6 +149,7 @@ for (const expected of ['Exhibitor card blue (unique)', 'Exhibitor card blue (un
   await dialog.getByRole('button', { name: 'Make unique' }).click();
   await dialog.waitFor({ state: 'detached' });
   await eventually(async () => assert.equal((await library())[expected], 1, `${expected} is made`));
+  await editedAndBack(expected);
 }
 assert.deepEqual(await library(), { 'Exhibitor card': 1, 'Exhibitor card blue': 0, 'Exhibitor card blue (unique)': 0, 'Exhibitor card blue (unique 2)': 1 });
 
