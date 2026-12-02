@@ -246,7 +246,8 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
   // Who can add an entry, as the list's New does: the host, and a live session's writing guests while not paused.
   const role = useStore(shellRole);
   const paused = useStore(guestHeld);
-  const canAdd = !readOnly && !paused && (role === null || role === 'collaborator' || role === 'copy-editor');
+  // A copy editor's read-only state carries its grant, which still adds entries; a paused one is `paused`.
+  const canAdd = !(readOnly && !readOnly.copyOnly) && !paused && (role === null || role === 'collaborator' || role === 'copy-editor');
   const exists = useStore((s) => !!(s.snapshot && postAt(s.snapshot.state, s.post)));
   // A writer already open stays while the post is gone from the project (the AI, an Undo): it may hold unsaved text,
   // which it offers to keep. It lets go of the post itself once nothing is left unsaved.

@@ -680,7 +680,8 @@ export function PostsPanel() {
   const synced = isReadOnlyCollection(collection);
   // A project open read-only (another window has it, or it is a copy) changes nothing, whoever is looking.
   const readOnly = synced || guest || !!snap.readOnly;
-  const canDraft = !synced && !held && !snap.readOnly && (!guest || role === 'collaborator' || role === 'copy-editor');
+  // A copy editor's read-only state carries its grant, and the grant still adds entries (#2187); a pause is `held`.
+  const canDraft = !synced && !held && !(snap.readOnly && !snap.readOnly.copyOnly) && (!guest || role === 'collaborator' || role === 'copy-editor');
   // What the new-entry form makes, named as the collection it was opened for, whichever the list shows by now.
   const formTarget = addTarget.current && Object.hasOwn(state.collections, addTarget.current.collectionId) ? state.collections[addTarget.current.collectionId] : collection;
   const dated = collectionKind(collection?.settings) === 'editorial';
