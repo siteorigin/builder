@@ -15,20 +15,27 @@
   .toolbar .share-btn.reconnecting { background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) var(--live-edge), transparent); color: var(--text); box-shadow: none; }
   .toolbar .share-btn.reconnecting .live-glyph { color: var(--amber); animation: share-turn 1.6s linear infinite; }
   .toolbar .share-btn.busy { color: var(--text-2); }
-  .toolbar .share-btn[aria-expanded='true'] { box-shadow: inset 0 0 0 1px var(--border-control); }
-  /* Room for the waiting badge, so it sits on the pill's corner and never on the people count. */
-  .toolbar .share-btn:has(.share-badge) { padding-right: 14px; }
+  /* Open: the quiet button takes an edge; the pill already has one, which goes to its full hue instead of doubling. */
+  .toolbar .share-btn:is(.idle, .busy)[aria-expanded='true'] { box-shadow: inset 0 0 0 1px var(--border-control); }
+  .toolbar .share-btn.live[aria-expanded='true'] { border-color: var(--green); }
+  .toolbar .share-btn.reconnecting[aria-expanded='true'] { border-color: var(--amber); }
+  /* Pointed at, or open, the pill's tint deepens, as a button's face does. */
+  .toolbar .share-btn.live:is(:hover, [aria-expanded='true']) { background: color-mix(in srgb, var(--green) 16%, var(--raised)); }
+  .toolbar .share-btn.reconnecting:is(:hover, [aria-expanded='true']) { background: color-mix(in srgb, var(--amber) 18%, var(--raised)); }
   .share-btn .share-text { font-variant-numeric: tabular-nums; }
   .share-btn .share-lock { width: 12px; height: 12px; color: var(--text-2); }
   .share-btn .share-count { display: inline-flex; align-items: center; gap: 2px; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .share-btn .share-count svg { width: 12px; height: 12px; }
-  .share-btn .share-badge { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent-fill); color: var(--on-accent); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--panel); }
+  /* Those waiting: a chip inside the pill, last, so it never sits on the pill's edge or reaches for Publish. It says
+     "2 waiting" (compact, the notice's person-asking glyph), so it never reads as a second head count. */
+  .share-btn .share-badge { display: inline-flex; align-items: center; gap: 2px; height: 18px; margin-left: 1px; margin-right: -6px; padding: 0 6px; border-radius: var(--r-sm); background: var(--accent-fill); color: var(--on-accent); font-size: 11px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+  .share-btn .share-badge svg { width: 12px; height: 12px; }
   @keyframes share-turn { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .toolbar .share-btn.reconnecting .live-glyph { animation: none; } }
 
-  /* The popover: beside the toolbar, never over the whole window, and never modal. Its head, the session's state and
+  /* The popover: beside the toolbar, never over the whole window, and never modal. Its head, the session's time and
      link, and Lock and End session stay put; only the people lists scroll, so a full room never pushes the link or
-     the way out of reach. */
+     the way out of reach. Notes and Publish take this frame too (.share-popover, .share-head, .share-body, .share-scroll). */
   .share-popover {
     position: fixed; z-index: var(--z-popover); width: 380px; max-width: calc(100vw - 16px); max-height: calc(100vh - var(--toolbar-bottom, 52px) - 20px); overflow: hidden auto;
     display: flex; flex-direction: column; padding: 12px 14px 14px; border-radius: var(--r-md);
@@ -36,6 +43,9 @@
   }
   /* A question it asked is open: it waits under the dialog's scrim. */
   .share-popover.behind { z-index: var(--z-under-dialog); }
+  /* Share's one question (End session) restates everything it would end, so the popover steps aside while it is asked
+     rather than sitting half under the dialog with its rows cut across. */
+  .share-popover.live-share.behind { visibility: hidden; }
   /* It takes focus itself only when the control that had it goes (a guest answered or gone) and nothing else is left:
      a click there draws nothing, the keyboard a ring inside its edge. */
   .share-popover:focus { outline: none; }
@@ -45,99 +55,185 @@
   .share-popover h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-2); }
   .share-popover .share-body { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
   .share-popover .share-fixed { display: flex; flex-direction: column; gap: 12px; flex: none; }
-  /* The lists scroll inside a 3px inset, so a focused row's 2px outline is never clipped. */
-  .share-popover .share-scroll { display: flex; flex-direction: column; gap: 12px; flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: -3px; padding: 3px; overscroll-behavior: contain; }
-  /* Never squeezed below about a row while it has people in it. */
-  .share-popover .share-scroll:has(.live-row) { min-height: 72px; }
+  /* The lists scroll inside a 3px inset, so a focused row's 2px outline is never clipped; they never scroll sideways. */
+  .share-popover .share-scroll { display: flex; flex-direction: column; gap: 12px; flex: 0 1 auto; min-height: 0; overflow: hidden auto; margin: -3px; padding: 3px; overscroll-behavior: contain; }
+  /* Never squeezed below about two rows while it has people in it. */
+  .share-popover .share-scroll:has(.live-row) { min-height: 92px; }
   /* More rows past an edge: the fixed part beside that edge takes a hairline and a soft lift, so a clipped list reads
      as one that scrolls (the scrollbar is hidden at rest on macOS) without dimming a control inside it. */
   /* The edge's room is always there (the list never changes height as the cue comes and goes); only the cue toggles. */
   .share-popover .share-fixed { position: relative; z-index: 1; transition: box-shadow 120ms; }
   .share-popover .share-body > .share-fixed:first-child { margin: 0 -14px -6px; padding: 0 14px 6px; }
   .share-popover .share-body > .share-end { margin: -6px -14px 0; padding: 6px 14px 0; }
-  .share-popover .more-above > .share-fixed:first-child { box-shadow: 0 1px 0 var(--border), 0 6px 8px -6px color-mix(in srgb, var(--text) 22%, transparent); }
-  .share-popover .more-below > .share-end { box-shadow: 0 -1px 0 var(--border), 0 -6px 8px -6px color-mix(in srgb, var(--text) 22%, transparent); }
+  .share-popover .more-above > .share-fixed:first-child { box-shadow: 0 1px 0 var(--border-strong), 0 8px 10px -5px color-mix(in srgb, var(--text) 26%, transparent); }
+  .share-popover .more-below > .share-end { box-shadow: 0 -1px 0 var(--border-strong), 0 -8px 10px -5px color-mix(in srgb, var(--text) 26%, transparent); }
+  /* In dark the lift is a shadow too, never a pale haze of the light ink. */
+  :where(:root[data-appearance='dark']) .share-popover {
+    .more-above > .share-fixed:first-child { box-shadow: 0 1px 0 var(--border-strong), 0 8px 10px -5px rgb(0 0 0 / 0.6); }
+    .more-below > .share-end { box-shadow: 0 -1px 0 var(--border-strong), 0 -8px 10px -5px rgb(0 0 0 / 0.6); }
+  }
   .share-popover .share-scroll { scroll-padding-block: 8px; }
-  .share-popover .share-end { gap: 10px; }
   .share-popover .share-lead { margin: 0; color: var(--text-2); line-height: 1.45; text-wrap: pretty; }
   .share-popover .share-busy { display: flex; align-items: center; gap: 8px; }
   .share-popover .share-cancel { align-self: flex-start; }
-  .share-popover .share-note { margin: 0; padding: 6px 8px; border-radius: var(--r-sm); background: var(--amber-soft); color: var(--text); font-size: 12px; line-height: 1.4; }
-  .share-popover .share-error { margin: 0; padding: 6px 8px; border-radius: var(--r-sm); background: var(--red-soft); color: var(--red-ink); font-size: 12px; overflow-wrap: anywhere; }
+  .share-popover .share-error { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 6px 8px; border-radius: var(--r-sm); background: var(--red-soft); color: var(--red-ink); font-size: 12px; overflow-wrap: anywhere; }
+  .share-popover .share-error svg { flex: none; width: 14px; height: 14px; margin-top: 1px; }
   .share-popover .share-field { display: flex; flex-direction: column; gap: 5px; }
   .share-popover .share-label { font-size: 12px; font-weight: 600; color: var(--text-2); }
   .share-popover .share-hint { font-size: 12px; color: var(--text-2); }
   .share-popover .segmented.full button { flex: 1 1 0; padding: 0 4px; font-size: 12px; }
   .share-popover .share-start { align-self: stretch; }
-  .share-popover .share-status { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; }
-  .share-popover .share-status .live-glyph { width: 15px; height: 15px; color: var(--green); }
-  .share-popover .share-status.reconnecting .live-glyph { color: var(--amber); }
-  .share-popover .share-locked { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; font-weight: 500; font-size: 12px; color: var(--text-2); }
-  .share-popover .share-locked svg { width: 12px; height: 12px; }
-  .share-popover .share-link { display: flex; gap: 6px; }
-  .share-popover .share-link .input { flex: 1 1 auto; min-width: 0; font-family: var(--mono); font-size: 12px; text-overflow: ellipsis; }
-  /* Wide enough for Copied, so the field never jumps as it changes. */
-  .share-popover .share-copy { min-width: 78px; }
-  .share-popover .share-copy.copied svg { color: var(--green); }
-  .share-popover .share-time { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
-  .share-popover .share-time-open { display: flex; flex-direction: column; gap: 1px; }
-  .share-popover .share-time-open .share-quiet { font-size: 12px; }
-  .share-popover .share-extend { flex: none; margin-right: -6px; gap: 3px; }
-  .share-popover .share-extend svg { width: 13px; height: 13px; }
   .share-popover .share-quiet { color: var(--text-2); font-weight: 400; }
+
+  /* A running session. The title carries its state as a glyph (the pill says it in words), so the first line below it
+     is what the host came to check: how long it has left. */
+  .live-share .share-title { display: flex; align-items: center; gap: 7px; }
+  .live-share .share-title .live-glyph { flex: none; width: 15px; height: 15px; color: var(--green); }
+  .live-share .share-title.reconnecting .live-glyph { color: var(--amber); }
+  .live-room .share-fixed { gap: 10px; }
+  .live-room .share-reconnect { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
+  .live-room .share-reconnect strong { color: var(--amber); font-weight: 600; }
+  .live-room .share-time { display: flex; align-items: center; gap: 8px; min-height: 26px; font-variant-numeric: tabular-nums; }
+  .live-room .share-time > :first-child { margin-right: auto; }
+  /* Open until the project closes takes two lines: Locked sits level with the first. */
+  .live-room .share-time:has(.share-time-open) { align-items: flex-start; }
+  .live-room .share-time-open { display: flex; flex-direction: column; gap: 1px; }
+  .live-room .share-time-open .share-quiet { font-size: 12px; }
+  .live-room .share-extend { flex: none; gap: 3px; padding: 0 6px 0 8px; }
+  .live-room .share-extend svg { width: 13px; height: 13px; }
+  .live-room .share-locked { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 12px; color: var(--text-2); }
+  .live-room .share-locked svg { width: 12px; height: 12px; }
+  .live-room .share-link { display: flex; gap: 6px; }
+  .live-room .share-link .input { flex: 1 1 auto; min-width: 0; height: 28px; font-family: var(--mono); font-size: 12px; text-overflow: ellipsis; }
+  /* Wide enough for Copied, so the field never jumps as it changes. */
+  .live-room .share-copy { flex: none; min-width: 92px; }
+  .live-room .share-copy.copied:not(.btn-primary) svg { color: var(--green); }
+  /* A thin scrollbar where scrollbars show, so the rows keep nearly the width of the link above them. */
+  .live-room .share-scroll { scrollbar-width: thin; }
+  /* Its inset is 4px (a focus ring drawn 2px out is never clipped) and reaches into the popover's margin on the right,
+     where a scrollbar's room is kept whether or not the list scrolls: the inset gives up what the bar takes (--bar,
+     measured), so the rows' right edge stays on the link's and the switches' as the list starts and stops scrolling. */
+  .live-room .share-scroll { margin: -4px -12px -4px -4px; padding: 4px max(0px, calc(12px - var(--bar, 0px))) 4px 4px; scrollbar-gutter: stable; }
+
   .share-popover .share-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; margin-bottom: 2px; }
-  .share-popover .share-group-head .btn { margin-right: -6px; }
-  /* The roster's heading stays at the top of the list while its rows scroll under it, so its count and Show (a guest
-     just let in, out of sight) are always in reach once the roster is. */
-  .share-popover .live-roster .share-group-head { position: sticky; top: -3px; z-index: 1; margin-top: -3px; padding-top: 3px; background: var(--raised); }
-  .share-popover .share-scroll { scroll-padding-top: 34px; }
+  .share-popover .share-group-title { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+  .share-popover .share-group-title .info-tip { margin-top: -1px; }
   /* A long name gives way to an ellipsis before it pushes the count; its full name is in the button's name. */
   .share-popover .live-show-new { min-width: 0; max-width: 62%; }
   .share-popover .live-show-new > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* The same, in the session's status line while a long queue holds the roster out of sight. */
-  .share-popover .share-status .share-show-new { min-width: 0; max-width: 60%; margin-left: auto; font-size: 12px; font-weight: 500; }
-  .share-popover .share-status .share-show-new > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .share-popover .share-status .share-show-new + .share-locked { margin-left: 10px; }
-  .share-popover .share-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .share-popover .share-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   .share-popover .share-empty { padding: 2px 0; }
-  .share-popover .live-row { display: flex; flex-direction: column; gap: 6px; padding: 7px 8px; border-radius: var(--r-sm); background: var(--panel-2); }
-  .share-popover .live-name-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; margin: -2px 0; }
-  .share-popover .live-name { min-width: 0; overflow-wrap: anywhere; }
-  /* Each guest's color on the canvas (#768), beside their name: a dot edged so it holds on the row's fill. */
-  .share-popover .peer-dot { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: var(--peer); box-shadow: 0 0 0 1px var(--raised); vertical-align: 0; }
-  .share-popover .live-where { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: -4px; font-size: 12px; overflow-wrap: anywhere; }
-  .share-popover .live-where .link-btn { font-size: 12px; }
-  .share-popover .live-where .link-btn svg { width: 13px; height: 13px; }
-  /* Quiet on every row (it asks first, and a removed guest can ask again); red once it is pointed at or focused.
-     End session keeps the one red label at rest. */
-  .share-popover .live-remove { flex: none; margin: -2px -4px -2px 0; padding: 0 6px; }
-  .share-popover .live-remove:not(:disabled) { color: var(--text-2); }
-  .share-popover .live-remove:is(:hover, :focus-visible):not(:disabled) { color: var(--red-ink); }
+
+  /* The ways to what is out of sight in the lists sit in fixed places, over nothing: requests above, beside the title;
+     a guest just let in below, beside End session. */
+  .live-share .share-head-slot { display: flex; margin-left: auto; }
+  .live-share .share-jump { gap: 4px; }
+  .live-share .share-jump svg { width: 13px; height: 13px; }
+  .live-room .share-show-new { min-width: 0; max-width: 62%; gap: 4px; margin: 0 auto 0 -8px; }
+  .live-room .share-show-new svg { flex: none; width: 13px; height: 13px; }
+  .live-room .share-show-new > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* The people are rows, not cards (tokens.css): no fill at rest, --hover under the pointer. */
+  .share-popover .live-row { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: var(--r-sm); }
+  /* An open row keeps the fill too (a fill, not an edge), so its settings stay with its name when the pointer leaves. */
+  .share-popover .live-row:is(:hover, .expanded) { background: var(--hover); }
+  .share-popover .live-name { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+  /* Waiting: who, and the answer, on one line (two for a long name). */
+  .share-popover .live-waiting .live-row { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; min-height: 38px; }
+  .share-popover .live-waiting .live-name { flex: 1 1 120px; }
+  .share-popover .live-waiting .live-answers { flex: none; }
+  .share-popover .live-retry { display: block; font-size: 12px; }
   .share-popover .live-settled { display: flex; align-items: center; gap: 5px; min-height: 26px; color: var(--text-2); font-size: 12px; }
   /* A closed request (declined, or gone before an answer reached them) takes the quiet cross, never the check. */
   .share-popover .live-settled.done svg { width: 14px; height: 14px; color: var(--text-2); }
   /* Inside the clipping list, so drawn inside its edge. */
-  .share-popover .live-row.settled:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-  /* A guest let in leaves the queue at once (#1321): from the first frame their slot is empty, kept for the moment the
-     hold lasts so the request below keeps its place, then closed. */
-  .share-popover .live-gap { visibility: hidden; }
-  /* ...and their row in the session says so: a check and words for a few seconds, on the live green's tint (stronger in
-     dark, where --panel-2 sits under the popover's own fill), so the eye finds them in a long roster. */
-  .share-popover .live-roster .live-row.joined { background: color-mix(in srgb, var(--green) 9%, var(--panel-2)); }
-  :where(:root[data-appearance='dark']) .share-popover .live-roster .live-row.joined { background: color-mix(in srgb, var(--green) 16%, var(--panel-2)); }
-  .share-popover .live-where.live-joined { gap: 5px; color: var(--text); }
-  .share-popover .live-joined svg { width: 13px; height: 13px; color: var(--green); }
-  .share-popover .live-controls { display: flex; align-items: center; gap: 6px; }
-  /* Allow AI editing (#769): a collaborator's switch, then its limit on requests once it is on. */
-  .share-popover .live-ai { display: flex; flex-direction: column; gap: 6px; }
-  .share-popover .live-ai .switch-row { padding: 0; }
+  .share-popover .live-row:is(.settled, .waits):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  /* A guest let in leaves the queue at once (#1321): their slot keeps its height for the moment the hold lasts, so the
+     request below keeps its place, and says in a quiet line where they went (their name is on their roster row). */
+  .share-popover .live-gap, .share-popover .live-gap:hover { flex-wrap: nowrap; background: none; }
+  .share-popover .live-gap-line { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); }
+  .share-popover .live-gap-line svg { width: 13px; height: 13px; }
+
+  /* In the session: their mark, name, role and More on one line; where they are on a line of its own beneath, the
+     row's full width less the mark; and the rest behind More. */
+  .share-popover .live-roster .live-row { gap: 0; padding: 4px 6px; }
+  .share-popover .live-name-line { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+  .share-popover .live-name-line .live-name { flex: 1 1 auto; }
+  .share-popover .live-left { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  /* Each guest's colour on the canvas (#768), as their initials: an identity mark, round by nature, never a status dot.
+     Every --peer colour holds white text at 4.5:1. */
+  .share-popover .peer-avatar { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--peer); color: #fff; font-size: 9.5px; font-weight: 600; letter-spacing: 0.02em; }
+  .share-popover .live-roster .live-where { margin-left: 30px; }
+  /* Each fact on it is kept whole, with a dot between: the line breaks between facts, never inside one. */
+  .share-popover .live-where { display: flex; flex-wrap: wrap; align-items: center; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+  .share-popover .live-part { white-space: nowrap; }
+  .share-popover .live-part:has(> .live-place) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  /* The dot trails the fact before it, so a wrapped line starts with a fact, on the line's own edge. */
+  .share-popover .live-part:not(:last-child)::after { content: '·'; margin: 0 5px; }
+  /* A 24px target that takes no more of the line's height than the words around it. */
+  /* On the line's own baseline; its 24px target reaches below the words, never up over the role field. */
+  .share-popover .live-where .link-btn { position: relative; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; }
+  .share-popover .live-where .link-btn::after { content: ''; position: absolute; inset: -2px 0 -5px; }
+  .share-popover .live-where .link-btn svg { width: 13px; height: 13px; }
+  .share-popover .live-dropped { display: inline-flex; align-items: center; gap: 5px; color: var(--amber); }
+  .share-popover .live-dropped svg { width: 13px; height: 13px; }
+  /* A grant that can't run: amber glyph and words, on the closed row, where the host scans. */
+  .share-popover .live-ai-down { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
+  .share-popover .live-ai-down svg { width: 13px; height: 13px; color: var(--amber); }
+  .share-popover .live-role { flex: none; width: 116px; }
+  /* Said, not offered, while the session reconnects: in the field's column, at its text's inset. */
+  .share-popover .live-role-fact { padding: 0 9px; font-size: 12px; color: var(--text-2); }
+  .share-popover .live-more { flex: none; width: 26px; height: 26px; }
+  /* A disclosure's turn, not a second select caret beside the role's. */
+  .share-popover .live-more svg { width: 15px; height: 15px; transition: transform 120ms; }
+  .share-popover .live-more[aria-expanded='true'] svg { transform: rotate(90deg); }
+  @media (prefers-reduced-motion: reduce) { .share-popover .live-more svg { transition: none; } }
+  /* Open, the row is still a row (no edge, no lift): the turned chevron, the indent and the straight divider tie the
+     settings to the name. */
+  .share-popover .live-details { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 4px 30px; padding-top: 8px; border-top: 1px solid var(--border); }
+  .share-popover .live-detail { display: flex; align-items: center; gap: 8px; }
+  .share-popover .live-detail-label { flex: none; width: 62px; font-size: 12px; color: var(--text-2); }
+  /* One width for every field in the settings, so their edges line up whatever follows them. */
+  .share-popover .live-detail .select { flex: 0 1 176px; min-width: 0; }
+  /* ...a collaborator's AI (#769): the switch, then its limit, which can be set before AI is on. */
+  .share-popover .live-ai { display: flex; flex-direction: column; gap: 8px; }
+  .share-popover .live-ai .switch-row { gap: 12px; padding: 0; font-size: 12px; }
   .share-popover .live-ai-used { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
-  .share-popover .live-controls .select { min-width: 0; flex: 1 1 0; }
-  /* Held while the session reconnects, a guest's role and access are still facts the host reads: they keep readable
-     ink on the drawn-disabled field. */
-  .share-popover .live-controls .select:disabled { color: var(--text-2); opacity: 1; }
+  .share-popover .live-ai-problem { display: flex; align-items: flex-start; gap: 6px; margin: -2px 0 0; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+  .share-popover .live-ai-problem svg { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--amber); }
+  .share-popover .live-ai-problem .link-btn { font-size: 12px; }
+  /* Remove: a red-ink button with its glyph (behind More already), asked about in the row itself. */
+  .share-popover .live-remove { align-self: flex-start; gap: 5px; margin-left: -8px; }
+  .share-popover .live-remove svg { width: 14px; height: 14px; }
+  /* The question in place of Remove: a glyph and words, no box inside the open row, Cancel ringed as where focus is. */
+  .share-popover .share-confirm { display: flex; flex-direction: column; gap: 8px; }
+  .share-popover .share-confirm p { display: block; margin: 0; padding-left: 20px; font-size: 12px; line-height: 1.45; text-wrap: pretty; position: relative; }
+  .share-popover .share-confirm p > svg { position: absolute; left: 0; top: 1px; width: 14px; height: 14px; color: var(--red-ink); }
+  .share-popover .share-confirm-safe:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .share-popover .share-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* ...and their row says so when let in a moment ago: a check and words for a few seconds, on the live green's tint,
+     so the eye finds them in a long roster. */
+  .share-popover .live-roster .live-row.joined:not(.expanded, :hover) { background: color-mix(in srgb, var(--green) 9%, transparent); }
+  :where(:root[data-appearance='dark']) .share-popover .live-roster .live-row.joined:not(.expanded, :hover) { background: color-mix(in srgb, var(--green) 12%, transparent); }
+  /* On a tinted or pointed-at row in dark, a field's edge steps up a tone so it keeps 3:1 against the tint. */
+  :where(:root[data-appearance='dark']) .share-popover .live-roster .live-row:is(.joined, :hover, .expanded) :is(.select, .btn:not(.btn-ghost, .btn-danger-fill)):not(:disabled) { border-color: var(--text-3); }
+  .share-popover .live-joined { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
+  .share-popover .live-joined svg { width: 13px; height: 13px; color: var(--green); }
   .share-popover .live-answers { display: flex; flex-wrap: wrap; gap: 6px; }
-  .share-popover .share-foot { display: flex; justify-content: flex-end; border-top: 1px solid var(--border); padding-top: 10px; }
+
+  /* Lock, notes and the way out: the whole session's, so a straight divider sets them apart from the people above
+     always (the lift joins it while the list has more below). One line of hint at most, so a short window keeps its
+     room for people. */
+  .live-room .share-end { gap: 8px; box-shadow: 0 -1px 0 var(--border); }
+  .share-popover .live-room > .share-end { padding-top: 10px; }
+  /* The head's fixed part takes the same straight divider at rest, so the list is framed alike above and below. */
+  .live-room > .share-fixed:first-child { box-shadow: 0 1px 0 var(--border); }
+  .share-popover .live-room > .share-fixed:first-child { padding-bottom: 10px; }
+  /* One divider above Lock is enough: End session follows the switches without another. */
+  .share-popover .live-room .share-foot { align-items: center; gap: 8px; border-top: 0; padding-top: 2px; }
+  .live-room .share-end .switch-row { gap: 16px; }
+  .share-popover .share-foot { display: flex; justify-content: flex-end; border-top: 1px solid var(--border); padding-top: 8px; }
 
   /* The guests waiting to join, with the notices: one notice however many ask, which stays until it is answered or
      hidden, and never takes focus. */

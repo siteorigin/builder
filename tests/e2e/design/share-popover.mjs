@@ -209,19 +209,34 @@ await win.locator('.share-popover').evaluate((el) => [el, ...el.querySelectorAll
 await win.setViewportSize({ width: 1280, height: 640 });
 await pause(500);
 await shot('pop-full-short', '.share-popover .live-roster');
+// Shorter still, scrolled to the foot of the people: the requests above are offered back by a way up in the popover's
+// head.
+await win.setViewportSize({ width: 1280, height: 560 });
+await pause(500);
+await win.evaluate(() => {
+  const el = document.querySelector('.live-room .share-scroll');
+  if (el) el.scrollTop = el.scrollHeight;
+});
+await pause(300);
+await shot('pop-float-short', '.share-popover .share-head .share-jump');
 await win.setViewportSize({ width: W, height: H });
 await pause(500);
 
-// Remove and End session: what a press does first.
-await win.locator('.share-popover').getByRole('button', { name: 'Remove Mo Haddad' }).click();
+// Remove and End session: what a press does first. Remove sits behind the guest's More, and asks in the row.
+await win.locator('.share-popover').getByRole('button', { name: 'More for Mo Haddad' }).click();
+await pause(200);
+await win.locator('.share-popover').getByRole('button', { name: 'Remove from session, Mo Haddad' }).click();
 await pause(400);
 const removeAsk = await win.locator('.modal, .share-confirm').first().isVisible().catch(() => false);
 if (removeAsk) {
-  await shot('confirm-remove', '.modal, .share-confirm', { area: 'window' });
+  await shot('confirm-remove', '.modal, .share-confirm', { area: 'window', keepPointer: true });
+  // Escape answers the row's question and leaves the popover open.
   await escape();
   await pause(200);
 } else console.log('no confirmation for Remove');
 await openShare();
+const moreMo = win.locator('.share-popover').getByRole('button', { name: 'More for Mo Haddad' });
+if ((await moreMo.getAttribute('aria-expanded').catch(() => null)) === 'true') await moreMo.click();
 await win.locator('.share-popover').getByRole('button', { name: 'End session' }).click();
 await pause(400);
 const endAsk = await win.locator('.modal, .share-confirm').first().isVisible().catch(() => false);
@@ -235,6 +250,38 @@ await live(room({ participants: crowd }));
 await closeShare().catch(() => undefined);
 await pause(300);
 await clearNotices();
+
+// ---- A mixed roster: a collaborator with AI on, a timed viewer, a copy editor, and a connection dropped ----
+const mix = [
+  admitted('g1', 'Ann Whitaker', 'collaborator', null, 0),
+  admitted('g2', 'Mo Haddad', 'viewer', now + 14 * MIN, 1),
+  admitted('g3', 'Quill', 'copy-editor', null, 2),
+  { ...admitted('g4', 'Hēmi Tūhoe-Marsden', 'collaborator', null, 3), connected: false }
+];
+await live(room({ participants: mix, ai: { g1: { allowed: true, turnLimit: 10, turnsUsed: 3 } } }));
+// Ann is on another page, editing: where she is, with a way there.
+const elsewhere = await win.evaluate(async () => {
+  const snap = await window.builder.project.snapshot();
+  // The editor opens on the first page; the last is another.
+  return Object.keys(snap.state.pages).at(-1);
+});
+await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('live:presence', p), {
+  ...run,
+  guests: { g1: { pageId: elsewhere, viewportWidth: 1280, selection: null, previewPath: null } },
+  spotlights: {},
+  activity: { g1: { seq: 1, target: null } }
+});
+await pause(250);
+await openShare();
+await shot('pop-roster-mix', '.share-popover .live-roster');
+// One guest's settings open: access, AI and its limit, and Remove.
+const moreAnn = win.locator('.share-popover').getByRole('button', { name: 'More for Ann Whitaker' });
+if (await moreAnn.isVisible().catch(() => false)) {
+  await moreAnn.click();
+  await pause(250);
+  await shot('pop-details', '.share-popover .live-details', { keepPointer: true });
+} else console.log('no More for Ann Whitaker');
+await closeShare();
 
 // ---- Until the project closes, locked ----
 await live(room({ duration: 'project', expiresAt: now - 18 * MIN + 24 * 60 * MIN, locked: true, participants: crowd.slice(2, 4) }));

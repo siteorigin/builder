@@ -210,6 +210,8 @@ export function JoinRequests() {
     if (!hadFocus.current || region.current?.contains(document.activeElement)) return;
     hadFocus.current = false;
     if (document.activeElement && document.activeElement !== document.body) return;
+    // Review in Share: Share is opening and takes focus itself, so none is sent anywhere first.
+    if (getState().shareOpen) return;
     const reachable = (el: HTMLElement | null | undefined): el is HTMLElement => !!el && el.isConnected && el.offsetParent !== null && !el.closest('[inert]') && !el.matches(':disabled');
     const dialog = [...document.querySelectorAll<HTMLElement>('.modal')].at(-1);
     // The first of them that really takes focus.
@@ -319,7 +321,8 @@ export function JoinRequestList({ live, hidden, settling, onHide }: { live: Live
             </>
           ) : (
             <>
-              {later}
+              {/* They can be reviewed while it reconnects; answers wait for it, which Share's drawn buttons say too. */}
+              {paused ? <span className="live-request-paused">Answer once the session reconnects.</span> : later}
               <span className="live-answers">
                 {/* As the key is let go, as Hide does: Share opens with focus on the first Admit, which a held Enter's repeats
                     would otherwise press. */}
