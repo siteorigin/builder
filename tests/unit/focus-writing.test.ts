@@ -151,9 +151,11 @@ describe('focus writing mode in the editor', () => {
     ['another article', { post: { collectionId: 'posts', entryId: 'en_winter' } }],
     ['no article', { post: null }],
     ['the project closed', { screen: 'welcome' }],
-    ['another opening', { snapshot: null }]
+    ['no project', { snapshot: null }],
+    ['another opening of the same article', { snapshot: snap(blog(), '/site#2') }]
   ])('ends when the writer is left for %s', (_, change) => {
     store.toggleFocusWriting();
+    expect(shown()).toBe(true);
     const before = panels();
     store.setState(change);
     expect(store.getState().focusWriting).toBeNull();
@@ -169,8 +171,24 @@ describe('focus writing mode in the editor', () => {
     expect(store.getState().focusWriting).toBeNull();
   });
 
+  it('shows a panel open under the mode when its toggle is asked for, rather than hiding it unseen', () => {
+    store.setState({ aiOpen: false, dockOpen: true });
+    expect(store.getState().dockOpen).toBe(true);
+    store.toggleFocusWriting();
+    expect(shown()).toBe(true);
+    store.toggleRightPanel();
+    expect(store.getState().focusWriting).toBeNull();
+    // Shown, never toggled off out of sight.
+    expect(store.getState().dockOpen).toBe(true);
+    store.toggleFocusWriting();
+    expect(viewMenu.runViewMenuAction('right-panel', OPENING)).toBe(true);
+    expect(store.getState().focusWriting).toBeNull();
+    expect(store.getState().dockOpen).toBe(true);
+  });
+
   it('ends for a panel asked for, which shows rather than toggling out of sight', () => {
     store.toggleFocusWriting();
+    expect(shown()).toBe(true);
     // The sidebar is open under the mode: its toggle shows it, never hides it unseen.
     store.toggleSidebar();
     expect(store.getState().focusWriting).toBeNull();

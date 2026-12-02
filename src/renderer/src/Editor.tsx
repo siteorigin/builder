@@ -707,8 +707,10 @@ export function Editor() {
       // acts once, so the repeats never reach the page the view has just given back.
       if (e.key === 'Escape' && e.repeat) return;
       // Escape in the writer leaves focus writing mode (#3028), once nothing in it took the key first: a tooltip, a field
-      // putting its saved text back, a popover or menu (above), a dialog (above).
-      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && !getState().modal && focusWritingShown(getState()) && (e.target as Element | null)?.closest?.('.post-writer-holder')) {
+      // putting its saved text back, a popover or menu (above), a dialog (above), an input method. With nothing focused
+      // (a field's Escape leaves it), it is the writer's too: everything else is out of sight.
+      const target = e.target as Element | null;
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229 && !getState().modal && focusWritingShown(getState()) && (target === document.body || target?.closest?.('.post-writer-holder'))) {
         e.preventDefault();
         holdingWriterPlace(() => setState({ focusWriting: null }));
         return;

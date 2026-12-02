@@ -84,7 +84,9 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
     createStarterState('business', 'Riverside Studio', false),
     { type: 'collection.create', collectionId: 'posts' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'Spring open studio', publishedAt: '2027-03-02', body },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_two', title: 'Winter hours', publishedAt: '2026-11-14', body: para('Short.') }
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_two', title: 'Winter hours', publishedAt: '2026-11-14', body: para('Short.') },
+    { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } },
+    { type: 'entry.create', collectionId: 'team', entryId: 'en_ana', title: 'Ana' }
   );
   const packs = json(listThemes());
 
@@ -122,30 +124,35 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
   };
 
   const toggle = () => page!.locator('.post-bar').getByRole('button', { name: 'Focus writing', exact: true });
+  /** Runs `body` in the page: the tests are type-checked without the DOM's types, so the page's code is a string. */
+  const inPage = <T>(body: string) => page!.evaluate<T>(`(async () => { ${body} })()`);
+  const set = (p: object) => inPage<void>(`window.__set(${JSON.stringify(p)});`);
   /** What the window draws around the writer, and where the writer and its page sit. */
+  type Layout = { leftRail: boolean; rightRail: boolean; sidebar: boolean; ai: boolean; seams: boolean; toolbar: boolean; bar: boolean; holder: { left: number; right: number }; page: { left: number; right: number; width: number }; window: number };
   const layout = () =>
-    page!.evaluate(() => {
-      const drawn = (sel: string) => [...document.querySelectorAll(sel)].some((el) => el.getClientRects().length > 0);
-      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+    inPage<Layout>(`
+      const drawn = (sel) => [...document.querySelectorAll(sel)].some((el) => el.getClientRects().length > 0);
+      const box = (sel) => document.querySelector(sel).getBoundingClientRect();
       const holder = box('.post-writer-holder');
       const pg = box('.post-page');
       return {
-        leftRail: drawn('.rail:not(.rail-right)'),
-        rightRail: drawn('.rail-right'),
-        sidebar: drawn('#editor-sidebar'),
-        ai: drawn('#editor-ai'),
-        seams: drawn('.seam'),
-        toolbar: drawn('.toolbar'),
-        bar: drawn('.post-bar'),
+        leftRail: drawn('.rail:not(.rail-right)'), rightRail: drawn('.rail-right'), sidebar: drawn('#editor-sidebar'), ai: drawn('#editor-ai'),
+        seams: drawn('.seam'), toolbar: drawn('.toolbar'), bar: drawn('.post-bar'),
         holder: { left: Math.round(holder.left), right: Math.round(holder.right) },
         page: { left: pg.left - holder.left, right: holder.right - pg.right, width: pg.width },
         window: window.innerWidth
-      };
-    });
-  const store = () => page!.evaluate(() => {
-    const s = (window as unknown as { __store: { getState(): Record<string, unknown> } }).__store.getState();
-    return { leftTab: s.leftTab, workspace: s.workspace, dockOpen: s.dockOpen, aiOpen: s.aiOpen, leftWidth: s.leftWidth, rightWidth: s.rightWidth, focusWriting: s.focusWriting !== null };
-  });
+      };`);
+  type Panels = { leftTab: unknown; workspace: unknown; dockOpen: unknown; aiOpen: unknown; leftWidth: unknown; rightWidth: unknown; focusWriting: boolean };
+  const store = () =>
+    inPage<Panels>(`
+      const s = window.__store.getState();
+      return { leftTab: s.leftTab, workspace: s.workspace, dockOpen: s.dockOpen, aiOpen: s.aiOpen, leftWidth: s.leftWidth, rightWidth: s.rightWidth, focusWriting: s.focusWriting !== null };`);
+  const focusing = () => store().then((s) => s.focusWriting);
+  /** Pressed where it is, as a hand would: Playwright's own click scrolls the writer first to reach the sticky bar. */
+  const press = async () => {
+    const box = (await toggle().boundingBox())!;
+    await page!.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
 
   it('hides the rails and side panels behind a pressed toggle, with the bar and the measure kept, and shows them again as they were', async () => {
     await open();
@@ -153,9 +160,12 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
     expect(before).toMatchObject({ leftRail: true, rightRail: true, sidebar: true, ai: true });
     const panels = await store();
     await expect.poll(() => toggle().getAttribute('aria-pressed')).toBe('false');
+    expect(await toggle().getAttribute('aria-keyshortcuts')).toBeNull();
 
     await toggle().click();
     expect(await toggle().getAttribute('aria-pressed')).toBe('true');
+    // Its way out is said: Escape.
+    expect(await toggle().getAttribute('aria-keyshortcuts')).toBe('Escape');
     const on = await layout();
     expect(on).toMatchObject({ leftRail: false, rightRail: false, sidebar: false, ai: false, seams: false, toolbar: true, bar: true });
     expect(on.holder).toEqual({ left: 0, right: on.window });
@@ -173,69 +183,101 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
 
   it('keeps the writer, its caret, selection, scroll and unsaved words, either way', async () => {
     await open();
-    const prose = page!.locator('.post-writer-holder .post-body');
-    await prose.locator('p').nth(30).click();
+    await page!.locator('.post-writer-holder .post-body p').nth(30).click();
     await page!.keyboard.press('End');
     await page!.keyboard.type(' Not saved yet.');
-    // A selection across words, backwards, and the scroll where it is.
-    await page!.evaluate(() => {
-      const p = document.querySelectorAll('.post-body p')[30].firstChild!;
-      const sel = getSelection()!;
-      sel.setBaseAndExtent(p, 20, p, 8);
-      document.querySelectorAll('.post-body p')[30].scrollIntoView({ block: 'center' });
-      (document.querySelector('.post-body') as HTMLElement & { marked?: boolean }).marked = true;
-    });
+    // A selection across words, backwards, in the middle of the writer.
+    await inPage<void>(`
+      const p = document.querySelectorAll('.post-body p')[30];
+      getSelection().setBaseAndExtent(p.firstChild, 20, p.firstChild, 8);
+      p.scrollIntoView({ block: 'center' });
+      document.querySelector('.post-body').marked = true;`);
+    type Read = { same: boolean; focused: boolean; anchor: number; focus: number; selected: string; text: string | null; saved: boolean; caretTop: number };
     const read = () =>
-      page!.evaluate(() => {
-        const sel = getSelection()!;
-        const scroller = document.querySelector('.post-writer-holder .post-scroll')!;
+      inPage<Read>(`
+        const sel = getSelection();
+        const p = document.querySelectorAll('.post-body p')[30];
+        const body = window.__store.getState().snapshot.state.collections.posts.entries.en_one.body;
         return {
-          same: (document.querySelector('.post-body') as HTMLElement & { marked?: boolean }).marked === true,
+          same: document.querySelector('.post-body').marked === true,
           focused: document.activeElement === document.querySelector('.post-body'),
-          anchor: sel.anchorOffset,
-          focus: sel.focusOffset,
-          text: document.querySelectorAll('.post-body p')[30].textContent,
-          scroll: Math.round(scroller.scrollTop),
-          caretTop: Math.round(document.querySelectorAll('.post-body p')[30].getBoundingClientRect().top)
-        };
-      });
+          anchor: sel.anchorOffset, focus: sel.focusOffset, selected: sel.toString(),
+          text: p.textContent,
+          saved: JSON.stringify(body).includes('Not saved yet.'),
+          caretTop: Math.round(p.getBoundingClientRect().top)
+        };`);
     // Once the bar's save state has settled: it sits over the writer's top and its height may change as the words save.
     await page!.waitForTimeout(1500);
     const before = await read();
-    expect(before).toMatchObject({ same: true, focused: true, anchor: 20, focus: 8 });
+    expect(before).toMatchObject({ same: true, focused: true, anchor: 20, focus: 8, saved: false });
     expect(before.text).toContain('Not saved yet.');
-    expect(before.scroll).toBeGreaterThan(0);
+    const rest = (r: Read) => ({ ...r, caretTop: undefined });
 
-    // Pressed where it is, as a hand would: Playwright's own click scrolls the writer first to reach the sticky bar.
-    const box = (await toggle().boundingBox())!;
-    await page!.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await expect.poll(() => store().then((s) => s.focusWriting)).toBe(true);
+    await press();
+    await expect.poll(focusing).toBe(true);
+    // After the frames the place is held for.
+    await page!.waitForTimeout(200);
     const on = await read();
-    expect({ ...on, scroll: undefined, caretTop: undefined }).toEqual({ ...before, scroll: undefined, caretTop: undefined });
+    expect(rest(on)).toEqual(rest(before));
     // The line being written stays where it was on screen, though the bar above it unwraps in the wider writer.
     expect(Math.abs(on.caretTop - before.caretTop)).toBeLessThanOrEqual(2);
 
     // Escape from the text leaves it, the caret and the words still there.
     await page!.keyboard.press('Escape');
-    await expect.poll(() => store().then((s) => s.focusWriting)).toBe(false);
+    await expect.poll(focusing).toBe(false);
+    await page!.waitForTimeout(200);
     const off = await read();
-    expect({ ...off, scroll: undefined, caretTop: undefined }).toEqual({ ...before, scroll: undefined, caretTop: undefined });
+    expect(rest(off)).toEqual(rest(before));
     expect(Math.abs(off.caretTop - before.caretTop)).toBeLessThanOrEqual(2);
+    // The browser's own scroll anchoring is back once the place has settled.
+    expect(await inPage<string>(`return document.querySelector('.post-writer-holder .post-scroll').style.overflowAnchor;`)).toBe('');
+  });
+
+  it('gives the browser its scroll anchoring back after toggles in quick succession', async () => {
+    await open();
+    await page!.locator('.post-writer-holder .post-body p').nth(20).click();
+    // Twice in one frame, the second before the first's place has settled.
+    await inPage<void>(`const b = document.querySelector('.post-focus-btn'); b.click(); b.click();`);
+    await page!.waitForTimeout(200);
+    expect(await focusing()).toBe(false);
+    expect(await inPage<string>(`return document.querySelector('.post-writer-holder .post-scroll').style.overflowAnchor;`)).toBe('');
+  });
+
+  it('keeps a field’s caret, selection and unsaved words, and its Escape is the field’s first', async () => {
+    await open();
+    const title = page!.locator('.post-writer-holder .post-title-input');
+    await title.click();
+    await page!.keyboard.press('End');
+    await page!.keyboard.type(' draft');
+    await inPage<void>(`document.querySelector('.post-title-input').setSelectionRange(2, 6, 'backward');`);
+    const field = () => inPage<{ active: boolean; start: number; end: number; dir: string; value: string }>(`
+      const t = document.querySelector('.post-title-input');
+      return { active: document.activeElement === t, start: t.selectionStart, end: t.selectionEnd, dir: t.selectionDirection, value: t.value };`);
+    const before = await field();
+    expect(before).toEqual({ active: true, start: 2, end: 6, dir: 'backward', value: 'Spring open studio draft' });
+    await press();
+    await expect.poll(focusing).toBe(true);
+    expect(await field()).toEqual(before);
+    // Escape puts the field's saved text back, and only that; the next one, with the field left, ends the mode.
+    await page!.keyboard.press('Escape');
+    expect(await focusing()).toBe(true);
+    await page!.keyboard.press('Escape');
+    await expect.poll(focusing).toBe(false);
   });
 
   it('lets a dialog have Escape first', async () => {
     await open();
     await toggle().click();
     await page!.locator('.post-writer-holder .post-body p').first().click();
-    await page!.evaluate(() => (window as unknown as { __set(p: object): void }).__set({ modal: { kind: 'cmdk' } }));
+    await set({ modal: { kind: 'cmdk' } });
     await page!.getByRole('dialog').waitFor();
     await page!.keyboard.press('Escape');
     await expect.poll(() => page!.getByRole('dialog').count()).toBe(0);
-    expect((await store()).focusWriting).toBe(true);
+    expect(await focusing()).toBe(true);
     // The next Escape, back in the writer, is the mode's.
     await page!.locator('.post-writer-holder .post-body p').first().click();
     await page!.keyboard.press('Escape');
-    await expect.poll(() => store().then((s) => s.focusWriting)).toBe(false);
+    await expect.poll(focusing).toBe(false);
   });
 
   it('never moves focus into a pane out of sight, from F6 or from the toggle', async () => {
@@ -243,13 +285,13 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
     // Focus last left in the sidebar and the AI column: F6 would go back there.
     await page!.locator('#editor-sidebar button').first().focus();
     await page!.locator('#editor-ai .ai-column-title').focus();
-    // Pressed with the mouse while focus is in the AI column, which goes: focus comes to the toggle.
-    await toggle().click();
-    expect(await page!.evaluate(() => document.activeElement?.closest('.post-bar') !== null)).toBe(true);
-    const where = () => page!.evaluate(() => {
-      const a = document.activeElement;
-      return a?.closest('.toolbar, .mode-band') ? 'toolbar' : a?.closest('.post-writer-holder') ? 'main' : (a?.closest('.rail, #editor-sidebar, #editor-dock, #editor-ai') ? 'hidden' : 'other');
-    });
+    // Pressed without the mouse taking focus to it, while focus is in the AI column, which goes: focus comes to the toggle.
+    await inPage<void>(`document.querySelector('.post-focus-btn').click();`);
+    expect(await inPage<boolean>(`return document.activeElement === document.querySelector('.post-focus-btn');`)).toBe(true);
+    const where = () =>
+      inPage<string>(`
+        const a = document.activeElement;
+        return a?.closest('.toolbar, .mode-band') ? 'toolbar' : a?.closest('.post-writer-holder') ? 'main' : a?.closest('.rail, #editor-sidebar, #editor-dock, #editor-ai') ? 'hidden' : 'other';`);
     const visited = new Set<string>();
     for (let i = 0; i < 6; i++) {
       await page!.keyboard.press('F6');
@@ -264,16 +306,27 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
     await open();
     const panels = await store();
     await toggle().click();
+    expect(await focusing()).toBe(true);
     // Another article opened from the store, as the Content list would.
-    await page!.evaluate(() => (window as unknown as { __set(p: object): void }).__set({ post: { collectionId: 'posts', entryId: 'en_two' } }));
-    await expect.poll(() => store().then((s) => s.focusWriting)).toBe(false);
+    await set({ post: { collectionId: 'posts', entryId: 'en_two' } });
+    await expect.poll(focusing).toBe(false);
+    await expect.poll(() => page!.locator('.post-writer-holder .post-title-input').inputValue()).toBe('Winter hours');
     expect(await layout()).toMatchObject({ leftRail: true, rightRail: true, sidebar: true, ai: true });
     expect(await toggle().getAttribute('aria-pressed')).toBe('false');
-    // A page: the writer goes, the panels show.
+    // Its preview on the canvas: the writer goes, the panels show as they were.
     await toggle().click();
-    await page!.evaluate(() => (window as unknown as { __set(p: object): void }).__set({ leftTab: 'pages' }));
-    await expect.poll(() => store().then((s) => s.focusWriting)).toBe(false);
-    expect(await store()).toEqual({ ...panels, leftTab: 'pages', workspace: null });
-    expect(await page!.evaluate(() => document.querySelector('.workspace')!.classList.contains('focus-writing'))).toBe(false);
+    expect(await focusing()).toBe(true);
+    await set({ postView: 'preview', mode: 'preview' });
+    await expect.poll(focusing).toBe(false);
+    expect(await store()).toEqual(panels);
+    expect(await inPage<boolean>(`return document.querySelector('.workspace').classList.contains('focus-writing');`)).toBe(false);
+  });
+
+  it('is not offered in a record’s form', async () => {
+    await open();
+    await set({ post: { collectionId: 'team', entryId: 'en_ana' } });
+    await page!.locator('.post-writer-holder .post-title-input').waitFor();
+    await expect.poll(() => page!.locator('.post-writer-holder .post-bar').count()).toBe(1);
+    expect(await toggle().count()).toBe(0);
   });
 });
