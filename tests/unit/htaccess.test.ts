@@ -16,6 +16,7 @@ import { generateHtaccess, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, hostRuleMessa
 import { notFoundHostNote, projectReadme } from '../../src/main/export';
 import { exportCachePolicy } from '../../src/main/cache-policy';
 import { cacheFinding } from '@shared/performance';
+import { PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, PUBLISH_RECORD_TEMP, tempPathOf } from '../../src/main/hosting/web-server';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const withRedirects = (s: ProjectState, redirects: SiteRedirect[]): ProjectState => ({ ...s, site: { ...s.site, redirects } });
@@ -46,6 +47,10 @@ describe('.htaccess for Apache and LiteSpeed', () => {
         "# A parent folder's rewrite rules (an old WordPress site's, sending every missing address to its index.php) are not inherited here, so the line above answers.",
         '<IfModule mod_rewrite.c>',
         '  RewriteEngine On',
+        '',
+        "  # Builder's record of the files it uploaded here, and the temporary files an upload leaves while it runs, answer as addresses the website does not have.",
+        '  RewriteRule ^\\.siteorigin-publish\\.json(\\.(part|old))?$ - [NC,R=404,L]',
+        '  RewriteRule (^|/)\\.[^/]+\\.[0-9a-f]{16}\\.so-(part|old)$ - [NC,R=404,L]',
         '</IfModule>',
         '',
         '# Baseline browser security and privacy headers for every response, the not-found page too.',
@@ -88,10 +93,33 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     expect(text).toContain('  RedirectMatch 302 "^/studio[.]v2/old-kiln/?$" "/studio.v2/お知らせ/"\n');
   });
 
+  it('answers 404 for the upload record and the temporary files an upload leaves, in any folder, and nothing else (#3291)', () => {
+    for (const s of [site(), run(site(), { type: 'site.update', baseUrl: 'https://example.com/studio.v2' })]) {
+      const text = generateHtaccess(s)!;
+      // Each refusing rule as mod_rewrite reads it in a .htaccess: the path below the folder, with no leading slash.
+      const rules = [...text.matchAll(/^  RewriteRule (\S+) - \[NC,R=404,L\]$/gm)].map((m) => new RegExp(m[1], 'i'));
+      expect(rules).toHaveLength(2);
+      const refused = (path: string) => rules.some((r) => r.test(path));
+      const id = '0123456789abcdef';
+      for (const path of [
+        PUBLISH_RECORD,
+        PUBLISH_RECORD_TEMP,
+        PUBLISH_RECORD_ASIDE,
+        tempPathOf('index.html', id),
+        tempPathOf('about/index.html', id, 'old'),
+        tempPathOf('_app/immutable/chunks/app.js', id),
+        tempPathOf('.htaccess', id),
+        '.SiteOrigin-Publish.JSON',
+        tempPathOf('about/index.html', id.toUpperCase())
+      ]) expect(refused(path), path).toBe(true);
+      for (const path of ['index.html', '404.html', 'about/index.html', 'siteorigin-publish.json', 'blog/siteorigin-publish.json.part', '.well-known/security.txt', 'about/.index.html.0123.so-part', 'about/index.html.0123456789abcdef.so-part']) expect(refused(path), path).toBe(false);
+    }
+  });
+
   it('turns off inherited rewrite rules and sets the security and caching headers, under the sub-path too', () => {
     const root = generateHtaccess(site())!;
-    expect(root).toMatch(/<IfModule mod_rewrite\.c>\n  RewriteEngine On\n<\/IfModule>/);
-    expect(root).not.toContain('RewriteRule');
+    expect(root).toMatch(/<IfModule mod_rewrite\.c>\n  RewriteEngine On\n/);
+    expect(root.match(/RewriteRule .*/g)).toHaveLength(2);
     expect(root).not.toContain('RewriteOptions Inherit');
     expect(root).toContain('Header always set X-Frame-Options "SAMEORIGIN"');
     expect(root).not.toMatch(/Header set (X-|Referrer|Permissions)/);
