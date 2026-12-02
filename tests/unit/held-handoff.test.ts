@@ -107,6 +107,7 @@ interface StoreModule {
   saveHeldNow(id: number): Promise<void>;
   discardHeld(id: number): void;
   commitDraft(base: ProjectSnapshot | null, commit: () => void, text?: string | null, opts?: { check?: boolean; shown?: string; review?: boolean; refused?: () => void }): void;
+  commitIfUnchanged(base: ProjectSnapshot, commit: () => unknown, opts?: { checkOnly?: boolean }): Promise<{ kind: string; message?: string }>;
   holdEdit(base: ProjectSnapshot, operations: EditOperation[], label: string, opts?: { text?: string | null; seq?: number }): { id: number | null } | null;
   applyAiEvent(e: AiEvent): void;
   aiActivity(): number;
@@ -1774,6 +1775,63 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
     expect([JSON.stringify(cells[name]), JSON.stringify(cells[second])]).toEqual([JSON.stringify([{ text: 'Monday' }]), JSON.stringify([{ text: 'Wheel throwing' }])]);
     // Each written once, none refused as stale first.
     expect(applyCalls - calls).toBe(3);
+  });
+});
+
+describe('a post’s text saved while its fields save as the author pauses (#3138)', () => {
+  it('saves the text and every field, holding nothing, when the field saves land around the text’s save', async () => {
+    const { session } = await setup([]);
+    const made = await session.apply(
+      { operations: [{ type: 'collection.create', collectionId: 'posts', name: 'Posts' } as EditOperation, { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring', draft: true } as EditOperation] },
+      { label: 'Add post', source: 'user' }
+    );
+    expect(made.error).toBeUndefined();
+    store.setState({ snapshot: snapshot() });
+    const entry = (fields: Record<string, unknown>) => ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', ...fields }) as EditOperation;
+    const body = (text: string) => [{ type: 'p', spans: [{ text }] }];
+    // Each answer reaches the window a moment after its write reaches the project, as main's do.
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const was = bridge.apply;
+    bridge.apply = async (...a: unknown[]) => {
+      const r = await was(...a);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      return r;
+    };
+    const toastsBefore = store.getState().toasts.length;
+    const fields: Array<[string, string]> = [
+      ['excerpt', 'A short look ahead'],
+      ['seoTitle', 'Spring open studio'],
+      ['description', 'Come and see the studio'],
+      ['slug', 'spring-open-studio'],
+      ['author', 'Ana Ruiz'],
+      ['excerpt', 'A short look ahead at spring'],
+      ['seoTitle', 'Spring open studio 2027'],
+      ['description', 'Come and see the studio this spring']
+    ];
+    const texts: Array<{ kind: string; message?: string }> = [];
+    try {
+      // The fields save as the author pauses in each, one after another, while the text saves as it is typed.
+      const typed = fields.map(([k, v]) => typeAndCommit(entry({ [k]: v }), 'Edit post details', v, store.getState().snapshot));
+      // Each save of the text is checked against the window's copy with the text the writer last saved (PostWriter's checkedBase).
+      let agreed: unknown = (session.state.collections.posts.entries.en_spring as unknown as { body?: unknown }).body;
+      for (let i = 1; i <= 4; i++) {
+        const snap = store.getState().snapshot!;
+        const posts = snap.state.collections.posts;
+        const based = { ...snap, state: { ...snap.state, collections: { ...snap.state.collections, posts: { ...posts, entries: { ...posts.entries, en_spring: { ...posts.entries.en_spring, body: agreed } } } } } } as ProjectSnapshot;
+        const outcome = await store.commitIfUnchanged(based, () => store.commitOps([entry({ body: body(`Draft ${i}`) })], 'Edit post text', `post-text:en_spring:${i}`));
+        if (outcome.kind === 'applied') agreed = body(`Draft ${i}`);
+        texts.push(outcome);
+      }
+      await Promise.all(typed);
+    } finally {
+      bridge.apply = was;
+    }
+    expect(texts.map((t) => t.kind)).toEqual(['applied', 'applied', 'applied', 'applied']);
+    expect(store.getState().heldEdits).toEqual([]);
+    const saved = session.state.collections.posts.entries.en_spring as unknown as Record<string, unknown>;
+    expect(saved.body).toEqual(body('Draft 4'));
+    expect(saved).toMatchObject({ excerpt: 'A short look ahead at spring', seoTitle: 'Spring open studio 2027', description: 'Come and see the studio this spring', slug: 'spring-open-studio', author: 'Ana Ruiz' });
+    expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
   });
 });
 
