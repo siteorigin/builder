@@ -56,8 +56,14 @@ const decoded = (path: string): string => {
   }
 };
 
-/** A path's segments, split at its own slashes before each is read, so an escaped slash ("%2F") stays inside its segment. */
-const segmentsOf = (path: string): string[] => path.split('/').filter(Boolean).map(decoded);
+/**
+ * A path's segments, split at its own slashes before each is read, so an escaped slash ("%2F") stays inside its segment.
+ * Only its leading and closing slash are dropped: "/docs//private" is not "/docs/private".
+ */
+const segmentsOf = (path: string): string[] => {
+  const inner = path.replace(/^\//, '').replace(/\/$/, '');
+  return inner ? inner.split('/').map(decoded) : [];
+};
 
 /** An exclusion as the segments it leaves out, without a wildcard: "/forums/*", "forums" and "https://acme.com/forums/" are ["forums"]. */
 function prefixOf(raw: string): string[] {
@@ -173,6 +179,8 @@ export function summarize(site: MappedSite, a: Pick<z.infer<typeof MAP_WEBSITE_A
   }
   // The pages from offset, as many as fit in what is left: always one, so reading on always moves.
   const pages: Array<Record<string, string>> = [];
+  /** Whether each row shows its page's whole path: only then may fetch_web_page read it. */
+  const whole: boolean[] = [];
   let used = size(head) + 60;
   let at = offset;
   while (at < kept.length) {
@@ -180,13 +188,21 @@ export function summarize(site: MappedSite, a: Pick<z.infer<typeof MAP_WEBSITE_A
     let row: Record<string, string> = { path: clip(p.path, 600), ...(p.title ? { title: clip(p.title, 120) } : {}), source: p.source };
     if (used + size(row) + 1 > room) {
       if (pages.length) break;
-      // The first is always shown, so reading on always moves: without its title, and its path cut to what is left.
-      row = { path: clipTo(p.path, 600, Math.max(40, room - used - 40)), source: p.source };
+      // The first is always shown, so reading on always moves: without its title, and its path cut only if it still does not fit.
+      row = { path: clip(p.path, 600), source: p.source };
+      if (used + size(row) + 1 > room) row = { path: clipTo(p.path, 600, Math.max(40, room - used - 40)), source: p.source };
     }
     used += size(row) + 1;
     pages.push(row);
-    if (row.path === p.path) shown.push(p.url);
+    whole.push(row.path === p.path);
     at++;
   }
-  return { content: { ...head, offset, pages, nextOffset: at < kept.length ? at : null }, shown };
+  // What the estimate above missed comes off the last rows, never the first.
+  const content = () => ({ ...head, offset, pages, nextOffset: at < kept.length ? at : null });
+  while (pages.length > 1 && size(content()) > room) {
+    pages.pop();
+    at--;
+  }
+  shown.push(...kept.slice(offset, at).filter((_, i) => whole[i]).map((p) => p.url));
+  return { content: content(), shown };
 }

@@ -16,7 +16,11 @@ describe('leaving sections out', () => {
     // An escaped slash belongs to its segment: "/forum%2Farchive" is a page of its own, not one under /forum.
     expect(paths(content)).toEqual(['/', '/forums/x', '/forum-news', '/th%72ead/9', '/thread', '/about?forum=1', '/forum%2Farchive']);
     expect(content).toMatchObject({ total: 7, excluded: 3 });
-    expect(paths(summarize(site, { exclude: ['/forum%2Farchive'] }, 8000).content)).toContain('/forum/topic-1');
+    expect(paths(summarize(site, { exclude: ['/forum%2Farchive'] }, 8000).content)).toEqual(expect.arrayContaining(['/forum/topic-1', '/forum']));
+    expect(paths(summarize(site, { exclude: ['/forum%2Farchive'] }, 8000).content)).not.toContain('/forum%2Farchive');
+    // An empty segment is a segment: "/docs//private" is not "/docs/private".
+    const docs = siteOf([page('/docs/private'), page('/docs//private')]);
+    expect(paths(summarize(docs, { exclude: ['/docs//private'] }, 8000).content)).toEqual(['/docs/private']);
     for (const exclude of [['/thread/'], ['/thread/*'], ['https://acme.com/thread/'], ['thread']]) expect(paths(summarize(site, { exclude }, 8000).content)).not.toContain('/thread');
     // An escaped path is the path it reads as.
     expect(paths(summarize(site, { exclude: ['/thread/'] }, 8000).content)).not.toContain('/th%72ead/9');
@@ -71,8 +75,16 @@ describe('a large site', () => {
   });
 
   it('shows a smaller section rather than none when the largest is too wide for its share', () => {
-    const { content } = summarize(siteOf([...Array.from({ length: 5 }, (_, i) => page(`/docs/${'d'.repeat(150)}${i}`)), page('/'), page('/about')]), {}, 1536);
-    expect((content.sections as Array<{ prefix: string }>).map((g) => g.prefix)).toContain('/');
+    const { content } = summarize(siteOf([...Array.from({ length: 5 }, (_, i) => page(`/${'d'.repeat(150)}/${i}`)), page('/'), page('/about')]), {}, 400);
+    expect(content.sections).toEqual([{ prefix: '/', count: 2, sample: ['/', '/about'] }]);
+    expect(content.sectionsOmitted).toBe(1);
+  });
+
+  it('shows a long path whole when it fits on its own, and grants it', () => {
+    const long = `/page?v=${'a'.repeat(560)}`;
+    const out = summarize(siteOf([page('/a'), page(long, 'sitemap')], { partial: 'Short.' }), { offset: 1 }, 1500);
+    expect(paths(out.content)).toEqual([long]);
+    expect(out.shown).toContain(`https://acme.com${long}`);
   });
 });
 

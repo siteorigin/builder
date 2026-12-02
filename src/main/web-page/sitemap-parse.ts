@@ -29,6 +29,17 @@ export function sitemapsInRobots(text: string): string[] {
   return [...out];
 }
 
+/** The markup after its document type declaration, which can only come before the root element. */
+function withoutProlog(text: string): string {
+  const start = /^\s*<!DOCTYPE/i.exec(text);
+  if (!start) return text;
+  // An internal subset in brackets can hold ">" of its own.
+  const bracket = text.indexOf('[', start[0].length);
+  const close = text.indexOf('>', start[0].length);
+  const end = bracket >= 0 && bracket < close ? text.indexOf('>', Math.max(close, text.indexOf(']', bracket))) : close;
+  return end < 0 ? '' : text.slice(end + 1);
+}
+
 /**
  * The addresses a sitemap lists: each <url>'s or <sitemap>'s own <loc>, never an image's, video's or alternate's (whose
  * elements carry a prefix of their own). A sitemap written as plain text lists one address a line.
@@ -51,10 +62,11 @@ export function parseSitemap(body: string, max = MAX_SITEMAP_LOCS): SitemapConte
     // Text without a single address (a message saying the file is unavailable) is no sitemap.
     return { kind: locs.length ? 'pages' : 'none', locs, cutShort };
   }
-  // Comments and declarations hold no element; CDATA is kept, as a <loc> can be written in one.
-  const text = xml.replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/<\?[\s\S]*?(?:\?>|$)/g, '').replace(/<!DOCTYPE[^>]*>/gi, '');
+  // Comments and declarations hold no element; CDATA is kept, as a <loc> can be written in one. Each is cut to the first
+  // end after it, so the file is read once however many never end.
+  const text = withoutProlog(xml.replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/<\?[\s\S]*?(?:\?>|$)/g, ''));
   // The root element says which kind it is, and its prefix (if the sitemap's own namespace has one) is the one <loc> has.
-  const root = /^\s*<\s*(?:([\w.-]+):)?(sitemapindex|urlset)\b/i.exec(text);
+  const root = /^\s*<\s*(?:([\w.-]+):)?(sitemapindex|urlset)(?=[\s>/])/i.exec(text);
   if (!root) return { kind: 'none', locs: [], cutShort: false };
   const kind = root[2].toLowerCase() === 'sitemapindex' ? 'index' : 'pages';
   const prefix = root[1] ? `${root[1]}:` : '';

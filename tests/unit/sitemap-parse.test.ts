@@ -30,6 +30,9 @@ describe('a sitemap', () => {
     // Even when the page shows a sitemap as an example, and a text file without a single address.
     expect(parseSitemap('<html><body><pre><urlset><url><loc>https://acme.com/x</loc></url></urlset></pre></body></html>').kind).toBe('none');
     expect(parseSitemap('Temporarily unavailable').kind).toBe('none');
+    expect(parseSitemap('<urlset-error><loc>https://acme.com/x</loc></urlset-error>').kind).toBe('none');
+    // A document type, with an internal subset, before a real one.
+    expect(parseSitemap('<?xml version="1.0"?><!DOCTYPE urlset [<!ELEMENT urlset ANY>]><urlset><url><loc>https://acme.com/a</loc></url></urlset>').locs).toEqual(['https://acme.com/a']);
   });
 
   it('tells an index from a list of pages, with the sitemap namespace under a prefix of its own', () => {
@@ -55,7 +58,7 @@ describe('a sitemap', () => {
     expect(performance.now() - started).toBeLessThan(2000);
     expect(parseSitemap('<urlset><url><loc>https://acme.com/open').locs).toEqual([]);
     // Tags whose attributes never close.
-    const open = `<urlset>${'<loc a="'.repeat(200_000)}<loc>https://acme.com/still</loc></urlset>`;
+    const open = `<urlset>${'<loc a="x'.repeat(200_000)}"><loc>https://acme.com/still</loc></urlset>${'<!DOCTYPE x'.repeat(100_000)}`;
     const at = performance.now();
     expect(parseSitemap(open).locs).toEqual(['https://acme.com/still']);
     expect(performance.now() - at).toBeLessThan(2000);
