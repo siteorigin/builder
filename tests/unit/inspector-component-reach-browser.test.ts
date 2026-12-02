@@ -165,7 +165,9 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
 
   it('points an empty Content at Edit everywhere and Make unique, not at Insert', async () => {
     await show(s);
-    await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it on every page that uses it, or Make unique… to change a copy for this placement alone, from More actions above.');
+    await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it on every page that uses it, or Make unique… to change a copy for this placement alone.');
+    // The note's two actions are buttons beside it, no hunt through More actions (#3106).
+    await expect.poll(() => page.getByRole('button', { name: 'Edit everywhere…' }).count()).toBeGreaterThan(0);
     expect(await page.getByText(/from Insert/).count()).toBe(0);
   });
 

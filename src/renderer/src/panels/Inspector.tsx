@@ -113,7 +113,7 @@ import { copySelection, pasteFromMenu } from '../lib/clipboard';
 import type { FocusImage } from './FocusEditor';
 import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { turnIntoSlotItem, turnIntoSlotTarget } from '../lib/turn-into-slot';
-import { emptyContentNote, sharedReach, type SharedReach } from '../lib/component-reach';
+import { emptyContentNote, emptyContentWays, sharedReach, type SharedReach } from '../lib/component-reach';
 import { slotOverviews } from '../lib/slot-overview';
 import { editWithAiOffered, isRemoteShell } from '../lib/remote-session';
 import { assetUrl, createComponentTarget, definitionView, isCodePart, ownerLabel, placedFeedRows, placedSlot, placementsOn, refLabel, resolveRef, shellPageNames, shellReach, shownOrDefault, throughPlacement, treeFor, withoutSlot } from '../lib/model';
@@ -1709,7 +1709,29 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
       {selection.itemPath?.length ? <EntryNoteSection state={state} selection={selection} /> : null}
       <EntryFieldsSection state={state} owner={owner} node={node} />
       <Section title="Content" id="content" level={LEVEL} remember={fields.length > 0}>
-        {fields.length === 0 && <p className="faint insp-note">{emptyContentNote({ noun, slots: slotRows, managed: def.kind === 'managed', canMakeUnique, locked: designLocked })}</p>}
+        {fields.length === 0 && (() => {
+          const empty = { noun, slots: slotRows, managed: def.kind === 'managed', canMakeUnique, locked: designLocked };
+          const ways = emptyContentWays(empty);
+          return (
+            <>
+              <p className="faint insp-note">{emptyContentNote(empty)}</p>
+              {(ways.everywhere || ways.unique) && (
+                <div className="action-grid">
+                  {ways.everywhere && (
+                    <button className="btn btn-sm" onClick={editEverywhere}>
+                      <Pencil /> Edit everywhere…
+                    </button>
+                  )}
+                  {ways.unique && (
+                    <button className="btn btn-sm" onClick={makeUnique}>
+                      <Split /> Make unique…
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          );
+        })()}
         <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
           <FieldGroups
             groups={fields}
