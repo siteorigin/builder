@@ -21,7 +21,7 @@ import { archivePages } from '@shared/archives';
 import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
 import { effectiveMapping, sourceOfCollection } from '@shared/sources';
 import { taxonomyFeedUses } from '@engine/terms';
-import { COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, isImageBlock, isListBlock, richTextToMarkdown, type RichBlock, type RichImageBlock, type RichText } from '@shared/richtext';
+import { COLLECTION_LINK_PREFIX, STOREFRONT_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, isImageBlock, isListBlock, richTextToMarkdown, type RichBlock, type RichImageBlock, type RichText } from '@shared/richtext';
 import { sha256Hex } from '@shared/sha256';
 import { libraryAlt } from '@shared/asset-alt';
 import { MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeLink, normalizeRichText } from '@engine/values';
@@ -265,6 +265,8 @@ function linkAddress(l: LinkValue, pages: ProjectState['pages']): string | null 
     case 'collection':
       // A term's archive after it, so a value read and sent back keeps it (#3140).
       return `${COLLECTION_LINK_PREFIX}${l.target}${l.term ? `/${l.term.taxonomy}/${l.term.id}` : ''}`;
+    case 'storefront':
+      return `${STOREFRONT_LINK_PREFIX}${l.target}`;
     case 'document':
       return `${DOCUMENT_LINK_PREFIX}${l.target}`;
     case 'email':

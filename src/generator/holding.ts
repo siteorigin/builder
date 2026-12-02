@@ -69,6 +69,9 @@ export function holdingState(live: ProjectState): ProjectState {
     markdownMirrors: _mirrors,
     webmcp: _webmcp,
     noindex: _noindex,
+    // Nor is the store it is connected to sold from (#3219).
+    shopify: _shopify,
+    storefront: _storefront,
     ...site
   } = live.site;
   // Hidden from search engines as the holding modes say, on unless the author turned it off; Public's is the project's.

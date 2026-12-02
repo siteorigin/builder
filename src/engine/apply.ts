@@ -46,6 +46,8 @@ import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeFileAddress, normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { newPageAt, pageParents, pageRows, parentFirstOrder, planRouteMove, routeFolder, routeWithin, sectionEnd as sectionEndOf, type RouteMove } from '@shared/page-tree';
+import { CACHE_SECONDS } from '@shared/storefront/cache';
+import { customTemplate, defaultTemplate, hasStorefront, setTemplate } from './storefront-templates';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { settleTranslationReview } from './translation-review';
 import { LANGUAGE_CODE_ERROR, collectionClashMessage, collectionLanguage, collectionTranslationClashes, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
@@ -484,6 +486,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'task.remove':
     case 'task.clearCompleted':
       return taskOp(state, op);
+    case 'storefront.customize':
+      return storefrontCustomize(state, op);
     case 'component.create':
       return componentCreate(state, op);
     case 'component.upsert':
@@ -4421,6 +4425,16 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (op.deployTarget === null) delete s.deployTarget;
     else s.deployTarget = op.deployTarget;
   }
+  // The storefront's own settings (#3219) are kept only while they differ from the defaults; its templates stay.
+  if (op.storefront) {
+    const next = { ...s.storefront };
+    if (op.storefront.cacheSeconds === null || op.storefront.cacheSeconds === CACHE_SECONDS) delete next.cacheSeconds;
+    else if (op.storefront.cacheSeconds !== undefined) next.cacheSeconds = op.storefront.cacheSeconds;
+    if (op.storefront.prerender === false) next.prerender = false;
+    else if (op.storefront.prerender) delete next.prerender;
+    if (Object.keys(next).length) s.storefront = next;
+    else delete s.storefront;
+  }
   if (op.visitorText) setVisitorText(s, op.visitorText.language, op.visitorText.text);
   if (op.siteText) setSiteText(s, op.siteText);
   // The crawler policy (shared/crawler-policy.ts) is kept only while it differs from the default.
@@ -4609,6 +4623,19 @@ function componentCreate(state: ProjectState, op: Op<'component.create'>): OpRes
   };
   state.components[id] = def;
   return { definitionId: id, rootNodeId: root.id };
+}
+
+/** A storefront template made the project's own (engine/storefront-templates.ts): the one it already has, when it has one. */
+function storefrontCustomize(state: ProjectState, op: Op<'storefront.customize'>): OpResult {
+  if (!hasStorefront(state.site)) fail('The site is not connected to a Shopify store, so it has no storefront templates.');
+  const own = customTemplate(state, op.kind);
+  if (own) return { definitionId: own.id, rootNodeId: own.tree!.rootIds[0] };
+  const def = defaultTemplate(op.kind);
+  do def.id = projectDefId(def.name);
+  while (Object.hasOwn(state.components, def.id));
+  state.components[def.id] = def;
+  setTemplate(state.site, op.kind, def.id);
+  return { definitionId: def.id, rootNodeId: def.tree!.rootIds[0] };
 }
 
 function copyDefinition(state: ProjectState, def: ComponentDefinition, name: string): ComponentDefinition {

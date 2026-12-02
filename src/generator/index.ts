@@ -99,7 +99,7 @@ import { pickImagesField } from '@shared/image-lists';
 import { dialString } from '@shared/contact-links';
 import { collectionDirection, collectionLanguage, directionIn, homeSections, HTML_ATTR, HTML_START, languageDirection, languageKey, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationGroup, translationMembers, type TextDirection } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
-import { resolveVisitorText, siteVisitorText, visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
+import { VISITOR_TEXT_KEYS, resolveVisitorText, siteVisitorText, visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
 import { localizedSiteNames } from '@shared/site-text';
 import { stableHash } from '@shared/ids';
 import { FONT_LICENSES_FILE, fontFaceCss, fontLicenseNotice, fontsInUse, fontUnicodeRange, projectFontFamilies } from '@shared/fonts';
@@ -142,6 +142,9 @@ import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from './embed';
 import { SHOPIFY_LIBRARY } from './shopify-files.generated';
 import { isShopifyConnection } from '@shared/shopify/connection';
+import { storefrontPath } from '@shared/storefront/routes';
+import { withStorefrontTemplates } from '@engine/storefront-templates';
+import { addStorefront, listsStorefront, STOREFRONT_SITEMAP, STOREFRONT_TEXT_PREFIX, storefrontPaths } from './storefront';
 import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
 import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
@@ -431,6 +434,13 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
       if (link.target !== RSS_HREF || !hasSiteFeed(ctx.state)) return null;
       href = RSS_HREF;
       break;
+    case 'storefront': {
+      // A page of the storefront (#3219), while the website has one: its words alone without a store it can reach.
+      const path = isShopifyConnection(ctx.state.site.shopify) ? storefrontPath(link.target) : null;
+      if (!path) return null;
+      href = path;
+      break;
+    }
   }
   const rels = linkRels(link);
   const out: { href: string; newTab?: boolean; rel?: string } = link.newTab ? { href, newTab: true } : { href };
@@ -5544,7 +5554,7 @@ export function generateVisitorTextJs(state: ProjectState): string {
   // that shows it.
   const toggle = usesThemeToggle(state);
   // So does the language selector's, to a site that shows one.
-  const dropped = [...(toggle ? [] : ['themeToggle']), ...(showsConsent(state.site) ? [] : CONSENT_KEYS), ...(usesLanguageSelector(state) ? [] : ['languages'])];
+  const dropped = [...(toggle ? [] : ['themeToggle']), ...(showsConsent(state.site) ? [] : CONSENT_KEYS), ...(usesLanguageSelector(state) ? [] : ['languages']), ...(isShopifyConnection(state.site.shopify) ? [] : VISITOR_TEXT_KEYS.filter((k) => k.startsWith(STOREFRONT_TEXT_PREFIX)))];
   const resolved = codes.map((code) => [code, resolveVisitorText(state.site, code)] as const);
   const text = Object.fromEntries(resolved.map(([code, { words }]) => [code, withoutKeys(words, dropped)]));
   const english = Object.fromEntries(resolved.map(([code, r]) => [code, r.english.filter((key) => !dropped.includes(key))] as const).filter(([, keys]) => keys.length));
@@ -6428,7 +6438,9 @@ export function routeId(route: string): string {
  * sitemap, and disallowing them would stop crawlers from ever reading that tag. Drafts are not pages of the website at all.
  */
 export function generateRobots(state: ProjectState): string {
-  return siteRobotsTxt(state.site);
+  const robots = siteRobotsTxt(state.site);
+  // The storefront's addresses are the store's, so its own sitemap lists them (./storefront).
+  return listsStorefront(state) ? `${robots.trimEnd()}\nSitemap: ${publicUrl(state.site)}/${STOREFRONT_SITEMAP}\n` : robots;
 }
 
 export function generateSitemap(state: ProjectState): string | null {
@@ -7112,12 +7124,20 @@ export function basePath(state: ProjectState): string {
   return siteMount(state.site);
 }
 
+/** The site's sharing image's public address, for a product without a picture. */
+const storefrontImage = (state: ProjectState): string | null => {
+  const base = publicUrl(state.site);
+  const id = state.site.socialImage;
+  const asset = typeof id === 'string' && Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
+  return base && asset?.kind === 'image' && asset.file ? `${base}/${asset.file.replace(/^static\//, '')}` : null;
+};
+
 /**
  * Read by vite.config.js for production builds: SvelteKit's paths.base, and the adapter the website is built with
  * (`deployTarget`, named only for a Node.js server; shared/deploy-target.ts).
  */
 export function generatePathsJson(state: ProjectState): string {
-  return JSON.stringify({ base: basePath(state), ...(runsOnNode(state.site) ? { deployTarget: 'node' } : {}) }, null, '\t') + '\n';
+  return JSON.stringify({ base: basePath(state), ...(runsOnNode(state.site) ? { deployTarget: 'node' } : {}), ...storefrontPaths(state) }, null, '\t') + '\n';
 }
 
 // ---------------------------------------------------------------------------
@@ -7252,7 +7272,8 @@ function shellTools(state: ProjectState): { header: ReadonlyMap<string, string>;
 /** The library alone (see addLibrary), as generateProject makes it, without the routes that use it. */
 export function generateLibrary(state: ProjectState, opts: GenerateOptions = {}): FileMap {
   const files: FileMap = new Map();
-  inGenerationRun(() => addLibrary(state, opts, files, (_key, make) => make(state)));
+  const site = websiteState(state);
+  inGenerationRun(() => addLibrary(site, opts, files, (_key, make) => make(site)));
   return files;
 }
 
@@ -7274,11 +7295,12 @@ export function generateProject(state: ProjectState, opts: GenerateOptions = {},
  */
 const withoutBriefs = new WeakMap<ProjectState, ProjectState>();
 function websiteState(state: ProjectState): ProjectState {
-  if (!state.brief && !state.tasks) return state;
+  if (!state.brief && !state.tasks && !isShopifyConnection(state.site.shopify)) return state;
   let site = withoutBriefs.get(state);
   if (!site) {
     const { brief: _brief, tasks: _tasks, ...rest } = state;
-    withoutBriefs.set(state, (site = rest));
+    // A connected store's pages are made from a template's default design until the author makes it the project's own.
+    withoutBriefs.set(state, (site = withStorefrontTemplates(rest)));
   }
   return site;
 }
@@ -7388,6 +7410,8 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   }
   // What the site tells AI agents: llms.txt, and the Markdown of its pages and entries when the author asks for it.
   addDiscoveryFiles(state, files, file);
+  // The connected store's pages (./storefront), after every page of the site's own, which stands where it is.
+  addStorefront(state, files, file, { template: (def) => defFile(def).slice(`${GEN_ROOT}/`.length), image: storefrontImage, pageFile: entryFile, node: runsOnNode(state.site) });
   run?.finish();
   return files;
 }

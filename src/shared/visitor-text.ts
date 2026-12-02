@@ -140,7 +140,19 @@ export const VISITOR_TEXT_KEYS = [
   'consentAccept',
   'consentReject',
   'consentSettings',
-  'consentClose'
+  'consentClose',
+  'storeShop',
+  'storeCollections',
+  'storeInStock',
+  'storeSoldOut',
+  'storeFrom',
+  'storeWas',
+  'storeEmpty',
+  'storeNone',
+  'storeFailed',
+  'storeMore',
+  'storeCart',
+  'storeCartText'
 ] as const;
 
 export type VisitorTextKey = (typeof VISITOR_TEXT_KEYS)[number];
@@ -339,6 +351,23 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
     ]
   },
   {
+    label: 'Shopify store',
+    fields: [
+      { key: 'storeShop', label: 'Shop', hint: 'The heading of the shop’s own page, and its step in each product’s breadcrumb.' },
+      { key: 'storeCollections', label: 'Collections', hint: 'The heading above the store’s collections.' },
+      { key: 'storeInStock', label: 'In stock', hint: 'Beside the price of a product that can be bought.' },
+      { key: 'storeSoldOut', label: 'Sold out', hint: 'Beside the price of a product that can’t.' },
+      { key: 'storeFrom', label: 'Price from', hint: 'The price of a product whose variants cost different amounts.', fills: ['price'] },
+      { key: 'storeWas', label: 'Price before', hint: 'A product’s price before its sale, beside its price now.', fills: ['price'] },
+      { key: 'storeEmpty', label: 'No products', hint: 'Shown where the store or a collection has no products.' },
+      { key: 'storeNone', label: 'No products found', hint: 'Shown when no product matches a search of the store.', fills: ['query'] },
+      { key: 'storeFailed', label: 'Store not reached', hint: 'Shown when the store does not answer.' },
+      { key: 'storeMore', label: 'Show more products', hint: 'The link to the next products.' },
+      { key: 'storeCart', label: 'Cart', hint: 'The heading of the cart page.' },
+      { key: 'storeCartText', label: 'Cart text', hint: 'Shown on the cart page under its heading.' }
+    ]
+  },
+  {
     label: 'Privacy',
     fields: [
       { key: 'consentTitle', label: 'Consent heading', hint: 'The heading of the banner that asks visitors before analytics, marketing and other companies’ resources load, on a site that asks (Site settings > Integrations and code > Integrations).' },
@@ -468,6 +497,18 @@ const EN: VisitorText = {
   consentAccept: 'Accept',
   consentReject: 'Reject',
   consentSettings: 'Privacy settings',
+  storeShop: 'Shop',
+  storeCollections: 'Collections',
+  storeInStock: 'In stock',
+  storeSoldOut: 'Sold out',
+  storeFrom: 'From {price}',
+  storeWas: 'Was {price}',
+  storeEmpty: 'There are no products to show yet.',
+  storeNone: 'No products match “{query}”.',
+  storeFailed: 'The store could not be reached. Try again in a moment.',
+  storeMore: 'Show more products',
+  storeCart: 'Cart',
+  storeCartText: 'Browse the shop to find something you like.',
   consentClose: 'Close'
 };
 
@@ -588,6 +629,18 @@ const AR: VisitorText = {
   consentAccept: 'قبول',
   consentReject: 'رفض',
   consentSettings: 'إعدادات الخصوصية',
+  storeShop: 'المتجر',
+  storeCollections: 'المجموعات',
+  storeInStock: 'متوفر',
+  storeSoldOut: 'نفدت الكمية',
+  storeFrom: 'ابتداءً من {price}',
+  storeWas: 'السعر السابق {price}',
+  storeEmpty: 'لا توجد منتجات لعرضها بعد.',
+  storeNone: 'لا توجد منتجات تطابق «{query}».',
+  storeFailed: 'تعذّر الوصول إلى المتجر. حاول مرة أخرى بعد قليل.',
+  storeMore: 'عرض المزيد من المنتجات',
+  storeCart: 'سلة التسوق',
+  storeCartText: 'تصفّح المتجر لتجد ما يعجبك.',
   consentClose: 'إغلاق'
 };
 
@@ -708,6 +761,18 @@ const HE: VisitorText = {
   consentAccept: 'אישור',
   consentReject: 'דחייה',
   consentSettings: 'הגדרות פרטיות',
+  storeShop: 'חנות',
+  storeCollections: 'קולקציות',
+  storeInStock: 'במלאי',
+  storeSoldOut: 'אזל מהמלאי',
+  storeFrom: 'החל מ-{price}',
+  storeWas: 'מחיר קודם {price}',
+  storeEmpty: 'אין עדיין מוצרים להצגה.',
+  storeNone: 'אין מוצרים שמתאימים ל„{query}”.',
+  storeFailed: 'לא ניתן להגיע לחנות. אפשר לנסות שוב בעוד רגע.',
+  storeMore: 'הצגת מוצרים נוספים',
+  storeCart: 'עגלת קניות',
+  storeCartText: 'אפשר לעיין בחנות ולמצוא משהו שיתאים לך.',
   consentClose: 'סגירה'
 };
 

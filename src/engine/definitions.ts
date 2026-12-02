@@ -50,6 +50,7 @@ import {
   withState,
   type BindField
 } from './schema';
+import { setTemplate, templateKindOf } from './storefront-templates';
 import { defFile } from '@generator/index';
 
 type OpResult = Record<string, unknown>;
@@ -171,6 +172,9 @@ export function componentRemove(state: ProjectState, op: Op<'component.remove'>)
   if (uses.length) fail(`"${def.name}" is used ${plural(uses.length, 'time')} (${[...new Set(uses.map((u) => u.label))].join(', ')}). Remove those uses first.`);
   const dependents = dependentsOf(state, def.id);
   if (dependents.length) fail(`"${def.name}" is needed by ${dependents.map((d) => `"${d.name}"`).join(', ')}.`);
+  // A storefront template (#3219): its pages go back to the default design.
+  const template = templateKindOf(state, def.id);
+  if (template) setTemplate(state.site, template, null);
   delete state.components[def.id];
   delete state.themeLock.components[def.id];
   return {};

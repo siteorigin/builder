@@ -138,6 +138,7 @@ const LOOK: Record<OperationType, Look> = {
   'task.move': 'none',
   'task.remove': 'none',
   'task.clearCompleted': 'none',
+  'storefront.customize': 'none',
   'component.create': 'none',
   'component.upsert': 'shared',
   'component.createFromNode': 'owner',

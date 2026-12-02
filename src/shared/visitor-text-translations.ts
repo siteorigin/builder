@@ -124,6 +124,18 @@ export const ES: VisitorText = {
   consentAccept: 'Aceptar',
   consentReject: 'Rechazar',
   consentSettings: 'Configuración de privacidad',
+  storeShop: 'Tienda',
+  storeCollections: 'Colecciones',
+  storeInStock: 'Disponible',
+  storeSoldOut: 'Agotado',
+  storeFrom: 'Desde {price}',
+  storeWas: 'Antes {price}',
+  storeEmpty: 'Todavía no hay productos para mostrar.',
+  storeNone: 'Ningún producto coincide con «{query}».',
+  storeFailed: 'No se pudo conectar con la tienda. Inténtalo de nuevo en un momento.',
+  storeMore: 'Mostrar más productos',
+  storeCart: 'Carrito',
+  storeCartText: 'Explora la tienda para encontrar algo que te guste.',
   consentClose: 'Cerrar'
 };
 
@@ -245,6 +257,18 @@ export const FR: VisitorText = {
   consentAccept: 'Accepter',
   consentReject: 'Refuser',
   consentSettings: 'Paramètres de confidentialité',
+  storeShop: 'Boutique',
+  storeCollections: 'Collections',
+  storeInStock: 'En stock',
+  storeSoldOut: 'Épuisé',
+  storeFrom: 'À partir de {price}',
+  storeWas: 'Au lieu de {price}',
+  storeEmpty: 'Aucun produit à afficher pour le moment.',
+  storeNone: 'Aucun produit ne correspond à « {query} ».',
+  storeFailed: 'La boutique est injoignable. Réessayez dans un instant.',
+  storeMore: 'Afficher plus de produits',
+  storeCart: 'Panier',
+  storeCartText: 'Parcourez la boutique pour trouver ce qui vous plaît.',
   consentClose: 'Fermer'
 };
 
@@ -365,6 +389,18 @@ export const DE: VisitorText = {
   consentAccept: 'Akzeptieren',
   consentReject: 'Ablehnen',
   consentSettings: 'Datenschutzeinstellungen',
+  storeShop: 'Shop',
+  storeCollections: 'Kollektionen',
+  storeInStock: 'Auf Lager',
+  storeSoldOut: 'Ausverkauft',
+  storeFrom: 'Ab {price}',
+  storeWas: 'Statt {price}',
+  storeEmpty: 'Noch keine Produkte vorhanden.',
+  storeNone: 'Kein Produkt passt zu „{query}“.',
+  storeFailed: 'Der Shop ist nicht erreichbar. Versuchen Sie es gleich noch einmal.',
+  storeMore: 'Mehr Produkte anzeigen',
+  storeCart: 'Warenkorb',
+  storeCartText: 'Stöbern Sie im Shop, um etwas Passendes zu finden.',
   consentClose: 'Schließen'
 };
 
@@ -485,6 +521,18 @@ export const PT: VisitorText = {
   consentAccept: 'Aceitar',
   consentReject: 'Recusar',
   consentSettings: 'Configurações de privacidade',
+  storeShop: 'Loja',
+  storeCollections: 'Coleções',
+  storeInStock: 'Em estoque',
+  storeSoldOut: 'Esgotado',
+  storeFrom: 'A partir de {price}',
+  storeWas: 'De {price}',
+  storeEmpty: 'Ainda não há produtos para mostrar.',
+  storeNone: 'Nenhum produto corresponde a “{query}”.',
+  storeFailed: 'Não foi possível acessar a loja. Tente novamente em instantes.',
+  storeMore: 'Mostrar mais produtos',
+  storeCart: 'Carrinho',
+  storeCartText: 'Explore a loja para encontrar algo de que goste.',
   consentClose: 'Fechar'
 };
 
@@ -605,6 +653,18 @@ export const IT: VisitorText = {
   consentAccept: 'Accetta',
   consentReject: 'Rifiuta',
   consentSettings: 'Impostazioni privacy',
+  storeShop: 'Negozio',
+  storeCollections: 'Collezioni',
+  storeInStock: 'Disponibile',
+  storeSoldOut: 'Esaurito',
+  storeFrom: 'Da {price}',
+  storeWas: 'Prima {price}',
+  storeEmpty: 'Non ci sono ancora prodotti da mostrare.',
+  storeNone: 'Nessun prodotto corrisponde a «{query}».',
+  storeFailed: 'Il negozio non è raggiungibile. Riprova tra poco.',
+  storeMore: 'Mostra altri prodotti',
+  storeCart: 'Carrello',
+  storeCartText: 'Esplora il negozio per trovare qualcosa che ti piace.',
   consentClose: 'Chiudi'
 };
 
@@ -725,6 +785,18 @@ export const NL: VisitorText = {
   consentAccept: 'Accepteren',
   consentReject: 'Weigeren',
   consentSettings: 'Privacy-instellingen',
+  storeShop: 'Winkel',
+  storeCollections: 'Collecties',
+  storeInStock: 'Op voorraad',
+  storeSoldOut: 'Uitverkocht',
+  storeFrom: 'Vanaf {price}',
+  storeWas: 'Was {price}',
+  storeEmpty: 'Er zijn nog geen producten om te tonen.',
+  storeNone: 'Geen producten gevonden voor “{query}”.',
+  storeFailed: 'De winkel is niet bereikbaar. Probeer het zo opnieuw.',
+  storeMore: 'Meer producten tonen',
+  storeCart: 'Winkelwagen',
+  storeCartText: 'Bekijk de winkel om iets te vinden wat je leuk vindt.',
   consentClose: 'Sluiten'
 };
 
@@ -845,6 +917,18 @@ export const JA: VisitorText = {
   consentAccept: '同意する',
   consentReject: '拒否する',
   consentSettings: 'プライバシー設定',
+  storeShop: 'ショップ',
+  storeCollections: 'コレクション',
+  storeInStock: '在庫あり',
+  storeSoldOut: '売り切れ',
+  storeFrom: '{price}から',
+  storeWas: '通常価格 {price}',
+  storeEmpty: '表示できる商品はまだありません。',
+  storeNone: '「{query}」に一致する商品はありません。',
+  storeFailed: 'ストアに接続できませんでした。しばらくしてからもう一度お試しください。',
+  storeMore: '商品をさらに表示',
+  storeCart: 'カート',
+  storeCartText: 'ショップでお気に入りの商品を見つけてください。',
   consentClose: '閉じる'
 };
 
@@ -966,6 +1050,18 @@ export const ZH: VisitorText = {
   consentAccept: '接受',
   consentReject: '拒绝',
   consentSettings: '隐私设置',
+  storeShop: '商店',
+  storeCollections: '系列',
+  storeInStock: '有货',
+  storeSoldOut: '已售罄',
+  storeFrom: '{price}起',
+  storeWas: '原价 {price}',
+  storeEmpty: '暂时没有可显示的商品。',
+  storeNone: '没有与“{query}”匹配的商品。',
+  storeFailed: '无法连接商店。请稍后重试。',
+  storeMore: '显示更多商品',
+  storeCart: '购物车',
+  storeCartText: '浏览商店，找到您喜欢的商品。',
   consentClose: '关闭'
 };
 
@@ -1087,6 +1183,18 @@ export const ZH_HANT: VisitorText = {
   consentAccept: '接受',
   consentReject: '拒絕',
   consentSettings: '隱私設定',
+  storeShop: '商店',
+  storeCollections: '系列',
+  storeInStock: '有貨',
+  storeSoldOut: '已售完',
+  storeFrom: '{price}起',
+  storeWas: '原價 {price}',
+  storeEmpty: '目前沒有可顯示的商品。',
+  storeNone: '沒有符合「{query}」的商品。',
+  storeFailed: '無法連線到商店。請稍後再試。',
+  storeMore: '顯示更多商品',
+  storeCart: '購物車',
+  storeCartText: '瀏覽商店，找到您喜歡的商品。',
   consentClose: '關閉'
 };
 
@@ -1207,5 +1315,17 @@ export const KO: VisitorText = {
   consentAccept: '수락',
   consentReject: '거부',
   consentSettings: '개인정보 설정',
+  storeShop: '쇼핑',
+  storeCollections: '컬렉션',
+  storeInStock: '재고 있음',
+  storeSoldOut: '품절',
+  storeFrom: '{price}부터',
+  storeWas: '정가 {price}',
+  storeEmpty: '아직 표시할 상품이 없습니다.',
+  storeNone: '“{query}”에 해당하는 상품이 없습니다.',
+  storeFailed: '스토어에 연결할 수 없습니다. 잠시 후 다시 시도하세요.',
+  storeMore: '상품 더 보기',
+  storeCart: '장바구니',
+  storeCartText: '쇼핑에서 마음에 드는 상품을 찾아보세요.',
   consentClose: '닫기'
 };

@@ -1047,7 +1047,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       if (!link || link.type === 'page' || link.type === 'collection' || link.type === 'entry' || link.type === 'anchor') dest = t ? 'Enter a full web address, such as https://example.com. An email (mailto:) or phone (tel:) address works too.' : 'Enter the web address the link goes to.';
       else {
         // The site's RSS feed stays at its address on this site (#3139).
-        href = link.type === 'feed' ? link.target : /^https?:/i.test(t) || t.startsWith('mailto:') || t.startsWith('tel:') ? t : `https://${t}`;
+        href = link.type === 'feed' || link.type === 'storefront' ? t : /^https?:/i.test(t) || t.startsWith('mailto:') || t.startsWith('tel:') ? t : `https://${t}`;
         if (link.type === 'url') rels = d.rel;
       }
     }
