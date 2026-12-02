@@ -3,7 +3,7 @@ import type { UnexportedChanges, UnexportedSharedPart } from '@shared/api';
 /** How many things a list names before it counts the rest. */
 const NAMED = 4;
 
-const SHARED: Record<Exclude<UnexportedSharedPart['kind'], 'component' | 'collection'>, string> = {
+const SHARED: Record<Exclude<UnexportedSharedPart['kind'], 'component' | 'collection' | 'endpoint'>, string> = {
   header: 'the header',
   footer: 'the footer',
   site: 'site settings',
@@ -29,7 +29,10 @@ export function unexportedSentences(c: UnexportedChanges): { changed: string | n
   const changed: string[] = [];
   const removed: string[] = [];
   for (const p of [...c.pages, ...c.entries]) (p.removed ? removed : changed).push(quoted(p.title));
-  for (const part of c.shared) changed.push(part.kind === 'component' ? `the ${quoted(part.name)} component` : part.kind === 'collection' ? `the ${quoted(part.name)} settings` : SHARED[part.kind]);
+  for (const part of c.shared) {
+    if (part.kind === 'endpoint') (part.removed ? removed : changed).push(`the ${part.route} endpoint`);
+    else changed.push(part.kind === 'component' ? `the ${quoted(part.name)} component` : part.kind === 'collection' ? `the ${quoted(part.name)} settings` : SHARED[part.kind]);
+  }
   return {
     changed: changed.length ? `Changed since then: ${namedList(changed)}.` : null,
     removed: removed.length ? `Removed since then: ${namedList(removed)}.` : null
