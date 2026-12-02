@@ -5,6 +5,8 @@
  * What the worker says is put in the app's own words here: a server's reply never reaches the author as it is.
  */
 import { redactSecrets } from './redact';
+import { isSourceReply } from './reply-preview';
+import type { SourceReply } from '@shared/api';
 import { isDroppedLinks, MAX_DETAIL, MAX_IMAGE_BYTES, MAX_IMAGES_BYTES, MAX_RECORDS, recordProblem, SAMPLE_SIZE, type DroppedLinks, type NormalizedRecord, type SyncFailure, type SyncImage, type SyncReply, type SyncRequest } from './protocol';
 
 /**
@@ -40,7 +42,9 @@ export class SyncError extends Error {
     public readonly code: SyncErrorCode,
     message: string,
     /** A failed sample's first few records as the source sent them, when it answered before the failure. */
-    public readonly raw?: unknown[]
+    public readonly raw?: unknown[],
+    /** A failed sample's reply with no list of records where the settings say, shortened (reply-preview.ts). */
+    public readonly reply?: SourceReply
   ) {
     super(message);
   }
@@ -115,14 +119,14 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
       return new Promise<SyncResult>((resolve, reject) => {
         const secrets = Object.values(request.secrets ?? {});
         // Always rejects: a detail that cannot be put in words is left out, never left to stop the sync from settling.
-        const refuse = (code: SyncErrorCode, detail?: string, raw?: unknown[]) => {
+        const refuse = (code: SyncErrorCode, detail?: string, raw?: unknown[], reply?: SourceReply) => {
           let message: string;
           try {
             message = syncFailureMessage(name, code, typeof detail === 'string' && detail ? redactSecrets(detail, secrets).slice(0, MAX_DETAIL) : undefined);
           } catch {
             message = syncFailureMessage(name, code);
           }
-          reject(new SyncError(code, message, raw));
+          reject(new SyncError(code, message, raw, reply));
         };
         if (signal?.aborted) return refuse('stopped');
         const id = ++ids;
@@ -143,7 +147,7 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
           end(w);
           settle();
         };
-        const fail = (code: SyncErrorCode, detail?: string, raw?: unknown[]) => finish(() => refuse(code, detail, raw));
+        const fail = (code: SyncErrorCode, detail?: string, raw?: unknown[], reply?: SourceReply) => finish(() => refuse(code, detail, raw, reply));
         const timer = setTimeout(() => fail('timeout'), own ?? timeoutMs);
         live.set(w, fail);
         signal?.addEventListener('abort', onAbort, { once: true });
@@ -177,7 +181,12 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
           }
           else if (m.ok === false && typeof m.code === 'string' && Object.hasOwn(REASONS, m.code))
             // Only a sample shows the records as sent, and never more of them than a passing one would.
-            fail(m.code, m.detail, request.mode === 'sample' && Array.isArray(m.raw) && m.raw.length <= SAMPLE_SIZE ? m.raw : undefined);
+            fail(
+              m.code,
+              m.detail,
+              request.mode === 'sample' && Array.isArray(m.raw) && m.raw.length <= SAMPLE_SIZE ? m.raw : undefined,
+              request.mode === 'sample' && isSourceReply(m.reply) ? m.reply : undefined
+            );
           else fail('failed');
         });
         w.on('exit', () => fail('crashed'));
