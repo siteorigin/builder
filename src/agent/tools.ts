@@ -1382,9 +1382,12 @@ function runTools(opts: {
   /** The request calls for blocks in a section's slots (see asksForBlocks): the page tool then types the blocks each
    *  slot takes, which it otherwise leaves out to keep the window. */
   blockRequest?: boolean;
+  /** The request asks about a shop. Its sections are also offered when the site already has a store. */
+  shopRequest?: boolean;
 }): RunTools {
   const { state, selection, capabilities, codeEnabled, definitionOps } = opts;
   const focused = !!opts.focused || capabilities.toolCalling === 'constrained-json' || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
+  const offerShop = !focused || !!opts.shopRequest || !!state.site.shopify;
   // A small model's question reads a source only when it asks about one.
   if (opts.ask) return { tools: askTools(state, codeEnabled, opts.entry, opts.layout, !focused || !!opts.sourceRequest, focused), mode: 'ask', focused };
   // One collection layout, for every model: nothing else is in reach until the author lets the run change more.
@@ -1470,7 +1473,7 @@ function runTools(opts: {
     // Operations only for the page's own sections and settings, and no code edits: a component's source shows on every
     // page. A small model gets the few that address one section by its ID, which the page tool cannot.
     const own = toolDefinitions({ codeEnabled, definitionOps: false, operations: focused ? FOCUSED_PAGE_OPERATIONS : PAGE_OPERATIONS }).filter((t) => t.name !== 'apply_source_patch' && t.name !== COMPONENT_CHECK);
-    const upsert: ToolDefinition = { name: 'upsert_page_with_sections', ...describeUpsert(!!opts.blockRequest), parameters: upsertToolSchema(state, opts.page.route, focused, !!opts.blockRequest) };
+    const upsert: ToolDefinition = { name: 'upsert_page_with_sections', ...describeUpsert(!!opts.blockRequest), parameters: upsertToolSchema(state, opts.page.route, focused, !!opts.blockRequest, offerShop) };
     // Its own search settings, by its ID alone; the site's are the whole site's, so they wait for a wider scope.
     const pageId = pageIdFor(state, opts.page.route);
     const seo: ToolDefinition[] = pageId ? [{ name: 'update_page_seo', ...describe('update_page_seo'), parameters: pageSeoToolSchema(pageId) }] : [];
@@ -1485,7 +1488,7 @@ function runTools(opts: {
   // gets the tools that make, fill and show one, and the collection's layouts only once the request asks about one.
   const defines = collections || selectionHasList(state, opts.widened);
   const macros: ToolDefinition[] = [
-    { name: 'upsert_page_with_sections', ...describeUpsert(!!opts.blockRequest), parameters: upsertToolSchema(state, undefined, focused, !!opts.blockRequest) },
+    { name: 'upsert_page_with_sections', ...describeUpsert(!!opts.blockRequest), parameters: upsertToolSchema(state, undefined, focused, !!opts.blockRequest, offerShop) },
     // A focused run's site tools also set the site settings a large model sends as operations (#1950).
     { name: 'update_site_brand', ...describe('update_site_brand'), ...(focused ? { description: BRAND_FOCUSED_DESCRIPTION } : {}), parameters: brandToolSchema(state, focused) },
     { name: 'update_page_seo', ...describe('update_page_seo'), parameters: pageSeoToolSchema() },

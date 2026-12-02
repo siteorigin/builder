@@ -57,7 +57,7 @@ assert.equal(await win.locator('#editor-dock [role="tab"]').count(), 0);
 /** The right panel's view the right rail presses: what the window shows. */
 const selectedTab = () => win.locator('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]').getAttribute('data-rail');
 assert.equal(await selectedTab(), 'inspect', 'a new window opens on the Inspector');
-// A new project shows the Inspector alone; the default window has no room for the AI beside it, so the AI takes its place.
+// A new project shows the Inspector alone. Opening the AI switches the right side to it.
 const aiToggle = win.locator('.rail-right [data-rail="ai"]');
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'a new project opens with the AI closed');
 assert.equal(await win.locator('#editor-dock').isVisible(), true, 'and the right panel showing');
@@ -65,7 +65,10 @@ await aiToggle.click();
 await win.locator('#editor-ai').getByText('Connect an AI provider').first().waitFor();
 assert.equal(await win.locator('#editor-dock').isVisible(), false, 'the AI takes the right panel’s place in the default window');
 await aiToggle.click();
-await eventually(async () => assert.equal(await win.locator('#editor-dock').isVisible(), true, 'and gives it back when hidden'));
+await win.locator('#editor-ai').waitFor({ state: 'hidden' });
+assert.equal(await win.locator('#editor-dock').isVisible(), false, 'closing the active view leaves the right side closed');
+await rightRail.getByRole('button', { name: 'Inspector', exact: true }).click();
+await win.locator('#editor-dock').waitFor();
 
 step('the AI toggle’s icon keeps the accent colour, in light and dark, and the right rail’s other views stay plain');
 const icons = () =>

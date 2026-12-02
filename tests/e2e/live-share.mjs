@@ -104,7 +104,7 @@ try {
   const notice = win.getByRole('region', { name: 'Join requests' });
   await notice.getByText('Ann wants to join').waitFor();
   await eventually(async () => assert.equal(await win.locator('.toasts .live-announce').innerText(), 'Ann wants to join the live session'));
-  assert.equal(await share().locator('.share-badge').innerText(), '1');
+  assert.equal(await share().locator('.share-badge').innerText(), '1 waiting');
   assert.match(await share().getAttribute('aria-label'), /^Share: live session, 0 guests, 1 waiting to join, \d+ minutes left$/);
   await win.screenshot({ path: join(SHOTS, 'live-share-waiting.png') });
   await notice.getByRole('group', { name: 'Answer Ann' }).getByRole('button', { name: 'Admit as viewer' }).click();
@@ -147,10 +147,12 @@ try {
   assert.equal((await ann.guest.next('guest:status')).role, 'collaborator', 'the guest hears its new role');
   await eventually(async () => assert.equal((await roster()).find((p) => p.displayName === 'Ann').role, 'collaborator'));
 
+  await dialog.getByRole('button', { name: 'More for Bo' }).click();
   await dialog.getByLabel('Access for Bo').selectOption({ label: 'For 15 minutes' });
   const boLimited = await bo.guest.next('guest:status');
   assert.ok(boLimited.guestExpiresAt > boLimited.now && boLimited.guestExpiresAt <= boLimited.now + 15 * 60_000 + 5000, 'the guest’s own access ends in 15 minutes');
-  await dialog.getByText(/Bo.*· 1[45]m left/).waitFor();
+  const boRow = dialog.locator(`[data-guest="${bo.guestId}"]`);
+  await boRow.getByText(/^1[45]m left$/).waitFor();
   await win.screenshot({ path: join(SHOTS, 'live-share-roster.png') });
 
   step('locking turns new guests away and keeps those in');
@@ -200,9 +202,9 @@ try {
   dialog = await openShare();
 
   step('removing a guest');
-  await dialog.getByRole('button', { name: 'Remove Bo' }).click();
-  // Asked first, in the app's own dialog; the popover waits behind it.
-  await win.getByRole('dialog', { name: 'Remove Bo?' }).getByRole('button', { name: 'Remove', exact: true }).click();
+  await dialog.getByRole('button', { name: 'More for Bo' }).click();
+  await dialog.getByRole('button', { name: 'Remove from session, Bo' }).click();
+  await dialog.getByRole('group', { name: /^Remove Bo\?/ }).getByRole('button', { name: 'Remove', exact: true }).click();
   await statusOf(bo.guest, 'kicked');
   await bo.guest.closed();
   await dialog.getByRole('region', { name: 'In the session (1)' }).waitFor();

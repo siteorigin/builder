@@ -46,7 +46,7 @@ function studio() {
     { type: 'asset.add', asset: image('a_bare') },
     { type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' }
   ]);
-  r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: r.results.at(-1)!.nodeId as string, slot: 'content', primitive: 'image' }]);
+  r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: r.results.at(-1)!.nodeId as string, slot: 'content', primitive: 'image', newNodeId: 'n_p1_image' }]);
   const imageId = r.results[0].nodeId as string;
   const state = run(
     r.state,
@@ -144,7 +144,8 @@ describe('replacing an image everywhere lists its uses in collection entries for
     const photos = r.state.collections.projects.entries.en_hall.values.photos as unknown[];
     const reordered = run(r.state, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', values: { photos: [...photos].reverse() } } as unknown as EditOperation);
     expect(left(reordered)).toHaveLength(8);
-    expect(altChecks(reordered, 'a_bare', review).find((c) => c.key.includes('p1'))?.what).toBe('Photos: photo 3');
+    const firstPhoto = entryRows(review).find((r) => r.entryId === 'en_hall' && r.path.join('.') === 'values.photos.p1.image');
+    expect(altChecks(reordered, 'a_bare', review).find((c) => c.key === JSON.stringify(firstPhoto))?.what).toBe('Photos: photo 3');
     // The cover's words rewritten, or marked decorative, drop out.
     const written = run(r.state, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', featuredImageAlt: 'The hall at night' } as unknown as EditOperation);
     expect(left(written)).not.toContain('en_hall:featuredImage');

@@ -594,7 +594,7 @@ export function readChat(): ShownChat {
     }
     // A turn that only answered has no card: its words lead, and its outcome is the line under them.
     const reply = card ? null : el.querySelector(':scope > .reply');
-    if (reply) m.result = { status: reply.dataset.status ?? '', heading: text(reply.querySelector('.reply-label')), summary: text(reply.querySelector('.reply-text')), buttons: [], reply: true };
+    if (reply) m.result = { status: reply.dataset.status ?? '', heading: text(reply.querySelector('.reply-outcome-label')), summary: text(reply.querySelector('.reply-text')), buttons: [], reply: true };
     messages.push(m);
   }
   const card = chat.querySelector('.question-card');

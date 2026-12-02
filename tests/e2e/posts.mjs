@@ -63,15 +63,17 @@ for (const id of ['posts', 'team', 'projects', 'testimonials']) assert.equal(awa
 assert.equal(await win.locator('.post-writer').getByRole('button', { name: /Custom collection/ }).isVisible(), true, 'centre offers Custom collection');
 assert.equal(await win.locator('.posts-panel [data-starter]').count(), 0, 'the sidebar does not repeat the starters');
 assert.equal(await win.locator('[role="group"][aria-label="Add a collection"]').count(), 1, 'one starter chooser across the workspace');
-assert.equal(await win.locator('.post-writer').getByText(/Keep collections of things the site shows/).count(), 1, 'what a collection is is said once in the centre');
-assert.equal(await win.locator('.posts-panel').getByText(/Keep collections of things the site shows/).count(), 0, 'the sidebar does not repeat the explanation');
+const blogStarter = win.locator('.post-writer [data-starter="posts"]');
+const describedBy = await blogStarter.getAttribute('aria-describedby');
+const description = await win.evaluate((ids) => ids?.split(' ').map((id) => document.getElementById(id)?.textContent).join(' '), describedBy);
+assert.match(description, /blog|post/i, 'the Blog starter explains what it makes');
 assert.match(await win.locator('.posts-panel').innerText(), /No collections yet\./, 'the sidebar shows a neutral empty status');
 assert.equal(await win.locator('.posts-panel [data-testid="posts-import"]').count(), 1, 'Import remains available in the sidebar');
 await eventually(async () => assert.equal(await dockShown(), false, 'the right panel steps aside for the writer (#2899)'));
 assert.equal(await writerLine(), 'Nothing to inspect in the writer.', 'the Inspector says in a line it has nothing of the writer’s');
 assert.doesNotMatch(await inspector.textContent(), /Add a collection|Keep collections of things/, 'the Inspector does not repeat the collection setup instruction');
 await win.locator('.post-writer [data-starter="posts"]').click();
-await win.locator('.posts-panel').getByRole('button', { name: 'New post' }).click();
+await win.locator('.post-writer').getByRole('button', { name: 'Write the first post', exact: true }).click();
 await win.getByLabel('New post title').fill('Opening the kiln');
 await win.getByRole('button', { name: 'Create draft' }).click();
 const body = win.locator('.post-body');
@@ -309,7 +311,7 @@ await eventually(async () => assert.equal(await dockShown(), false, 'and the rig
 await win.getByRole('button', { name: 'Preview in site' }).click();
 await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), path, 'the post again'), 60000);
 
-step('back to writing from the canvas’s own Preview bar, backdated and published');
+step('back to writing from the canvas’s own Preview bar');
 await win.locator('.preview-pill').getByRole('button', { name: 'Back to writing' }).click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer shows again'));
 assert.equal(await win.locator('.post-writer-holder .post-title-input').inputValue(), 'Opening the kiln', 'on the post that was previewed');
@@ -318,39 +320,39 @@ await eventually(async () => assert.equal(await win.getByRole('radiogroup', { na
 await win.locator('.post-details:not(.post-seo, .post-translations) .section-head').click();
 const date = win.getByLabel('Publication date');
 
-step('a future-dated post asks before it is published (#1115), with what it is missing in the same question (#3032)');
-// The post's own Publish, in its bar: the toolbar's Publish opens the Publish dialog (#2497).
-const postPublish = win.locator('.post-bar-actions').getByRole('button', { name: 'Publish post', exact: true });
-// With a draft open, the two publish buttons read apart, on screen and by accessible name (#2782).
+step('a future date and missing details appear in the same review before the post is queued (#1115, #3032)');
+// The draft's action queues it for the next site publish. The toolbar's Publish opens the website dialog (#2497).
+const addToPublish = win.locator('.post-bar-actions').getByRole('button', { name: 'Add to next publish', exact: true });
+// The draft action and website action each have their own visible and accessible name (#2782).
 const sitePublish = win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true });
-assert.equal((await postPublish.innerText()).trim(), 'Publish post');
+assert.equal((await addToPublish.innerText()).trim(), 'Add to next publish');
 assert.equal((await sitePublish.innerText()).trim(), 'Publish');
 assert.equal(await win.getByRole('button', { name: 'Publish', exact: true }).count(), 1, 'only the toolbar’s button is named just Publish');
-assert.equal(await win.getByRole('button', { name: 'Publish post', exact: true }).count(), 1, 'one button publishes the post');
-// Typed and not yet committed: Publish saves it first, and asks about the date as saved.
+assert.equal(await win.getByRole('button', { name: 'Add to next publish', exact: true }).count(), 1, 'one button queues the post for the next publish');
+// The draft action saves the typed date before asking about it.
 await date.fill('2099-01-01');
-// With no excerpt yet, the date is one line of the review Publish asks for (#3032), not a question of its own.
-const futureAsk = win.getByRole('dialog', { name: 'Publish this post as it is?' });
-await postPublish.click();
-await eventually(async () => assert.equal(await futureAsk.isVisible(), true, 'Publish asks, once'), 20000);
+// With no excerpt yet, the date and excerpt appear in the same review (#3032).
+const futureAsk = win.getByRole('dialog', { name: 'Add this post as it is?' });
+await addToPublish.click();
+await eventually(async () => assert.equal(await futureAsk.isVisible(), true, 'the draft action asks once'), 20000);
 assert.match(await futureAsk.innerText(), /dated .*1.*2099, which has not come yet/, 'naming the date');
 assert.match(await futureAsk.innerText(), /Optional: add an excerpt/, 'and what is missing, as optional');
 assert.equal(entryFile(entryId).publishedAt, '2099-01-01', 'the date was saved before the question');
 await futureAsk.getByRole('button', { name: 'Keep as draft' }).click();
 await eventually(async () => assert.equal(await futureAsk.count(), 0));
 assert.equal(entryFile(entryId).draft, true, 'Keep as draft leaves it a draft');
-await postPublish.click();
+await addToPublish.click();
 await eventually(async () => assert.equal(await futureAsk.isVisible(), true));
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await futureAsk.count(), 0));
 assert.equal(entryFile(entryId).draft, true, 'dismissing the question leaves it a draft');
-await postPublish.click();
-await futureAsk.getByRole('button', { name: 'Publish anyway' }).click();
-await eventually(() => assert.equal(entryFile(entryId).draft, false, 'Publish anyway publishes it'), 20000);
+await addToPublish.click();
+await futureAsk.getByRole('button', { name: 'Add anyway' }).click();
+await eventually(() => assert.equal(entryFile(entryId).draft, false, 'Add anyway takes it out of drafts'), 20000);
 await barAction(/^Move to drafts/);
 await eventually(() => assert.equal(entryFile(entryId).draft, true, 'and it moves back to drafts'), 20000);
 
-step('backdated, it publishes without asking about the date');
+step('backdated, it can join the next publish without a date warning');
 await date.fill('2025-06-01');
 await date.press('Enter');
 await eventually(() => assert.equal(entryFile(entryId).publishedAt, '2025-06-01', 'the post is backdated'), 20000);
@@ -410,17 +412,24 @@ await win.locator('.insp-image-pop').getByRole('button', { name: 'Import…' }).
 await eventually(async () => assert.equal(await win.locator('.insp-image-pop').count(), 0, 'the picker closed after importing the same photo'), 20000);
 assert.equal(featuredNow(), glazeId, 'the same photo stays the featured image');
 assert.equal((await snapshot()).history.entries.filter((e) => e.applied).length, stepsBefore, 'and no undo step is added');
-await postPublish.click();
-// Still without an excerpt, Publish asks first (#3032).
-const review = win.getByRole('dialog', { name: 'Publish this post as it is?' });
-await eventually(async () => assert.equal(await review.isVisible(), true, 'Publish reviews what is missing'), 20000);
-await review.getByRole('button', { name: 'Publish anyway' }).click();
-await eventually(() => assert.equal(entryFile(entryId).draft, false, 'the post is published'), 20000);
-// Published is the unmarked state: the row's Draft badge goes.
-await eventually(async () => assert.equal(await win.locator('.post-row .post-status').count(), 0, 'a published post carries no status badge'));
+await addToPublish.click();
+// The undescribed image makes this a warning; the missing excerpt is still listed as optional (#3032).
+const review = win.getByRole('dialog', { name: 'Add this post as it is?', exact: true });
+await eventually(async () => assert.equal(await review.isVisible(), true, 'the review reports what is missing'), 20000);
+assert.match(await review.innerText(), /the featured image has no description/);
+assert.match(await review.innerText(), /Optional: add an excerpt/);
+await review.getByRole('button', { name: 'Add anyway', exact: true }).click();
+await eventually(() => assert.equal(entryFile(entryId).draft, false, 'the post is out of drafts'), 20000);
+const postStatus = win.getByTestId('post-live');
+await eventually(async () => {
+  assert.equal(await postStatus.getAttribute('data-live'), 'queued');
+  assert.match(await postStatus.innerText(), /^In next publish\b/);
+});
+// The post is now out of drafts and the row loses its Draft badge.
+await eventually(async () => assert.equal(await win.locator('.post-row .post-status').count(), 0, 'the row no longer shows a Draft badge'));
 await win.screenshot({ path: join(SHOTS, 'posts-writer.png') });
 
-step('the published post in the site');
+step('the queued post in the site preview');
 await win.getByRole('button', { name: 'Preview in site' }).click();
 await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), path), 60000);
 await eventually(async () => assert.equal(await frame.locator('article time').getAttribute('datetime'), '2025-06-01', 'the page shows the backdated day'), 60000);

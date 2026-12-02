@@ -65,7 +65,7 @@ try {
   await showRightPanel(win, 'inspect');
   const compSection = win.locator('.section-head', { hasText: 'Component' });
   if ((await compSection.getAttribute('aria-expanded')) === 'false') await compSection.click();
-  await win.getByRole('button', { name: 'Edit everywhere…' }).click();
+  await win.locator('#dock-panel-inspect [data-section="component"]').getByRole('button', { name: 'Edit everywhere…', exact: true }).click();
   await win.getByRole('dialog').getByRole('button', { name: /Edit (everywhere|design)/ }).click();
   await win.locator('.mode-band').waitFor();
   // Entering selects the whole design; Escape steps back to its overview, with nothing selected.
@@ -156,6 +156,8 @@ try {
   // The scaled frame can place Playwright's physical click over the sticky header; dispatch at the visible heading.
   await frame.locator(`[data-so-ctx$="|${home.rootIds[0]}"] h1`).first().dispatchEvent('click');
   await eventually(async () => assert.equal(await win.locator('[role="tree"][aria-label="Layers"] [data-node="heading"]').getAttribute('aria-selected'), 'true', 'the heading of the design is selected'));
+  const aiRail = win.locator('.rail-right [data-rail="ai"]');
+  if ((await aiRail.getAttribute('aria-pressed')) !== 'true') await aiRail.click();
   await eventually(async () => assert.match(await chips().locator('.scope-chip').innerText(), /^Heading\b/));
   // Its menu offers the element or the whole component, and the whole site only when chosen (#1961).
   await chips().locator('.scope-chip').click();

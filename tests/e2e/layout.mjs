@@ -155,12 +155,14 @@ for (const n of [/^Undo/, /^Redo/, 'Edit', 'Preview', 'Desktop', 'Tablet', 'Phon
 for (const n of ['Sidebar', 'Right panel', 'AI']) assert.equal(await button(n).count(), 0, `${n} is the rails’ to show and hide, not the toolbar’s (#2966)`);
 assert.ok(await toolbar.locator('.zoom-btn').isVisible(), 'Zoom stays in the toolbar');
 assert.equal(await button('More').count(), 0, 'nothing needs a More menu yet');
-assert.equal(await button('Edit').innerText(), '', 'Edit shows its icon only');
-assert.equal(await button('Preview').innerText(), '', 'Preview shows its icon only');
+for (const mode of ['Edit', 'Preview']) {
+  assert.equal(await button(mode).innerText(), mode, `the compact toolbar keeps the ${mode} label`);
+  assert.equal(await button(mode).locator('svg').count(), 0, `the compact toolbar drops the ${mode} glyph`);
+}
 await button('Preview').click();
-await eventually(async () => assert.equal(await button('Preview').getAttribute('aria-checked'), 'true', 'the icon-only Preview button works'));
+await eventually(async () => assert.equal(await button('Preview').getAttribute('aria-checked'), 'true', 'the compact Preview button works'));
 await button('Edit').click();
-await eventually(async () => assert.equal(await button('Edit').getAttribute('aria-checked'), 'true', 'the icon-only Edit button works'));
+await eventually(async () => assert.equal(await button('Edit').getAttribute('aria-checked'), 'true', 'the compact Edit button works'));
 
 step('the same with a file conflict notice, the widest save state');
 const pageFile = join(dir, 'src', 'routes', '+page.svelte');
@@ -176,66 +178,73 @@ console.log(JSON.stringify(l));
 assertToolbarFits(l, '1100px with a conflict');
 assert.ok(l.title.width >= 140, `the page switcher keeps room for the names (${l.title.width}px)`);
 
-step('a zoomed-in interface moves Zoom into a labelled More menu, and App settings stay in the App menu');
+step('a zoomed-in interface combines Zoom and Preview colors, and App settings stay in the App menu');
+const palette = await win.evaluate(() => window.builder.project.apply({
+  operations: [{ type: 'token.setColorScheme', mode: 'system' }],
+  label: 'Enable the dark palette'
+}));
+assert.ok(palette.ok, 'the site has both palettes');
 l = await zoomUi(1.1, 1000);
 await win.screenshot({ path: join(OUT, 'layout-1100-zoom110.png') });
 assert.equal(l.tier, 'overflow');
 assertToolbarFits(l, '1100px at 110%');
-assert.equal(await toolbar.locator('.zoom-btn').count(), 0, 'Zoom has left the toolbar');
+assert.equal(await toolbar.locator('.scheme-btn').count(), 0, 'Preview colors moved into Zoom’s menu');
 assert.equal(await button('Settings').count(), 0, 'the toolbar has no Settings gear (#2888)');
-const more = button('More');
-assert.equal(await more.getAttribute('aria-haspopup'), 'menu');
-await more.focus();
+const combinedZoom = button(/^Zoom: .*; preview colors:/);
+await combinedZoom.waitFor();
+assert.equal(await combinedZoom.getAttribute('aria-haspopup'), 'menu');
+await combinedZoom.focus();
 await win.keyboard.press('Enter');
-const menu = win.getByRole('menu', { name: 'More' });
+const menu = win.getByRole('menu', { name: 'Zoom and preview colors', exact: true });
 await menu.waitFor();
-// The open menu is modal, so the rest of the window (More included) is hidden from assistive technology.
-assert.equal(await toolbar.getByRole('button', { name: 'More', exact: true, includeHidden: true }).getAttribute('aria-expanded'), 'true', 'More says its menu is open');
-assert.deepEqual(await menu.getByRole('menuitemradio').allInnerTexts(), ['Fit to window', '50%', '75%', '100%', '125%'], 'the zoom choices are all there');
-assert.equal(await menu.getByRole('menuitemradio', { name: 'Fit to window' }).getAttribute('aria-checked'), 'true', 'the current zoom is checked');
-assert.equal(await menu.getByRole('menuitem').count(), 0, 'App settings are not in More');
+// The open menu is modal, so the rest of the toolbar is hidden from assistive technology.
+assert.equal(await toolbar.getByRole('button', { name: /^Zoom: .*; preview colors:/, includeHidden: true }).getAttribute('aria-expanded'), 'true', 'Zoom says its menu is open');
+const fitChoice = win.getByRole('menuitemradio', { name: /^Fit to window/ });
+assert.equal(await fitChoice.getAttribute('aria-checked'), 'true', 'the current zoom is checked');
+for (const label of ['50%', '75%', '100%', '125%', 'This computer’s setting', 'Light colors', 'Dark colors']) {
+  assert.equal(await menu.getByRole('menuitemradio', { name: label, exact: true }).count(), 1, label);
+}
+assert.equal(await menu.getByRole('menuitem').count(), 0, 'App settings stay in App');
 await menu.getByRole('menuitemradio', { name: '125%' }).click();
 await eventually(async () => assert.equal((await layout()).frame.width, 1600, 'choosing 125% zooms the preview'));
-await more.click();
-await win.getByRole('menuitemradio', { name: 'Fit to window' }).click();
+await combinedZoom.click();
+await win.getByRole('menuitemradio', { name: /^Fit to window/ }).click();
 await eventually(async () => {
   const x = await layout();
   assert.equal(x.frame.width, x.canvas.width - 56, 'Fit fits the preview to the canvas again');
 });
-// The toolbar says Fit, the width and the preset; the canvas's label adds only the scale Fit made (#2887).
+// Zoom shows the scale Fit calculated for the 1280px preset, without a second scale label on the canvas.
 const widthLabel = win.locator('.frame-width-label:not(.measure)');
-// The preview is 1280px wide (125% drew it at 1600px), a preset the toolbar names, so the label is the scale alone.
-await eventually(async () => {
-  const x = await layout();
-  assert.equal((await widthLabel.innerText()).trim(), `${Math.round(Math.min(1, x.frame.width / 1280) * 100)}% to fit`, 'the canvas says the scale Fit made, and only that');
-});
-await more.click();
+const fittedScale = async () => `${Math.round(Math.min(1, (await layout()).frame.width / 1280) * 100)}%`;
+await eventually(async () => assert.equal(await combinedZoom.innerText(), await fittedScale(), 'Zoom shows the scale Fit calculated'));
+assert.equal((await widthLabel.innerText()).trim(), '', 'the canvas does not repeat the scale');
+await combinedZoom.click();
 await win.getByRole('menuitemradio', { name: '100%' }).click();
 await eventually(async () => assert.equal((await widthLabel.innerText()).trim(), '', 'at a fixed zoom and a preset width it says nothing the toolbar does not'));
-await more.click();
-await win.getByRole('menuitemradio', { name: 'Fit to window' }).click();
-await eventually(async () => assert.match(await widthLabel.innerText(), /% to fit$/));
+await combinedZoom.click();
+await win.getByRole('menuitemradio', { name: /^Fit to window/ }).click();
+await eventually(async () => assert.equal(await combinedZoom.innerText(), await fittedScale()));
 await button('App').click();
 await win.getByRole('menuitem', { name: 'App settings…' }).click();
 await win.getByRole('dialog', { name: 'App settings' }).waitFor();
 await win.keyboard.press('Escape');
 await win.getByRole('dialog').waitFor({ state: 'detached' });
 
-step('a menu open from More closes when the toolbar widens, and focus moves to the control that took its place');
-await more.focus();
+step('the combined menu closes when the toolbar widens and sends focus to Zoom');
+await combinedZoom.focus();
 await win.keyboard.press('Enter');
 await menu.waitFor();
 await eventually(async () => assert.ok(await win.evaluate(() => !!document.activeElement?.closest('[role="menu"]')), 'the keyboard is in the menu'));
 l = await zoomUi(1, 1100);
 assert.equal(l.tier, 'compact');
-await eventually(async () => assert.equal(await win.getByRole('menu').count(), 0, 'the More menu closed with its button'));
+await eventually(async () => assert.equal(await win.getByRole('menu').count(), 0, 'the combined menu closed with its button'));
 const focusedLabel = () => win.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
-await eventually(async () => assert.match(await focusedLabel(), /^Zoom: /, 'focus moved from the menu to Zoom'));
+await eventually(async () => assert.match(await focusedLabel(), /^Zoom: fit to window, \d+%$/, 'focus moved from the menu to standalone Zoom'));
 await toolbar.locator('.zoom-btn').focus();
 await zoomUi(1.1, 1000);
-await eventually(async () => assert.equal(await focusedLabel(), 'More', 'focus moved from Zoom to More'));
+await eventually(async () => assert.match(await focusedLabel(), /^Zoom: .*; preview colors:/, 'focus moves to the combined Zoom control'));
 await zoomUi(1, 1100);
-await eventually(async () => assert.match(await focusedLabel(), /^Zoom: /, 'focus moved from More back to Zoom'));
+await eventually(async () => assert.match(await focusedLabel(), /^Zoom: fit to window, \d+%$/, 'focus returned to standalone Zoom'));
 
 step('the page switcher stays open across a change of toolbar layout');
 await toolbar.locator('.toolbar-page').click();
@@ -259,9 +268,9 @@ step('the editor keeps the canvas visible at 200% interface zoom');
 await size(1100, 700);
 const beforeNarrow = await layout();
 l = await zoomUi(2, 550);
-assert.ok(l.canvas.width >= 200, `the canvas has room even when zoomed (${l.canvas.width}px)`);
-assert.ok(l.side && !l.dock, 'the sidebar stays open and the right panel gives the canvas room');
-assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'false');
+assert.ok(l.canvas.width >= 150, `the canvas has room even when zoomed (${l.canvas.width}px)`);
+assert.ok(!l.side && l.dock, 'the right panel stays open and the sidebar gives the canvas room');
+assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'true');
 // The project's name may give way here, and the App menu then carries its actions.
 const canvasBox = await win.locator('.canvas').boundingBox();
 const tooltip = win.locator('.tip').first();
@@ -297,14 +306,14 @@ if ((await pagesRail.getAttribute('aria-pressed')) !== 'true') await pagesRail.c
 
 step('splitters stop before the canvas gets too narrow');
 l = await size(1100, 700);
-// Beside both rails (#2965) the minimum window leaves the panels 1100 - 96 - 440 = 564px: the sidebar gives 16px.
-assert.deepEqual(await panels(), { side: 244, dock: 320 }, 'the default right panel fits the minimum window, the sidebar giving way a little');
-await press(LEFT, 'ArrowLeft');
-assert.deepEqual(await panels(), { side: 228, dock: 320 }, 'an arrow key narrows the sidebar by 16px');
+// The defaults give way to leave more canvas room. Manually resized panels can use the room above the canvas minimum.
+assert.deepEqual(await panels(), { side: 200, dock: 300 }, 'both default panels give way at the minimum window width');
 await press(LEFT, 'ArrowRight');
-assert.deepEqual(await panels(), { side: 244, dock: 320 }, 'and widens it by 16px while there is room');
+assert.deepEqual(await panels(), { side: 216, dock: 300 }, 'an arrow key widens the sidebar by 16px');
+await press(LEFT, 'ArrowLeft');
+assert.deepEqual(await panels(), { side: 200, dock: 300 }, 'and narrows it by 16px');
 await drag(LEFT, 400);
-assert.deepEqual(await panels(), { side: 244, dock: 320 }, 'the sidebar stops where the canvas reaches its minimum, and the dock keeps its width');
+assert.deepEqual(await panels(), { side: 264, dock: 300 }, 'the sidebar stops where the canvas reaches its minimum, and the dock keeps its width');
 await drag(RIGHT, -400);
 assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'the dock may take the sidebar down to its minimum, and no further');
 l = await layout();
@@ -373,7 +382,7 @@ assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'the step is taken ba
 
 step('a wider window gives the panels their room back, and a narrow one takes it again');
 await size(1440, 900);
-assert.deepEqual(await panels(), { side: 244, dock: 364 }, 'the widths they were given');
+assert.deepEqual(await panels(), { side: 264, dock: 364 }, 'the widths they were given');
 await drag(LEFT, 400);
 await drag(RIGHT, -400);
 const wide = await panels();
@@ -485,7 +494,7 @@ await eventually(async () => assert.equal(await widthField.inputValue(), '834', 
 assert.equal(await toolbar.locator('.zoom-btn').innerText(), '75%', 'and the zoom');
 assert.ok(Math.abs((await win.locator('.frame-box').boundingBox()).width - 834 * 0.75) <= 1, 'the preview is drawn at 75%');
 await toolbar.locator('.zoom-btn').click();
-await win.getByRole('menuitemradio', { name: 'Fit to window' }).click();
+await win.getByRole('menuitemradio', { name: /^Fit to window/ }).click();
 await remembered('Fit is remembered', { zoom: 'fit' });
 
 step('a drag ends when the layout changes under it, instead of jumping');
@@ -518,7 +527,9 @@ await createProject(win, { name: 'Second Shelf', parentDir: join(WORK, 'sites'),
 await settled(1440);
 assert.deepEqual(await panels(), { side: 260, dock: 320 });
 await eventually(async () => assert.equal(await widthField.inputValue(), '1280', 'the new project previews at the desktop width'));
-assert.equal(await toolbar.locator('.zoom-btn').innerText(), 'Fit', 'and fits the preview to the window');
+await eventually(async () => {
+  assert.match(await toolbar.locator('.zoom-btn').getAttribute('aria-label'), /^Zoom: fit to window, \d+%$/, 'the new project fits the preview to the window');
+});
 
 assert.deepEqual(errors, [], 'no page errors');
 await app.close();

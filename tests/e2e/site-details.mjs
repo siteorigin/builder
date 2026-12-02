@@ -46,7 +46,10 @@ const expand = async () => {
   await details().locator('.ssv-group[data-ssv-group="details"]').waitFor();
 };
 /** Site settings left by its Close button, back to the page. */
-const leaveDetails = () => details().getByRole('button', { name: 'Close' }).click();
+const leaveDetails = async () => {
+  await details().getByRole('button', { name: 'Close' }).click();
+  await railButton().and(win.locator(':focus')).waitFor();
+};
 /** Past the moment a refused field used to put its saved value back. */
 const afterRevert = () => win.waitForTimeout(800);
 
@@ -261,13 +264,13 @@ step('Redirects lists, adds, changes and removes old addresses, with the host ru
   // Redirects are in Site settings (#2896), in their own group.
   await win.getByRole('button', { name: /^Redirects/ }).click();
   await details().locator('.ssv-group[data-ssv-group="redirects"]').waitFor();
-  const section = () => details().locator('.section').filter({ has: win.locator('button.section-head', { hasText: /^Redirects/ }) });
+  const section = () => details().locator('[data-section="site-redirects"]');
   const rules = () => readFileSync(join(dir, 'static/_redirects'), 'utf8');
   const hasRules = () => existsSync(join(dir, 'static/_redirects'));
   const row = (from) => section().locator('.so-redirect').filter({ has: win.locator('code', { hasText: from }) });
   const contact = site().pageOrder.find((id) => JSON.parse(readFileSync(join(dir, `siteorigin/pages/${id}.json`), 'utf8')).route === '/contact/');
-  // A group with one section shows it open.
-  assert.equal(await section().locator('button.section-head').getAttribute('aria-expanded'), 'true');
+  // The group's only section is shown in full.
+  await section().waitFor();
   assert.match(await section().innerText(), /No redirects yet/, 'a new site keeps no old address');
   assert.equal(await section().locator('#site-redirect-host').count(), 0, 'there is no host to choose: every host’s rules are written (#3101)');
   await section().getByRole('button', { name: 'Add redirect' }).click();

@@ -67,7 +67,7 @@ try {
   await message().press('Enter');
   await win.locator('.canvas-notice.ai-run', { hasText: 'reading the site' }).waitFor({ timeout: 15000 });
   assert.doesNotMatch(await win.locator('.canvas-notice.ai-run').innerText(), /editing this site/);
-  assert.equal(await win.locator('.ai-column-head .live').getAttribute('aria-label'), 'Reading the site');
+  assert.equal(await win.locator('.ai-column-head .col-status').innerText(), 'Reading the site');
   assert.match(await win.locator('.run-strip .run-phase').innerText(), /Reading the site/);
   const edit = await apply([{ type: 'instance.setProp', owner, nodeId, prop: 'heading', value: 'Visit the studio' }]);
   assert.equal(edit.ok, true, `an edit during a question is saved, not refused (${edit.error?.message ?? ''})`);

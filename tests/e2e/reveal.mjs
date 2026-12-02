@@ -63,7 +63,7 @@ await eventually(async () => assert.deepEqual(await opened(), onlyOpen(1), 'the 
 await eventually(async () => assert.equal(await outlines(), 1, 'and is outlined'));
 
 step('the answer shows as it is typed, at phone and desktop widths, with the caret kept in the field');
-const answerField = list.locator('.list-editor-body:not([hidden]) textarea').first();
+const answerField = list.locator('.list-editor-body:not([hidden])').getByRole('textbox', { name: 'Answer', exact: true });
 const answerOnPage = questions.nth(1).locator('p');
 const typed = 'Yes. We work across the whole region, and we are happy to arrange remote consultations for early planning, site visits by appointment, and regular video calls while drawings are prepared.';
 await answerField.click();

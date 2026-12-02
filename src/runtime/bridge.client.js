@@ -5785,16 +5785,20 @@ async function inspect(deadline, readableBy = deadline + 1500, opts = {}) {
   // An <a> without href is a placeholder (a menu link with nowhere to go yet), not a link to name.
   // A link is named by its text, aria-label, aria-labelledby, title, or a descendant image alt or labelled svg;
   // content under aria-hidden gives no name.
-  const hasName = (el, viaRef) => {
-    if (!viaRef && el.getAttribute('aria-hidden') === 'true') return false;
+  const hasName = (el, viaRef, seen) => {
+    if (seen.has(el) || (!viaRef && el.getAttribute('aria-hidden') === 'true')) return false;
+    seen.add(el);
     if ((el.getAttribute('aria-label') || '').trim()) return true;
-    for (const id of (el.getAttribute('aria-labelledby') || '').split(/\s+/)) { const t = id && document.getElementById(id); if (t && t !== el && hasName(t, true)) return true; }
+    for (const id of (el.getAttribute('aria-labelledby') || '').split(/\s+/)) {
+      const target = id && document.getElementById(id);
+      if (target && hasName(target, true, seen)) return true;
+    }
     if (el.tagName === 'IMG') return !!(el.getAttribute('alt') || '').trim();
     if (el.tagName === 'svg' && [...el.children].some((c) => c.tagName === 'title' && c.textContent.trim())) return true;
-    for (const n of el.childNodes) if (n.nodeType === 3 ? n.nodeValue.trim() : n.nodeType === 1 && n.tagName !== 'title' && hasName(n, false)) return true;
+    for (const n of el.childNodes) if (n.nodeType === 3 ? n.nodeValue.trim() : n.nodeType === 1 && n.tagName !== 'title' && hasName(n, false, seen)) return true;
     return false;
   };
-  const linkNamed = (a) => hasName(a, false) || !!(a.getAttribute('title') || '').trim();
+  const linkNamed = (a) => hasName(a, false, new Set()) || !!(a.getAttribute('title') || '').trim();
   for (const a of document.querySelectorAll('a[href]')) if ((!within || within(a)) && !linkNamed(a)) issues.push({ kind: 'empty-link', ...at(a), message: 'A link has no accessible name.' });
   // The readability checks measure pages of the site: a component shown on its own has sample content in a
   // made-up page, with nothing there an edit could address, unless the AI asks for it to check the design itself.

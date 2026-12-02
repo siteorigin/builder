@@ -49,7 +49,9 @@ await eventually(async () => assert.equal(await inspector.getByRole('button', { 
 assert.equal(await inspector.getByRole('button', { name: 'Open Team', exact: true }).count(), 1, 'the grid opens its collection');
 assert.equal(await inspector.getByRole('button', { name: 'Add team member' }).count(), 1, 'and its new-entry form');
 
-step('the next click selects her card, and Edit Hannah Wells opens her in the writer');
+step('step into the grid and then her card, and Edit Hannah Wells opens her in the writer');
+await clickPreview(win, hannah.locator('.team__role'));
+await eventually(async () => assert.equal(await inspected.innerText(), 'Grid', 'the grid is the next selectable part'));
 await clickPreview(win, hannah.locator('.team__role'));
 await eventually(async () => assert.match(await inspector.innerText(), /From “Hannah Wells” in Team/, 'the Inspector names the entry her card shows'));
 assert.doesNotMatch(await inspector.innerText(), /no longer in the list/, 'a connected card never reads as gone');
@@ -87,6 +89,8 @@ await eventually(async () => assert.equal(await frame.locator('.team__member', {
 step('a double-click on a card’s name types nothing there, and says where it is changed, with the way to it');
 const marcus = frame.locator('.team__member', { hasText: 'Marcus Lee' }).first();
 await marcus.scrollIntoViewIfNeeded();
+await clickPreview(win, marcus.locator('.team__role'));
+await eventually(async () => assert.equal(await inspected.innerText(), 'Grid'));
 await clickPreview(win, marcus.locator('.team__role'));
 await eventually(async () => assert.match(await inspector.innerText(), /From “Marcus Lee” in Team/));
 await clickPreview(win, marcus.locator('.team__name'), { clickCount: 2 });

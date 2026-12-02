@@ -504,7 +504,7 @@ describe('the loaded context window', () => {
     const { run } = await setup({ contextWindow: window, toolMode: 'native' });
     server.script(textReply('Hello.'));
     const { result } = await run('Hi');
-    expect(result?.status).toBe('no-changes');
+    expect(result?.status, result?.summary).toBe('no-changes');
     const body = chatPosts()[0].body;
     expect(body.max_tokens).toBeLessThan(DEFAULT_LOCAL_PROFILE.maxOutput);
     expect(body.max_tokens).toBeGreaterThanOrEqual(1024);

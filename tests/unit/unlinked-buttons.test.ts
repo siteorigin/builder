@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { compile } from 'svelte/compiler';
+import { compile, compileModule } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import type { Component } from 'svelte';
 import type { ComponentDefinition, InstanceNode, LinkNode, ProjectState } from '@shared/types';
@@ -77,10 +77,12 @@ async function renderSite(s: ProjectState, opts: { instrument?: boolean } = {}):
   const state = join(dir, 'app-state.js');
   writeFileSync(state, 'export const page = { url: new URL("https://example.com/studio/"), status: 200, error: null, params: {}, data: {}, route: { id: "/" } };\n');
   for (const [path, source] of generateProject(s, opts)) {
-    if (!path.startsWith('src/') || !/\.(svelte|js)$/.test(path)) continue;
+    if (!path.startsWith('src/') || !/\.(svelte|js|ts)$/.test(path)) continue;
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
     mkdirSync(dirname(out), { recursive: true });
-    const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
+    const code = path.endsWith('.svelte')
+      ? compile(source, { filename: path, generate: 'server', runes: true }).js.code
+      : path.endsWith('.svelte.js') ? compileModule(source, { filename: path, generate: 'server' }).js.code : source;
     writeFileSync(
       out,
       code

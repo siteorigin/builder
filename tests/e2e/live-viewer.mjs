@@ -229,6 +229,9 @@ try {
   frame = await previewFrame(tab, previewA);
   let aboutHeading = null;
   await poll(async () => (aboutHeading = await frameHeading(tab, previewA)) !== null && aboutHeading !== heading, 'About shows its own heading');
+  await tab.click('[data-viewport="mobile"]');
+  const notedWidth = Number(await tab.locator('#live-session').getAttribute('data-frame-width'));
+  assert.ok(notedWidth > 0 && notedWidth < 768, 'the viewer is at a mobile width');
   await tab.click('#notes-button');
   await tab.waitForSelector('#notes:not([hidden])');
   await poll(async () => !!(await tab.textContent('#note-where'))?.includes('/about/'), 'the note pinned to About');
@@ -241,23 +244,16 @@ try {
   const notesButton = win.locator('.status-bar .notes-btn');
   await eventually(async () => assert.equal(await notesButton.getAttribute('aria-label'), 'Notes & tasks: 1 note open', 'the host’s status bar counts the guest’s note'), 10000);
   await notesButton.click();
-  /** What the app tooltip says over a control: the pointer rests on it, the bubble is read, and Escape puts it away. */
-  const tipOver = async (target) => {
-    // A press on the control keeps its tooltip away until the pointer has left it.
-    await win.mouse.move(2, 2);
-    await target.hover();
-    const tip = win.locator('.tip');
-    await tip.waitFor();
-    const text = await tip.innerText();
-    await win.keyboard.press('Escape');
-    await tip.waitFor({ state: 'detached' });
-    return text;
-  };
   const hostNote = win.locator('.notes-popover .notes-list .notes-row', { hasText: noteText });
   await hostNote.waitFor();
   assert.match(await hostNote.innerText(), /Ann Lee/, 'the host sees who left it');
-  // With the width the viewer wrote it at (#2188).
-  assert.match(await tipOver(hostNote.locator('.notes-jump')), /^Go to About at .+ px$/, 'pinned to the page the viewer was on');
+  assert.equal((await hostNote.locator('.notes-jump .notes-place').innerText()).trim(), 'About', 'the row names the page the viewer was on');
+  const savedNote = await win.evaluate(async (text) => {
+    const { workspaceKey } = await window.builder.project.snapshot();
+    return (await window.builder.notes.list(workspaceKey))?.notes.find((note) => note.text === text);
+  }, noteText);
+  assert.equal(savedNote?.viewportWidth, notedWidth, 'the host kept the viewer’s exact preview width');
+  assert.match(await hostNote.locator('.notes-meta').innerText(), new RegExp(`\\b${notedWidth} px\\b`), 'the note shows the width it was written at');
   await win.screenshot({ path: join(SHOTS, 'live-viewer-note.png') });
   await win.keyboard.press('Escape');
 

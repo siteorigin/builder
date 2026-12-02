@@ -50,7 +50,7 @@ async function follow(link) {
 /** The pill, the page in the frame and the toolbar all agree on where the visitor is. */
 async function at(where, page, { canBack, canForward }) {
   await eventually(async () => {
-    assert.equal(await address.getAttribute('title'), where, 'the pill gives the full address, #fragment included');
+    assert.equal(await address.evaluate((el) => (el.querySelector('.sr-only') ?? el).textContent.trim()), where, 'the pill gives the full address, #fragment included');
     assert.equal(await frameAt(), where, 'the frame is there');
     assert.match(await pageShown.innerText(), new RegExp(page), 'the toolbar follows the page');
     assert.equal(await back.isEnabled(), canBack, `Back is ${canBack ? 'enabled' : 'disabled'} at ${where}`);

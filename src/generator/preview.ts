@@ -156,7 +156,9 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec): Comp
   const unused = (path: string) => path === icons || path.startsWith(`${FONTS_DIR}/`) || (path.startsWith(`${STYLES_DIR}/`) && path !== PREVIEW_COMPONENT_STYLES);
   const code = new Set(Object.values(shown.components).flatMap((d) => (d.kind === 'code' ? [defFile(d)] : [])));
   const files: FileMap = new Map();
-  const add = (path: string): boolean => {
+  const add = (specifier: string): boolean => {
+    // Generated TypeScript modules, such as the storefront helpers, can be imported without an extension.
+    const path = !library.has(specifier) && library.has(`${specifier}.ts`) ? `${specifier}.ts` : specifier;
     if (files.has(path) || unused(path)) return true;
     const make = library.get(path);
     if (!make) return true;

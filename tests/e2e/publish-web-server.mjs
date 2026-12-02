@@ -93,7 +93,9 @@ try {
   await eventually(async () => assert.equal(await browser.getByTestId('web-server-trail').innerText(), 'Home / public_html'), 30000);
   await eventually(async () => assert.match(await browser.innerText(), /No folders here\./));
   await browser.getByRole('button', { name: 'Use public_html' }).click();
-  assert.equal(await panel.getByLabel('Folder', { exact: true }).inputValue(), 'public_html');
+  const folder = panel.getByLabel('Folder', { exact: true });
+  await folder.and(win.locator(':focus')).waitFor();
+  assert.equal(await folder.inputValue(), 'public_html');
   assert.equal(existsSync(join(served, RECORD)), false, 'browsing changed nothing on the server');
 
   step('Test and connect says a wrong password under the button, and saves nothing');
@@ -189,6 +191,7 @@ try {
     await browser.getByRole('button', { name: /public_html/ }).click();
     await eventually(async () => assert.equal(await browser.getByTestId('web-server-trail').innerText(), 'Home / public_html'), 30000);
     await browser.getByRole('button', { name: 'Use public_html' }).click();
+    await panel.getByLabel('Folder', { exact: true }).and(win.locator(':focus')).waitFor();
     await panel.getByRole('button', { name: 'Save changes' }).click();
     await eventually(async () => {
       const b = (await hosting('hostingBinding', 'static')).binding;

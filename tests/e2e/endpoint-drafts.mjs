@@ -47,7 +47,8 @@ try {
   // API endpoints are in Site settings (#2896), with Deployment.
   await win.locator('.rail [data-rail="site"]').click();
   await win.getByRole('button', { name: /^Deployment and API endpoints/ }).click();
-  await win.locator('.site-settings-view .section-head', { hasText: /^API endpoints/ }).click();
+  const endpoints = win.locator('.site-settings-view [data-section="site-endpoints"] .section-head');
+  if ((await endpoints.getAttribute('aria-expanded')) === 'false') await endpoints.click();
   await panel.getByRole('textbox', { name: 'New endpoint' }).fill('availability');
   await panel.getByRole('combobox', { name: 'Language' }).selectOption('js');
   await panel.getByRole('button', { name: 'Add endpoint' }).click();

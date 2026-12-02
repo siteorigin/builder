@@ -162,7 +162,7 @@ const fieldFix = `${fieldMenu.suggestions[0]} confirmation`;
 const rev = await revision();
 await choose(fieldMenu.suggestions[0]);
 await eventually(async () => assert.equal(await headingField.inputValue(), fieldFix, 'the suggestion replaces the misspelled word'));
-assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'INPUT', 'the field keeps focus');
+assert.equal(await headingField.evaluate((el) => el === document.activeElement), true, 'the field keeps focus');
 await editMenu('edit-undo');
 await eventually(async () => assert.equal(await headingField.inputValue(), 'recieve confirmation', 'Undo puts the misspelling back'));
 await editMenu('edit-redo');

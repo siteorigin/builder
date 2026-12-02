@@ -125,7 +125,7 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await beginEdit('r');
     await select('words');
     await button('Link').click();
-    const field = frame.getByRole('textbox', { name: 'Link destination' });
+    const field = frame.getByRole('combobox', { name: 'Link destination' });
     await field.fill('/about/');
     await field.press('Enter');
     await expect.poll(rich).toContain('Intro <a href="/about/">words</a> here');
@@ -138,7 +138,7 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await expect.poll(rich).toContain('<a href="https://example.com">words</a>');
     await select('words', 2);
     await button('Edit link').click();
-    await frame.getByRole('button', { name: 'Remove', exact: true }).click();
+    await frame.getByRole('button', { name: 'Remove link', exact: true }).click();
     await expect.poll(rich).toContain('<p>Intro words here</p>');
     expect(await frame.getAttribute('[data-so-node="r"]', 'contenteditable')).toBe('true');
     expect((await messages()).map((m) => m.type)).not.toContain('textCommit');
@@ -269,15 +269,17 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await expect.poll(rich).toBe('<p>Intro</p><ol class="so-rich--number"><li>A</li><li>B</li></ol><p>Outro</p>');
   });
 
-  it('moves to the top of the window, away from the text’s top, when there is no room below the text', async () => {
+  it('moves to the top of the window when the toolbar would cover the caret', async () => {
     await frame.evaluate(`document.body.style.paddingTop = '430px'`);
     try {
       await beginEdit('r');
-      await expect.poll(() => toolbar().count()).toBe(1);
+      await select('Outro', 2);
       const text = await frame.locator('[data-so-node="r"]').boundingBox();
-      const bar = await toolbar().boundingBox();
-      expect(bar!.y + bar!.height).toBeLessThan(text!.y);
-      expect(bar!.y).toBeLessThan(20);
+      await expect.poll(async () => {
+        const bar = await toolbar().boundingBox();
+        return bar ? bar.y + bar.height : Infinity;
+      }).toBeLessThan(text!.y);
+      expect((await toolbar().boundingBox())!.y).toBeLessThan(20);
     } finally {
       await post('commitTextEdit', {});
       await frame.evaluate(`document.body.style.paddingTop = ''`);
@@ -305,7 +307,7 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await beginEdit('r');
     await select('second', 2);
     await button('Edit link').click();
-    await frame.getByRole('button', { name: 'Remove', exact: true }).click();
+    await frame.getByRole('button', { name: 'Remove link', exact: true }).click();
     await expect.poll(rich).toBe('<p><a href="/about/">First</a> second</p>');
   });
 
@@ -314,7 +316,7 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await beginEdit('r');
     await select('second', 2);
     await button('Edit link').click();
-    await frame.getByRole('button', { name: 'Remove', exact: true }).click();
+    await frame.getByRole('button', { name: 'Remove link', exact: true }).click();
     await expect.poll(rich).toBe('<p><a href="/about/">First<br>line</a> second</p>');
   });
 
@@ -323,7 +325,7 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await beginEdit('r');
     await select('second', 2);
     await button('Edit link').click();
-    await frame.getByRole('button', { name: 'Remove', exact: true }).click();
+    await frame.getByRole('button', { name: 'Remove link', exact: true }).click();
     await expect.poll(rich).not.toContain('<a');
   });
 
@@ -342,14 +344,14 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await beginEdit('r');
     await select('makers', 2);
     await button('Edit link').click();
-    const field = frame.getByRole('textbox', { name: 'Link destination' });
+    const field = frame.getByRole('combobox', { name: 'Link destination' });
     await field.fill('example.com');
     await field.press('Enter');
     await expect.poll(async () => (await rich()).match(/href="https:\/\/example\.com"/g)?.length ?? 0).toBeGreaterThanOrEqual(1);
     expect(await rich()).not.toContain('/about/');
     await select('makers', 2);
     await button('Edit link').click();
-    await frame.getByRole('button', { name: 'Remove', exact: true }).click();
+    await frame.getByRole('button', { name: 'Remove link', exact: true }).click();
     await expect.poll(rich).not.toContain('<a');
     expect(await rich()).toContain('<strong>local</strong>');
   });
@@ -382,7 +384,7 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await beginEdit('r');
     await select('Gamma', 2);
     await page.keyboard.press('Tab');
-    await expect.poll(() => frame.evaluate(focusedButton)).toBe('Link');
+    await expect.poll(() => frame.evaluate(focusedButton)).toBe('Bold');
     // Arrow keys move along it; Enter runs the focused command on the text's selection and goes back to the text.
     await page.keyboard.press('End');
     await page.keyboard.press('ArrowLeft');
@@ -403,8 +405,13 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await select('Intro');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Home');
+    await expect.poll(() => frame.evaluate(focusedButton)).toBe('Bold');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => frame.evaluate(focusedButton)).toBe('Italic');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => frame.evaluate(focusedButton)).toBe('Link');
     await page.keyboard.press('Enter');
-    await expect.poll(() => frame.getByRole('textbox', { name: 'Link destination' }).count()).toBe(1);
+    await expect.poll(() => frame.getByRole('combobox', { name: 'Link destination' }).count()).toBe(1);
     await page.keyboard.type('/about/');
     await page.keyboard.press('Enter');
     await expect.poll(rich).toContain('<p><a href="/about/">Intro</a> words here</p>');

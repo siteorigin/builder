@@ -343,7 +343,7 @@ step('narrow container padding from the Inspector (#2339)');
   const before = await padding();
   const scopes = win.getByRole('radiogroup', { name: 'Edit styles for' }).first();
   await scopes.getByRole('radio', { name: /^Narrow container/ }).click();
-  await eventually(async () => assert.match((await win.locator('.style-scope-note').first().innerText()).replace(/\s+/g, ' '), /Narrow container only · inside a query container under 480px wide/, 'the scope says where a narrow container value applies'));
+  await eventually(async () => assert.match((await win.locator('.style-scope-note').first().innerText()).replace(/\s+/g, ' '), /Narrow container only · under 480px wide\s*, inside a query container, at every screen size/, 'the scope says where a narrow container value applies'));
   const row = win.locator('.style-row', { hasText: 'Vertical padding' }).first();
   await row.locator('select').selectOption('token:space.sm');
   await eventually(() => assert.match(siteCss(), narrowRule, 'the narrow container padding rule is generated'));
@@ -1098,7 +1098,7 @@ await win.screenshot({ path: join(OUT, '13-styles.png') });
 if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
 await win.locator('.chat-empty').waitFor(); // No provider is connected in this run.
 await win.screenshot({ path: join(OUT, '14-chat.png') });
-await win.locator('.rail-right [data-rail="ai"]').click();
+await showRightPanel(win, 'styles');
 await win.locator('#dock-panel-styles').waitFor();
 if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible())) await win.locator('.rail [aria-label="Layers"]').click();
 await win.waitForTimeout(300);
@@ -1306,8 +1306,11 @@ await eventually(async () => assert.deepEqual(await listOnPage.locator('li').all
 // Back to a bulleted list, still from the keyboard: the whole list changes kind.
 await win.keyboard.press('Tab');
 await win.keyboard.press('Home');
-await win.keyboard.press('ArrowRight');
-await eventually(async () => assert.equal(await focusedTool(), 'Bulleted list'));
+await eventually(async () => assert.equal(await focusedTool(), 'Bold', 'Home moves to the first formatting command'));
+for (const label of ['Italic', 'Link', 'Bulleted list']) {
+  await win.keyboard.press('ArrowRight');
+  await eventually(async () => assert.equal(await focusedTool(), label));
+}
 await win.keyboard.press('Enter');
 await eventually(async () => assert.equal(await listOnPage.locator('ul > li').count(), 3, 'the list is bulleted again'));
 const applied = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).length);

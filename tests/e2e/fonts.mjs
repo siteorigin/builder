@@ -137,7 +137,7 @@ await win.getByRole('button', { name: 'Assets', exact: true }).click();
 await win.locator('aside.side-panel').getByRole('tab', { name: /^Fonts/ }).click();
 const family = (name) => win.locator(`.font-family[data-font-family="${name}"]`);
 await eventually(async () => assert.equal(await win.locator('.font-family').count(), 2, 'one card a family'));
-await eventually(async () => assert.match(await family('Lora').locator('.font-family-head').innerText(), /In use[\s\S]*3 files · .* · Used for Display font/));
+await eventually(async () => assert.match(await family('Lora').locator('.font-family-head').innerText(), /In use\s+3 files\s+· \d+(?:\.\d+)? KB\s+Used for Display font/));
 assert.match(await family('Plus Jakarta Sans').locator('.font-family-head').innerText(), /In use[\s\S]*Used for Body font/);
 for (const name of ['Lora', 'Plus Jakarta Sans']) {
   const toggle = family(name).locator('.font-family-toggle');
@@ -146,12 +146,12 @@ for (const name of ['Lora', 'Plus Jakarta Sans']) {
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true', `${name} opens`);
 }
 const row = (id) => win.locator(`.font-face[data-font-file="${assets[id].file.split('/').pop()}"]`);
-await eventually(async () => assert.match(await row(ids.loraLatin).locator('.font-face-title').innerText(), /^Upright · Latin · [\d.]+ KB$/));
-await eventually(async () => assert.match(await row(ids.loraCyrillic).locator('.font-face-title').innerText(), /^Upright · Cyrillic · /));
-await eventually(async () => assert.match(await row(ids.loraItalic).locator('.font-face-title').innerText(), /^Italic · Latin · /));
-assert.equal(await row(ids.loraItalic).locator('.font-face-weight').innerText(), '400–700, variable');
-await eventually(async () => assert.match(await row(ids.sans).locator('.font-face-title').innerText(), /^Upright · Latin · /));
-assert.equal(await row(ids.sans).locator('.font-face-weight').innerText(), '200–800, variable');
+await eventually(async () => assert.match(await row(ids.loraLatin).locator('.font-face-title').innerText(), /^Upright\s+· Latin$/));
+await eventually(async () => assert.match(await row(ids.loraCyrillic).locator('.font-face-title').innerText(), /^Upright\s+· Cyrillic$/));
+await eventually(async () => assert.match(await row(ids.loraItalic).locator('.font-face-title').innerText(), /^Italic\s+· Latin$/));
+assert.match(await row(ids.loraItalic).locator('.font-face-meta').innerText(), /Weights 400–700\s+· [\d.]+ KB/);
+await eventually(async () => assert.match(await row(ids.sans).locator('.font-face-title').innerText(), /^Upright\s+· Latin$/));
+assert.match(await row(ids.sans).locator('.font-face-meta').innerText(), /Weights 200–800\s+· [\d.]+ KB/);
 assert.equal(await row(ids.loraCyrillic).locator('.font-face-file').innerText(), 'lora-cyrillic-wght-normal.woff2', 'the row names the file it was imported from');
 assert.equal(await row(ids.loraCyrillic).locator('.font-face-sample').innerText(), 'Аа Бб Жж', 'the Cyrillic file shows Cyrillic letters');
 await paintedWith(win, `[data-font-sample="${ids.loraCyrillic}"]`, IN_LORA, 'the Cyrillic file’s sample');

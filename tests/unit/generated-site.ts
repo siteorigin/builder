@@ -5,7 +5,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
-import { compile } from 'svelte/compiler';
+import { compile, compileModule } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import type { Component } from 'svelte';
 import { build, type Rolldown } from 'vite';
@@ -28,14 +28,16 @@ export async function serverHtml(files: Map<string, string>, prefix = 'generated
   const paths = join(dir, 'app-paths.js');
   writeFileSync(paths, 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";\n');
   const navigation = join(dir, 'app-navigation.js');
-  writeFileSync(navigation, 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {};\n');
+  writeFileSync(navigation, `${NO_NAVIGATION}\n`);
   const state = join(dir, 'app-state.js');
   writeFileSync(state, `${PAGE_STATE}\n`);
   for (const [path, source] of files) {
-    if (!path.startsWith('src/') || !/\.(svelte|js)$/.test(path)) continue;
+    if (!path.startsWith('src/') || !/\.(svelte|js|ts)$/.test(path)) continue;
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
     mkdirSync(dirname(out), { recursive: true });
-    const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true, css: styles ? 'injected' : 'external' }).js.code : source;
+    const code = path.endsWith('.svelte')
+      ? compile(source, { filename: path, generate: 'server', runes: true, css: styles ? 'injected' : 'external' }).js.code
+      : path.endsWith('.svelte.js') ? compileModule(source, { filename: path, generate: 'server' }).js.code : source;
     writeFileSync(
       out,
       code
@@ -54,10 +56,10 @@ export async function serverHtml(files: Map<string, string>, prefix = 'generated
  * `$app/state`: the page the router is on, the site's home unless a test names another page with
  * `globalThis.soTestPagePath` (set in the page, for a browser bundle).
  */
-const PAGE_STATE = "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/', 'https://site.test/'); }, get route() { return { id: '/' }; } };";
+const PAGE_STATE = "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/', 'https://site.test/'); }, get route() { return { id: '/' }; } }; export const navigating = { from: null, to: null };";
 
 /** SvelteKit's navigation hooks and snapshots in a page that never navigates: they are never called. */
-const NO_NAVIGATION = 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const snapshot = () => {};';
+const NO_NAVIGATION = 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const snapshot = () => {}; export const replaceState = () => {};';
 
 /**
  * The site's page and the editor's variant of it, compiled for the browser into one script. `navigation` is the
@@ -93,6 +95,7 @@ export async function bundle(clean: Map<string, string>, dev: Map<string, string
           if (importer?.startsWith(GEN) && id.startsWith('.')) {
             const path = posix.join(posix.dirname(importer.slice(GEN.length)), id);
             if (files.has(path)) return GEN + path;
+            if (files.has(`${path}.ts`)) return GEN + `${path}.ts`;
           }
           return null;
         },
@@ -104,8 +107,10 @@ export async function bundle(clean: Map<string, string>, dev: Map<string, string
           if (source === undefined) throw new Error(`Not generated: ${path}`);
           // Compiled under the file's own name, as the server render is, so Svelte's scoped class names match the
           // markup the page hydrates; with the component's styles injected, as the exported site's stylesheets carry them.
-          const code = path.endsWith('.svelte') ? compile(source, { filename: path.replace(/^(clean|dev)\//, ''), generate: 'client', runes: true, css: 'injected' }).js.code : source;
-          return { code, moduleType: 'js' };
+          const filename = path.replace(/^(clean|dev)\//, '');
+          if (path.endsWith('.svelte')) return { code: compile(source, { filename, generate: 'client', runes: true, css: 'injected' }).js.code, moduleType: 'js' };
+          if (path.endsWith('.svelte.js')) return { code: compileModule(source, { filename, generate: 'client' }).js.code, moduleType: 'js' };
+          return { code: source, moduleType: path.endsWith('.ts') ? 'ts' : 'js' };
         }
       }
     ],

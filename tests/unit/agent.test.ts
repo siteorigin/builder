@@ -3196,11 +3196,27 @@ describe('page scope (#513)', () => {
       expect(asked(env)!.widen).toBe(true);
       env.orch.answer(r.runId!, asked(env)!.id!, asked(env)!.choices[answer === 'yes' ? 0 : 1]);
       while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
-      expect(seen).toEqual([{ offered: false, runes: false }, { offered: answer === 'yes', runes: answer === 'yes' }]);
+      const result = env.events.findLast((e) => e.message?.result)?.message?.result;
+      expect(seen, JSON.stringify(result)).toEqual([{ offered: false, runes: false }, { offered: answer === 'yes', runes: answer === 'yes' }]);
       expect(Object.values(env.session.state.components).some((d) => d.name === 'Countdown' && d.kind === 'code')).toBe(answer === 'yes');
     }
   });
 
+
+  it('keeps Shopify sections available to a small model when the author asks for them', async () => {
+    const runWith = async (request: string) => {
+      const env = await setup([() => finish('Done.')], { capabilities: { contextWindowTokens: 27_500 } });
+      await env.run(request);
+      return env.adapter.requests[0];
+    };
+    const pageTool = (request: CanonicalModelRequest) => JSON.stringify(request.tools.find((t) => t.name === 'upsert_page_with_sections')?.parameters);
+    const ordinary = await runWith('Add a section that welcomes visitors.');
+    expect(pageTool(ordinary)).toContain('"intro.page"');
+    expect(pageTool(ordinary)).not.toContain('"shop.product-grid"');
+    const shop = await runWith('Add a Shopify product grid for the shop.');
+    expect(pageTool(shop)).toContain('"shop.product-grid"');
+    expect(shop.items.find((item) => item.kind === 'user')?.text).toContain('"shop.product-grid"');
+  });
 
   it('offers no single page when the request creates pages, names a new address, or reaches the navigation (#2905)', () => {
     const state = createStarterState('business', 'Test', false);

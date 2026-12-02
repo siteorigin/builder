@@ -29,7 +29,7 @@ const savedHeading = (dir) => {
 };
 const inspector = () => win.locator('#dock-panel-inspect');
 const status = () => win.locator('.toolbar .save-state');
-const announced = () => win.locator('.toolbar .sr-only[role="status"]');
+const announced = () => win.locator('.toolbar .toolbar-group').getByRole('status');
 
 async function openProject(dir) {
   const r = await win.evaluate((d) => window.builder.projects.open(d), dir);

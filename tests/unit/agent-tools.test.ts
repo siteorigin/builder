@@ -4191,7 +4191,14 @@ describe('a run limited to one page (#513)', () => {
     expect(relisted).not.toContain('features.grid');
     // The catalogue and a search say which components are blocks.
     const catalogue = (await executeTool('read_project', JSON.stringify({ sections: ['catalogue'] }), host, 'r1')).content as unknown as { catalogue: Array<{ componentId: string; block?: boolean }> };
-    expect(catalogue.catalogue.filter((c) => c.block).map((c) => c.componentId)).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed']);
+    expect(catalogue.catalogue.filter((c) => c.block).map((c) => c.componentId)).toEqual([
+      'block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed',
+      'shop.collection-filters', 'shop.product-gallery', 'shop.variant-selector', 'shop.price', 'shop.purchase'
+    ]);
+    const shopBlock = await runUpsert({ slug: 'shop', sections: [{ componentId: 'shop.collection-filters' }] }, host, 'c3', newMacroMemory());
+    expect(shopBlock.ok).toBe(false);
+    expect(shopBlock.content).toMatchObject({ error: { message: expect.stringContaining('{ "componentId": "shop.product-grid", "slots": { "filters": [{ "componentId": "shop.collection-filters"') } });
+    expect(pageAt(now(), '/shop/')).toBeUndefined();
     const found = (await executeTool('search_components', JSON.stringify({ query: 'stat card statistics' }), host, 's1')).content as unknown as { results: Array<{ componentId?: string; block?: boolean }> };
     expect(found.results.find((r) => r.componentId === 'block.stat')).toMatchObject({ block: true });
     expect(found.results.find((r) => r.componentId === 'stats.row')).toBeDefined();

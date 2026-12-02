@@ -285,8 +285,13 @@ try {
   if ((await gw.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await gw.locator('.rail-right [data-rail="ai"]').click();
   await gw.locator('.remote-chat-off', { hasText: 'AI editing is off' }).waitFor();
   dialog = await openShare();
-  const aiSwitch = () => popover().locator('.live-row', { has: hw.getByLabel('Role for Ann') }).getByRole('switch', { name: 'Allow AI editing' });
-  await aiSwitch().click();
+  const changeAiAccess = async () => {
+    const row = popover().locator('.live-row', { has: hw.getByLabel('Role for Ann') });
+    const more = row.getByRole('button', { name: 'More for Ann', exact: true });
+    if ((await more.getAttribute('aria-expanded')) === 'false') await more.click();
+    await row.getByRole('switch', { name: 'Allow AI editing', exact: true }).click();
+  };
+  await changeAiAccess();
   await eventually(async () => assert.equal((await hostState()).ai?.[ann.guestId]?.allowed, true, 'the host lets Ann use its AI'));
   await closeShare();
   const ask = gw.getByRole('textbox', { name: 'Your request to the host’s AI' });
@@ -346,7 +351,7 @@ try {
   await gw.locator('.run-strip').getByRole('button', { name: 'Stop and undo' }).waitFor();
   assert.ok((await aiEvents(running)).length > 0, 'the host’s assistant is running it');
   dialog = await openShare();
-  await aiSwitch().click();
+  await changeAiAccess();
   await eventually(async () => assert.equal((await hostState()).ai?.[ann.guestId]?.allowed, false, 'the host no longer lets Ann use its AI'));
   await closeShare();
   // The host stops its own run, and lets go of the model request it was waiting on, before the answer comes.
@@ -479,8 +484,9 @@ try {
 
   step('a removed guest’s socket closes and its preview origin refuses it straight away');
   dialog = await openShare();
-  await dialog.getByRole('button', { name: 'Remove Robin' }).click();
-  await hw.getByRole('dialog', { name: 'Remove Robin?' }).getByRole('button', { name: 'Remove', exact: true }).click();
+  await dialog.getByRole('button', { name: 'More for Robin' }).click();
+  await dialog.getByRole('button', { name: 'Remove from session, Robin' }).click();
+  await dialog.getByRole('group', { name: /^Remove Robin\?/ }).getByRole('button', { name: 'Remove', exact: true }).click();
   await statusOf(viewer, 'kicked');
   // Asked the moment the guest hears it is removed: its cookie is already refused.
   const refused = await robinPage();
