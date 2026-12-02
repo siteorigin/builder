@@ -157,6 +157,11 @@ export const ES: VisitorText = {
   storeNone: 'Ningún producto coincide con «{query}».',
   storeFailed: 'No se pudo conectar con la tienda. Inténtalo de nuevo en un momento.',
   storeMore: 'Mostrar más productos',
+  storeMarket: 'País e idioma',
+  storeMarketCountry: 'País o región',
+  storeMarketLanguage: 'Idioma',
+  storeMarketApply: 'Actualizar',
+  storeMarketFailed: 'No se pudo cambiar tu país o idioma. Inténtalo de nuevo.',
   consentClose: 'Cerrar',
   cart: 'Carrito',
   cartItemsOne: '1 artículo',
@@ -190,7 +195,10 @@ export const ES: VisitorText = {
   cartUnconfirmed: 'No se pudo confirmar tu último cambio. Revisa tu carrito antes de pagar.',
   cartIncomplete: 'No se pudieron mostrar algunos artículos de tu carrito. Inténtalo de nuevo antes de pagar.',
   cartCheckoutFailed: 'No se pudo abrir el pago. Inténtalo de nuevo.',
-  cartRetry: 'Reintentar'
+  cartRetry: 'Reintentar',
+  cartMarketCurrency: 'Los precios de tu carrito ahora están en {currency}.',
+  cartMarketUnavailable: '{item} no se puede comprar en tu nuevo país.',
+  cartMarketRepriced: 'El precio de {item} cambió.'
 };
 
 // French puts a no-break space inside « » and before a colon, so the quotes and the colon never wrap apart.
@@ -344,6 +352,11 @@ export const FR: VisitorText = {
   storeNone: 'Aucun produit ne correspond à « {query} ».',
   storeFailed: 'La boutique est injoignable. Réessayez dans un instant.',
   storeMore: 'Afficher plus de produits',
+  storeMarket: 'Pays et langue',
+  storeMarketCountry: 'Pays ou région',
+  storeMarketLanguage: 'Langue',
+  storeMarketApply: 'Mettre à jour',
+  storeMarketFailed: 'Votre pays ou votre langue n’a pas pu être modifié. Réessayez.',
   consentClose: 'Fermer',
   cart: 'Panier',
   cartItemsOne: '1 article',
@@ -377,7 +390,10 @@ export const FR: VisitorText = {
   cartUnconfirmed: 'Votre dernière modification n’a pas pu être confirmée. Vérifiez votre panier avant de passer la commande.',
   cartIncomplete: 'Certains articles de votre panier n’ont pas pu être affichés. Réessayez avant de passer la commande.',
   cartCheckoutFailed: 'Le paiement n’a pas pu s’ouvrir. Veuillez réessayer.',
-  cartRetry: 'Réessayer'
+  cartRetry: 'Réessayer',
+  cartMarketCurrency: 'Les prix de votre panier sont désormais en {currency}.',
+  cartMarketUnavailable: '{item} ne peut pas être acheté dans votre nouveau pays.',
+  cartMarketRepriced: 'Le prix de {item} a changé.'
 };
 
 export const DE: VisitorText = {
@@ -530,6 +546,11 @@ export const DE: VisitorText = {
   storeNone: 'Kein Produkt passt zu „{query}“.',
   storeFailed: 'Der Shop ist nicht erreichbar. Versuchen Sie es gleich noch einmal.',
   storeMore: 'Mehr Produkte anzeigen',
+  storeMarket: 'Land und Sprache',
+  storeMarketCountry: 'Land oder Region',
+  storeMarketLanguage: 'Sprache',
+  storeMarketApply: 'Aktualisieren',
+  storeMarketFailed: 'Ihr Land oder Ihre Sprache konnte nicht geändert werden. Versuchen Sie es erneut.',
   consentClose: 'Schließen',
   cart: 'Warenkorb',
   cartItemsOne: '1 Artikel',
@@ -563,7 +584,10 @@ export const DE: VisitorText = {
   cartUnconfirmed: 'Ihre letzte Änderung konnte nicht bestätigt werden. Prüfen Sie Ihren Warenkorb, bevor Sie zur Kasse gehen.',
   cartIncomplete: 'Einige Artikel in Ihrem Warenkorb konnten nicht angezeigt werden. Versuchen Sie es erneut, bevor Sie zur Kasse gehen.',
   cartCheckoutFailed: 'Die Kasse konnte nicht geöffnet werden. Bitte versuchen Sie es erneut.',
-  cartRetry: 'Erneut versuchen'
+  cartRetry: 'Erneut versuchen',
+  cartMarketCurrency: 'Die Preise in Ihrem Warenkorb sind jetzt in {currency}.',
+  cartMarketUnavailable: '{item} kann in Ihrem neuen Land nicht gekauft werden.',
+  cartMarketRepriced: 'Der Preis von {item} hat sich geändert.'
 };
 
 export const PT: VisitorText = {
@@ -716,6 +740,11 @@ export const PT: VisitorText = {
   storeNone: 'Nenhum produto corresponde a “{query}”.',
   storeFailed: 'Não foi possível acessar a loja. Tente novamente em instantes.',
   storeMore: 'Mostrar mais produtos',
+  storeMarket: 'País e idioma',
+  storeMarketCountry: 'País ou região',
+  storeMarketLanguage: 'Idioma',
+  storeMarketApply: 'Atualizar',
+  storeMarketFailed: 'Não foi possível alterar seu país ou idioma. Tente novamente.',
   consentClose: 'Fechar',
   cart: 'Carrinho',
   cartItemsOne: '1 item',
@@ -749,7 +778,10 @@ export const PT: VisitorText = {
   cartUnconfirmed: 'Não foi possível confirmar sua última alteração. Confira seu carrinho antes de finalizar a compra.',
   cartIncomplete: 'Não foi possível mostrar alguns itens do seu carrinho. Tente novamente antes de finalizar a compra.',
   cartCheckoutFailed: 'Não foi possível abrir o pagamento. Tente novamente.',
-  cartRetry: 'Tentar novamente'
+  cartRetry: 'Tentar novamente',
+  cartMarketCurrency: 'Os preços do seu carrinho agora estão em {currency}.',
+  cartMarketUnavailable: '{item} não pode ser comprado no seu novo país.',
+  cartMarketRepriced: 'O preço de {item} mudou.'
 };
 
 export const IT: VisitorText = {
@@ -902,6 +934,11 @@ export const IT: VisitorText = {
   storeNone: 'Nessun prodotto corrisponde a «{query}».',
   storeFailed: 'Il negozio non è raggiungibile. Riprova tra poco.',
   storeMore: 'Mostra altri prodotti',
+  storeMarket: 'Paese e lingua',
+  storeMarketCountry: 'Paese o area geografica',
+  storeMarketLanguage: 'Lingua',
+  storeMarketApply: 'Aggiorna',
+  storeMarketFailed: 'Non è stato possibile cambiare il paese o la lingua. Riprova.',
   consentClose: 'Chiudi',
   cart: 'Carrello',
   cartItemsOne: '1 articolo',
@@ -935,7 +972,10 @@ export const IT: VisitorText = {
   cartUnconfirmed: 'Non è stato possibile confermare l’ultima modifica. Controlla il carrello prima di pagare.',
   cartIncomplete: 'Non è stato possibile mostrare alcuni articoli del carrello. Riprova prima di pagare.',
   cartCheckoutFailed: 'Non è stato possibile aprire il pagamento. Riprova.',
-  cartRetry: 'Riprova'
+  cartRetry: 'Riprova',
+  cartMarketCurrency: 'I prezzi del carrello ora sono in {currency}.',
+  cartMarketUnavailable: '{item} non può essere acquistato nel nuovo paese.',
+  cartMarketRepriced: 'Il prezzo di {item} è cambiato.'
 };
 
 export const NL: VisitorText = {
@@ -1088,6 +1128,11 @@ export const NL: VisitorText = {
   storeNone: 'Geen producten gevonden voor “{query}”.',
   storeFailed: 'De winkel is niet bereikbaar. Probeer het zo opnieuw.',
   storeMore: 'Meer producten tonen',
+  storeMarket: 'Land en taal',
+  storeMarketCountry: 'Land of regio',
+  storeMarketLanguage: 'Taal',
+  storeMarketApply: 'Bijwerken',
+  storeMarketFailed: 'Je land of taal kon niet worden gewijzigd. Probeer het opnieuw.',
   consentClose: 'Sluiten',
   cart: 'Winkelwagen',
   cartItemsOne: '1 artikel',
@@ -1121,7 +1166,10 @@ export const NL: VisitorText = {
   cartUnconfirmed: 'Je laatste wijziging kon niet worden bevestigd. Controleer je winkelwagen voordat je afrekent.',
   cartIncomplete: 'Sommige artikelen in je winkelwagen konden niet worden getoond. Probeer het opnieuw voordat je afrekent.',
   cartCheckoutFailed: 'Afrekenen kon niet worden geopend. Probeer het opnieuw.',
-  cartRetry: 'Opnieuw proberen'
+  cartRetry: 'Opnieuw proberen',
+  cartMarketCurrency: 'De prijzen in je winkelwagen zijn nu in {currency}.',
+  cartMarketUnavailable: '{item} kan niet worden gekocht in je nieuwe land.',
+  cartMarketRepriced: 'De prijs van {item} is gewijzigd.'
 };
 
 export const JA: VisitorText = {
@@ -1274,6 +1322,11 @@ export const JA: VisitorText = {
   storeNone: '「{query}」に一致する商品はありません。',
   storeFailed: 'ストアに接続できませんでした。しばらくしてからもう一度お試しください。',
   storeMore: '商品をさらに表示',
+  storeMarket: '国と言語',
+  storeMarketCountry: '国または地域',
+  storeMarketLanguage: '言語',
+  storeMarketApply: '更新',
+  storeMarketFailed: '国または言語を変更できませんでした。もう一度お試しください。',
   consentClose: '閉じる',
   cart: 'カート',
   cartItemsOne: '1点',
@@ -1307,7 +1360,10 @@ export const JA: VisitorText = {
   cartUnconfirmed: '直前の変更を確認できませんでした。購入手続きの前にカートをご確認ください。',
   cartIncomplete: 'カート内の一部の商品を表示できませんでした。購入手続きの前にもう一度お試しください。',
   cartCheckoutFailed: '購入手続きを開けませんでした。もう一度お試しください。',
-  cartRetry: '再試行'
+  cartRetry: '再試行',
+  cartMarketCurrency: 'カートの価格は{currency}で表示されるようになりました。',
+  cartMarketUnavailable: '{item}は新しい国では購入できません。',
+  cartMarketRepriced: '{item}の価格が変更されました。'
 };
 
 /** Simplified Chinese: every "zh" that is not Traditional. */
@@ -1461,6 +1517,11 @@ export const ZH: VisitorText = {
   storeNone: '没有与“{query}”匹配的商品。',
   storeFailed: '无法连接商店。请稍后重试。',
   storeMore: '显示更多商品',
+  storeMarket: '国家/地区和语言',
+  storeMarketCountry: '国家或地区',
+  storeMarketLanguage: '语言',
+  storeMarketApply: '更新',
+  storeMarketFailed: '无法更改您的国家/地区或语言。请重试。',
   consentClose: '关闭',
   cart: '购物车',
   cartItemsOne: '1 件商品',
@@ -1494,7 +1555,10 @@ export const ZH: VisitorText = {
   cartUnconfirmed: '无法确认您的上一次更改。结账前请检查您的购物车。',
   cartIncomplete: '无法显示购物车中的部分商品。结账前请重试。',
   cartCheckoutFailed: '无法打开结账页面。请重试。',
-  cartRetry: '重试'
+  cartRetry: '重试',
+  cartMarketCurrency: '您的购物车现以{currency}计价。',
+  cartMarketUnavailable: '{item}无法在您的新国家/地区购买。',
+  cartMarketRepriced: '{item}的价格已变更。'
 };
 
 /** Traditional Chinese, in Taiwan's wording: "zh-Hant", and "zh-TW", "zh-HK" and "zh-MO" without a script. */
@@ -1648,6 +1712,11 @@ export const ZH_HANT: VisitorText = {
   storeNone: '沒有符合「{query}」的商品。',
   storeFailed: '無法連線到商店。請稍後再試。',
   storeMore: '顯示更多商品',
+  storeMarket: '國家/地區和語言',
+  storeMarketCountry: '國家或地區',
+  storeMarketLanguage: '語言',
+  storeMarketApply: '更新',
+  storeMarketFailed: '無法變更您的國家/地區或語言。請再試一次。',
   consentClose: '關閉',
   cart: '購物車',
   cartItemsOne: '1 件商品',
@@ -1681,7 +1750,10 @@ export const ZH_HANT: VisitorText = {
   cartUnconfirmed: '無法確認您上一次的變更。結帳前請檢查您的購物車。',
   cartIncomplete: '無法顯示購物車中的部分商品。結帳前請再試一次。',
   cartCheckoutFailed: '無法開啟結帳頁面。請再試一次。',
-  cartRetry: '重試'
+  cartRetry: '重試',
+  cartMarketCurrency: '您的購物車現以{currency}計價。',
+  cartMarketUnavailable: '{item}無法在您的新國家/地區購買。',
+  cartMarketRepriced: '{item}的價格已變更。'
 };
 
 export const KO: VisitorText = {
@@ -1834,6 +1906,11 @@ export const KO: VisitorText = {
   storeNone: '“{query}”에 해당하는 상품이 없습니다.',
   storeFailed: '스토어에 연결할 수 없습니다. 잠시 후 다시 시도하세요.',
   storeMore: '상품 더 보기',
+  storeMarket: '국가 및 언어',
+  storeMarketCountry: '국가 또는 지역',
+  storeMarketLanguage: '언어',
+  storeMarketApply: '업데이트',
+  storeMarketFailed: '국가 또는 언어를 변경하지 못했습니다. 다시 시도해 주세요.',
   consentClose: '닫기',
   cart: '장바구니',
   cartItemsOne: '상품 1개',
@@ -1867,5 +1944,8 @@ export const KO: VisitorText = {
   cartUnconfirmed: '마지막 변경 사항을 확인하지 못했습니다. 결제하기 전에 장바구니를 확인해 주세요.',
   cartIncomplete: '장바구니의 일부 상품을 표시하지 못했습니다. 결제하기 전에 다시 시도해 주세요.',
   cartCheckoutFailed: '결제 페이지를 열지 못했습니다. 다시 시도해 주세요.',
-  cartRetry: '다시 시도'
+  cartRetry: '다시 시도',
+  cartMarketCurrency: '장바구니 가격이 이제 {currency}(으)로 표시됩니다.',
+  cartMarketUnavailable: '{item}은(는) 새 국가에서 구매할 수 없습니다.',
+  cartMarketRepriced: '{item}의 가격이 변경되었습니다.'
 };

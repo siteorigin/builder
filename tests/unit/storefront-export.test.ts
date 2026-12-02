@@ -49,8 +49,11 @@ describe('the storefront’s files', () => {
     expect(text(files, 'src/routes/api/siteorigin/cart/+server.js')).toContain("'private, no-store'");
     expect(files.has('src/lib/siteorigin/storefront/storefront.server.js')).toBe(true);
     expect(files.has('src/lib/siteorigin/storefront/ask.js')).toBe(false);
-    // Each answer is kept under the connection's own market.
-    expect(text(files, 'src/lib/siteorigin/storefront/storefront.server.js')).toContain('market: CONNECTION.market, operation');
+    // Each answer is kept under the market it was asked in: the buyer's for a page (run for real in
+    // shopify-market-site.test.ts), the site's own for the sitemap.
+    const server = text(files, 'src/lib/siteorigin/storefront/storefront.server.js');
+    expect(server).toContain('kept.read(scope(market, kind');
+    expect(server).toContain("kept.read(scope(CONNECTION.market, 'handles'");
   });
 
   it('ask with the public token alone on a static website, whose files name no private one', () => {

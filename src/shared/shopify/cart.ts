@@ -23,6 +23,7 @@ import { SHOPIFY_COUNTRIES, type ShopifyConnection } from './connection';
 import type { StorefrontClient } from './client';
 import type { MoneyV2 } from './money';
 import { isShopifyGid } from './gid';
+import { marketCartChanges } from './market';
 import { StorefrontError } from './transport';
 
 // ---------------------------------------------------------------------------
@@ -162,6 +163,11 @@ export interface CartServiceOptions {
   connection: Pick<ShopifyConnection, 'mode' | 'shopDomain'>;
   /** The website's own host, for a store whose primary domain is the website itself (see checkoutDestination). */
   siteHost?: string | null;
+  /**
+   * The buyer's country (their market's, see market.ts), which a new cart is made for: Shopify prices it, and checks
+   * it out, in that country's market. Absent, Shopify chooses.
+   */
+  country?: string | null;
 }
 
 /** The most pages of lines read for one answer (50 lines each): 1,000 lines. */
@@ -340,8 +346,9 @@ export function cartService(client: StorefrontClient, ids: CartIdStore, opts: Ca
           if (r) return answer(r, false, signal);
           ids.clear();
         }
-        // The first add makes the cart, with its lines; one after the last cart expired starts the next.
-        return answer(await client.createCart({ lines: command.lines }, o), !!id, signal);
+        // The first add makes the cart, with its lines, in the buyer's country; one after the last cart expired starts the next.
+        const buyer = opts.country && SHOPIFY_COUNTRIES.has(opts.country) ? { buyerIdentity: { countryCode: opts.country } } : {};
+        return answer(await client.createCart({ lines: command.lines, ...buyer }, o), !!id, signal);
       }
       case 'update':
         return change(id, (cart) => client.updateLines(cart, command.lines, o), signal);
@@ -381,7 +388,9 @@ export type CartNotice =
   | { kind: 'added' | 'updated' | 'removed' | 'expired' | 'failed' | 'unconfirmed' | 'incomplete' | 'checkout-failed' | 'demo-checkout' | 'preview-checkout' }
   | { kind: 'refused' | 'warning'; messages: string[] }
   | { kind: 'discount-applied'; codes: string[] }
-  | { kind: 'discount-refused'; codes: string[] };
+  | { kind: 'discount-refused'; codes: string[] }
+  /** The cart moved to another market: the currency it is priced in now, the lines that cannot be bought there or cost another amount, and what Shopify said of it. */
+  | { kind: 'market'; currency: string | null; unavailable: string[]; repriced: string[]; messages: string[] };
 
 export interface CartState {
   /** The cart has been read once since the page started (or there is none to read). */
@@ -711,6 +720,45 @@ export function cartController(opts: CartControllerOptions) {
       return queue(async () => {
         if (!state.cart) return failed('invalid');
         return send(command, { kind: 'updated' }, (cart) => identity.countryCode === undefined || cart?.countryCode === identity.countryCode, true);
+      });
+    },
+
+    /**
+     * Moves the cart to the market of `countryCode` (Shopify's cartBuyerIdentityUpdate) once every change before it has
+     * its answer, and tells the buyer what that did to it: the currency it is priced in now, and the lines that cannot be
+     * bought there or whose price changed (market.ts, marketCartChanges). `moved` runs in the same turn once the cart is
+     * in that country, or there is no cart to move (none yet, or it expired): where the buyer's new market is kept, so a
+     * change queued after this one is made in it. A cart Shopify does not move keeps its country, and `moved` never runs.
+     * `still`, asked once the turn has come, says whether the move is still wanted: one queued for a market the buyer has
+     * since left (in another tab, say) is dropped, sending nothing and running no `moved`.
+     */
+    changeCountry(countryCode: string, moved?: () => void, still?: () => boolean): Promise<CartOutcome> {
+      const command = parseCartCommand({ type: 'buyer', buyerIdentity: { countryCode } });
+      if (!command) return Promise.resolve(INVALID);
+      if (state.checkingOut) return Promise.resolve(CHECKING_OUT);
+      return queue(async () => {
+        // A move no longer wanted is dropped before anything is read or said of it.
+        if (still && !still()) return { ok: true, warnings: [] };
+        // A cart that could not be read may be one to move: it is read first, and nothing is kept while it cannot be.
+        if ((!state.ready || state.stale) && !(await reread())) return still && !still() ? { ok: true, warnings: [] } : failed('failed');
+        if (still && !still()) return { ok: true, warnings: [] };
+        const before = state.cart;
+        if (!before || before.countryCode === countryCode) {
+          moved?.();
+          return { ok: true, warnings: [] };
+        }
+        const outcome = await send(command, { kind: 'updated' }, (cart) => cart?.countryCode === countryCode, true);
+        // A cart that went meanwhile has nothing left to move: the next add makes one in the new market.
+        if (!outcome.ok && outcome.reason === 'expired') {
+          moved?.();
+          return { ok: true, warnings: [] };
+        }
+        if (!outcome.ok) return outcome;
+        // An answer that leaves the cart in its country did not move it, whatever else it says.
+        if (state.cart?.countryCode !== countryCode) return failed('failed');
+        moved?.();
+        set({ notice: { kind: 'market', ...marketCartChanges(before, state.cart), messages: outcome.warnings } });
+        return outcome;
       });
     },
 

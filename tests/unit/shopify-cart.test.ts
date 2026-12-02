@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { cartController, cartService, cartView, checkoutDestination, isUnconfirmed, parseCartCommand, type CartCommand, type CartIdStore, type CartResponse, type CartRunner, type CartState } from '@shared/shopify/cart';
 import { createStorefrontClient, type StorefrontClient } from '@shared/shopify/client';
 import type { ShopifyConnection } from '@shared/shopify/connection';
-import { operationName, type Cart, type CartLine, type CartMutationResult } from '@shared/shopify/operations';
+import { operationName, type Cart, type CartInput, type CartLine, type CartMutationResult } from '@shared/shopify/operations';
 import { StorefrontError } from '@shared/shopify/transport';
 import cartCreate from './fixtures/shopify/cart.create.json';
 import cartGet from './fixtures/shopify/cart.get.json';
@@ -37,13 +37,15 @@ function memoryIds(initial: string | null = null): CartIdStore & { value: string
 }
 
 type Fault = { kind: 'timeout' | 'network' | 'throttled'; commit: boolean };
+/** A country's market in the store: the currency it is priced in, the prices that differ from PRICES, and what is not sold there. */
+type Market = { currency: string; prices?: Record<string, string>; unavailable?: string[] };
 
 /**
  * A Shopify store in memory, with what a test needs to break: a request can wait for `release()`, fail before or after
  * making its change (`fault`), and a cart can be forgotten (expired or checked out). Totals are worked out exactly,
  * in cents, as Shopify would.
  */
-function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null; discounts?: string[]; quiet?: boolean } = {}) {
+function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null; discounts?: string[]; quiet?: boolean; markets?: Record<string, Market> } = {}) {
   type Line = { id: string; merchandiseId: string; quantity: number };
   const carts = new Map<string, { lines: Line[]; codes: string[]; country: string | null; rev: number }>();
   let made = 0;
@@ -54,28 +56,32 @@ function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null;
   const failPage = { after: null as string | null };
   const betweenPages = { after: null as string | null, change: () => {} };
 
-  const money = (cents: number) => ({ amount: (cents / 100).toFixed(2), currencyCode: 'USD' });
-  const cents = (id: string) => Math.round(Number(PRICES[id] ?? '1') * 100);
+  const created: CartInput[] = [];
+  /** A cart's market: its country's currency, prices and what is not sold there; US dollars at PRICES otherwise. */
+  const marketOf = (country: string | null): Market => (country && opts.markets?.[country]) || { currency: 'USD' };
+  const money = (cents: number, country: string | null = null) => ({ amount: (cents / 100).toFixed(2), currencyCode: marketOf(country).currency });
+  const cents = (id: string, country: string | null = null) => Math.round(Number(marketOf(country).prices?.[id] ?? PRICES[id] ?? '1') * 100);
 
   function view(id: string, after?: string | null): Cart | null {
     const c = carts.get(id);
     if (!c) return null;
     const start = after ? Number(after.slice('cursor-'.length)) : 0;
     const page = c.lines.slice(start, start + 50);
-    const total = c.lines.reduce((n, l) => n + cents(l.merchandiseId) * l.quantity, 0);
+    const at = c.country;
+    const total = c.lines.reduce((n, l) => n + cents(l.merchandiseId, at) * l.quantity, 0);
     const off = c.codes.some((code) => (opts.discounts ?? ['SAVE10']).includes(code)) ? Math.round(total / 10) : 0;
     const lines: CartLine[] = page.map((l) => ({
       id: l.id,
       quantity: l.quantity,
-      merchandise: { id: l.merchandiseId, title: `Variant ${l.merchandiseId.slice(-4)}`, availableForSale: true, selectedOptions: [{ name: 'Size', value: l.merchandiseId.slice(-1) }], price: money(cents(l.merchandiseId)), image: null, product: { id: 'gid://shopify/Product/9', handle: 'candle', title: 'Candle' } },
-      cost: { totalAmount: money(cents(l.merchandiseId) * l.quantity), subtotalAmount: money(cents(l.merchandiseId) * l.quantity), amountPerQuantity: money(cents(l.merchandiseId)), compareAtAmountPerQuantity: null }
+      merchandise: { id: l.merchandiseId, title: `Variant ${l.merchandiseId.slice(-4)}`, availableForSale: !marketOf(at).unavailable?.includes(l.merchandiseId), selectedOptions: [{ name: 'Size', value: l.merchandiseId.slice(-1) }], price: money(cents(l.merchandiseId, at), at), image: null, product: { id: 'gid://shopify/Product/9', handle: 'candle', title: 'Candle' } },
+      cost: { totalAmount: money(cents(l.merchandiseId, at) * l.quantity, at), subtotalAmount: money(cents(l.merchandiseId, at) * l.quantity, at), amountPerQuantity: money(cents(l.merchandiseId, at), at), compareAtAmountPerQuantity: null }
     }));
     return {
       id,
       checkoutUrl: 'https://riverside-studio.myshopify.com/cart/c/x',
       updatedAt: `2026-12-02T00:00:00.${String(c.rev).padStart(3, '0')}Z`,
       totalQuantity: c.lines.reduce((n, l) => n + l.quantity, 0),
-      cost: { subtotalAmount: money(total), totalAmount: money(total - off), subtotalAmountEstimated: false, totalAmountEstimated: false },
+      cost: { subtotalAmount: money(total, at), totalAmount: money(total - off, at), subtotalAmountEstimated: false, totalAmountEstimated: false },
       discountCodes: c.codes.map((code) => ({ code, applicable: (opts.discounts ?? ['SAVE10']).includes(code) })),
       buyerIdentity: { countryCode: c.country },
       lines: { nodes: lines, pageInfo: { hasNextPage: start + 50 < c.lines.length, endCursor: `cursor-${start + page.length}` } }
@@ -107,7 +113,8 @@ function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null;
     createCart: (input = {}) =>
       request('createCart', () => {
         const id = `gid://shopify/Cart/c${++made}?key=secret${made}`;
-        carts.set(id, { lines: [], codes: [], country: null, rev: 0 });
+        created.push(input);
+        carts.set(id, { lines: [], codes: [], country: input.buyerIdentity?.countryCode ?? null, rev: 0 });
         for (const l of input.lines ?? []) carts.get(id)!.lines.push({ id: `gid://shopify/CartLine/${++lineIds}?cart=c${made}`, merchandiseId: l.merchandiseId, quantity: l.quantity ?? 1 });
         return result(id);
       }),
@@ -159,6 +166,7 @@ function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null;
       request('setBuyerIdentity', () => {
         const c = carts.get(id);
         if (!c) return missing();
+        if (identity.countryCode && opts.markets && !opts.markets[identity.countryCode]) return result(id, [{ code: 'INVALID', field: ['buyerIdentity', 'countryCode'], message: 'The store does not sell to that country.' }]);
         c.rev++;
         c.country = identity.countryCode ?? null;
         return result(id);
@@ -181,6 +189,8 @@ function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null;
     client,
     calls,
     carts,
+    /** What each new cart was made with. */
+    created,
     /** The next request of `op` fails as `fault` says: after making its change when `commit`. */
     fault: (op: string, fault: Fault) => void faults.push({ op, ...fault }),
     /** Requests wait until released. */
@@ -203,10 +213,11 @@ function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null;
 }
 
 /** A controller over the in-memory store, as a static website runs it, with every state it went through. */
-function setup(opts: Parameters<typeof memoryShop>[0] & { ids?: string | null; checkout?: 'live' | 'demo' | 'preview'; siteHost?: string } = {}) {
+function setup(opts: Parameters<typeof memoryShop>[0] & { ids?: string | null; checkout?: 'live' | 'demo' | 'preview'; siteHost?: string; country?: () => string | null } = {}) {
   const shop = memoryShop(opts);
   const ids = memoryIds(opts.ids ?? null);
-  const run = cartService(shop.client, ids, { connection: LIVE, siteHost: opts.siteHost });
+  // As the website runs it: a service for each command, in the buyer's country when it is sent.
+  const run: CartRunner = (command, signal) => cartService(shop.client, ids, { connection: LIVE, siteHost: opts.siteHost, country: opts.country?.() })(command, signal);
   const navigate = vi.fn();
   const cart = cartController({ run, checkout: opts.checkout ?? 'live', navigate });
   const states: CartState[] = [];
@@ -480,6 +491,176 @@ describe('a cart of many lines', () => {
     expect(cart.canCheckout()).toBe(false);
     expect((await cart.checkout()).ok).toBe(false);
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('the buyer’s market (#3223)', () => {
+  /** A store selling in the US (dollars), Canada (dollars of its own, with A dearer and B not sold) and Britain (US dollars, C dearer). */
+  const MARKETS = { US: { currency: 'USD' }, CA: { currency: 'CAD', prices: { [A]: '34.0' }, unavailable: [B] }, GB: { currency: 'USD', prices: { [C]: '4.00' } }, MX: { currency: 'USD' } };
+  const name = (variant: string) => `Candle (Variant ${variant.slice(-4)})`;
+
+  it('makes a new cart in the buyer’s country, and the next one after it expired', async () => {
+    let country: string | null = 'CA';
+    const { cart, shop } = setup({ markets: MARKETS, country: () => country });
+    await cart.restore();
+    await cart.add(A);
+    expect(shop.created[0]).toEqual({ lines: [{ merchandiseId: A, quantity: 1 }], buyerIdentity: { countryCode: 'CA' } });
+    expect(cart.state.cart).toMatchObject({ countryCode: 'CA', total: { amount: '34.00', currencyCode: 'CAD' } });
+    shop.forget([...shop.carts.keys()][0]);
+    country = 'GB';
+    await cart.add(C);
+    expect(shop.created[1].buyerIdentity).toEqual({ countryCode: 'GB' });
+    // With no market chosen, Shopify chooses.
+    country = null;
+    shop.forget([...shop.carts.keys()][0]);
+    await cart.add(C);
+    expect(shop.created[2]).not.toHaveProperty('buyerIdentity');
+  });
+
+  it('moves the cart with cartBuyerIdentityUpdate once every change before it has its answer, then keeps the market, and says what the move did', async () => {
+    const { cart, shop } = setup({ markets: MARKETS, country: () => 'US' });
+    await cart.restore();
+    shop.hold();
+    const order: string[] = [];
+    const adds = [cart.add(A), cart.add(B, 2)];
+    const moved = cart.changeCountry('CA', () => order.push(`moved after ${shop.calls.join(',')}`));
+    shop.release();
+    await Promise.all(adds);
+    // The move is sent, and held: the market is not kept until Shopify answers.
+    shop.hold();
+    await vi.waitFor(() => expect(shop.calls).toContain('setBuyerIdentity'));
+    expect(order).toEqual([]);
+    shop.release();
+    expect(await moved).toEqual({ ok: true, warnings: [] });
+    expect(shop.calls).toEqual(['createCart', 'addLines', 'setBuyerIdentity']);
+    expect(order).toEqual(['moved after createCart,addLines,setBuyerIdentity']);
+    expect(cart.state.cart).toMatchObject({ countryCode: 'CA', total: { currencyCode: 'CAD' } });
+    // Prices in another currency are not "changed": the currency is said once, and B cannot be bought there.
+    expect(cart.state.notice).toEqual({ kind: 'market', currency: 'CAD', unavailable: [name(B)], repriced: [], messages: [] });
+  });
+
+  it('names a line whose price changed in the same currency, and nothing for a move that changed nothing', async () => {
+    const { cart } = setup({ markets: MARKETS, country: () => 'US' });
+    await cart.restore();
+    await cart.add(A);
+    await cart.add(C);
+    expect((await cart.changeCountry('GB')).ok).toBe(true);
+    expect(cart.state.notice).toEqual({ kind: 'market', currency: null, unavailable: [], repriced: [name(C)], messages: [] });
+    expect((await cart.changeCountry('US')).ok).toBe(true);
+    // Mexico prices both in dollars, as the US does.
+    expect((await cart.changeCountry('MX')).ok).toBe(true);
+    expect(cart.state.cart?.countryCode).toBe('MX');
+    expect(cart.state.notice).toEqual({ kind: 'market', currency: null, unavailable: [], repriced: [], messages: [] });
+  });
+
+  it('keeps nothing when Shopify answers without moving the cart', async () => {
+    const { cart, shop } = setup({ markets: MARKETS, country: () => 'US' });
+    await cart.restore();
+    await cart.add(A);
+    // An answer that says nothing went wrong, and leaves the cart where it was.
+    const identity = shop.client.setBuyerIdentity;
+    shop.client.setBuyerIdentity = (id, _wanted, opts) => identity(id, { countryCode: 'US' }, opts);
+    const moved = vi.fn();
+    expect((await cart.changeCountry('CA', moved)).ok).toBe(false);
+    expect(moved).not.toHaveBeenCalled();
+    expect(cart.state.cart?.countryCode).toBe('US');
+  });
+
+  it('drops a move the buyer has left behind by the time its turn comes, sending nothing', async () => {
+    const { cart, shop } = setup({ markets: MARKETS, country: () => 'US' });
+    await cart.restore();
+    await cart.add(A);
+    let wanted = 'CA';
+    shop.hold();
+    const behind = cart.add(C);
+    const moved = vi.fn();
+    const move = cart.changeCountry('CA', moved, () => wanted === 'CA');
+    // Another tab chose Britain while the move waited.
+    wanted = 'GB';
+    shop.release();
+    await behind;
+    expect(await move).toEqual({ ok: true, warnings: [] });
+    expect(moved).not.toHaveBeenCalled();
+    expect(shop.calls).not.toContain('setBuyerIdentity');
+    expect(cart.state.cart?.countryCode).toBe('US');
+  });
+
+  it('keeps the market as it was when Shopify will not move the cart, and says why', async () => {
+    const { cart, shop } = setup({ markets: MARKETS, country: () => 'US' });
+    await cart.restore();
+    await cart.add(A);
+    const moved = vi.fn();
+    expect(await cart.changeCountry('FR', moved)).toEqual({ ok: false, reason: 'refused', messages: ['The store does not sell to that country.'] });
+    expect(moved).not.toHaveBeenCalled();
+    expect(cart.state.notice).toMatchObject({ messages: ['The store does not sell to that country.'] });
+    expect(cart.state.cart?.countryCode).toBe('US');
+    expect(shop.calls.filter((c) => c === 'setBuyerIdentity')).toHaveLength(1);
+  });
+
+  it('keeps the market at once, sending nothing, with no cart to move or one already there', async () => {
+    const { cart, shop } = setup({ markets: MARKETS, country: () => 'CA' });
+    await cart.restore();
+    const moved = vi.fn();
+    expect((await cart.changeCountry('GB', moved)).ok).toBe(true);
+    expect(moved).toHaveBeenCalledTimes(1);
+    await cart.add(A);
+    expect((await cart.changeCountry('CA', moved)).ok).toBe(true);
+    expect(moved).toHaveBeenCalledTimes(2);
+    expect(shop.calls).not.toContain('setBuyerIdentity');
+    expect(await cart.changeCountry('Canada', moved)).toEqual({ ok: false, reason: 'invalid', messages: [] });
+  });
+
+  it('counts a move whose answer never came when the reading shows it made, and sends it once more when it was not', async () => {
+    const { cart, shop } = setup({ markets: MARKETS, country: () => 'US' });
+    await cart.restore();
+    await cart.add(A);
+    shop.fault('setBuyerIdentity', { kind: 'timeout', commit: true });
+    const moved = vi.fn();
+    expect((await cart.changeCountry('CA', moved)).ok).toBe(true);
+    expect(moved).toHaveBeenCalledTimes(1);
+    expect(shop.calls.filter((c) => c === 'setBuyerIdentity')).toHaveLength(1);
+    shop.fault('setBuyerIdentity', { kind: 'network', commit: false });
+    expect((await cart.changeCountry('GB', moved)).ok).toBe(true);
+    expect(moved).toHaveBeenCalledTimes(2);
+    expect(shop.calls.filter((c) => c === 'setBuyerIdentity')).toHaveLength(3);
+    expect(cart.state.cart?.countryCode).toBe('GB');
+  });
+
+  it('reads a cart it has not read yet before moving it, and keeps nothing while it cannot', async () => {
+    const first = setup({ markets: MARKETS, country: () => 'US' });
+    await first.cart.restore();
+    await first.cart.add(A);
+    // Another page of the website, whose cart has not been read: the cart it would move is Shopify's, not none.
+    const run: CartRunner = (command, signal) => cartService(first.shop.client, first.ids, { connection: LIVE, country: 'US' })(command, signal);
+    const page = cartController({ run, checkout: 'live' });
+    const moved = vi.fn();
+    first.shop.calls.length = 0;
+    expect((await page.changeCountry('CA', moved)).ok).toBe(true);
+    expect(first.shop.calls).toEqual(['getCart', 'setBuyerIdentity']);
+    expect(moved).toHaveBeenCalledTimes(1);
+    const again = cartController({ run, checkout: 'live' });
+    first.shop.fault('getCart', { kind: 'throttled', commit: false });
+    expect((await again.changeCountry('GB', moved)).ok).toBe(false);
+    expect(moved).toHaveBeenCalledTimes(1);
+    expect([...first.shop.carts.values()][0].country).toBe('CA');
+    // A move no longer wanted by its turn is dropped, not said to have failed, whether or not the cart can be read.
+    const later = cartController({ run, checkout: 'live' });
+    first.shop.fault('getCart', { kind: 'throttled', commit: false });
+    first.shop.calls.length = 0;
+    expect(await later.changeCountry('GB', moved, () => false)).toEqual({ ok: true, warnings: [] });
+    expect(first.shop.calls).toEqual([]);
+    expect(moved).toHaveBeenCalledTimes(1);
+    // Wanted when its turn came, and left behind while the cart was read, which failed: dropped too.
+    const last = cartController({ run, checkout: 'live' });
+    let wanted = true;
+    first.shop.hold();
+    first.shop.fault('getCart', { kind: 'throttled', commit: false });
+    const move = last.changeCountry('GB', moved, () => wanted);
+    await vi.waitFor(() => expect(first.shop.calls).toContain('getCart'));
+    wanted = false;
+    first.shop.release();
+    expect(await move).toEqual({ ok: true, warnings: [] });
+    expect(first.shop.calls).not.toContain('setBuyerIdentity');
   });
 });
 

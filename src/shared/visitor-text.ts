@@ -174,6 +174,11 @@ export const VISITOR_TEXT_KEYS = [
   'storeNone',
   'storeFailed',
   'storeMore',
+  'storeMarket',
+  'storeMarketCountry',
+  'storeMarketLanguage',
+  'storeMarketApply',
+  'storeMarketFailed',
   'cart',
   'cartItemsOne',
   'cartItemsMany',
@@ -206,7 +211,10 @@ export const VISITOR_TEXT_KEYS = [
   'cartUnconfirmed',
   'cartIncomplete',
   'cartCheckoutFailed',
-  'cartRetry'
+  'cartRetry',
+  'cartMarketCurrency',
+  'cartMarketUnavailable',
+  'cartMarketRepriced'
 ] as const;
 
 export type VisitorTextKey = (typeof VISITOR_TEXT_KEYS)[number];
@@ -416,7 +424,12 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'storeEmpty', label: 'No products', hint: 'Shown where the store or a collection has no products.' },
       { key: 'storeNone', label: 'No products found', hint: 'Shown when no product matches a search of the store.', fills: ['query'] },
       { key: 'storeFailed', label: 'Store not reached', hint: 'Shown when the store does not answer.' },
-      { key: 'storeMore', label: 'Show more products', hint: 'The link to the next products.' }
+      { key: 'storeMore', label: 'Show more products', hint: 'The link to the next products.' },
+      { key: 'storeMarket', label: 'Country and language', hint: 'The name of the selector after the footer where a buyer chooses the country and language they shop in, on a store that sells in more than one.' },
+      { key: 'storeMarketCountry', label: 'Country or region', hint: 'The label of the selector’s list of countries the store sells to.' },
+      { key: 'storeMarketLanguage', label: 'Language', hint: 'The label of the selector’s list of languages the store sells in.' },
+      { key: 'storeMarketApply', label: 'Update country and language', hint: 'The selector’s button that moves the buyer to the country and language they chose.' },
+      { key: 'storeMarketFailed', label: 'Country not changed', hint: 'Shown when the buyer’s country or language could not be changed.' }
     ]
   },
   {
@@ -454,7 +467,10 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'cartUnconfirmed', label: 'Could not confirm', hint: 'Said when the store’s answer to a change never came, so the change may or may not have been made.' },
       { key: 'cartIncomplete', label: 'Some items missing', hint: 'Said when some items in a large cart could not be shown.' },
       { key: 'cartCheckoutFailed', label: 'Could not check out', hint: 'Said when the store’s checkout could not be opened.' },
-      { key: 'cartRetry', label: 'Try again', hint: 'The button that loads the cart again after it could not load.' }
+      { key: 'cartRetry', label: 'Try again', hint: 'The button that loads the cart again after it could not load.' },
+      { key: 'cartMarketCurrency', label: 'Cart in a new currency', hint: 'Said when the buyer’s new country prices the cart in another currency.', fills: ['currency'] },
+      { key: 'cartMarketUnavailable', label: 'Not sold in the new country', hint: 'Said of each item in the cart that can’t be bought in the buyer’s new country.', fills: ['item'] },
+      { key: 'cartMarketRepriced', label: 'Price changed in the new country', hint: 'Said of each item in the cart whose price changed in the buyer’s new country.', fills: ['item'] }
     ]
   },
   {
@@ -648,6 +664,11 @@ const EN: VisitorText = {
   storeNone: 'No products match “{query}”.',
   storeFailed: 'The store could not be reached. Try again in a moment.',
   storeMore: 'Show more products',
+  storeMarket: 'Country and language',
+  storeMarketCountry: 'Country or region',
+  storeMarketLanguage: 'Language',
+  storeMarketApply: 'Update',
+  storeMarketFailed: 'Your country or language couldn’t be changed. Try again.',
   consentClose: 'Close',
   cart: 'Cart',
   cartItemsOne: '1 item',
@@ -681,7 +702,10 @@ const EN: VisitorText = {
   cartUnconfirmed: 'Your last change couldn’t be confirmed. Check your cart before you check out.',
   cartIncomplete: 'Some items in your cart couldn’t be shown. Try again before you check out.',
   cartCheckoutFailed: 'Checkout couldn’t be opened. Try again.',
-  cartRetry: 'Try again'
+  cartRetry: 'Try again',
+  cartMarketCurrency: 'Your cart is now priced in {currency}.',
+  cartMarketUnavailable: '{item} can’t be bought in your new country.',
+  cartMarketRepriced: 'The price of {item} changed.'
 };
 
 const AR: VisitorText = {
@@ -834,6 +858,11 @@ const AR: VisitorText = {
   storeNone: 'لا توجد منتجات تطابق «{query}».',
   storeFailed: 'تعذّر الوصول إلى المتجر. حاول مرة أخرى بعد قليل.',
   storeMore: 'عرض المزيد من المنتجات',
+  storeMarket: 'البلد واللغة',
+  storeMarketCountry: 'البلد أو المنطقة',
+  storeMarketLanguage: 'اللغة',
+  storeMarketApply: 'تحديث',
+  storeMarketFailed: 'تعذّر تغيير البلد أو اللغة. حاول مرة أخرى.',
   consentClose: 'إغلاق',
   cart: 'السلة',
   cartItemsOne: 'منتج واحد',
@@ -867,7 +896,10 @@ const AR: VisitorText = {
   cartUnconfirmed: 'تعذّر تأكيد آخر تغيير. راجع سلتك قبل الدفع.',
   cartIncomplete: 'تعذّر عرض بعض المنتجات في سلتك. حاول مرة أخرى قبل الدفع.',
   cartCheckoutFailed: 'تعذّر فتح صفحة الدفع. حاول مرة أخرى.',
-  cartRetry: 'إعادة المحاولة'
+  cartRetry: 'إعادة المحاولة',
+  cartMarketCurrency: 'أصبحت أسعار سلتك الآن بعملة {currency}.',
+  cartMarketUnavailable: 'لا يمكن شراء {item} في بلدك الجديد.',
+  cartMarketRepriced: 'تغيّر سعر {item}.'
 };
 
 const HE: VisitorText = {
@@ -1020,6 +1052,11 @@ const HE: VisitorText = {
   storeNone: 'אין מוצרים שמתאימים ל„{query}”.',
   storeFailed: 'לא ניתן להגיע לחנות. אפשר לנסות שוב בעוד רגע.',
   storeMore: 'הצגת מוצרים נוספים',
+  storeMarket: 'מדינה ושפה',
+  storeMarketCountry: 'מדינה או אזור',
+  storeMarketLanguage: 'שפה',
+  storeMarketApply: 'עדכון',
+  storeMarketFailed: 'לא ניתן היה לשנות את המדינה או השפה. כדאי לנסות שוב.',
   consentClose: 'סגירה',
   cart: 'עגלה',
   cartItemsOne: 'פריט אחד',
@@ -1053,7 +1090,10 @@ const HE: VisitorText = {
   cartUnconfirmed: 'לא ניתן היה לאשר את השינוי האחרון. כדאי לבדוק את העגלה לפני התשלום.',
   cartIncomplete: 'לא ניתן היה להציג חלק מהפריטים בעגלה. אפשר לנסות שוב לפני התשלום.',
   cartCheckoutFailed: 'לא ניתן היה לפתוח את התשלום. אפשר לנסות שוב.',
-  cartRetry: 'ניסיון חוזר'
+  cartRetry: 'ניסיון חוזר',
+  cartMarketCurrency: 'המחירים בעגלה שלך מוצגים עכשיו ב-{currency}.',
+  cartMarketUnavailable: 'לא ניתן לקנות את {item} במדינה החדשה שלך.',
+  cartMarketRepriced: 'המחיר של {item} השתנה.'
 };
 
 /** Built-in wording by language (built-in-language.ts says which a code reads). Hebrew is also known by its old code. */

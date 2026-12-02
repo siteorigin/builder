@@ -16,3 +16,4 @@ export * from './transport';
 export * from './client';
 export * from './cart';
 export * from './storage';
+export * from './market';
