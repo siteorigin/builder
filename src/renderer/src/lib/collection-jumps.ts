@@ -6,15 +6,14 @@
  * layout the jump began on, selecting the same card while it still shows the same entry, else the section. The entry
  * is only ever changed in Content's writer: nothing here edits one.
  */
-import type { ElementRef } from '@shared/types';
+import type { ElementRef, ProjectState } from '@shared/types';
 import { getState, setState, toast, type State } from '../store';
 import { OPEN_ENTRY_NOT_SAVED, contentChoiceCount, noteContentChoice, openInContent, revealSection, selectPage } from './actions';
 import { entryNounLower, isReadOnlyCollection } from './content';
 import { entryAt, returnTarget, sectionOf, type ContentReturn, type EntryAt } from './entry-source';
-import { treeFor } from './model';
 import { flushOpenPost, saveOpenPost } from './post-draft';
 import { guestHeld, isRemoteShell, remoteLeftTabs, shellRole } from './remote-session';
-import { sampleEntries } from './template-view';
+import { keepTemplateValid, sampleEntries } from './template-view';
 import { activeWorkspace } from './workspace';
 
 /**
@@ -42,6 +41,10 @@ export function jumpOrigin(s: State, from: { section: ElementRef; item?: Element
   const t = s.templateMode;
   const view: ContentReturn['view'] | null = t ? { kind: 'layout', collectionId: t.collectionId, entryId: t.entryId, archive: !!t.archive } : s.pageId ? { kind: 'page', pageId: s.pageId } : null;
   if (!view) return null;
+  // Asked from a page or layout no longer shown (a note left up while another was opened): nowhere to go back to.
+  const o = from.section.owner;
+  if (o.kind === 'page' && (view.kind !== 'page' || o.id !== view.pageId)) return null;
+  if ((o.kind === 'template' || o.kind === 'archive') && (view.kind !== 'layout' || o.id !== view.collectionId || (o.kind === 'archive') !== view.archive)) return null;
   const at = from.item ? entryAt(s.snapshot.state, from.item, t?.entryId ?? null) : null;
   return { opening, view, section: from.section, ...(from.item && at ? { item: { ref: from.item, entryId: at.entry.id } } : {}) };
 }
@@ -67,13 +70,18 @@ export function openEntryFrom(at: Pick<EntryAt, 'collection' | 'entry'>, from: {
   return openInContent(at.collection.settings.id, at.entry.id, () => ({ contentReturn: back, contentRequest: null }));
 }
 
+/** Whether a collection's layout can still be shown, as the editor keeps a layout open (template-view keepTemplateValid). */
+function layoutHolds(state: ProjectState, v: Extract<ContentReturn['view'], { kind: 'layout' }>): boolean {
+  return !!keepTemplateValid(state, { collectionId: v.collectionId, entryId: v.entryId, ...(v.archive ? { archive: true as const } : {}) });
+}
+
 /** Back's words: the page's own title, or the layout. Null while there is nowhere to go back to. */
 export function backLabel(s: Pick<State, 'contentReturn' | 'snapshot'>): string | null {
   const back = s.contentReturn;
   const state = s.snapshot?.state;
   if (!back || !state || back.opening !== s.snapshot?.workspaceKey) return null;
-  // The layout itself, which its collection may have let go of since.
-  if (back.view.kind === 'layout') return Object.hasOwn(state.collections, back.view.collectionId) && treeFor(state, back.section.owner) ? 'Back to the layout' : null;
+  // The layout itself, which its collection may have let go of since, or no longer have pages to show it on.
+  if (back.view.kind === 'layout') return layoutHolds(state, back.view) ? 'Back to the layout' : null;
   return Object.hasOwn(state.pages, back.view.pageId) ? `Back to ${state.pages[back.view.pageId].title}` : null;
 }
 
@@ -102,7 +110,7 @@ export async function backFromContent(): Promise<boolean> {
   const state = getState().snapshot?.state;
   if (!state) return false;
   const v = back.view;
-  if (v.kind === 'page' ? !Object.hasOwn(state.pages, v.pageId) : !Object.hasOwn(state.collections, v.collectionId) || !treeFor(state, back.section.owner)) {
+  if (v.kind === 'page' ? !Object.hasOwn(state.pages, v.pageId) : !layoutHolds(state, v)) {
     setState({ contentReturn: null });
     toast(v.kind === 'page' ? 'That page is no longer in the site.' : Object.hasOwn(state.collections, v.collectionId) ? 'That layout is no longer in the site.' : 'That collection is no longer in the site.', 'info');
     return false;

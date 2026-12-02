@@ -148,8 +148,12 @@ describe('a code component’s connected cards on the canvas', () => {
     expect(entryAt(s, ines, 'en_hannah')?.entry.id).toBe('en_ines');
     // On Ines's own page she is left out.
     expect(entryAt(s, ines, 'en_ines')).toBeNull();
-    // A draft shows on no entry's page.
+    // Whichever entry the layout is shown on, the list shows Hannah or Ines: Marcus never, nor a draft.
+    expect(isCodePart(s, card(layout, grid, 'en_marcus'))).toBe(false);
     expect(isCodePart(s, card(layout, grid, 'en_dana'))).toBe(false);
+    // A list that shows every entry's page the same entries is held to them.
+    const same = applyOperations(s, [{ type: 'instance.setListSource', owner: layout, nodeId: grid, prop: 'people', source: { query: { collectionId: CURRENT_COLLECTION, sort: [{ field: 'title' }], limit: 1 }, fields: { name: 'title' } } } as EditOperation]).state;
+    expect([isCodePart(same, card(layout, grid, 'en_hannah')), isCodePart(same, ines)]).toEqual([true, false]);
   });
 });
 

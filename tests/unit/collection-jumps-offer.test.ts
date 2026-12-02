@@ -7,7 +7,7 @@
  * a card's Edit ‹entry› after Edit text.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
+import type { ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import type { ProjectSnapshot } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -17,7 +17,7 @@ vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => unde
 
 const load = (path: string) => import(/* @vite-ignore */ path);
 type Offer = (s: unknown) => boolean;
-let jumps: { contentJumpsOffered: Offer; entryAddOffered: (s: unknown, c: unknown) => boolean };
+let jumps: { contentJumpsOffered: Offer; entryAddOffered: (s: unknown, c: unknown) => boolean; jumpOrigin: (s: unknown, from: { section: ElementRef }) => unknown; backLabel: (s: unknown) => string | null };
 let actions: { canInlineEdit: (ref: ElementRef) => boolean };
 type Item = { label?: string; heading?: string; separator?: boolean };
 let menus: { elementMenu: (offer: { ai: boolean; structure: boolean }, parts: Record<string, Item | Item[] | undefined>) => Item[] };
@@ -40,6 +40,22 @@ run({ type: 'node.setBinding', owner, nodeId: title, field: 'text', binding: { $
 const own = run({ type: 'node.insert', owner, parentId: box, primitive: 'heading', text: 'Meet the team' });
 const row: ElementRef = { owner, instancePath: [], nodeId: title, itemPath: ['en_ines'] };
 const heading: ElementRef = { owner, instancePath: [], nodeId: own };
+// A design whose cards show its People list's names, placed twice: once showing its own people, once Team's.
+const cards = {
+  id: 'people.cards',
+  name: 'People cards',
+  kind: 'managed',
+  owner: 'project',
+  properties: { people: { type: 'list', label: 'People', itemLabel: 'Person', titleField: 'name', fields: { name: { type: 'string', label: 'Name', default: '' } }, default: [{ id: 'p1', name: 'Someone' }] } },
+  parts: { root: { nodeId: 'root', label: 'Section' }, name: { nodeId: 'name', label: 'Name' } },
+  tree: { rootIds: ['root'], nodes: { root: { id: 'root', kind: 'element', tag: 'section', children: ['each'], styles: {} }, each: { id: 'each', kind: 'repeat', list: { $prop: 'people' }, children: ['name'] }, name: { id: 'name', kind: 'text', tag: 'h3', text: { $item: 'name' }, styles: {} } } }
+} as unknown as ComponentDefinition;
+state = { ...state, components: { ...state.components, [cards.id]: cards } };
+const ownCards = run({ type: 'node.insert', owner, parentId: null, definitionId: cards.id });
+const teamCards = run({ type: 'node.insert', owner, parentId: null, definitionId: cards.id });
+run({ type: 'instance.setListSource', owner, nodeId: teamCards, prop: 'people', source: { query: { collectionId: 'team' }, fields: { name: 'title' } } });
+const ownName: ElementRef = { owner, instancePath: [ownCards], nodeId: 'name', partId: 'name', itemPath: ['p1'] };
+const inesName: ElementRef = { owner, instancePath: [teamCards], nodeId: 'name', partId: 'name', itemPath: ['en_ines'] };
 
 type Role = 'viewer' | 'copy-editor' | 'collaborator';
 const COPY_ONLY = (paused: boolean) => ({ reason: 'Copy only', canUnlock: false, copyOnly: { props: {}, paused } });
@@ -91,17 +107,36 @@ describe('the way from a section to Content, by who looks', () => {
 describe('words shown for one entry, double-clicked on the canvas', () => {
   it.each([
     ['this computer’s project', null, {}],
-    ['a collaborator', 'collaborator', {}]
-  ] as const)('%s: an entry’s title in a loop’s row is not typed over; the page’s own heading is', (_, role, opts) => {
+    ['a collaborator', 'collaborator', {}],
+    ['Content mode', null, { project: { ...state, manifest: { ...state.manifest, editingMode: 'content' } } as ProjectState }]
+  ] as const)('%s: a card’s name showing an entry is not typed over; a design’s own item’s, and the page’s heading, are', (_, role, opts) => {
     shown(role, opts);
-    expect(actions.canInlineEdit(row)).toBe(false);
+    expect(actions.canInlineEdit(inesName)).toBe(false);
+    expect(actions.canInlineEdit(ownName)).toBe(true);
     expect(actions.canInlineEdit(heading)).toBe(true);
+    // A loop's row shows its entry's field: never typed over either.
+    expect(actions.canInlineEdit(row)).toBe(false);
+  });
+});
+
+describe('where Back goes', () => {
+  it('records no way back for a jump asked from a page no longer shown', () => {
+    const section = { owner, instancePath: [], nodeId: box };
+    store.setState({ ...(shown(null) as object), pageId: owner.id, templateMode: null, definitionMode: null, workspace: null });
+    expect(jumps.jumpOrigin(store.getState(), { section })).toEqual({ opening: 'w1', view: { kind: 'page', pageId: owner.id }, section });
+    const other = Object.keys(state.pages).find((id) => id !== owner.id)!;
+    store.setState({ pageId: other });
+    expect(jumps.jumpOrigin(store.getState(), { section })).toBeNull();
   });
 
-  it('nor in Content mode', () => {
-    shown(null, { project: { ...state, manifest: { ...state.manifest, editingMode: 'content' } } as ProjectState });
-    expect(actions.canInlineEdit(row)).toBe(false);
-    expect(actions.canInlineEdit(heading)).toBe(true);
+  it('offers no Back to an index layout once the collection lists no index', () => {
+    const indexed = applyOperations(applyOperations(state, [{ type: 'collection.update', collectionId: 'team', pages: { detail: true, archive: true } } as EditOperation]).state, [{ type: 'collection.update', collectionId: 'team', archiveTemplate: 'start' } as EditOperation]).state;
+    const contentReturn = { opening: 'w1', view: { kind: 'layout', collectionId: 'team', entryId: null, archive: true }, section: { owner: { kind: 'archive', id: 'team' }, instancePath: [], nodeId: 'x' } };
+    const at = (project: ProjectState) => jumps.backLabel({ contentReturn, snapshot: { workspaceKey: 'w1', state: project } });
+    expect(at(indexed)).toBe('Back to the layout');
+    const off = applyOperations(indexed, [{ type: 'collection.update', collectionId: 'team', pages: { detail: true, archive: false } } as EditOperation]).state;
+    expect(off.collections.team.settings.archiveTemplate).toBeTruthy();
+    expect(at(off)).toBeNull();
   });
 });
 

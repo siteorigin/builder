@@ -15,9 +15,7 @@ import { isShellPart, pagesShowing, partsShown, showsPart } from '@shared/page-s
 import { isDraftPage } from '@generator/index';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import { connectedListItems } from '@generator/collection-loops';
-import { queryCollectionOf } from '@engine/collection-sources';
 import { normalizeConnection } from '@shared/collection-rows';
-import { isDraftEntry } from '@shared/collections';
 import { PREVIEW_NODE_ID, previewCtx } from '@shared/component-preview';
 import { layerLabel } from './layers';
 import { keepTemplateValid, type TemplateMode } from './template-view';
@@ -71,17 +69,19 @@ export interface CodeTextTarget {
 }
 
 /**
- * The entries a list connected to a collection may show in a collection's layout, beyond those it shows here with no
- * entry current (#3018): there, what it shows depends on the entry the layout is shown on, which the project does not
- * hold ("the other team members"), so any published entry of the collection it reads may be one. None elsewhere,
- * where the list's entries are known.
+ * The entries a list connected to a collection may show in a collection's layout beyond those it shows there with no
+ * entry current (#3018). A list leaving out the entry whose page it is on ("the other team members") shows what
+ * depends on that entry, which the project does not hold: whichever it is, the list shows a window of its entries at
+ * most one further on. None for any other list, whose entries do not depend on the entry, nor outside a layout.
  */
-function layoutMayShow(state: ProjectState, owner: OwnerRef, inst: InstanceNode, list: string): string[] {
+function layoutMayShow(state: ProjectState, owner: OwnerRef, def: ComponentDefinition, inst: InstanceNode, list: string): string[] {
   if (owner.kind !== 'template') return [];
   const raw = own(inst.listSources ?? {}, list);
   const connection = raw === undefined ? null : normalizeConnection(raw);
-  const collection = connection ? queryCollectionOf(state, owner, connection.query) : undefined;
-  return collection ? Object.values(collection.entries).flatMap((e) => (isDraftEntry(e) ? [] : [e.id])) : [];
+  if (!connection?.query.excludeCurrent) return [];
+  const { excludeCurrent: _, ...query } = connection.query;
+  const wider = { ...connection, query: { ...query, ...(query.limit !== undefined ? { limit: query.limit + 1 } : {}) } };
+  return (connectedListItems(state, def, { ...inst, listSources: { ...inst.listSources, [list]: wider } }, list, layoutPlace(owner)) ?? []).map((r) => r.id as string);
 }
 
 /** Where a placement in `owner`'s tree runs its collection queries: a layout's own collection is the current one. */
@@ -409,7 +409,7 @@ function codeItemShown(state: ProjectState, owner: OwnerRef, def: ComponentDefin
   const list = itemPath.length === 1 ? repeatedPartList(def, partId) : undefined;
   if (!list) return false;
   if (!Object.hasOwn(inst.listSources ?? {}, list)) return placementItems(def, inst, list).some((i) => i.id === itemPath[0]);
-  return (connectedListItems(state, def, inst, list, layoutPlace(owner)) ?? []).some((i) => i.id === itemPath[0]) || layoutMayShow(state, owner, inst, list).includes(itemPath[0]);
+  return (connectedListItems(state, def, inst, list, layoutPlace(owner)) ?? []).some((i) => i.id === itemPath[0]) || layoutMayShow(state, owner, def, inst, list).includes(itemPath[0]);
 }
 
 /**
@@ -714,7 +714,7 @@ function selectableItemIds(state: ProjectState, ref: ElementRef, r: ReturnType<t
   if (!list || schema?.type !== 'list') return undefined;
   // A list connected to a collection shows its entries, by their IDs.
   const connected = !design && r.instance ? connectedListItems(state, def, r.instance, list, layoutPlace(ref.owner)) : undefined;
-  if (connected) return [...connected.map((row) => row.id as string), ...layoutMayShow(state, ref.owner, r.instance!, list)];
+  if (connected) return [...connected.map((row) => row.id as string), ...layoutMayShow(state, ref.owner, def, r.instance!, list)];
   if (schema.feed) {
     if (design) return undefined;
     return placedFeedRows(state, schema, ref.owner, def.properties, r.instance!.props as Record<string, unknown>).map((row) => row.id as string);

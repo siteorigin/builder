@@ -84,8 +84,12 @@ function shownIn(state: ProjectState, owner: OwnerRef, at: { node: InstanceNode;
  */
 function firstIndexPage(state: ProjectState, owner: OwnerRef): readonly string[] | undefined {
   if (owner.kind !== 'archive') return undefined;
-  return archivePages(state).find((p) => p.collectionId === owner.id && !p.term && p.page === 1)?.entryIds;
+  // Worked out once for each state of the project: every archive page of the site is, to find the one.
+  let firsts = firstIndexPages.get(state);
+  if (!firsts) firstIndexPages.set(state, (firsts = new Map(archivePages(state).flatMap((p) => (!p.term && p.page === 1 ? [[p.collectionId, p.entryIds] as const] : [])))));
+  return firsts.get(owner.id);
 }
+const firstIndexPages = new WeakMap<ProjectState, Map<string, readonly string[]>>();
 
 /** The repeat nearest around `nodeId` in `tree`, not the node itself. */
 function repeatAround(tree: NodeTree | undefined, nodeId: string): RepeatNode | undefined {
