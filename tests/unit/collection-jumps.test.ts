@@ -151,6 +151,12 @@ describe('a code component’s connected cards on the canvas', () => {
     // Whichever entry the layout is shown on, the list shows Hannah or Ines: Marcus never, nor a draft.
     expect(isCodePart(s, card(layout, grid, 'en_marcus'))).toBe(false);
     expect(isCodePart(s, card(layout, grid, 'en_dana'))).toBe(false);
+    // Held to one by the component's own cap instead, the same: Ines on Hannah's page, Hannah elsewhere, never Marcus.
+    const capped = structuredClone(applyOperations(s, [{ type: 'instance.setListSource', owner: layout, nodeId: grid, prop: 'people', source: { query: { collectionId: CURRENT_COLLECTION, excludeCurrent: true, sort: [{ field: 'title' }] }, fields: { name: 'title' } } } as EditOperation]).state);
+    const gridDef = (capped.collections.team.settings.template!.nodes[grid] as { definitionId: string }).definitionId;
+    (capped.components[gridDef].properties.people as { max?: number }).max = 1;
+    expect(entryAt(capped, ines, 'en_hannah')?.entry.id).toBe('en_ines');
+    expect([isCodePart(capped, ines), isCodePart(capped, card(layout, grid, 'en_marcus'))]).toEqual([true, false]);
     // A list that shows every entry's page the same entries is held to them.
     const same = applyOperations(s, [{ type: 'instance.setListSource', owner: layout, nodeId: grid, prop: 'people', source: { query: { collectionId: CURRENT_COLLECTION, sort: [{ field: 'title' }], limit: 1 }, fields: { name: 'title' } } } as EditOperation]).state;
     expect([isCodePart(same, card(layout, grid, 'en_hannah')), isCodePart(same, ines)]).toEqual([true, false]);

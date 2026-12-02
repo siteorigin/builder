@@ -7,13 +7,14 @@
  * is only ever changed in Content's writer: nothing here edits one.
  */
 import type { ElementRef, ProjectState } from '@shared/types';
+import { hasArchivePages } from '@shared/collections';
 import { getState, setState, toast, type State } from '../store';
 import { OPEN_ENTRY_NOT_SAVED, contentChoiceCount, noteContentChoice, openInContent, revealSection, selectPage } from './actions';
 import { entryNounLower, isReadOnlyCollection } from './content';
 import { entryAt, returnTarget, sectionOf, type ContentReturn, type EntryAt } from './entry-source';
 import { flushOpenPost, saveOpenPost } from './post-draft';
 import { guestHeld, isRemoteShell, remoteLeftTabs, shellRole } from './remote-session';
-import { keepTemplateValid, sampleEntries } from './template-view';
+import { sampleEntries } from './template-view';
 import { activeWorkspace } from './workspace';
 
 /**
@@ -70,9 +71,13 @@ export function openEntryFrom(at: Pick<EntryAt, 'collection' | 'entry'>, from: {
   return openInContent(at.collection.settings.id, at.entry.id, () => ({ contentReturn: back, contentRequest: null }));
 }
 
-/** Whether a collection's layout can still be shown, as the editor keeps a layout open (template-view keepTemplateValid). */
+/**
+ * Whether a collection's layout can still be shown, as the editor keeps one open (template-view keepTemplateValid): the
+ * collection has it, and for its index layout, an index to show it on. Read on every change while Content shows Back.
+ */
 function layoutHolds(state: ProjectState, v: Extract<ContentReturn['view'], { kind: 'layout' }>): boolean {
-  return !!keepTemplateValid(state, { collectionId: v.collectionId, entryId: v.entryId, ...(v.archive ? { archive: true as const } : {}) });
+  const settings = Object.hasOwn(state.collections, v.collectionId) ? state.collections[v.collectionId].settings : undefined;
+  return !!settings && (v.archive ? !!settings.archiveTemplate && hasArchivePages(settings) : !!settings.template);
 }
 
 /** Back's words: the page's own title, or the layout. Null while there is nowhere to go back to. */

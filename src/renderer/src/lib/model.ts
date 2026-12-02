@@ -80,8 +80,14 @@ function layoutMayShow(state: ProjectState, owner: OwnerRef, def: ComponentDefin
   const connection = raw === undefined ? null : normalizeConnection(raw);
   if (!connection?.query.excludeCurrent) return [];
   const { excludeCurrent: _, ...query } = connection.query;
+  // One further on, under the query's own limit and the component's, which show none of it when they show nothing.
+  const schema = own(def.properties, list);
+  const caps = schema?.type === 'list' ? { max: schema.max, maxTopLevel: schema.maxTopLevel } : {};
+  if (query.limit === 0 || caps.max === 0 || caps.maxTopLevel === 0) return [];
+  const one = (n: number | undefined) => (typeof n === 'number' ? n + 1 : n);
   const wider = { ...connection, query: { ...query, ...(query.limit !== undefined ? { limit: query.limit + 1 } : {}) } };
-  return (connectedListItems(state, def, { ...inst, listSources: { ...inst.listSources, [list]: wider } }, list, layoutPlace(owner)) ?? []).map((r) => r.id as string);
+  const widerDef = schema?.type === 'list' ? { ...def, properties: { ...def.properties, [list]: { ...schema, max: one(schema.max), maxTopLevel: one(schema.maxTopLevel) } } } : def;
+  return (connectedListItems(state, widerDef, { ...inst, listSources: { ...inst.listSources, [list]: wider } }, list, layoutPlace(owner)) ?? []).map((r) => r.id as string);
 }
 
 /** Where a placement in `owner`'s tree runs its collection queries: a layout's own collection is the current one. */
