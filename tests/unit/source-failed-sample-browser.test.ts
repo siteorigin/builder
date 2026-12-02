@@ -160,6 +160,7 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __closed?: number }).__closed)).toBe(2);
     await page.evaluate(() => (globalThis as unknown as { __reopen: () => void }).__reopen());
     expect(await page.getByLabel('Name', { exact: true }).inputValue()).toBe('Vendors');
+    expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('https://api.example.com/vendors');
     // Starting over goes back to the settings it was opened on, and closing those keeps nothing.
     await page.getByTestId('source-kept').getByRole('button', { name: 'Start over from the beginning' }).click();
     expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('');

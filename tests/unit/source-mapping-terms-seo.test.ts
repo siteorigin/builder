@@ -152,6 +152,19 @@ describe('the terms records name that their groupings do not have (#3038)', () =
     expect(detail.replaceAll(other, '')).not.toContain('priv_');
   });
 
+  it('measures the detail at each pass that takes secrets out, and says it without its grouping when even that will not fit', async () => {
+    // The first pass grows it past the limit, where it is cut; the second makes it short again.
+    const path = 'k'.repeat(60);
+    const items = [{ id: 'a', title: 'A', [path]: ['A', 'B', 'C', 'D', 'E'].map((x) => `abcdefg${'Z'.repeat(25)}${x}`) }];
+    const reply = await runSync(
+      { id: 1, adapter: 'test', config: {}, secrets: { one: 'abcdefg', two: `[secret]${'Z'.repeat(25)}` }, known: {}, taxonomies: TAXONOMIES, mapping: { externalId: 'id', title: 'title', terms: { categories: path } } },
+      { adapters: { test: { origin: () => 'https://api.example', items: async () => items } } as never, env: {}, fetchImage: async () => expect.unreachable('no picture') }
+    );
+    expect(reply.ok ? '' : reply.detail).toMatch(/named at k+ from record 1: add them in Content, then sync again$/);
+    const long = 'a'.repeat(60);
+    expect(missingTermsDetail([{ [long]: 'Mains' }], { terms: { [long]: long } }, { [long]: {} }, { measure: (t) => t.length * 3 })).toBe('the records name terms their groupings do not have: add them in Content, then sync again');
+  });
+
   it('counts names too long to say whole or too many to fit, never cutting one short', () => {
     const long = `Secret-ish ${'x'.repeat(60)}`;
     const many = Array.from({ length: 30 }, (_, i) => `Course number ${i + 1} with a long name`);

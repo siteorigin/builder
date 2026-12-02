@@ -306,8 +306,13 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
           });
         } catch (e) {
           // Every term the records name that a grouping lacks is said at once, so they are all added in one go.
-          // Made to fit as it will be said, with the secrets in it taken out (each time they are), so it is never cut.
-          if (e instanceof MissingTermsError) return failed('invalid', missingTermsDetail(read, mapping, req.taxonomies ?? {}, { measure: (t) => redactSecrets(redactSecrets(t, secrets), secrets).length }));
+          // Made to fit as it will be said, with the secrets in it taken out (each time they are, here and again by the
+          // app, each pass cut to the limit), so it is never cut.
+          const measure = (t: string) => {
+            const once = redactSecrets(t, secrets);
+            return Math.max(once.length, redactSecrets(once, secrets).length);
+          };
+          if (e instanceof MissingTermsError) return failed('invalid', missingTermsDetail(read, mapping, req.taxonomies ?? {}, { measure }));
           throw e;
         }
       }

@@ -207,6 +207,9 @@ export class MissingTermsError extends MappingError {}
 /** The longest term name said in a failure: a longer one is counted, never cut, so no part of a secret is left at a cut. */
 const SAID_TERM = 40;
 
+/** Missing terms said without naming any, or where they are read. */
+const GENERIC_MISSING_TERMS = 'the records name terms their groupings do not have: add them in Content, then sync again';
+
 /** `names`, each in quotes, then how many more there are. */
 function termList(names: readonly string[], more: number): string {
   const parts = names.map((n) => `“${n}”`);
@@ -236,7 +239,7 @@ export function missingTermsDetail(items: readonly unknown[], mapping: SourceMap
     });
     if (seen.size) groups.push({ tax, path, first, names: [...seen.values()] });
   }
-  if (!groups.length) return 'the records name terms their groupings do not have: add them in Content, then sync again';
+  if (!groups.length) return GENERIC_MISSING_TERMS;
   const total = groups.reduce((n, g) => n + g.names.length, 0);
   const said = groups.map((g) => g.names.filter((n) => n && n.length <= SAID_TERM && n === n.replace(/\s+/g, ' ')).slice(0, 5));
   const line = (g: (typeof groups)[number], names: string[]) => {
@@ -259,7 +262,8 @@ export function missingTermsDetail(items: readonly unknown[], mapping: SourceMap
     if (i >= 0) said[i].pop();
     else if (shown > 1) shown--;
     else if (said[0].length) said[0].pop();
-    else break;
+    // A grouping and path too long to say whole even alone: said without them, rather than cut.
+    else return GENERIC_MISSING_TERMS;
   }
   return detail();
 }
