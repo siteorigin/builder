@@ -84,7 +84,7 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
     throw new WebPageError('failed', 'The site could not be read.');
   }
   // No name on the web is longer: a longer one would crowd every result.
-  if (new URL(home.url).hostname.length > 253) throw new WebPageError('failed', 'The site’s name is too long to be a real one.');
+  if (new URL(home.url).hostname.replace(/\.$/, '').length > 253) throw new WebPageError('failed', 'The site’s name is too long to be a real one.');
   const origin = new URL(home.url).origin;
   const sameOrigin = (u: URL) => u.origin === origin;
   const stay = (_from: URL, to: URL) => (sameOrigin(to) ? null : `It redirects off the site, to ${to.origin.slice(0, 200)}, which was not read.`);
@@ -120,6 +120,7 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
   for (const s of named) {
     const u = URL.canParse(s) ? new URL(s) : null;
     if (u && sameOrigin(u) && !u.username && !u.password) listed.push(u);
+    else if (u && sameOrigin(u)) reasons.add('A sitemap the site lists could not be read.');
     else offSite++;
   }
 

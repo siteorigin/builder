@@ -37,12 +37,18 @@ function withoutProlog(text: string): string {
   const bracket = text.indexOf('[', start[0].length);
   const close = text.indexOf('>', start[0].length);
   if (!(bracket >= 0 && bracket < close)) return close < 0 ? '' : text.slice(close + 1);
-  // Its end is the last "]>" before the root: a quoted "]" inside it ends nothing.
-  const root = text.slice(bracket).search(/<\s*(?:[\w.-]{1,64}:)?(?:sitemapindex|urlset)(?=[\s>/])/i);
-  const subset = root < 0 ? text.slice(bracket) : text.slice(bracket, bracket + root);
-  const end = subset.lastIndexOf(']');
-  const after = end < 0 ? -1 : subset.indexOf('>', end);
-  return after < 0 ? '' : text.slice(bracket + after + 1);
+  // Its end is the first "]" outside a quoted string, then its ">": read once, character by character.
+  let quote = '';
+  for (let i = bracket + 1; i < text.length; i++) {
+    const c = text[i];
+    if (quote) quote = c === quote ? '' : quote;
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === ']') {
+      const after = text.indexOf('>', i);
+      return after < 0 ? '' : text.slice(after + 1);
+    }
+  }
+  return '';
 }
 
 /**

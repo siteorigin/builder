@@ -128,7 +128,8 @@ describe('map_website', () => {
     expect(r.took()).toBe(size((out as { content: unknown }).content));
     // Its own room is half the step's, less what the result's envelope adds.
     const many = reads(siteOf(Array.from({ length: 2000 }, (_, i) => page(`/p${i}`))), 3000);
-    const paged = await runMapWebsite({ url: 'https://acme.com/', offset: 1000 }, many.host);
+    const paged = await runMapWebsite({ url: 'https://acme.com/', limit: 2000, offset: 1000 }, many.host);
+    expect(((paged.content as Record<string, unknown>).pages as unknown[]).length).toBeGreaterThan(10);
     expect(size({ ok: true, revision: 0, ...(paged as { content: object }).content })).toBeLessThanOrEqual(1500);
   });
 

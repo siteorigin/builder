@@ -34,6 +34,8 @@ describe('a sitemap', () => {
     // A document type, with an internal subset, before a real one, a quoted "]" in it included.
     expect(parseSitemap('<?xml version="1.0"?><!DOCTYPE urlset [<!ELEMENT urlset ANY>]><urlset><url><loc>https://acme.com/a</loc></url></urlset>').locs).toEqual(['https://acme.com/a']);
     expect(parseSitemap('<!DOCTYPE urlset [<!ENTITY note "x]y"><!ELEMENT urlset ANY>]><urlset><loc>https://acme.com/b</loc></urlset>').locs).toEqual(['https://acme.com/b']);
+    expect(parseSitemap('<!DOCTYPE urlset [<!ENTITY example "<urlset>">]><urlset><loc>https://acme.com/d</loc></urlset>').locs).toEqual(['https://acme.com/d']);
+    expect(parseSitemap('<!DOCTYPE html [ ]><html data-x="]"><urlset><loc>https://acme.com/e</loc></urlset></html>').kind).toBe('none');
     // A text file that only starts an address, and a root with a prefix no sitemap has.
     expect(parseSitemap('https://\nhttps://').kind).toBe('none');
     expect(parseSitemap(`<${'p'.repeat(100_000)}:urlset><${'p'.repeat(100_000)}:loc>https://acme.com/x</${'p'.repeat(100_000)}:loc></${'p'.repeat(100_000)}:urlset>`).kind).toBe('none');

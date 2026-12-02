@@ -207,7 +207,7 @@ describe('a map that falls short', () => {
     });
     const site = mapped(await env.host('Map http://acme.com').map('http://acme.com/'));
     expect(site.pages.map((p) => p.path)).toEqual(['/']);
-    expect(site.offSite).toBe(1);
+    expect(site.partial).toMatch(/A sitemap the site lists could not be read/);
     expect(env.asked).toEqual(['acme.com/', 'acme.com/robots.txt', 'acme.com/sitemap.xml']);
   });
 
