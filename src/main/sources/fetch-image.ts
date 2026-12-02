@@ -1,7 +1,7 @@
 /** Fetching a record's picture, in the sync worker. */
 import { lookup } from 'node:dns/promises';
 import { AdapterError } from './registry';
-import { isLocalAddress, isLoopbackAddress, ownLoopbackOrigin } from './protocol';
+import { imageAddressProblem, isLocalAddress, isLoopbackAddress, ownLoopbackOrigin } from './protocol';
 import type { ImageFetcher } from './run';
 
 const MAX_REDIRECTS = 5;
@@ -37,12 +37,19 @@ async function resolveHost(resolve: Lookup, address: string, own: string | undef
  */
 export const createFetchImage = (resolve: Lookup = systemLookup, platformFetch: typeof fetch = (input, init) => fetch(input, init)): ImageFetcher => async (url, maxBytes, signal, check, sink, own) => {
   let allowed = ownLoopbackOrigin(own);
+  let left = false;
   let address = url;
   let res: Response | null = null;
   for (let hops = 0; hops <= MAX_REDIRECTS; hops++) {
     const problem = check(address);
     if (problem) throw new AdapterError('image', problem);
-    if (allowed !== undefined && new URL(address).origin !== allowed) allowed = undefined;
+    if (allowed !== undefined && new URL(address).origin !== allowed) {
+      allowed = undefined;
+      left = true;
+    }
+    // Once the way has left the source's origin, an address back on it is this computer's like any other.
+    const local = left ? imageAddressProblem(address) : null;
+    if (local) throw new AdapterError('image', local);
     const host = await resolveHost(resolve, address, allowed);
     if (host === 'unknown') throw new AdapterError('network', 'a picture’s address could not be found');
     if (host === 'local') throw new AdapterError('image', LOCAL);
