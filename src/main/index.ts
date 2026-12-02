@@ -34,6 +34,7 @@ import { writingMenuTemplate } from './writing-menu';
 import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, removeRecent, setKey, settingsPatch, updateSettings, getKey } from './settings';
 import { localServerKey } from '@shared/local';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
+import { createWebPageHost } from './web-page/host';
 import { liveHostAi } from './live/host-ai';
 import { INSPECT_COMPONENT_BUDGET_MS } from '@agent/component-inspection';
 import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter, testLocal } from '@agent/local';
@@ -605,6 +606,7 @@ const orchestrator = new Orchestrator({
   sources: (signal, runId) => controller.agentSources(signal, runId),
   endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
   shopify: (session, runId, signal) => controller.agentShopify(session, runId, signal),
+  webPages: (signal) => createWebPageHost(signal),
   onBusyChange: (busy) => {
     perf.mark(busy ? 'ai.runStart' : 'ai.runEnd');
     controller.broadcast();
