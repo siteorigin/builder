@@ -246,11 +246,11 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     setBusy((b) => (b === null || b === 'list' ? 'list' : b));
     setProblem('');
     setRefusedHere(false);
-    const asked = connectionNow.current;
+    const token = connectionNow.current;
     try {
-      const r = await api.project.hostingListSites('cloudflare', asked);
+      const r = await api.project.hostingListSites('cloudflare', token);
       if (n !== lists.current) return;
-      const read = r.ok ? r.connectionId ?? asked : asked;
+      const read = r.ok ? r.connectionId ?? token : token;
       if (read) setReach((x) => ({ ...x, [read]: r.ok ? r.accounts : 'failed' }));
       // Forgotten meanwhile (by another window, say): the panel no longer counts the token it accepted.
       if (!r.ok && r.code === 'not-connected') setAccepted(false);
