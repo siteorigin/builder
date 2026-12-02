@@ -220,8 +220,9 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
 
   it('switches to a provider that is set up from the chat, while the one in use has no key', async () => {
     await mount([hosted('openai', false), hosted('anthropic', true), local(false)], 'openai');
-    await page.getByRole('button', { name: 'Connect an AI provider' }).waitFor();
-    await modelButton('GPT A, OpenAI').click();
+    // Another provider is connected, so the empty chat leads with switching to it (#3077), and it opens the model menu.
+    await page.getByRole('heading', { name: 'Choose a connected model' }).waitFor();
+    await page.getByRole('button', { name: 'Use a connected model', exact: true }).click();
     await page.getByRole('menuitemradio', { name: 'Claude A, Anthropic', exact: true }).click();
     await page.evaluate('bridge.release()');
     await expect.poll(() => page.evaluate('so.provider()')).toBe('anthropic');

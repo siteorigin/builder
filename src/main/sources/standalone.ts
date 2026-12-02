@@ -22,7 +22,7 @@ import { generateProject, publishedState } from '@generator/index';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
 import { GenerationCache } from '@generator/cache';
 import { SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
-import { droppedLinksText, MIN_SECRET_LENGTH, sourceSecretNames } from '@shared/sources';
+import { droppedLinksText, MIN_SECRET_LENGTH, secretEnvName, sourceSecretNames } from '@shared/sources';
 import { newId } from '@shared/ids';
 import { slugify } from '@shared/routes';
 import { foreignDocument, foreignFormat, readState, stateToDocs } from '../project/documents';
@@ -47,7 +47,7 @@ export const WORKER_FLAG = '--sync-worker';
 export const PENDING_DIR = '.siteorigin/sync-pending';
 
 /** The environment variable a secret's name is read from: `contentful-token` is CONTENTFUL_TOKEN. */
-export const secretEnvName = (name: string) => name.toUpperCase().replace(/-/g, '_');
+export { secretEnvName };
 
 export class SyncCliError extends Error {}
 
@@ -510,7 +510,7 @@ async function generatedWrites(dir: string, start: ProjectState, state: ProjectS
       if (hash !== null && !ours(rel, hash)) throw edited(rel);
     } else if (hash !== null) {
       // A file SiteOrigin Builder never wrote is the author's own, as it is in the app. One that only tunes caching gives way unsaid.
-      if (!yieldsToOwnFile(rel, text)) log(`${rel} is a file of your own, so it was kept as it is in place of the one SiteOrigin Builder writes there.`);
+      if (!yieldsToOwnFile(rel)) log(`${rel} is a file of your own, so it was kept as it is in place of the one SiteOrigin Builder writes there.`);
       continue;
     }
     // A page with route files of the project's own runs as they say, as the export leaves it (settlePageModules): no module of the app's beside them.

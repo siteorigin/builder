@@ -34,7 +34,7 @@ import { trackedNestingChecker, type NestingProblem } from './semantic-tags';
 import { requiredDefaults, requiredPlacementProblems, type RequiredProblem } from './required';
 import { MAX_UI_STATES, acceptedTypes, bindingProblem, bindingSlots, boundSchema, dividerProblem, overlayProblem, repeatFilterProblem, stateActionProblem, stateRefProblem, uiStateProblem } from './schema';
 import { isCarouselTrack } from '@generator/card-links';
-import { apacheRuleMessage, overlongHostRules, overlongRuleMessage, unwrittenApacheRules } from '@generator/host-redirects';
+import { apacheRuleMessage, EXCESS_RULES_MESSAGE, excessHostRules, overlongHostRules, overlongRuleMessage, unwrittenApacheRules } from '@generator/host-redirects';
 import { showsSiteSearch } from '@generator/webmcp';
 import { checkSearchEndpoint, searchService } from '@shared/site-search';
 import { declaredTokens, findTokenCycle, forEachTokenPropRef } from './tokens';
@@ -59,6 +59,7 @@ import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } 
 import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
 import { verificationProblems } from '@shared/site-verification';
 import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
+import { FORM_FIELDS_PROP, takesChoiceSources, withChoiceSources } from '@shared/form-choice-sources';
 
 export interface Diagnostic {
   severity: 'error' | 'warning' | 'info';
@@ -323,6 +324,8 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
   for (const p of resolveRedirects(state, 'website').problems) if (p.kind !== 'invalid' && p.kind !== 'pending') out.push(redirectDiagnostic(p));
   const published = publishedState(state);
   for (const from of overlongHostRules(published)) out.push({ severity: 'warning', code: 'REDIRECT_TOO_LONG', message: overlongRuleMessage(from), site: redirectPlace(from) });
+  // More rules than Cloudflare Pages reads (#3101): one finding for the whole list, fixed under Redirects.
+  if (excessHostRules(published) !== null) out.push({ severity: 'warning', code: 'REDIRECT_TOO_MANY_RULES', message: EXCESS_RULES_MESSAGE, site: 'redirect:' });
   for (const from of unwrittenApacheRules(published)) out.push({ severity: 'warning', code: 'REDIRECT_UNWRITTEN', message: apacheRuleMessage(from), site: redirectPlace(from) });
   // Collections and their entries hold addresses of their own, in the same namespace.
   out.push(...collectionDiagnostics(state, routes));
@@ -695,7 +698,8 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     if (unconnected) out.push(unconnected);
     // A list bound from outside is only known where it is placed.
     if (namesFormFields(def) && !isBinding(props.fields)) {
-      const fields = formFieldsAsSent(def, props.fields);
+      // A question connected to a collection offers what its query finds now.
+      const fields = formFieldsAsSent(def, withChoiceSources(state, def, n, FORM_FIELDS_PROP, props.fields));
       // Which field a finding is about, by its row (the one to change), so each finding leads to its own row.
       const row = (i: number | undefined) => (i !== undefined && typeof fields[i]?.id === 'string' ? { site: `${n.id}|fields|${fields[i].id}` } : {});
       for (const clash of formKeyClashes(fields)) {
@@ -707,7 +711,21 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       for (const i of offersFormChoices(def) ? formUnchoosable(fields) : []) {
         const what = formFieldTitles(fields, [i], fields.map((_, j) => j));
         const outcome = formRefusesUnchoosable(def) ? 'so visitors cannot send the form' : 'so visitors cannot answer it';
-        out.push({ severity: 'warning', code: 'FORM_NO_CHOICES', message: `${label}: the ${formNoun(def)}'s ${what} field has no choices to pick from, ${outcome}. Add its choices, or change its type.`, owner, nodeId: n.id, ...row(i) });
+        const connected = typeof fields[i]?.id === 'string' && Object.hasOwn(n.choiceSources ?? {}, fields[i].id as string);
+        const fix = connected ? "Change which entries it lists, add an extra choice, or add entries to its collection." : 'Add its choices, or change its type.';
+        out.push({ severity: 'warning', code: 'FORM_NO_CHOICES', message: `${label}: the ${formNoun(def)}'s ${what} field has no choices to pick from, ${outcome}. ${fix}`, owner, nodeId: n.id, ...row(i) });
+      }
+    }
+    // A form the checks above do not read choices of (a copy made unique, or one whose questions offer no single choice)
+    // is its author's code, checked for nothing else here; but a question it lets a collection fill can empty as
+    // entries change in Content, which is said as for the theme's own form.
+    if (n.choiceSources && takesChoiceSources(def) && !isBinding(props.fields) && !(namesFormFields(def) && offersFormChoices(def))) {
+      const fields = formFieldsAsSent(def, withChoiceSources(state, def, n, FORM_FIELDS_PROP, props.fields));
+      for (const i of formUnchoosable(fields)) {
+        const id = fields[i]?.id;
+        if (typeof id !== 'string' || !Object.hasOwn(n.choiceSources, id)) continue;
+        const what = formFieldTitles(fields, [i], fields.map((_, j) => j));
+        out.push({ severity: 'warning', code: 'FORM_NO_CHOICES', message: `${label}: the ${formNoun(def)}'s ${what} field has no choices to pick from, so visitors may not be able to send the form. Change which entries it lists, add an extra choice, or add entries to its collection.`, owner, nodeId: n.id, site: `${n.id}|fields|${id}` });
       }
     }
   }

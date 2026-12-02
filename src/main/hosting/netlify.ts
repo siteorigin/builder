@@ -358,6 +358,18 @@ const BUNDLE_REFUSED = new Set([400, 413, 422]);
 /** The states a deployment called off is answered with: anything else may still go live. */
 const CALLED_OFF_STATES = new Set(['error', 'cancelled', 'canceled']);
 
+/**
+ * How a new variable is asked for, most private first (#3201): secret, so its value is never shown again, and for
+ * functions alone. A plan without scopes of its own (Free and Personal) takes a secret only with every scope a secret
+ * may have, never post-processing. It is never made readable, nor for every scope, as a variable without these is.
+ */
+const NEW_VARIABLE: ReadonlyArray<{ scopes: string[]; is_secret: true }> = [
+  { scopes: ['functions'], is_secret: true },
+  { scopes: ['builds', 'functions', 'runtime'], is_secret: true }
+];
+/** Refusals of a new variable that may be the account's plan refusing what it asked for, not the variable itself. */
+const PLAN_REFUSED = new Set([400, 403, 422]);
+
 /** Whether a variable Netlify listed reaches the published site's functions: their scope, and a production value. */
 const reachesFunctions = (v: Record<string, unknown>): boolean =>
   (!Array.isArray(v.scopes) || v.scopes.includes('functions')) && Array.isArray(v.values) && v.values.some((x) => isRecord(x) && (x.context === 'all' || x.context === 'production'));
@@ -772,7 +784,25 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         // Only a refusal for too many requests is sent again.
         const once = { signal, timeoutMs: requestMs, attempts: 1, once429: true, track, statusOnly: true };
         if (existing) await call(token, keyPath, { ...once, method: 'PATCH', json: { context: 'production', value } });
-        else await call(token, `/accounts/${account}/env?site_id=${site}`, { ...once, method: 'POST', json: [{ key: name, values: [{ context: 'production', value }] }] });
+        else {
+          // A new variable is made secret and for the site's functions alone, or as near to that as the account's plan lets.
+          // Each is asked for only once the one before was refused outright, so Netlify made nothing of it.
+          const values = [{ context: 'production', value }];
+          for (let i = 0; ; i++) {
+            try {
+              await call(token, `/accounts/${account}/env?site_id=${site}`, { ...once, method: 'POST', json: [{ key: name, ...NEW_VARIABLE[i]!, values }] });
+              break;
+            } catch (e) {
+              // Asked for another way only after a refusal of every attempt: a lost answer may mean it was made.
+              const refused = e instanceof NetlifyHttpError && PLAN_REFUSED.has(e.status) && !track.ambiguous;
+              if (refused && i + 1 < NEW_VARIABLE.length) continue;
+              // The token read the site's variables, so a refusal to make one is the plan's, or this token's access to change them.
+              if (refused && e.status === 403)
+                throw new HostingError('failed', `Netlify did not let ${name} be made as a secret for the site’s functions (error 403): the account’s plan, or this token’s access to the site, may not allow it. Set it in the site’s settings at Netlify.`, { remedy: true });
+              throw e;
+            }
+          }
+        }
       } catch (e) {
         throw envSetFailure(e, name, track);
       }

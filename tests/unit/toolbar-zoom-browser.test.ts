@@ -214,7 +214,10 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     const page = await open('win32', 1100);
     const set = (patch: unknown) => page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
     const frames = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
-    await set({ ...statuses.find(([s]) => s === 'hosting')![2], aiOpen: false });
+    // A website with a dark palette too: the overflow toolbar's More holds Zoom and Preview colors (a More holding Zoom
+    // alone would only hide it, #3113).
+    const dual = { ...state, tokens: { ...state.tokens, colorSchemeMode: 'toggle' as const } };
+    await set({ ...statuses.find(([s]) => s === 'hosting')![2], snapshot: snapshot([], dual), aiOpen: false });
     await frames();
     expect(await page.locator('.toolbar').getAttribute('data-tier')).toBe('overflow');
     for (const name of ['AI', 'Sidebar', 'Right panel']) expect(await page.locator('.toolbar').getByRole('button', { name, exact: true }).count(), name).toBe(0);

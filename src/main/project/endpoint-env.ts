@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { constants as fsConstants, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
-import { dotenvNames, ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, envValueProblem, LOCAL_ENV_FILE, managedDeclarations, MAX_DOTENV_BYTES, MAX_ENV_NAMES, OTHER_DECLARATION_FILES, readEnvNames, setDotenv, type EndpointEnvironment, type EnvChange } from '@shared/endpoint-env';
+import { dotenvNames, ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, envValueProblem, isPublicEnvName, LOCAL_ENV_FILE, managedDeclarations, MAX_DOTENV_BYTES, MAX_ENV_NAMES, OTHER_DECLARATION_FILES, readEnvNames, setDotenv, type EndpointEnvironment, type EnvChange } from '@shared/endpoint-env';
 import { atomicWrite } from './fsutil';
 import { lookPlain } from './endpoints';
 
@@ -59,17 +59,14 @@ export async function readDeclaredEnvNames(dir: string): Promise<string[]> {
 }
 
 /**
- * The value the project's .env gives `name`, as Vite reads it back (Node's parseEnv, then dotenv-expand's `\$` for a
- * plain `$`), or null when .env does not set it. Read for the main process alone, to send to the site's host when the
- * author asks (#2522): it is never returned to the editor. Nothing is taken from this process's own environment.
+ * The project's .env as it is on disk, or null when there is none. Read through the file opened, never a link put in its
+ * place since it was looked at: what is read goes to a host, or into a website's build.
  */
-export async function readLocalEnvValue(dir: string, name: string): Promise<string | null> {
-  // Read through the file opened, never a link put in its place since it was looked at: what is read goes to a host.
+async function readLocalDotenv(dir: string): Promise<string | null> {
   const { abs, kind } = plainAt(dir, LOCAL_ENV_FILE);
   if (kind === 'missing') return null;
   const handle = await fs.open(abs, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0)).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
   if (!handle) return null;
-  let text: string;
   try {
     const st = await handle.stat();
     // Where a link cannot be refused as it is opened (Windows), the file opened must still be the plain file there.
@@ -79,12 +76,19 @@ export async function readLocalEnvValue(dir: string, name: string): Promise<stri
     const bytes = await handle.readFile();
     // Grown since it was looked at: no more is read than a .env may hold.
     if (bytes.length > MAX_DOTENV_BYTES) throw new Error(`${LOCAL_ENV_FILE} is too large to read here.`);
-    text = bytes.toString('utf8');
+    return bytes.toString('utf8');
   } finally {
     await handle.close();
   }
+}
+
+/**
+ * The value a .env's text gives `name` (`parsed` is that text through Node's parseEnv), as Vite reads it back
+ * (dotenv-expand's `\$` for a plain `$`), or null when the text does not set it. A value made from another variable
+ * throws LocalEnvReferenceError: it is not what the text says.
+ */
+function literalValue(text: string, parsed: Record<string, string | undefined>, name: string): string | null {
   if (!dotenvNames(text).includes(name)) return null;
-  const parsed = parseEnv(text) as Record<string, string | undefined>;
   const value = Object.prototype.hasOwnProperty.call(parsed, name) ? parsed[name] : undefined;
   if (typeof value !== 'string') return null;
   // `$NAME` or `${…}` the panel did not escape is dotenv-expand's reference to another variable, which Vite fills in
@@ -92,6 +96,95 @@ export async function readLocalEnvValue(dir: string, name: string): Promise<stri
   // it is. A `$` before anything else (`cost$10`) is kept as it is by both.
   if (/(^|[^\\])\$(\{|[A-Za-z_])/.test(value)) throw new LocalEnvReferenceError();
   return value.replace(/\\\$/g, '$');
+}
+
+/** The local environment files the preview reads after .env, in development, each value set in one taking the place of .env's. */
+export const LOCAL_ENV_OVERRIDES = ['.env.local', '.env.development', '.env.development.local'];
+
+/**
+ * The file among LOCAL_ENV_OVERRIDES that sets `name` too, so the preview's endpoints read its value in place of the
+ * one in .env, or null. One that is not a plain file, or too large to read, cannot be said not to.
+ */
+export async function localEnvOverride(dir: string, name: string): Promise<string | null> {
+  for (const f of LOCAL_ENV_OVERRIDES) {
+    const at = lookPlain(dir, f);
+    if (at.kind === 'missing') continue;
+    if (at.kind === 'other' || (await fs.stat(at.abs)).size > MAX_DOTENV_BYTES) return f;
+    const text = await fs.readFile(at.abs, 'utf8');
+    // As the panel reads a dotenv file, or as the preview does: either one finding it set is enough.
+    if (dotenvNames(text).includes(name) || Object.prototype.hasOwnProperty.call(parseEnv(text), name)) return f;
+  }
+  return null;
+}
+
+/**
+ * A public variable (`PUBLIC_…`, `VITE_…`) in .env or a file read after it whose value could be made from `name` as
+ * the preview expands it, directly or through other variables: it would send `name`'s value to browsers; or null.
+ * Read wider than the preview reads, never narrower: every assignment, every name a `$` could refer to (`${A}`,
+ * `${A:-x}`, `${A:+x}`, `$A`, `${A B}`), escaped too, since `\$A` becomes a reference that a variable made from it
+ * expands, and every word in a value, which a `$` from elsewhere (`${UNSET:-$}A`) can make one.
+ * Throws for a file it cannot read, which cannot be said not to hold one.
+ */
+export async function publicEnvAlias(dir: string, name: string): Promise<string | null> {
+  const usedBy = new Map<string, Set<string>>();
+  const uses = (key: string, value: string) => {
+    const refs = [...value.matchAll(/\$\{?([^${}+\-]*)/g)].flatMap(([, ref]) => [ref, ref.replace(/:$/, '')]).concat(value.match(/[A-Za-z_]\w*/g) ?? []);
+    for (const n of refs) usedBy.set(n, (usedBy.get(n) ?? new Set()).add(key));
+  };
+  for (const f of [LOCAL_ENV_FILE, ...LOCAL_ENV_OVERRIDES]) {
+    const at = lookPlain(dir, f);
+    if (at.kind === 'missing') continue;
+    if (at.kind === 'other' || (await fs.stat(at.abs)).size > MAX_DOTENV_BYTES) throw new Error(`${f} is not a plain file in the project, or is too large to read here.`);
+    const text = await fs.readFile(at.abs, 'utf8');
+    for (const [k, v] of Object.entries(parseEnv(text))) if (typeof v === 'string') uses(k, v);
+    for (const [, k, v] of text.matchAll(/^[ \t]*(?:export[ \t]+)?([\w.-]+)[ \t]*[=:](.*)$/gm)) uses(k, v);
+  }
+  const from = new Set([name]);
+  for (const next = [name]; next.length; )
+    for (const k of usedBy.get(next.pop()!) ?? [])
+      if (!from.has(k)) {
+        from.add(k);
+        next.push(k);
+      }
+  return [...from].find((k) => k !== name && /^(PUBLIC_|VITE_)/i.test(k)) ?? null;
+}
+
+/**
+ * The value the project's .env gives `name`, as Vite reads it back, or null when .env does not set it. Read for the
+ * main process alone, to send to the site's host when the author asks (#2522): it is never returned to the editor.
+ * Nothing is taken from this process's own environment.
+ */
+export async function readLocalEnvValue(dir: string, name: string): Promise<string | null> {
+  const text = await readLocalDotenv(dir);
+  if (text === null) return null;
+  return literalValue(text, parseEnv(text) as Record<string, string | undefined>, name);
+}
+
+/**
+ * The public variables among `names` (#3041: those starting with PUBLIC_), each with the value the project's .env gives
+ * it, read once, for a static website's build, which has them built in: `values` holds the ones .env sets (an empty
+ * value included), `missing` the rest, in order. A value made from another variable is missing too: it is never built
+ * in as it is, and what it is made from may be private. No private variable's value is ever read here, and none is
+ * taken from this process's own environment. With no public names, .env is not read at all.
+ */
+export async function readPublicEnvValues(dir: string, names: readonly string[]): Promise<{ values: Record<string, string>; missing: string[] }> {
+  const wanted = [...new Set(names)].filter((n) => isPublicEnvName(n) && !envNameProblem(n));
+  const values: Record<string, string> = {};
+  const missing: string[] = [];
+  if (!wanted.length) return { values, missing };
+  const text = await readLocalDotenv(dir);
+  const parsed = text === null ? {} : (parseEnv(text) as Record<string, string | undefined>);
+  for (const name of wanted) {
+    let value: string | null = null;
+    try {
+      value = text === null ? null : literalValue(text, parsed, name);
+    } catch (e) {
+      if (!(e instanceof LocalEnvReferenceError)) throw e;
+    }
+    if (value === null) missing.push(name);
+    else values[name] = value;
+  }
+  return { values, missing };
 }
 
 /** A .env value made from another variable (`${OTHER}`), which is not sent to a host as it is. */
@@ -139,9 +232,15 @@ async function writeDotenv(dir: string, text: string): Promise<void> {
  * Make `change` in the project at `dir`, inside `fence` (the controller's writeFence). Declaring a name adds it to
  * src/env-names.json and, while src/env.js is the panel's own (or there is none), writes the declarations that read
  * it; the last name undeclared takes both away. The developer's own src/env.js is never replaced. Says whether
- * anything changed, which the caller restarts the preview for.
+ * anything changed, which the caller restarts the preview for. With `ifUnset`, refused with that message when .env
+ * already sets the name, checked inside the fence, so two changes made at once cannot both pass it.
  */
-export async function changeEndpointVariable(dir: string, change: EnvChange, fence: (write: () => Promise<void>) => Promise<boolean>): Promise<{ ok: true; changed: boolean; environment: EndpointEnvironment } | { ok: false; message: string }> {
+export async function changeEndpointVariable(
+  dir: string,
+  change: EnvChange,
+  fence: (write: () => Promise<void>) => Promise<boolean>,
+  opts: { ifUnset?: string } = {}
+): Promise<{ ok: true; changed: boolean; environment: EndpointEnvironment } | { ok: false; message: string }> {
   const problem = envChangeProblem(change);
   if (problem) return { ok: false, message: problem };
   let changed = false;
@@ -153,6 +252,10 @@ export async function changeEndpointVariable(dir: string, change: EnvChange, fen
       // Refused whole before anything is written: a .env that cannot be read, or has no room for the value, changes
       // no declaration either.
       const dotenvNow = change.value !== undefined ? ((await readPlain(dir, LOCAL_ENV_FILE, MAX_DOTENV_BYTES)) ?? '') : '';
+      if (opts.ifUnset !== undefined && dotenvNames(dotenvNow).includes(change.name)) {
+        refused = opts.ifUnset;
+        return;
+      }
       if (typeof change.value === 'string' && Buffer.byteLength(setDotenv(dotenvNow, change.name, change.value)) > MAX_DOTENV_BYTES) {
         refused = `.env would be larger than ${MAX_DOTENV_BYTES / 1024 / 1024} MB: remove a variable you no longer need first.`;
         return;

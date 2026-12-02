@@ -273,12 +273,15 @@ describe.skipIf(!browserInstalled)('the link field on the canvas', () => {
     // Focus leaves the field (a click elsewhere in the page) before the editor answers.
     await frame.evaluate(`document.querySelector('[data-so-node="s"]').setAttribute('tabindex', '-1'); document.querySelector('[data-so-node="s"]').focus()`);
     await expect.poll(async () => (await field()).open).toBe(false);
-    await expect.poll(async () => (await messages()).some((m) => m.type === 'textCancel' || m.type === 'textCommit')).toBe(true);
-    // The editor hears of the link left out while the edit is still its own, before the edit ends.
-    const types = (await messages()).map((m) => m.type);
-    const dropped = types.indexOf('linkDropped');
+    const editId = `e${edits}`;
+    const ends = (m: Message) => (m.type === 'textCancel' || m.type === 'textCommit') && m.payload.editId === editId;
+    await expect.poll(async () => (await messages()).some(ends)).toBe(true);
+    // The editor hears of the link left out while the edit is still its own, before the edit ends. (Only this edit's
+    // messages count: an earlier test's edit can still end after the log was cleared.)
+    const seen = await messages();
+    const dropped = seen.findIndex((m) => m.type === 'linkDropped' && m.payload.editId === editId);
     expect(dropped).toBeGreaterThanOrEqual(0);
-    expect(dropped).toBeLessThan(types.findIndex((t) => t === 'textCancel' || t === 'textCommit'));
+    expect(dropped).toBeLessThan(seen.findIndex(ends));
     // The late answer links nothing.
     await toFrame('linkChecked', { check });
     expect(await hrefs()).toEqual(['/about/']);

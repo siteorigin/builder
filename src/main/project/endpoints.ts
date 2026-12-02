@@ -8,9 +8,10 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, promises as fs, type Dirent } from 'node:fs';
 import { join } from 'node:path';
-import { endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, endpointStarter, isEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, type EndpointFile, type EndpointDelete, type EndpointLanguage, type EndpointWrite } from '@shared/endpoints';
+import { conflictingRoute, endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, endpointStarter, isEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, sameRouteMessage, type EndpointFile, type RouteLeaf, type EndpointDelete, type EndpointLanguage, type EndpointWrite } from '@shared/endpoints';
 import { atomicWrite, safeJoin } from './fsutil';
 import { hashFileAt } from './stable-read';
+import { endpointMatcherProblem } from './param-matchers';
 
 export type { EndpointDelete, EndpointWrite };
 
@@ -249,6 +250,64 @@ export async function saveEndpoint(dir: string, file: string, text: string, expe
   return outcome ?? { ok: false, message: `${file} changed while it was being saved. Open it again.`, conflict: true };
 }
 
+/** The files SvelteKit builds a route from: a folder with an endpoint or a page in it. */
+const SERVER_FILE = /^\+server\.(?:js|ts)$/;
+const PAGE_FILE = /^\+page(?:@.*)?\.svelte$|^\+page(?:\.server)?\.(?:js|ts)$/;
+/** Files SvelteKit leaves out of its routes, whatever they are called. */
+const NOT_ROUTE_FILE = /\.(?:test|spec|stories)\./;
+
+/**
+ * Every endpoint and page file under src/routes, as SvelteKit builds a route from each folder holding one: walked
+ * without following links, folders whose names start with a dot left out, with no limit on how many or on a path's
+ * length (a route it conflicts with must not be missed), generated ones included. `unseen` names a place the walk could
+ * not look in (a folder it could not read, one too deep, or a link to a folder, which SvelteKit follows and this does not).
+ */
+export async function routeLeaves(dir: string): Promise<{ leaves: RouteLeaf[]; unseen: string | null }> {
+  const leaves: RouteLeaf[] = [];
+  let unseen: string | null = null;
+  if (!(await isPlainFolder(dir, 'src/routes'))) return { leaves, unseen };
+  const walk = async (rel: string, depth: number): Promise<void> => {
+    if (depth > MAX_EXPORT_DEPTH) {
+      unseen ??= rel;
+      return;
+    }
+    let entries: Dirent[];
+    try {
+      entries = await fs.readdir(join(dir, rel), { withFileTypes: true });
+    } catch {
+      unseen ??= rel;
+      return;
+    }
+    for (const e of entries) {
+      const path = `${rel}/${e.name}`;
+      if (e.name.startsWith('.')) continue;
+      const routeFile = (SERVER_FILE.test(e.name) || PAGE_FILE.test(e.name)) && !NOT_ROUTE_FILE.test(e.name);
+      // A link to a folder may hold routes this does not look for; a route file that is a link is a route where it is.
+      if (e.isSymbolicLink() && !routeFile) {
+        if (await fs.stat(join(dir, path)).then((st) => st.isDirectory(), () => false)) unseen ??= path;
+      } else if (e.isDirectory()) await walk(path, depth + 1);
+      else if (routeFile) leaves.push({ file: path, page: !SERVER_FILE.test(e.name) });
+    }
+  };
+  await walk('src/routes', 0);
+  return { leaves, unseen };
+}
+
+/**
+ * Why a new endpoint at `route` cannot be made beside the site's routes, or null when it can: one the route already
+ * has, in either language or in a group of its own (`src/routes/(shop)/api/cart`), a page there (see conflictingRoute), a route SvelteKit
+ * cannot tell apart from it (`/api/posts/[slug]` beside `/api/posts/[id]`), which stops the site building, or a matcher
+ * it names that the site does not define. Asked as it is written, where nothing else writes meanwhile.
+ */
+export async function routeTaken(dir: string, route: string): Promise<string | null> {
+  const { leaves, unseen } = await routeLeaves(dir);
+  const same = conflictingRoute(route, leaves);
+  if (same) return sameRouteMessage(route, same);
+  if (unseen) return `${unseen} could not be looked in (it is a link, or could not be read), so a route ${route} would conflict with may be missed: nothing was made.`;
+  for (const f of [endpointFileFor(route, 'ts'), endpointFileFor(route, 'js')]) if (plainFile(dir, f).exists) return `${route} already has an endpoint: ${f}.`;
+  return endpointMatcherProblem(dir, route);
+}
+
 /**
  * Make a new endpoint at `route` (under /api/), in `language`, with a starter handler: refused where the route already
  * has an endpoint in either language, or anything else is at the file's path.
@@ -257,22 +316,14 @@ export async function createEndpoint(dir: string, route: string, language: Endpo
   const problem = newEndpointProblem(route);
   if (problem) return { ok: false, message: problem };
   const file = endpointFileFor(route, language);
-  const other = endpointFileFor(route, language === 'ts' ? 'js' : 'ts');
   const text = endpointStarter(route, language);
   let outcome = null as EndpointWrite | null;
   try {
     const wrote = await fence(async () => {
-      // One the route already has in a group of its own (`src/routes/(shop)/api/cart`) is the same route to SvelteKit.
-      const same = (await listEndpoints(dir)).find((e) => e.route === route);
-      if (same) {
-        outcome = { ok: false, message: `${route} already has an endpoint: ${same.file}.` };
+      const taken = await routeTaken(dir, route);
+      if (taken) {
+        outcome = { ok: false, message: taken };
         return;
-      }
-      for (const f of [file, other]) {
-        if (plainFile(dir, f).exists) {
-          outcome = { ok: false, message: `${route} already has an endpoint: ${f}.` };
-          return;
-        }
       }
       const { abs } = plainFile(dir, file);
       // Made only where nothing is: a file that turned up meanwhile is kept.

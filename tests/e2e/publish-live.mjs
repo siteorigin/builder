@@ -264,10 +264,10 @@ async function runHost(host) {
         console.error(`${host.label} ${mode}: the app cannot publish a ${mode} site to a ${kind}`);
         continue;
       }
-      if (mode === 'static') await apply(win, 'static', [{ type: 'site.update', deployTarget: 'static', redirectHost: host.provider }]);
+      if (mode === 'static') await apply(win, 'static', [{ type: 'site.update', deployTarget: 'static' }]);
       else {
         await addEndpoint(win);
-        await apply(win, 'full', [{ type: 'site.update', deployTarget: 'node', redirectHost: host.provider }]);
+        await apply(win, 'full', [{ type: 'site.update', deployTarget: 'node' }]);
       }
       await publishTo(win, host, account.id, mode, { siteName, ...fixture });
     }

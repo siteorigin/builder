@@ -7,6 +7,7 @@ import type { AiEvent, ChatContext, ProjectSnapshot, RunStatus } from '@shared/a
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
@@ -99,6 +100,7 @@ interface StoreState {
   workspace: string | null;
 }
 interface StoreModule {
+  provideEditing(apply: typeof applyOperations): void;
   applyOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number): Promise<unknown>;
   commitOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number, opts?: { replanStale?: boolean }): Promise<{ ok: boolean } | null>;
   renamePage(pageId: string, from: string, title: string): Promise<unknown>;
@@ -179,6 +181,8 @@ beforeAll(async () => {
     }
   };
   store = (await import(/* @vite-ignore */ STORE_PATH)) as StoreModule;
+  // As the editor hands the store the engine's editing when a project opens (editor-entry.ts).
+  store.provideEditing(applyOperations);
 });
 
 afterEach(async () => {

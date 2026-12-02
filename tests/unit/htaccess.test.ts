@@ -1,7 +1,6 @@
 /**
- * The .htaccess a static site published on Apache or LiteSpeed (the usual cPanel hosting) gets (#2643): its not-found
- * page as the 404 error document and an anchored RedirectMatch for each old address, under its sub-path, written for
- * no other host.
+ * The .htaccess every static site carries for Apache and LiteSpeed (the usual cPanel hosting, #2643, #3101): its
+ * not-found page as the 404 error document and an anchored RedirectMatch for each old address, under its sub-path.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,14 +12,13 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject } from '@generator/index';
-import { generateHtaccess, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, hostRuleMessages, HTACCESS_FILE, onHost, unwrittenApacheRules, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { generateHtaccess, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, hostRuleMessages, HTACCESS_FILE, otherHostsFiles, unwrittenApacheRules, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { notFoundHostNote, projectReadme } from '../../src/main/export';
 import { exportCachePolicy } from '../../src/main/cache-policy';
 import { cacheFinding } from '@shared/performance';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const withRedirects = (s: ProjectState, redirects: SiteRedirect[]): ProjectState => ({ ...s, site: { ...s.site, redirects } });
-const apache = (s: ProjectState) => run(s, { type: 'site.update', redirectHost: 'apache' });
 
 function site(): ProjectState {
   const s = run(createStarterState('business', 'Riverside Studio', false), { type: 'page.create', title: 'お知らせ', route: '/お知らせ/' });
@@ -33,9 +31,8 @@ function site(): ProjectState {
 }
 
 describe('.htaccess for Apache and LiteSpeed', () => {
-  it('stores the Apache choice and writes the not-found page and an anchored rule for each old address at the root', () => {
-    const s = apache(site());
-    expect(s.site.redirectHost).toBe('apache');
+  it('writes the not-found page and an anchored rule for each old address at the root, with no setting changed', () => {
+    const s = site();
     expect(generateHtaccess(s)).toBe(
       [
         '# Written for Apache and LiteSpeed (the usual cPanel hosting) by SiteOrigin Builder from siteorigin/site.json.',
@@ -77,15 +74,12 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     );
     const files = generateProject(s);
     expect(files.get(HTACCESS_FILE)).toBe(generateHtaccess(s));
-    // Apache reads no _redirects or _headers, and would serve them as public files: neither is written beside it.
-    expect(files.has(HOST_REDIRECTS_FILE)).toBe(false);
-    expect(files.has(HOST_HEADERS_FILE)).toBe(false);
-    expect(files.has(VERCEL_CONFIG_FILE)).toBe(false);
-    expect(generateProject(run(s, { type: 'site.update', redirectHost: 'cloudflare' })).has(HOST_HEADERS_FILE)).toBe(true);
+    // The other hosts' files go beside it: a publish to the author's own web server leaves them out (otherHostsFiles).
+    for (const path of [HOST_REDIRECTS_FILE, HOST_HEADERS_FILE, VERCEL_CONFIG_FILE]) expect(files.has(path), path).toBe(true);
   });
 
   it('puts the not-found page and every rule under the site’s sub-path, with its dot matched as a dot', () => {
-    const s = run(apache(site()), { type: 'site.update', baseUrl: 'https://example.com/studio.v2' });
+    const s = run(site(), { type: 'site.update', baseUrl: 'https://example.com/studio.v2' });
     const text = generateHtaccess(s)!;
     expect(text).toContain('ErrorDocument 404 /studio.v2/404.html\n');
     // The folder the site is in opens at its own index.html too, ahead of an old index.php there (#2659).
@@ -95,27 +89,27 @@ describe('.htaccess for Apache and LiteSpeed', () => {
   });
 
   it('turns off inherited rewrite rules and sets the security and caching headers, under the sub-path too', () => {
-    const root = generateHtaccess(apache(site()))!;
+    const root = generateHtaccess(site())!;
     expect(root).toMatch(/<IfModule mod_rewrite\.c>\n  RewriteEngine On\n<\/IfModule>/);
     expect(root).not.toContain('RewriteRule');
     expect(root).not.toContain('RewriteOptions Inherit');
     expect(root).toContain('Header always set X-Frame-Options "SAMEORIGIN"');
     expect(root).not.toMatch(/Header set (X-|Referrer|Permissions)/);
     expect(root).toContain('Header set Cache-Control "public, max-age=31536000, immutable" env=siteorigin_immutable');
-    const sub = generateHtaccess(run(apache(site()), { type: 'site.update', baseUrl: 'https://example.com/studio.v2' }))!;
+    const sub = generateHtaccess(run(site(), { type: 'site.update', baseUrl: 'https://example.com/studio.v2' }))!;
     expect(sub).toContain('SetEnvIf Request_URI "^/studio[.]v2/_app/immutable/" siteorigin_immutable');
     expect(sub).toContain('Header always set X-Content-Type-Options "nosniff"');
     expect(sub).not.toContain('<If ');
   });
 
   it('writes only the not-found page while the site keeps no old address', () => {
-    const text = generateHtaccess(apache(withRedirects(site(), [])))!;
+    const text = generateHtaccess(withRedirects(site(), []))!;
     expect(text).toContain('ErrorDocument 404 /404.html\n');
     expect(text).not.toContain('RedirectMatch');
   });
 
   it('escapes what a regular expression, a quoted argument or RedirectMatch’s own substitution would read', () => {
-    const s = apache(
+    const s = (
       withRedirects(site(), [
         { from: '/files/Brochure 2025.v2.pdf', to: '/contact/' },
         { from: '/catalogue/', to: 'https://shop.example.com/catalogue/?a=1&b=2#print' },
@@ -140,7 +134,7 @@ describe('.htaccess for Apache and LiteSpeed', () => {
   });
 
   it('leaves out a rule Apache would send elsewhere, and names it in the export notes and Project health', () => {
-    const s = apache(withRedirects(site(), [{ from: '/team/', to: '/about/' }, { from: '/archive/', to: 'https://example.org/a%2Fb/' }, { from: '/shop/', to: 'https://example.org/a%3Fb/' }, { from: '/section/', to: 'https://example.org/a%23b/' }]));
+    const s = withRedirects(site(), [{ from: '/team/', to: '/about/' }, { from: '/archive/', to: 'https://example.org/a%2Fb/' }, { from: '/shop/', to: 'https://example.org/a%3Fb/' }, { from: '/section/', to: 'https://example.org/a%23b/' }]);
     expect(generateHtaccess(s)).not.toContain('/archive');
     expect(generateHtaccess(s)).not.toContain('/shop');
     expect(generateHtaccess(s)).not.toContain('/section');
@@ -149,28 +143,26 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     expect(unwrittenApacheRules(s)).toEqual(['/archive/', '/shop/', '/section/']);
     expect(hostRuleMessages(s)).toEqual([expect.stringContaining('The redirect from the old address /archive/ can’t be written as an Apache rule'), expect.stringContaining('/shop/'), expect.stringContaining('/section/')]);
     expect(validateState(s).filter((d) => d.code === 'REDIRECT_UNWRITTEN').map((d) => d.site)).toEqual(['redirect:/archive/', 'redirect:/shop/', 'redirect:/section/']);
-    // Another host has the rule, and says nothing.
-    const cloudflare = run(s, { type: 'site.update', redirectHost: 'cloudflare' });
-    expect(unwrittenApacheRules(cloudflare)).toEqual([]);
-    expect(hostRuleMessages(cloudflare)).toEqual([]);
+    // The other hosts keep the rule.
+    expect(generateProject(s).get(HOST_REDIRECTS_FILE)).toContain('/archive/ https://example.org/a%2Fb/ 301\n');
+    // A Node.js server answers it itself, and says nothing.
+    const node = run(s, { type: 'site.update', deployTarget: 'node' });
+    expect(unwrittenApacheRules(node)).toEqual([]);
+    expect(hostRuleMessages(node)).toEqual([]);
   });
 
-  it('is written for no other host, nor for a publish straight to one, nor for a Node.js server', () => {
-    const s = apache(site());
-    for (const host of ['cloudflare', 'netlify', 'vercel'] as const) {
-      expect(generateProject(run(s, { type: 'site.update', redirectHost: host })).has(HTACCESS_FILE)).toBe(false);
-      // A publish to a host gets that host's own rules, whatever the setting names (#2642).
-      const published = generateProject(onHost(s, host));
-      expect(published.has(HTACCESS_FILE)).toBe(false);
-      expect(published.has(host === 'vercel' ? VERCEL_CONFIG_FILE : HOST_REDIRECTS_FILE)).toBe(true);
-    }
+  it('is left out of a publish straight to Cloudflare, Netlify or Vercel, and never written for a Node.js server', () => {
+    const s = site();
+    for (const host of ['cloudflare', 'netlify', 'vercel'] as const) expect(otherHostsFiles(host), host).toEqual(['.htaccess']);
+    // The author's own web server keeps it, and leaves out the rules only the other hosts read.
+    expect(otherHostsFiles('web-server')).toEqual(['_redirects', '_headers']);
     const node = run(s, { type: 'site.update', deployTarget: 'node' });
     expect(generateHtaccess(node)).toBeNull();
     expect(generateProject(node).has(HTACCESS_FILE)).toBe(false);
   });
 
   it('gives the cPanel steps after an export, and the README says where the rules are', () => {
-    const root = notFoundHostNote('', 'apache');
+    const root = notFoundHostNote('');
     expect(root).toContain('ErrorDocument 404 /404.html');
     expect(root).toContain('usually public_html');
     expect(root).toContain('Show Hidden Files');
@@ -178,25 +170,23 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     expect(root).toContain('Keep the .well-known and cgi-bin folders');
     // An .htaccess cPanel already wrote there keeps its own lines (Directory Privacy, say).
     expect(root).toContain('keep the lines cPanel added to it (Directory Privacy, the PHP version)');
-    const sub = notFoundHostNote('/studio', 'apache', [], ['_headers', 'robots.txt']);
+    const sub = notFoundHostNote('/studio', [], ['robots.txt']);
     expect(sub).toContain('ErrorDocument 404 /studio/404.html');
     expect(sub).toContain('the studio folder of the domain’s document root (public_html/studio/ for the account’s main domain)');
-    // .htaccess works from the site's own folder: only robots.txt needs moving to the domain's root.
-    expect(sub).not.toContain('_headers');
+    // .htaccess works from the site's own folder: it is never named as a file to move.
+    expect(sub).not.toContain('move .htaccess');
     expect(sub).toContain('robots.txt');
-    // No other host's note names cPanel.
-    for (const host of ['cloudflare', 'netlify', 'vercel'] as const) expect(notFoundHostNote('', host)).not.toContain('cPanel');
-    const readme = projectReadme('Riverside Studio', false, undefined, false, 'apache');
-    expect(readme).toContain('The rules are in `static/.htaccess`, written for Apache and LiteSpeed');
-    expect(readme).not.toContain('static/_headers');
+    const readme = projectReadme('Riverside Studio');
+    expect(readme).toContain('`static/.htaccess`, for Apache and LiteSpeed (the usual cPanel hosting), with the not-found page as its 404 error document');
     expect(readme).toContain('`.htaccess` sets that header on `_app/immutable/`');
+    expect(readme).not.toContain('writes no caching rule for Apache');
   });
 
   it('reports the caching rule .htaccess sets for Apache, and none when the file is missing or has none', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'htaccess-cache-'));
     try {
       expect((await exportCachePolicy(dir, 'apache', '', '_app/immutable/entry.js')).status).toBe('none');
-      writeFileSync(join(dir, '.htaccess'), generateHtaccess(apache(site()))!);
+      writeFileSync(join(dir, '.htaccess'), generateHtaccess(site())!);
       const cache = await exportCachePolicy(dir, 'apache', '', '_app/immutable/entry.js');
       expect(cache.value).toBe('public, max-age=31536000, immutable');
       expect(cache.status).not.toBe('none');

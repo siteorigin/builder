@@ -1,6 +1,6 @@
 import type { PaletteScheme } from './color-scheme';
 import type { EndpointDelete, EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
-import type { EndpointEnvironment, EnvChange } from './endpoint-env';
+import type { EndpointEnvironment, EndpointVariableChange, PublicEnvResult } from './endpoint-env';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
 import type { RecordTable } from './record-table';
@@ -743,6 +743,13 @@ export interface StorageInfo {
 
 /** Exports are written as a new folder or a single ZIP file. */
 export type ExportFormat = 'folder' | 'zip';
+/**
+ * How a website export is made: `cloudflarePages` puts the check Cloudflare Pages runs in front of a Password protected
+ * static website (#2619, #3101); without it, its files leave the password to the host (#2620).
+ */
+export interface StaticExportOptions {
+  cloudflarePages?: boolean;
+}
 
 /** Which of a project's private documents an editable export is asked to carry (#2194). */
 export interface ExportNotesChoice {
@@ -939,9 +946,14 @@ export interface PublishStatus {
    * and only while that binding is still the one bound. With its own state and last publish there (#2898), which a Git
    * repository published to since leaves as they were.
    */
-  hostTarget?: { bindingId: string; host: string; site: string; provider: HostingProviderId; state: 'live' | 'changes' | 'never'; publishedAt?: string };
+  hostTarget?: { bindingId: string; host: string; site: string; /** Its whole address, once published there. */ url?: string; provider: HostingProviderId; state: 'live' | 'changes' | 'never'; publishedAt?: string; checkFailed?: string };
   /** When it was last published there (ISO 8601): absent before the first. */
   publishedAt?: string;
+  /**
+   * What the check at the host found after the last publish there, when it didn't pass (smoke.ts): the site is live,
+   * but didn't answer as it should. Said until the next publish there, edits saved since or not.
+   */
+  checkFailed?: string;
 }
 
 /**
@@ -1743,6 +1755,12 @@ export interface PostImportPreview {
    */
   frontPage?: { title: string; into: boolean; sections: number };
   /**
+   * The imported pages that can take the place of a page the starter made, untouched since, at their old address
+   * (#3097): each by `key`, its `title`, that `route`, the starter page's title (`starter`), and whether this review
+   * puts it there (`into`) rather than at an address of its own. The author chooses with refreshPostImport.
+   */
+  starterPages?: Array<{ key: string; title: string; route: string; starter: string; into: boolean }>;
+  /**
    * The new pages' old addresses: how many keep working (at the page itself, or sending visitors to it), of those how
    * many only once their page is published, and how many can't (each page's note says why).
    */
@@ -2128,8 +2146,11 @@ export type SourceSyncResult =
  * hands the props object on, where a property may be read without the check seeing it.
  */
 export interface CodePropsTaken {
-  /** `computed` says the code writes a default that is not a literal value (`= format(price)`). */
-  props: Array<{ name: string; default?: { value: unknown }; computed?: boolean }>;
+  /**
+   * `computed` says the code writes a default that is not a literal value (`= format(price)`). `at` is where a default
+   * written as one text, number or on/off literal stands in the source checked (start and end offsets).
+   */
+  props: Array<{ name: string; default?: { value: unknown; at?: [number, number] }; computed?: boolean }>;
   handed: boolean;
   /** The props the component's variant axes arrive in: never properties, whether the code takes them or not. */
   axes: string[];
@@ -2358,7 +2379,7 @@ export interface BuilderApi {
      * With `download`, the pictures review `id` offered to download for that way of importing the posts already here
      * are downloaded from the old site first (#2131): the only way an import asks the web for anything.
      */
-    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome?: boolean): Promise<PostImportReviewResult>;
+    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome?: boolean, replaceStarter?: string[]): Promise<PostImportReviewResult>;
     /** Import the posts of review `id`, as one change, while the project is still as it was reviewed. */
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
     /** Forget review `id`: nothing of it is imported. */
@@ -2397,8 +2418,22 @@ export interface BuilderApi {
     syncSource(sourceId: string, opening: string): Promise<SourceSyncResult>;
     /** The names of the secrets the open project's sources can sign in with, never their values. */
     sourceSecretNames(opening: string): Promise<string[]>;
-    /** Keep `value` as the open project's source secret `name`, outside the project, or forget it (null). */
+    /**
+     * Keep `value` as the open project's source secret `name`, outside the project, or forget it (null). For a secret
+     * linked to an endpoint variable, a new value is the variable's, in .env, which needs Developer mode (#3045).
+     */
     setSourceSecret(name: string, value: string | null, opening: string): Promise<{ ok: boolean; message?: string }>;
+    /**
+     * The open project's source secrets linked to an endpoint variable (#3045), each with why it cannot sign in now if it
+     * cannot, and the variables .env gives a value that a secret can be linked to (null without Developer mode, or in a
+     * project that cannot be changed). Never a value.
+     */
+    sourceSecretLinks(opening: string): Promise<{ links: Array<{ name: string; env: string; problem: string | null }>; variables: string[] | null }>;
+    /**
+     * Link the open project's source secret `name` to endpoint variable `env`, whose value in .env it then signs in with,
+     * or (null) give it a copy of that value as its own again.
+     */
+    linkSourceSecret(name: string, env: string | null, opening: string): Promise<{ ok: boolean; message?: string }>;
     /** What a web-sized copy of a large library image would be (see WebCopyPlan). */
     webCopyPlan(assetId: string): Promise<WebCopyPlan>;
     /**
@@ -2443,6 +2478,11 @@ export interface BuilderApi {
      * Developer mode off too (#2141). `hook`: the project's own server hook, when it has one (#2798).
      */
     staticExportEndpoints(opening: string): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }>;
+    /**
+     * The public variables the project declares, and whether .env on this computer gives each a value, for a static
+     * website's publish, which has them built in from there (#3041); with Developer mode off too. Never a value.
+     */
+    publicEnv(opening: string): Promise<PublicEnvResult>;
     /** Send one test request to the project's preview server, calling off any still under way; `id` names it to stop. */
     sendEndpointRequest(req: EndpointRequest, opening: string, id?: string): Promise<EndpointResponse>;
     /** Call off the test request under way: only the one sent with `id`, when given (#3056). */
@@ -2450,7 +2490,7 @@ export interface BuilderApi {
     /** The endpoints' environment variables: their names and whether each has a local value in .env, never a value. */
     endpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Declare a variable or take it away, and set or remove its local value; the preview starts again after a change. */
-    changeEndpointVariable(change: EnvChange, opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
+    changeEndpointVariable(change: EndpointVariableChange, opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Start the preview again so endpoints read .env as it is now, after it was changed outside the app. */
     reloadEndpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /**
@@ -2485,7 +2525,7 @@ export interface BuilderApi {
      * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen. With `id`,
      * its stages are sent as `export:progress` events carrying it, and stopExport(id) calls it off (#1891).
      */
-    exportStatic(format?: ExportFormat, published?: string[], id?: string): Promise<ExportResult>;
+    exportStatic(format?: ExportFormat, published?: string[], id?: string, options?: StaticExportOptions): Promise<ExportResult>;
     /**
      * Call off the website export asked for with `id` (#1891), unless its files are already being put in place: it then
      * ends `cancelled`, having delivered and recorded nothing. Any other export, or one already saving, goes on.

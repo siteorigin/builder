@@ -27,6 +27,9 @@ const host = {
   releaseBinding: null as null | (() => void),
   /** A full site's variables on the host (#2526). */
   env: { ok: true, variables: [] } as unknown,
+  /** A static website's public variables on this computer (#3041), and the openings they were asked for. */
+  publicEnv: { ok: true, variables: [] } as unknown,
+  publicEnvReads: [] as string[],
   releaseEndpoints: null as null | (() => void),
   publishes: [] as HostingPublishRequest[],
   settle: null as null | ((r: HostingPublishResult) => void),
@@ -54,6 +57,7 @@ vi.stubGlobal('window', {
           else answer();
         }),
       hostingEnv: async () => host.env,
+      publicEnv: async (opening: string) => (host.publicEnvReads.push(opening), host.publicEnv instanceof Error ? Promise.reject(host.publicEnv) : host.publicEnv),
       hostingProductionUrl: async (bindingId: string) => (host.productionReads.push(bindingId), host.production),
       staticExportEndpoints: () =>
         new Promise((resolve) => {
@@ -137,7 +141,7 @@ beforeEach(async () => {
   host.settle?.({ ok: false, code: 'failed', message: 'done', warnings: [] });
   await until(() => !run.hostingRunBusy());
   unsaved.problems = [];
-  Object.assign(host, { binding: BINDING, accounts: null, env: { ok: true, variables: [] }, holdBinding: false, releaseBinding: null, routes: [], hook: undefined, holdEndpoints: false, releaseEndpoints: null, publishes: [], settle: null, cancels: [], production: { ok: true, url: 'https://bookshop.netlify.app/' }, productionReads: [] });
+  Object.assign(host, { binding: BINDING, accounts: null, env: { ok: true, variables: [] }, publicEnv: { ok: true, variables: [] }, publicEnvReads: [], holdBinding: false, releaseBinding: null, routes: [], hook: undefined, holdEndpoints: false, releaseEndpoints: null, publishes: [], settle: null, cancels: [], production: { ok: true, url: 'https://bookshop.netlify.app/' }, productionReads: [] });
 });
 
 describe('the checks Publish changes and the dialog share', () => {
@@ -405,6 +409,35 @@ describe('Publish changes', () => {
     changes.publishChanges();
     await until(() => host.publishes.length === 1);
     expect(host.publishes[0]).toMatchObject({ mode: 'full', bindingId: BINDING.id });
+  });
+
+  it('reviews a static website’s public variables in the dialog first when this computer gives one no value, or can’t say (#3041)', async () => {
+    host.publicEnv = { ok: true, variables: [{ name: 'PUBLIC_MAP_KEY', local: true }, { name: 'PUBLIC_FEED_URL', local: false }] };
+    open(clean);
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'env' });
+    // Read for the project it publishes, once the edits were saved.
+    expect(host.publicEnvReads).toEqual([store.getState().snapshot.workspaceKey]);
+    host.publicEnv = { ok: false, message: '.env is too large to read here.' };
+    open(clean);
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'env' });
+    // Nor when the read itself fails.
+    host.publicEnv = new Error('The app is closing.');
+    open(clean);
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'env' });
+    expect(host.publishes).toHaveLength(0);
+    // Every one set on this computer: it publishes, and the host's variables are never asked for a static website.
+    host.publicEnv = { ok: true, variables: [{ name: 'PUBLIC_MAP_KEY', local: true }] };
+    host.env = { ok: true, variables: [{ name: 'API_KEY', host: false, local: false }] };
+    open(clean);
+    changes.publishChanges();
+    await until(() => host.publishes.length === 1);
+    expect(host.publishes[0]).toMatchObject({ mode: 'static', bindingId: BINDING.id });
   });
 
   it('checks the site in the dialog when the binding is not the one the toolbar names, or can’t be published to', async () => {
@@ -742,11 +775,12 @@ describe('the toolbar’s main button (#2898)', () => {
     ['a Git repository alone', { state: 'live', by: 'git' }, false, 'Publish'],
     ['no host, a publish running', null, true, 'Publishing…'],
     ['a host with changes', { state: 'changes', by: 'host', hostTarget: target('changes') }, false, 'Publish changes'],
-    ['a host never published to', { state: 'never', by: 'host', hostTarget: target('never') }, false, 'Publish changes'],
-    ['a host with nothing to send', { state: 'live', by: 'host', hostTarget: target('live') }, false, 'Published'],
+    ['a host never published to', { state: 'never', by: 'host', hostTarget: target('never') }, false, 'Publish'],
+    // Nothing to send: no button, the state beside it is the control.
+    ['a host with nothing to send', { state: 'live', by: 'host', hostTarget: target('live') }, false, null],
     // The host's own state, whatever a Git repository published to since says (both ways).
     ['a host with changes, Git live since', { state: 'live', by: 'git', hostTarget: target('changes') }, false, 'Publish changes'],
-    ['a host up to date, Git published since with changes', { state: 'changes', by: 'git', hostTarget: target('live') }, false, 'Published'],
+    ['a host up to date, Git published since with changes', { state: 'changes', by: 'git', hostTarget: target('live') }, false, null],
     ['a host up to date, a publish running', { state: 'live', by: 'host', hostTarget: target('live') }, true, 'Publishing…'],
     ['a host with changes, a publish running', { state: 'changes', by: 'host', hostTarget: target('changes') }, true, 'Publishing…']
   ])('says what it does next for %s', (_, status, running, expected) => {

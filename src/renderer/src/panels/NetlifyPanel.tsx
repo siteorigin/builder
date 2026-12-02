@@ -11,7 +11,7 @@ import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
 import { HostSignUp } from '../components/HostPlan';
-import { confirmDisconnect, connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
+import { cancelAdding, confirmDisconnect, connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import { connectionMethodText, disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import { Spinner } from '../components/ui';
 import type { HostPanelProps } from './PublishPanel';
@@ -468,6 +468,9 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const handedOver = leadsWithHandedOver(rows, bound);
   const typed = name ?? (rows.some((r) => r.id === wasPublished?.id) ? '' : netlifySiteNameTyped(siteName));
   const address = netlifySiteName(typed);
+  // Another account no longer added (#3082): its form closes, with nothing typed kept, and focus goes back to what opened it.
+  const stopAdding = () => (setToken(''), setTokenProblem(''), setTokenFirst(false), cancelAdding(who, root.current));
+
   return (
     <div className="host-panel" ref={root} data-testid="publish-netlify">
       <HostHead
@@ -486,7 +489,8 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
           )
         }
       >
-        {connected && (
+        {/* Not while another account is being added: Cancel beside the form is the way out of that. */}
+        {connected && !who.adding && (
           <button type="button" className="btn btn-ghost" aria-disabled={off || undefined} onClick={() => void disconnect()}>
             {working === 'disconnect' ? (method === 'oauth' ? 'Signing out…' : 'Disconnecting…') : disconnectLabel(method)}
           </button>
@@ -495,24 +499,27 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       {warning && <HostProblem>{warning}</HostProblem>}
 
       {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
-      {connected && !replacing && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} />}
+      {connected && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} headingId={`${ids}-connect`} replacing={replacing} />}
       {/* A refused token is replaced by another token for that account; a sign-in is always another connection. */}
-      {(!connected || (who.adding && !replacing)) && signIn && <HostSignIn provider="netlify" disabled={off} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), requestAnimationFrame(() => tokenField.current?.focus()))} />}
+      {(!connected || (who.adding && !replacing)) && signIn && <HostSignIn provider="netlify" disabled={off} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), requestAnimationFrame(() => tokenField.current?.focus()))} onCancel={who.adding && !replacing ? stopAdding : undefined} />}
       {(!connected || replacing || who.adding) && (!signIn || tokenFirst || replacing) && (
         <HostTokenForm
           inputId={`${ids}-token`}
           hintId={`${ids}-token-hint`}
           labelledBy={`${ids}-connect`}
           label="Personal access token"
-          intro={replacing ? 'Paste a new personal access token from Netlify to test it and use it in place of the saved one.' : who.adding ? 'Paste a personal access token from the other Netlify account.' : signIn ? 'Or connect with a personal access token instead, in three steps.' : 'Connect your Netlify account in three steps. A token lets SiteOrigin Builder publish there for you.'}
+          intro={replacing ? 'Paste a new personal access token from Netlify to test it and use it in place of the saved one.' : who.adding ? undefined : signIn ? 'Or connect with a personal access token instead, in three steps.' : 'Connect your Netlify account in three steps. A token lets SiteOrigin Builder publish there for you.'}
           input={<input ref={tokenField} id={`${ids}-token`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the token here" readOnly={off || signingIn} value={token} aria-invalid={!!tokenProblem || undefined} aria-describedby={[...(tokenProblem ? [`${ids}-token-problem`] : []), `${ids}-token-hint`].join(' ')} onChange={(e) => setToken(e.target.value)} />}
           testing={working === 'connect'}
           submitDisabled={off || signingIn}
           secondary={signIn && !tokenFirst && !replacing}
           problem={tokenProblem ? <HostProblem id={`${ids}-token-problem`}>{tokenProblem}</HostProblem> : null}
-          {...(replacing || who.adding
-            ? { links: <HostLink url={NETLIFY_TOKEN_URL}>Create a token in Netlify</HostLink> }
-            : { account: <HostSignUp provider="netlify" />, token: <HostLink url={NETLIFY_TOKEN_URL}>Create a token in Netlify</HostLink>, tokenNote: 'Choose New access token, then copy the token Netlify shows.' })}
+          token={<HostLink url={NETLIFY_TOKEN_URL}>Create a token in Netlify</HostLink>}
+          tokenNote="Choose New access token, then copy the token Netlify shows."
+          // Another account added, or a refused token replaced: two steps, as there is an account already (#3082).
+          account={replacing || who.adding ? undefined : <HostSignUp provider="netlify" />}
+          onCancel={who.adding && !replacing ? stopAdding : undefined}
+          cancelDisabled={off || signingIn}
           onSubmit={(e) => void connect(e)}
         />
       )}

@@ -1,6 +1,6 @@
 import { projectTasks } from '@shared/tasks';
 import { runsOnNode, settledDeployTarget, type ServerCode } from '@shared/deploy-target';
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { ChevronRight, CircleAlert, CircleCheck, Copy, FolderCode, Globe, HardDriveDownload, Info, ListChecks, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
 import { describeDraftLink, expiredHeaderNotices, publicationIds, type DraftLink } from '@generator/checks';
@@ -70,8 +70,9 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   notices: '[data-testid="export-notice-review"]',
   'source-sync': '[data-testid="export-source-sync-review"]',
   'host-password': '[data-testid="publish-host-password"] input',
-  // The first variable the host doesn't have, once they are read; or why they couldn't be.
-  env: '[data-testid="publish-env-row"]:not([data-place="host"]), .publish-env-problem'
+  // The first variable the host doesn't have, or a static website's public one with no value here (#3041), once they
+  // are read; or why they couldn't be.
+  env: '[data-testid="publish-env-row"][data-missing], .publish-env-problem'
 };
 const NO_SAMPLES: SampleContactGroup[] = [];
 const NO_SYNCS: FailedSourceSync[] = [];
@@ -476,7 +477,7 @@ function VisitorReview({ forms, search, groups, kept, disabled, readOnly, onSett
  * author may mean to leave a notice up a while longer), and the code component properties that use a local address
  * (#3042), each leading to its field (a local test export may mean it).
  */
-function ReviewNotes({ notes, title, testId, noteTestId, disabled, flat = false }: { notes: ExportNote[]; title: string; testId: string; noteTestId: string; disabled: boolean; /** Inside the Before you publish fold, as one of its rows. */ flat?: boolean }) {
+function ReviewNotes({ notes, heading, testId, noteTestId, disabled, flat = false }: { notes: ExportNote[]; /** The section's heading. */ heading: string; testId: string; noteTestId: string; disabled: boolean; /** Inside the Before you publish fold, as one of its rows. */ flat?: boolean }) {
   const baseId = useId();
   if (!notes.length) return null;
   return (
@@ -484,7 +485,7 @@ function ReviewNotes({ notes, title, testId, noteTestId, disabled, flat = false 
       <div className="export-review-head">
         <TriangleAlert aria-hidden />
         <strong className="grow" id={`${baseId}-head`}>
-          {title}
+          {heading}
         </strong>
       </div>
       <ul className="export-review-list">
@@ -792,6 +793,8 @@ export function ExportModal() {
   // What the website has that its last export from this computer left out (#2137), kept across openings.
   const unexported = useStore((s) => s.snapshot?.unexported ?? null);
   const state = useStore((s) => s.snapshot?.state);
+  // A Password protected static website, which may be exported with Cloudflare Pages' check (#3101).
+  const pagesGateOffer = !node && passwordProtected(state?.site);
   // What stops the website or should be seen to before it goes out, worked out as Publish changes works it out (#2650).
   // The header notices shown past their end date are those on this computer's today (#2136).
   const today = todayDate();
@@ -861,7 +864,8 @@ export function ExportModal() {
   // The way it publishes (#2525): Site settings › Deployment's, a site set to run as a server going out as a full site.
   const mode: HostingPublishMode = node ? 'full' : 'static';
   const hosting = useHostingPublish(workspaceKey, mode);
-  // A full site's variables on its host (#2526), reviewed and set before it is published.
+  // A full site's variables on its host (#2526), reviewed and set before it is published; a static website's public
+  // ones on this computer (#3041), which it has built in.
   const env = useHostingEnv(workspaceKey, hosting, mode);
   // The target's address, to set or check the Public URL against (#2641): read while its host can be asked.
   const boundConnection = hosting.binding ? hosting.connections?.find((c) => c.provider === hosting.binding!.provider) : undefined;
@@ -893,6 +897,10 @@ export function ExportModal() {
   // Published content only (#2140): the editable project without what the website keeps back. Chosen for this dialog
   // alone, so a later export starts from the complete project again.
   const [publishedOnly, setPublishedOnly] = useState(false);
+  // A Password protected static website exported with the check Cloudflare Pages runs (#3101), asked for each time:
+  // never carried over to another project, or past the site leaving Password protected or becoming a Node.js server.
+  const [forPages, setForPages] = useState(false);
+  useLayoutEffect(() => setForPages(false), [workspaceKey, pagesGateOffer]);
   const assetUsage = useStore((s) => s.snapshot?.assetUsage);
   // What the complete editable project carries beyond the website, said on its card before it goes.
   const extrasText = useMemo(() => (state ? editableExtrasText(state, assetUsage) : null), [state, assetUsage]);
@@ -1109,7 +1117,7 @@ export function ExportModal() {
           // The website is built only if it still publishes the pages and entries counted here.
           const listed = from === 'later' ? shownPublication.current : plan ? publicationIds(plan) : undefined;
           shownPublication.current = listed;
-          return await api.project.exportStatic(format, listed, job.id);
+          return await api.project.exportStatic(format, listed, job.id, pagesGateOffer && forPages ? { cloudflarePages: true } : {});
         }
       );
       // Called off while a change that could not be saved held it: said as called off, with what was not saved.
@@ -1305,7 +1313,13 @@ export function ExportModal() {
   }, [wentLive]);
   const hostPassword = passwordHost ? { provider: passwordHost, confirmed: confirmedFor === confirmKey, onConfirm: (on: boolean) => setConfirmedFor(on ? confirmKey : null) } : null;
   // A full site published to such a host has no check of its own there: the line doesn't promise one.
-  const statusLine = passwordHost && tab === 'publish' && mode === 'full' ? `Password protected is on: published to ${HOSTING_PROVIDER_LABELS[passwordHost]}, only ${HOSTING_PROVIDER_LABELS[passwordHost]}’s own protection checks a password.` : holdingStatus(state?.site);
+  // Nor do a static website's files exported for any host but Cloudflare Pages (#3101).
+  const statusLine =
+    passwordHost && tab === 'publish' && mode === 'full'
+      ? `Password protected is on: published to ${HOSTING_PROVIDER_LABELS[passwordHost]}, only ${HOSTING_PROVIDER_LABELS[passwordHost]}’s own protection checks a password.`
+      : pagesGateOffer && tab === 'files' && !forPages
+        ? 'Password protected is on, but the website’s files check no password unless they are exported for Cloudflare Pages: anywhere else, only the host’s own protection checks one.'
+        : holdingStatus(state?.site);
   // How the last Publish was pressed: a publish resumed from the Public URL asked for goes the same way.
   const lastPress = useRef<PublishPress>({});
   /**
@@ -1359,7 +1373,9 @@ export function ExportModal() {
         const settled = code && settledDeployTarget(now.snapshot?.state.site ?? {}, code, !!now.settings?.developerMode);
         // The scan is kept as found, so the tab follows it at once.
         if (settled && (settled === 'node' ? 'full' : 'static') !== asked) return null;
-        if (asked === 'full' && !(await env.confirmMissing(bindingId))) return null;
+        // The variables the website reads where it goes: a full site's on its host, a static website's public ones on
+        // this computer, which it has built in (#3041). One missing asks first.
+        if (!(await env.confirmMissing(bindingId))) return null;
         const publicUrl = await publicAddress.prepare(urlAsked, stopped);
         return publicUrl === null ? null : { publicUrl };
       }
@@ -1373,8 +1389,9 @@ export function ExportModal() {
     void checkServerEndpoints();
     // Refused before it started for an endpoint that needs a server: to the tab's own note saying Static site is
     // unavailable. Stopped to ask for the website's address, or to say its Public URL is another: to what does. Refused
-    // the token: to the host's account row, which says so in place of a result (#3073).
-    (publishOutcomeRef.current ?? refusedRow(rootRef.current) ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-ask-url"] :is(input, button)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"] button:not(:disabled)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-mode-picked"]') ?? publishRef.current)?.focus();
+    // the token: to the host's account row, which says so in place of a result (#3073). A result: its first control
+    // (Open live site, View details…), whose words its own regions announce; a status message is never focused.
+    (publishOutcomeRef.current?.querySelector<HTMLElement>('button:not(:disabled):not([aria-disabled="true"]), a[href]') ?? publishOutcomeRef.current ?? refusedRow(rootRef.current) ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-ask-url"] :is(input, button)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"] button:not(:disabled)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-mode-picked"]') ?? publishRef.current)?.focus();
   }, [hosting.busy]);
   // What asks to publish once a save has landed publishes as the dialog stands then, not as it did when it was asked.
   const publishLatest = useRef(publishNow);
@@ -1612,6 +1629,13 @@ export function ExportModal() {
           </span>
         </span>
       </button>
+      {/* Password protected (#3101): the website's files leave the password to the host unless they carry the check
+          Cloudflare Pages runs, which holds the password's hash, so they go only there. */}
+      {pagesGateOffer && (
+        <div className="export-pages-gate" data-testid="export-pages-gate">
+          <SwitchRow checked={forPages} onChange={setForPages} label="Check the password on Cloudflare Pages" hint="Adds _worker.js, which asks for the password on Cloudflare Pages. It holds the password’s hash, so upload these files only there. Without it, the files check no password: turn on your host’s own protection." disabled={!!busy || sideBusy || blocked} />
+        </div>
+      )}
       <div className="export-source-group">
       <button ref={(el) => void (buttons.current.source = el)} className={`action-card export-card secondary${cardState('source')}`} aria-disabled={!!busy || sideBusy || sourceUnavailable || undefined} aria-describedby={[...sourceBlockedBy, ...(includeNotes ? [`${notesHintId}-title`] : [])].join(' ') || undefined} onClick={() => void run('source')}>
         <span className="ico"><FolderCode size={18} /></span>
@@ -1774,6 +1798,9 @@ export function ExportModal() {
           {!shown && !busy && <p className="export-intro">Save your website files for hosting, or an editable project for backup or handoff.</p>}
           {choice}
           {unexported && <UnexportedNote changes={unexported} again={!readOnly} />}
+          {/* The address question and what is worth checking follow the export's own choices, rather than standing above
+              the tabs: the tab strip stays where it is on both tabs. */}
+          {tab === 'files' && !targetFirst && !succeeded && <div className="publish-readiness export-files-after">{afterTarget}</div>}
           {history}
           {state && <ClientReview key={workspaceKey} state={state} startOpen={reviewFirst.current} workspaceKey={workspaceKey} blocked={blocked || toolsSettingUp} readOnly={readOnly} otherBusy={!!busy || !!gitBusy || hosting.busy} busy={reviewBusy} onBusy={setReviewBusy} />}
         </>
@@ -1798,6 +1825,7 @@ export function ExportModal() {
                     <span className="publish-checks-lead">{checks.lead || (samplesKept.length ? 'Nothing left to check. Sample contact details are kept as you chose.' : 'Nothing left to check.')}</span>
                     {/* The rest are counted inside, not here: one line says what visitors would meet, and that it is the
                         author's call, so a long count of suggestions never reads as work standing between them and Publish. */}
+                    {checks.lead && ' '}
                     {checks.lead && (
                       <span className="publish-checks-also" data-testid="publish-checks-optional">
                         {checks.also.length > 0 ? 'Optional, with more suggestions inside.' : 'Optional.'}
@@ -1812,8 +1840,8 @@ export function ExportModal() {
               </button>
               <div className="publish-checks-body" id="publish-checks-body" hidden={!checksShown}>
                 {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen flat onSettle={() => firstControl()?.focus()} />}
-                <ReviewNotes notes={localUrlNotes} title={localUrlNotes.length === 1 ? 'A code component uses a local address' : 'Code components use local addresses'} testId="export-local-url-review" noteTestId="export-local-url-note" disabled={locked} flat />
-                <ReviewNotes notes={noticeNotes} title={noticeNotes.length === 1 ? 'A header notice has passed its end date' : 'Header notices have passed their end dates'} testId="export-notice-review" noteTestId="export-notice-note" disabled={locked} flat />
+                <ReviewNotes notes={localUrlNotes} heading={localUrlNotes.length === 1 ? 'A code component uses a local address' : 'Code components use local addresses'} testId="export-local-url-review" noteTestId="export-local-url-note" disabled={locked} flat />
+                <ReviewNotes notes={noticeNotes} heading={noticeNotes.length === 1 ? 'A header notice has passed its end date' : 'Header notices have passed their end dates'} testId="export-notice-review" noteTestId="export-notice-note" disabled={locked} flat />
                 <FailedSyncs syncs={sourceSyncs} held={!!held} disabled={locked} flat />
                 {openTasks > 0 && (
                   <p className="export-health" data-testid="export-tasks-summary">
@@ -1877,27 +1905,27 @@ export function ExportModal() {
         </div>
         {/* The report kept, by its id, while it is hidden by a running export: what a test compares a new report with. A
             publish says its stages here too, the same for every host. */}
-        <div className={`export-progress${busy || hosting.busy ? '' : ' is-idle'}`} data-kept-report={result?.report} data-publish-stage={hosting.busy ? (hosting.progress?.stage ?? 'prepare') : undefined}>
+        <div className={`export-progress${busy || (hosting.busy && tab !== 'publish') ? '' : ' is-idle'}`} data-kept-report={result?.report} data-publish-stage={hosting.busy ? (hosting.progress?.stage ?? 'prepare') : undefined}>
           {(busy || hosting.busy) && <Spinner decorative />}
           <span className="export-progress-text">
             {/* Always mounted, so each stage is announced as it starts. */}
             <span role="status">
               {busy && (
                 <>
-                  <strong>{said ? said.title : 'Copying the editable project…'}</strong>
+                  <strong>{said ? said.title : 'Copying the editable project…'}</strong>{' '}
                   <span>{said ? said.hint : 'The dialog stays open until it finishes.'}</span>
                 </>
               )}
               {publishSaid && (
                 <>
-                  <strong>{publishSaid.title}</strong>
+                  <strong>{publishSaid.title}</strong>{' '}
                   <span>{publishSaid.hint}</span>
                 </>
               )}
             </span>
             {/* Outside the announcements, which would otherwise come page by page: read when the banner is read. */}
             {busy && said?.count && <span className="export-progress-count">{said.count}</span>}
-            {publishSaid?.count && <span className="export-progress-count">{publishSaid.count}</span>}
+            {publishSaid?.count && tab !== 'publish' && <span className="export-progress-count">{publishSaid.count}</span>}
           </span>
         </div>
         {/* What stops the website, or should be seen to before it goes out, whichever way it goes: shared by both tabs. A
@@ -2002,7 +2030,6 @@ export function ExportModal() {
               </div>
             </div>
           )}
-          {!targetFirst && afterTarget}
           </div>
         )}
         <Tabs<PublishTab>

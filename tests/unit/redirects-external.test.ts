@@ -69,8 +69,8 @@ describe('external redirect destinations', () => {
     expect(resolveRedirects(s).live.map((r) => [r.from, r.to, r.page, r.entry])).toEqual([['/shop/', 'https://shop.example.com/', undefined, undefined]]);
     expect(validateState(s).filter((d) => d.code.startsWith('REDIRECT_'))).toEqual([]);
     expect(generateHostRedirects(s)).toContain('/shop/ https://shop.example.com/ 301\n/shop https://shop.example.com/ 301');
-    expect(generateHostRedirects(run(s, { type: 'site.update', redirectHost: 'netlify' }))).toContain('/shop/ https://shop.example.com/ 301!');
-    const vercel = JSON.parse(generateVercelConfig(run(s, { type: 'site.update', redirectHost: 'vercel' }))!);
+    expect(generateHostRedirects(s)).toContain('/shop/ https://shop.example.com/ 301!');
+    const vercel = JSON.parse(generateVercelConfig(s)!);
     expect(vercel.redirects).toContainEqual({
       source: '/shop/',
       destination: 'https://shop.example.com/',

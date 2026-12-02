@@ -20,7 +20,7 @@ import { api, getState, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
 import { Spinner } from '../components/ui';
 import { HostSignUp } from '../components/HostPlan';
-import { confirmDisconnect, HostAccounts, useHostAccount } from '../components/HostAccounts';
+import { cancelAdding, confirmDisconnect, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import { connectionMethodText, disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import { Disclosure } from '../components/Disclosure';
 import { HeadMark, HostHead, HostLink, HostProblem, HostTokenForm, HostVerified } from './HostPanelParts';
@@ -119,6 +119,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const [refusedHere, setRefusedHere] = useState(false);
   // A new token for the account Cloudflare refused for a publish, in place of the saved one (#3073).
   const [replacing, setReplacing] = useState(false);
+  /** What the last token tried for another account said, until it is added or called off (#3082). */
+  const addSaid = useRef<string | null>(null);
   const fail = (r: unknown, fallback: string) => {
     setProblem(said(r, fallback));
     setRefusedHere((r as { code?: unknown } | null)?.code === 'auth-rejected');
@@ -411,8 +413,11 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     const token = field.value.trim();
     // The token is never kept here, sent or not.
     field.value = '';
+    // What a token tried for another account says (#3082): Cancel takes it away with the form.
+    const adding = who.adding && !replacing;
+    const say = (message: string) => (adding && (addSaid.current = message), message);
     if (!token) {
-      setProblem('Paste the API token you made in Cloudflare, then test it.');
+      setProblem(say('Paste the API token you made in Cloudflare, then test it.'));
       return;
     }
     const n = ++acts.current;
@@ -427,15 +432,16 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       if (r.ok) kept(r);
       if (n !== acts.current) return;
       if (!r.ok) {
-        fail(r, 'Cloudflare could not be connected.');
+        fail(r, say(said(r, 'Cloudflare could not be connected.')));
         wantFocus.current = true;
       } else {
+        addSaid.current = null;
         read = accept(r);
         setVerified('The token works.');
         wantFocus.current = true;
       }
     } catch {
-      if (n === acts.current) setProblem('Cloudflare could not be connected.');
+      if (n === acts.current) setProblem(say('Cloudflare could not be connected.'));
     } finally {
       if (n === acts.current) setBusy((b) => (b === 'connect' ? null : b));
     }
@@ -684,6 +690,16 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     to?.focus();
   });
 
+  // Another account no longer added (#3082): its form closes, and focus goes back to what opened it. What its token's
+  // test said goes with it, unless something since said otherwise (a read of the account still shown, say).
+  const stopAdding = () => {
+    const mine = addSaid.current;
+    addSaid.current = null;
+    if (mine !== null) (setProblem((p) => (p === mine ? '' : p)), setRefusedHere(false));
+    setTokenFirst(false);
+    cancelAdding(who, root.current);
+  };
+
   return (
     <div className="host-panel" data-testid="host-panel-cloudflare" ref={root}>
       <HostHead
@@ -701,7 +717,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           )
         }
       >
-        {connected && (
+        {connected && !who.adding && (
           <button type="button" className="btn btn-ghost" aria-disabled={!canDisconnect || undefined} onClick={() => void disconnect()}>
             {disconnectLabel(method)}
           </button>
@@ -709,8 +725,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       </HostHead>
 
       {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
-      {connected && who.adding && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} />}
-      {(!connected || who.adding) && signIn && <HostSignIn provider="cloudflare" disabled={anyBusy} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), (focusToken.current = true))} />}
+      {connected && who.adding && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} headingId={`${id}-connect`} />}
+      {(!connected || who.adding) && signIn && <HostSignIn provider="cloudflare" disabled={anyBusy} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), (focusToken.current = true))} onCancel={who.adding ? stopAdding : undefined} />}
       {!connected || who.adding || replacing ? (
         signIn && !tokenFirst && !replacing ? null : (
         <HostTokenForm
@@ -718,7 +734,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           hintId={`${id}-token-hint`}
           labelledBy={`${id}-connect`}
           label="API token"
-          intro={replacing ? 'Paste a new API token from Cloudflare to test it and use it in place of the saved one.' : who.adding ? 'Paste an API token from the other Cloudflare account.' : signIn ? 'Or connect with an API token instead, in three steps.' : 'Connect your Cloudflare account in three steps. A token lets SiteOrigin Builder publish there for you.'}
+          intro={replacing ? 'Paste a new API token from Cloudflare to test it and use it in place of the saved one.' : who.adding ? undefined : signIn ? 'Or connect with an API token instead, in three steps.' : 'Connect your Cloudflare account in three steps. A token lets SiteOrigin Builder publish there for you.'}
           more={
             <Disclosure className="host-panel-more" summary="Which permissions it needs">
               <p className="host-panel-text">
@@ -734,11 +750,14 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           input={<input ref={tokenRef} id={`${id}-token`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the token here" readOnly={!!busy || signingIn} aria-invalid={(!!problem && !connected) || undefined} aria-describedby={[...(problem ? [`${id}-problem`] : []), `${id}-token-hint`].join(' ')} />}
           testing={busy === 'connect'}
           submitDisabled={anyBusy || signingIn}
-          secondary={signIn && !tokenFirst}
+          secondary={signIn && !tokenFirst && !replacing}
           problem={problem ? <HostProblem id={`${id}-problem`} testId="cloudflare-problem">{problem}</HostProblem> : null}
-          {...(who.adding || replacing
-            ? { links: <HostLink url={CLOUDFLARE_TOKEN_TEMPLATE_URL}>Create an API token in Cloudflare</HostLink> }
-            : { account: <HostSignUp provider="cloudflare" />, token: <HostLink url={CLOUDFLARE_TOKEN_TEMPLATE_URL}>Create an API token in Cloudflare</HostLink>, tokenNote: 'It opens with the permissions it needs filled in. Create it, then copy the token Cloudflare shows.' })}
+          token={<HostLink url={CLOUDFLARE_TOKEN_TEMPLATE_URL}>Create an API token in Cloudflare</HostLink>}
+          tokenNote="It opens with the permissions it needs filled in. Create it, then copy the token Cloudflare shows."
+          // Another account added, or a refused token replaced: two steps, as there is an account already (#3082).
+          account={who.adding || replacing ? undefined : <HostSignUp provider="cloudflare" />}
+          onCancel={who.adding && !replacing ? stopAdding : undefined}
+          cancelDisabled={anyBusy || signingIn}
           onSubmit={(e) => void connect(e)}
         />
         )
@@ -901,7 +920,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           )}
         </>
       )}
-      {connected && !asking && !who.adding && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} />}
+      {/* A refused token being replaced is that account's: no other is added meanwhile. */}
+      {connected && !replacing && !asking && !who.adding && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} />}
       {warning && <HostProblem testId="cloudflare-sign-out-warning">{warning}</HostProblem>}
       <span className="host-panel-status" role="status">
         {busy && (

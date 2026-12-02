@@ -784,6 +784,23 @@ export interface InstanceNode extends NodeBase {
    * shared/collection-rows.ts), and the manual items kept in `props` wait unused until the list is disconnected.
    */
   listSources?: Record<string, ListConnection>;
+  /**
+   * For a contact form: the questions whose answers are a collection's entries, by the question's row ID in the
+   * form's own `fields` (see shared/form-choice-sources.ts). Each such question offers the choices its connection
+   * finds each time the site is generated; the choices kept in its `options` wait unused until it is disconnected.
+   */
+  choiceSources?: Record<string, ChoiceConnection>;
+}
+
+/**
+ * Where a form question's answers come from (#3183): one choice for each entry `query` finds, labelled with the entry's
+ * `labelField` (`title`, `field.<name>`...) and sent as that label, followed by `extras`, the question's own choices
+ * ("Help me choose"), which keep the values they are sent as.
+ */
+export interface ChoiceConnection {
+  query: CollectionQuery;
+  labelField: string;
+  extras?: ChoiceOption[];
 }
 
 /**
@@ -1275,12 +1292,6 @@ export interface SiteDoc {
    */
   droppedAddresses?: Array<{ from: string; pageId: string } | { from: string; entryId: string }>;
   /**
-   * The host the website is published on, for the HTTP 301 rules written beside each old address's page
-   * (src/generator/host-redirects.ts): `netlify` forces its `_redirects` rules past those pages, `vercel` adds a
-   * `vercel.json`. Absent: `_redirects` as Cloudflare Pages reads it.
-   */
-  redirectHost?: RedirectHost;
-  /**
    * How the website is built and deployed (src/shared/deploy-target.ts): `static` or absent, a static website of
    * prerendered pages any static host serves; `node`, a Node.js server (SvelteKit's adapter-node) that also answers the
    * project's own API endpoints (`src/routes/**\/+server.js` or `.ts`) when visitors ask, while its pages stay
@@ -1496,8 +1507,11 @@ export type SiteRedirect = { from: string; custom?: true; temporary?: true; arch
   | { to: string; pageId?: never; entryId?: never }
 );
 
-/** Where the website is published, as its redirect rules are written for it (see SiteDoc.redirectHost). */
-export type RedirectHost = 'cloudflare' | 'netlify' | 'vercel' | 'apache';
+/**
+ * A host that serves a static website from rule files of its own, which the website carries for each (#3101): how it
+ * caches the website's files is read from its own (src/main/cache-policy.ts).
+ */
+export type StaticHost = 'cloudflare' | 'netlify' | 'vercel' | 'apache';
 
 /** How the website is built and deployed (see SiteDoc.deployTarget). */
 export type DeployTarget = 'static' | 'node';
@@ -1613,6 +1627,11 @@ export interface ProjectManifest {
    * …"): Project health still knows that text as the starter's after the site is renamed.
    */
   starterSiteName?: string;
+  /**
+   * The pages the starter made besides Home, by ID, each with what it was as the starter made it (see starterPageMark):
+   * while a page is still exactly that, a WordPress import may put a page with the same address in its place (#3097).
+   */
+  starterPages?: Record<string, string>;
   /**
    * The `name` SiteOrigin Builder gave package.json and its lockfile when it made the project (#2755). While
    * package.json still has it, an editable export renames the package after the site as it is called then; a name of
@@ -2095,6 +2114,18 @@ export interface CollectionDoc {
    * design's loops over the page's entries.
    */
   browse?: CollectionBrowse;
+  /**
+   * The field its index and term archives list its published entries by, and which way (see shared/archive-sort.ts):
+   * the title, publishedAt, or field.<name> of a text, number or date field. Absent: the collection's own order
+   * (`entryOrder` when set, otherwise newest first). Holds whichever layout the index shows. Archives only.
+   */
+  archiveSort?: ArchiveSort;
+}
+
+/** How a collection's index and term archives order its entries: by one field, ascending or descending. */
+export interface ArchiveSort {
+  field: string;
+  direction: 'asc' | 'desc';
 }
 
 /**

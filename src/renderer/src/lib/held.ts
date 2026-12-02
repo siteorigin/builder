@@ -75,7 +75,7 @@ const PAGE_FIELDS: Record<string, string[]> = {
   updatedAt: ['updatedAt'],
   language: ['language']
 };
-const SITE_FIELDS = ['name', 'language', 'direction', 'description', 'baseUrl', 'favicon', 'socialImage', 'notFoundSearch', 'notFoundLinks', 'noindex', 'visibility', 'llmsTxt', 'llmsFull', 'markdownMirrors', 'llmsSummary', 'webmcp', 'languageSelector', 'redirectHost', 'deployTarget', 'headerMenuOrder', 'languageSwitcher', 'headCode', 'globalCss'];
+const SITE_FIELDS = ['name', 'language', 'direction', 'description', 'baseUrl', 'favicon', 'socialImage', 'notFoundSearch', 'notFoundLinks', 'noindex', 'visibility', 'llmsTxt', 'llmsFull', 'markdownMirrors', 'llmsSummary', 'webmcp', 'languageSelector', 'deployTarget', 'headerMenuOrder', 'languageSwitcher', 'headCode', 'globalCss'];
 
 /** The author's wording for these pieces of visitor text in a language: the one piece's text, or each piece's. */
 function visitorTextRead(state: ProjectState, language: string, keys: string[]): unknown {

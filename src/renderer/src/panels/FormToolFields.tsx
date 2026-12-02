@@ -1,6 +1,7 @@
 import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { toolOverrides, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX } from '@shared/webmcp';
 import { formUnsendable } from '@shared/form-contract';
+import { withChoiceSources } from '@shared/form-choice-sources';
 import { declaresFormTool, defaultFormTool, formToolBase, formToolDescription } from '@generator/webmcp';
 import { forLabel, refTo } from '../lib/edit-label';
 import { applyOps } from '../store';
@@ -20,7 +21,9 @@ export function FormToolFields({ state, owner, node, def }: { state: ProjectStat
   // What agents are told today, as the generator writes it (a form inside a design adds its own ID to the name).
   const name = formToolBase(node, def);
   // The form declares its tool only while it can send (see adaptFormSource).
-  const unsendable = unchanged ? formUnsendable(def, node.props, state.site) : undefined;
+  // A question offering a collection's entries is judged by what it offers now.
+  const props = node.choiceSources ? { ...node.props, fields: withChoiceSources(state, def, node, 'fields', Object.hasOwn(node.props, 'fields') ? node.props.fields : def.properties.fields?.default) } : node.props;
+  const unsendable = unchanged ? formUnsendable(def, props, state.site) : undefined;
   const status = !unchanged
     ? 'This form’s code is not the theme’s form as Builder knows it (an edited copy, or one from the earliest versions), so it declares no tool.'
     : unsendable

@@ -82,6 +82,7 @@ const BRIDGE = `
     hostingPublish: (...a) => answer('publish', a, () => window.__published ?? ({ ok: false, code: 'failed', message: 'Not now.', warnings: [] })),
     hostingProductionUrl: async () => ({ ok: true, url: 'https://harbour-lane.vercel.app/' }),
     staticExportEndpoints: async () => ({ ok: true, routes: [] }),
+    publicEnv: async () => ({ ok: true, variables: [] }),
     reviewEditions: async () => [],
     // Git, the destination beside the hosts, reads its connection and author as the dialog opens: none here.
     gitRemoteStatus: async () => ({ ok: true, remote: null }),
@@ -369,9 +370,26 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await card().getByLabel('Access token').count()).toBe(0);
     await button('Paste a token for another account').click();
     expect(await card().getByTestId('host-account-signin').innerText()).toBe('Signing in through the browser uses the account the browser is already signed in to at Vercel. To connect another account, sign out of Vercel in the browser first, or paste an API token for it.');
-    expect(await card().innerText()).toContain('ada stays connected.');
-    await card().getByLabel('Access token').fill(TOKEN);
-    await card().getByLabel('Access token').press('Enter');
+    // One heading, the token made before it is pasted, and Cancel beside Test and connect (#3082).
+    expect(await card().locator('.host-accounts-heading').innerText()).toBe('Add another Vercel account');
+    expect(await card().innerText()).not.toMatch(/the other account|stays connected/i);
+    const steps = card().getByRole('list', { name: 'Add another Vercel account', exact: true }).locator(':scope > li');
+    expect(await steps.count()).toBe(2);
+    expect(await steps.nth(0).getByRole('button', { name: /Create a token in Vercel/ }).count()).toBe(1);
+    expect(await steps.nth(1).getByLabel('Access token', { exact: true }).count()).toBe(1);
+    expect(await card().locator('.host-panel-row > button').allInnerTexts()).toEqual(['Test and connect', 'Cancel']);
+    // Cancelled: closed, with nothing typed kept or said of it, and focus back on what opened it.
+    await button('Test and connect').click();
+    await expect.poll(() => card().getByRole('alert').count()).toBe(1);
+    await card().getByLabel('Access token', { exact: true }).fill('typed-then-cancelled');
+    await card().locator('.host-panel-row').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect.poll(() => card().getByLabel('Access token', { exact: true }).count()).toBe(0);
+    await expect.poll(() => page.evaluate('document.activeElement?.dataset.testid')).toBe('host-account-add');
+    expect(await card().getByRole('alert').count()).toBe(0);
+    await button('Paste a token for another account').click();
+    expect(await card().getByLabel('Access token', { exact: true }).inputValue()).toBe('');
+    await card().getByLabel('Access token', { exact: true }).fill(TOKEN);
+    await card().getByLabel('Access token', { exact: true }).press('Enter');
     // Another account, never in place of the first: no connection is named to be replaced.
     expect(await calls('connect')).toEqual([['vercel', TOKEN]]);
     await expect.poll(() => accountPicker().locator('option').allInnerTexts()).toEqual(['ada', 'Client Co']);
@@ -411,7 +429,12 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await button('Try again').count()).toBe(1);
     // A new token takes the refused one's place, for the same account: nothing of the refusal is left.
     await button('Replace token').click();
-    await card().getByLabel('Access token').fill(TOKEN);
+    // Two steps (#3082): the token is made, then pasted; no other account is added meanwhile.
+    expect(await card().locator('.host-steps > li').nth(0).getByRole('button', { name: /Create a token in Vercel/ }).count()).toBe(1);
+    expect(await card().locator('.host-steps > li').nth(1).getByLabel('Access token', { exact: true }).count()).toBe(1);
+    expect(await card().locator('.host-steps > li').count()).toBe(2);
+    expect(await card().getByTestId('host-account-add').count()).toBe(0);
+    await card().getByLabel('Access token', { exact: true }).fill(TOKEN);
     await button('Test and connect').click();
     await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
     expect((await calls('connect')).at(-1)).toEqual(['vercel', TOKEN, 'hc_0e0123456789abcdef012345']);

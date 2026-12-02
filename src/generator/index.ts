@@ -92,7 +92,7 @@ import { resolveAssetIcon } from '@shared/asset-icons';
 import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, SHELL_LANGUAGE_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { isFileAddress, routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
 import { encodedSuffix, isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
-import { generateHostHeaders, generateHostRedirects, generateHtaccess, generateServerHeaders, redirectHost, generateVercelConfig, routeHeaders, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, HTACCESS_FILE, NOJEKYLL_FILE, SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
+import { generateHostHeaders, generateHostRedirects, generateHtaccess, generateServerHeaders, generateVercelConfig, routeHeaders, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, HTACCESS_FILE, NOJEKYLL_FILE, SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
 import { sha256Hex } from '@shared/sha256';
 import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, NOT_FOUND_ROUTE, notFoundEnglish, notFoundLinkLabel, notFoundLinks, notFoundSearch } from '@shared/not-found';
 import { pickImagesField } from '@shared/image-lists';
@@ -113,6 +113,7 @@ import { effectiveItem } from '@shared/page-teasers';
 import { propBindingSchema } from '@shared/bindings';
 import { isCalendarDate } from '@shared/dates';
 import { NO_QUERY, codeEntryQueries, entryQuery, entryQueryKey, feedLimit, feedRowFields, feedRows, type EntryQuery } from '@shared/entry-feed';
+import { withChoiceSources } from '@shared/form-choice-sources';
 import { entryRoute, findEntry, isDraftEntry, isEntryPath, orderedEntries, siteEntries, type SiteEntry } from '@shared/collections';
 import { listEmptyMessage } from '@shared/collection-rows';
 import { entryNeighbours, materializeTemplate } from './entry-template';
@@ -658,7 +659,8 @@ export function resolveInstanceProps(def: ComponentDefinition, node: InstanceNod
   for (const [name, schema] of Object.entries(def.properties)) {
     // A list connected to a collection shows the entries it finds (see ./collection-loops), not its own items.
     const connected = connectedListItems(ctx.state, def, node, name, ctx);
-    const raw = connected ?? (Object.hasOwn(node.props, name) ? node.props[name] : schema.default);
+    // A form's questions connected to a collection offer its entries (see shared/form-choice-sources.ts).
+    const raw = connected ?? withChoiceSources(ctx.state, def, node, name, Object.hasOwn(node.props, name) ? node.props[name] : schema.default);
     out[name] = resolveValue(connected ? ownItems(schema) : schema, raw, rctx, query);
   }
   return out;
@@ -4014,7 +4016,8 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   /** The empty-state messages of its connected lists that show no entry, each with when it shows, if not always. */
   const empties: Array<{ text: string; when?: string }> = [];
   for (const [propName, schema] of Object.entries(def.properties).sort(([a], [b]) => a.localeCompare(b))) {
-    const raw = Object.hasOwn(node.props, propName) ? node.props[propName] : schema.default;
+    // A form's questions connected to a collection offer the entries it has as the site is written, as plain choices.
+    const raw = withChoiceSources(ctx.state, def, node, propName, Object.hasOwn(node.props, propName) ? node.props[propName] : schema.default);
     const rctx = code ? { ...ctx.rctx, forCode: true } : ctx.rctx;
     // A computed list is never bound or stored: on a page it is worked out for that page, and inside a design (which
     // every page shares) it takes the rows the page handed down (`so_pages`).
@@ -7326,15 +7329,15 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   if (fontLicenses) files.set(FONT_LICENSES_FILE, fontLicenses);
   const sitemap = file('sitemap.xml', (s) => generateSitemap(s) ?? '');
   if (sitemap) files.set('static/sitemap.xml', sitemap);
-  // The same old addresses as HTTP 301 rules the website's host reads, ahead of their pages (see ./host-redirects).
+  // The same old addresses as HTTP 301 rules every host reads, ahead of their pages: Cloudflare Pages' and Netlify's
+  // here, Vercel's and Apache's below (see ./host-redirects).
   const hostRedirects = file('_redirects', (s) => generateHostRedirects(s) ?? '');
   if (hostRedirects) files.set(HOST_REDIRECTS_FILE, hostRedirects);
   // How long browsers and the host's CDN keep the built files named by their contents (see ./host-redirects).
   // A Node.js server reads no host's rules, and caches its hashed files itself (shared/deploy-target.ts).
   // And GitHub Pages publishes those files and _app/ only with Jekyll turned off (see ./host-redirects).
-  // Apache reads no _headers, and would serve it as a public file (see ./host-redirects).
   if (!runsOnNode(state.site)) {
-    if (redirectHost(state.site) !== 'apache') files.set(HOST_HEADERS_FILE, file('_headers', generateHostHeaders));
+    files.set(HOST_HEADERS_FILE, file('_headers', generateHostHeaders));
     files.set(NOJEKYLL_FILE, '');
   }
   // A site with a server: the headers of the files its host serves as they are, at the project's top, where the
@@ -7342,7 +7345,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   else files.set(SERVER_HEADERS_FILE, file('server-headers', generateServerHeaders));
   const vercelConfig = file('vercel.json', (s) => generateVercelConfig(s) ?? '');
   if (vercelConfig) files.set(VERCEL_CONFIG_FILE, vercelConfig);
-  // Apache's and LiteSpeed's: the same rules and the not-found page, only while the site names that host (see ./host-redirects).
+  // Apache's and LiteSpeed's: the same rules and the not-found page (see ./host-redirects).
   const htaccess = file('.htaccess', (s) => generateHtaccess(s) ?? '');
   if (htaccess) files.set(HTACCESS_FILE, htaccess);
   // The RSS feed of the published posts, once the site has a public URL to give their full addresses (see ./rss).

@@ -104,6 +104,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       notes: p.notes
     })),
     ...(plan.frontPage ? { frontPage: plan.frontPage } : {}),
+    ...(plan.starterPages ? { starterPages: plan.starterPages } : {}),
     pageAddresses: pageAddresses(plan),
     existing,
     pictures: pictures(skip),

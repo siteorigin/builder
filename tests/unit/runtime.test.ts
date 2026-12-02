@@ -87,6 +87,19 @@ describe('production build worker', () => {
     await after;
   });
 
+  it('builds a static website with the public variables it is given, and nothing else of them (#3041)', async () => {
+    const p = buildProject('/project', undefined, { publicEnv: { PUBLIC_MAP_KEY: 'pk_123', PUBLIC_EMPTY: '', CRM_KEY: 'sk_live', public_lower: 'x', PUBLIC_: 'y', NODE_ENV: 'development', PUBLIC_BAD: 5 as unknown as string } });
+    expect(forked[0].env).toMatchObject({ PUBLIC_MAP_KEY: 'pk_123', PUBLIC_EMPTY: '', NODE_ENV: 'production' });
+    for (const name of ['CRM_KEY', 'public_lower', 'PUBLIC_', 'PUBLIC_BAD']) expect(forked[0].env, name).not.toHaveProperty(name);
+    workers[0].emit('message', { type: 'built', ok: true, logs: [] });
+    await p;
+    // The next build has none of them.
+    const next = buildProject('/project');
+    expect(forked[1].env).not.toHaveProperty('PUBLIC_MAP_KEY');
+    workers[1].emit('message', { type: 'built', ok: true, logs: [] });
+    await next;
+  });
+
   it('builds with none of the variables a host sets, whatever the app was started with (#2661)', async () => {
     const markers = ['VERCEL', 'NETLIFY', 'CF_PAGES', 'WORKERS_CI', 'SITEORIGIN_ADAPTER'];
     for (const name of markers) vi.stubEnv(name, '1');

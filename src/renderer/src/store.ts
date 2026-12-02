@@ -21,7 +21,6 @@ import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, 
 import { draftCount, HELD_DRAFT, refusedDraftCount, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
 import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, sameValue, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
-import { applyOperations } from '@engine/apply';
 import type { RevealedItem, TypedText } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
@@ -29,6 +28,7 @@ import type { LayerSet } from './lib/layer-set';
 import { slotTargetHolds, type SlotTarget } from './lib/slot-target';
 import { leaveField } from './lib/leave-field';
 import type { PostRef } from './lib/posts';
+import { asksForPanel, focusWritingShown, focusWritingTarget, type FocusWriting } from './lib/focus-writing';
 import type { ContentRequest, ContentReturn } from './lib/entry-source';
 import { perfCount, perfMark, perfOn, perfSelector } from './lib/perf';
 import type { HostingRunView } from './lib/hosting-run';
@@ -425,6 +425,11 @@ export interface State {
   /** Whether the AI column at the window's right edge is shown (#2895). Never together with the dock (oneRightPanel). */
   aiOpen: boolean;
   /**
+   * Focus writing mode (#3028), entered for this article in this opening: the rails and the side panels are out of sight
+   * while the writer shows it (lib/focus-writing). Never saved, and never a change to the panels themselves.
+   */
+  focusWriting: FocusWriting | null;
+  /**
    * The dock was put away for the SEO view or the post writer (#2899), which have nothing for it to inspect: leaving
    * them brings it back, on the tab it showed. The author showing or hiding it inside them makes it theirs again.
    */
@@ -734,6 +739,7 @@ const live = create<State>((set) => ({
   previewIssue: null,
   dockOpen: true,
   aiOpen: false,
+  focusWriting: null,
   dockSteppedAside: false,
   leftWidth: PANEL_DEFAULTS.left,
   rightWidth: PANEL_DEFAULTS.right,
@@ -1000,10 +1006,31 @@ function withWorkspace<T extends Partial<State>>(p: T): T {
 /** The list showing the held workspace's own, else Pages: what showing the sidebar again opens on. */
 export const sidebarList = (s: Pick<State, 'workspace'>): LeftTab => s.workspace ?? 'pages';
 
-/** Shows or hides the sidebar. Inside a workspace, it shows that workspace's own list, and the workspace stays. */
+/**
+ * Shows or hides the sidebar. Inside a workspace, it shows that workspace's own list, and the workspace stays. In focus
+ * writing mode the sidebar is out of sight, so it shows (and the mode ends).
+ */
 export function toggleSidebar() {
   const s = getState();
-  setState({ leftTab: s.leftTab ? null : sidebarList(s) });
+  setState({ leftTab: s.leftTab && !focusWritingShown(s) ? null : (s.leftTab ?? sidebarList(s)) });
+}
+
+/** Shows or hides the right panel; in focus writing mode it is out of sight, so it shows (and the mode ends). */
+export function toggleRightPanel() {
+  const s = getState();
+  setState({ dockOpen: focusWritingShown(s) || !s.dockOpen });
+}
+
+/** Enters focus writing mode for the article the writer shows, or leaves it (#3028). Returns whether it is on now. */
+export function toggleFocusWriting(): boolean {
+  const s = getState();
+  if (focusWritingShown(s)) {
+    setState({ focusWriting: null });
+    return false;
+  }
+  const target = focusWritingTarget(s);
+  setState({ focusWriting: target });
+  return !!target;
 }
 
 /**
@@ -1088,6 +1115,9 @@ export const setState = (p: Partial<State>) => {
   // Kept for this update's subscribers, and given back to an outer update once a subscriber's own update is done.
   const outerAsked = aiAsked;
   aiAsked = 'aiOpen' in p;
+  // A panel the author asks for while focus writing mode hides them all ends the mode, so it shows (#3028). Not a move
+  // the window's room makes, nor a write that says what becomes of the mode itself.
+  if (before.focusWriting && !('focusWriting' in p) && !layoutDriven && asksForPanel(p)) p = { ...p, focusWriting: null };
   p = withWorkspace(p);
   // Content left: the way back to where a jump to it began, and what that jump asked of its list, go with it (#3018).
   if ('workspace' in p && p.workspace !== 'posts' && (before.contentReturn || before.contentRequest) && !('contentReturn' in p)) p = { ...p, contentReturn: null, contentRequest: null };
@@ -2022,6 +2052,17 @@ function recordOwnRevision(opening: string, revision: number): void {
   ownRevisions.set(opening, seen.slice(-OWN_REVISIONS));
 }
 
+type ApplyOperations = typeof import('@engine/apply').applyOperations;
+let applyEdits: ApplyOperations | null = null;
+
+/**
+ * The engine's editing, handed over by the editor when it loads (editor-entry.ts), so that Welcome's launch never
+ * evaluates the engine (#958) while an open project's saves can still be read back (savedFields).
+ */
+export function provideEditing(apply: ApplyOperations): void {
+  applyEdits = apply;
+}
+
 /** Whether every revision after `from`, up to and including `to`, is one of this window's own saves. */
 function ownSince(opening: string, from: number, to: number): boolean {
   const seen = ownRevisions.get(opening);
@@ -2042,8 +2083,10 @@ const sameFields = (current: unknown[], saved: unknown[] | null) => !!saved && s
 function savedFields(field: string, revision: number, operations: EditOperation[]): unknown[] | null {
   const save = lastTypedSave;
   if (!save || save.field !== field || save.revision !== revision) return null;
+  // The engine comes with the editor (editor-entry.ts), which a save from an open project has loaded.
+  if (!applyEdits) return null;
   try {
-    const reads = readFields(applyOperations(save.from, save.operations).state, operations);
+    const reads = readFields(applyEdits(save.from, save.operations).state, operations);
     return reads && reads.every((r) => r.found) ? reads.map((r) => (r.found ? r.value : undefined)) : null;
   } catch {
     return null;
@@ -2493,6 +2536,12 @@ export async function updateRenameLabels(offer: RenameOffer, picked: ReadonlyArr
     done({ ok: true });
   }
 }
+
+// Focus writing mode ends once the writer no longer shows its article: a post's preview, a page, the SEO view, Site
+// settings, another article, the article deleted, the project closed (#3028). Entering the writer again starts without it.
+useStore.subscribe((s) => {
+  if (s.focusWriting && !focusWritingShown(s)) setState({ focusWriting: null });
+});
 
 // Leaving the page editor (for Site settings, say) puts a rename's offer away, and leaving any workspace puts away a
 // refusal said about a choice made there (#3107).

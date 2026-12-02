@@ -12,9 +12,9 @@ import { tsPlugin } from '@sveltejs/acorn-typescript';
 import { parse } from 'svelte/compiler';
 import { endpointAnswers, endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, type EndpointFile, type EndpointLanguage } from '@shared/endpoints';
 import { variablesRead } from '@shared/endpoint-reads';
-import { ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, MAX_ENV_NAMES, readEnvNames } from '@shared/endpoint-env';
+import { ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, isPublicEnvName, MAX_ENV_NAMES, readEnvNames } from '@shared/endpoint-env';
 import type { EndpointMediaType, EndpointSyntax, EndpointTestCheck, EndpointTestRequest, EndpointTestResult, EndpointToolHost, EndpointWriteResult, JsonKind } from '@agent/endpoint-tools';
-import { endpointHash, endpointInventory, endpointRefusal, listEndpoints, readEndpoint } from './endpoints';
+import { endpointHash, endpointInventory, endpointRefusal, listEndpoints, readEndpoint, routeTaken } from './endpoints';
 import { declarationsManaged, readEndpointEnvironment } from './endpoint-env';
 import { readRunFile } from './run-files';
 import { sendEndpointRequest } from '../runtime/endpoint-request';
@@ -22,7 +22,7 @@ import { sendEndpointRequest } from '../runtime/endpoint-request';
 /** The session the run holds, as the host writes through it. */
 export interface AgentEndpointSession {
   readonly dir: string;
-  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed?: () => boolean): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }>;
+  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed?: () => boolean, refused?: () => Promise<string | null>): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }>;
 }
 
 export interface AgentEndpointDeps {
@@ -57,10 +57,12 @@ export interface EndpointDiagnostic {
 
 /**
  * What the Endpoints editor marks in an endpoint's text as it is typed (#3050): the syntax error that stops it parsing,
- * or else each variable a static named import from `$app/env/private` reads that `declared` (the names the project
- * declares, when the panel manages its declarations; null when it does not, or they are not known) leaves out, which
- * SvelteKit refuses as it builds the endpoint. The text is parsed as a module of its own, by acorn (with TypeScript for
- * a `.ts` endpoint); nothing is run or resolved.
+ * or else each variable a static named import from `$app/env/private` or `$app/env/public` reads that `declared` (the
+ * names the project declares, when the panel manages its declarations; null when it does not, or they are not known)
+ * leaves out of that module, which SvelteKit refuses as it builds the endpoint: one never declared, or one declared in
+ * the other module (#3041), a name starting with PUBLIC_ being public and every other private; and, whoever declares
+ * them, a default import of either, which has none. The text is parsed as
+ * a module of its own, by acorn (with TypeScript for a `.ts` endpoint); nothing is run or resolved.
  */
 export function endpointDiagnostics(language: EndpointLanguage, text: string, declared: readonly string[] | null): EndpointDiagnostic[] {
   type Node = { type?: string; loc?: { start: { line: number; column: number } }; importKind?: string; source?: { value?: unknown }; specifiers?: Node[]; imported?: { name?: unknown; value?: unknown } };
@@ -73,16 +75,23 @@ export function endpointDiagnostics(language: EndpointLanguage, text: string, de
     const why = (e instanceof Error ? e.message : String(e)).split('\n')[0].replace(/\s*\(\d+:\d+\)$/, '');
     return [{ message: why || 'This code does not parse', line: typeof loc?.line === 'number' ? loc.line : 1, column: typeof loc?.column === 'number' ? loc.column : 0, severity: 'error' }];
   }
-  if (!declared) return [];
-  const known = new Set(declared);
+  const known = declared && new Set(declared);
   const found: EndpointDiagnostic[] = [];
   for (const n of body) {
-    if (n.type !== 'ImportDeclaration' || n.importKind === 'type' || n.source?.value !== '$app/env/private') continue;
+    const from = n.source?.value;
+    if (n.type !== 'ImportDeclaration' || n.importKind === 'type' || (from !== '$app/env/private' && from !== '$app/env/public')) continue;
+    const wantsPublic = from === '$app/env/public';
     for (const s of n.specifiers ?? []) {
-      if (s.type !== 'ImportSpecifier' || s.importKind === 'type' || !s.loc) continue;
-      const name = String(s.imported?.name ?? s.imported?.value ?? '');
-      if (!name || known.has(name)) continue;
-      found.push({ message: `${name} is not a declared environment variable, so the endpoint can’t read it: add it under Environment variables below, or check its spelling.`, line: s.loc.start.line, column: s.loc.start.column, severity: 'error' });
+      if ((s.type !== 'ImportSpecifier' && s.type !== 'ImportDefaultSpecifier') || s.importKind === 'type' || !s.loc) continue;
+      const name = s.type === 'ImportDefaultSpecifier' ? 'default' : String(s.imported?.name ?? s.imported?.value ?? '');
+      if (!name) continue;
+      const at = { line: s.loc.start.line, column: s.loc.start.column, severity: 'error' as const };
+      // Each variable is a named export of its own, whoever declares them: the module has no default one.
+      if (name === 'default') found.push({ message: `${from} has no default export: import each variable by its name, as in import { ${wantsPublic ? 'PUBLIC_MAP_KEY' : 'CRM_KEY'} } from '${from}'.`, ...at });
+      else if (!known) continue;
+      else if (!known.has(name)) found.push({ message: `${name} is not a declared environment variable, so the endpoint can’t read it: add it under Environment variables below, or check its spelling.`, ...at });
+      else if (isPublicEnvName(name) !== wantsPublic)
+        found.push({ message: wantsPublic ? `${name} is a private variable, which $app/env/public doesn’t have: import it from $app/env/private.` : `${name} is a public variable, which $app/env/private doesn’t have: import it from $app/env/public.`, ...at });
     }
   }
   return found;
@@ -248,16 +257,14 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       const file = endpointFileFor(route, language);
       const refused = await endpointRefusal(dir, file);
       if (refused) return { ok: false, message: refused };
-      try {
-        // One the route already has, in either language or in a group of its own, is the same route to SvelteKit.
-        const same = (await listEndpoints(dir)).find((e) => e.route === route);
-        if (same) return { ok: false, message: `${route} already has an endpoint: ${same.file}. Change it with update_endpoint.` };
-        for (const f of [file, endpointFileFor(route, language === 'ts' ? 'js' : 'ts')]) if ((await readRunFile(dir, f)) !== null) return { ok: false, message: `${route} already has an endpoint: ${f}.` };
-      } catch (e) {
-        return { ok: false, message: message(e) };
-      }
       if (signal.aborted) return canceled;
-      const w = await session.writeRunFiles(runId, [{ path: file, expected: null, next: text }], deps.stillAllowed);
+      // Checked where nothing else writes meanwhile, so an endpoint the panel makes at the same route as this one, or one
+      // SvelteKit cannot tell from it, is never made beside it.
+      const taken = async () => {
+        const no = await routeTaken(dir, route);
+        return no?.startsWith(`${route} already has an endpoint`) ? `${no} Change it with update_endpoint.` : no;
+      };
+      const w = await session.writeRunFiles(runId, [{ path: file, expected: null, next: text }], deps.stillAllowed, taken);
       if (!w.ok) return writeFailed(w);
       if (!existed.has(file)) existed.set(file, false);
       // One the run deleted and made again was there all along: changed, if anything.

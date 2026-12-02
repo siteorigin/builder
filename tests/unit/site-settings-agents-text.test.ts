@@ -65,15 +65,17 @@ describe('Site search', () => {
 });
 
 describe('AI agents', () => {
-  it('says in its closed heading how many of its features are on', () => {
+  it('says in its closed heading which of its features are on, or how many past two', () => {
     // A new project writes the page index and nothing else.
-    expect(agentsScope(site({}))).toBe('1 on');
+    expect(agentsScope(site({}))).toBe('Page index on');
+    expect(agentsScope(site({ llmsTxt: false, webmcp: true }))).toBe('WebMCP on');
+    expect(agentsScope(site({ markdownMirrors: true }))).toBe('Page index and Page copies on');
     expect(agentsScope(site({ llmsTxt: false }))).toBe('All off');
     expect(agentsScope(site({ llmsTxt: false, llmsFull: true, markdownMirrors: true, webmcp: true }))).toBe('3 on');
     expect(agentsScope(site({ llmsFull: true, markdownMirrors: true, webmcp: true }))).toBe('4 on');
     // Traditional search engines only leaves the page index off (#2249).
     expect(agentsScope(site({ crawlerPolicy: { preset: 'search-engines-only' } }))).toBe('All off');
-    expect(agentsScope(site({ crawlerPolicy: { preset: 'search-engines-only' }, llmsTxt: true }))).toBe('1 on');
+    expect(agentsScope(site({ crawlerPolicy: { preset: 'search-engines-only' }, llmsTxt: true }))).toBe('Page index on');
   });
 
   it('says when Crawlers keeps AI search and AI assistants out, with the page index off (#2249)', () => {

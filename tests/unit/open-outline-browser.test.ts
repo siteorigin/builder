@@ -275,7 +275,9 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     // The AI's outline, at the width saved for the right side, whichever section showed.
     const clicked = await outlineSizes();
     expect(await visible('.editor-skeleton .sk-ai')).toBe(true);
-    expect(clicked).toMatchObject({ side: 260, dock: 400 });
+    // The sidebar at its default gives way for a 640px canvas at 1280px (CANVAS_COMFORT), down to its 200px minimum; the
+    // right side's 400px was set by hand and is kept.
+    expect(clicked).toMatchObject({ side: 200, dock: 400 });
     expect(await so('layout')).toMatchObject({ rightWidth: 400 });
     await expect.poll(opens).toHaveLength(1);
     await answerOpen({ ok: true });
@@ -306,8 +308,9 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await so('set', { leftTab: null, dockOpen: true, leftWidth: 420, rightWidth: 560, viewport: 390, zoom: 1.25 });
     expect((await clickAndLook('Acme Bakery')).outline).toBe(true);
     const clicked = await outlineSizes();
-    // The default panels, and the 1280px desktop page at Fit, narrowed to the canvas between them and the two rails.
-    expect(clicked).toEqual({ side: 260, dock: 320, page: 1280 - 96 - 260 - 320 - 56 });
+    // The default panels, the sidebar narrowed from 260px to leave a 640px canvas (CANVAS_COMFORT), and the 1280px
+    // desktop page at Fit, narrowed to the canvas between them and the two rails.
+    expect(clicked).toEqual({ side: 1280 - 96 - 640 - 320, dock: 320, page: 640 - 56 });
     expect(await so('layout')).toEqual({ leftTab: 'pages', leftWidth: 260, rightWidth: 320, viewport: 1280, zoom: 'fit' });
     await expect.poll(opens).toHaveLength(1);
     await answerOpen({ ok: true });

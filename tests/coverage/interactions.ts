@@ -939,7 +939,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'layers',
     intent: 'Group elements in a Stack, Row or Grid, and ungroup them',
     start: 'Blank site, a section holding a heading, two buttons and a paragraph',
-    routes: ['key:g', 'item:WrapItems:Wrap* in *', 'item:WrapItems:Ungroup*', 'item:WrapItems:Ungroup'],
+    routes: ['key:g', 'item:Layers:Wrap in…', 'item:WrapItems:Wrap* in *', 'item:WrapItems:Ungroup*', 'item:WrapItems:Ungroup'],
     outcome: 'Two buttons are wrapped in a Row from their Layers menu as one change that one Undo takes back; the Row’s menu ungroups it as one change; Cmd/Ctrl+G and Shift+Cmd/Ctrl+G wrap and ungroup the heading once each',
     scenario: 'Blank starter · none',
     proof: [
@@ -1387,7 +1387,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Make a reusable component, blank or from a section on the page',
     start: 'Blank site, a section or heading selected in Layers',
-    routes: ['item:Layers:Create component…', 'item:Canvas:Create component…', 'item:Inspector:Create component…', 'command:newcomponent', 'panel:Insert › Create component'],
+    routes: ['item:Layers:Create component…', 'item:Canvas:Create component…', 'item:Inspector:Create component…', 'command:newcomponent', 'panel:Insert › Create component', 'item:Insert:Create component'],
     outcome: 'A blank component is made without Developer mode and opens its design, one Undo taking it back; a Section holding content becomes a component from its Layers row and a copy shows that content',
     scenario: 'Blank starter · none',
     proof: [
@@ -1513,7 +1513,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Use a component I made in another project, or send it as a file',
     start: 'Project A with a component, then project B',
-    routes: ['item:Insert:Save to personal library', 'item:Inspector:Save to personal library', 'item:Canvas:Save to personal library', 'item:Layers:Save to personal library', 'panel:Insert › Saved across projects', 'item:Insert:Insert here', 'item:Insert:Remove from library', 'item:Insert:Update in library', 'item:Insert:Export component…', 'item:Inspector:Export component…', 'item:Canvas:Export component…', 'item:Layers:Export component…', 'panel:Insert › Import component…'],
+    routes: ['item:Insert:Save to personal library', 'item:Inspector:Save to personal library', 'item:Canvas:Save to personal library', 'item:Layers:Save to personal library', 'panel:Insert › Saved across projects', 'item:Insert:Insert here', 'item:Insert:Remove from library', 'item:Insert:Update in library', 'item:Insert:Export component…', 'item:Inspector:Export component…', 'item:Canvas:Export component…', 'item:Layers:Export component…', 'panel:Insert › Import component…', 'item:Insert:Import component…'],
     outcome: 'Saved from project A, it shows under Saved across projects in B, where one click imports and places it as one change; saved code shows only in Developer mode and asks first; each saved row shows the picture taken when it was saved, can be renamed, exported as a file, or updated from the project it came from without inserting it; Remove from library leaves the copies; Export component… writes a file through the save chooser and Import component… brings one in without placing it',
     scenario: 'Blank starter · none',
     proof: [
@@ -1622,7 +1622,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'code',
     intent: 'Write a component in code',
     start: 'Blank site, Developer mode on, Insert showing',
-    routes: ['panel:Insert › New code component', 'dialog:Code component › Properties', 'dialog:Code component › Save'],
+    routes: ['panel:Insert › New code component', 'item:Insert:New code component', 'dialog:Code component › Properties', 'dialog:Code component › Save'],
     outcome: 'The properties tab edits the schema before creating; saved, the component is inserted and rendered; a keyboard author keeps the undo history; Undo removes the placement, then the component and its file',
     scenario: 'Blank starter · none',
     proof: [
@@ -2751,6 +2751,17 @@ export const INTERACTIONS: Interaction[] = [
     gaps: []
   },
   {
+    id: 'posts.change-date',
+    area: 'posts',
+    intent: 'Change an entry’s date from the list without opening it (#3031)',
+    start: 'A blog with posts, a post’s options open in Content',
+    routes: ['item:Posts:Change date…'],
+    outcome: 'The new date is saved as an entry.update of publishedAt alone, a published entry stays published and a draft a draft, the list re-sorts, the entry open in the writer keeps its text; a date that is no real day, a synced collection, an entry deleted meanwhile or a stored date changed since the dialog opened is refused, never overwriting the newer one',
+    scenario: 'unit fixtures · none',
+    proof: [{ test: 'tests/unit/post-change-date.test.ts', kind: 'unit' }],
+    gaps: [{ missing: 'Change date… in a post’s menu is never chosen by a browser test: its plan is proved, not the dialog', owner: 'posts' }]
+  },
+  {
     id: 'posts.publish',
     area: 'posts',
     intent: 'Publish a post, backdated if need be, and set how it shows in search and shared links',
@@ -2896,7 +2907,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Keep a collection of my own (team members, projects, products) with its own fields',
     start: 'A project open',
-    routes: ['tab:posts', 'item:Posts:<data>', 'item:Posts:Add a collection…', 'item:Posts:Collection settings…', 'item:CollectionSchemaDialog:<data>'],
+    routes: ['tab:posts', 'item:Posts:<data>', 'item:Posts:Collection settings…', 'item:CollectionSchemaDialog:<data>'],
     outcome: 'The engine creates a custom collection beside the blog with readable settings, refuses clashing IDs and addresses, and keeps pages off entry addresses',
     scenario: 'unit fixtures · none',
     proof: [

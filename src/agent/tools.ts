@@ -763,7 +763,8 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
               : t === 'page.update'
                 ? // A run limited to a page changes its own settings: a new route or translation reaches other pages.
                   // Marking a translation up to date is the author's word that it was checked (#2127).
-                  OPERATION_SCHEMAS[t].omit({ translationUpToDate: true, ...(only ? { route: true, linkTranslationTo: true } : {}) })
+                  // Only a posts import knows a page was live at its address on another website.
+                  OPERATION_SCHEMAS[t].omit({ translationUpToDate: true, liveAddress: true, ...(only ? { route: true, linkTranslationTo: true } : {}) })
               : t === 'node.setBinding'
                 ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
                 : OPERATION_SCHEMAS[t]
@@ -2581,6 +2582,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (ops.some((o) => o.type === 'page.create' && o.pageId !== undefined)) return toolError('INVALID_ARGUMENT', 'page.create does not take a pageId.');
       // Only a posts import knows a page was live at its address on another website.
       if (ops.some((o) => o.type === 'page.create' && o.liveAddress !== undefined)) return toolError('INVALID_ARGUMENT', 'page.create does not take a liveAddress.');
+      if (ops.some((o) => o.type === 'page.update' && o.liveAddress !== undefined)) return toolError('INVALID_ARGUMENT', 'page.update does not take a liveAddress.');
       // Node IDs too: the result of each node.insert names the node it made.
       if (ops.some((o) => o.type === 'node.insert' && o.newNodeId !== undefined)) return toolError('INVALID_ARGUMENT', 'node.insert does not take a newNodeId.');
       // So are new components' IDs: the result of each component.create names the component it made.

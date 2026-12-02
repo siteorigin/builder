@@ -1,6 +1,7 @@
 import { axesOf, selectedVariants } from '@shared/variants';
 import { collectionEntryType } from '@shared/entry-structured-data';
 import { storedBrowse } from '@shared/collection-browse';
+import { archiveSortOf } from '@shared/archive-sort';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { agentDiscovery, oneLine } from '@shared/llms';
 import { toolOverrides, webMcpOn } from '@shared/webmcp';
@@ -28,7 +29,6 @@ import { catalogueEntries, getTheme } from '@catalogue/index';
 import { hasCollections } from '@shared/entry-feed';
 import { collectionHasBody, collectionKind, hasArchivePages, hasDetailPages, inSiteFeed, isDraftEntry, isSyncedCollection, keptPublishedAddresses, pagesPrefix, siteEntries } from '@shared/collections';
 import { libraryFileAt, loopText, redirectRecord, VIA_SHOWN, redirectSourceProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
-import { redirectHost } from '@generator/host-redirects';
 import { MAX_RESULT_CHARS } from './result';
 import { archivePages } from '@shared/archives';
 import { teaserFields } from '@shared/page-teasers';
@@ -42,7 +42,7 @@ import { builtInLanguage } from '@shared/built-in-language';
 import { ownVisitorTextFor, resolveVisitorText, visitorTextLanguage, VISITOR_TEXT_KEYS, VISITOR_TEXT_LANGUAGES, type VisitorTextKey } from '@shared/visitor-text';
 import { normalizeRoute } from '@shared/routes';
 import { seoText, siteNoindex } from '@shared/seo';
-import { holdingMode, holdingNoindex, holdingText, passwordLeftToHost, passwordProtected, sitePassword } from '@shared/site-visibility';
+import { holdingMode, holdingNoindex, holdingText, passwordProtected, sitePassword } from '@shared/site-visibility';
 import { themeUpdateNote, themeUpdatesSummary } from './theme-update';
 import { codePartReach, type CodePartTexts } from './scope';
 import type { Diagnostic } from '@engine/validate';
@@ -257,8 +257,7 @@ const libraryHasImage = (state: ProjectState, id: unknown) => typeof id === 'str
 function siteSeoSummary(state: ProjectState) {
   // Counted as the redirects section lists them: a damaged one is no redirect.
   const redirects = (Array.isArray(state.site.redirects) ? state.site.redirects.filter((r) => redirectRecord(r)).length : 0) + keptPublishedAddresses(state).length;
-  const host = redirects || state.site.redirectHost !== undefined ? { redirectHost: redirectHost(state.site) } : {};
-  return { socialImageSet: libraryHasImage(state, state.site.socialImage), faviconSet: libraryHasImage(state, state.site.favicon), ...(redirects ? { redirectCount: redirects } : {}), ...host };
+  return { socialImageSet: libraryHasImage(state, state.site.socialImage), faviconSet: libraryHasImage(state, state.site.favicon), ...(redirects ? { redirectCount: redirects } : {}) };
 }
 
 /** The most old addresses one read of read_project's redirects section lists; the next read goes on from nextOffset. */
@@ -363,7 +362,6 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
   }
   const next = start + part.length;
   return {
-    redirectHost: redirectHost(state.site),
     count: rows.length,
     ...(start ? { offset: start } : {}),
     redirects: part,
@@ -513,11 +511,7 @@ export function projectSummary(state: ProjectState, revision: number) {
       ...(holdingMode(state.site) ? { visibility: holdingMode(state.site), holdingPage: { ...holdingText(state.site), hiddenFromSearchEngines: holdingNoindex(state.site) } } : {}),
       // Password protected (#2618): the whole website behind a password, its lock page's text, and whether the author
       // has set the password (never the password or its hash).
-      ...(passwordLeftToHost(state.site)
-        ? { visibility: 'password', passwordCheckedBy: 'the host: a static website’s files check no password, so the author turns on password protection there (Site visibility has the steps) or builds the site as a Node.js server' }
-        : passwordProtected(state.site)
-          ? { visibility: 'password', lockPage: holdingText(state.site), passwordSet: sitePassword(state.site) !== null }
-          : {}),
+      ...(passwordProtected(state.site) ? { visibility: 'password', lockPage: holdingText(state.site), passwordSet: sitePassword(state.site) !== null } : {}),
       // What the website offers AI agents beside its pages (site.update llmsTxt, llmsFull, markdownMirrors, llmsSummary, webmcp).
       ...agentDiscoverySummary(state.site),
       // Which search Site search runs, once it is not the site's own index (site.update search).
@@ -652,6 +646,8 @@ export function collectionsSummary(state: ProjectState) {
         taxonomies,
         // The ready-made layout its index takes, when chosen (define_collection's archivePreset replaces it whole).
         ...(hasArchivePages(s) && s?.archivePreset ? { archivePreset: s.archivePreset } : {}),
+        // The field its index lists entries by, when chosen (define_collection's archiveSort; null goes back to its own order).
+        ...(hasArchivePages(s) && s && archiveSortOf(s) ? { archiveSort: s.archiveSort } : {}),
         // What visitors can do on its index and in the listings that browse it (define_collection's browse replaces it
         // whole), and whether the index's own design keeps it from the index: one with no loop over the page's entries.
         ...(s && storedBrowse(s) ? { browse: storedBrowse(s), ...(s.archiveTemplate && !archiveLoopIds(s.archiveTemplate).length ? { browseOff: "the index's own design has no loop over the page's entries" } : {}) } : {})
@@ -761,6 +757,9 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.overrides) base.styleOverrides = n.overrides;
       if (n.itemOverrides) base.itemStyleOverrides = n.itemOverrides;
       if (n.appear) base.appear = n.appear;
+      // A contact form's questions whose choices are a collection's entries (instance.setChoiceSource), by question ID:
+      // their own options wait unused while connected.
+      if (n.choiceSources && typeof n.choiceSources === 'object' && Object.keys(n.choiceSources).length) base.choiceSources = n.choiceSources;
       // A contact form's own WebMCP tool name and description (node.setContent webmcpToolName / webmcpToolDescription).
       const tool = toolOverrides(n);
       if (tool.toolName || tool.toolDescription) base.webmcp = Object.fromEntries(Object.entries(tool).filter(([, v]) => v));

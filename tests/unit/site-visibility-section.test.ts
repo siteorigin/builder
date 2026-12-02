@@ -78,14 +78,14 @@ describe('Site visibility', () => {
     expect(html).toContain('Lock page');
     expect(html).toContain('data-testid="site-password"');
     expect(html).toMatch(/<input[^>]*type="password"[^>]*autoComplete="new-password"|<input[^>]*autocomplete="new-password"[^>]*type="password"|type="password"/);
-    expect(html).toContain('No password is set yet: the site can’t be exported until one is.');
+    expect(html).toContain('No password is set yet: the site can’t be published to Cloudflare, or exported for Cloudflare Pages, until one is.');
     expect(html).toContain('placeholder="This site is private"');
-    // A static site written for Cloudflare (the default) is told Pages checks the password, and what that costs (#2619).
+    // A static site is told Pages checks the password, and what that costs (#2619), and that anywhere else it is plain
+    // files the host has to protect (#2620, #3101).
     const note = (h: string) => h.match(/data-testid="site-password-note"[^>]*>([^<]*)</)?.[1];
-    expect(note(html)).toContain('Published to Cloudflare Pages, or exported and uploaded there, the website asks for the password before it sends any page or file');
+    expect(note(html)).toContain('Published to Cloudflare Pages, or exported for Cloudflare Pages and uploaded there, the website asks for the password before it sends any page or file');
     expect(note(html)).toContain('Cloudflare’s free 100,000 requests a day, shared with the account’s other Workers');
-    // One written for another host is told it can't check a password, in the words #2362 gives it.
-    expect(note(shown({ visibility: 'password', redirectHost: 'netlify' }))).toContain('A static website is plain files, so it can’t check a password on the host chosen under Redirects.');
+    expect(note(html)).toContain('Anywhere else a static website is plain files that check no password');
     const set = shown({ visibility: 'password', deployTarget: 'node', password: { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' } });
     expect(set).toContain('A password is set. Enter a new one to change it.');
     expect(set).not.toContain('AAAAAAAAAAAAAAAAAAAAAA');
@@ -125,25 +125,16 @@ describe('Site visibility', () => {
     expect(html(true)).toContain('data-testid="agents-site-hidden"');
   });
 
-  it('shows a static website written for another host the host’s steps for Vercel and Netlify, with no password or lock page (#2620)', () => {
+  it('shows a Password protected site its password, lock page and the host’s steps for Vercel and Netlify (#2620, #3101)', () => {
     const note = (html: string) => html.match(/data-testid="site-password-note"[^>]*>([^<]*)</)?.[1];
-    for (const redirectHost of ['vercel', 'netlify', 'apache'] as const) {
-      const html = shown({ visibility: 'password', redirectHost });
-      expect(note(html)).toBe('A static website is plain files, so it can’t check a password on the host chosen under Redirects. Turn on password protection at your host, publish to Cloudflare Pages from SiteOrigin Builder (or choose it under Redirects to export for it), or build the site as a Node.js server.');
-      expect(html).toContain('data-testid="password-host-vercel"');
-      expect(html).toContain('data-testid="password-host-netlify"');
-      expect(html).toContain('Standard Protection leaves the production address open');
-      expect(html).toContain('Vercel’s guide');
-      expect(html).toContain('Netlify’s guide');
-      expect(html).not.toContain('type="password"');
-      expect(html).not.toContain('id="site-holding-title"');
-      expect(html).not.toContain('lock page at every address');
+    for (const deployTarget of ['static', 'node'] as const) {
+      const html = shown({ visibility: 'password', deployTarget });
+      expect(html, deployTarget).toContain('type="password"');
+      expect(html, deployTarget).toContain('id="site-holding-title"');
+      expect(html, deployTarget).toContain('data-testid="password-host-vercel"');
+      expect(html, deployTarget).toContain('data-testid="password-host-netlify"');
+      expect(note(html), deployTarget).toContain('only the host’s own protection can check one');
     }
-    // A Node.js server keeps its password, with the steps for publishing it to Vercel or Netlify.
-    const full = shown({ visibility: 'password', redirectHost: 'netlify', deployTarget: 'node' });
-    expect(full).toContain('type="password"');
-    expect(full).toContain('data-testid="password-host-vercel"');
-    expect(full).toContain('data-testid="password-host-netlify"');
-    expect(note(full)).toContain('only the host’s own protection can check one');
+    expect(shown({ visibility: 'password', deployTarget: 'node' })).toContain('No password is set yet: the site can’t be exported until one is.');
   });
 });
