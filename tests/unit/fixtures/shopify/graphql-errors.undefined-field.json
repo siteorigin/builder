@@ -1,0 +1,23 @@
+{
+  "errors": [
+    {
+      "message": "Field 'nameX' doesn't exist on type 'Shop'",
+      "locations": [
+        {
+          "line": 1,
+          "column": 23
+        }
+      ],
+      "path": [
+        "query Broken",
+        "shop",
+        "nameX"
+      ],
+      "extensions": {
+        "code": "undefinedField",
+        "typeName": "Shop",
+        "fieldName": "nameX"
+      }
+    }
+  ]
+}

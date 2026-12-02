@@ -1,0 +1,108 @@
+{
+  "data": {
+    "products": {
+      "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": "fixture-cart-lines-end"
+      },
+      "nodes": [
+        {
+          "id": "gid://shopify/Product/4447",
+          "handle": "earth-clay-scented-candle",
+          "title": "Earth clay scented candle",
+          "vendor": "Amber & Aura",
+          "availableForSale": true,
+          "featuredImage": {
+            "id": "gid://shopify/ProductImage/10957",
+            "url": "https://cdn.shopify.com/s/files/1/0926/5994/1398/files/d0e845329e127b62faec12faf8ecd326.png?v=14946485",
+            "altText": "Earth Clay Scented Candle, 3/4 angle as default to show candle label and vessel shape elegantly, placed on matte neutral...",
+            "width": 768,
+            "height": 1344
+          },
+          "priceRange": {
+            "minVariantPrice": {
+              "amount": "32.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "33.6",
+              "currencyCode": "USD"
+            }
+          },
+          "compareAtPriceRange": {
+            "minVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            }
+          }
+        },
+        {
+          "id": "gid://shopify/Product/4448",
+          "handle": "artisan-night-lamp",
+          "title": "Artisan Night Lamp",
+          "vendor": "Amber & Aura",
+          "availableForSale": true,
+          "featuredImage": null,
+          "priceRange": {
+            "minVariantPrice": {
+              "amount": "75.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "78.75",
+              "currencyCode": "USD"
+            }
+          },
+          "compareAtPriceRange": {
+            "minVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            }
+          }
+        },
+        {
+          "id": "gid://shopify/Product/4449",
+          "handle": "handcrafted-ceramic-table-lamp",
+          "title": "Handcrafted Ceramic Table Lamp",
+          "vendor": "Amber & Aura",
+          "availableForSale": false,
+          "featuredImage": {
+            "id": "gid://shopify/ProductImage/10963",
+            "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/b94cea3fa768b1ed66a8acc722ebd934.png?v=13163828",
+            "altText": "A handcrafted ceramic table lamp, perfectly centered on a warm clay background. The lamp is illuminated with soft, with a...",
+            "width": 768,
+            "height": 1344
+          },
+          "priceRange": {
+            "minVariantPrice": {
+              "amount": "125.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "137.5",
+              "currencyCode": "USD"
+            }
+          },
+          "compareAtPriceRange": {
+            "minVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

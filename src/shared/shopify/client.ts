@@ -1,0 +1,178 @@
+/**
+ * The website's Storefront API client (#3217): the store's catalogue (products, collections, search, suggestions, its
+ * countries and languages) and the buyer's cart, typed, for a page in the browser or on the server, the editor's
+ * preview and the published website alike. It signs in with the store's public token when the connection has one,
+ * and without a token otherwise (Mock.shop, and a live store's tokenless access). A server that holds the store's
+ * private token uses client.server.ts instead, which a browser never loads.
+ *
+ * Every method takes an optional `signal` to cancel it. Queries that fail in a way that can pass are tried again a
+ * few times (transport.ts); cart changes are sent once, and what Shopify refused or warned of comes back with the cart
+ * rather than as an error, for the cart's owner to show.
+ *
+ * This file is copied into the website as it is (src/lib/siteorigin/shopify/), so it imports nothing outside its folder.
+ */
+import type { ShopifyConnection, ShopifyMarket } from './connection';
+import {
+  DOCUMENTS,
+  MUTATIONS,
+  type Cart,
+  type CartBuyerIdentityInput,
+  type CartInput,
+  type CartLineInput,
+  type CartLineUpdateInput,
+  type CartMutationResult,
+  type Collection,
+  type CollectionProductSortKey,
+  type CollectionSortKey,
+  type CollectionSummary,
+  type Localization,
+  type OperationName,
+  type Page,
+  type PredictiveSearchResults,
+  type Product,
+  type ProductFilter,
+  type ProductSortKey,
+  type ProductSummary,
+  type SearchResults,
+  type SearchSortKey,
+  type SelectedOption
+} from './operations';
+import { StorefrontError, storefrontTransport, type StorefrontAuth, type StorefrontTransport, type StorefrontTransportOptions } from './transport';
+
+export interface StorefrontClientOptions extends StorefrontTransportOptions {
+  /** The market to ask in, instead of the connection's own. */
+  market?: ShopifyMarket;
+}
+
+/** What every request takes. */
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
+
+/** A page of a list: how many (1 to 250) and where it starts. */
+export interface PageOptions extends RequestOptions {
+  first?: number;
+  after?: string | null;
+}
+
+/** A product or collection by its handle or its ID. */
+export type Lookup = { handle: string; id?: never } | { id: string; handle?: never };
+
+export interface StorefrontClient {
+  listProducts(opts?: PageOptions & { sortKey?: ProductSortKey; reverse?: boolean; query?: string }): Promise<Page<ProductSummary>>;
+  /** A product, or null when the store has none by that handle or ID (or it is not for sale on this channel). */
+  getProduct(lookup: Lookup & RequestOptions & { selectedOptions?: SelectedOption[] }): Promise<Product | null>;
+  listCollections(opts?: PageOptions & { sortKey?: CollectionSortKey; reverse?: boolean; query?: string }): Promise<Page<CollectionSummary>>;
+  /** A collection with a page of its products, or null when the store has none by that handle or ID. */
+  getCollection(lookup: Lookup & PageOptions & { sortKey?: CollectionProductSortKey; reverse?: boolean; filters?: ProductFilter[] }): Promise<Collection | null>;
+  search(opts: PageOptions & { query: string; sortKey?: SearchSortKey; reverse?: boolean; productFilters?: ProductFilter[] }): Promise<SearchResults>;
+  predictiveSearch(opts: RequestOptions & { query: string; limit?: number }): Promise<PredictiveSearchResults>;
+  getLocalization(opts?: RequestOptions): Promise<Localization>;
+  /** A cart, or null when it has expired or been checked out. `linesAfter` reads its lines past the first 50 (each page holds 50). */
+  getCart(cartId: string, opts?: RequestOptions & { linesAfter?: string | null }): Promise<Cart | null>;
+  createCart(input?: CartInput, opts?: RequestOptions): Promise<CartMutationResult>;
+  addLines(cartId: string, lines: CartLineInput[], opts?: RequestOptions): Promise<CartMutationResult>;
+  updateLines(cartId: string, lines: CartLineUpdateInput[], opts?: RequestOptions): Promise<CartMutationResult>;
+  removeLines(cartId: string, lineIds: string[], opts?: RequestOptions): Promise<CartMutationResult>;
+  /** Replaces the cart's discount codes with these (none removes them all). Check each code's `applicable` after. */
+  applyDiscounts(cartId: string, discountCodes: string[], opts?: RequestOptions): Promise<CartMutationResult>;
+  setBuyerIdentity(cartId: string, buyerIdentity: CartBuyerIdentityInput, opts?: RequestOptions): Promise<CartMutationResult>;
+  /** The cart's checkout address, read afresh, or null when the cart is gone. Always an https address. */
+  getCheckoutUrl(cartId: string, opts?: RequestOptions): Promise<string | null>;
+}
+
+const MAX_PAGE = 250;
+
+/** A page size Shopify takes: 1 to 250, 20 when none is given. */
+function pageSize(first: number | undefined): number {
+  if (first === undefined) return 20;
+  if (!Number.isInteger(first) || first < 1 || first > MAX_PAGE) throw new RangeError(`A page holds 1 to ${MAX_PAGE} items.`);
+  return first;
+}
+
+/** Variables without the ones left out, so Shopify applies its own defaults. */
+function variables(v: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined));
+}
+
+function lookupVariables(lookup: Lookup): { handle?: string; id?: string } {
+  if (typeof lookup.handle === 'string' && lookup.handle) return { handle: lookup.handle };
+  if (typeof lookup.id === 'string' && lookup.id) return { id: lookup.id };
+  throw new TypeError('Name a handle or an ID.');
+}
+
+function cartResult(payload: unknown): CartMutationResult {
+  const p = (payload && typeof payload === 'object' ? payload : {}) as Partial<CartMutationResult>;
+  return { cart: p.cart ?? null, userErrors: Array.isArray(p.userErrors) ? p.userErrors : [], warnings: Array.isArray(p.warnings) ? p.warnings : [] };
+}
+
+/** The client over a transport (transport.ts), asking in `market`. */
+export function storefrontClient(transport: StorefrontTransport, market?: ShopifyMarket): StorefrontClient {
+  const context = market ? { country: market.country, language: market.language } : {};
+  const run = <T>(name: OperationName, vars: Record<string, unknown>, opts: RequestOptions = {}) =>
+    transport<T>({ document: DOCUMENTS[name], variables: variables({ ...vars, ...(name === 'getCheckoutUrl' ? {} : context) }), mutation: MUTATIONS.has(name), signal: opts.signal });
+  const mutate = async (name: OperationName, field: string, vars: Record<string, unknown>, opts?: RequestOptions) => cartResult((await run<Record<string, unknown>>(name, vars, opts))[field]);
+
+  return {
+    async listProducts(opts = {}) {
+      const data = await run<{ products: Page<ProductSummary> }>('listProducts', { first: pageSize(opts.first), after: opts.after ?? undefined, sortKey: opts.sortKey, reverse: opts.reverse, query: opts.query }, opts);
+      return data.products;
+    },
+    async getProduct(lookup) {
+      const data = await run<{ product: Product | null }>('getProduct', { ...lookupVariables(lookup), selectedOptions: lookup.selectedOptions }, lookup);
+      return data.product ?? null;
+    },
+    async listCollections(opts = {}) {
+      const data = await run<{ collections: Page<CollectionSummary> }>('listCollections', { first: pageSize(opts.first), after: opts.after ?? undefined, sortKey: opts.sortKey, reverse: opts.reverse, query: opts.query }, opts);
+      return data.collections;
+    },
+    async getCollection(lookup) {
+      const vars = { ...lookupVariables(lookup), first: pageSize(lookup.first), after: lookup.after ?? undefined, sortKey: lookup.sortKey, reverse: lookup.reverse, filters: lookup.filters };
+      const data = await run<{ collection: Collection | null }>('getCollection', vars, lookup);
+      return data.collection ?? null;
+    },
+    async search(opts) {
+      const data = await run<{ search: SearchResults }>('search', { query: opts.query, first: pageSize(opts.first), after: opts.after ?? undefined, sortKey: opts.sortKey, reverse: opts.reverse, productFilters: opts.productFilters }, opts);
+      return data.search;
+    },
+    async predictiveSearch(opts) {
+      if (opts.limit !== undefined && (!Number.isInteger(opts.limit) || opts.limit < 1 || opts.limit > 10)) throw new RangeError('Predictive search shows 1 to 10 of each kind.');
+      const data = await run<{ predictiveSearch: PredictiveSearchResults | null }>('predictiveSearch', { query: opts.query, limit: opts.limit }, opts);
+      return data.predictiveSearch ?? { products: [], collections: [], queries: [] };
+    },
+    async getLocalization(opts = {}) {
+      return (await run<{ localization: Localization }>('getLocalization', {}, opts)).localization;
+    },
+    async getCart(cartId, opts = {}) {
+      return (await run<{ cart: Cart | null }>('getCart', { cartId, linesAfter: opts.linesAfter ?? undefined }, opts)).cart ?? null;
+    },
+    createCart: (input = {}, opts) => mutate('createCart', 'cartCreate', { input }, opts),
+    addLines: (cartId, lines, opts) => mutate('addLines', 'cartLinesAdd', { cartId, lines }, opts),
+    updateLines: (cartId, lines, opts) => mutate('updateLines', 'cartLinesUpdate', { cartId, lines }, opts),
+    removeLines: (cartId, lineIds, opts) => mutate('removeLines', 'cartLinesRemove', { cartId, lineIds }, opts),
+    applyDiscounts: (cartId, discountCodes, opts) => mutate('applyDiscounts', 'cartDiscountCodesUpdate', { cartId, discountCodes }, opts),
+    setBuyerIdentity: (cartId, buyerIdentity, opts) => mutate('setBuyerIdentity', 'cartBuyerIdentityUpdate', { cartId, buyerIdentity }, opts),
+    async getCheckoutUrl(cartId, opts = {}) {
+      const cart = (await run<{ cart: { checkoutUrl?: unknown } | null }>('getCheckoutUrl', { cartId }, opts)).cart;
+      if (!cart) return null;
+      const url = cart.checkoutUrl;
+      let parsed: URL | null = null;
+      try {
+        parsed = typeof url === 'string' ? new URL(url) : null;
+      } catch {
+        parsed = null;
+      }
+      if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new StorefrontError('invalid-response', 'GetCheckoutUrl', 'Shopify GetCheckoutUrl: the checkout address is not an https address.');
+      return parsed.href;
+    }
+  };
+}
+
+/**
+ * A client for a connection, signing in with its public token when it has one and without a token otherwise. Throws
+ * when the connection cannot be used (see connection.ts).
+ */
+export function createStorefrontClient(connection: ShopifyConnection, options: StorefrontClientOptions = {}): StorefrontClient {
+  const auth: StorefrontAuth = connection.publicToken ? { kind: 'public', token: connection.publicToken } : { kind: 'tokenless' };
+  return storefrontClient(storefrontTransport(connection, auth, options), options.market ?? connection.market);
+}

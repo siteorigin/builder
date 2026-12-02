@@ -1,0 +1,152 @@
+{
+  "data": {
+    "predictiveSearch": {
+      "products": [
+        {
+          "id": "gid://shopify/Product/4444",
+          "handle": "deep-orange-soy-candle",
+          "title": "Deep Orange Soy Candle",
+          "vendor": "Amber & Aura",
+          "availableForSale": true,
+          "featuredImage": {
+            "id": "gid://shopify/ProductImage/10948",
+            "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227",
+            "altText": "A product shot featuring a deep orange soy candle from Artisan Glow, perfectly centered on a minimalistic background. The...",
+            "width": 768,
+            "height": 1344
+          },
+          "priceRange": {
+            "minVariantPrice": {
+              "amount": "25.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "26.25",
+              "currencyCode": "USD"
+            }
+          },
+          "compareAtPriceRange": {
+            "minVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            }
+          }
+        },
+        {
+          "id": "gid://shopify/Product/4445",
+          "handle": "rust-red-campfire-candle",
+          "title": "Rust Red Campfire Candle",
+          "vendor": "Amber & Aura",
+          "availableForSale": true,
+          "featuredImage": {
+            "id": "gid://shopify/ProductImage/10951",
+            "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/f65ac3b17248f2c344a72801b01a23b7.png?v=14944839",
+            "altText": "Rust Red Campfire Candle, Three-quarter angle as default for candles and diffusers: shows label, vessel texture, and...",
+            "width": 768,
+            "height": 1344
+          },
+          "priceRange": {
+            "minVariantPrice": {
+              "amount": "38.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "39.9",
+              "currencyCode": "USD"
+            }
+          },
+          "compareAtPriceRange": {
+            "minVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "0.0",
+              "currencyCode": "USD"
+            }
+          }
+        },
+        {
+          "id": "gid://shopify/Product/4446",
+          "handle": "scented-candle-in-earthy-brown-container",
+          "title": "Scented Candle in Earthy Brown Container",
+          "vendor": "Amber & Aura",
+          "availableForSale": true,
+          "featuredImage": {
+            "id": "gid://shopify/ProductImage/10954",
+            "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/b29716228db02c225ffc36fa7d088ce8.png?v=13560937",
+            "altText": "[Product Shot Specs] A luxury scented candle in an elegant Earthy Brown container, perfectly centered against a smooth...",
+            "width": 768,
+            "height": 1344
+          },
+          "priceRange": {
+            "minVariantPrice": {
+              "amount": "75.0",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "82.5",
+              "currencyCode": "USD"
+            }
+          },
+          "compareAtPriceRange": {
+            "minVariantPrice": {
+              "amount": "97.5",
+              "currencyCode": "USD"
+            },
+            "maxVariantPrice": {
+              "amount": "107.25",
+              "currencyCode": "USD"
+            }
+          }
+        }
+      ],
+      "collections": [
+        {
+          "id": "gid://shopify/Collection/616",
+          "handle": "earthen-glow-vessels",
+          "title": "Earthen Glow Vessels",
+          "description": "Candles and lamps crafted with an earthy terracotta palette, a contemplative mood, and hand-thrown ceramic material language.",
+          "image": {
+            "id": null,
+            "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227",
+            "altText": null,
+            "width": null,
+            "height": null
+          }
+        },
+        {
+          "id": "gid://shopify/Collection/617",
+          "handle": "ritual-incense-stations",
+          "title": "Ritual Incense Stations",
+          "description": "Incense and holders defined by an earthy terracotta palette, a contemplative mood, and hand-thrown ceramic material language.",
+          "image": {
+            "id": null,
+            "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/e39d4eade3fe874413e91c682c547776.png?v=14864408",
+            "altText": null,
+            "width": null,
+            "height": null
+          }
+        },
+        {
+          "id": "gid://shopify/Collection/618",
+          "handle": "sculptural-stillness",
+          "title": "Sculptural Stillness",
+          "description": "Vases and sculptures featuring an earthy terracotta palette, a contemplative mood, and hand-thrown ceramic material language.",
+          "image": {
+            "id": null,
+            "url": "https://cdn.shopify.com/s/files/1/0926/5994/1398/files/0cde8a6d379b1cfe4e3a0c03915b76ec.png?v=13209192",
+            "altText": null,
+            "width": null,
+            "height": null
+          }
+        }
+      ],
+      "queries": []
+    }
+  }
+}

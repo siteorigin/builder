@@ -1,0 +1,313 @@
+{
+  "data": {
+    "product": {
+      "id": "gid://shopify/Product/4444",
+      "handle": "deep-orange-soy-candle",
+      "title": "Deep Orange Soy Candle",
+      "vendor": "Amber & Aura",
+      "availableForSale": true,
+      "featuredImage": {
+        "id": "gid://shopify/ProductImage/10948",
+        "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227",
+        "altText": "A product shot featuring a deep orange soy candle from Artisan Glow, perfectly centered on a minimalistic background. The...",
+        "width": 768,
+        "height": 1344
+      },
+      "priceRange": {
+        "minVariantPrice": {
+          "amount": "25.0",
+          "currencyCode": "USD"
+        },
+        "maxVariantPrice": {
+          "amount": "26.25",
+          "currencyCode": "USD"
+        }
+      },
+      "compareAtPriceRange": {
+        "minVariantPrice": {
+          "amount": "0.0",
+          "currencyCode": "USD"
+        },
+        "maxVariantPrice": {
+          "amount": "30.0",
+          "currencyCode": "USD"
+        }
+      },
+      "description": "A handcrafted soy candle in a deep orange hue, presented on a minimalistic background. Its form and artisanal quality are highlighted by soft, even lighting.",
+      "descriptionHtml": "<p>A handcrafted soy candle in a deep orange hue, presented on a minimalistic background. Its form and artisanal quality are highlighted by soft, even lighting.</p>",
+      "productType": "Earthen Glow Vessels",
+      "seo": {
+        "title": "Deep Orange Soy Candle",
+        "description": "A handcrafted soy candle in a deep orange hue, presented on a minimalistic background. Its form and artisanal quality are highlighted by soft, even ligh..."
+      },
+      "images": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "eyJjIjoicG9zaXRpb24iLCJ2IjozLCJpIjoxMDk1MH0"
+        },
+        "nodes": [
+          {
+            "id": "gid://shopify/ProductImage/10948",
+            "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227",
+            "altText": "A product shot featuring a deep orange soy candle from Artisan Glow, perfectly centered on a minimalistic background. The...",
+            "width": 768,
+            "height": 1344
+          },
+          {
+            "id": "gid://shopify/ProductImage/10949",
+            "url": "https://cdn.shopify.com/mock-shop-production-media/candles/8b0eef0e-f6ce-42b0-bbfb-2e8081483c1e.png",
+            "altText": "Deep Orange Soy Candle in a new setting",
+            "width": 768,
+            "height": 1344
+          },
+          {
+            "id": "gid://shopify/ProductImage/10950",
+            "url": "https://cdn.shopify.com/mock-shop-production-media/candles/1d9ce2e6-1a72-4993-bc52-610c64e24ffe.png",
+            "altText": "Deep Orange Soy Candle in use",
+            "width": 768,
+            "height": 1344
+          }
+        ]
+      },
+      "options": [
+        {
+          "id": "gid://shopify/ProductOption/44440",
+          "name": "Vessel Color",
+          "optionValues": [
+            {
+              "id": "gid://shopify/ProductOptionValue/4444000",
+              "name": "Sand",
+              "swatch": null
+            },
+            {
+              "id": "gid://shopify/ProductOptionValue/4444001",
+              "name": "Charcoal",
+              "swatch": null
+            }
+          ]
+        },
+        {
+          "id": "gid://shopify/ProductOption/44441",
+          "name": "Wax Finish",
+          "optionValues": [
+            {
+              "id": "gid://shopify/ProductOptionValue/4444100",
+              "name": "Matte",
+              "swatch": null
+            },
+            {
+              "id": "gid://shopify/ProductOptionValue/4444101",
+              "name": "Satin",
+              "swatch": null
+            },
+            {
+              "id": "gid://shopify/ProductOptionValue/4444102",
+              "name": "Glazed",
+              "swatch": null
+            }
+          ]
+        }
+      ],
+      "selectedOrFirstAvailableVariant": {
+        "id": "gid://shopify/ProductVariant/24460",
+        "title": "Sand / Matte",
+        "availableForSale": true,
+        "selectedOptions": [
+          {
+            "name": "Vessel Color",
+            "value": "Sand"
+          },
+          {
+            "name": "Wax Finish",
+            "value": "Matte"
+          }
+        ],
+        "price": {
+          "amount": "25.0",
+          "currencyCode": "USD"
+        },
+        "compareAtPrice": null,
+        "image": {
+          "id": "gid://shopify/ProductImage/10948",
+          "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227",
+          "altText": "A product shot featuring a deep orange soy candle from Artisan Glow, perfectly centered on a minimalistic background. The...",
+          "width": 768,
+          "height": 1344
+        }
+      },
+      "variants": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "fixture-cart-lines-end"
+        },
+        "nodes": [
+          {
+            "id": "gid://shopify/ProductVariant/24460",
+            "title": "Sand / Matte",
+            "availableForSale": true,
+            "selectedOptions": [
+              {
+                "name": "Vessel Color",
+                "value": "Sand"
+              },
+              {
+                "name": "Wax Finish",
+                "value": "Matte"
+              }
+            ],
+            "price": {
+              "amount": "25.0",
+              "currencyCode": "USD"
+            },
+            "compareAtPrice": null,
+            "image": {
+              "id": "gid://shopify/ProductImage/10948",
+              "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227",
+              "altText": "A product shot featuring a deep orange soy candle from Artisan Glow, perfectly centered on a minimalistic background. The...",
+              "width": 768,
+              "height": 1344
+            }
+          },
+          {
+            "id": "gid://shopify/ProductVariant/24461",
+            "title": "Sand / Satin",
+            "availableForSale": true,
+            "selectedOptions": [
+              {
+                "name": "Vessel Color",
+                "value": "Sand"
+              },
+              {
+                "name": "Wax Finish",
+                "value": "Satin"
+              }
+            ],
+            "price": {
+              "amount": "25.0",
+              "currencyCode": "USD"
+            },
+            "compareAtPrice": {
+              "amount": "30.0",
+              "currencyCode": "USD"
+            },
+            "image": {
+              "id": "gid://shopify/ProductImage/10948",
+              "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227",
+              "altText": "A product shot featuring a deep orange soy candle from Artisan Glow, perfectly centered on a minimalistic background. The...",
+              "width": 768,
+              "height": 1344
+            }
+          },
+          {
+            "id": "gid://shopify/ProductVariant/24462",
+            "title": "Sand / Glazed",
+            "availableForSale": true,
+            "selectedOptions": [
+              {
+                "name": "Vessel Color",
+                "value": "Sand"
+              },
+              {
+                "name": "Wax Finish",
+                "value": "Glazed"
+              }
+            ],
+            "price": {
+              "amount": "25.0",
+              "currencyCode": "USD"
+            },
+            "compareAtPrice": null,
+            "image": {
+              "id": "gid://shopify/ProductImage/10948",
+              "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227",
+              "altText": "A product shot featuring a deep orange soy candle from Artisan Glow, perfectly centered on a minimalistic background. The...",
+              "width": 768,
+              "height": 1344
+            }
+          },
+          {
+            "id": "gid://shopify/ProductVariant/24463",
+            "title": "Charcoal / Matte",
+            "availableForSale": true,
+            "selectedOptions": [
+              {
+                "name": "Vessel Color",
+                "value": "Charcoal"
+              },
+              {
+                "name": "Wax Finish",
+                "value": "Matte"
+              }
+            ],
+            "price": {
+              "amount": "26.25",
+              "currencyCode": "USD"
+            },
+            "compareAtPrice": null,
+            "image": {
+              "id": "gid://shopify/ProductImage/10948",
+              "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227",
+              "altText": "A product shot featuring a deep orange soy candle from Artisan Glow, perfectly centered on a minimalistic background. The...",
+              "width": 768,
+              "height": 1344
+            }
+          },
+          {
+            "id": "gid://shopify/ProductVariant/24464",
+            "title": "Charcoal / Satin",
+            "availableForSale": true,
+            "selectedOptions": [
+              {
+                "name": "Vessel Color",
+                "value": "Charcoal"
+              },
+              {
+                "name": "Wax Finish",
+                "value": "Satin"
+              }
+            ],
+            "price": {
+              "amount": "26.25",
+              "currencyCode": "USD"
+            },
+            "compareAtPrice": null,
+            "image": {
+              "id": "gid://shopify/ProductImage/10948",
+              "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227",
+              "altText": "A product shot featuring a deep orange soy candle from Artisan Glow, perfectly centered on a minimalistic background. The...",
+              "width": 768,
+              "height": 1344
+            }
+          },
+          {
+            "id": "gid://shopify/ProductVariant/24465",
+            "title": "Charcoal / Glazed",
+            "availableForSale": false,
+            "selectedOptions": [
+              {
+                "name": "Vessel Color",
+                "value": "Charcoal"
+              },
+              {
+                "name": "Wax Finish",
+                "value": "Glazed"
+              }
+            ],
+            "price": {
+              "amount": "26.25",
+              "currencyCode": "USD"
+            },
+            "compareAtPrice": null,
+            "image": {
+              "id": "gid://shopify/ProductImage/10948",
+              "url": "https://cdn.shopify.com/s/files/1/0926/4031/3366/files/79b939e2c98225cac8af487c3730124d.png?v=13171227",
+              "altText": "A product shot featuring a deep orange soy candle from Artisan Glow, perfectly centered on a minimalistic background. The...",
+              "width": 768,
+              "height": 1344
+            }
+          }
+        ]
+      }
+    }
+  }
+}
