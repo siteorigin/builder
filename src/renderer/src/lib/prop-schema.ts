@@ -497,9 +497,13 @@ function codeLiteral(value: string | number | boolean, written: string): string 
   return safe(`'${json.slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'")}'`);
 }
 
+/** The kinds of property whose unsaved default the preview shows: one plain value each. */
+const PREVIEWED = new Set(['string', 'number', 'boolean', 'enum', 'icon']);
+
 /**
  * The defaults edited in the rows that differ from the saved ones (`saved`, the schema the rows were made from), by
- * property name: only of properties kept under their saved name and type, and only defaults that are set.
+ * property name: only of properties kept under their saved name and type, of a kind with one plain value (text, a
+ * number, on/off, a choice, an icon), and only defaults that are set.
  */
 export function unsavedDefaults(rows: SchemaRow[], saved: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -508,7 +512,9 @@ export function unsavedDefaults(rows: SchemaRow[], saved: Record<string, unknown
     const was = row.orig === name && Object.hasOwn(saved, name) ? (saved[name] as Record<string, unknown> | undefined) : undefined;
     const schema = schemaOf(row);
     const value = schema.default;
-    if (!was || value === undefined || was.type !== schema.type || JSON.stringify(value) === JSON.stringify(was.default)) continue;
+    // Plain values only: a list's or rich text's default is laid out against its own schema as edited (a field
+    // renamed), which the saved one would read otherwise.
+    if (!was || !isPrimitive(value) || !PREVIEWED.has(String(schema.type)) || was.type !== schema.type || value === was.default) continue;
     out[name] = value;
   }
   return out;

@@ -94,7 +94,8 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
   // The unsaved defaults it shows, once they have settled for a moment; none at once when they are gone (saved or
   // put back), so a save prepares it only once.
   const project = useStore((s) => s.snapshot?.state);
-  const wanted = component && project ? previewDefaults(component, project, defaults) : null;
+  // Checked against the saved properties only when one of them, the project or the edits change, never per render.
+  const wanted = useMemo(() => (component && project ? previewDefaults(component, project, defaults) : null), [component, project, defaults]);
   const wantedKey = wanted ? JSON.stringify(wanted) : null;
   // Until new ones settle, those shown before stay.
   const [calm, setCalm] = useState<string | null>(wantedKey);

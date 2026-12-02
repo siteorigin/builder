@@ -504,6 +504,10 @@ describe('the defaults edited and not saved yet, for the preview (#3152)', () =>
     rows = edit(rows, 'title', { schema: { type: 'number', label: 'Title', default: 3 } });
     rows = [...rows.map((r) => (r.name === 'tone' ? { ...r, schema: { type: 'string', label: 'Tone', default: undefined } } : r)), { key: 'new', name: 'extra', schema: { type: 'string', label: 'Extra', default: 'x' } }];
     expect(unsavedDefaults(rows, saved)).toEqual({});
+    // A list's default, laid out against fields that may be renamed, and rich text's, wait for the save.
+    const lists = { cards: { type: 'list', label: 'Cards', fields: { title: { type: 'string', label: 'Title' } }, default: [{ title: 'A' }] }, body: { type: 'richtext', label: 'Body', default: 'Old' } };
+    const listRows = rowsFromProperties(lists).map((r) => (r.name === 'body' ? { ...r, schema: { ...r.schema, default: 'New' } } : { ...r, fields: r.fields!.map((f) => ({ ...f, name: 'heading' })) }));
+    expect(unsavedDefaults(listRows, lists)).toEqual({});
   });
 
   it('keeps a default edited together with the property’s label or range', () => {
