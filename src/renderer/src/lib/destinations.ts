@@ -5,7 +5,7 @@ import { findParent } from '@engine/tree';
 import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
 import { formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
-import { websiteTrees } from '@engine/validate';
+import { LOCAL_URL_CODE, websiteTrees } from '@engine/validate';
 import { serviceOf } from '@engine/website-forms';
 import { hostRuleMessages } from '@generator/host-redirects';
 import { collectionRouteOwner } from '@shared/collections';
@@ -106,7 +106,7 @@ export function entryTextDestination(state: ProjectState, entryId: string): Edit
 }
 
 /** The findings whose diagnostic names the content field that holds what it is about (Diagnostic.at). */
-const FIELD_CODES = new Set(['ALT_MISSING', 'BUTTON_UNLINKED', 'LINK_TO_DRAFT', HEADER_NOTICE_EXPIRED]);
+const FIELD_CODES = new Set(['ALT_MISSING', 'BUTTON_UNLINKED', 'LINK_TO_DRAFT', HEADER_NOTICE_EXPIRED, LOCAL_URL_CODE]);
 
 /** The content field a finding names (Diagnostic.at), on its element as it is now; an image's at its description. */
 function fieldDestination(state: ProjectState, d: Diagnostic): EditorDestination | null {

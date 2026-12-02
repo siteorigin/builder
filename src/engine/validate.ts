@@ -1,5 +1,6 @@
 import type { ExportNote } from '@shared/api';
 import { isCalendarDate } from '@shared/dates';
+import { localAddressIn } from '@shared/local-address';
 import { storedCanonical } from '@shared/seo';
 import { findEntry } from '@shared/collections';
 import { collectionDiagnostics } from './collections';
@@ -825,6 +826,7 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
   // Sample content the website still shows, last: it is worth checking, and never wrong.
   const live = publishedState(state);
   append(rest, sampleContentDiagnostics(state, live, websiteTrees(live), keep));
+  append(rest, localUrlDiagnostics(state));
   return [links, rest];
 }
 
@@ -1113,6 +1115,54 @@ export function websiteTrees(live: ProjectState): Array<{ owner: OwnerRef; tree:
 export function websiteFormProblems(state: ProjectState): Diagnostic[] {
   const live = publishedState(state);
   return websiteTrees(live).flatMap(({ owner, tree, label }) => Object.values(tree?.nodes ?? {}).flatMap((n) => formConnectionDiagnostic(live, owner, label, n) ?? []));
+}
+
+/** A code component's text or web address property the published website uses that points at this computer (#3042). */
+export const LOCAL_URL_CODE = 'CODE_PROP_LOCAL_URL';
+
+/**
+ * The code components the published website shows whose text or web address property, set on the placement or kept
+ * from the component's default, uses a local address (localhost, 127.0.0.1, 0.0.0.0, [::1]): a development server or
+ * mock API that only the author's computer has, compiled into the website, where every visitor's browser asks itself
+ * for it and fails. One warning per placement and property, leading to that property, on the website's pages and
+ * shared parts, its collection layouts, and the designs they place. A warning, never a stop: a local test export may
+ * mean it. Drafts are left out, as the website leaves them out.
+ */
+export function localUrlDiagnostics(state: ProjectState): Diagnostic[] {
+  const live = publishedState(state);
+  const trees = websiteTrees(live);
+  for (const id of definitionsRenderedBy(live, trees.map((t) => t.tree))) {
+    const def = live.components[id];
+    if (def.kind !== 'code' && def.tree) trees.push({ owner: { kind: 'component', id }, tree: def.tree, label: def.name });
+  }
+  const out: Diagnostic[] = [];
+  for (const { owner, tree, label } of trees) {
+    for (const n of Object.values(tree?.nodes ?? {})) {
+      if (n?.kind !== 'instance') continue;
+      const def = Object.hasOwn(live.components, n.definitionId) ? live.components[n.definitionId] : undefined;
+      if (def?.kind !== 'code') continue;
+      for (const [prop, schema] of Object.entries(def.properties ?? {})) {
+        if (schema?.type !== 'string' && schema?.type !== 'link') continue;
+        const own = Object.hasOwn(n.props ?? {}, prop);
+        const value = own ? n.props[prop] : schema.default;
+        if (isBinding(value)) continue;
+        const text = schema.type === 'string' ? value : value && typeof value === 'object' && (value as { type?: unknown }).type === 'url' ? (value as { target?: unknown }).target : undefined;
+        const host = typeof text === 'string' ? localAddressIn(text) : null;
+        if (!host) continue;
+        const whose = `the “${schema.label}” of ${displayName(live, n)}`;
+        out.push({
+          severity: 'warning',
+          code: LOCAL_URL_CODE,
+          message: `${label}: ${own ? whose : `${whose} keeps the component’s default, which`} uses the local address ${host}, which only this computer can reach, so it fails for every visitor to the website. Change it to a public address, or leave it for a local test.`,
+          owner,
+          nodeId: n.id,
+          site: JSON.stringify([n.id, prop]),
+          at: { prop }
+        });
+      }
+    }
+  }
+  return out;
 }
 
 /** The website's forms visitors cannot send (websiteFormProblems) as export notes, each leading to its form's settings. */

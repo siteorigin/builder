@@ -17,7 +17,7 @@ import { afterEditsSettle } from '../lib/pending';
 import type { SampleContactGroup, SampleIdentityField } from '../lib/find-content';
 import { sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
-import { websiteFormProblems, websiteTrees } from '@engine/validate';
+import { LOCAL_URL_CODE, websiteFormProblems, websiteTrees } from '@engine/validate';
 import { hostFormNotes, withHostFormNotes } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
 import { holdingStatus, isPasswordHost, passwordProtected, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
@@ -62,6 +62,7 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   'draft-links': '[data-testid="export-draft-links"]',
   forms: '[data-testid="export-form-note"]',
   search: '[data-testid="export-search-note"]',
+  'local-urls': '[data-testid="export-local-url-review"]',
   samples: '[data-testid="export-sample-contacts"] .export-samples-list > li',
   notices: '[data-testid="export-notice-review"]',
   'source-sync': '[data-testid="export-source-sync-review"]',
@@ -72,9 +73,9 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
 const NO_SAMPLES: SampleContactGroup[] = [];
 const NO_SYNCS: FailedSourceSync[] = [];
 /** No project shown: nothing of its content stands in the way. */
-const EMPTY_READINESS: ReadinessContent = { held: null, draftsStopWebsite: false, formNotes: NO_NOTES, searchNote: null, samples: NO_SAMPLES, noticeNotes: NO_NOTES, sourceSyncs: NO_SYNCS };
+const EMPTY_READINESS: ReadinessContent = { held: null, draftsStopWebsite: false, formNotes: NO_NOTES, searchNote: null, samples: NO_SAMPLES, noticeNotes: NO_NOTES, localUrlNotes: NO_NOTES, sourceSyncs: NO_SYNCS };
 /** What Publish changes may stop at inside the Before you publish fold: the fold opens to show it. */
-const IN_CHECKS: ReadonlySet<PublishFocus> = new Set<PublishFocus>(['forms', 'search', 'samples', 'notices', 'source-sync']);
+const IN_CHECKS: ReadonlySet<PublishFocus> = new Set<PublishFocus>(['forms', 'search', 'local-urls', 'samples', 'notices', 'source-sync']);
 /** More links to drafts than this are counted, with the list one click away. */
 const LONG_LINK_LIST = 3;
 /** More notes than this fold into the export's own row, so a success keeps its next step in view. */
@@ -467,23 +468,25 @@ function VisitorReview({ forms, search, groups, kept, disabled, readOnly, onSett
 }
 
 /**
- * The header notices the website still shows past their end date (#2136), each with the way to its End date in the
- * Header's Notice settings. None stops the export: the author may mean to leave a notice up a while longer.
+ * Notes the dialog lists each with the way to where it is fixed, none of which stops the export: the header notices the
+ * website still shows past their end date (#2136), each leading to its End date in the Header's Notice settings (the
+ * author may mean to leave a notice up a while longer), and the code component properties that use a local address
+ * (#3042), each leading to its field (a local test export may mean it).
  */
-function EndedNotices({ notes, disabled, flat = false }: { notes: ExportNote[]; disabled: boolean; /** Inside the Before you publish fold, as one of its rows. */ flat?: boolean }) {
+function ReviewNotes({ notes, title, testId, noteTestId, disabled, flat = false }: { notes: ExportNote[]; title: string; testId: string; noteTestId: string; disabled: boolean; /** Inside the Before you publish fold, as one of its rows. */ flat?: boolean }) {
   const baseId = useId();
   if (!notes.length) return null;
   return (
-    <section className={`export-review${flat ? ' is-flat' : ''}`} data-testid="export-notice-review" aria-labelledby={`${baseId}-head`}>
+    <section className={`export-review${flat ? ' is-flat' : ''}`} data-testid={testId} aria-labelledby={`${baseId}-head`}>
       <div className="export-review-head">
         <TriangleAlert aria-hidden />
         <strong className="grow" id={`${baseId}-head`}>
-          {notes.length === 1 ? 'A header notice has passed its end date' : 'Header notices have passed their end dates'}
+          {title}
         </strong>
       </div>
       <ul className="export-review-list">
         {notes.map((n, i) => (
-          <li key={n.destination?.kind === 'prop' ? n.destination.nodeId : i} data-testid="export-notice-note">
+          <li key={n.destination?.kind === 'prop' ? `${n.destination.nodeId}|${n.destination.prop}` : i} data-testid={noteTestId}>
             <div className="export-review-row">
               <span className="export-review-what" id={`${baseId}-${i}`}>
                 {n.message}
@@ -820,10 +823,14 @@ export function ExportModal() {
   const searchNote = readiness?.searchNote ?? null;
   // The header notices shown past their end date on this computer's today (#2136), each leading to its End date.
   const noticeNotes = readiness?.noticeNotes ?? NO_NOTES;
+  // Code component properties that use a local address (#3042), each leading to its field: none while the holding
+  // page is all the website shows.
+  const localUrlNotes = (!readiness?.held && readiness?.localUrlNotes) || NO_NOTES;
   // What else Project health lists, counted once each beside the forms named here: what keeps the website from being
   // found or shared (as its Search & AI readiness says it), its suggestions, and the project's other notes.
   const diagnostics = useStore((s) => s.snapshot?.diagnostics);
-  const health = useMemo(() => (state ? healthNotesOf(state, diagnostics ?? []) : null), [state, diagnostics]);
+  // The local addresses listed here are not counted again among Project health's notes.
+  const health = useMemo(() => (state ? healthNotesOf(state, (diagnostics ?? []).filter((d) => !localUrlNotes.length || d.code !== LOCAL_URL_CODE)) : null), [state, diagnostics, localUrlNotes]);
   // What the website card says it publishes: pages named when the list is short and counted when it is long.
   const pagesText = useMemo(() => (plan ? pagesSummaryText(plan) : null), [plan]);
   // What the website shows now, read once for every note about an earlier export.
@@ -1183,7 +1190,7 @@ export function ExportModal() {
   const checksShown = checksOpen && !locked;
   // Once the website has gone out, what is listed is worth checking on it rather than before it.
   const publishedOnce = !!hosting.binding?.receipt || hosting.outcome?.kind === 'live';
-  const checks = publishChecksText({ forms: visitorForms.length, sampleContacts: samplesToReview.length, search: !!searchNote, notices: noticeNotes.length, sourceSyncs: sourceSyncs.length, tasks: openTasks, seo: health?.seo ?? 0, other: health?.other ?? 0, samples: health?.samples ?? 0 });
+  const checks = publishChecksText({ forms: visitorForms.length, sampleContacts: samplesToReview.length, search: !!searchNote, localUrls: localUrlNotes.length, notices: noticeNotes.length, sourceSyncs: sourceSyncs.length, tasks: openTasks, seo: health?.seo ?? 0, other: health?.other ?? 0, samples: health?.samples ?? 0 });
   const backToOptions = (contacts = false) => {
     settle.current = contacts ? 'contacts' : 'setup';
     setContactsFirst(contacts);
@@ -1800,7 +1807,8 @@ export function ExportModal() {
               </button>
               <div className="publish-checks-body" id="publish-checks-body" hidden={!checksShown}>
                 {state && <VisitorReview forms={visitorForms} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen flat onSettle={() => firstControl()?.focus()} />}
-                <EndedNotices notes={noticeNotes} disabled={locked} flat />
+                <ReviewNotes notes={localUrlNotes} title={localUrlNotes.length === 1 ? 'A code component uses a local address' : 'Code components use local addresses'} testId="export-local-url-review" noteTestId="export-local-url-note" disabled={locked} flat />
+                <ReviewNotes notes={noticeNotes} title={noticeNotes.length === 1 ? 'A header notice has passed its end date' : 'Header notices have passed their end dates'} testId="export-notice-review" noteTestId="export-notice-note" disabled={locked} flat />
                 <FailedSyncs syncs={sourceSyncs} held={!!held} disabled={locked} flat />
                 {openTasks > 0 && (
                   <p className="export-health" data-testid="export-tasks-summary">
