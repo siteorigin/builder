@@ -183,7 +183,7 @@ try {
   const mark = await desktopCursor(app);
   await outcome.getByRole('button', { name: 'Open live site' }).click();
   await eventually(async () => assert.deepEqual((await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external').map((x) => x.target), [LIVE], 'the live site opens in the browser'));
-  await outcome.getByRole('button', { name: 'Copy address' }).click();
+  await outcome.getByTestId('publish-receipt').getByRole('button', { name: 'Copy address' }).click();
   await eventually(async () => assert.deepEqual(await win.evaluate(() => window.__copied), [LIVE], 'the address is copied'));
 
   step('opened again with the shortcut, the dialog shows the last publish');

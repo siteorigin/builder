@@ -2668,6 +2668,21 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.getByTestId('publish-next').isVisible()).toBe(true);
     expect(await unfold('1 note about this publish')).toBe(true);
 
+    // A Public URL note folds away with the notes: the step still leads to the setting.
+    await page.context().close();
+    await open();
+    await settle(live({ firstPublish: true, form: null, notes: [{ message: 'No public site URL is set.', destination: { kind: 'site', field: 'baseUrl' } }] }));
+    expect(await page.getByTestId('publish-next').getByRole('button', { name: 'Set the website’s address in Site settings' }).count()).toBe(1);
+
+    // A publish whose check at the host failed asks for no sharing.
+    await page.context().close();
+    await open();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBeGreaterThan(0);
+    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: 'The live site answered HTTP 500 at /.', receipt: RECEIPT, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: null })})`);
+    await expect.poll(() => page.getByTestId('publish-next').count()).toBe(1);
+    expect(await page.getByTestId('publish-next').innerText()).not.toContain('Share your website');
+
     // A contact form that can't send there (no service yet, or Netlify Forms on another host) is no test to send (#2657).
     await page.context().close();
     await open();
