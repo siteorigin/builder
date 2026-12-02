@@ -248,6 +248,8 @@ function fieldReader(state: ProjectState, collection: Collection, field: string)
       return (e) => e.id;
     case 'slug':
       return (e) => (typeof e.slug === 'string' ? e.slug : '');
+    case 'externalId':
+      return (e) => (typeof e.source?.externalId === 'string' ? e.source.externalId : '');
     case 'categories':
       return terms('categories');
     case 'featuredImage':

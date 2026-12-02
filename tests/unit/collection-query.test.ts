@@ -205,6 +205,21 @@ const byId: CollectionQuery['sort'] = [{ field: 'id' }];
 describe('collection query filters', () => {
   const s = project();
 
+  it('#3054: filters and sorts by a synced entry’s ID in its source, empty for a local entry', () => {
+    const t = structuredClone(s);
+    t.collections.team.settings.sourceId = 'crm';
+    const from = (externalId: string) => ({ sourceId: 'crm', externalId, syncedAt: '2026-01-14T00:00:00Z', contentHash: 'abc' });
+    t.collections.team.entries.en_okafor.source = from('rec_2');
+    t.collections.team.entries.en_ruiz.source = from(' rec_1');
+    expect(ids(t, team([{ field: 'externalId', op: 'eq', value: 'rec_2' }]))).toEqual(['en_okafor']);
+    // As the source gives it, never trimmed: an API matches it exactly.
+    expect(ids(t, team([{ field: 'externalId', op: 'eq', value: ' rec_1' }]))).toEqual(['en_ruiz']);
+    expect(ids(t, team([{ field: 'externalId', op: 'eq', value: 'rec_1' }]))).toEqual([]);
+    expect(ids(t, team([{ field: 'externalId', op: 'exists' }], byId))).toEqual(['en_okafor', 'en_ruiz']);
+    expect(ids(t, team([{ field: 'externalId', op: 'exists', value: false }]))).toEqual(['en_chen']);
+    expect(ids(t, team(undefined, [{ field: 'externalId' }])).slice(0, 2)).toEqual(['en_ruiz', 'en_okafor']);
+  });
+
   it('filters string and enum fields exactly, and contains ignoring case', () => {
     expect(ids(s, team([{ field: 'field.role', op: 'eq', value: 'Architect' }]))).toEqual(['en_okafor']);
     expect(ids(s, team([{ field: 'field.role', op: 'eq', value: 'architect' }]))).toEqual([]);

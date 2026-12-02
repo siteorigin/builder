@@ -23,7 +23,8 @@ import { OPEN_COLLECTION_ID } from './collection-tools';
 /** The owner shape every tool shares, so a constrained grammar spells it once (see tools.ts). */
 const owner = z.object({ kind: z.enum(['page', 'shell', 'component', 'template', 'archive']), id: z.string() });
 
-const scalar = z.union([z.string().max(200), z.number(), z.boolean()]);
+// A synced entry's ID in its source (externalId) is up to 512 characters, and an exact query names it whole.
+const scalar = z.union([z.string().max(512), z.number(), z.boolean()]);
 export const COLLECTION_QUERY = z
   .object({
     collectionId: z.string().min(1).max(60).describe(`A collection from read_project collections; "${CURRENT_COLLECTION}" in a collection's layout is its own.`),
@@ -31,7 +32,7 @@ export const COLLECTION_QUERY = z
       .array(
         z
           .object({
-            field: z.string().min(1).max(80).describe('title, publishedAt, terms.<grouping> (a term by name or ID), field.<name>...'),
+            field: z.string().min(1).max(80).describe('title, publishedAt, terms.<grouping> (a term by name or ID), field.<name>, externalId (a synced entry\'s record ID in its source)...'),
             op: z.enum(QUERY_OPERATORS),
             value: z
               .union([scalar, z.array(scalar).max(50)])
