@@ -12,7 +12,7 @@
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, CircleAlert, Folder, FolderOpen, Server, ShieldCheck } from 'lucide-react';
-import { WEB_SERVER_DEFAULT_PORTS, WEB_SERVER_PROTOCOL_LABELS, type WebServerBindingRequest, type WebServerBrowseRequest, type WebServerIdentityShown, type WebServerProtocol } from '@shared/hosting';
+import { WEB_SERVER_DEFAULT_PORTS, WEB_SERVER_PROTOCOL_LABELS, webServerPortField, webServerPortOnProtocol, type WebServerBindingRequest, type WebServerBrowseRequest, type WebServerIdentityShown, type WebServerProtocol } from '@shared/hosting';
 import { checkPublicUrl, checkSiteUrl } from '@shared/public-url';
 import { api, applyOps, getState, useStore } from '../store';
 import { Segmented, Spinner } from '../components/ui';
@@ -76,7 +76,8 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
   const fresh = (): Draft => ({
     protocol: server?.protocol ?? 'ftps',
     host: server?.host ?? '',
-    port: server ? String(server.port) : '',
+    // A default port is left empty, to follow the protocol (#3288).
+    port: server ? webServerPortField(server.protocol, server.port) : '',
     username: server?.username ?? '',
     // A new target's folder is chosen (Browse…) or typed: none is assumed, as not every host serves from public_html.
     folder: server ? (server.folder === '.' ? '' : server.folder) : '',
@@ -141,7 +142,12 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
     // Another server or sign-in: what was being browsed is of the one before. The identity Test and connect was shown is
     // the server's, so it stays asked while the password is corrected, and goes once another server is typed.
     if (CONNECTION_FIELDS.includes(key)) closeBrowse();
-    setDraft((d) => ({ ...d, [key]: value, ...(key === 'protocol' && value === 'ftps' ? { auth: 'password' as const } : {}) }));
+    setDraft((d) => ({
+      ...d,
+      [key]: value,
+      ...(key === 'protocol' ? { port: webServerPortOnProtocol(d.port, d.protocol, value as WebServerProtocol) } : {}),
+      ...(key === 'protocol' && value === 'ftps' ? { auth: 'password' as const } : {})
+    }));
   };
   const closeBrowse = () => {
     browseGen.current++;
