@@ -28,6 +28,9 @@ const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', pa
 const UI_FONT = readFileSync(resolve('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'));
 const UI_FONT_CSS = `<style>@font-face { font-family: 'Test UI'; src: url(/ui-font.woff2) format('woff2'); font-weight: 100 900; } :root { --font: 'Test UI', sans-serif; }</style>`;
 
+/** Disconnect's question (#3080), answered with its confirm button (Disconnect, or Sign out for a sign-in) or Cancel. */
+const answerDisconnect = (page: Page, answer: 'Disconnect' | 'Sign out' | 'Cancel') => page.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: answer, exact: true }).click();
+
 const ENTRY = [
   `import ${renderer('styles/index.css')};`,
   "import { createElement as h } from 'react';",
@@ -3819,6 +3822,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     }
     // Disconnected, the host's plan and its free account are offered again.
     await host.getByRole('button', { name: 'Disconnect' }).click();
+    await answerDisconnect(page, 'Disconnect');
     await expect.poll(() => page.getByTestId('host-plan').innerText()).toContain('See Vercel’s plans');
     expect(await host.getByRole('button', { name: 'Create a free Vercel account' }).count()).toBe(1);
   });
@@ -3968,7 +3972,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await publishButton().count()).toBe(0);
       await page.evaluate('window.__cf.release.bind()');
       await expect.poll(async () => (await calls()).filter((c) => c[0] === 'bind')).toEqual([['bind', { provider: 'cloudflare', accountId: 'acc-b', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', accountName: 'Agency', connectionId: 'hc_0f0123456789abcdef012345' }]]);
-      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare (Studio)');
+      await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to studio-site on Cloudflare (Agency)');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
       // The destinations fold once it is chosen; opened again, the project in use is marked and offers no Use.
       await change();
@@ -3989,6 +3993,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
       expect(await page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Cloudflare accepts the account again.');
       await host().getByRole('button', { name: 'Disconnect' }).click();
+      await answerDisconnect(page, 'Disconnect');
       await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
       await host().getByRole('button', { name: 'Test and connect' }).click();
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
@@ -4283,7 +4288,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await showCloudflare();
         await host().getByLabel('Account').selectOption({ label: 'Agency' });
         await chooseSite(host(), host().getByTestId('cloudflare-projects'), 'agency-api');
-        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to agency-api on Cloudflare (Studio)');
+        await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to agency-api on Cloudflare (Agency)');
         await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
       });
 
@@ -4386,6 +4391,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await showCloudflare();
       await released('list');
       await host().getByRole('button', { name: 'Disconnect' }).click();
+      await answerDisconnect(page, 'Disconnect');
       await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Not connected');
       // Cloudflare stays shown, though no host is connected now.
       expect(await page.getByTestId('publish-host').getAttribute('data-host')).toBe('cloudflare');
@@ -4448,6 +4454,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await changeTarget();
     await expect.poll(netlifyInUse).toEqual(['other-site']);
     await netlify().getByRole('button', { name: 'Disconnect' }).click();
+    await answerDisconnect(page, 'Disconnect');
     await expect.poll(() => netlify().getByTestId('netlify-account').innerText()).toBe('Not connected');
     // The host stays in view, and the focus goes to the token field.
     await expect.poll(() => page.evaluate(`document.activeElement?.type === 'password'`)).toBe(true);
@@ -4949,6 +4956,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const cf = card('host-panel-cloudflare');
       await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Signed in through your browser');
       await cf.getByRole('button', { name: 'Sign out' }).click();
+      await answerDisconnect(page, 'Sign out');
       await expect.poll(() => cf.getByTestId('cloudflare-connection').innerText()).toBe('Not connected');
       // Named with the account signed out of: another may be shown next.
       await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio: ${warning}`);
@@ -4982,6 +4990,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await cf.getByRole('button', { name: 'Disconnect' }).count()).toBe(1);
       expect(await signInButton('host-panel-cloudflare').count()).toBe(0);
       await cf.getByRole('button', { name: 'Disconnect' }).click();
+      await answerDisconnect(page, 'Disconnect');
       await signInButton('host-panel-cloudflare').waitFor();
       await settled();
       expect(await cf.getByRole('alert').count()).toBe(0);
@@ -4990,6 +4999,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await waitingForBrowser();
       await page.evaluate(signedIn('cloudflare', [{ id: 'acc-a', name: 'Studio' }]));
       await cf.getByRole('button', { name: 'Sign out' }).click();
+      await answerDisconnect(page, 'Sign out');
       await signInButton('host-panel-cloudflare').waitFor();
       await settled();
       expect(await cf.getByRole('alert').count()).toBe(0);
@@ -5147,6 +5157,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
       // Signed out, and Netlify was told.
       await nf.getByRole('button', { name: 'Sign out' }).click();
+      await answerDisconnect(page, 'Sign out');
       await expect.poll(() => nf.getByTestId('netlify-account').innerText()).toBe('Not connected');
       await expect.poll(() => nf.locator('.host-panel-status').innerText()).toBe('Signed out of Studio. The sign-in kept on this computer was forgotten, and Netlify revoked it.');
       expect(await nf.getByRole('alert').count()).toBe(0);
@@ -5160,6 +5171,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await nf.locator('.host-panel-status').innerText()).not.toContain('Signed out');
       // Cloudflare's sign-in is switched off on its own: its card offers the token alone.
       await nf.getByRole('button', { name: 'Sign out' }).click();
+      await answerDisconnect(page, 'Sign out');
       await expect.poll(() => nf.getByTestId('netlify-account').innerText()).toBe('Not connected');
       await showHost('Cloudflare');
       await card('host-panel-cloudflare').getByLabel('API token', { exact: true }).waitFor();
@@ -5172,6 +5184,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await showHost('Netlify');
       const nf = card('publish-netlify');
       await nf.getByRole('button', { name: 'Sign out' }).click();
+      await answerDisconnect(page, 'Sign out');
       await expect.poll(() => nf.getByRole('alert').innerText()).toBe(`Studio: ${warning}`);
       await settled();
       expect(await nf.getByRole('alert').innerText()).toBe(`Studio: ${warning}`);
@@ -5193,6 +5206,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const nf = card('publish-netlify');
       await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('Connected with an API token');
       await nf.getByRole('button', { name: 'Disconnect' }).click();
+      await answerDisconnect(page, 'Disconnect');
       await expect.poll(() => nf.locator('.host-panel-status').innerText()).toBe('Disconnected Studio. The token saved on this computer was forgotten; nothing at Netlify was changed.');
     });
   });

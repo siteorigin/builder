@@ -596,13 +596,15 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
 
   // The one picker (#3080): every account the saved tokens reach, each once, oldest token's first. What the token shown
   // reaches is its latest listing's, once there is one.
-  const reachOf = (cid: string): HostingAccount[] | 'failed' | undefined => (cid === listedWith && cid === connectionId && accounts ? accounts : reach[cid]);
+  const reachOf = (cid: string): HostingAccount[] | 'failed' | undefined => (cid === listedWith && accounts ? accounts : reach[cid]);
   const tokenLabels = accountLabels(who.accounts);
   const everyAccount: HostingAccount[] = [];
-  for (const t of who.accounts) {
-    const r = reachOf(t.id);
+  const add = (r: HostingAccount[] | 'failed' | undefined) => {
     if (Array.isArray(r)) for (const a of r) if (!everyAccount.some((x) => x.id === a.id)) everyAccount.push(a);
-  }
+  };
+  for (const t of who.accounts) add(reachOf(t.id));
+  // A token just accepted, before the dialog reads the connections again, reaches what it listed.
+  if (accounts && !who.accounts.some((t) => t.id === listedWith)) add(accounts);
   /** The tokens that reach the Cloudflare account `acc`, oldest first. */
   const reaching = (acc: string): string[] => who.accounts.filter((t) => { const r = reachOf(t.id); return Array.isArray(r) && r.some((a) => a.id === acc); }).map((t) => t.id);
   /** The token an account is used with: the one chosen for it, else the one this project publishes to it with, else the newest that reaches it. */
