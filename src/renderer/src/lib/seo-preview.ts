@@ -129,7 +129,7 @@ export interface DocumentPreview {
 
 /** What a search result calls the document ("Your page", "Your post", "Your class"): an entry by its collection's own name for one entry. */
 export function resultNoun(state: ProjectState, subject: { kind: string; collectionId?: string }): string {
-  return subject.kind === 'entry' ? entryNounLower(subject.collectionId ? state.collections[subject.collectionId] : undefined) : 'page';
+  return subject.kind === 'entry' ? entryNounLower(subject.collectionId && Object.hasOwn(state.collections, subject.collectionId) ? state.collections[subject.collectionId] : undefined) : 'page';
 }
 
 /**
@@ -140,7 +140,7 @@ export function resultNoun(state: ProjectState, subject: { kind: string; collect
 export function previewDocument(state: ProjectState, subject: SeoSubject, route?: string): DocumentPreview | null {
   const meta = subject.kind === 'page' ? pageMetadata(state, subject.pageId) : entryMetadata(state, subject.collectionId, subject.entryId, route);
   if (!meta) return null;
-  return previewOf(state, meta, subject.kind === 'page' ? 'page' : 'post', ownSettings(state, subject));
+  return previewOf(state, meta, resultNoun(state, subject), ownSettings(state, subject));
 }
 
 /**
@@ -152,7 +152,7 @@ export function previewArchive(state: ProjectState, archive: ArchivePage, ownDes
   return previewOf(state, archiveMetadata(state, archive), 'page', { title: false, description: ownDescription });
 }
 
-function previewOf(state: ProjectState, meta: DocumentPreview['meta'], what: 'page' | 'post', own: DocumentPreview['own']): DocumentPreview {
+function previewOf(state: ProjectState, meta: DocumentPreview['meta'], what: string, own: DocumentPreview['own']): DocumentPreview {
   const date = resultDate(meta.published, meta.language);
   const picture = meta.image?.kind === 'image' ? meta.image : undefined;
   const whose = meta.imageSource === 'own' ? `this ${what}’s own` : meta.imageSource === 'featured' ? 'its featured image' : 'the site’s';
@@ -265,7 +265,7 @@ export function structuredPreview(state: ProjectState, subject: SeoSubject): Str
   const meta = createSeoResolver(state).resolve(subject);
   if (!meta) return null;
   const v = meta.visibility;
-  const what = subject.kind === 'page' ? 'page' : 'post';
+  const what = resultNoun(state, subject);
   // An override names another address even while the site has no public URL of its own to compare it with.
   const elsewhere = !!meta.canonical && !sameAddress(meta.canonical, meta.url);
   const copy = 'No: its canonical URL names another address, so this copy is left out';

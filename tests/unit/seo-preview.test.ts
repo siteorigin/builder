@@ -304,5 +304,10 @@ describe('resultNoun', () => {
     expect(resultNoun(s, { kind: 'entry', collectionId: 'classes', entryId: 'en_any' })).toBe('class');
     expect(resultNoun(s, { kind: 'entry', collectionId: 'rooms', entryId: 'en_any' })).toBe('entry');
     expect(resultNoun(s, { kind: 'archive', collectionId: 'classes' })).toBe('page');
+    expect(resultNoun(s, { kind: 'entry', collectionId: 'gone', entryId: 'en_any' })).toBe('post');
+    // The structured data's reasons say it too.
+    const CLASS: SeoSubject = { kind: 'entry', collectionId: 'classes', entryId: 'en_spring' };
+    const draft = structuredPreview(run(s, { type: 'entry.update', collectionId: 'classes', entryId: 'en_spring', draft: true }), CLASS)!;
+    expect((draft.graph as { reason: string }).reason).toMatch(/Once the class is published/);
   });
 });

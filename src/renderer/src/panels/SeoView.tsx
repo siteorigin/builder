@@ -29,7 +29,7 @@ import { AiHandoffButton } from '../components/AiHandoff';
 import { leaveField } from '../lib/leave-field';
 import { LengthMeter, SeoAiAction, SeoPreview, useDocumentPreview, useTypedSeo, type TypedSeoOn } from './SeoPreview';
 import { openSiteSharing } from './SharingPreview';
-import { previewArchive, type DocumentPreview } from '../lib/seo-preview';
+import { previewArchive, resultNoun, type DocumentPreview } from '../lib/seo-preview';
 import { StructuredDataFields } from '../components/StructuredDataFields';
 import { PageSearchFields } from './PageSearchFields';
 import { pageUpdater } from '../lib/page-settings';
@@ -710,7 +710,7 @@ function SeoViewDocument({ state, doc, subject, shown, locked }: { state: Projec
         {synced && (
           <p className="seo-note seo-doc-lock" role="note">
             <Lock aria-hidden="true" />
-            Read-only: this post is synced from an external source. Change it there, or detach the collection to edit it here.
+            Read-only: this {resultNoun(state, subject)} is synced from an external source. Change it there, or detach the collection to edit it here.
           </p>
         )}
         {(findings.length > 0 || noAddress) && (
@@ -751,7 +751,7 @@ function SeoViewDocument({ state, doc, subject, shown, locked }: { state: Projec
             {noAddress && (
               <li>
                 <Status tone="note">
-                  The site has no public URL yet, so search results and shared links can’t give this {subject.kind === 'page' ? 'page' : 'post'}’s address.{' '}
+                  The site has no public URL yet, so search results and shared links can’t give this {resultNoun(state, subject)}’s address.{' '}
                   <button type="button" className="link-btn seo-finding-go" onClick={() => openSiteSharing('baseUrl')}>
                     {settingsLocked ? 'Show Site details' : 'Set the public URL'}
                   </button>
