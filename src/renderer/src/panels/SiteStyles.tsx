@@ -6,6 +6,7 @@ import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
 import { effectiveTokens } from '@generator/index';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { strongShade, huesDiffer } from '@shared/palette';
+import { toHex6 } from '@shared/color';
 import { resolveCssColor } from '../lib/color';
 import { ColorSchemeControls } from './ColorSchemeControls';
 import { PaletteHarmony } from './PaletteHarmony';
@@ -1561,10 +1562,11 @@ export function SiteStyles() {
   // A new brand colour over a hover colour of another hue, the theme's or the owner's earlier one: buttons would hover to
   // a colour from another palette. A hover colour that follows another colour is left to it.
   const strong = byId('color.brand-strong');
+  // Site variables inside a colour (a color-mix() of var(--so-color-accent)) are filled in before it is read.
+  const readToken = (id: string) => resolveCssColor(hex(id).replace(/var\((--so-[a-z0-9-]+)\)/gi, (m, n: string) => resolveColor(tokens, tokens.find((x) => tokenVar(x.id) === n)?.value) || m));
   const strayHover = (() => {
     if (palette !== 'light' || brand?.id !== 'color.brand' || !changed(brand.id) || !strong || refOf(strong.value)) return false;
-    // Site variables inside a colour (a color-mix() of var(--so-color-accent)) are filled in before it is read.
-    const read = (id: string) => resolveCssColor(hex(id).replace(/var\((--so-[a-z0-9-]+)\)/gi, (m, n: string) => resolveColor(tokens, tokens.find((x) => tokenVar(x.id) === n)?.value) || m));
+    const read = readToken;
     const rest = read(brand.id);
     const hover = read(strong.id);
     return !!rest && !!hover && huesDiffer(rest, hover);
@@ -1575,8 +1577,12 @@ export function SiteStyles() {
   const hoverMatch = (() => {
     if (!strayHover || shadeFor(contrast, 'color.brand')) return null;
     const passing = new Set(contrast.results.filter((r) => r.status === 'pass').map((r) => r.pair.id));
-    const on = hex('color.on-brand') || '#ffffff';
-    let candidate = strongShade(hex('color.brand'), on);
+    // Both read as the browser shows them, so a brand written as a color-mix() still has a shade.
+    const rest = readToken('color.brand');
+    const onRead = readToken('color.on-brand');
+    if (!rest) return null;
+    const on = onRead ? toHex6(onRead) : '#ffffff';
+    let candidate = strongShade(toHex6(rest), on);
     for (let i = 0; i < 6; i++) {
       const after = evaluatePairs(contrast.tokens, contrast.pairs, resolveCssColor, { 'color.brand-strong': candidate });
       if (after.every((r) => !(passing.has(r.pair.id) && r.status === 'fail'))) return candidate;

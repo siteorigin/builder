@@ -10,7 +10,7 @@
      spread across it. Sized to stay on one line down to the narrowest dock (290px); it wraps only when zoomed. */
   .insp-head.ss-head { padding: 5px 10px 6px; container-type: inline-size; }
   .ss-head .insp-jump { flex-wrap: wrap; justify-content: space-between; gap: 2px 1px; margin: 0; }
-  .ss-head .insp-jump button { position: relative; padding: 0 5px; border-radius: var(--r-sm); color: var(--text-2); }
+  .ss-head .insp-jump button { position: relative; height: 24px; padding: 0 5px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
   .ss-head .insp-jump button:focus-visible { outline-offset: 1px; }
   /* The section under the header is marked by more than colour: a fill, weight and an underline in the accent, as a
      current location; the underline holds where fills are dropped (forced colours). */
