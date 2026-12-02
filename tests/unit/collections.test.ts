@@ -537,6 +537,12 @@ describe('collections', () => {
     // Written without its slashes, as a model may, it is the same archive.
     expect(checkProps(s.components[header.definitionId], { ctaLink: 'blog/tag/tools' }, s, 'props', issues).props.ctaLink).toEqual(tools);
     expect(issues).toEqual([]);
+    // Sent as a page with a new tab it keeps the tab; with a section, which an archive has not got, it is refused, never
+    // saved as a link to a page still to come.
+    expect(checkProps(s.components[header.definitionId], { ctaLink: { type: 'page', target: '/blog/category/soil/', newTab: true } }, s, 'props', issues).props.ctaLink).toEqual({ ...soil, newTab: true });
+    expect(issues).toEqual([]);
+    const sectioned = checkProps(s.components[header.definitionId], { ctaLink: { type: 'page', target: '/blog/category/soil/', anchor: 'details' } }, s, 'props', issues);
+    expect([sectioned.deferred, issues.length]).toEqual([[], 1]);
     s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: soil });
     expect(ctaOf(s)).toEqual(soil);
     expect(validateState(s).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
