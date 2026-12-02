@@ -131,14 +131,17 @@
   .history-panel[hidden] { display: none; }
   .history-panel:not([hidden]) { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
   .history-pinned { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 12px; }
+  /* Where History stands: the change by its whole name (two lines at most), then when, and what is undone after it,
+     with a way back to its row once that has scrolled away. */
   .history-intro { margin: 0; color: var(--text-2); line-height: 1.45; text-wrap: pretty; }
-  /* Where History stands, by name, with a way to bring its row into view when it has scrolled away. */
-  .history-now { display: flex; align-items: baseline; min-width: 0; margin: -4px 0 0; font-size: 12px; color: var(--text-2); white-space: nowrap; }
-  /* A long name gives way first, so when it was and what is undone after it always show. */
-  .history-now-what { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .history-now { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .history-now p { margin: 0; }
+  .history-now-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--text-2); line-height: 1.4; overflow-wrap: anywhere; }
   .history-now strong { font-weight: 600; color: var(--text); }
-  .history-now-where { flex: none; color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .history-now .link { flex: none; margin-left: 10px; border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+  .history-now-where { display: flex; align-items: center; gap: 10px; min-height: 24px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .history-now-go { display: inline-flex; align-items: center; min-height: 24px; margin: 0 -6px 0 auto; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; font: inherit; font-weight: 600; color: var(--accent-text); }
+  .history-now-go:hover { background: var(--hover); }
+  .history-now-go[hidden] { display: none; }
   .history-note { align-items: flex-start; text-wrap: pretty; }
   .history-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 8px 18px 18px; scroll-padding-block: 34px 8px; }
   /* Once the list has scrolled under the pinned part, a hairline and a faint shade mark the edge it goes under. */
@@ -158,39 +161,78 @@
      line, so they line up row to row. */
   .history-steps { border: 1px solid var(--border); border-radius: var(--r-md); overflow: clip; }
   .history-day + .history-day .history-day-head { border-top: 1px solid var(--border); }
-  .history-day-head { position: sticky; top: 0; z-index: 1; margin: 0; padding: 5px 12px; font-size: 12px; font-weight: 600; color: var(--text-2); background: var(--panel-2); border-bottom: 1px solid var(--border); }
+  .history-day-head { position: sticky; top: 0; z-index: 2; margin: 0; padding: 5px 12px; font-size: 12px; font-weight: 600; color: var(--text-2); background: var(--panel-2); border-bottom: 1px solid var(--border); }
   .history-steps .history-list { border: 0; border-radius: 0; overflow: visible; }
   .history-steps li { padding: 0; }
   .history-steps li.in-step { background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
   /* The row aimed at is part of its own step: the same wash, stronger, in place of the plain hover. */
   .history-steps li.aim { background: var(--accent-soft); }
   .history-steps li.aim .history-step:hover { background: transparent; }
-  .history-step { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 12px; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; outline-offset: -2px; }
+  /* One line a change: its name, then when it was made at the row's end. Pointing at a row, or moving focus to it,
+     says what choosing it does in that same place, so the list is quiet at rest and exact where the eye is. */
+  .history-step { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 12px; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; outline-offset: -2px; }
   .history-step:hover { background: var(--hover); }
-  .history-step:focus-visible, .modal .history-step[data-autofocus]:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
-  .history-step > svg { width: 14px; height: 14px; flex: none; color: var(--text-3); }
-  .history-step > svg.lucide-sparkles { color: var(--plum); }
-  .history-step-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
-  .history-step-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .history-step-meta .badge { height: 18px; padding: 0 6px; }
-  .history-step .step-action { flex: none; min-width: 6.5em; text-align: end; font-size: 12px; font-weight: 500; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .history-step:hover .step-action, .history-step:focus-visible .step-action { color: var(--accent-text); }
+  .history-step:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  /* History opens calm: the row focus starts on is where History stands, which its Current badge already says, so it
+     takes the ring (shared dialogs show their safe default's from the start) only once the keyboard is used. */
+  .modal .history-step[data-autofocus]:focus:not(:focus-visible) { outline: none; }
+  /* A leading slot, on every row once any row needs one: a run's chevron, or the glyph of a change you didn't make. */
+  .history-step-slot { display: grid; place-items: center; width: 18px; flex: none; margin-inline-end: 2px; }
+  .history-step-slot > svg { width: 14px; height: 14px; color: var(--text-3); }
+  /* AI has no hue of its own (tokens.css): its Sparkles take the accent. */
+  .history-step-slot > svg.lucide-sparkles { color: var(--accent); }
+  .history-step-label { flex: 0 1 auto; min-width: 0; }
+  .history-run-count { flex: none; font-size: 12px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .history-steps .badge { flex: none; height: 18px; padding: 0 6px; }
+  /* When it was made; the action laid over that end of the row, on the aimed row's own face, fading in over the name, so
+     at rest nothing is held back for it and aiming shifts nothing. */
+  .history-steps { --row-face: var(--panel); }
+  .history-run-steps { --row-face: var(--panel-2); }
+  .history-step-end { position: relative; flex: none; margin-inline-start: auto; padding-inline-start: 12px; font-size: 12px; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .history-step-when { color: var(--text-3); }
+  /* A run's action is the widest ("Undo 24 changes"): its end is kept that wide, so the action never covers the count or Current. */
+  .history-steps li.history-run > .history-step .history-step-end { min-width: 8.5em; }
+  .history-step .step-action { position: absolute; inset-block: -4px; right: 0; display: flex; align-items: center; padding-inline-start: 20px; visibility: hidden; font-weight: 600; color: var(--accent-text); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--row-face); mask-image: linear-gradient(to right, transparent, #000 16px); }
+  /* One row previews at a time, the one the tint is drawn from: the keyboard's while it is in the list, else the pointer's. */
+  .history-steps li.aim > .history-step .step-action { visibility: visible; }
+  .history-steps li.aim > .history-step .history-step-when { visibility: hidden; }
   .history-steps.locked .history-step { cursor: not-allowed; }
   .history-steps.locked .history-step:hover { background: transparent; }
-  .history-steps.locked .step-action, .history-steps.locked .history-step:hover .step-action { color: var(--disabled-ink); }
-  .history-start { min-height: 40px; color: var(--text-3); }
+  /* Undone: quieter, never struck through, so what Redo brings back still reads. */
+  .history-steps li.undone > .history-step { color: var(--text-2); }
+  .history-steps li.undone > .history-step .history-run-count, .history-steps li.undone > .history-run-toggle { color: var(--text-3); }
+  /* Where undone ends and History stands: a firmer line above the first change still made. */
+  .history-steps li.undone + li:not(.undone) { border-top-color: var(--border-strong); }
+  /* A run: one row for the same change made again and again, its chevron in the leading slot (a sibling of the row's
+     button, laid over the slot), opening onto each change in it. */
+  .history-steps li.history-run { display: block; position: relative; }
+  .history-run-toggle { position: absolute; top: 6px; left: 8px; z-index: 1; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2); }
+  .history-run-toggle:hover { background: var(--active); color: var(--text); }
+  .history-run-toggle svg { width: 14px; height: 14px; transition: transform 120ms; }
+  .history-run.open > .history-run-toggle svg { transform: rotate(90deg); }
+  .history-run.part.in-step { background: transparent; }
+  /* Each change in an open run, indented on a rail under the run's chevron, to the second when they share a minute. */
+  .history-run-steps { position: relative; list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); background: var(--panel-2); }
+  .history-run-steps::before { content: ''; position: absolute; top: 6px; bottom: 6px; left: 20px; border-left: 1px solid var(--border-strong); }
+  .history-run-steps li { border-top: 0; }
+  .history-run-steps .history-step { min-height: 30px; padding-inline-start: 50px; }
+  .history-run-steps .history-step-slot { display: none; }
+  .history-start { gap: 8px; min-height: 36px; padding: 4px 12px !important; color: var(--text-2); }
+  .history-start:focus-visible, .modal .history-start[data-autofocus]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .modal .history-start[data-autofocus]:focus:not(:focus-visible) { outline: none; }
   .history-said { display: flex; flex: 1; min-width: 0; font-size: 12px; color: var(--text-2); }
-  .history-said-failed { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--red-ink); }
-  .history-said-failed svg { width: 14px; height: 14px; flex: none; }
   @media (forced-colors: active) {
     .history-steps li.in-step { outline: 1px dashed CanvasText; outline-offset: -3px; }
     .history-steps li.aim { outline-style: solid; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .history-run-toggle svg { transition: none; }
   }
   /* An AI turn reviewed in History (issue 164): what it changed, what came after it, and the two ways back. */
   .turn-review { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); font-size: 13px; }
   .turn-review h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; outline-offset: 2px; }
   .turn-review h3:focus-visible { outline: 2px solid var(--focus); border-radius: var(--r-sm); }
-  .turn-review h3 svg { width: 14px; height: 14px; flex: none; color: var(--plum); }
+  .turn-review h3 svg { width: 14px; height: 14px; flex: none; color: var(--accent); }
   .turn-review h4 { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
   .turn-review p { margin: 0; }
   .turn-review ul, .turn-review ol { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
@@ -209,14 +251,16 @@
   /* Saved versions: the save form pinned above the list; each row names the version, says when it was saved, and
      offers Restore… (which reviews first), Rename and Delete, all in sight. */
   .version-save { display: flex; gap: 8px; margin: 0; }
+  .version-save[hidden] { display: none; }
   .version-save .input { flex: 1; min-width: 0; }
   .versions-list li { min-height: 52px; padding: 6px 6px 6px 12px; }
   .versions-list li > svg { align-self: center; }
   .version-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .version-name { font-weight: 500; }
+  /* A name gets two lines before it gives way, so the words that tell versions apart stay in sight. */
+  .version-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 500; overflow-wrap: anywhere; line-height: 1.35; }
   .version-text small { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   /* Renaming swaps the name for a field of the same line height, so the row keeps its height and its columns. */
-  .version-rename { height: 22px; margin: -2px 0 -2px -5px; padding: 0 4px; font-weight: 500; }
+  .version-rename { height: 24px; margin: -3px 0 -3px -5px; padding: 0 4px; font-weight: 500; }
   /* Its ring is drawn inside the field, so it never covers the date line under it. */
   .version-rename:focus { outline-offset: -1px; }
   .version-pinned { color: var(--accent-text); font-weight: 500; }
