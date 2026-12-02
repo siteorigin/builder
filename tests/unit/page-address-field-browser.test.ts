@@ -13,7 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import type { ProjectState } from '@shared/types';
 // Imported only so a change to the field reaches this test through the import graph; the field itself is bundled below.
-import '../../src/renderer/src/components/PageAddressField';
+import '../../src/renderer/src/components/PageAddressField.tsx?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://page-address.test';
@@ -95,14 +95,14 @@ describe.skipIf(!browserInstalled)('Page Address field (#3096)', { timeout: 60_0
     page = await browser.newPage();
     await page.route(`${SITE}/`, (route) => route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><style>${built.styles}</style></head><body><div id="root"></div></body></html>` }));
     await page.goto(`${SITE}/`);
-    await page.evaluate(([project, id]) => Object.assign(window, { __project: project, __pageId: id }), [site(), pageId] as const);
+    await page.evaluate(`window.__project = ${JSON.stringify(site()).replace(/</g, '\\u003c')}; window.__pageId = ${JSON.stringify(pageId)};`);
     await page.addScriptTag({ content: BRIDGE });
     await page.addScriptTag({ content: built.script });
     return page;
   }
 
-  const updates = () => page.evaluate(() => (window as unknown as { __updates: unknown[] }).__updates);
-  const drafting = () => page.evaluate(() => (window as unknown as { __drafting: () => number }).__drafting());
+  const updates = () => page.evaluate<unknown[]>('window.__updates');
+  const drafting = () => page.evaluate<number>('window.__drafting()');
 
   it('keeps a child page in its parent when only its last part is typed', async () => {
     await open('pg_garden');
@@ -160,9 +160,9 @@ describe.skipIf(!browserInstalled)('Page Address field (#3096)', { timeout: 60_0
     expect(await updates()).toEqual([]);
     expect(await drafting()).toBe(1);
     // Another view, and back: the refused text and its way back are still there.
-    await page.evaluate(() => (window as unknown as { __show: (on: boolean) => void }).__show(false));
+    await page.evaluate('window.__show(false)');
     expect(await drafting()).toBe(1);
-    await page.evaluate(() => (window as unknown as { __show: (on: boolean) => void }).__show(true));
+    await page.evaluate('window.__show(true)');
     await expect.poll(() => field.inputValue()).toBe('/services/');
     await back.click();
     await expect.poll(() => field.inputValue()).toBe('/services/garden-care/');
@@ -170,8 +170,8 @@ describe.skipIf(!browserInstalled)('Page Address field (#3096)', { timeout: 60_0
     await expect.poll(drafting).toBe(0);
     expect(await updates()).toEqual([]);
     // Nothing is kept for the page any more: shown again, the field holds the saved address.
-    await page.evaluate(() => (window as unknown as { __show: (on: boolean) => void }).__show(false));
-    await page.evaluate(() => (window as unknown as { __show: (on: boolean) => void }).__show(true));
+    await page.evaluate('window.__show(false)');
+    await page.evaluate('window.__show(true)');
     await expect.poll(() => field.inputValue()).toBe('/services/garden-care/');
     expect(await drafting()).toBe(0);
   });
