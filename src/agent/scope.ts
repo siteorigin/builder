@@ -1180,7 +1180,8 @@ function namesTitle(text: string, title: string, anyCase: boolean): boolean {
   const re = new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${escapeRegExp(title).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}\\p{M}])`, 'giu');
   const caseless = title.toLowerCase() === title.toUpperCase();
   for (const m of text.matchAll(re)) {
-    if (anyCase || caseless || /\p{Lu}/u.test(m[0]) || /^\s+pages?(?![\p{L}\p{N}\p{M}])/iu.test(text.slice(m.index + m[0].length))) return true;
+    // “page” on the same line, as a word of its own: not “page-speed”, nor a “Page …” starting the next instruction.
+    if (anyCase || caseless || /[\p{Lu}\p{Lt}]/u.test(m[0]) || /^[^\S\r\n]+pages?(?![\p{L}\p{N}\p{M}_-])/iu.test(text.slice(m.index + m[0].length))) return true;
   }
   return false;
 }
@@ -1230,9 +1231,9 @@ export function singlePageChoice(state: ProjectState, authority: Authority, requ
     if (!page) continue;
     const title = typeof page.title === 'string' ? page.title.trim() : '';
     // A title beside a slash is still named: “Home/navigation” names Home, “About/Home” both.
-    // The run's own page is named in any case: that keeps a request naming it beside another page (“update home and
-    // the contact page”) from being offered the other page alone.
-    if (title.length > 2 && namesTitle(text, title, id === (own ?? (authority.kind === 'page' ? authority.pageId : null)))) ids.add(id);
+    // A page run's own page is named in any case: that keeps a request naming it beside another page (“update home and
+    // the contact page”) from being offered the other page alone, which would no longer allow its own page.
+    if (title.length > 2 && namesTitle(text, title, authority.kind === 'page' && id === authority.pageId)) ids.add(id);
   }
   if (own) {
     // Only its own page, named or not: a request naming another needs more than this page.

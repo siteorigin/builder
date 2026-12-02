@@ -3115,6 +3115,9 @@ describe('page scope (#513)', () => {
     // Ordinary words that happen to be another page's title leave the selection's own page on offer.
     expect(singlePageChoice(state, onHero, 'Reorganise this page so visitors see our two services before the gallery')).toEqual(current);
     expect(singlePageChoice(state, onHero, 'Move the bit about pricing above the contact details')).toEqual(current);
+    // “page” names it only as its own word on the same line.
+    expect(singlePageChoice(state, onHero, 'Move this above our services\nPage speed should stay the same')).toEqual(current);
+    expect(singlePageChoice(state, onHero, 'Rewrite the blurb about page-speed improvements')).toEqual(current);
     // A run limited to Home is not offered another page for them either.
     expect(singlePageChoice(state, onHome, 'Write a paragraph describing our services')).toBeNull();
     // The run's own page is still named in lowercase, so a request for it and another page is not offered that one.
@@ -3130,6 +3133,11 @@ describe('page scope (#513)', () => {
     const caseless = structuredClone(state);
     caseless.pages[services] = { ...caseless.pages[services], title: 'お問い合わせ' };
     expect(singlePageChoice(caseless, onHome, 'Proofread お問い合わせ')?.pageId).toBe(services);
+    // A titlecase letter is a capital.
+    caseless.pages[services] = { ...caseless.pages[services], title: 'ǅuro' };
+    expect(singlePageChoice(caseless, onHome, 'Proofread ǅuro')?.pageId).toBe(services);
+    expect(singlePageChoice(caseless, onHome, 'Proofread the services pages')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Proofread the services pages')?.pageId).toBe(services);
   });
 
   it.each([
