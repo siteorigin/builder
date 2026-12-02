@@ -2008,6 +2008,9 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
     case 'redirects':
       // Site settings' Redirects section, opened through open-destination, which this module never loads up front.
       return void opensLater(still, (m) => m.openRedirects());
+    case 'api_endpoints':
+      // Site settings' API endpoints, at their environment variables (#3062), through open-destination as Redirects is.
+      return void opensLater(still, (m) => m.openApiEndpoints());
     case 'code_workspace':
       return chatDialog({ kind: 'code-workspace' });
   }
@@ -2030,6 +2033,9 @@ function chatUnavailable(o: EditorOpening): string | null {
   const developer = !!s.settings?.developerMode;
   if (o.kind === 'view' && (o.view === 'code_workspace' || o.view === 'client_review') && guest) return `${o.view === 'code_workspace' ? 'The code workspace' : 'Client review pages'} belong to the project's own computer, not a live session.`;
   if (o.kind === 'view' && o.view === 'code_workspace' && !developer) return 'The code workspace opens with Developer mode on, in App settings > General.';
+  // The site's own server code and the values it reads are the host's, and show with Developer mode on (#3062).
+  if (o.kind === 'view' && o.view === 'api_endpoints' && guest) return "API endpoints belong to the project's own computer, not a live session.";
+  if (o.kind === 'view' && o.view === 'api_endpoints' && !developer) return 'API endpoints show with Developer mode on, in App settings > General.';
   if (o.kind === 'component' && s.snapshot?.state.components[o.definitionId]?.kind === 'code' && !developer) return 'A code component opens in Component Studio with Developer mode on, in App settings > General.';
   // The secrets a source signs in with, and the files posts are imported from, are the project's own computer's (#1964).
   if ((o.kind === 'sourceSettings' || o.kind === 'postImport') && guest) return `${o.kind === 'sourceSettings' ? 'External sources' : 'Importing posts'} belong to the project's own computer, not a live session.`;
@@ -2106,7 +2112,7 @@ function chatOpeningName(o: EditorOpening): string {
   if (o.kind === 'pageSettings') return o.section === 'seo' ? 'Search & sharing' : "the page's settings";
   if (o.kind === 'sourceSettings') return 'Connect external source';
   if (o.kind === 'postImport') return 'the import of posts';
-  const named: Partial<Record<typeof o.view, string>> = { export: 'Publish', share: 'Share', client_review: 'Client review pages', code_workspace: 'the code workspace' };
+  const named: Partial<Record<typeof o.view, string>> = { export: 'Publish', share: 'Share', client_review: 'Client review pages', api_endpoints: 'API endpoints', code_workspace: 'the code workspace' };
   return named[o.view] ?? 'what Chat opened';
 }
 

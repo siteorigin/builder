@@ -337,6 +337,7 @@ const CASES = {
     fail: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE), text: 'export const GET = () => new Response("late");' }),
     code: 'STALE_REVISION'
   },
+  delete_endpoint: { where: 'site', seed: siteRenamed, request: 'Delete the /api/search endpoint', ok: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE) }), fail: () => ({ file: 'src/routes/api/nothing/+server.ts', expectedHash: hashOf(SEARCH_CODE) }), code: 'INVALID_ARGUMENT' },
   declare_endpoint_variables: { where: 'site', seed: siteRenamed, request: 'Declare SEARCH_KEY for the /api/search endpoint', ok: () => ({ names: ['SEARCH_KEY'] }), fail: () => ({ names: ['PUBLIC_KEY'] }), code: 'INVALID_ARGUMENT' },
   test_endpoint: { where: 'site', request: 'Test the /api/search endpoint', ok: () => ({ method: 'GET', path: '/api/search?q=chairs' }), fail: () => ({ method: 'GET', path: '/api/nothing' }), code: 'VALIDATION_FAILED' }
 } satisfies Record<ToolName, Case>;
@@ -347,7 +348,7 @@ function siteRenamed(session: ProjectSession) {
 }
 
 /** Endpoint tools change project files, never a document: the revision stays as it was. */
-const FILE_WRITES = new Set<ToolName>(['create_endpoint', 'update_endpoint', 'declare_endpoint_variables']);
+const FILE_WRITES = new Set<ToolName>(['create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables']);
 /** Changes to the pinned notes (#2270): kept with the run's step once it is, so they move no revision and say what they staged. */
 const STAGED_WRITES = new Set<ToolName>(['pin_note', 'resolve_notes']);
 
@@ -392,6 +393,11 @@ function endpointsOf(): EndpointToolHost {
       if (hashOf(files.get(file) ?? '') !== expected) return { ok: false, conflict: true, message: `${file} changed since it was read.` };
       files.set(file, text);
       return { ok: true, hash: hashOf(text), endpoint: ep(file) };
+    },
+    remove: async (file, expected) => {
+      if (hashOf(files.get(file) ?? '') !== expected) return { ok: false, conflict: true, message: `${file} changed since it was read.` };
+      files.delete(file);
+      return { ok: true, file, route: ep(file).route };
     },
     declare: async (names) => ({ ok: true, declared: names, environment }),
     test: async (req) => (req.path.startsWith('/api/search') ? { ok: true, status: 200, ms: 3, contentType: 'json', bytes: 2, truncated: false, json: true, checks: [] } : { ok: false, message: `No endpoint of the site answers at ${req.path}.` }),

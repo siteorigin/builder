@@ -288,6 +288,32 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       return { ok: true, hash: endpointHash(text), endpoint: { file, route, language: endpointLanguage(file), methods: endpointMethods(text) } };
     },
 
+    async remove(file, expectedHash) {
+      const no = await deps.blocked(true);
+      if (no) return { ok: false, message: no };
+      if (!isApiEndpointFile(file)) return { ok: false, message: 'Name an endpoint under src/routes/api/, as list_endpoints gives it.' };
+      const refused = await endpointRefusal(dir, file);
+      if (refused) return { ok: false, message: refused };
+      let now: string | null;
+      try {
+        // Named as the project spells it, as list_endpoints gives it: another spelling of the same file is not it.
+        if (!(await apiEndpoints()).some((e) => e.file === file)) return { ok: false, message: `${file} is not one of the site's endpoints: name it as list_endpoints gives it.` };
+        now = await readRunFile(dir, file);
+      } catch (e) {
+        return { ok: false, message: message(e) };
+      }
+      if (now === null) return { ok: false, conflict: true, message: `${file} is not there any more.` };
+      if (endpointHash(now) !== expectedHash) return { ok: false, conflict: true, message: `${file} changed since it was read. Read it again.` };
+      if (signal.aborted) return canceled;
+      const w = await session.writeRunFiles(runId, [{ path: file, expected: now, next: null }], deps.stillAllowed);
+      if (!w.ok) return { ok: false, message: w.message, ...(w.conflict ? { conflict: true as const } : {}) };
+      const route = endpointRoute(file);
+      // One this run made and then deleted leaves the site as it was: the card names neither.
+      if (done.get(file)?.startsWith('Made ')) done.delete(file);
+      else done.set(file, `Deleted the ${route} endpoint (${file})`);
+      return { ok: true, file, route };
+    },
+
     async declare(names) {
       const no = await deps.blocked(true);
       if (no) return { ok: false, message: no };

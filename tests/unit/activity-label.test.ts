@@ -71,6 +71,7 @@ describe('activity labels', () => {
       read_endpoint: { file: 'src/routes/api/search/+server.ts' },
       create_endpoint: { route: '/api/solar-lead', language: 'ts' },
       update_endpoint: { file: 'src/routes/api/search/+server.ts' },
+      delete_endpoint: { file: 'src/routes/api/search/+server.ts' },
       declare_endpoint_variables: { names: ['CRM_KEY'] },
       test_endpoint: { method: 'POST', path: '/api/search?q=chairs' }
     };
@@ -103,6 +104,7 @@ describe('activity labels', () => {
     expect(label('read_endpoint', { file: 'src/routes/about/+page.svelte' }, ctx)).toBe('Reading an API endpoint');
     expect(label('create_endpoint', { route: 'solar-lead', language: 'ts' }, ctx)).toBe('Making the /api/solar-lead endpoint');
     expect(label('update_endpoint', { file: 'src/routes/api/posts/[id]/+server.js' }, ctx)).toBe('Changing the /api/posts/[id] endpoint');
+    expect(label('delete_endpoint', { file: 'src/routes/api/leads/solar/+server.ts' }, ctx)).toBe('Deleting the /api/leads/solar endpoint');
     expect(label('declare_endpoint_variables', { names: ['CRM_KEY'] }, ctx)).toBe('Declaring the CRM_KEY variable');
     expect(label('declare_endpoint_variables', { names: ['CRM_KEY', 'CRM_URL'] }, ctx)).toBe('Declaring 2 variables');
     expect(label('test_endpoint', { method: 'POST', path: '/api/search?q=chairs' }, ctx)).toBe('Testing POST /api/search');
@@ -178,7 +180,7 @@ describe('activity labels', () => {
     expect(label('open_in_editor', { view: 'archive_layout', collection: 'posts' }, ctx)).toBe("Opening a collection's index layout");
     expect(label('open_in_editor', { view: 'page_seo', page: '/about/' }, ctx)).toBe('Opening Search & sharing for About');
     expect(label('open_in_editor', { view: 'page_settings', page: 'pg_missing' }, ctx)).toBe('Opening the settings of a page');
-    for (const view of ['find_replace', 'insert', 'redirects', 'client_review', 'code_workspace']) expect(label('open_in_editor', { view }, ctx), view).not.toMatch(RAW);
+    for (const view of ['find_replace', 'insert', 'redirects', 'client_review', 'api_endpoints', 'code_workspace']) expect(label('open_in_editor', { view }, ctx), view).not.toMatch(RAW);
     expect(label('open_in_editor', { view: 'find_replace', query: 'Acme' }, ctx)).toBe('Opening Find and replace');
     expect(label('read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' }, ctx)).toBe('Reading "Spring open studio"');
     expect(label('upsert_collection_entry', { collectionId: 'posts', title: 'Summer fair' }, ctx)).toBe('Adding "Summer fair" to Posts');

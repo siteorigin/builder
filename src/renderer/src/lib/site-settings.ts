@@ -142,6 +142,21 @@ useStore.subscribe((s, prev) => {
  * own groups, or Project; see siteSettingsGroups), where Site settings is not at all, or for a section not shown (see
  * siteSectionShown): that is said instead. False then.
  */
+/**
+ * Said on the window as Chat opens API endpoints (#3062): the panel, which stays built once shown, reads its endpoints
+ * and variables again, so a name the AI declared since shows, with whether it has a local value.
+ */
+export const ENDPOINTS_SHOWN = 'siteorigin:endpoints-shown';
+
+/**
+ * Site settings' API endpoints, at their environment variables, where the author types each local value (#3062): read
+ * again first. For Chat.
+ */
+export function openApiEndpoints(): boolean {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(ENDPOINTS_SHOWN));
+  return openSiteSettings(null, { section: 'site-endpoints', control: '#ep-env-label' });
+}
+
 export function openSiteSettings(field?: SiteDetailsField | null, opts: { group?: SiteSettingsGroup; section?: SiteSettingsSection; control?: string | string[] } = {}): boolean {
   const s = getState();
   if (!s.snapshot) return false;

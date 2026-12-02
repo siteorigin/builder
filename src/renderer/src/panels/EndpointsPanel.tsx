@@ -13,7 +13,7 @@ import { runsOnNode } from '@shared/deploy-target';
 import { api, confirmDialog, markDraft, setState, useStore } from '../store';
 import { CodeEditor } from '../components/CodeEditor';
 import { Field } from '../components/ui';
-import { openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
+import { ENDPOINTS_SHOWN, openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { ENDPOINT_CODE_DRAFT, trackApply } from '../lib/pending';
 
 /** An endpoint open in the editor: the text as saved (`saved`, `hash`) and as edited (`text`). */
@@ -111,7 +111,12 @@ export function EndpointsPanel() {
     // An endpoint added or removed in another editor shows when the author comes back to the app.
     const back = () => void refresh();
     window.addEventListener('focus', back);
-    return () => window.removeEventListener('focus', back);
+    // As Chat brings the author here, an endpoint the AI made or deleted since shows too (#3062).
+    window.addEventListener(ENDPOINTS_SHOWN, back);
+    return () => {
+      window.removeEventListener('focus', back);
+      window.removeEventListener(ENDPOINTS_SHOWN, back);
+    };
   }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openFile = async (ep: EndpointFile) => {
@@ -462,16 +467,22 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
   // never take back a variable declared since, nor bring back the mark on an endpoint that imports it (#3050).
   const asked = useRef(0);
   useEffect(() => {
-    const at = opening;
-    const n = ++asked.current;
-    void api.project
-      .endpointEnvironment(at)
-      .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
-      .then((r) => {
-        if (current.current !== at || asked.current !== n) return;
-        if (r.ok) setEnv(r.environment);
-        else setError(r.message);
-      });
+    const read = () => {
+      const at = opening;
+      const n = ++asked.current;
+      void api.project
+        .endpointEnvironment(at)
+        .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
+        .then((r) => {
+          if (current.current !== at || asked.current !== n) return;
+          if (r.ok) setEnv(r.environment);
+          else setError(r.message);
+        });
+    };
+    read();
+    // Read again as Chat brings the author here (#3062): a variable the AI declared since shows, to be given its value.
+    window.addEventListener(ENDPOINTS_SHOWN, read);
+    return () => window.removeEventListener(ENDPOINTS_SHOWN, read);
   }, [opening]);
   const reload = async () => {
     setBusy(true);
@@ -515,7 +526,8 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
   };
   return (
     <div className="ep-env" role="group" aria-labelledby="ep-env-label">
-      <div className="ss-group-label" id="ep-env-label">
+      {/* Focusable for Chat's way here (#3062), so the author lands at the variables, not out of the tab order. */}
+      <div className="ss-group-label" id="ep-env-label" tabIndex={-1}>
         Environment variables
       </div>
       <p className="ep-intro">

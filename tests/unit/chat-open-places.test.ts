@@ -85,6 +85,28 @@ describe('places Chat opens in the editor (#1937)', () => {
     expect(store.getState().modal).toEqual({ kind: 'export', section: 'review' });
   });
 
+  it('opens API endpoints at their variables only with Developer mode on, never for a guest, read again first (#3062)', async () => {
+    const said: string[] = [];
+    const was = window.dispatchEvent;
+    window.dispatchEvent = (e: Event) => (said.push(e.type), true);
+    try {
+      openFromChat({ kind: 'view', view: 'api_endpoints' }, () => true);
+      await settle();
+      expect(lastToast()).toBe('API endpoints show with Developer mode on, in App settings > General.');
+      store.setState({ settings: { developerMode: true }, remote: { phase: 'admitted' } });
+      openFromChat({ kind: 'view', view: 'api_endpoints' }, () => true);
+      await settle();
+      expect(lastToast()).toBe("API endpoints belong to the project's own computer, not a live session.");
+      expect(said).toEqual([]);
+      store.setState({ remote: { phase: 'idle' } });
+      openFromChat({ kind: 'view', view: 'api_endpoints' }, () => true);
+      await vi.waitFor(() => expect(store.getState()).toMatchObject({ leftTab: 'site', siteSettingsGroup: 'deployment' }));
+      expect(said).toEqual(['siteorigin:endpoints-shown']);
+    } finally {
+      window.dispatchEvent = was;
+    }
+  });
+
   it("opens a collection's entry and index layouts, and never starts an index layout", async () => {
     openFromChat({ kind: 'layout', collectionId: 'journal', archive: false }, () => true);
     await settle();
