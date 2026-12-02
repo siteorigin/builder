@@ -230,7 +230,7 @@
   /* Edit and Preview keep their words at every width: which mode the canvas is in is the first thing the bar answers.
      Below the full tier their glyphs give way instead, and the words take a little less padding. */
   .toolbar:not([data-tier='full']) .segmented[aria-label='Mode'] button { padding: 0 8px; }
-  .toolbar .export-btn { height: 28px; padding: 0 12px 0 10px; }
+  .toolbar .export-btn { height: 28px; margin-left: 2px; padding: 0 12px 0 10px; }
   /* Website changes the last export left out (#2137): a quiet mark on Export, not a warning. Saved still says the save. */
   .toolbar .export-btn { position: relative; }
   .toolbar .export-unexported-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 1.5px var(--accent-fill); }

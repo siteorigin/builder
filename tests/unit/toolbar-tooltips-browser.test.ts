@@ -142,24 +142,25 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     await expect.poll(() => field.inputValue()).toBe(before);
   });
 
-  it.each([1440, 640])('leaves no native title on a toolbar control at %ipx, and names the More menu when the window is narrow', async (width) => {
+  it.each([1440, 640])("leaves no native title on a toolbar control at %ipx, and names Zoom's combined menu when the window is narrow", async (width) => {
     await open(width);
     expect(await toolbar().locator('[title]').count()).toBe(0);
     if (width < 1000) {
-      // A site with one palette keeps Zoom in the bar: a More holding Zoom alone would only hide it (#3113).
-      expect(await toolbar().getByRole('button', { name: 'More' }).count()).toBe(0);
+      // A site with one palette has Zoom alone in the bar (#3113).
+      expect(await toolbar().locator('.toolbar-more').count()).toBe(0);
       expect(await toolbar().locator('.zoom-btn').count()).toBe(1);
-      // With a dark palette too, More holds Zoom and Preview colors, and names both.
+      // With a dark palette too, Zoom's menu takes Preview colors, and its trigger, still saying the scale, names both.
       await page.evaluate(() => {
         const g = globalThis as unknown as { set: (p: unknown) => void; current: () => { state: { tokens: Record<string, unknown> } } };
         const snap = g.current();
         g.set({ snapshot: { ...snap, state: { ...snap.state, tokens: { ...snap.state.tokens, colorSchemeMode: 'toggle' } } } });
       });
       expect(await toolbar().locator('[title]').count()).toBe(0);
-      const more = toolbar().getByRole('button', { name: 'More' });
+      const more = toolbar().getByRole('button', { name: /^Zoom: .*; preview colors: / });
+      expect(await more.innerText()).toMatch(/^(\d+%|Fit)/);
       const tip = await hoverTip(page, more);
-      expect(tip.name).toBe('More');
-      expect(tip.state).toMatch(/^Zoom \(.*\), preview colors \(/);
+      expect(tip.name).toBe('Zoom and preview colors');
+      expect(tip.state).toMatch(/preview colors: /i);
     }
   });
 });
