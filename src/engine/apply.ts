@@ -3742,7 +3742,13 @@ function instanceResetProp(state: ProjectState, op: Op<'instance.resetProp'>): O
  */
 function keepingFormKeys(state: ProjectState, op: Op<'instance.setProp' | 'instance.listInsert' | 'instance.listRemove' | 'instance.listMove'>, run: () => OpResult): OpResult {
   const { node, def } = instanceTarget(state, op.owner, op.nodeId);
-  if (op.prop !== 'fields' || !namesFormFields(def)) return run();
+  if (op.prop !== 'fields') return run();
+  if (!namesFormFields(def)) {
+    const result = run();
+    // A copy of the form (made unique) names its own keys, but its questions still let go of their collections.
+    if (node.choiceSources) pruneChoiceSources(node, Array.isArray(node.props.fields) ? (node.props.fields as ListItem[]) : []);
+    return result;
+  }
   const stored = node.props.fields;
   // An instance without its own list shows the definition's; a list bound from outside has no keys to keep.
   const before = clone(stored === undefined ? def.properties.fields.default : Array.isArray(stored) ? stored : []) as FormField[];
@@ -3752,7 +3758,7 @@ function keepingFormKeys(state: ProjectState, op: Op<'instance.setProp' | 'insta
     const at = op.type === 'instance.setProp' && op.itemId && op.field === 'name' ? placedItemIndex(after as ListItem[], op.owner, node.id, op.itemId) : -1;
     const cleared = at >= 0 ? [(after as ListItem[])[at].id] : [];
     node.props.fields = settleFormKeys(before, after as ListItem[], new Set(cleared), formDefaults(def));
-    // A question removed takes its collection connection with it.
+    // A question removed, or no longer a dropdown or single choice, takes its collection connection with it.
     pruneChoiceSources(node, node.props.fields as ListItem[]);
   }
   return result;

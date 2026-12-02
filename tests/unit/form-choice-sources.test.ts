@@ -15,7 +15,7 @@ import { validateState } from '@engine/validate';
 import { generateProject, pageFile } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { effectiveProps } from '@generator/checks';
-import { connectedChoices } from '@shared/form-choice-sources';
+import { connectedChoices, takesChoiceSources } from '@shared/form-choice-sources';
 import { showsCollection } from '@engine/collection-sources';
 import { describeOps } from '@agent/report';
 import { removeRendered, serverHtml } from './generated-site';
@@ -159,6 +159,13 @@ describe('a question offers a collection’s entries', () => {
     s = connect(s, formId, questionId, { query: { collectionId: 'workshops' }, extras: [{ id: extra.id, label: 'Help me choose' }] });
     expect(extraOf(s)).toEqual({ id: extra.id, label: 'Help me choose', value: 'Not sure' });
     expect(offered(generateProject(s), s).at(-1)).toEqual(['Help me choose', 'Not sure']);
+    // Each part sent alone changes only itself: the rest stays as saved.
+    s = connect(s, formId, questionId, { labelField: 'title' });
+    expect((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources![questionId]).toEqual({ query: { collectionId: 'workshops' }, labelField: 'title', extras: [{ id: extra.id, label: 'Help me choose', value: 'Not sure' }] });
+    s = connect(s, formId, questionId, { extras: [] });
+    expect((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources![questionId]).toEqual({ query: { collectionId: 'workshops' }, labelField: 'title' });
+    s = connect(s, formId, questionId, { query: { collectionId: 'workshops', where: [OPEN] } });
+    expect((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources![questionId].labelField).toBe('title');
     // Disconnected, it offers the choices it kept all along.
     s = connect(s, formId, questionId, null);
     expect((s.pages[s.site.homePageId].nodes[formId] as InstanceNode).choiceSources).toBeUndefined();
@@ -246,6 +253,10 @@ describe('a question with nothing to offer, and connections that cannot work', (
     expect(wheel).not.toBe(glaze);
     expect(wheel).not.toMatch(/^2026-/);
     expect(refusal(s, { type: 'instance.setChoiceSource', owner: home(s), nodeId: formId, itemId: 'i_nope', source: { query: { collectionId: 'workshops' } } })).toMatch(/has no question/);
+    // A question not yet connected has to be told its collection.
+    expect(set({ labelField: 'title' })).toMatch(/takes no choices from a collection yet/);
+    // A filter by "Today" (as typed) compares with today's date too, which a form cannot.
+    expect(set({ query: { collectionId: 'workshops', where: [{ field: 'field.starts', op: 'gte', value: 'today' }] } })).toMatch(/compares a date with today's/);
   });
 
   it('keeps the collection it reads from being removed, as a connected list does', () => {
@@ -296,10 +307,20 @@ describe('the connection follows its question', () => {
     let s = connect(base, formId, questionId, { query: { collectionId: 'workshops', where: [OPEN] } });
     s = run(s, { type: 'component.makeUnique', owner: home(s), nodeId: formId } as EditOperation);
     const node = s.pages[s.site.homePageId].nodes[formId] as InstanceNode;
-    expect(s.components[node.definitionId].componentId).not.toBe('contact.form');
+    const copy = s.components[node.definitionId];
+    expect(copy.componentId).not.toBe('contact.form');
     expect(offered(generateProject(s), s).map(([l]) => l)).toEqual(['Wheel throwing', 'Glazing']);
     // A component holding it shows a collection, so converting it to code is refused as for a connected list.
-    expect(showsCollection(s, s.components[node.definitionId], node)).toBe(true);
+    expect(showsCollection(s, copy, node)).toBe(true);
+    // Emptied by a change in Content, it is reported, as the theme's form is.
+    const emptied = run(s, { type: 'entry.update', collectionId: 'workshops', entryId: 'en_wheel', values: { availability: 'Full' } } as EditOperation, { type: 'entry.update', collectionId: 'workshops', entryId: 'en_glaze', values: { availability: 'Full' } } as EditOperation);
+    expect(formIssues(emptied).map((d) => [d.code, d.site])).toEqual([['FORM_NO_CHOICES', `${formId}|fields|${questionId}`]]);
+    // Its question lets go of the collection when it stops being a dropdown, as the theme's form's does.
+    const text = run(s, { type: 'instance.setProp', owner: home(s), nodeId: formId, prop: 'fields', itemId: questionId, field: 'type', value: 'text' });
+    expect((text.pages[text.site.homePageId].nodes[formId] as InstanceNode).choiceSources).toBeUndefined();
+    // Its code read however it is spaced; code that reads its choices some other way takes none.
+    expect(takesChoiceSources({ ...copy, source: copy.source!.replace('function choicesOf(field)', 'function choicesOf (  field )') })).toBe(true);
+    expect(takesChoiceSources({ ...copy, source: copy.source!.replaceAll('choicesOf', 'answersOf') })).toBe(false);
   });
 
   it('connects a question of a placement still showing the form’s own questions, copying them first', () => {
@@ -324,6 +345,8 @@ describe('the connection follows its question', () => {
     // A misspelt key is refused, never dropped (which would offer every entry).
     expect(EditOperationSchema.safeParse(op({ collectionId: 'workshops', wher: [OPEN] })).success).toBe(false);
     expect(EditOperationSchema.safeParse(op({ where: [OPEN] })).success).toBe(false);
+    // Whatever the inspector can save, it takes: no limit, a dozen filters.
+    expect(EditOperationSchema.safeParse(op({ collectionId: 'workshops', limit: 0, where: Array.from({ length: 12 }, () => OPEN) })).success).toBe(true);
     const { s, formId, questionId } = studio();
     const ops = [{ type: 'instance.setChoiceSource', owner: home(s), nodeId: formId, itemId: questionId, source: { query: { collectionId: 'workshops' } } } as EditOperation];
     const r = applyOperations(s, ops);

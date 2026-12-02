@@ -540,7 +540,7 @@ export function choiceSourceProblems(state: ProjectState, owner: OwnerRef, node:
  * (`null`) its own choices again, which it kept all along. `extras` are its own choices offered after the entries,
  * checked as a question's choices are, keeping the values earlier answers to them were sent as.
  */
-export function instanceSetChoiceSource(state: ProjectState, tree: NodeTree, op: { owner: OwnerRef; nodeId: string; itemId: string; source: { query: Record<string, unknown>; labelField?: string; extras?: unknown[] } | null }): Record<string, never> {
+export function instanceSetChoiceSource(state: ProjectState, tree: NodeTree, op: { owner: OwnerRef; nodeId: string; itemId: string; source: { query?: Record<string, unknown>; labelField?: string; extras?: unknown[] } | null }): Record<string, never> {
   const node = getNode(tree, op.nodeId);
   const def = node.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
   if (node.kind !== 'instance' || !def || !takesChoiceSources(def)) fail(`${displayName(state, node)} is not a contact form, so it has no questions to take choices from a collection.`);
@@ -559,10 +559,13 @@ export function instanceSetChoiceSource(state: ProjectState, tree: NodeTree, op:
     return {};
   }
   if (!CHOICE_SOURCE_TYPES.includes(items[at].type as string)) fail(`“${name}” in ${displayName(state, node)} is not a dropdown or a single choice question, so it has no choices to take from a collection. Change its type first.`);
-  const query = normalizeCollectionQuery(op.source.query);
+  // What the edit leaves out stays as the question has it: its query, the field that labels its choices, its extras.
   const was = node.choiceSources && Object.hasOwn(node.choiceSources, itemId) ? normalizeChoiceConnection(node.choiceSources[itemId]) : null;
+  if (op.source.query === undefined && !was) fail(`“${name}” in ${displayName(state, node)} takes no choices from a collection yet: name the collection in its query.`);
+  const rawQuery = op.source.query ?? was!.query;
+  const query = normalizeCollectionQuery(rawQuery);
   const extras = op.source.extras === undefined ? (was?.extras ?? []) : normalizeChoices(op.source.extras, `“${name}” → Extra choices`, was?.extras);
-  const connection: ChoiceConnection = { query: query ?? (op.source.query as unknown as CollectionQuery), labelField: op.source.labelField ?? DEFAULT_CHOICE_LABEL_FIELD, ...(extras.length ? { extras } : {}) };
+  const connection: ChoiceConnection = { query: query ?? (rawQuery as unknown as CollectionQuery), labelField: op.source.labelField ?? was?.labelField ?? DEFAULT_CHOICE_LABEL_FIELD, ...(extras.length ? { extras } : {}) };
   const problem = choiceConnectionProblem(state, connection) ?? queryProblem(state, op.owner, connection.query);
   if (problem) fail(`“${name}” in ${displayName(state, node)} ${problem}`);
   node.choiceSources = { ...(node.choiceSources ?? {}), [itemId]: normalizeChoiceConnection(connection)! };

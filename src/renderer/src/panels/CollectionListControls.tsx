@@ -180,7 +180,7 @@ export function QueryControls({ state, owner, query, onChange, note, fixed }: { 
                     </select>
                   ) : (
                     // Kept as typed until it is committed: a list's trailing comma, or a number half typed, is never read back over it.
-                    <DraftInput className="input sm" ariaLabel={`Filter ${i + 1} value`} aria-describedby={c.op === 'in' || kind === 'date' ? `${id}-hint-${i}` : undefined} placeholder={kind === 'date' ? (todayFor(c.op) ? 'YYYY-MM-DD or today' : 'YYYY-MM-DD') : undefined} value={typed} onCommit={(v) => replace({ field: c.field, op: c.op, value: typedValue(v, type, c.op, kind === 'date' && !fixed) })} />
+                    <DraftInput className="input sm" ariaLabel={`Filter ${i + 1} value`} aria-describedby={c.op === 'in' || kind === 'date' ? `${id}-hint-${i}` : undefined} placeholder={kind === 'date' ? (todayFor(c.op) ? 'YYYY-MM-DD or today' : 'YYYY-MM-DD') : undefined} value={typed} onCommit={(v) => replace({ field: c.field, op: c.op, value: typedValue(v, type, c.op, kind === 'date') })} />
                   )}
                   <Tooltip label="Remove filter">
                     <button className="icon-btn sm" aria-label={`Remove filter ${i + 1}`} onClick={() => set({ where: where.filter((_, j) => j !== i) })}>

@@ -59,7 +59,7 @@ import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } 
 import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
 import { verificationProblems } from '@shared/site-verification';
 import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
-import { FORM_FIELDS_PROP, withChoiceSources } from '@shared/form-choice-sources';
+import { FORM_FIELDS_PROP, takesChoiceSources, withChoiceSources } from '@shared/form-choice-sources';
 
 export interface Diagnostic {
   severity: 'error' | 'warning' | 'info';
@@ -712,6 +712,16 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
         const connected = typeof fields[i]?.id === 'string' && Object.hasOwn(n.choiceSources ?? {}, fields[i].id as string);
         const fix = connected ? "Change which entries it lists, add an extra choice, or add entries to its collection." : 'Add its choices, or change its type.';
         out.push({ severity: 'warning', code: 'FORM_NO_CHOICES', message: `${label}: the ${formNoun(def)}'s ${what} field has no choices to pick from, ${outcome}. ${fix}`, owner, nodeId: n.id, ...row(i) });
+      }
+    } else if (n.choiceSources && takesChoiceSources(def) && !isBinding(props.fields)) {
+      // A copy of the form (made unique) is its author's code, checked for nothing else here; but a question it lets a
+      // collection fill can empty as entries change in Content, which is said as for the theme's own form.
+      const fields = formFieldsAsSent(def, withChoiceSources(state, def, n, FORM_FIELDS_PROP, props.fields));
+      for (const i of formUnchoosable(fields)) {
+        const id = fields[i]?.id;
+        if (typeof id !== 'string' || !Object.hasOwn(n.choiceSources, id)) continue;
+        const what = formFieldTitles(fields, [i], fields.map((_, j) => j));
+        out.push({ severity: 'warning', code: 'FORM_NO_CHOICES', message: `${label}: the ${formNoun(def)}'s ${what} field has no choices to pick from, so visitors may not be able to send the form. Change which entries it lists, add an extra choice, or add entries to its collection.`, owner, nodeId: n.id, site: `${n.id}|fields|${id}` });
       }
     }
   }

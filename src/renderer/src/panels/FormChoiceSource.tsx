@@ -28,9 +28,9 @@ export function FormChoiceSource({ state, owner, node, item, manual, readOnly }:
   const collections = Object.values(state.collections ?? {}).sort((a, b) => a.settings.name.localeCompare(b.settings.name));
   if (!collections.length && !connection) return <>{manual}</>;
   const words = questionWords(item);
-  // Each edit sends only what it changes: extra choices left out stay as saved, so a query or label change never
-  // carries back extras an edit still on its way has changed.
-  const send = (source: { query: CollectionQuery; labelField?: string; extras?: unknown[] } | null, label: string) =>
+  // Each edit sends only what it changes, and what it leaves out stays as saved: an edit still on its way to the
+  // project is never undone by the next one carrying back what it changed.
+  const send = (source: { query?: CollectionQuery; labelField?: string; extras?: unknown[] } | null, label: string) =>
     applyOps([{ type: 'instance.setChoiceSource', owner, nodeId: node.id, itemId: item.id, source } as EditOperation], label);
   const mode = connection ? 'collection' : 'own';
   const toggle = (
@@ -69,15 +69,15 @@ export function FormChoiceSource({ state, owner, node, item, manual, readOnly }:
         query={query}
         fixed
         onChange={(q) => {
-          // Another collection starts from its entries' titles, unless it has the field the choices were labelled with.
+          // Another collection without the field the choices were labelled with starts from its entries' titles.
           const next = queryCollection(state, q);
-          const labelField = next && !choiceLabelProblem(next, connection.labelField) ? connection.labelField : DEFAULT_CHOICE_LABEL_FIELD;
-          void send({ query: q, labelField }, `Choose which entries ${words} offers`);
+          const relabel = !!next && !!choiceLabelProblem(next, connection.labelField);
+          void send({ query: q, ...(relabel ? { labelField: DEFAULT_CHOICE_LABEL_FIELD } : {}) }, `Choose which entries ${words} offers`);
         }}
         note={<p className="insp-note faint">{problem ? null : found === 1 ? 'Offers 1 entry now.' : `Offers ${found} entries now.`}</p>}
       />
       <Field label="Each choice shows" controlId={`${id}-label`}>
-        <select id={`${id}-label`} className="select sm" value={connection.labelField} disabled={readOnly} onChange={(e) => void send({ query, labelField: e.target.value }, `Choose what the choices of ${words} show`)}>
+        <select id={`${id}-label`} className="select sm" value={connection.labelField} disabled={readOnly} onChange={(e) => void send({ labelField: e.target.value }, `Choose what the choices of ${words} show`)}>
           {!labels.some(([f]) => f === connection.labelField) && <option value={connection.labelField}>{connection.labelField} (missing)</option>}
           {labels.map(([f, s]) => (
             <option key={f} value={f}>
@@ -86,7 +86,7 @@ export function FormChoiceSource({ state, owner, node, item, manual, readOnly }:
           ))}
         </select>
       </Field>
-      <ScalarField schema={EXTRAS} value={extras} state={state} onChange={(v) => send({ query, labelField: connection.labelField, extras: Array.isArray(v) ? v : [] }, `Change the extra choices of ${words}`)} />
+      <ScalarField schema={EXTRAS} value={extras} state={state} onChange={(v) => send({ extras: Array.isArray(v) ? v : [] }, `Change the extra choices of ${words}`)} />
       {problem && <p className="insp-note error">{problem}</p>}
       <p className="insp-note faint">Each entry is sent as the label it shows. The choices typed into the question are kept: they show again when its choices are typed in.</p>
     </div>
