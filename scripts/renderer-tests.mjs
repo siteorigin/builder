@@ -61,7 +61,9 @@ function importsOf(file) {
   if (!/\.(tsx?|m?js|css)$/.test(file)) return out;
   const text = readFileSync(join(root, file), 'utf8');
   for (const m of text.matchAll(IMPORT)) {
-    const target = resolveSpecifier(file, specOf(m));
+    // An asset's `new URL(path, import.meta.url)` and a CSS `url(path)` read a bare path from the file's own folder.
+    const bare = (m[5] ?? m[6]) !== undefined && !/^(\.|\/|@|[a-z]+:)/.test(specOf(m));
+    const target = resolveSpecifier(file, bare ? `./${specOf(m)}` : specOf(m));
     if (target) out.push(target);
   }
   return out;
@@ -90,13 +92,12 @@ function testSources(file, seen = new Set()) {
 }
 
 /**
- * The renderer files a test names, the folders it builds a path in at run time from a template (`styles/${name}.css`:
- * any change under one reaches it), and whether it names a folder it joins a variable to without naming any file
- * (then it is taken to reach the whole renderer).
+ * The renderer files a test names, and whether it also builds a renderer path at run time (a template such as
+ * `styles/${name}.css`, or a folder it joins a variable to without naming any file): whatever that path is and
+ * imports cannot be followed, so such a test is taken to reach the whole renderer as well.
  */
 function namedRendererFiles(sources) {
   const files = new Set();
-  const folders = new Set();
   let dynamic = false;
   for (const text of sources) {
     // Quoted strings anywhere, those inside a template literal (an entry module written as one) included, and the
@@ -105,8 +106,7 @@ function namedRendererFiles(sources) {
     const templates = [...text.matchAll(/`([^`]*)`/g)].map((m) => m[1]);
     for (const t of templates) {
       const at = t.indexOf(RENDERER);
-      const hole = t.indexOf('${', at);
-      if (at >= 0 && hole > at) folders.add(posix.dirname(`${t.slice(at, hole)}x`));
+      if (at >= 0 && t.indexOf('${', at) > at) dynamic = true;
     }
     for (const raw of [...quoted, ...templates.filter((t) => !t.includes('${'))]) {
       const s = (raw.startsWith('@renderer/') ? `${RENDERER}src/${raw.slice('@renderer/'.length)}` : raw).replace(/\?.*$/, '');
@@ -128,7 +128,7 @@ function namedRendererFiles(sources) {
     // run time; the strings handed to it are found above when the test names them.
     if (/resolve\(\s*['"]src\/renderer\/src(?:\/styles)?['"]\s*,\s*[A-Za-z_$][\w$]*\s*\)/.test(text) && files.size === 0) dynamic = true;
   }
-  return { files, folders, dynamic };
+  return { files, dynamic };
 }
 
 /** The tests the changed files (paths relative to the root) reach through the renderer files the tests name. */
@@ -142,10 +142,10 @@ export function rendererTests(changedFiles) {
   const selected = [];
   for (const test of walk('tests/unit').filter((f) => f.endsWith('.test.ts')).sort()) {
     const sources = testSources(test);
-    if (!sources.some((s) => s.includes('renderer/src') || s.includes("renderer('") || s.includes('@renderer/'))) continue;
-    const { files, folders, dynamic } = namedRendererFiles(sources);
-    const unsure = dynamic || (files.size === 0 && folders.size === 0);
-    if (removed || (unsure && changedRenderer) || changed.some((f) => [...folders].some((d) => f.startsWith(`${d}/`)))) {
+    if (!sources.some((s) => s.includes('src/renderer') || s.includes('renderer/src') || s.includes("renderer('") || s.includes('@renderer/'))) continue;
+    const { files, dynamic } = namedRendererFiles(sources);
+    // The named files are followed below whatever else the test builds; what it builds at run time is not.
+    if (removed || ((dynamic || files.size === 0) && changedRenderer)) {
       selected.push(test);
       continue;
     }

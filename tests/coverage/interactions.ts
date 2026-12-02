@@ -2895,7 +2895,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Keep a collection of my own (team members, projects, products) with its own fields',
     start: 'A project open',
-    routes: ['tab:posts', 'item:Posts:<data>', 'item:Posts:Add a collection…', 'item:Posts:Collection settings…', 'item:CollectionSchemaDialog:<data>'],
+    routes: ['tab:posts', 'item:Posts:<data>', 'item:Posts:Collection settings…', 'item:CollectionSchemaDialog:<data>'],
     outcome: 'The engine creates a custom collection beside the blog with readable settings, refuses clashing IDs and addresses, and keeps pages off entry addresses',
     scenario: 'unit fixtures · none',
     proof: [

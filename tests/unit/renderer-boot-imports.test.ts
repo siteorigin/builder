@@ -101,4 +101,10 @@ describe('what the editor’s page evaluates to show Welcome', () => {
     const loader = readFileSync('src/renderer/src/lib/editor-module.ts', 'utf8');
     expect(loader).toMatch(/import\('\.\.\/editor-entry'\)/);
   });
+
+  it('hands the store the engine’s editing when the editor loads, which a typed save reads back with', () => {
+    const { files: editor } = atLaunch('src/renderer/src/editor-entry.ts');
+    expect(editor).toContain('src/engine/apply.ts');
+    expect(readFileSync('src/renderer/src/editor-entry.ts', 'utf8')).toMatch(/^provideEditing\(applyOperations\);$/m);
+  });
 });

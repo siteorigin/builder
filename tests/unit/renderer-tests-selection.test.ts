@@ -11,8 +11,6 @@ describe('the tests a renderer change reaches', () => {
   it('lists the browser tests that bundle a changed panel, through the code that imports it', () => {
     const selected: string[] = rendererTests(['src/renderer/src/panels/PagesPanel.tsx']);
     expect(selected).toContain('tests/unit/pages-folding-browser.test.ts');
-    // The redirect form mounts its own panel alone, which never imports Pages.
-    expect(selected).not.toContain('tests/unit/redirect-form-browser.test.ts');
     expect(rendererTests(['src/renderer/src/panels/RedirectsManager.tsx'])).toContain('tests/unit/redirect-form-browser.test.ts');
     // A test of the engine alone builds nothing of the renderer.
     expect(selected).not.toContain('tests/unit/archive-layouts.test.ts');
@@ -31,8 +29,16 @@ describe('the tests a renderer change reaches', () => {
   });
 
   it('lists every renderer test when a renderer file is deleted or renamed away, which no graph of the tree still has', () => {
-    const selected: string[] = rendererTests(['src/renderer/src/panels/Gone.css']);
-    expect(selected).toEqual(expect.arrayContaining(['tests/unit/chat-renders-browser.test.ts', 'tests/unit/pages-folding-browser.test.ts']));
+    for (const gone of ['src/renderer/src/panels/Gone.css', 'src/renderer/src/panels/Gone.tsx']) {
+      const selected: string[] = rendererTests([gone]);
+      expect(selected).toEqual(expect.arrayContaining(['tests/unit/chat-renders-browser.test.ts', 'tests/unit/pages-folding-browser.test.ts']));
+    }
+  });
+
+  it('lists a test that builds a renderer path at run time for any renderer change, beyond the files it names', () => {
+    // tests/unit/focus-editor-steps-browser.test.ts reads `src/renderer/src/styles/${n}.css`: a change anywhere in the
+    // renderer may be what such a path reads or imports.
+    expect(rendererTests(['src/renderer/src/components/ui.tsx'])).toContain('tests/unit/focus-editor-steps-browser.test.ts');
   });
 
   it('lists none for a change outside the source', () => {
