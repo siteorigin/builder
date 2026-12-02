@@ -1,7 +1,7 @@
 /**
  * The right rail (#2965), in the real editor with its own styles: at the window's right edge, the left rail's match, it
- * holds AI, a rule, then the Inspector and Site styles. Each button shows its panel and the pressed one hides it, the
- * rail staying; the pressed buttons are always what the window shows, whichever way a panel was opened: the rail, the
+ * holds AI, a rule, then the Inspector and Site styles. Each button shows its panel in place of the one showing, and the
+ * pressed one hides it, the rail staying (#3008); the pressed button is always what the window shows, whichever way a panel was opened: the rail, the
  * shortcuts, the View menu, Ask AI, Inspect, the links that lead to Site styles or the Inspector, and the command menu.
  * One Tab stop, the arrow keys between its buttons, each named by the app's tooltip with its shortcut. A guest's role
  * and Content mode leave out what they don't open.
@@ -196,11 +196,11 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     expect(await page!.evaluate(`window.__store.getState().rightTab`)).toBe('styles');
     await item('AI').click();
     await expectShown({ dock: null, ai: true });
-    // Room for both: the Inspector shows beside the AI.
+    // However wide the window, the Inspector takes the AI's place (#3008), and the AI the Inspector's.
     await item('Inspector').click();
-    await expectShown({ dock: 'Inspector', ai: true });
-    await item('AI').click();
     await expectShown({ dock: 'Inspector', ai: false });
+    await item('AI').click();
+    await expectShown({ dock: null, ai: true });
   });
 
   it('shows one right-side panel at a time at 1440px, the one pressed taking the other’s place', async () => {
@@ -211,9 +211,9 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await expectShown({ dock: 'Site styles', ai: false });
     await item('AI').click();
     await expectShown({ dock: null, ai: true });
-    // Hiding the AI gives back the panel it put away.
+    // Hiding the AI brings nothing back in its place (#3008).
     await item('AI').click();
-    await expectShown({ dock: 'Site styles', ai: false });
+    await expectShown({ dock: null, ai: false });
   });
 
   it('is one Tab stop, the arrows, Home and End moving between its buttons without pressing them', async () => {
@@ -317,11 +317,15 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await page!.keyboard.press('Meta+j');
     await expectShown({ dock: null, ai: true });
     expect(await route(`runViewMenuAction('ai', 'w1')`)).toBe(true);
-    await expectShown({ dock: 'Inspector', ai: false });
-    expect(await route(`runViewMenuAction('right-panel', 'w1')`)).toBe(true);
     await expectShown({ dock: null, ai: false });
     expect(await route(`runViewMenuAction('right-panel', 'w1')`)).toBe(true);
     await expectShown({ dock: 'Inspector', ai: false });
+    expect(await route(`runViewMenuAction('right-panel', 'w1')`)).toBe(true);
+    await expectShown({ dock: null, ai: false });
+    // The AI chosen from the View menu takes the right panel's place.
+    expect(await route(`runViewMenuAction('right-panel', 'w1')`)).toBe(true);
+    expect(await route(`runViewMenuAction('ai', 'w1')`)).toBe(true);
+    await expectShown({ dock: null, ai: true });
   });
 
   it('is reached by Shift+F6 from outside the panes, and hands focus to its button when the panel hides around it', async () => {
@@ -377,7 +381,7 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await page!.keyboard.press('Meta+j');
     await expectShown({ dock: null, ai: true });
     expect(await route(`runViewMenuAction('ai', 'w1')`)).toBe(true);
-    await expectShown({ dock: 'Inspector', ai: false });
+    await expectShown({ dock: null, ai: false });
   });
 
   it('hides the sidebar with the mouse from inside a workspace, the workspace staying, and shows it again from its seam (#2966)', async () => {
@@ -473,7 +477,7 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await expectShown({ dock: null, ai: true });
     expect(await page!.evaluate(`window.__store.getState().selection?.nodeId`)).toBe(nodeId);
     await item('AI').click();
-    await expectShown({ dock: 'Inspector', ai: false });
+    await expectShown({ dock: null, ai: false });
     await page!.evaluate(`window.__store.setState({ runStatus: 'awaiting-input', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c_1' })`);
     expect(await item('AI').getAttribute('aria-description')).toBe('AI: Waiting for your answer');
     expect(await item('AI').getAttribute('data-run')).toBe('asking');
@@ -535,6 +539,8 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
       }
       if (!want.includes('AI')) {
         await page!.evaluate(`window.__set({ aiOpen: true })`);
+        // Refused, the AI leaves the right panel showing in the place it would have taken (#3008).
+        await expect.poll(() => page!.evaluate(`window.__store.getState().aiOpen`)).toBe(false);
         await expectShown({ dock: 'Inspector', ai: false });
       } else {
         await item('AI').click();

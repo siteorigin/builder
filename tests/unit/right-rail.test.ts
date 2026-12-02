@@ -12,6 +12,7 @@ type Rail = {
   rightRailPress: (s: unknown, id: Id) => unknown;
   shownDockView: (s: unknown) => string | null;
   aiShown: (s: unknown) => boolean;
+  canvasPickPanel: (s: { aiOpen: boolean; rightTab: string }) => unknown;
 };
 const load = (path: string) => import(/* @vite-ignore */ path);
 let rail: Rail;
@@ -50,10 +51,11 @@ describe('the right rail’s buttons', () => {
 });
 
 describe('the right rail’s pressed buttons', () => {
-  it('press the right panel’s view and the AI while each shows, and nothing while both are hidden', () => {
+  it('press the one panel the right side shows, and nothing while it is hidden (#3008)', () => {
     expect(pressed(at())).toEqual(['inspect']);
     expect(pressed(at({ rightTab: 'styles' }))).toEqual(['styles']);
-    expect(pressed(at({ aiOpen: true }))).toEqual(['ai', 'inspect']);
+    // Never two at once, whatever the state says: the AI is the one drawn.
+    expect(pressed(at({ aiOpen: true }))).toEqual(['ai']);
     expect(pressed(at({ aiOpen: true, dockOpen: false }))).toEqual(['ai']);
     expect(pressed(at({ dockOpen: false, rightTab: 'styles' }))).toEqual([]);
   });
@@ -87,10 +89,22 @@ describe('pressing a right rail button', () => {
     expect(rail.rightRailPress(at({ rightTab: 'styles' }), 'inspect')).toEqual({ rightTab: 'inspect', dockOpen: true });
   });
 
-  it('shows and hides the AI column on its own, leaving the right panel as it is', () => {
+  it('shows and hides the AI column, the store putting the right panel away for it', () => {
     expect(rail.rightRailPress(at(), 'ai')).toEqual({ aiOpen: true });
     expect(rail.rightRailPress(at({ aiOpen: true }), 'ai')).toEqual({ aiOpen: false });
     expect(rail.rightRailPress(at({ role: 'collaborator', aiOpen: true }), 'ai')).toEqual({ aiOpen: false });
+  });
+
+  it('brings a remembered right panel view forward over a showing AI, never hiding it (#3008)', () => {
+    expect(rail.rightRailPress(at({ aiOpen: true }), 'inspect')).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.rightRailPress(at({ aiOpen: true, rightTab: 'styles' }), 'styles')).toBe('styles');
+  });
+
+  it('brings the Inspector forward for a canvas pick in the AI column’s place, and leaves a hidden right side hidden (#3008)', () => {
+    expect(rail.canvasPickPanel({ aiOpen: true, rightTab: 'styles' })).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.canvasPickPanel({ aiOpen: true, rightTab: 'inspect' })).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.canvasPickPanel({ aiOpen: false, rightTab: 'styles' })).toEqual({ rightTab: 'inspect' });
+    expect(rail.canvasPickPanel({ aiOpen: false, rightTab: 'inspect' })).toBeNull();
   });
 
   it('hides the right panel from the Inspector’s button where Site styles is remembered but not offered, as the Inspector is what shows', () => {

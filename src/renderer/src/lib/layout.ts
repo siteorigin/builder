@@ -36,25 +36,6 @@ export const compactSidePanels = (width: number): boolean =>
   Math.floor(width) <
   RAILS_WIDTH + PANEL_LIMITS.left.min + PANEL_LIMITS.right.min + CANVAS_MIN;
 
-/** The canvas the window must still leave beside the sidebar, the right panel and the AI column, all at their default widths, for AI to show beside the right panel (#2964): a 1280px desktop page shows at about 50% in it at Fit. */
-export const CANVAS_BESIDE_BOTH = 692;
-/** The narrowest window that shows AI beside the right panel: 1728px. */
-export const AI_BESIDE_DOCK_MIN =
-  RAILS_WIDTH +
-  PANEL_DEFAULTS.left +
-  PANEL_DEFAULTS.right +
-  PANEL_DEFAULTS.ai +
-  CANVAS_BESIDE_BOTH;
-
-/**
- * Whether the AI column and the right panel can show side by side (#2895, #2964): the window keeps a readable canvas
- * beside the sidebar and both at their default widths. Decided by the window's width alone, so showing or hiding the
- * sidebar, or dragging a panel's edge, never moves a right-side panel. A 1728px window shows both; 1600px and under show
- * one at a time.
- */
-export const aiBesideDock = (width: number): boolean =>
-  Math.floor(width) >= AI_BESIDE_DOCK_MIN;
-
 /** The Insert panel's own width (its scrollbar included) at or under which it lays out narrow: one column of tiles, icons for its actions. */
 export const INSERT_NARROW_MAX = 232;
 /**

@@ -1387,7 +1387,7 @@ describe('placing a library image from Assets (issue #13)', () => {
       expect(await actions.dropAssetAt(nook.id, at, revision())).toBe(true);
       expect(store.getState()).toMatchObject({ aiOpen: true });
       expect(selectedImage()).toBe('image');
-      store.setState({ rightTab: 'inspect', aiOpen: false, selection: picked });
+      store.setState({ rightTab: 'inspect', aiOpen: false, dockOpen: true, selection: picked });
       beforeApply = async () => store.setState({ dockOpen: false });
       expect(await actions.dropAssetAt(photo.id, at, revision())).toBe(true);
       expect(store.getState()).toMatchObject({ rightTab: 'inspect', dockOpen: false });
