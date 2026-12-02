@@ -146,10 +146,20 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     await open(width);
     expect(await toolbar().locator('[title]').count()).toBe(0);
     if (width < 1000) {
+      // A site with one palette keeps Zoom in the bar: a More holding Zoom alone would only hide it (#3113).
+      expect(await toolbar().getByRole('button', { name: 'More' }).count()).toBe(0);
+      expect(await toolbar().locator('.zoom-btn').count()).toBe(1);
+      // With a dark palette too, More holds Zoom and Preview colors, and names both.
+      await page.evaluate(() => {
+        const g = globalThis as unknown as { set: (p: unknown) => void; current: () => { state: { tokens: Record<string, unknown> } } };
+        const snap = g.current();
+        g.set({ snapshot: { ...snap, state: { ...snap.state, tokens: { ...snap.state.tokens, colorSchemeMode: 'toggle' } } } });
+      });
+      expect(await toolbar().locator('[title]').count()).toBe(0);
       const more = toolbar().getByRole('button', { name: 'More' });
       const tip = await hoverTip(page, more);
       expect(tip.name).toBe('More');
-      expect(tip.state).toMatch(/^Zoom \(/);
+      expect(tip.state).toMatch(/^Zoom \(.*\), preview colors \(/);
     }
   });
 });
