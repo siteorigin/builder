@@ -1172,6 +1172,21 @@ function beyondOnePage(text: string): boolean {
 }
 
 /**
+ * Whether a request names the page with this title (#3094): as whole words, written with a capital (“the Services
+ * list”, “ABOUT”) or followed by “page” (“the services page”). The title in lowercase words alone is the ordinary word
+ * (“our two services”, “a note about pricing”), not the page, unless `anyCase` or its script has no capitals.
+ */
+function namesTitle(text: string, title: string, anyCase: boolean): boolean {
+  const re = new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${escapeRegExp(title).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}\\p{M}])`, 'giu');
+  const caseless = title.toLowerCase() === title.toUpperCase();
+  for (const m of text.matchAll(re)) {
+    // “page” on the same line, as a word of its own: not “page-speed”, nor a “Page …” starting the next instruction.
+    if (anyCase || caseless || /[\p{Lu}\p{Lt}]/u.test(m[0]) || /^[^\S\r\n]+pages?(?![\p{L}\p{N}\p{M}_-])/iu.test(text.slice(m.index + m[0].length))) return true;
+  }
+  return false;
+}
+
+/**
  * The one page the scope question offers alone, beside the whole site. A run limited to a selection on a page may be
  * allowed that whole page (#2904), while it is still in the site. A run limited to a page may be allowed the one other
  * page its request names (#2611): by an `@` mention, by its title as whole words, or by its whole address. Null
@@ -1216,7 +1231,9 @@ export function singlePageChoice(state: ProjectState, authority: Authority, requ
     if (!page) continue;
     const title = typeof page.title === 'string' ? page.title.trim() : '';
     // A title beside a slash is still named: “Home/navigation” names Home, “About/Home” both.
-    if (title.length > 2 && new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${escapeRegExp(title).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}\\p{M}])`, 'iu').test(text)) ids.add(id);
+    // A page run's own page is named in any case: that keeps a request naming it beside another page (“update home and
+    // the contact page”) from being offered the other page alone, which would no longer allow its own page.
+    if (title.length > 2 && namesTitle(text, title, authority.kind === 'page' && id === authority.pageId)) ids.add(id);
   }
   if (own) {
     // Only its own page, named or not: a request naming another needs more than this page.

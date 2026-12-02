@@ -3102,6 +3102,44 @@ describe('page scope (#513)', () => {
     expect(no.session.revision).toBe(0);
   });
 
+  it('reads a page title written as an ordinary lowercase word as that word, not the page (#3094)', () => {
+    const state = createStarterState('business', 'Test', false);
+    const home = state.site.homePageId;
+    const about = Object.values(state.pages).find((p) => p.route === '/about/')!.id;
+    const services = 'pg_services';
+    state.pages[services] = { ...structuredClone(state.pages[about]), id: services, title: 'Services', route: '/services/' };
+    state.site.pageOrder.push(services);
+    const onHero: Authority = { kind: 'selection', owner: { kind: 'page', id: home }, nodeId: state.pages[home].rootIds[0], label: 'Hero' };
+    const onHome: Authority = { kind: 'page', pageId: home, label: 'the Home page' };
+    const current = { pageId: home, label: 'the Home page', choice: 'Just Home', current: true };
+    // Ordinary words that happen to be another page's title leave the selection's own page on offer.
+    expect(singlePageChoice(state, onHero, 'Reorganise this page so visitors see our two services before the gallery')).toEqual(current);
+    expect(singlePageChoice(state, onHero, 'Move the bit about pricing above the contact details')).toEqual(current);
+    // “page” names it only as its own word on the same line.
+    expect(singlePageChoice(state, onHero, 'Move this above our services\nPage speed should stay the same')).toEqual(current);
+    expect(singlePageChoice(state, onHero, 'Rewrite the blurb about page-speed improvements')).toEqual(current);
+    // A run limited to Home is not offered another page for them either.
+    expect(singlePageChoice(state, onHome, 'Write a paragraph describing our services')).toBeNull();
+    // The run's own page is still named in lowercase, so a request for it and another page is not offered that one.
+    expect(singlePageChoice(state, onHome, 'Update home and the contact page')).toBeNull();
+    // Written as the title, or as the page, they still name it.
+    expect(singlePageChoice(state, onHero, 'Move this above the Services list')).toBeNull();
+    expect(singlePageChoice(state, onHero, 'Copy this onto the services page')).toBeNull();
+    expect(singlePageChoice(state, onHero, 'Copy this onto the about   page')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Proofread the services page')?.pageId).toBe(services);
+    expect(singlePageChoice(state, onHome, 'Proofread Services')?.pageId).toBe(services);
+    expect(singlePageChoice(state, onHome, 'Fix the contact email on the Contact page')?.pageId).toBe(state.site.pageOrder.find((id) => state.pages[id].route === '/contact/'));
+    // A title in a script without capitals is named as written.
+    const caseless = structuredClone(state);
+    caseless.pages[services] = { ...caseless.pages[services], title: 'お問い合わせ' };
+    expect(singlePageChoice(caseless, onHome, 'Proofread お問い合わせ')?.pageId).toBe(services);
+    // A titlecase letter is a capital.
+    caseless.pages[services] = { ...caseless.pages[services], title: 'ǅuro' };
+    expect(singlePageChoice(caseless, onHome, 'Proofread ǅuro')?.pageId).toBe(services);
+    expect(singlePageChoice(caseless, onHome, 'Proofread the services pages')).toBeNull();
+    expect(singlePageChoice(state, onHome, 'Proofread the services pages')?.pageId).toBe(services);
+  });
+
   it.each([
     ['a large model', undefined],
     ['a small model', { toolCalling: 'constrained-json' as const }],
