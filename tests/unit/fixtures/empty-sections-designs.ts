@@ -28,19 +28,18 @@ const listSection =
       b.el('grid', 'ul', { name: 'List', collapseEmpty: true }, [b.repeat('cards', list, [b.el('card', 'li', { name: 'Card', ...each }, card(b))])])
     ]);
 
-/** The designs by component ID: a picture and its caption per image or slide, a link per article, a card per page. */
+/** The designs by component ID: a picture and its caption per image or slide, a card per page. */
 const DESIGNS: Record<string, Build> = {
   // A photo's action wraps its figure in one link (to the full-size image, or its destination) while it is not none.
   'media.gallery': listSection('images', (b) => [
     b.el('figure', 'figure', { name: 'Figure', action: item('action'), link: item('link') }, [b.image('image', item('image'), { name: 'Image' }), b.text('caption', 'p', item('caption'), { name: 'Caption', when: item('caption') })])
   ]),
   'media.carousel': listSection('slides', (b) => [b.image('image', item('image'), { name: 'Image' }), b.text('caption', 'p', item('caption'), { name: 'Caption', when: item('caption') })]),
-  'content.news': listSection('items', (b) => [b.link('title', item('pageLink'), item('title'), 'plain', { name: 'Title' })]),
   // A card shows only for a page of the site, and with a title.
   'content.pages': listSection('items', (b) => [b.el('teaser', 'div', { name: 'Teaser', when: item('title') }, [b.link('title', item('pageLink'), item('title'), 'plain', { name: 'Title' })])], { when: item('pageLink'), collapseEmpty: true })
 };
 
-/** The project with the release's Gallery, Carousel, News list and Page list, wherever it has them, drawn as the managed designs above. */
+/** The project with the release's Gallery, Carousel and Page list, wherever it has them, drawn as the managed designs above. */
 export function withManagedLists(state: ProjectState): ProjectState {
   for (const [id, def] of Object.entries(state.components)) {
     const build = Object.hasOwn(DESIGNS, def.componentId) ? DESIGNS[def.componentId] : undefined;
