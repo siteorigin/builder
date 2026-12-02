@@ -10,9 +10,10 @@ import { fileURLToPath } from 'node:url';
 import type { WebsiteTools } from '@shared/api';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
 import { envNameProblem, isPublicEnvName } from '@shared/endpoint-env';
+import { PREVIEW_START_LABELS, PREVIEW_START_STEPS, PREVIEW_STEP_LIMIT_MS, formatStepTime, previewStepPhrase, type PreviewStartMark, type PreviewStartStep } from '@shared/preview-start';
 import { safeJoin, sha } from '../project/fsutil';
 import { trace } from '../trace';
-import { statesFailure, type BuildErrorInfo } from '../../runtime/build-diagnostics';
+import { maskSecrets, statesFailure, type BuildErrorInfo } from '../../runtime/build-diagnostics';
 import { LineTail } from './line-tail';
 import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, lockedPackages, nativeNotInstalled, npmErrorCode, npmLibc, type LockedPackage, type ToolsAvailability } from './availability';
 import { perf } from '../perf';
@@ -22,7 +23,8 @@ const nodeRequire = createRequire(import.meta.url);
 export type RuntimeStatus =
   | { state: 'idle' }
   | { state: 'preparing'; message: string }
-  | { state: 'starting' }
+  /** `attempt` numbers the start (a restart names it); `steps`, the steps it has begun, the last one under way (#3264). */
+  | { state: 'starting'; attempt?: number; steps?: PreviewStartMark[] }
   | { state: 'ready'; url: string }
   | { state: 'error'; message: string; detail?: string };
 
@@ -790,6 +792,59 @@ export const STOP_LIMITS = { termMs: 1500, killMs: 3000, giveUpMs: 5000 };
 /** Numbers the lines every preview server logs, in one sequence for the app's life, so one started again goes on from the last. */
 let logSeq = 0;
 
+/** How long a preview start may stay on one step before it is taken as stuck (#3264; see PREVIEW_STEP_LIMIT_MS). */
+export const START_LIMITS = { stepMs: PREVIEW_STEP_LIMIT_MS, pipeWaitMs: 500 };
+
+/**
+ * Lines a tool prints about its own timing, which read like an error and never are one (Rolldown's report of how long
+ * its plugins ran): kept in the Preview log, left out of what a stopped preview gives as its cause (#3264).
+ */
+const CHATTER = /\[PLUGIN_TIMINGS\]/;
+
+/** How many of the server's last lines a stopped preview's details carry. */
+const TAIL_LINES = 12;
+
+/** The first line of what a start threw, as the card says it: no bare “Error:” before it, and not too long to read. */
+function causeLine(stack: string): string {
+  const line = (stack.split('\n').find((l) => l.trim()) ?? '').trim().replace(/^Error: /, '');
+  return line.length > 300 ? `${line.slice(0, 300)}…` : line;
+}
+
+/** How long each step of a start took, the last one up to `now`, marked as where the start stopped. */
+function stepTimes(steps: PreviewStartMark[], now: number): string[] {
+  return ['Steps:', ...steps.map((s, i) => `  ${PREVIEW_START_LABELS[s.step]}: ${formatStepTime((steps[i + 1]?.at ?? now) - s.at)}${i === steps.length - 1 ? ' (stopped here)' : ''}`)];
+}
+
+/** After a process exits its pipes may still hold what it printed last: wait for them to end, but not for long. */
+function pipesEnded(proc: UtilityProcess, limitMs: number): Promise<void> {
+  return new Promise<void>((resume) => {
+    const open = [proc.stdout, proc.stderr].filter((s): s is NonNullable<typeof s> => !!s && (s as { readable?: boolean }).readable === true && !(s as { readableEnded?: boolean }).readableEnded);
+    if (!open.length) return resume();
+    let left = open.length;
+    const cleanups: Array<() => void> = [];
+    const stop = () => {
+      clearTimeout(limit);
+      for (const c of cleanups.splice(0)) c();
+      resume();
+    };
+    const limit = setTimeout(stop, limitMs);
+    for (const s of open) {
+      let ended = false;
+      const end = () => {
+        if (ended) return;
+        ended = true;
+        if (--left === 0) stop();
+      };
+      s.once('end', end);
+      s.once('close', end);
+      cleanups.push(() => {
+        s.off('end', end);
+        s.off('close', end);
+      });
+    }
+  });
+}
+
 /** Dev server for one project, in its own utility process. */
 export class DevServer {
   private proc: UtilityProcess | null = null;
@@ -867,9 +922,19 @@ export class DevServer {
     if (level !== 'info') trace('vite', `${level}: ${text.trim().slice(0, 600)}`);
   }
 
+  /** The server's last lines for a stopped preview's details: timing chatter left out, secrets masked. */
+  private tail(): string[] {
+    const lines = this.logs.filter((l) => l.message.trim() && !CHATTER.test(l.message)).slice(-TAIL_LINES);
+    return lines.length ? ['', 'Last output:', ...lines.map((l) => maskSecrets(l.message.trimEnd()).slice(0, 2000))] : [];
+  }
+
   async start(): Promise<void> {
     this.stopped = false;
-    this.set({ state: 'starting' });
+    const worker = ++forks;
+    // The steps this start has begun (#3264): the process first, then each the worker reports.
+    const steps: PreviewStartMark[] = [{ step: 'process', at: Date.now() }];
+    const starting = () => this.set({ state: 'starting', attempt: worker, steps: [...steps] });
+    starting();
     const proc = utilityProcess.fork(workerPath(), [], {
       cwd: this.dir,
       env: projectEnv(),
@@ -877,22 +942,38 @@ export class DevServer {
       serviceName: 'SiteOrigin project runtime',
       stdio: 'pipe'
     });
-    const worker = ++forks;
     perf.mark('runtime.forked', { worker });
     trace('preview', `forked worker ${worker} for ${this.dir}`);
     this.proc = proc;
     proc.stdout?.on('data', (d) => this.log('info', String(d)));
     proc.stderr?.on('data', (d) => this.log('error', String(d)));
+    /** Reached ready: what it does from here is the running server's, not the start's. */
+    let ready = false;
+    const phrase = () => previewStepPhrase(steps[steps.length - 1].step);
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        this.set({ state: 'error', message: 'The preview server did not start in time.', detail: this.logs.slice(-5).map((l) => l.message).join('\n') });
-        resolve();
-      }, 60000);
-      this.settleStart = () => {
-        clearTimeout(timer);
+      // Given up on only once a step has gone on too long: a start that keeps moving is waited for however long it
+      // takes, and one stuck on a step ends within the limit, with the step it stuck on (#3264).
+      let stall: NodeJS.Timeout | undefined;
+      const settle = () => {
+        clearTimeout(stall);
+        if (this.settleStart === settle) this.settleStart = null;
         resolve();
       };
-      proc.on('message', (m: { type: string; url?: string; message?: string; level?: string; id?: string; revision?: number; ticket?: unknown; name?: unknown; at?: unknown }) => {
+      const watch = () => {
+        clearTimeout(stall);
+        stall = setTimeout(() => {
+          if (this.proc !== proc || this.status.state !== 'starting') return settle();
+          const message = `The preview timed out while ${phrase()}: that step went ${formatStepTime(START_LIMITS.stepMs)} without finishing.`;
+          const detail = [message, '', ...stepTimes(steps, Date.now()), ...this.tail()].join('\n');
+          trace('preview', `worker ${worker} stalled while ${phrase()}`);
+          // Stopped, keeping the failure: nothing a stuck process says later speaks for this server.
+          this.abandon(proc, { state: 'error', message, detail });
+          settle();
+        }, START_LIMITS.stepMs);
+      };
+      watch();
+      this.settleStart = settle;
+      proc.on('message', (m: { type: string; url?: string; message?: string; level?: string; id?: string; revision?: number; ticket?: unknown; name?: unknown; at?: unknown; step?: unknown }) => {
         // The worker's own timing marks, taken at the time it gives (src/runtime/worker.ts; sent only while marks are on).
         if (m.type === 'perf') {
           if (typeof m.name === 'string' && m.name.startsWith('runtime.') && typeof m.at === 'number' && Number.isFinite(m.at)) perf.mark(m.name, { worker }, m.at);
@@ -900,35 +981,59 @@ export class DevServer {
         }
         // A process that has been stopped or replaced no longer speaks for this server.
         if (this.proc !== proc) return;
-        if (m.type === 'held') this.holdAcks.get(String(m.id))?.();
+        if (m.type === 'step') {
+          // Only a step after the one under way is progress: a repeat, or one out of order, renews nothing.
+          const next = PREVIEW_START_STEPS.indexOf(m.step as PreviewStartStep);
+          if (ready || this.status.state !== 'starting' || next <= PREVIEW_START_STEPS.indexOf(steps[steps.length - 1].step)) return;
+          steps.push({ step: m.step as PreviewStartStep, at: Date.now() });
+          watch();
+          starting();
+        } else if (m.type === 'held') this.holdAcks.get(String(m.id))?.();
         else if (m.type === 'published') {
           perf.mark('runtime.published', { revision: Number(m.revision) });
           for (const fn of this.publishedListeners) fn(Number(m.revision), Number.isSafeInteger(m.ticket) ? (m.ticket as number) : 0);
         } else if (m.type === 'ready') {
           perf.mark('runtime.ready', { worker });
-          clearTimeout(timer);
+          ready = true;
+          settle();
           this.restarts = 0;
           this.set({ state: 'ready', url: m.url! });
-          resolve();
         } else if (m.type === 'log') this.log(m.level ?? 'info', m.message ?? '');
         else if (m.type === 'trace' && typeof m.message === 'string') trace('preview worker', m.message.slice(0, 600));
         else if (m.type === 'error') {
           this.log('error', m.message ?? '');
-          if (this.status.state !== 'ready') {
-            clearTimeout(timer);
-            this.set({ state: 'error', message: 'The preview server failed to start.', detail: m.message });
-            resolve();
+          // The first error of a start is its cause; what it reports after is in the Preview log.
+          if (this.status.state === 'starting') {
+            // What it threw is the cause: said on the card, and first in the details, before how far the start got.
+            const stack = (m.message ?? '').trim();
+            const message = `The preview hit an error while ${phrase()}${stack ? `: ${causeLine(stack)}` : '.'}`;
+            this.set({ state: 'error', message, detail: [stack || message, '', ...stepTimes(steps, Date.now())].join('\n') });
+            settle();
           }
         }
       });
       proc.on('exit', (code) => {
         perf.mark('runtime.exited', { worker });
         trace('preview', `worker ${worker} exited (${code})${this.stopped ? ', stopped' : ''}`);
-        clearTimeout(timer);
-        if (this.proc !== proc) return resolve();
+        settle();
+        if (this.proc !== proc) return;
         this.proc = null;
         this.gone();
         if (this.stopped) return;
+        // A start that has already said what it threw keeps that as its cause, and is not started again behind it.
+        if (!ready && this.status.state === 'error') return;
+        const exited = typeof code === 'number' ? `exited with code ${code}` : 'exited unexpectedly';
+        // Exited while starting: where, and what it printed; once running, it stopped. Said once its pipes have given
+        // what they still held, which is often why it exited.
+        const during = ready ? null : phrase();
+        const at = Date.now();
+        const failed = async () => {
+          await pipesEnded(proc, START_LIMITS.pipeWaitMs);
+          if (this.stopped || this.proc) return;
+          const head = during ? `The preview process ${exited} while ${during}.` : `The preview process ${exited}.`;
+          const detail = [head, ...(during ? ['', ...stepTimes(steps, at)] : []), ...this.tail()].join('\n');
+          this.set({ state: 'error', message: during ? head : 'The preview process stopped unexpectedly.', detail });
+        };
         if (this.restarts < 1) {
           this.restarts++;
           this.log('warn', `Preview process exited (${code}); restarting once.`);
@@ -937,12 +1042,9 @@ export class DevServer {
             .then((ok) => {
               if (this.stopped || this.proc) return;
               if (ok) void this.start();
-              else this.set({ state: 'error', message: 'The preview process stopped unexpectedly.', detail: this.logs.slice(-5).map((l) => l.message).join('\n') });
+              else return failed();
             });
-        } else {
-          this.set({ state: 'error', message: 'The preview process stopped unexpectedly.', detail: this.logs.slice(-5).map((l) => l.message).join('\n') });
-        }
-        resolve();
+        } else void failed();
       });
       // No port: the worker binds port 0 and reports the one it got.
       proc.postMessage({ type: 'start', dir: this.dir, packaged: app.isPackaged, ...(perf.on ? { perf: true } : {}) });
@@ -1010,26 +1112,44 @@ export class DevServer {
     if (p) this.gone();
     this.settleStart?.();
     this.settleStart = null;
-    if (p) {
-      const exited = new Promise<void>((resolve) => p.once('exit', () => resolve()));
-      this.exited = exited;
-      p.postMessage({ type: 'stop' });
-      const term = setTimeout(() => p.kill(), STOP_LIMITS.termMs);
-      const kill = setTimeout(() => {
-        try {
-          if (p.pid) process.kill(p.pid, 'SIGKILL');
-        } catch {
-          /* already gone */
-        }
-      }, STOP_LIMITS.killMs);
-      // Every caller waits for the same exit, including one that arrives after this.proc was cleared.
-      this.stopping = Promise.race([exited, new Promise<void>((r) => setTimeout(r, STOP_LIMITS.giveUpMs))]).finally(() => {
-        clearTimeout(term);
-        clearTimeout(kill);
-      });
-    }
+    if (p) this.halt(p);
     const done = (this.stopping ?? Promise.resolve()).then(() => this.set({ state: 'idle' }));
     return done;
+  }
+
+  /**
+   * Stop a process whose start has failed, keeping that failure as what the server says (#3264): it no longer speaks
+   * for the server from now, and a stop or a start after waits for it to exit, as after any stop.
+   */
+  private abandon(p: UtilityProcess, failure: RuntimeStatus) {
+    this.proc = null;
+    this.gone();
+    this.set(failure);
+    this.halt(p);
+  }
+
+  /** Ask a process to stop, then terminate it, then kill it outright when it ignores both (see stop). */
+  private halt(p: UtilityProcess) {
+    const exited = new Promise<void>((resolve) => p.once('exit', () => resolve()));
+    this.exited = exited;
+    try {
+      p.postMessage({ type: 'stop' });
+    } catch {
+      /* the process is gone */
+    }
+    const term = setTimeout(() => p.kill(), STOP_LIMITS.termMs);
+    const kill = setTimeout(() => {
+      try {
+        if (p.pid) process.kill(p.pid, 'SIGKILL');
+      } catch {
+        /* already gone */
+      }
+    }, STOP_LIMITS.killMs);
+    // Every caller waits for the same exit, including one that arrives after this.proc was cleared.
+    this.stopping = Promise.race([exited, new Promise<void>((r) => setTimeout(r, STOP_LIMITS.giveUpMs))]).finally(() => {
+      clearTimeout(term);
+      clearTimeout(kill);
+    });
   }
 }
 
@@ -1178,33 +1298,7 @@ export function buildProject(dir: string, signal?: AbortSignal, options: { host?
     /** What the worker reported after its first error: the first is the cause, the rest is context for it. */
     const later: string[] = [];
     /** After the worker exits its pipes may still hold output: wait for them to end, but not for long. */
-    const drained = () =>
-      new Promise<void>((resume) => {
-        const open = [proc.stdout, proc.stderr].filter((s): s is NonNullable<typeof s> => !!s && (s as { readable?: boolean }).readable === true && !(s as { readableEnded?: boolean }).readableEnded);
-        if (!open.length) return resume();
-        let left = open.length;
-        const cleanups: Array<() => void> = [];
-        const stop = () => {
-          clearTimeout(limit);
-          for (const c of cleanups.splice(0)) c();
-          resume();
-        };
-        const limit = setTimeout(stop, BUILD_LIMITS.streamWaitMs);
-        for (const s of open) {
-          let ended = false;
-          const end = () => {
-            if (ended) return;
-            ended = true;
-            if (--left === 0) stop();
-          };
-          s.once('end', end);
-          s.once('close', end);
-          cleanups.push(() => {
-            s.off('end', end);
-            s.off('close', end);
-          });
-        }
-      });
+    const drained = () => pipesEnded(proc, BUILD_LIMITS.streamWaitMs);
     /** Settle once the worker is gone (or has not left after a few seconds), so callers can clean up its folder. */
     const finish = (outcome: BuildOutcome) => {
       if (done) return;

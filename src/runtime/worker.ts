@@ -17,6 +17,7 @@ import { canonicalDir, frameAncestorsCsp, framePolicyPlugin, liveGuestPlugin, pr
 import { collectGarbage, createIdleCollector, heapGrowth, IDLE_COLLECT, idleCollectPlugin, type IdleCollector } from './idle-collect';
 import { createPublicationGate, type GateServer, type PublicationGate } from './publication-gate';
 import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage } from './preview-ready';
+import { PREVIEW_FIRST_PAGE_MS, type PreviewStartStep } from '@shared/preview-start';
 import { serveBuilt } from './serve-built';
 
 type Msg =
@@ -32,6 +33,8 @@ type Msg =
 
 const port = (process as unknown as { parentPort: { on: (e: string, cb: (ev: { data: Msg }) => void) => void; postMessage: (m: unknown) => void } }).parentPort;
 const post = (m: unknown) => port.postMessage(m);
+/** Say which step of the start begins now (#3264): the editor shows it, and takes a step ending as the start's progress. */
+const step = (name: PreviewStartStep) => post({ type: 'step', step: name });
 
 type Ws = { send: (p: unknown) => void; on: (event: string, fn: (data: unknown) => void) => void; clients: Set<unknown> };
 let server: { close: () => Promise<void>; ws: Ws; httpServer: unknown } | null = null;
@@ -142,9 +145,11 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
   guardProjectFolder(dir);
   const site = JSON.parse(await readFile(join(dir, 'siteorigin/site.json'), 'utf8')) as { homePageId: string };
   const home = JSON.parse(await readFile(join(dir, 'siteorigin/pages', `${site.homePageId}.json`), 'utf8')) as { route: string };
+  step('loading');
   post({ type: 'trace', message: `loading Vite for ${dir}` });
   const vite = await loadVite(dir);
   mark('runtime.viteLoaded');
+  step('creating');
   post({ type: 'trace', message: `Vite ${vite.version ?? ''} loaded; creating the server` });
   const ignored = unwatched(dir);
   const held = createPublicationGate({ root: dir, ignored });
@@ -195,6 +200,7 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
       }
     } as never);
     mark('runtime.serverCreated');
+    step('listening');
     post({ type: 'trace', message: 'server created; listening' });
     held.attach(s as unknown as GateServer);
     gate = held;
@@ -209,8 +215,11 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
     const addr = (s.httpServer as { address(): { port: number } | string | null } | null)?.address();
     const bound = addr && typeof addr === 'object' ? addr.port : wantedPort;
     const url = `http://127.0.0.1:${bound}`;
+    step('first-page');
     post({ type: 'trace', message: `listening at ${url}; waiting for ${home.route} to answer` });
-    await waitForPreviewPage(url, home.route);
+    // A cold first page can take a while to compile: waited for inside the step's own limit, so what it last got is
+    // the cause the editor shows if it never comes, rather than a step that ran out of time.
+    await waitForPreviewPage(url, home.route, fetch, PREVIEW_FIRST_PAGE_MS);
     post({ type: 'trace', message: `${home.route} answered` });
     post({ type: 'ready', url });
     // The canvas loads the home page next, module by module, one import deep at a time: what it will ask for is

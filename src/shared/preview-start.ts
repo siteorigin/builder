@@ -1,0 +1,51 @@
+/**
+ * The steps a preview start goes through (#3264), in order: the main process forks the preview's process, which then
+ * loads the project's Vite, creates the dev server, starts it listening, and waits for the home page to answer
+ * (src/runtime/worker.ts). Each step is reported as it begins, so the canvas can say which one a slow start is on and
+ * that it is still moving, and a start that stops can say where.
+ */
+export const PREVIEW_START_STEPS = ['process', 'loading', 'creating', 'listening', 'first-page'] as const;
+export type PreviewStartStep = (typeof PREVIEW_START_STEPS)[number];
+
+/** Each step as the canvas lists it. */
+export const PREVIEW_START_LABELS: Record<PreviewStartStep, string> = {
+  process: 'Starting the preview process',
+  loading: 'Loading Vite',
+  creating: 'Setting up the dev server',
+  listening: 'Starting the dev server',
+  'first-page': 'Rendering the home page'
+};
+
+/** A step inside a sentence: “while loading Vite”. */
+export function previewStepPhrase(step: PreviewStartStep): string {
+  const label = PREVIEW_START_LABELS[step];
+  return label.charAt(0).toLowerCase() + label.slice(1);
+}
+
+/** A step a start has begun, and when (epoch ms). */
+export interface PreviewStartMark {
+  step: PreviewStartStep;
+  at: number;
+}
+
+/**
+ * How long a start may stay on one step before it is taken as stuck. Only a step ending counts as progress: what the
+ * server prints does not, so a start that keeps printing but gets nowhere still ends, and one that moves on is never
+ * given up on for its total time. A cold first launch can spend most of a minute loading Vite alone, printing nothing
+ * (its native modules are scanned as they load). With one limit per step, a start ends within that many limits.
+ */
+export const PREVIEW_STEP_LIMIT_MS = 120_000;
+
+/**
+ * How long the start waits for the home page to answer before saying what it last got: inside the step's own limit, so
+ * the server's own account of a page that will not come up arrives before the start is taken as stuck.
+ */
+export const PREVIEW_FIRST_PAGE_MS = PREVIEW_STEP_LIMIT_MS - 10_000;
+
+/** A duration as the canvas and the details say it: “39 s”, “2 min 5 s”. */
+export function formatStepTime(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  return s % 60 ? `${m} min ${s % 60} s` : `${m} min`;
+}
