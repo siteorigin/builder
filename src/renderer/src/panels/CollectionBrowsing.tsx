@@ -83,13 +83,8 @@ async function saveBurst(collectionId: string, burst: Burst, name: string): Prom
       const settings = savedSettings(collectionId);
       if (!settings) return unsaved('the collection was removed.');
       const saved = storedBrowse(settings);
-      // Fields the collection no longer offers are left out, and the author is told.
+      // Fields the collection no longer offers are left out, as its panels no longer offer them.
       const next = storedBrowse({ ...settings, browse: burst.wanted });
-      if (!same(next, burst.wanted)) {
-        unsaved('a field they name was removed.');
-        burst.wanted = next ?? {};
-        changed();
-      }
       if (same(next, saved)) return;
       // Made on a setting other than the one shown now: the clicks would undo the change between.
       if (!same(saved, first ? burst.base : sent)) return unsaved('the collection changed meanwhile.');
