@@ -30,8 +30,9 @@ const ENTRY = [
   '  return h("div", { id: "writer" }, h(PostWriter, { hidden: leftTab !== "posts" }));',
   '}',
   // Main as the writer meets it: the project at its own revision, its copy reaching the window `lag` ms after each change.
-  'const main = { state: null, revision: 1, lag: 0, refuse: null, sent: [] };',
-  'const deliver = () => { const state = main.state, revision = main.revision; setTimeout(() => flushSync(() => { const s = useStore.getState().snapshot; if (s.revision < revision) useStore.setState({ snapshot: { ...s, state, revision } }); }), main.lag); };',
+  // Held (`hold`), its copies wait until they are released.
+  'const main = { state: null, revision: 1, lag: 0, hold: false, held: [], refuse: null, sent: [] };',
+  'const deliver = () => { const state = main.state, revision = main.revision; const show = () => flushSync(() => { const s = useStore.getState().snapshot; if (s.workspaceKey === "w" && s.revision < revision) useStore.setState({ snapshot: { ...s, state, revision } }); }); if (main.hold) main.held.push(show); else setTimeout(show, main.lag); };',
   'window.mainApply = (batch) => {',
   '  main.sent.push(batch);',
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== main.revision) return Promise.resolve({ ok: false, revision: main.revision, error: { code: 'STALE_REVISION', message: 'stale', recoverable: true } });",
@@ -51,6 +52,11 @@ const ENTRY = [
   '};',
   'window.so = {',
   '  main,',
+  '  release: () => { main.hold = false; main.held.splice(0).forEach((show) => show()); },',
+  // Another project opened in the window (the same documents, another opening).
+  '  reopen: () => flushSync(() => useStore.setState({ snapshot: { ...useStore.getState().snapshot, workspaceKey: "w2" } })),',
+  // What each change sent was checked against, and the categories it filed the post under.
+  '  sends: () => main.sent.map((b) => [b.expectedRevision, b.operations.find((o) => o.type === "entry.update")?.terms?.categories ?? null]),',
   // Another save of the post landing in main (a field, a picture), its copy on its way.
   '  elsewhere: (title) => { main.state = applyOperations(main.state, [{ type: "entry.update", collectionId: "posts", entryId: "en_spring", title }]).state; main.revision++; deliver(); },',
   // The post filed under a category somewhere else (another window, a live session's guest), its copy on its way.
@@ -100,8 +106,8 @@ const site = (): ProjectState =>
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', draft: true }
   );
 
-type Main = { revision: number; lag: number; refuse: { code: string; message: string } | null; sent: Array<{ expectedRevision?: number }> };
-type So = { main: Main; elsewhere(title: string): void; fileElsewhere(id: string): void; terms(): string[]; toasts(): string[] };
+type Main = { revision: number; lag: number; hold: boolean; refuse: { code: string; message: string } | null; sent: Array<{ expectedRevision?: number }>; state: ProjectState };
+type So = { main: Main; release(): void; reopen(): void; sends(): Array<[number | undefined, string[] | null]>; elsewhere(title: string): void; fileElsewhere(id: string): void; terms(): string[]; toasts(): string[] };
 
 describe.skipIf(!browserInstalled)('a post’s category boxes while other saves of it land (#3114)', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -143,19 +149,32 @@ describe.skipIf(!browserInstalled)('a post’s category boxes while other saves 
     expect(errors).toEqual([]);
   });
 
+  /** Until main has had `n` changes sent to it. */
+  const sentCount = (n: number) => page.waitForFunction((n) => (globalThis as unknown as { so: So }).so.main.sent.length >= n, n);
+  const wait = (ms: number) => page.waitForTimeout(ms);
+
   it('files the post once the project’s copy of a save made just before arrives, however late', async () => {
     await mount();
-    // A field saved just before the click: main is a revision on, its copy here only after the old tries ran out.
-    await so((s) => ((s.main.lag = 900), s.elsewhere('Spring classes, booking now')));
+    // A field saved just before the click: main is a revision on, its copy held back here.
+    await so((s) => ((s.main.hold = true), s.elsewhere('Spring classes, booking now')));
     await box('News').check();
-    await page.waitForFunction(() => (globalThis as unknown as { so: So }).so.terms().includes('news'), undefined, { timeout: 4_000 });
-    expect(await so((s) => s.terms())).toEqual(['news']);
-    // Sent again only once the copy had arrived, never in a burst against a revision main had already left.
-    expect((await so((s) => s.main.sent.map((b) => b.expectedRevision))).filter((r) => r === 2)).toHaveLength(1);
+    await sentCount(1);
+    // Longer than the four quick tries once took: nothing sent again against the copy main has already left.
+    await wait(800);
+    expect(await so((s) => s.sends())).toEqual([[1, ['news']]]);
     expect(await failed().count()).toBe(0);
     expect(await box('News').isChecked()).toBe(true);
-    // The post's other save is kept: the title main has is the one saved elsewhere.
-    expect(await page.evaluate(() => (globalThis as unknown as { so: So }).so.main.revision)).toBe(3);
+    await so((s) => s.release());
+    await page.waitForFunction(() => (globalThis as unknown as { so: So }).so.terms().includes('news'));
+    // Sent again once, at the revision the copy brought.
+    expect(await so((s) => s.sends())).toEqual([
+      [1, ['news']],
+      [2, ['news']]
+    ]);
+    expect(await failed().count()).toBe(0);
+    expect(await box('News').isChecked()).toBe(true);
+    // The post's other save is kept.
+    expect(await so((s) => (s.main.state as ProjectState).collections.posts.entries.en_spring.title)).toBe('Spring classes, booking now');
   });
 
   it('files the post while several saves of it land one after another', async () => {
@@ -173,16 +192,51 @@ describe.skipIf(!browserInstalled)('a post’s category boxes while other saves 
 
   it('keeps a category filed elsewhere while its own last change is still on its way here', async () => {
     await mount();
-    await so((s) => (s.main.lag = 700));
+    await so((s) => (s.main.hold = true));
     await box('News').check();
-    // News has landed (its copy not here yet) when the post is filed under Events elsewhere, and then Sport is ticked.
+    // News has landed (its copy held back) when the post is filed under Events elsewhere, and then Sport is ticked.
     await page.waitForFunction(() => (globalThis as unknown as { so: So }).so.terms().includes('news'));
     await so((s) => s.fileElsewhere('events'));
     await box('Sport').check();
-    await page.waitForFunction(() => (globalThis as unknown as { so: So }).so.terms().includes('sport'), undefined, { timeout: 4_000 });
+    await sentCount(2);
+    // Worked out from its own last change, at the revision it made: refused, as Events landed since.
+    expect(await so((s) => s.sends())).toEqual([
+      [1, ['news']],
+      [2, ['news', 'sport']]
+    ]);
+    await wait(300);
+    expect(await so((s) => s.main.sent.length)).toBe(2);
+    await so((s) => s.release());
+    await page.waitForFunction(() => (globalThis as unknown as { so: So }).so.terms().includes('sport'));
+    // Worked out again from the project's copy with Events in it, never from its own list at the newer revision.
+    expect((await so((s) => s.sends()))[2]).toEqual([3, ['news', 'events', 'sport']]);
     expect([...(await so((s) => s.terms()))].sort()).toEqual(['events', 'news', 'sport']);
     await page.waitForFunction(() => document.querySelectorAll('#writer .post-terms[data-taxonomy="categories"] input:checked').length === 3);
     expect(await failed().count()).toBe(0);
+  });
+
+  it('says why beside the box when the project’s copy never arrives in time', async () => {
+    await mount();
+    await so((s) => ((s.main.hold = true), s.elsewhere('Spring classes, booking now')));
+    await box('News').check();
+    await failed().waitFor({ state: 'visible', timeout: 10_000 });
+    expect(await failed().locator('span').first().textContent()).toBe('This post could not be filed under “News”. The latest changes to the project didn’t reach the editor in time.');
+    // Never sent again against a copy it never had.
+    expect(await so((s) => s.sends())).toEqual([[1, ['news']]]);
+    expect(await box('News').isChecked()).toBe(false);
+  });
+
+  it('sends nothing more once another project opens while it waits', async () => {
+    await mount();
+    await so((s) => ((s.main.hold = true), s.elsewhere('Spring classes, booking now')));
+    await box('News').check();
+    await sentCount(1);
+    await so((s) => s.reopen());
+    await failed().waitFor({ state: 'visible' });
+    expect(await failed().locator('span').first().textContent()).toBe('This post could not be filed under “News”. The project was closed before it was saved.');
+    await so((s) => s.release());
+    await wait(200);
+    expect(await so((s) => s.main.sent.length)).toBe(1);
   });
 
   it('says beside the box why the project refused a change, and says it there only', async () => {
@@ -193,6 +247,8 @@ describe.skipIf(!browserInstalled)('a post’s category boxes while other saves 
     expect(await failed().locator('span').first().textContent()).toBe('This post could not be filed under “News”. A guest cannot file posts under categories.');
     expect(await box('News').isChecked()).toBe(false);
     expect(await box('News').getAttribute('aria-invalid')).toBe('true');
+    // The box is described by the note with the reason in it.
+    expect(await box('News').evaluate((el) => el.ownerDocument.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent ?? '')).toContain('A guest cannot file posts under categories.');
     expect(await so((s) => s.toasts())).toEqual([]);
     // The bar above the writer points at it, and the note beside it has the reason the bar promises.
     await page.locator('#writer [data-problem="field"]').waitFor({ state: 'visible' });

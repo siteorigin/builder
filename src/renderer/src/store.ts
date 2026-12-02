@@ -2404,6 +2404,7 @@ export function shownAt(revision: number, workspaceKey: string, ms = 3000): Prom
     return !!s && s.workspaceKey === workspaceKey && s.revision >= revision;
   };
   if (ok()) return Promise.resolve(true);
+  if (getState().snapshot?.workspaceKey !== workspaceKey) return Promise.resolve(false);
   return new Promise((resolve) => {
     const done = (v: boolean) => {
       stop();

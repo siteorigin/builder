@@ -53,8 +53,12 @@ const posts = (n: number) => (n === 1 ? '1 post' : `${n} posts`);
  */
 type Sent = { ok: boolean; revision: number; error?: { code: string; message?: string } } | null;
 
-/** How long a change keeps being worked out again while other saves move the project on, before it is refused. */
-const STALE_FOR_MS = 10_000;
+/**
+ * How long after it is asked for a change keeps being worked out again while other saves move the project on, before
+ * it is refused. From the click, not from its turn, so changes asked for together are all answered within it, well
+ * before leaving the project gives up waiting on them.
+ */
+const STALE_FOR_MS = 6_000;
 /** Said beside a change the project kept moving on from for all that time. */
 const KEPT_CHANGING = 'The project kept changing while it was saving.';
 /** Said beside a change whose project, changed meanwhile, never reached the editor to work it out again from. */
@@ -93,15 +97,17 @@ export function PostTermFields({
    * What this writer last filed the post under in each grouping, and the revision that change made: the next change
    * is worked out from it while the project's copy with it is still on its way.
    */
-  const sent = useRef<Record<string, { ids: string[]; revision: number }>>({});
+  const sent = useRef<Record<string, { ids: string[]; revision: number; opening: string }>>({});
   /**
    * Send the change `make` works out from the post's terms of a grouping as the project has them, again if the project
    * moved on meanwhile. Undefined when there was nothing to change; not ok, with why, when it was refused.
    */
   const change = (taxonomyId: string, make: (c: Collection, ids: string[]) => { ops: EditOperation[]; label: string } | null): Promise<Sent | undefined> => {
+    // The project it was asked for in, and when: a change waiting its turn while another project opens is never sent
+    // to that one.
+    const until = performance.now() + STALE_FOR_MS;
+    const opening = getState().snapshot?.workspaceKey;
     const attempt = async (): Promise<Sent | undefined> => {
-      const until = performance.now() + STALE_FOR_MS;
-      const opening = getState().snapshot?.workspaceKey;
       /** Whether the project's copy came after the last answer that it had moved on. */
       let shown = true;
       for (let tries = 0; ; tries++) {
@@ -113,7 +119,8 @@ export function PostTermFields({
         if (!c || !e) return refusedFor(`This ${entryNounLower(collection)} is no longer in the project.`, now.revision);
         const stored: unknown = e.terms && Object.hasOwn(e.terms, taxonomyId) ? e.terms[taxonomyId] : [];
         // The project's copy without this writer's last change yet: worked out from that change, at the revision it made.
-        const mine = sent.current[taxonomyId];
+        const last = sent.current[taxonomyId];
+        const mine = last?.opening === opening ? last : undefined;
         const behind = !!mine && now.revision < mine.revision;
         const ids = behind ? mine.ids : Array.isArray(stored) ? (stored as string[]) : [];
         const planned = make(c, ids);
@@ -123,7 +130,7 @@ export function PostTermFields({
         if (r?.ok) {
           const update = planned.ops.find((o) => o.type === 'entry.update');
           const next = update?.type === 'entry.update' ? update.terms?.[taxonomyId] : undefined;
-          if (next) sent.current[taxonomyId] = { ids: next, revision: r.revision };
+          if (next) sent.current[taxonomyId] = { ids: next, revision: r.revision, opening: now.workspaceKey };
         }
         if (!r || r.ok || r.error?.code !== 'STALE_REVISION') return r;
         // The project moved on: other saves of the post (a field saved as the author pauses, a picture stored) landed

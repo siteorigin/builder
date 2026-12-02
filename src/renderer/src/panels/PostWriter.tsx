@@ -700,17 +700,19 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * moved on since comes back (not ok) to be worked out again, so no other change to the post is written over.
    */
   // A refusal is said beside the box or name it was about (the note the bar above points to), never only in a toast:
-  // the project's own words, or that the AI was working (its toast, with Stop AI, still shows).
+  // the project's own words, claimed from its toast. One said in a toast all the same (the AI working, with its Stop
+  // AI; a save main never answered) is said beside it too, in the toast's words.
   const sendAt = (ops: EditOperation[], label: string, revision: number) => {
     let why: string | undefined;
+    const before = Math.max(0, ...getState().toasts.map((t) => t.id));
     return claimRefusals(
       (error) => ((why = error.message), true),
       () => commitOps(ops, label, undefined, revision, { replanStale: true })
     ).then((r) => {
       if (r) return r;
       fieldRefusedAt.current = performance.now();
-      const s = getState().snapshot;
-      return { ok: false, revision: s?.revision ?? revision, error: { code: 'REFUSED', message: why ?? (s?.aiBusy ? 'The AI is making changes. Stop it to edit manually.' : 'It was not saved.') } };
+      why ??= getState().toasts.findLast((t) => t.id > before && t.kind === 'error')?.text;
+      return { ok: false, revision: getState().snapshot?.revision ?? revision, error: { code: 'REFUSED', message: why ?? 'It was not saved.' } };
     });
   };
   const refused = () => void (fieldRefusedAt.current = performance.now());
