@@ -69,6 +69,41 @@ const ENDPOINT_FILE = /^src\/routes(?:\/[^/\\\0]+)*\/\+server\.(js|ts)$/;
 /** One part of a new endpoint's address: lower-case letters, digits, hyphens, underscores and dots, from a letter or digit. */
 const NEW_SEGMENT = /^[a-z0-9][a-z0-9._-]{0,59}$/;
 
+/**
+ * One part of a new endpoint's address that is a SvelteKit parameter, the whole part (#3040): `[id]`, `[[lang]]` (one
+ * part or none) or `[...path]` (any number of parts), each with an optional matcher, `[id=integer]`. Its name and its
+ * matcher's are letters, digits, underscores and hyphens, as SvelteKit reads them (utils/routing.js).
+ */
+const NEW_PARAM = /^\[(\[)?(\.\.\.)?([\w-]{1,40})(?:=([\w-]{1,40}))?\](\])?$/;
+
+/** A parameter of a new endpoint's address, as newEndpointParams reads it. */
+export interface EndpointParam {
+  name: string;
+  kind: 'required' | 'optional' | 'rest';
+  /** The matcher it names (`[id=integer]`): one the site's params module must define. */
+  matcher?: string;
+}
+
+/** The parameters of a route checked by newEndpointProblem, in order. */
+export function newEndpointParams(route: string): EndpointParam[] {
+  return route.split('/').flatMap((part): EndpointParam[] => {
+    const m = NEW_PARAM.exec(part);
+    if (!m || Boolean(m[1]) !== Boolean(m[5]) || (m[1] && m[2])) return [];
+    return [{ name: m[3], kind: m[1] ? 'optional' : m[2] ? 'rest' : 'required', ...(m[4] ? { matcher: m[4] } : {}) }];
+  });
+}
+
+/** Why `part` cannot be a parameter of a new endpoint's address, or null when it is one. */
+function paramProblem(part: string): string | null {
+  const m = NEW_PARAM.exec(part);
+  if (m && m[1] && m[2]) return `“${part}” cannot be part of an endpoint’s address: a rest parameter already takes no parts or many, so write it in single brackets, as [${part.slice(2, -2)}].`;
+  if (m && Boolean(m[1]) === Boolean(m[5])) return null;
+  return `“${part}” cannot be part of an endpoint’s address: a parameter is a whole part in brackets, as [id], [[lang]] (optional) or [...path] (the rest), named with letters, numbers, underscores and hyphens, and with any matcher after =, as [id=integer].`;
+}
+
+/** The longest endpoint file path the editor opens. */
+const MAX_ENDPOINT_PATH = 400;
+
 /** At most this many parts after /api/. */
 const MAX_SEGMENTS = 6;
 
@@ -77,7 +112,7 @@ export const MAX_ENDPOINT_BYTES = 512 * 1024;
 
 /** Whether `file` names an endpoint file of the project's (see ENDPOINT_FILE), with no part that is `.` or `..`. */
 export function isEndpointFile(file: unknown): file is string {
-  return typeof file === 'string' && file.length <= 400 && ENDPOINT_FILE.test(file) && !file.split('/').some((p) => p === '.' || p === '..');
+  return typeof file === 'string' && file.length <= MAX_ENDPOINT_PATH && ENDPOINT_FILE.test(file) && !file.split('/').some((p) => p === '.' || p === '..');
 }
 
 /** Where the assistant's endpoints live (#1974): the site's own /api/ folder, never a page's route or a group above it. */
@@ -156,19 +191,121 @@ export function newEndpointProblem(route: string): string | null {
   const parts = route.slice(ENDPOINT_PREFIX.length).split('/');
   if (!parts[0]) return 'Name the endpoint after /api/, as in /api/search.';
   if (parts.length > MAX_SEGMENTS) return `An endpoint’s address can have at most ${MAX_SEGMENTS} parts after /api/.`;
+  // Its file's path within what the editor opens (isEndpointFile), whatever its parameters' names.
+  if (endpointFileFor(route, 'ts').length > MAX_ENDPOINT_PATH) return `An endpoint’s address can be at most ${MAX_ENDPOINT_PATH - 'src/routes/+server.ts'.length} characters long.`;
+  const names = new Set<string>();
+  let rest = false;
+  let rests = 0;
   for (const part of parts) {
-    if (!NEW_SEGMENT.test(part) || part.includes('..')) return `“${part}” cannot be part of an endpoint’s address: use lower-case letters, numbers, hyphens and underscores, starting with a letter or number.`;
+    if (part.includes('[') || part.includes(']')) {
+      const problem = paramProblem(part);
+      if (problem) return problem;
+      const [param] = newEndpointParams(part);
+      if (names.has(param.name)) return `“${part}”: ${route} already has a parameter named ${param.name}. Give each parameter its own name.`;
+      if (rest && param.kind === 'optional') return `“${part}” cannot follow a rest parameter: [...${[...names].pop()}] already takes any parts after it.`;
+      // Two make an address slow to match, which SvelteKit warns could let a visitor tie up the server.
+      if (param.kind === 'rest' && rests++) return `“${part}”: an endpoint’s address can have one rest parameter, as [...path], since SvelteKit is slow to match one with more.`;
+      names.add(param.name);
+      rest = param.kind === 'rest';
+      continue;
+    }
+    rest = false;
+    if (!NEW_SEGMENT.test(part) || part.includes('..')) return `“${part}” cannot be part of an endpoint’s address: use lower-case letters, numbers, hyphens and underscores, starting with a letter or number, or a parameter in brackets, as [id].`;
   }
+  // Optional parameters SvelteKit cannot tell apart when one is left out (`[[a=integer]]/[[b=integer]]`) conflict.
+  const keys = endpointRouteKeys(route);
+  if (new Set(keys).size < keys.length) return `${route} conflicts with itself: with one of its optional parameters left out, SvelteKit cannot tell which one an address gives. Make one of them required, or give them different matchers.`;
   return null;
+}
+
+/**
+ * The addresses SvelteKit would take `route` (`/api/posts/[id]`, or with groups, `/(shop)/api/cart`) to answer, as its route check compares them
+ * (create_manifest_data/conflict.js): each parameter by its kind and matcher, not its name, and an `[[optional]]` part
+ * before the end both left out and taken. Two endpoints sharing one conflict, and SvelteKit refuses to build the site
+ * (the preview included), so a new endpoint whose route shares one with an endpoint the site has is refused, as is one
+ * that gives the same one twice (it conflicts with itself).
+ */
+export function endpointRouteKeys(route: string): string[] {
+  const normalized = route
+    .replace(/(?<=^|\/)\(.+?\)(?=$|\/)/g, '')
+    .replace(/\[[ux]\+([0-9a-f]+)\]/g, (_all, x: string) => String.fromCodePoint(parseInt(x, 16)).replace(/\//g, '%2f'))
+    .replace(/\[(?:(\[)|(\.\.\.))?.+?(=.+?)?\]\]?/g, (_all, optional: string | undefined, rest: string | undefined, matcher: string | undefined) => `<${optional ? '?' : ''}${rest ?? ''}${matcher ?? '*'}>`);
+  let permutations = [normalized];
+  if (!/<\?.+?>$/.test(normalized) && /<\?.+?>/.test(normalized)) {
+    const split = normalized.split(/<\?(.+?)>/g);
+    permutations = [split[0]];
+    for (let i = 1; i < split.length; i += 2) {
+      const matcher = split[i];
+      const next = split[i + 1];
+      permutations = permutations.flatMap((b) => (matcher === '*' && b.endsWith('//') ? [b + next] : [b + next, `${b}<${matcher}>${next}`]));
+    }
+  }
+  return permutations.map((p) => p.replace(/\/{2,}/, '/').replace(/^\//, '').replace(/\/$/, ''));
+}
+
+/** A folder SvelteKit builds a route from, by the endpoint or page file in it: `src/routes/(shop)/api/cart/+server.ts`. */
+export interface RouteLeaf {
+  file: string;
+  /** A page's file (`+page.svelte`), not an endpoint's. */
+  page?: boolean;
+}
+
+/** A route file's route as SvelteKit names it, groups kept: `/(shop)/api/cart`. */
+const routeId = (file: string) => `/${file.split('/').slice(2, -1).join('/')}`;
+
+/** Why a new endpoint at `route` is refused beside `same`, the route conflictingRoute found. */
+export function sameRouteMessage(route: string, same: RouteLeaf): string {
+  const at = endpointRoute(same.file);
+  if (!same.page && at === route) return `${route} already has an endpoint: ${same.file}.`;
+  if (same.page && routeId(same.file) === route) return `${route} already has a page: ${same.file}. SvelteKit refuses a page and an endpoint at one address when either is prerendered (as a site's pages are), so make the endpoint at another address, or add it beside the page by hand.`;
+  return `${route} would conflict with ${same.page ? 'the page at ' : ''}${at} (${same.file}): SvelteKit cannot tell which of them answers an address, and the site stops building. Use a different address, or change ${at}.`;
+}
+
+/**
+ * The route of `leaves` (the site's endpoint and page files) that a new endpoint at `route` would conflict with, if
+ * any: an endpoint at the same route, in any group, or any other route SvelteKit takes to the same address (see
+ * endpointRouteKeys). A page in the very folder the endpoint goes in is refused too: SvelteKit lets a route have both
+ * only while neither is prerendered, which the page, a layout above it or the endpoint may say in many ways, so that is
+ * left to the author to set up by hand.
+ */
+export function conflictingRoute<L extends RouteLeaf>(route: string, leaves: readonly L[]): L | undefined {
+  const keys = new Set(endpointRouteKeys(route));
+  return leaves.find((l) => !l.page && endpointRoute(l.file) === route) ?? leaves.find((l) => endpointRouteKeys(routeId(l.file)).some((k) => keys.has(k)));
+}
+
+/** An address `route` answers, for a person to try: each parameter filled in with an example value. */
+export function exampleAddress(route: string): string {
+  return route
+    .split('/')
+    .map((part) => {
+      const [param] = NEW_PARAM.test(part) ? newEndpointParams(part) : [];
+      return !param ? part : param.kind === 'rest' ? 'a/b' : param.kind === 'optional' ? 'en' : /id$/i.test(param.name) ? '42' : 'example';
+    })
+    .join('/');
+}
+
+/**
+ * The address a new endpoint at `route` is asked for at, to wait until the preview has its route: the route as written
+ * (`/api/posts/[id]` answers `[id]` as its id). None when a matcher would refuse that, or another of `endpoints`
+ * (the site's, before it was made; null when not known) could answer it too (`/api/items/[id]` takes
+ * `/api/items/[[lang]]`), so its answer would not say this one is there.
+ */
+export function endpointProbe(route: string, endpoints: readonly EndpointFile[] | null): string | undefined {
+  if (newEndpointParams(route).some((p) => p.matcher) || !endpoints) return undefined;
+  return endpoints.some((e) => e.route !== route && endpointAnswers(e.route, route)) ? undefined : route;
 }
 
 /** Where a new endpoint at `route` is written. */
 export const endpointFileFor = (route: string, language: EndpointLanguage): string => `src/routes${route}/+server.${language}`;
 
-/** What a new endpoint starts with: a GET that answers with JSON from the query, and a POST that reads a JSON body. */
+/**
+ * What a new endpoint starts with: a GET that answers with JSON from the query (and the parameters of an address that
+ * has them, as /api/appointments/[id]), and a POST that reads a JSON body.
+ */
 export function endpointStarter(route: string, language: EndpointLanguage): string {
   const ts = language === 'ts';
   const handler = ts ? `: RequestHandler` : '';
+  const params = newEndpointParams(route);
   return `import { json } from '@sveltejs/kit';
 ${ts ? `import type { RequestHandler } from './$types';\n` : ''}
 // ${route}: an API endpoint of the site's own. It runs on the server, so Publish to web publishes the site with a
@@ -176,9 +313,9 @@ ${ts ? `import type { RequestHandler } from './$types';\n` : ''}
 // same every time and says so with \`export const prerender = true\`.
 // Environment variables it reads come from $app/env/private: see https://svelte.dev/docs/kit/routing#server
 
-/** GET ${route}?name=Ana */
-export const GET${handler} = ({ url }) => {
-	return json({ hello: url.searchParams.get('name') ?? 'world' });
+/** GET ${exampleAddress(route)}?name=Ana */
+export const GET${handler} = ({ url${params.length ? ', params' : ''} }) => {
+	return json({ ${params.length ? 'params, ' : ''}hello: url.searchParams.get('name') ?? 'world' });
 };
 
 /** POST ${route} with a JSON body, or a form's answers (a contact or signup form whose endpoint is ${route}). */

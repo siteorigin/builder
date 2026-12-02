@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { endpointAnswers, endpointFileFor, endpointMethods, endpointRoute, endpointStarter, isEndpointFile, newEndpointProblem, newEndpointRoute, parseHeaderLines, shownBody } from '@shared/endpoints';
+import { conflictingRoute, endpointAnswers, endpointProbe, exampleAddress, endpointFileFor, endpointMethods, endpointRoute, endpointRouteKeys, endpointStarter, isEndpointFile, newEndpointParams, newEndpointProblem, newEndpointRoute, parseHeaderLines, shownBody } from '@shared/endpoints';
 import { createEndpoint, deleteEndpoint, endpointHash, listEndpoints, readEndpoint, saveEndpoint } from '../../src/main/project/endpoints';
 
 const dirs: string[] = [];
@@ -47,7 +47,6 @@ describe('endpoint files', () => {
     expect(newEndpointRoute('/posts/latest')).toBe('/api/posts/latest');
     expect(newEndpointRoute('')).toBeNull();
     expect(newEndpointRoute('/api/Search')).toBeNull();
-    expect(newEndpointRoute('/api/[id]')).toBeNull();
     expect(newEndpointRoute('/api/a b')).toBeNull();
     expect(newEndpointProblem('/contact')).toContain('/api/');
     expect(newEndpointProblem('/api/')).toContain('Name the endpoint');
@@ -56,8 +55,87 @@ describe('endpoint files', () => {
     expect(endpointFileFor('/api/search', 'ts')).toBe('src/routes/api/search/+server.ts');
   });
 
+  it('can have SvelteKit parameters, each a whole part of the address (#3040)', () => {
+    expect(newEndpointRoute('/api/appointments/[id]')).toBe('/api/appointments/[id]');
+    expect(newEndpointRoute('appointments/[id]/')).toBe('/api/appointments/[id]');
+    expect(newEndpointRoute('/api/files/[...path]')).toBe('/api/files/[...path]');
+    expect(newEndpointRoute('/api/items/[[lang]]')).toBe('/api/items/[[lang]]');
+    expect(newEndpointRoute('/api/[[lang]]/items/[itemId]/[...rest]')).toBe('/api/[[lang]]/items/[itemId]/[...rest]');
+    expect(newEndpointRoute('/api/posts/[id=integer]')).toBe('/api/posts/[id=integer]');
+    expect(newEndpointParams('/api/[[lang]]/items/[id=integer]/[...rest]')).toEqual([
+      { name: 'lang', kind: 'optional' },
+      { name: 'id', kind: 'required', matcher: 'integer' },
+      { name: 'rest', kind: 'rest' }
+    ]);
+    expect(endpointFileFor('/api/appointments/[id]', 'ts')).toBe('src/routes/api/appointments/[id]/+server.ts');
+    // Names as SvelteKit reads them: letters, digits, underscores and hyphens.
+    for (const ok of ['/api/[1d]', '/api/[my-id]', '/api/[id=int-eger]', '/api/[_]']) expect(newEndpointProblem(ok), ok).toBeNull();
+    // Brackets that are not one parameter making up the whole part.
+    for (const bad of ['/api/[]', '/api/[id', '/api/id]', '/api/[[id]', '/api/[id]]', '/api/post-[id]', '/api/[a][b]', '/api/[id=]', '/api/[=integer]', '/api/[...]', '/api/[..]', '/api/[.]', '/api/[../x]', '/api/[a b]', '/api/[id=a=b]'])
+      expect(newEndpointProblem(bad), bad).toContain('a parameter is a whole part in brackets');
+    expect(newEndpointProblem('/api/[[...path]]')).toContain('write it in single brackets, as [...path]');
+    expect(newEndpointProblem('/api/[...path]/[[lang]]')).toContain('cannot follow a rest parameter');
+    // One rest parameter at most: SvelteKit warns that more are slow enough to match to tie up the server.
+    expect(newEndpointProblem('/api/[...a]/x/[...b]')).toContain('can have one rest parameter');
+    expect(newEndpointProblem('/api/[...a]/x/[id]')).toBeNull();
+    expect(newEndpointProblem('/api/[id]/comments/[id]')).toContain('already has a parameter named id');
+    // Two optional parameters SvelteKit cannot tell apart when one is left out: it refuses the route as conflicting with itself.
+    expect(newEndpointProblem('/api/[[a=integer]]/[[b=integer]]/tail')).toContain('conflicts with itself');
+    expect(newEndpointProblem('/api/[[a]]/[[b]]/tail')).toBeNull();
+    expect(newEndpointProblem('/api/[[a=integer]]/[[b=slug]]/tail')).toBeNull();
+    // Still refused: a part that walks out of the folder, and an address outside /api/.
+    for (const bad of ['/api/x/..', '/api/./x', '/api/[id]/..']) expect(newEndpointProblem(bad), bad).toContain('cannot be part');
+    expect(newEndpointProblem('/posts/[id]')).toContain('/api/');
+    expect(newEndpointRoute('/api/[...path]/[[lang]]')).toBeNull();
+    // No longer than the path of a file the editor opens.
+    const name = (c: string) => `[${c.repeat(40)}=${c.repeat(40)}]`;
+    expect(newEndpointProblem(`/api/${['a', 'b', 'c', 'd', 'e'].map(name).join('/')}`)).toContain('characters long');
+    expect(newEndpointProblem(`/api/${['a', 'b', 'c'].map(name).join('/')}`)).toBeNull();
+  });
+
+  it('conflict where SvelteKit cannot tell two routes apart (#3040)', () => {
+    expect(endpointRouteKeys('/api/posts/[id]')).toEqual(['api/posts/<*>']);
+    expect(endpointRouteKeys('/api/posts/[id=integer]')).toEqual(['api/posts/<=integer>']);
+    expect(endpointRouteKeys('/api/[[lang]]/posts')).toEqual(['api/posts', 'api/<*>/posts']);
+    expect(endpointRouteKeys('/api/items/[[lang]]')).toEqual(['api/items/<?*>']);
+    expect(endpointRouteKeys('/(shop)/api/cart/[id]')).toEqual(['api/cart/<*>']);
+    const listed = (...routes: string[]) => routes.map((route) => ({ file: `src/routes${route}/+server.ts` }));
+    const found = (route: string, leaves: Array<{ file: string; page?: boolean }>) => conflictingRoute(route, leaves)?.file;
+    // A parameter by another name, or a group, is the same route.
+    expect(found('/api/posts/[id]', listed('/api/search', '/api/posts/[slug]'))).toBe('src/routes/api/posts/[slug]/+server.ts');
+    expect(found('/api/posts/[id]', listed('/api/posts/[id]'))).toBe('src/routes/api/posts/[id]/+server.ts');
+    expect(found('/api/posts/[id]', listed('/(shop)/api/posts/[slug]'))).toBe('src/routes/(shop)/api/posts/[slug]/+server.ts');
+    // An optional part left out, or taken, meets the route without it, or with a parameter there.
+    expect(found('/api/[[lang]]/posts', listed('/api/posts'))).toBe('src/routes/api/posts/+server.ts');
+    expect(found('/api/[[lang]]/posts', listed('/api/[country]/posts'))).toBe('src/routes/api/[country]/posts/+server.ts');
+    // Routes SvelteKit tells apart: a fixed part beside a parameter, another matcher, another kind of parameter.
+    expect(found('/api/posts/[id]', listed('/api/posts/latest', '/api/posts/[id=integer]', '/api/posts/[...rest]', '/api/posts', '/api/posts/[id]/comments'))).toBeUndefined();
+    expect(found('/api/items/[[lang]]', listed('/api/items', '/api/items/[id]'))).toBeUndefined();
+    // A page is a route too: one SvelteKit takes to the same address conflicts, and one in the very folder is refused as well.
+    expect(found('/api/posts/[id]', [{ file: 'src/routes/api/posts/[slug]/+page.svelte', page: true }])).toBe('src/routes/api/posts/[slug]/+page.svelte');
+    expect(found('/api/posts/[id]', [{ file: 'src/routes/api/posts/[id]/+page.svelte', page: true }])).toBe('src/routes/api/posts/[id]/+page.svelte');
+    expect(found('/api/posts/[id]', [{ file: 'src/routes/api/posts/[id]/comments/+page.svelte', page: true }])).toBeUndefined();
+    expect(found('/api/posts/[id]', [{ file: 'src/routes/(site)/api/posts/[id]/+page.svelte', page: true }])).toBe('src/routes/(site)/api/posts/[id]/+page.svelte');
+  });
+
+  it('are waited for at their route as written, unless something else could answer there (#3040)', () => {
+    const at = (...routes: string[]) => routes.map((route) => ({ file: `src/routes${route}/+server.ts`, route, language: 'ts' as const, methods: ['GET'] }));
+    expect(endpointProbe('/api/appointments/[id]', at('/api/search', '/api/appointments/today'))).toBe('/api/appointments/[id]');
+    expect(endpointProbe('/api/files/[...path]', [])).toBe('/api/files/[...path]');
+    // A matcher would refuse the route as written; a route the site has already could answer it.
+    expect(endpointProbe('/api/posts/[id=integer]', [])).toBeUndefined();
+    expect(endpointProbe('/api/items/[[lang]]', at('/api/items/[id]'))).toBeUndefined();
+    expect(endpointProbe('/api/items/[id]', at('/api/[...rest]'))).toBeUndefined();
+    expect(endpointProbe('/api/items/[id]', null)).toBeUndefined();
+  });
+
   it('start with a GET and a POST in either language', () => {
     expect(endpointMethods(endpointStarter('/api/search', 'ts'))).toEqual(['GET', 'POST']);
+    expect(endpointStarter('/api/search', 'js')).toContain('({ url }) =>');
+    // One with parameters answers with them, so a test request shows the values it was sent (#3040).
+    expect(endpointStarter('/api/appointments/[id]', 'ts')).toContain('/** GET /api/appointments/42?name=Ana */');
+    expect(endpointStarter('/api/appointments/[id]', 'ts')).toContain("({ url, params }) => {\n\treturn json({ params, hello:");
+    expect(exampleAddress('/api/[[lang]]/files/[...path]/[slug]')).toBe('/api/en/files/a/b/example');
     expect(endpointStarter('/api/search', 'ts')).toContain("import type { RequestHandler } from './$types';");
     expect(endpointStarter('/api/search', 'js')).not.toContain('RequestHandler');
   });
@@ -222,6 +300,88 @@ describe('endpoints on disk', () => {
     // A route an endpoint in a group already answers is the same route to SvelteKit.
     write(dir, 'src/routes/(shop)/api/cart/+server.ts', 'export const GET = () => new Response("");');
     expect(await createEndpoint(dir, '/api/cart', 'js', open)).toMatchObject({ ok: false, message: expect.stringContaining('(shop)') });
+  });
+
+  it('makes an endpoint at an address with parameters, never one SvelteKit could not tell from one the site has (#3040)', async () => {
+    const dir = temp();
+    for (const [route, file] of [
+      ['/api/appointments/[id]', 'src/routes/api/appointments/[id]/+server.ts'],
+      ['/api/files/[...path]', 'src/routes/api/files/[...path]/+server.ts'],
+      ['/api/items/[[lang]]', 'src/routes/api/items/[[lang]]/+server.ts']
+    ]) {
+      const made = await createEndpoint(dir, route, 'ts', open);
+      expect(made, route).toMatchObject({ ok: true, endpoint: { file, route, language: 'ts', methods: ['GET', 'POST'] } });
+      expect(existsSync(join(dir, file)), file).toBe(true);
+    }
+    expect((await listEndpoints(dir)).map((e) => e.route)).toEqual(['/api/appointments/[id]', '/api/files/[...path]', '/api/items/[[lang]]']);
+    // The same route by another parameter name, or in another language.
+    expect(await createEndpoint(dir, '/api/appointments/[appointment]', 'js', open)).toMatchObject({ ok: false, message: expect.stringContaining('would conflict with /api/appointments/[id]') });
+    expect(await createEndpoint(dir, '/api/appointments/[id]', 'js', open)).toMatchObject({ ok: false, message: expect.stringContaining('already has an endpoint') });
+    // An optional part before the end answers both with and without it: /api/[[lang]]/news is also /api/news.
+    expect(await createEndpoint(dir, '/api/[[lang]]/news', 'ts', open)).toMatchObject({ ok: true });
+    expect(await createEndpoint(dir, '/api/news', 'ts', open)).toMatchObject({ ok: false, message: expect.stringContaining('would conflict with /api/[[lang]]/news') });
+    expect(existsSync(join(dir, 'src/routes/api/appointments/[appointment]'))).toBe(false);
+    expect(existsSync(join(dir, 'src/routes/api/news'))).toBe(false);
+    // One at the end does not: SvelteKit takes /api/items itself before /api/items/[[lang]].
+    expect(await createEndpoint(dir, '/api/items', 'ts', open)).toMatchObject({ ok: true });
+    // Invalid brackets and a part that walks out of the folder make nothing.
+    expect(await createEndpoint(dir, '/api/[id', 'ts', open)).toMatchObject({ ok: false, message: expect.stringContaining('a parameter is a whole part') });
+    expect(await createEndpoint(dir, '/api/[id]/..', 'ts', open)).toMatchObject({ ok: false, message: expect.stringContaining('cannot be part') });
+    expect(existsSync(join(dir, 'src/routes/api/[id'))).toBe(false);
+    // A fixed part beside a parameter is another route to SvelteKit.
+    expect(await createEndpoint(dir, '/api/appointments/today', 'ts', open)).toMatchObject({ ok: true });
+    // A matcher only once the site's params module appears to define it (SvelteKit refuses the site otherwise).
+    expect(await createEndpoint(dir, '/api/posts/[id=integer]', 'js', open)).toMatchObject({ ok: false, message: expect.stringContaining('no params module') });
+    // A plain function is no matcher SvelteKit can call: defineParams makes one.
+    write(dir, 'src/params/index.js', "export const params = { 'integer': (p) => /^\\d+$/.test(p) };\n");
+    expect(await createEndpoint(dir, '/api/posts/[id=integer]', 'js', open)).toMatchObject({ ok: false, message: expect.stringContaining('is not one SvelteKit can run: define it with defineParams') });
+    write(dir, 'src/params/index.js', "import { defineParams } from '@sveltejs/kit/params';\nexport const params = defineParams({ 'integer': (p) => (/^\\d+$/.test(p) ? Number(p) : undefined), word: (p) => p });\n");
+    expect(await createEndpoint(dir, '/api/posts/[id=integer]/[[v=version]]', 'js', open)).toMatchObject({ ok: false, message: expect.stringContaining('version, which src/params/index.js does not define') });
+    expect(await createEndpoint(dir, '/api/posts/[id=integer]', 'js', open)).toMatchObject({ ok: true, endpoint: { file: 'src/routes/api/posts/[id=integer]/+server.js' } });
+    // Only src/params is looked in: a params module a Vite config puts elsewhere is not followed.
+    write(dir, 'vite.config.js', "export default { plugins: [sveltekit({ files: { params: 'src/lib/matchers' } })] };\n");
+    expect(await createEndpoint(dir, '/api/tags/[v=version]', 'js', open)).toMatchObject({ ok: false, message: expect.stringContaining('does not define') });
+    // Another matcher is another route; the same one by another name is not.
+    expect(await createEndpoint(dir, '/api/posts/[slug=word]', 'js', open)).toMatchObject({ ok: true });
+    expect(await createEndpoint(dir, '/api/posts/[n=integer]', 'ts', open)).toMatchObject({ ok: false, message: expect.stringContaining('would conflict with /api/posts/[id=integer]') });
+    expect(existsSync(join(dir, 'src/routes/api/posts/[n=integer]'))).toBe(false);
+    // A page written in the Code workspace is a route SvelteKit tells apart from no endpoint at the same address.
+    write(dir, 'src/routes/api/notes/[slug]/+page.svelte', '<h1>Note</h1>');
+    expect(await createEndpoint(dir, '/api/notes/[id]', 'ts', open)).toMatchObject({ ok: false, message: expect.stringContaining('would conflict with the page at /api/notes/[slug]') });
+    // One in the very folder too: SvelteKit refuses the pair when either is prerendered, which is the author's to set up.
+    expect(await createEndpoint(dir, '/api/notes/[slug]', 'ts', open)).toMatchObject({ ok: false, message: expect.stringContaining('already has a page: src/routes/api/notes/[slug]/+page.svelte') });
+    // A test of a page is no page.
+    write(dir, 'src/routes/api/tests/[slug]/+page@notes.test.svelte', '');
+    expect(await createEndpoint(dir, '/api/tests/[id]', 'ts', open)).toMatchObject({ ok: true });
+    // So is one whose name points at a layout in a group with a dot in its name.
+    write(dir, 'src/routes/(outer.group)/api/drafts/[slug]/+page@(outer.group).svelte', '<h1>Draft</h1>');
+    expect(await createEndpoint(dir, '/api/drafts/[id]', 'ts', open)).toMatchObject({ ok: false, message: expect.stringContaining('the page at /api/drafts/[slug]') });
+    expect(existsSync(join(dir, 'src/routes/api/notes/[id]'))).toBe(false);
+  });
+
+  it('finds the route a new one conflicts with past the endpoints the panel lists (#3040)', async () => {
+    const dir = temp();
+    for (let i = 0; i <= 500; i++) write(dir, `src/routes/api/a${String(i).padStart(3, '0')}/+server.js`, 'export function GET() {}');
+    write(dir, 'src/routes/api/posts/[slug]/+server.js', 'export function GET() {}');
+    expect((await listEndpoints(dir)).some((e) => e.route === '/api/posts/[slug]')).toBe(false);
+    expect(await createEndpoint(dir, '/api/posts/[id]', 'js', open)).toMatchObject({ ok: false, message: expect.stringContaining('would conflict with /api/posts/[slug]') });
+    // And past the length of path the panel opens, in groups with long names.
+    const long = `src/routes/(${'a'.repeat(190)})/(${'b'.repeat(190)})/api/notes/[slug]/+server.js`;
+    write(dir, long, 'export function GET() {}');
+    expect(await createEndpoint(dir, '/api/notes/[id]', 'js', open)).toMatchObject({ ok: false, message: expect.stringContaining(long) });
+    // A link SvelteKit would follow is not looked in, so nothing is made beside what it may hold.
+    const elsewhere = temp();
+    write(elsewhere, 'api/files/[name]/+server.js', 'export function GET() {}');
+    // A link to any other file holds no route, and a route file that is a link is a route where it is.
+    symlinkSync(join(elsewhere, 'api/files/[name]/+server.js'), join(dir, 'src/routes/README.md'));
+    expect(await createEndpoint(dir, '/api/readme/[id]', 'js', open)).toMatchObject({ ok: true });
+    mkdirSync(join(dir, 'src/routes/api/linked-page/[slug]'), { recursive: true });
+    symlinkSync(join(elsewhere, 'api/files/[name]/+server.js'), join(dir, 'src/routes/api/linked-page/[slug]/+page.server.js'));
+    expect(await createEndpoint(dir, '/api/linked-page/[id]', 'js', open)).toMatchObject({ ok: false, message: expect.stringContaining('the page at /api/linked-page/[slug]') });
+    expect(await createEndpoint(dir, '/api/elsewhere/[id]', 'js', open)).toMatchObject({ ok: true });
+    symlinkSync(elsewhere, join(dir, 'src/routes/(linked)'));
+    expect(await createEndpoint(dir, '/api/files/[id]', 'js', open)).toMatchObject({ ok: false, message: expect.stringContaining('src/routes/(linked) could not be looked in') });
+    expect(existsSync(join(dir, 'src/routes/api/files'))).toBe(false);
   });
 
   it('deletes an endpoint while it holds what was read, with the folders it leaves empty below src/routes/api (#2141)', async () => {
