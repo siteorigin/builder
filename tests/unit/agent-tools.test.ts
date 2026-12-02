@@ -1825,6 +1825,30 @@ describe('selection tools', () => {
     expect(items[1]).toMatchObject({ title: 'Renamed', description: 'Added.' });
   });
 
+  it('gives a Services grid card its own picture and takes it away again, keeping its icon and words (#3284)', async () => {
+    let target = '';
+    const { session, run } = await setup(
+      [
+        () => [call('p1', 'edit_selected_list', { prop: 'items', action: 'update', itemId: target, fields: { image: { assetId: 'a_appmark1', alt: 'Acme Forms' } } })],
+        (req) => {
+          expect(lastResult(req).results[0]).toMatchObject({ itemId: target });
+          expect((nodeAt(session.state, 2).props.items as Array<ListItem & { image?: unknown }>)[0].image).toEqual({ assetId: 'a_appmark1', alt: 'Acme Forms' });
+          return [call('p2', 'edit_selected_list', { prop: 'items', action: 'update', itemId: target, fields: { image: { assetId: null, alt: '' } } })];
+        },
+        () => finish()
+      ],
+      focused,
+      'business',
+      (s) => void (s.assets.assets.a_appmark1 = { id: 'a_appmark1', name: 'Acme Forms', file: 'static/assets/acme-1a2b3c4d.svg', mime: 'image/svg+xml', bytes: 1000, width: 64, height: 64, hash: 'a_appmark1', kind: 'image', createdAt: '2026-01-01T00:00:00Z' })
+    );
+    expect(session.state.components[nodeAt(session.state, 2).definitionId as string].componentId).toBe('features.grid');
+    const before = (nodeAt(session.state, 2).props.items as ListItem[])[0];
+    target = before.id;
+    await run('Use the Acme Forms logo on the first card, then take it off', { ...heroRef(session.state), nodeId: pageAt(session.state, '/')!.rootIds[2] });
+    const after = (nodeAt(session.state, 2).props.items as ListItem[])[0];
+    expect(after).toEqual(before);
+  });
+
   /** The instructions a focused run on the home page's card grid starts with: Foundation's managed design of it when `managed`. */
   const gridRunSystem = async (managed: boolean) => {
     const { session, adapter, run } = await setup([() => finish()], focused, 'business', managed ? (s) => void managedFoundation(s, ['features.grid']) : undefined);
@@ -1835,13 +1859,14 @@ describe('selection tools', () => {
   };
 
   it('tells a focused run how to choose a background image, by its library ID, for a box that takes one', async () => {
-    // The grid has no picture among its properties, but its box can take a background image, which is chosen by its
-    // library ID (#354): a focused run is told how (#12).
+    // Its box can take a background image, and each card its own picture (#3284), each chosen by its library ID
+    // (#354): a focused run is told how (#12).
     expect(await gridRunSystem(true)).toContain('An image is set by its assetId');
   });
 
-  // Release gap: partStyleControls (src/shared/styles.ts) offers backgroundImage on managed element nodes only, so no release section's box takes a background image.
-  it.fails("tells a focused run on the release's card grid how to choose its background image", async () => {
+  // No release section's box takes a background image (partStyleControls, src/shared/styles.ts, offers backgroundImage on
+  // managed element nodes only), but the release's cards each take a picture of their own (#3284).
+  it("tells a focused run on the release's card grid how to choose a card's picture", async () => {
     expect(await gridRunSystem(false)).toContain('An image is set by its assetId');
   });
 
