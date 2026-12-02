@@ -6,20 +6,20 @@
   .shopify-binding-store { font-size: 12px; line-height: 16px; color: var(--text-3); }
   .shopify-binding-btn > svg { flex: none; width: 14px; height: 14px; }
   .shopify-binding > p { margin: 0; }
-  .shopify-catalogue { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
-  .shopify-catalogue-search { display: flex; align-items: center; gap: 6px; }
-  .shopify-catalogue-search > svg { flex: none; width: 14px; height: 14px; color: var(--text-3); }
-  .shopify-catalogue-search > .input { flex: 1; min-width: 0; }
-  .shopify-catalogue-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); }
-  .shopify-catalogue-list > li + li { border-top: 1px solid var(--border); }
-  .shopify-catalogue-item { display: flex; flex-direction: column; width: 100%; padding: 6px 9px; border: 0; background: none; color: var(--text); font-size: 12px; line-height: 17px; text-align: left; overflow-wrap: anywhere; }
-  .shopify-catalogue-item:hover:enabled { background: var(--hover); }
-  .shopify-catalogue-item:disabled { color: var(--text-3); cursor: default; }
-  .shopify-catalogue-item:focus-visible { outline-offset: -2px; }
-  .shopify-catalogue-item[aria-current] { font-weight: 600; }
-  .shopify-catalogue-handle { font-weight: 400; color: var(--text-3); }
-  .shopify-catalogue-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+  .shopify-catalog { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
+  .shopify-catalog-search { display: flex; align-items: center; gap: 6px; }
+  .shopify-catalog-search > svg { flex: none; width: 14px; height: 14px; color: var(--text-3); }
+  .shopify-catalog-search > .input { flex: 1; min-width: 0; }
+  .shopify-catalog-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); }
+  .shopify-catalog-list > li + li { border-top: 1px solid var(--border); }
+  .shopify-catalog-item { display: flex; flex-direction: column; width: 100%; padding: 6px 9px; border: 0; background: none; color: var(--text); font-size: 12px; line-height: 17px; text-align: left; overflow-wrap: anywhere; }
+  .shopify-catalog-item:hover:enabled { background: var(--hover); }
+  .shopify-catalog-item:disabled { color: var(--text-3); cursor: default; }
+  .shopify-catalog-item:focus-visible { outline-offset: -2px; }
+  .shopify-catalog-item[aria-current] { font-weight: 600; }
+  .shopify-catalog-handle { font-weight: 400; color: var(--text-3); }
+  .shopify-catalog-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
   /* Still there while it says nothing, so what it says next is announced. */
-  .shopify-catalogue-status:empty { margin-top: -6px; }
-  .shopify-catalogue > .btn { align-self: flex-start; }
+  .shopify-catalog-status:empty { margin-top: -6px; }
+  .shopify-catalog > .btn { align-self: flex-start; }
 }

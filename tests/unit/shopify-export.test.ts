@@ -12,7 +12,8 @@ import ts from 'typescript';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { build, type Rolldown } from 'vite';
 import { createStarterState } from '@catalogue/starters';
-import { generateProject, SHOPIFY_DIR } from '@generator/index';
+import { generateProject, SHOPIFY_DEMO_META, SHOPIFY_DEMO_NOTE, SHOPIFY_DIR, SHOPIFY_STORE_FILE } from '@generator/index';
+import { SHOPIFY_ENDPOINTS, shopifyEndpointFile, shopifyEndpointText } from '@shared/shopify-setup';
 import { SHOPIFY_LIBRARY } from '@generator/shopify-files.generated';
 import GENERATED from '../../src/generator/shopify-files.generated.ts?raw';
 // @ts-expect-error A plain script, without types.
@@ -43,10 +44,13 @@ afterEach(() => vi.unstubAllGlobals());
 /** Every module a file names: imports and re-exports of any quoting, side-effect, type-only and dynamic imports alike. */
 const importsOf = (text: string) => ts.preProcessFile(text, true, true).importedFiles.map((f) => f.fileName);
 
+/** The library's server-only files: the private client, and the endpoints' handlers built on it (#3218). */
+const SERVER_FILES = ['client.server.ts', 'proxy.server.ts'];
+
 /**
- * What a library's files break of the rules a website holds them to: each imports only its siblings, nothing imports a
- * `.server` module (SvelteKit keeps those out of a browser's code, and refuses a build where one would reach it), and the
- * private client is the only one.
+ * What a library's files break of the rules a website holds them to: each imports only its siblings, only a `.server`
+ * module imports a `.server` module (SvelteKit keeps those out of a browser's code, and refuses a build where one would
+ * reach it), and the server-only files are the ones above.
  */
 function libraryProblems(files: ReadonlyArray<readonly [string, string]>): string[] {
   const names = new Set(files.map(([name]) => name));
@@ -54,10 +58,12 @@ function libraryProblems(files: ReadonlyArray<readonly [string, string]>): strin
   for (const [name, text] of files) {
     for (const s of importsOf(text)) {
       if (!s.startsWith('./') || !names.has(`${s.slice(2)}.ts`)) out.push(`${name} imports ${s}`);
-      if (/\.server$/.test(s)) out.push(`${name} imports the server-only ${s}`);
+      if (/\.server$/.test(s) && !name.endsWith('.server.ts')) out.push(`${name} imports the server-only ${s}`);
     }
     if (/\brequire\(|electron|@shared|@engine|@generator|\$app\/|\$env\//.test(text)) out.push(`${name} names the editor or SvelteKit's app modules`);
-    if (name.includes('.server') && name !== 'client.server.ts') out.push(`${name} is server-only`);
+    // An import() of a name made at run time escapes every check above.
+    if (/\bimport\s*\(\s*[^'"\s)]/.test(text)) out.push(`${name} imports a module named at run time`);
+    if (name.includes('.server') && !SERVER_FILES.includes(name)) out.push(`${name} is server-only`);
   }
   if (!names.has('client.server.ts')) out.push('client.server.ts is missing');
   return out;
@@ -89,13 +95,19 @@ describe('the embedded copy', () => {
       ['client.server.ts', "export * from './client';\n"],
       ['client.ts', "import { x } from './money';\n"],
       ['money.ts', 'export * from "./money.server";\n'],
-      ['money.server.ts', "import '@shared/types';\nexport const x = 1;\n"]
+      ['money.server.ts', "import '@shared/types';\nexport const x = 1;\n"],
+      // A server file may build on the private client: neither reaches a browser.
+      ['proxy.server.ts', "import { x } from './client.server';\n"],
+      // Nothing a browser loads may reach the endpoints' handlers, directly or by a name made at run time.
+      ['index.ts', "export * from './proxy.server';\nconst m = './client' + '.server';\nvoid import(m);\n"]
     ];
     expect(libraryProblems(broken)).toEqual([
       'money.ts imports the server-only ./money.server',
       'money.server.ts imports @shared/types',
       'money.server.ts names the editor or SvelteKit\'s app modules',
-      'money.server.ts is server-only'
+      'money.server.ts is server-only',
+      'index.ts imports the server-only ./proxy.server',
+      'index.ts imports a module named at run time'
     ]);
   });
 });
@@ -127,6 +139,50 @@ describe('the generator', () => {
     for (const shopify of bad) expect(shopifyFiles(generateProject(site(shopify))), JSON.stringify(shopify)).toEqual(new Map());
   });
 
+  it('writes the connection for the site’s own code, while it can be used', () => {
+    for (const shopify of [LIVE, MOCK]) {
+      const text = generateProject(site(shopify)).get(SHOPIFY_STORE_FILE)!;
+      expect(text.startsWith(NOTE)).toBe(true);
+      expect(text).toContain(`export const SHOPIFY_CONNECTION: ShopifyConnection = ${JSON.stringify(shopify, null, '\t')};`);
+    }
+    expect(SHOPIFY_STORE_FILE).toBe('src/lib/siteorigin/shopify-store.ts');
+    for (const shopify of [undefined, { ...LIVE, shopDomain: 'evil.example' }, { ...LIVE, privateToken: PRIVATE_TOKEN }]) expect(generateProject(site(shopify)).has(SHOPIFY_STORE_FILE)).toBe(false);
+  });
+
+  it('says on every page of a demo store’s website that it is a demo, and never in the editor’s preview or a live store’s', () => {
+    const layout = (shopify: unknown, instrument = false) => generateProject(site(shopify), { instrument }).get('src/routes/+layout.svelte')!;
+    const demo = layout(MOCK);
+    expect(demo).toContain(SHOPIFY_DEMO_NOTE);
+    expect(demo).toContain(SHOPIFY_DEMO_META);
+    // Right after the skip link, before anything else of the page: the first thing it shows.
+    expect(demo).toMatch(/<a class="so-skip-link"[^\n]*<\/a>\n<p class="so-shopify-demo" role="note"[^>]*>Demo store: these products are Shopify’s samples, and nothing here can be bought\.<\/p>\n/);
+    expect(demo).toContain('<meta name="siteorigin:shopify" content="demo" />');
+    for (const text of [layout(MOCK, true), layout(LIVE), layout(undefined), layout({ ...MOCK, apiVersion: '2025-01' })]) {
+      expect(text).not.toContain('so-shopify-demo');
+      expect(text).not.toContain('siteorigin:shopify');
+    }
+  });
+
+  it('lets a visitor’s browser forget what it kept of another store’s, on every page of a site with a store, the preview’s too', () => {
+    const layout = (shopify: unknown, instrument = false) => generateProject(site(shopify), { instrument }).get('src/routes/+layout.svelte')!;
+    for (const [shopify, instrument] of [
+      [LIVE, false],
+      [MOCK, false],
+      [LIVE, true]
+    ] as const) {
+      const text = layout(shopify, instrument);
+      expect(text).toContain("import { SHOPIFY_CONNECTION } from '../lib/siteorigin/shopify-store';");
+      expect(text).toContain("import { forgetOtherStores } from '../lib/siteorigin/shopify/storage';");
+      // Run as each page opens, in the browser alone (an effect never runs on the server).
+      expect(text).toMatch(/\n\t\$effect\(\(\) => \{\n\t\ttry \{\n\t\t\tforgetOtherStores\(localStorage, SHOPIFY_CONNECTION\);\n\t\t\tforgetOtherStores\(sessionStorage, SHOPIFY_CONNECTION\);/);
+    }
+    // The modules it names are the ones written beside it.
+    expect(SHOPIFY_STORE_FILE).toBe('src/lib/siteorigin/shopify-store.ts');
+    expect(generateProject(site(LIVE)).has(`${SHOPIFY_DIR}/storage.ts`)).toBe(true);
+    expect(SHOPIFY_DIR).toBe('src/lib/siteorigin/shopify');
+    for (const shopify of [undefined, { ...LIVE, shopDomain: 'evil.example' }]) expect(layout(shopify)).not.toContain('forgetOtherStores');
+  });
+
   it('never writes a private token a hand edit put in the project', () => {
     const files = generateProject(site({ ...LIVE, privateToken: PRIVATE_TOKEN }));
     expect(shopifyFiles(files)).toEqual(new Map());
@@ -153,6 +209,19 @@ describe('in a website', () => {
       join(dir, 'server.js'),
       "import { createServerStorefrontClient } from './src/lib/siteorigin/shopify/client.server.ts';\nexport async function handles(connection, token, fetch) {\n  const page = await createServerStorefrontClient(connection, { privateToken: token, buyerIp: '203.0.113.9', fetch }).listProducts({ first: 3 });\n  return page.nodes.map((p) => p.handle);\n}\n"
     );
+    // The endpoints Site settings > Shopify installs (#3218), as they are installed, beside the starter's own imports map
+    // (#lib); SvelteKit hands them the server's environment as $app/env/private (stubbed in bundle()).
+    const starter = JSON.parse(readFileSync(resolve('templates/sveltekit-brochure/files/package.json'), 'utf8')) as { imports: Record<string, string> };
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ type: 'module', imports: starter.imports }));
+    for (const e of SHOPIFY_ENDPOINTS) {
+      mkdirSync(dirname(join(dir, shopifyEndpointFile(e.route))), { recursive: true });
+      writeFileSync(join(dir, shopifyEndpointFile(e.route)), shopifyEndpointText(e));
+    }
+    writeFileSync(
+      join(dir, 'endpoint.js'),
+      "export * as products from './src/routes/api/shopify/products/+server.ts';\nexport * as product from './src/routes/api/shopify/product/+server.ts';\nexport * as cart from './src/routes/api/shopify/cart/+server.ts';\n"
+    );
+    for (const [path, text] of generateProject(site(LIVE))) if (path === SHOPIFY_STORE_FILE) writeFileSync(join(dir, path), text);
     return dir;
   }
 
@@ -167,9 +236,15 @@ describe('in a website', () => {
           name: 'only-the-library',
           enforce: 'pre',
           resolveId(id, importer) {
-            // Only the website's own files are held to it: the bundler's runtime imports what it likes.
-            if (importer && resolve(importer).startsWith(dir) && !id.startsWith('.') && !id.startsWith('/')) throw new Error(`${importer} imports ${id}, from outside the website’s own files`);
+            // The server's environment, as SvelteKit gives it: read from the test's at the moment the endpoint loads.
+            if (id === '$app/env/private') return '\0env';
+            // Only the website's own files are held to it: the bundler's runtime imports what it likes. #lib is the
+            // website's own folder, through its package.json.
+            if (importer && resolve(importer).startsWith(dir) && !id.startsWith('.') && !id.startsWith('/') && !id.startsWith('#lib/')) throw new Error(`${importer} imports ${id}, from outside the website’s own files`);
             return null;
+          },
+          load(id) {
+            return id === '\0env' ? 'export const SHOPIFY_STORE_DOMAIN = globalThis.__shopifyEnv.domain;\nexport const SHOPIFY_STOREFRONT_PRIVATE_TOKEN = globalThis.__shopifyEnv.privateToken;\n' : null;
           }
         }
       ],
@@ -186,13 +261,13 @@ describe('in a website', () => {
     const server = await bundle(dir, 'server.js', true);
     for (const { modules } of [browser, server]) for (const id of modules) expect(resolve(id).startsWith(dir), id).toBe(true);
     // The browser's code has no way to sign in with a private token: that client is the server's alone.
-    expect(browser.modules.some((id) => id.endsWith('client.server.ts'))).toBe(false);
+    expect(browser.modules.filter((id) => id.endsWith('.server.ts'))).toEqual([]);
     expect(browser.code).not.toContain('createServerStorefrontClient');
     expect(server.modules.some((id) => id.endsWith('client.server.ts'))).toBe(true);
 
-    const sent: Array<{ url: string; headers: Record<string, string> }> = [];
+    const sent: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
     const fetch = async (url: string, init: RequestInit) => {
-      sent.push({ url, headers: init.headers as Record<string, string> });
+      sent.push({ url, headers: init.headers as Record<string, string>, body: String(init.body ?? '') });
       return new Response(JSON.stringify(productsPage1), { status: 200 });
     };
     for (const [name, code] of [
@@ -211,5 +286,42 @@ describe('in a website', () => {
     vi.stubGlobal('document', {});
     expect(() => built.signInPrivately(LIVE, PRIVATE_TOKEN, fetch)).toThrow(/never in a browser/);
     expect(sent).toHaveLength(2);
+    vi.unstubAllGlobals();
+
+    // The installed endpoints bundle for a server from their own text, the library and the connection alone (their
+    // #lib imports resolved by the starter's imports map), and answer as built.
+    const endpoint = await bundle(dir, 'endpoint.js', true);
+    // Every module but the environment's stand-in and the bundler's own runtime (which `export * as` asks for).
+    for (const id of endpoint.modules.filter((m) => !m.startsWith('\0') && !m.startsWith('rolldown/'))) expect(resolve(id).startsWith(dir), id).toBe(true);
+    for (const route of ['products', 'product', 'cart']) expect(endpoint.modules.some((m) => m.endsWith(`api/shopify/${route}/+server.ts`)), route).toBe(true);
+    const load = async (name: string, env: { domain: string; privateToken?: string }) => {
+      writeFileSync(join(dir, name), endpoint.code);
+      (globalThis as { __shopifyEnv?: unknown }).__shopifyEnv = env;
+      return import(/* @vite-ignore */ pathToFileURL(join(dir, name)).href);
+    };
+    const routes = await load('endpoint.mjs', { domain: LIVE.shopDomain, privateToken: PRIVATE_TOKEN });
+    // Products and one product are read with GET, and the cart is changed with POST alone; none is prerendered.
+    expect(Object.keys(routes.products).sort()).toEqual(['GET', 'prerender']);
+    expect(Object.keys(routes.product).sort()).toEqual(['GET', 'prerender']);
+    expect(Object.keys(routes.cart).sort()).toEqual(['POST', 'prerender']);
+    expect([routes.products.prerender, routes.product.prerender, routes.cart.prerender]).toEqual([false, false, false]);
+    vi.stubGlobal('fetch', fetch);
+    const url = new URL('https://harbour-lane.example/api/shopify/products?first=3');
+    const answer: Response = await routes.products.GET({ request: new Request(url), url, getClientAddress: () => '203.0.113.9' });
+    expect(answer.status).toBe(200);
+    expect(((await answer.json()) as { nodes: Array<{ handle: string }> }).nodes).toHaveLength(3);
+    expect(sent[2].headers['Shopify-Storefront-Private-Token']).toBe(PRIVATE_TOKEN);
+    // One product and the cart reach their own handlers: a product the fake store has none of, and a cart not started.
+    const one = new URL('https://harbour-lane.example/api/shopify/product?handle=nothing-here');
+    const asked = sent.length;
+    expect((await routes.product.GET({ request: new Request(one), url: one })).status).toBe(404);
+    // Its own question to the store, for that product.
+    expect(sent.slice(asked).map((s) => [s.url, JSON.parse(s.body).variables])).toEqual([['https://harbour-lane.myshopify.com/api/2026-10/graphql.json', expect.objectContaining({ handle: 'nothing-here' })]]);
+    const cartUrl = new URL('https://harbour-lane.example/api/shopify/cart');
+    const started = await routes.cart.POST({ request: new Request(cartUrl, { method: 'POST', body: '{"action":"get"}', headers: { 'content-type': 'application/json', origin: cartUrl.origin } }), url: cartUrl });
+    expect([started.status, await started.json()]).toEqual([200, { cart: null, userErrors: [], warnings: [] }]);
+    const elsewhere = await load('endpoint-other.mjs', { domain: 'other.myshopify.com', privateToken: PRIVATE_TOKEN });
+    expect((await elsewhere.products.GET({ request: new Request(url), url })).status).toBe(503);
+    delete (globalThis as { __shopifyEnv?: unknown }).__shopifyEnv;
   }, 60_000);
 });

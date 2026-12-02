@@ -41,6 +41,7 @@ import { saveOpenPost } from '../lib/post-draft';
 import { ancestorsOf, blockOf, dropOn, moved, outline, stepped, visiblePages, type Outline } from '../lib/page-outline';
 import { routeWithin } from '@shared/page-tree';
 import { reviewPostImport } from './PostImportReview';
+import { StorefrontTemplates } from './Storefront';
 import { aiHandoffOffered, guestReaches, isRemoteShell, shellRole } from '../lib/remote-session';
 import { BlockedNote, readOnlyBlock } from '../components/BlockedNote';
 
@@ -1494,6 +1495,7 @@ export function PagesPanel() {
           </div>
         )}
         <CollectionLayouts state={st} />
+        <StorefrontTemplates state={st} />
       </div>
       {menu.node}
     </div>

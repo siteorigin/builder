@@ -183,6 +183,8 @@ export interface Cart {
   /** The cart's ID, with its secret key: kept whole and private to the buyer. */
   id: string;
   checkoutUrl: string;
+  /** When the cart last changed: the same on every page of its lines read while it holds still. */
+  updatedAt: string;
   totalQuantity: number;
   /** Shopify's own totals: the only ones a buyer is shown. */
   cost: { subtotalAmount: MoneyV2; totalAmount: MoneyV2; subtotalAmountEstimated: boolean; totalAmountEstimated: boolean };
@@ -370,6 +372,7 @@ const COUNTRY = `fragment CountryFields on Country {
 const CART = `fragment CartFields on Cart {
   id
   checkoutUrl
+  updatedAt
   totalQuantity
   cost {
     subtotalAmount {
@@ -676,9 +679,15 @@ export const DOCUMENTS = Object.freeze({
 }`,
     CART_FRAGMENTS
   ),
-  getCheckoutUrl: `query GetCheckoutUrl($cartId: ID!) {
+  // The store's primary domain comes with the address, from the same answer, so the address can be checked against it.
+  getCheckout: `query GetCheckout($cartId: ID!) {
   cart(id: $cartId) {
     checkoutUrl
+  }
+  shop {
+    primaryDomain {
+      host
+    }
   }
 }`,
   createCart: cartMutation('CreateCart', 'cartCreate', '$input: CartInput!', 'input: $input'),

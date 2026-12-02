@@ -2,58 +2,58 @@
   "schemaVersion": 1,
   "rows": {
     "renderer.script": {
-      "raw": 1475035,
-      "gzip": 450850,
+      "raw": 2387604,
+      "gzip": 727052,
       "files": []
     },
     "renderer.style": {
-      "raw": 169266,
-      "gzip": 39834,
+      "raw": 235931,
+      "gzip": 57347,
       "files": []
     },
     "renderer.later": {
-      "raw": 3804914,
-      "gzip": 1096056,
+      "raw": 5344071,
+      "gzip": 1537618,
       "files": []
     },
     "main": {
-      "raw": 4266857,
-      "gzip": 1139635,
+      "raw": 8135453,
+      "gzip": 2162264,
       "files": []
     },
     "preload": {
-      "raw": 9860,
-      "gzip": 2786,
+      "raw": 16633,
+      "gzip": 4249,
       "files": []
     },
     "worker.compile-worker": {
-      "raw": 1179,
-      "gzip": 682,
+      "raw": 1493,
+      "gzip": 809,
       "files": []
     },
     "worker.git-worker": {
-      "raw": 105753,
-      "gzip": 32005,
+      "raw": 153958,
+      "gzip": 46077,
       "files": []
     },
     "worker.media-worker": {
-      "raw": 119285,
-      "gzip": 35742,
+      "raw": 165277,
+      "gzip": 49570,
       "files": []
     },
     "worker.posts-import-worker": {
-      "raw": 136595,
-      "gzip": 43581,
+      "raw": 596950,
+      "gzip": 158052,
       "files": []
     },
     "worker.runtime-worker": {
-      "raw": 357458,
-      "gzip": 109563,
+      "raw": 422711,
+      "gzip": 129356,
       "files": []
     },
     "worker.source-sync-worker": {
-      "raw": 188956,
-      "gzip": 57613,
+      "raw": 265660,
+      "gzip": 78002,
       "files": []
     },
     "worker.tools-worker": {
@@ -63,6 +63,11 @@
     }
   },
   "packages": {
+    "@sveltejs/acorn-typescript": {
+      "version": "1.0.13",
+      "files": 1,
+      "bytes": 215278
+    },
     "acorn": {
       "version": "8.19.0",
       "files": 1,

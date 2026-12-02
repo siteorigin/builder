@@ -9,7 +9,7 @@
  */
 import { parse as parseModule, Parser } from 'acorn';
 import { tsPlugin } from '@sveltejs/acorn-typescript';
-import { parse } from 'svelte/compiler';
+import { svelteCompiler } from '../lazy-packages';
 import { endpointAnswers, endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, type EndpointFile, type EndpointLanguage } from '@shared/endpoints';
 import { variablesRead } from '@shared/endpoint-reads';
 import { ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, isPublicEnvName, MAX_ENV_NAMES, readEnvNames } from '@shared/endpoint-env';
@@ -113,7 +113,7 @@ export function endpointSyntax(language: EndpointLanguage, text: string): Endpoi
       const line = text.slice(0, close.index).split('\n').length;
       return { ok: false, message: `Line ${line}: write </script as <\\/script, which means the same in a string or a pattern.`, line };
     }
-    const script = parse(`${scriptOpen(language)}${text}</script>`, { modern: true }).module;
+    const script = svelteCompiler().parse(`${scriptOpen(language)}${text}</script>`, { modern: true }).module;
     return { ok: true, reads: variablesRead(script?.content) };
   } catch (e) {
     // Acorn's own position: line from 1, column from 0.
@@ -141,7 +141,7 @@ export function endpointPrerenders(language: EndpointLanguage, text: string): bo
     if (language === 'js') body = parseModule(text, { ecmaVersion: 'latest', sourceType: 'module' }).body;
     else {
       if (/<\/script/i.test(text)) return false;
-      body = (parse(`${scriptOpen(language)}${text}</script>`, { modern: true }).module?.content as { body?: unknown[] } | undefined)?.body ?? [];
+      body = (svelteCompiler().parse(`${scriptOpen(language)}${text}</script>`, { modern: true }).module?.content as { body?: unknown[] } | undefined)?.body ?? [];
     }
   } catch {
     return false;

@@ -132,7 +132,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
   /** Long enough for an answer already given to have been taken in, and drawn. */
   const settled = () => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))))');
   const focusOn = async (what: Locator) => vi.waitFor(async () => expect(await what.evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true));
-  const rows = () => page.locator('.shopify-catalogue-item').allTextContents();
+  const rows = () => page.locator('.shopify-catalog-item').allTextContents();
   const open = async () => {
     await page.evaluate(`window.__site(${JSON.stringify(STORE)})`);
     await page.getByRole('button', { name: 'Product', exact: true }).click();

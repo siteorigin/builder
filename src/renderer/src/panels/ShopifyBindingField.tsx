@@ -200,7 +200,7 @@ function Catalogue({ opening, id, kind, label, store, current, onPick, onClose }
             : `The store has no ${plural} to show.`;
   return (
     <div
-      className="shopify-catalogue"
+      className="shopify-catalog"
       id={id}
       role="group"
       aria-label={`${label}: ${plural} of ${store}`}
@@ -211,23 +211,23 @@ function Catalogue({ opening, id, kind, label, store, current, onPick, onClose }
         onClose();
       }}
     >
-      <div className="shopify-catalogue-search">
+      <div className="shopify-catalog-search">
         <Search aria-hidden="true" />
         <input ref={box} className="input sm" type="search" autoFocus value={search} maxLength={100} placeholder={`Search ${plural}`} aria-label={`Search ${plural}`} onChange={(e) => setSearch(e.target.value)} />
       </div>
       {!!items.length && (
-        <ul ref={list} className="shopify-catalogue-list" aria-busy={busy}>
+        <ul ref={list} className="shopify-catalog-list" aria-busy={busy}>
           {items.map((x) => (
             <li key={x.id}>
-              <button type="button" className="shopify-catalogue-item" aria-current={x.id === current || undefined} disabled={!fresh} onClick={() => fresh && onPick(x, found.connectionId)}>
+              <button type="button" className="shopify-catalog-item" aria-current={x.id === current || undefined} disabled={!fresh} onClick={() => fresh && onPick(x, found.connectionId)}>
                 <span>{x.title}</span>
-                <span className="shopify-catalogue-handle">{x.handle}</span>
+                <span className="shopify-catalog-handle">{x.handle}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
-      <div className="shopify-catalogue-status" role="status">
+      <div className="shopify-catalog-status" role="status">
         {busy && <Spinner />}
         {status}
       </div>

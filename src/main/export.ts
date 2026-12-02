@@ -2534,6 +2534,10 @@ ${README_REDIRECTS}
 
 The build names each file in \`build/_app/immutable/\` (the site's scripts, styles and fonts) by its contents, so a file that changes gets a new address. \`static/_headers\` (\`build/_headers\` after a build) tells Cloudflare Pages and Netlify that browsers may use those files for a year without asking for them again (\`Cache-Control: ${IMMUTABLE_CACHE_CONTROL}\`). ${README_CACHING} Every other file keeps the host's own caching, since its address stays the same when it changes.
 
+### Shopify storefront
+
+A site connected to a Shopify store asks the store's Storefront API for its products, with the public token alone: no private token belongs in a static website. \`npm run build\` makes a page of each product and collection the store has then (the first 500 of each), so build and publish again after adding products for search engines to find them. Until then a new product's address works all the same: \`build/404.html\` sends the visitor on to \`build/_shop/\`, which asks the store and shows the product at its own address. So the host must show \`404.html\` at missing addresses (see Not-found page above). A shop whose prices and stock change often is better built as a site with a server.
+
 `}## Project layout
 
 - \`src/\`: the website's source. \`src/routes/\` and \`src/lib/siteorigin/\` hold the generated SvelteKit pages, components and styles.
@@ -2768,8 +2772,10 @@ function dynamicRoutesFailure(state: ProjectState, read: ExplainedBuild): { mess
   const routes = [...new Set(read.lines.map((l) => DYNAMIC_ROUTE_LINE.exec(l)?.[1]).filter((r): r is string => !!r))];
   const shown = routes.slice(0, 5);
   const named = !routes.length ? '' : routes.length > shown.length ? `${shown.join(', ')} and ${routes.length - shown.length} more` : listNames(shown);
-  const message = `The website is set to Static site, which cannot answer ${routes.length === 1 ? 'an API endpoint' : 'API endpoints'} that need${routes.length === 1 ? 's' : ''} a server${named ? `: ${named}` : ''}. Choose Site with server under Deployment in Site settings (with Developer mode on) to publish ${routes.length === 1 ? 'it' : 'them'} to a host or export ${routes.length === 1 ? 'it' : 'them'} as a Node.js server, then publish or export again.`;
+  const message = `The website is set to Static site, which cannot answer ${routes.length === 1 ? 'a page or API endpoint' : 'pages or API endpoints'} that need${routes.length === 1 ? 's' : ''} a server${named ? `: ${named}` : ''}. Choose Site with server under Deployment in Site settings (with Developer mode on) to publish ${routes.length === 1 ? 'it' : 'them'} to a host or export ${routes.length === 1 ? 'it' : 'them'} as a Node.js server, then publish or export again.`;
   const warnings = ['An endpoint whose answer never changes can stay on a static website: add `export const prerender = true` to its +server.js or +server.ts file.', 'A page whose own +page.js or +page.server.js reads the request (its query, cookies or headers) needs a server too.'];
+  // A route of the author's own for an address its data decides (#3219): the connected store's own pages never stop here.
+  if (routes.some((r) => /\[[^\]]+\]/.test(r))) warnings.push('A page with a part of its address in square brackets is built for the addresses its `entries` function lists: export one from its +page.server.js, or choose Site with server.');
   // Deployment first: choosing a full site exports every endpoint as it is; API endpoints is where one is made to prerender.
   const fixes: EditorDestination[] = [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }];
   return { message, warnings, details: read.report(message), fixes };
@@ -3593,7 +3599,8 @@ It listens on port 3000 unless \`PORT\` names another, and on every address unle
 - \`ORIGIN\`: the public address it is reached at, such as \`https://example.com\`. Without it, forms sent to the site's endpoints may be refused as coming from another site.
 ${envNames.length ? `- The variables the site's API endpoints read: set the ones it needs on the host. \`${NODE_ENV_EXAMPLE_FILE}\`, beside this file, lists them with empty values: copy it to fill in rather than editing it, since exporting the site again into this folder replaces it. Values kept for local testing in SiteOrigin Builder (the project's \`.env\`) are never exported.
 ${envNames.map((n) => `  - \`${n}\`
-`).join('')}` : "- The site's own variables, such as API keys its endpoints read: set them on the host. Values kept for local testing in SiteOrigin Builder (the project's `.env`) are never exported.\n"}
+`).join('')}` : "- The site's own variables, such as API keys its endpoints read: set them on the host. Values kept for local testing in SiteOrigin Builder (the project's `.env`) are never exported.\n"}- \`SHOPIFY_STOREFRONT_PRIVATE_TOKEN\`: on a site connected to a Shopify store, the store's private Storefront API token, which the server alone uses. Without it, the server asks with the store's public token.
+
 See [adapter-node's documentation](https://svelte.dev/docs/kit/adapter-node#Environment-variables) for the rest, such as \`BODY_SIZE_LIMIT\` and running behind a proxy.
 ${locked ? PASSWORD_README : ''}`;
 }

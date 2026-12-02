@@ -582,27 +582,27 @@ export function productDetails(props) {
 export const productAround = () => getContext(PRODUCT) ?? (samples?.alone ? productDetails(() => ({ product: null })) : null);
 
 /**
- * Asks the site's cart to add a variant, by a `so:cart-add` event from the button pressed. The cart answers by calling
- * `event.detail.respondWith(promise)` while it hears the event; the first answer counts, and a promise that fails is a
- * failed add. Gives `added`, `failed`, or `no-cart` when nothing on the site answered.
+ * The page's shared cart (#3221), or undefined on a site that sells nothing: what getShopifyCart() in
+ * shopify-cart.svelte.js gives, reached by the same context key, since that file is written only for a site connected to
+ * a store. Called while a component starts.
  */
-export async function addToCart(from, merchandiseId, quantity) {
-	let answer;
-	const detail = {
-		merchandiseId,
-		quantity,
-		respondWith(promise) {
-			answer ??= Promise.resolve(promise);
-		}
-	};
-	from.dispatchEvent(new CustomEvent('so:cart-add', { bubbles: true, cancelable: true, detail }));
-	if (!answer) return 'no-cart';
+export const cartAround = () => getContext(Symbol.for('siteorigin.shopify-cart'));
+
+/**
+ * Adds a variant to `cart` (from cartAround) and opens the cart's drawer once it is in. Gives `added`, `failed`, or
+ * `no-cart` when the site has no cart.
+ */
+export async function addToCart(cart, merchandiseId, quantity) {
+	if (!cart) return 'no-cart';
+	let outcome;
 	try {
-		await answer;
-		return 'added';
+		outcome = await cart.add(merchandiseId, quantity);
 	} catch {
 		return 'failed';
 	}
+	if (!outcome?.ok) return 'failed';
+	cart.show();
+	return 'added';
 }
 
 /** What a Quick add of a product would do: its one variant's ID, `choose` when there is a choice to make, or `sold-out`. */

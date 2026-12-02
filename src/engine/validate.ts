@@ -41,7 +41,7 @@ import { checkSearchEndpoint, searchService } from '@shared/site-search';
 import { declaredTokens, findTokenCycle, forEachTokenPropRef } from './tokens';
 import { darkValue } from '@shared/color-scheme';
 import { siteShowsCode, blankPages, describeDraftLink, emptySectionMessage, emptySections, layoutPinProblems, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type CheckParts, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
-import { archivePages } from '@shared/archives';
+import { collectionIndexRoutes, archivePages } from '@shared/archives';
 import { choosesFontAtRunTime, declaresFonts, fontFamilies, installedFonts, siteHasFamily, usedPackFonts } from '@catalogue/fonts';
 import { fontStacksIn, projectFontFamilies } from '@shared/fonts';
 import { codeNeeds } from './definitions';
@@ -49,7 +49,7 @@ import { contentFieldHolding, type ContentField } from './content-field';
 import { collectionSourceProblems, loopMembers } from './collection-sources';
 import { formDestinationLookup } from './form-destinations';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
-import { effectiveTokens, isDraftEntry, isDraftPage, publishedState, siteEntries } from '@generator/index';
+import { liveRedirects, effectiveTokens, isDraftEntry, isDraftPage, publishedState, siteEntries } from '@generator/index';
 import { componentReusabilityDiagnostics } from './reusability';
 import { layoutGuardrailDiagnostics } from './layout-guardrails';
 import { elementContrastDiagnostics } from './element-contrast';
@@ -58,7 +58,9 @@ import { freshKeeper, type CheckedTree, type Keeper, type ValidationCache } from
 import { emptyHeadingDiagnostics, pageAccessibilityDiagnostics, paletteContrastDiagnostics } from './accessibility';
 import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } from '@shared/site-code';
 import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
+import { STOREFRONT_PAGES } from '@shared/storefront/routes';
 import { isShopifyConnection, shopifyBindingProblem, shopifyConnectionProblem, type ShopifyBinding } from '@shared/shopify/connection';
+import { definitionShopifyBindings, placeKey, treeShopifyBindings, unresolvedBindingMessage, unresolvedShopifyBindings } from './shopify-bindings';
 import { verificationProblems } from '@shared/site-verification';
 import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
 import { FORM_FIELDS_PROP, takesChoiceSources, withChoiceSources } from '@shared/form-choice-sources';
@@ -242,6 +244,17 @@ export function coreValidation(state: ProjectState, cache?: ValidationCache): Co
       // one of several cards losing its link, is not.
       site: `card:${p.nodeId}`
     });
+  // The products and collections components show that the site's Shopify connection cannot resolve (#3218): each tree's
+  // bindings are kept with the tree, and which are unresolved is asked of the connection the site has now.
+  const bindings = [...allTrees(state).flatMap((t) => keep.tree(t, 'shopifyBindings', () => treeShopifyBindings(t))), ...keep.shared('shopifyBindingDefaults', () => definitionShopifyBindings(state))];
+  for (const use of unresolvedShopifyBindings(state, bindings))
+    out.push({
+      severity: 'warning',
+      code: 'SHOPIFY_BINDING_UNRESOLVED',
+      message: unresolvedBindingMessage(state, use),
+      ...('definitionId' in use.place ? { owner: { kind: 'component', id: use.place.definitionId } } : { owner: use.place.owner, nodeId: use.place.nodeId }),
+      site: placeKey(use.place)
+    });
   // The links to sections that do not exist go here (adviceValidation).
   const linksAt = out.length;
   append(out, keep.shared('defaults', () => defaultDiagnostics(state)));
@@ -339,6 +352,27 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
       out.push({ severity: 'error', code: 'HOME_ROUTE', message: p.route === '/' ? `${p.title} uses "/" but is not the Home page.` : `The Home page (${p.title}) must use "/".`, owner: { kind: 'page', id: p.id } });
   }
   out.push(...siteCodeDiagnostics(state.site));
+  out.push(...storefrontDiagnostics(state));
+  return out;
+}
+
+/**
+ * The storefront's own pages the website leaves out, since the author has a page, an entry or a redirect at the address
+ * (#3219): theirs stands, and a link to the storefront's page goes there.
+ */
+function storefrontDiagnostics(state: ProjectState): Diagnostic[] {
+  if (!isShopifyConnection(state.site.shopify)) return [];
+  const out: Diagnostic[] = [];
+  const at = (route: string) => Object.entries(STOREFRONT_PAGES).find(([, path]) => path === `${route.toLowerCase().replace(/\/+$/, '')}/`)?.[0];
+  const add = (what: string, route: string, rest: Partial<Diagnostic>) => {
+    const name = at(route);
+    if (name) out.push({ severity: 'warning', code: 'STOREFRONT_PAGE_REPLACED', message: `${what} is at ${STOREFRONT_PAGES[name as keyof typeof STOREFRONT_PAGES]}, so the website has it in place of the store’s own ${name} page, and links to that page go there. Give it another address to bring the store’s page back.`, ...rest });
+  };
+  for (const p of Object.values(state.pages)) if (!isDraftPage(state, p)) add(`The page “${p.title}”`, p.route, { owner: { kind: 'page', id: p.id } });
+  for (const e of siteEntries(state)) if (!isDraftEntry(e.entry)) add(`“${e.entry.title}”`, e.route, { entryId: e.entry.id });
+  for (const [id, route] of Object.entries(collectionIndexRoutes(state))) add(`The index of “${state.collections[id]?.settings.name ?? id}”`, route, { owner: { kind: 'collection', id } });
+  // As the website has them: one a hand edit broke, or that leads nowhere, is none.
+  for (const r of Array.isArray(state.site.redirects) ? liveRedirects(publishedState(state)) : []) add('A redirect', r.from, { site: 'redirects' });
   return out;
 }
 
@@ -741,20 +775,18 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
 }
 
 /**
- * The Shopify products and collections a placement names (#3220): one a hand edit damaged, which shows nothing, and one
- * of a store the site is not connected to (its connection was changed or removed), which is kept to be chosen again.
+ * The Shopify products and collections a placement names (#3220) that a hand edit damaged, or that are of the wrong
+ * kind for their property: each shows nothing. One of a store the site is not connected to is a sound binding, which
+ * coreValidation flags with the rest of the project's (SHOPIFY_BINDING_UNRESOLVED, engine/shopify-bindings.ts).
  */
 function shopifyBindingDiagnostics(state: ProjectState, n: InstanceNode, owner: OwnerRef, label: string): Diagnostic[] {
   const out: Diagnostic[] = [];
-  const store = isShopifyConnection(state.site.shopify) ? state.site.shopify : null;
   const check = (schema: PropSchema | ScalarPropSchema, v: unknown, site: string) => {
     if (schema.type !== 'shopify' || v === null || v === undefined || isBinding(v)) return;
     const named = `“${schema.label}” in ${displayName(state, n)}`;
     const again = `Choose the ${schema.bindingKind} again in the Inspector.`;
     const problem = shopifyBindingProblem(v) ?? ((v as ShopifyBinding).kind === schema.bindingKind ? null : `it is a ${(v as ShopifyBinding).kind}, not a ${schema.bindingKind}.`);
     if (problem) out.push({ severity: 'warning', code: 'SHOPIFY_BINDING_INVALID', message: `${label}: ${named} cannot be used, so it shows nothing: ${problem} ${again}`, owner, nodeId: n.id, site });
-    else if ((v as ShopifyBinding).connectionId !== store?.connectionId)
-      out.push({ severity: 'warning', code: 'SHOPIFY_BINDING_OTHER_STORE', message: `${label}: ${named} is the ${schema.bindingKind} “${(v as ShopifyBinding).handle}” of ${store ? 'another Shopify store than the site’s' : 'a Shopify store, and the site is connected to none'}. ${store ? again : `Connect the store, then choose the ${schema.bindingKind} again in the Inspector.`}`, owner, nodeId: n.id, site });
   };
   for (const [k, schema] of Object.entries(state.components[n.definitionId]?.properties ?? {})) {
     // What the placement shows: its own value, or the default it follows.

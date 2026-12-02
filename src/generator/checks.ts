@@ -3900,7 +3900,7 @@ function linksOfSite(state: ProjectState): SiteLink[] {
   };
   // A link that goes nowhere renders as no link at all, as does an entry's term without an archive to go to, or the
   // site's feed while it has none.
-  const leads = (link: LinkValue) => link.type !== 'none' && typeof link.target === 'string' && !!link.target.trim() && ((!link.term && link.type !== 'feed') || !!resolveLink(link, { state: live }));
+  const leads = (link: LinkValue) => link.type !== 'none' && typeof link.target === 'string' && !!link.target.trim() && ((!link.term && link.type !== 'feed' && link.type !== 'storefront') || !!resolveLink(link, { state: live }));
   const sources: Array<{ owner: SiteLink['owner']; tree: NodeTree; entryId?: string }> = [
     ...published.map((p) => ({ owner: { kind: 'page' as const, id: p.id }, tree: p as NodeTree })),
     ...SHELL_PARTS.filter((part) => entries.length > 0 || archived || published.some((p) => showsPart(p, part))).map((part) => ({ owner: { kind: 'shell' as const, id: part }, tree: live.site.shell[part] })),

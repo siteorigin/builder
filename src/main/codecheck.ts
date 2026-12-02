@@ -10,7 +10,7 @@
  * embedded content, in the component itself or in any project component it imports. It is a guard rail for generated code, not a sandbox for hostile code.
  */
 import { posix } from 'node:path';
-import { parse as parseSvelte } from 'svelte/compiler';
+import { svelteCompiler } from './lazy-packages';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { CodePropsTaken } from '@shared/api';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
@@ -366,7 +366,7 @@ function renderedAt(ast: Node, hit: (n: Node, parent: Node | null, key: string, 
 export function browserGlobalLine(source: string): number | null {
   let ast: Node;
   try {
-    ast = parseSvelte(source, { modern: true }) as unknown as Node;
+    ast = svelteCompiler().parse(source, { modern: true }) as unknown as Node;
   } catch {
     return null;
   }
@@ -520,7 +520,7 @@ const cssImports = (css: string): string[] => [...css.replace(/\/\*[\s\S]*?\*\//
 /** Every module a component's code and styles import, by the specifier written. */
 async function importSpecs(source: string): Promise<string[]> {
   const specs: string[] = [];
-  const { parse } = await import('svelte/compiler');
+  const { parse } = svelteCompiler();
   try {
     const ast = parse(source, { modern: true }) as unknown as Node;
     const walk = (n: unknown) => {
@@ -570,7 +570,7 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   const problems: CodeProblem[] = [];
   const sinks = noSinks();
   if (source.length > 60_000) return { problems: [{ severity: 'error', message: 'This component is too large. Split it into smaller components.' }], sinks };
-  const { compile, parse } = await import('svelte/compiler');
+  const { compile, parse } = svelteCompiler();
   // Both outputs must compile: pages are prerendered on the server and hydrated in the browser.
   for (const generate of ['client', 'server'] as const) {
     try {
@@ -1120,7 +1120,7 @@ function axisProblems(ast: Node, variantAxes: ComponentDefinition['variantAxes']
  * cannot be parsed.
  */
 export async function codeAxisPropProblems(source: string, variantAxes: ComponentDefinition['variantAxes']): Promise<CodeProblem[] | null> {
-  const { parse } = await import('svelte/compiler');
+  const { parse } = svelteCompiler();
   try {
     return axisProblems(parse(source, { modern: true }) as unknown as Node, variantAxes);
   } catch {
@@ -1345,7 +1345,7 @@ function manifestProblems(ast: Node, source: string, manifest: CodeManifest, str
  */
 export async function codePropsTaken(source: string, manifest: Pick<CodeManifest, 'variantAxes' | 'designFile'> = {}): Promise<CodePropsTaken | null> {
   if (manifest.designFile) return null;
-  const { parse } = await import('svelte/compiler');
+  const { parse } = svelteCompiler();
   let ast: Node;
   try {
     ast = parse(source, { modern: true }) as unknown as Node;
@@ -1378,7 +1378,7 @@ export async function codePropsTaken(source: string, manifest: Pick<CodeManifest
  * parsed.
  */
 export async function codeManifestProblems(source: string, manifest: CodeManifest, strict = false): Promise<CodeProblem[] | null> {
-  const { parse } = await import('svelte/compiler');
+  const { parse } = svelteCompiler();
   let ast: Node;
   try {
     ast = parse(source, { modern: true }) as unknown as Node;
@@ -1619,7 +1619,7 @@ function markerName(attr: Node): string | null {
  * shows nothing. Comments, strings and a script's own logic declare nothing. Null when the code cannot be parsed.
  */
 export async function codeContractNames(source: string): Promise<{ parts: string[]; slots: string[]; shown: string[]; lists: Record<string, string> } | null> {
-  const { parse } = await import('svelte/compiler');
+  const { parse } = svelteCompiler();
   let ast: Node;
   try {
     ast = parse(source, { modern: true }) as unknown as Node;
@@ -1857,7 +1857,7 @@ function nestedParts(ast: Node, source: string): Map<string, string[]> {
  * another, which shows the same items in every outer item. Null when the code cannot be parsed.
  */
 export async function codePartTexts(source: string): Promise<Record<string, CodePartText> | null> {
-  const { parse } = await import('svelte/compiler');
+  const { parse } = svelteCompiler();
   let ast: Node;
   try {
     ast = parse(source, { modern: true }) as unknown as Node;
@@ -2432,7 +2432,7 @@ const attrName = (attr: Node, host: Node | undefined) => (host?.type === 'Regula
  */
 export async function withoutCodeMarkers(source: string): Promise<string> {
   if (!mentionsCodeMarker(source) && !source.includes(CODE_TEXT_HOOK)) return source;
-  const { parse } = await import('svelte/compiler');
+  const { parse } = svelteCompiler();
   // The parser reads past a byte order mark, so its offsets count from after it.
   const bom = source.charCodeAt(0) === 0xfeff ? 1 : 0;
   const body = source.slice(bom);

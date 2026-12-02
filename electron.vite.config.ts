@@ -45,6 +45,8 @@ export default defineConfig({
       externalizeDeps: { exclude: ['zod'] },
       rollupOptions: {
         input: {
+          // The entry (package.json main): Node's compile cache, then index.
+          boot: resolve('src/main/boot.ts'),
           index: resolve('src/main/index.ts'),
           'runtime-worker': resolve('src/runtime/worker.ts'),
           'media-worker': resolve('src/main/project/media-worker.ts'),
@@ -55,7 +57,13 @@ export default defineConfig({
           'git-worker': resolve('src/main/git/worker.ts')
         },
         // Not minified, so its JSDoc comments would stay in the script the main process holds: they are left out.
-        output: { ...oneByte, comments: { legal: true, annotation: true, jsdoc: false } }
+        output: {
+          ...oneByte,
+          // The entry is .mjs: what the static report (scripts/perf/static.ts) counts as main is index.js, and the
+          // other .js files beside it are the workers.
+          entryFileNames: (chunk) => (chunk.name === 'boot' ? '[name].mjs' : '[name].js'),
+          comments: { legal: true, annotation: true, jsdoc: false }
+        }
       }
     }
   },

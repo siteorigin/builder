@@ -1,4 +1,5 @@
-import { sep } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, sep } from 'node:path';
 
 export const PREVIEW_CLIENT_DIRECTORY = '/.svelte-kit/generated/dev/client/';
 
@@ -102,4 +103,17 @@ export async function waitForPreviewPage(
     await new Promise((resolve) => setTimeout(resolve, 200));
   } while (true);
   throw new Error(`The preview could not serve ${route}: ${last}`);
+}
+
+/**
+ * What the canvas asks the preview for first when it shows the home page at `route`, as the browser names it: the root
+ * layout and the page, each a file in the preview's generated routes (`routesDir`) that exists. A route with a segment
+ * that could name another folder or be read as an escape (starting with a dot, or holding a backslash, `%`, `?` or `#`)
+ * gives only the layout: nothing outside those routes is ever named.
+ */
+export function homeClientModules(routesDir: string, route: string, exists: (file: string) => boolean = existsSync): string[] {
+  const segments = route.split('/').filter(Boolean);
+  const safe = segments.every((s) => !s.startsWith('.') && !/[\\%?#]/.test(s));
+  const files = ['+layout.svelte', ...(safe ? [[...segments, '+page.svelte'].join('/')] : [])];
+  return files.filter((file) => exists(join(routesDir, ...file.split('/')))).map((file) => `/src/routes/${file}`);
 }

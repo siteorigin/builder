@@ -128,12 +128,13 @@ describe('the project’s diagnostics', () => {
   it('warn of each from another store, and of any while no store is connected', () => {
     const { s, set, nodeId } = project();
     const filled = set(set(s, 'product', product), 'picks', [{ title: 'One', shelf: { ...collection, connectionId: 'old-store' } }]);
-    expect(found(filled).map((d) => [d.severity, d.code, d.nodeId])).toEqual([['warning', 'SHOPIFY_BINDING_OTHER_STORE', nodeId]]);
-    expect(found(filled)[0].message).toMatch(/“Shelf” in .* is the collection “earthen-glow-vessels” of another Shopify store than the site’s\. Choose the collection again/);
+    // Once each, as every binding the site's connection cannot resolve is (engine/shopify-bindings.ts, #3218).
+    expect(found(filled).map((d) => [d.severity, d.code, d.nodeId])).toEqual([['warning', 'SHOPIFY_BINDING_UNRESOLVED', nodeId]]);
+    expect(found(filled)[0].message).toMatch(/the collection “earthen-glow-vessels” was chosen from another Shopify store than the one the site is connected to now, so it shows nothing until its collection is chosen again/);
     const { shopify: _gone, ...site } = filled.site;
     const none = found({ ...filled, site } as ProjectState);
-    expect(none.map((d) => d.code)).toEqual(['SHOPIFY_BINDING_OTHER_STORE', 'SHOPIFY_BINDING_OTHER_STORE']);
-    expect(none[0].message).toMatch(/connected to none\. Connect the store, then choose the product again/);
+    expect(none.map((d) => d.code)).toEqual(['SHOPIFY_BINDING_UNRESOLVED', 'SHOPIFY_BINDING_UNRESOLVED']);
+    expect(none.map((d) => d.message).join('\n')).toMatch(/the product “deep-orange-soy-candle” was chosen from a Shopify store, and the site is not connected to one/);
   });
 
   it('warn of one a hand edit damaged, or of the wrong kind', () => {

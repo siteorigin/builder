@@ -1,8 +1,8 @@
 /**
  * The native Shopify components as a visitor uses them, in a real browser (#3220): the website's own generated files,
  * bundled as they are, against a store that answers as Shopify does. Options move the price, stock and picture together
- * and a late answer never shows; a collection's sort, filters and place live in the address; buying goes through one
- * event; merchant HTML never becomes markup. The editor's copies show samples when there is no store to read.
+ * and a late answer never shows; a collection's sort, filters and place live in the address; buying goes through the
+ * site's shared cart (#3221); merchant HTML never becomes markup. The editor's copies show samples when there is no store to read.
  */
 import { existsSync } from 'node:fs';
 import { posix } from 'node:path';
@@ -15,6 +15,7 @@ import { createStarterState } from '@catalogue/starters';
 import type { ProjectState } from '@shared/types';
 import type { ShopifyConnection } from '@shared/shopify/connection';
 import multiVariant from './fixtures/shopify/product.multi-variant.json';
+import cartCreated from './fixtures/shopify/cart.create.json';
 import collectionFixture from './fixtures/shopify/collection.json';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -22,6 +23,10 @@ const ORIGIN = 'https://shop-site.test';
 const STORE = 'https://candles.mock.shop/api';
 const GEN = '\0gen:';
 const MOCK: ShopifyConnection = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
+/** The shared cart's file (generator/shopify-cart.ts), written for a site connected to a store. */
+const CART_FILE = `${RUNTIME_DIR}/shopify-cart.svelte.js`;
+/** What a page's layout gives the shared cart (cartConfigJs), set as `window.cartConfig` before the page runs. */
+const CART_CONFIG = `window.cartConfig = ${JSON.stringify({ connection: MOCK, storageKey: 'so-cart-test', endpoint: null, checkout: 'demo', cartPage: null })};`;
 
 const NAVIGATION = `
 export const heard = [];
@@ -46,7 +51,14 @@ async function bundle(state: ProjectState, instrument: boolean): Promise<string>
   const files = generateProject(state, { instrument });
   const of = (id: string) => defFile(Object.values(state.components).find((c) => c.componentId === id)!);
   const ids = ['shop.product-details', 'shop.product-grid', 'shop.collection-filters', 'shop.search', 'shop.price'];
+  // The site's real shared cart around the components, as its layout makes it, when the site has one and the page asks.
+  const cart = files.has(CART_FILE)
+    ? `import { provideShopifyCart } from ${JSON.stringify(posix.relative('src/lib/harness', CART_FILE))};
+	const cart = window.cartConfig ? provideShopifyCart(window.cartConfig) : null;
+	window.cartOpen = () => !!cart?.isOpen;`
+    : '';
   const harness = `<script>
+	${cart}
 	import Details from ${JSON.stringify('../../../' + of('shop.product-details'))};
 	import Grid from ${JSON.stringify('../../../' + of('shop.product-grid'))};
 	import Filters from ${JSON.stringify('../../../' + of('shop.collection-filters'))};
@@ -245,16 +257,16 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     }
   });
 
-  it('buys through one event, and says when the site has no cart', async () => {
-    const answered = `window.addEventListener('so:cart-add', (e) => { window.times = (window.times ?? 0) + 1; window.added = { ...e.detail, respondWith: undefined }; e.detail.respondWith(Promise.resolve()); });`;
-    for (const [prepare, said] of [[answered, 'Added to cart.'], ['0', 'The cart is not available here yet.']]) {
-      const { page } = await open('details', { product: BINDING }, () => ({ data: { product: PRODUCT } }), { prepare });
+  it('buys through the site’s shared cart, opening it, and says when the site has no cart', async () => {
+    for (const [prepare, said] of [[CART_CONFIG, 'Added to cart.'], ['0', 'The cart is not available here yet.']]) {
+      const { page, asked } = await open('details', { product: BINDING }, (op) => (op === 'CreateCart' ? { data: cartCreated.data } : { data: { product: PRODUCT } }), { prepare });
       try {
         await page.getByRole('button', { name: 'Increase quantity' }).click();
         await page.locator('.shop-buy__button').click();
         await expect.poll(() => text(page, '.shop-buy__result')).toBe(said);
-        if (said.startsWith('Added')) expect(await page.evaluate('window.added')).toEqual({ merchandiseId: PRODUCT.variants.nodes[0].id, quantity: 2 });
-        if (said.startsWith('Added')) expect(await page.evaluate('window.times')).toBe(1);
+        const made = asked.filter((a) => a.op === 'CreateCart').map((a) => (a.v.input as { lines: unknown }).lines);
+        expect(made).toEqual(said.startsWith('Added') ? [[{ merchandiseId: PRODUCT.variants.nodes[0].id, quantity: 2 }]] : []);
+        expect(await page.evaluate('!!window.cartOpen?.()')).toBe(said.startsWith('Added'));
       } finally {
         await page.close();
       }
@@ -457,15 +469,17 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   });
 
   it('quick adds a product of one variant, and opens one with a choice to make', async () => {
-    const prepare = `window.added = []; window.addEventListener('so:cart-add', (e) => { window.added.push(e.detail.merchandiseId); e.detail.respondWith(Promise.resolve()); }); document.addEventListener('click', (e) => { const a = e.target.closest('a'); if (a) { e.preventDefault(); window.went = a.getAttribute('href'); } });`;
+    const prepare = `${CART_CONFIG} document.addEventListener('click', (e) => { const a = e.target.closest('a'); if (a) { e.preventDefault(); window.went = a.getAttribute('href'); } });`;
     const variant = (n: number) => ({ id: `gid://shopify/ProductVariant/${n}`, availableForSale: true });
-    const { page } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, quickAdd: true }, (op, v) => (op === 'GetProductPurchase' ? { data: { product: { id: v.id, requiresSellingPlan: false, variants: { nodes: v.id === NAMES[0].id ? [variant(1)] : [variant(2), variant(3)], pageInfo: { hasNextPage: false, endCursor: null } } } } } : collectionStore(op, v)), { prepare });
+    const { page, asked } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, quickAdd: true }, (op, v) => (op === 'CreateCart' ? { data: cartCreated.data } : op === 'GetProductPurchase' ? { data: { product: { id: v.id, requiresSellingPlan: false, variants: { nodes: v.id === NAMES[0].id ? [variant(1)] : [variant(2), variant(3)], pageInfo: { hasNextPage: false, endCursor: null } } } } } : collectionStore(op, v)), { prepare });
+    const added = () => asked.filter((a) => a.op === 'CreateCart' || a.op === 'AddCartLines').flatMap((a) => ((a.v.input as { lines?: Array<{ merchandiseId: string }> } | undefined)?.lines ?? (a.v.lines as Array<{ merchandiseId: string }>)).map((l) => l.merchandiseId));
     try {
       await page.locator('.shop-card__add').nth(0).click();
-      await expect.poll(() => page.evaluate('window.added')).toEqual(['gid://shopify/ProductVariant/1']);
+      await expect.poll(added).toEqual(['gid://shopify/ProductVariant/1']);
+      await expect.poll(() => page.evaluate('window.cartOpen()')).toBe(true);
       await page.locator('.shop-card__add').nth(1).click();
       await expect.poll(() => page.evaluate('window.went')).toBe('/products/candle-2');
-      expect(await page.evaluate('window.added')).toHaveLength(1);
+      expect(added()).toHaveLength(1);
     } finally {
       await page.close();
     }
@@ -513,11 +527,13 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
 
   it('sells no sample from the editor, with a store or without', async () => {
     for (const script of [editor, editorWithStore]) {
-      const { page, asked } = await open('details', {}, () => null, { script, prepare: "window.times = 0; window.addEventListener('so:cart-add', () => window.times++);" });
+      // The cart is there to sell through, where the site has one: nothing reaches it, or the store.
+      const { page, asked } = await open('details', {}, () => null, { script, prepare: CART_CONFIG });
       try {
         await page.locator('.shop-buy__button').click({ force: true });
-        expect(await page.evaluate('window.times')).toBe(0);
+        await settled(page);
         expect(asked).toEqual([]);
+        expect(await page.evaluate('!!window.cartOpen?.()')).toBe(false);
       } finally {
         await page.close();
       }

@@ -6,7 +6,7 @@
 	 */
 	import { onDestroy } from 'svelte';
 	import { isSalePrice } from '../shopify/index';
-	import { addToCart, picture, productHref, quickAdd } from './shop.svelte.js';
+	import { addToCart, cartAround, picture, productHref, quickAdd } from './shop.svelte.js';
 	import ShopPrice from './ShopPrice.svelte';
 	import { visitorText } from './visitor-text.js';
 	let {
@@ -27,6 +27,7 @@
 		actionClass = ''
 	} = $props();
 	const text = visitorText();
+	const cart = cartAround();
 	const range = $derived(product.priceRange);
 	const least = $derived(range?.minVariantPrice);
 	const image = $derived(picture(product.featuredImage, featured ? '(min-width: 768px) 50vw, 100vw' : '(min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw'));
@@ -58,7 +59,7 @@
 			button.closest('.shop-card')?.querySelector('.shop-card__link')?.click();
 			return;
 		}
-		const result = found.state === 'add' ? await addToCart(button, found.id, 1) : found.state;
+		const result = found.state === 'add' ? await addToCart(cart, found.id, 1) : found.state;
 		if (control.signal.aborted) return;
 		state = '';
 		message = { added: text().shopAdded, failed: text().shopAddFailed, 'no-cart': text().shopNoCart, 'sold-out': text().shopSoldOut }[result];

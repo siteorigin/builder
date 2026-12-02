@@ -3,11 +3,12 @@
 	 * How many to buy and the Add to cart button, inside Product details. The button works only for a combination Shopify
 	 * says can be bought. Price and stock are announced as options change, and so is what came of adding.
 	 */
-	import { addToCart, price, productAround } from './shop.svelte.js';
+	import { addToCart, cartAround, price, productAround } from './shop.svelte.js';
 	import { visitorText } from './visitor-text.js';
 	let { showQuantity = true, quantityLabel = '', buttonLabel = '', rootClass = '', quantityClass = '', buttonClass = '', stockClass = '' } = $props();
 	const text = visitorText();
 	const shop = productAround();
+	const cart = cartAround();
 	const id = $props.id();
 	let quantity = $state(1);
 	let busy = $state(false);
@@ -20,12 +21,12 @@
 	// What adding one variant came to is never shown beside another.
 	const message = $derived(result.of === (shop?.variant?.id ?? '') ? result.message : '');
 
-	async function add(event) {
+	async function add() {
 		const variant = shop.variant;
 		if (busy || state !== 'available' || shop.sampled || !variant) return;
 		busy = true;
 		result = { of: variant.id, message: text().shopAdding };
-		const came = await addToCart(event.currentTarget, variant.id, amount);
+		const came = await addToCart(cart, variant.id, amount);
 		busy = false;
 		result = { of: variant.id, message: { added: text().shopAdded, failed: text().shopAddFailed, 'no-cart': text().shopNoCart }[came] };
 	}

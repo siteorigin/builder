@@ -593,7 +593,11 @@ const NEVER_OFFERED = new Set<OperationType>([
   'task.clearCompleted',
   // So are external sources' settings (#676).
   'source.upsert',
-  'source.remove'
+  'source.remove',
+  // And the site's Shopify connection (#3218), saved only once Site settings > Shopify has tested the store.
+  'shopify.connect',
+  'shopify.disconnect',
+  'shopify.remapBinding'
 ]);
 /** Operations that need Developer mode, shown only to runs that have it. */
 export { CODE_OPERATIONS };

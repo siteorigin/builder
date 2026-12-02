@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compile } from 'svelte/compiler';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateProject } from '@generator/index';
@@ -12,12 +11,16 @@ import { CompileCache, compileFile, compileProject } from '../../src/main/compil
 import { createCompilePool, FILES_PER_WORKER } from '../../src/main/compile-client';
 import type { CompileRequest } from '../../src/main/compile-file';
 import { ProjectSession } from '../../src/main/project/session';
+import { svelteCompiler } from '../../src/main/lazy-packages';
 
-// The real compiler, counted: a check that reuses an outcome makes no call for it.
-vi.mock('svelte/compiler', async (importOriginal) => {
-  const real = await importOriginal<typeof import('svelte/compiler')>();
-  return { ...real, compile: vi.fn(real.compile) };
+// The real compiler, counted: a check that reuses an outcome makes no call for it. The main process loads it on first
+// use (lazy-packages.ts), so that is where it is counted.
+vi.mock('../../src/main/lazy-packages', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/lazy-packages')>();
+  const compiler = { ...real.svelteCompiler(), compile: vi.fn(real.svelteCompiler().compile) };
+  return { ...real, svelteCompiler: () => compiler };
 });
+const compile = svelteCompiler().compile;
 const calls = () => vi.mocked(compile).mock.calls.length;
 /** The compiler calls `fn` makes, and what it returns. */
 async function counted<T>(fn: () => Promise<T>): Promise<[T, number]> {
