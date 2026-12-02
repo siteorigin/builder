@@ -6,7 +6,7 @@ import type { LiveNotes } from '@shared/live/notes';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { FirstStepsRecord } from '@shared/first-steps';
-import { refKey, type ElementRef, type OwnerRef, type StyleScope, type StyleState } from '@shared/types';
+import { refKey, type ElementRef, type OwnerRef, type ProjectState, type StyleScope, type StyleState } from '@shared/types';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
 import { seoSubjectKey, type SeoFilter, type SeoViewSubject } from './lib/seo-view';
@@ -20,7 +20,8 @@ import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue'
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
-import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
+import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, sameValue, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
+import { applyOperations } from '@engine/apply';
 import type { RevealedItem, TypedText } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
@@ -1981,6 +1982,9 @@ const latestOwnSave = new Map<string, number>();
 
 /** The revision each field's latest typed save made, and the control it was typed in, by opening and field (see writeTyped). */
 const ownSaves = new Map<string, { revision: number; text: string | null; control?: object }>();
+/** The latest typed save of this window's own, with the project as it was written to (sent on its revision): what it left
+ *  in its field is read from that only when a later edit of the field needs it (savedFields). Only the latest is kept. */
+let lastTypedSave: { field: string; revision: number; from: ProjectState; operations: EditOperation[] } | null = null;
 /** Tentative typed saves on their way (sent as the author paused), by opening and field, with the control each was typed
  *  in: one this window may already show the result of before its answer comes (see writeTyped). */
 const ownSending = new Map<string, Set<{ sent: Promise<unknown>; control?: object }>>();
@@ -2004,6 +2008,26 @@ function ownSince(opening: string, from: number, to: number): boolean {
   if (!seen || to <= from) return false;
   for (let r = from + 1; r <= to; r++) if (!seen.includes(r)) return false;
   return true;
+}
+
+/** Whether every field read holds what a save left in it (savedFields). */
+const sameFields = (current: unknown[], saved: unknown[] | null) => !!saved && saved.length === current.length && current.every((v, i) => sameValue(v, saved[i]));
+
+/**
+ * What the latest typed save of this window's own (lastTypedSave) left in the fields `operations` write, when it is the
+ * save of that field that made `revision`: read from the project it was written to with its operations applied, as main
+ * applies them. Null when that cannot be told: a later edit of the field is then never taken as written over only the
+ * author's own.
+ */
+function savedFields(field: string, revision: number, operations: EditOperation[]): unknown[] | null {
+  const save = lastTypedSave;
+  if (!save || save.field !== field || save.revision !== revision) return null;
+  try {
+    const reads = readFields(applyOperations(save.from, save.operations).state, operations);
+    return reads && reads.every((r) => r.found) ? reads.map((r) => (r.found ? r.value : undefined)) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A typed edit's fields as they were when typing began: what it is checked against before it is written. */
@@ -2067,7 +2091,13 @@ async function writeTyped(
       // save) is not one the author saw from here: the edit waits for them to choose.
       const save = ownSaves.get(field);
       const own = save && (!save.control || !typed.control || save.control === typed.control) ? save.revision : undefined;
-      const ownOnly = own !== undefined && own === base.revision + 1 && own === snap.revision;
+      // Or saved from this control as the author paused, with every save since the base this window's own (the post's text,
+      // saved in turn while its excerpt was typed, #3138): written over only while the field holds exactly what that save
+      // left there, which is what the author typed and saw.
+      const ownOnly =
+        own !== undefined &&
+        ((own === base.revision + 1 && own === snap.revision) ||
+          (check.kind === 'changed' && own > base.revision && own <= snap.revision && ownSince(base.workspaceKey, base.revision, snap.revision) && sameFields(current, savedFields(field, own, operations))));
       // Tab can start the next cell before this window hears that it saved the row's first cell.
       const rowName = check.kind === 'changed' ? tableRowNameEdit(operations, before, current) : null;
       const rowNameSave = rowName ? ownSaves.get(fieldOf(base.workspaceKey, [rowName])) : undefined;
@@ -2123,6 +2153,8 @@ async function writeTyped(
       const [op] = operations;
       const text = operations.length === 1 && op.type === 'instance.editTable' && op.action === 'setCell' ? typed.text : null;
       ownSaves.set(field, { revision: r.revision, text, control: typed.control });
+      // Read again only for a save sent on `snap`'s own revision (never one of the caller's).
+      lastTypedSave = expected === undefined ? { field, revision: r.revision, from: snap.state, operations } : null;
       latestOwnSave.set(base.workspaceKey, Math.max(r.revision, latestOwnSave.get(base.workspaceKey) ?? -1));
       recordOwnRevision(base.workspaceKey, r.revision);
       settled();
@@ -2547,6 +2579,8 @@ export type CheckedOutcome =
 interface CheckedCommit {
   base: ProjectSnapshot;
   checkOnly: boolean;
+  /** What was typed for it, read as unsent while it waits its turn (see inTurn). */
+  unsent: UnsentText | null;
   outcome: Promise<CheckedOutcome> | null;
 }
 /** The commit in progress in commitIfUnchanged: commitOps checks the edit it is handed. */
@@ -2560,11 +2594,12 @@ let checked: CheckedCommit | null = null;
  * writes still holds what it held in `base`: it never replaces a newer edit, and never lands on something removed
  * meanwhile. With `checkOnly`, the edit names the field and is checked the same way, but not written (the field
  * already holds what was asked for). One edit per commit. The caller follows the work as a save in flight, from
- * where it began.
+ * where it began. It takes its turn with the opening's typed saves; `unsent` is what was typed for it, offered back to
+ * copy while it waits.
  */
-export function commitIfUnchanged(base: ProjectSnapshot, commit: () => unknown, opts: { checkOnly?: boolean } = {}): Promise<CheckedOutcome> {
+export function commitIfUnchanged(base: ProjectSnapshot, commit: () => unknown, opts: { checkOnly?: boolean; unsent?: UnsentText } = {}): Promise<CheckedOutcome> {
   const prev = checked;
-  const c: CheckedCommit = { base, checkOnly: !!opts.checkOnly, outcome: null };
+  const c: CheckedCommit = { base, checkOnly: !!opts.checkOnly, unsent: opts.unsent ?? null, outcome: null };
   checked = c;
   try {
     commit();
@@ -2580,7 +2615,12 @@ function applyChecked(c: CheckedCommit, operations: EditOperation[], label: stri
   // One edit per commit: a second one is never applied, checked or not.
   if (c.outcome) return Promise.resolve(null);
   let result: (ApplyResult & { workspaceKey: string }) | null = null;
-  c.outcome = checkAndApply(c, operations, label, history, expectedRevision, (r) => (result = { ...r, workspaceKey: c.base.workspaceKey }));
+  const run = () => checkAndApply(c, operations, label, history, expectedRevision, (r) => (result = { ...r, workspaceKey: c.base.workspaceKey }));
+  // Takes its turn with the opening's typed saves (inTurn): a post's text saved as its fields save as the author pauses
+  // would otherwise refuse them, or be refused by them, as stale until the tries run out (#3138). A check waits its turn
+  // too, so it reads the project as the edits committed before it left it. Text waiting its turn is offered back to copy
+  // if a live session's host ends it meanwhile.
+  c.outcome = inTurn(c.base.workspaceKey, run, c.unsent);
   return c.outcome.then(() => result);
 }
 
@@ -2593,6 +2633,16 @@ async function checkAndApply(c: CheckedCommit, operations: EditOperation[], labe
   // after checking the project itself, and a write sent from a copy that was behind is refused and checked again.
   let snap = getState().snapshot;
   let fresh = false;
+  // A save of this window's own, ahead in turn, has landed and the window has not heard of it yet: checked on the
+  // project's own copy, which has it, so the write is not sent on a revision already behind (see writeTyped).
+  if (snap?.workspaceKey === base.workspaceKey && (latestOwnSave.get(base.workspaceKey) ?? -1) > snap.revision) {
+    try {
+      snap = await api.project.snapshot();
+      fresh = true;
+    } catch {
+      // Checked on this window's copy: a write it is behind for is refused as stale, and checked again then.
+    }
+  }
   for (let tries = 0; ; ) {
     if (!snap || snap.workspaceKey !== base.workspaceKey) return { kind: 'closed' };
     const check = checkHeld(snap.state, operations, before);
@@ -2609,8 +2659,12 @@ async function checkAndApply(c: CheckedCommit, operations: EditOperation[], labe
     // Nothing is written to refuse a check made on a copy that is behind, so it is made on the project's own.
     if (!refusal && c.checkOnly && fresh) return { kind: 'unchanged', where };
     if (!refusal && !c.checkOnly) {
-      const r = await sendEdit({ operations, expectedRevision: snap.revision }, { label, ...history, opening: base.workspaceKey }).catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED' as const, message: errorText(e) } }));
+      // Sent with what was typed for it, which a live session's host ending meanwhile offers back (see sendTyped).
+      const r = await sendEdit({ operations, expectedRevision: snap.revision }, { label, ...history, opening: base.workspaceKey }, c.unsent?.text).catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED' as const, message: errorText(e) } }));
       if (r.ok) {
+        // The author's own save: a typed save in turn after it reads the project's own copy rather than spend a try.
+        latestOwnSave.set(base.workspaceKey, Math.max(r.revision, latestOwnSave.get(base.workspaceKey) ?? -1));
+        recordOwnRevision(base.workspaceKey, r.revision);
         done(r);
         return { kind: 'applied', where };
       }

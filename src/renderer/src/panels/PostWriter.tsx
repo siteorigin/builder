@@ -8,7 +8,7 @@ import { collectionHasBody, collectionKind, entryRoute, hasDetailPages, isSynced
 import { collectionLanguage, entryTranslationMembers, languageKey, translationGroup } from '@shared/languages';
 import { languageName } from './VisitorText';
 import { formatCalendarDate, isCalendarDate, todayDate } from '@shared/dates';
-import { COLLECTION_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, linkFromTarget, linkToTarget, sameRichText } from '@shared/richtext';
+import { COLLECTION_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, linkFromTarget, linkToTarget, richTextToPlain, sameRichText } from '@shared/richtext';
 import { linkIndexes } from '../lib/link-indexes';
 import { linkableEntries as linkablePosts } from '../lib/linkable-entries';
 import { relsFromAttribute } from '@shared/link-rel';
@@ -471,7 +471,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           // is one of the project's History, all saved at once (#2222).
           const operations = bodies.map((b) => ({ type: 'entry.update' as const, collectionId: post.collectionId, entryId: post.entryId, body: b }));
           const keys = steps.map(({ step }) => `post-text:${post.entryId}:${instance.current}:${step}`);
-          const outcome = commitIfUnchanged(from, () => (committed = commitOps(operations, `Edit ${entryNounLower(from.state.collections[post.collectionId])} text`, keys[0], undefined, keys.length > 1 ? { steps: keys } : {})));
+          const label = `Edit ${entryNounLower(from.state.collections[post.collectionId])} text`;
+          // Waits its turn behind the post's fields saving (#3138): a live session ended meanwhile offers the text back.
+          const unsent = { key: draftKey, label, text: richTextToPlain(body) };
+          const outcome = commitIfUnchanged(from, () => (committed = commitOps(operations, label, keys[0], undefined, keys.length > 1 ? { steps: keys } : {})), { unsent });
           // Followed as a save in flight: Save and leaving the project wait for it. Several steps refused together are
           // saved again one at a time, which says which one could not be.
           trackApply(outcome.then((o) => (o.kind === 'applied' || o.kind === 'unchanged' || (o.kind === 'failed' && o.refused && steps.length > 1) ? { ok: true } : { ok: false, message: o.kind === 'failed' ? o.message : undefined })));
