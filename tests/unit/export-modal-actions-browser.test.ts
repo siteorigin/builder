@@ -4254,10 +4254,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await host().getByRole('button', { name: 'Test and connect' }).click();
       await expect.poll(() => host().getByLabel('API token', { exact: true }).count()).toBe(0);
       expect((await calls()).filter((c) => c[0] === 'connect')).toEqual([['connect', 'cloudflare', 'cf-token-another-0123456789']]);
-      // Both are kept, and the one just added is shown.
-      const picker = host().getByLabel('Connected account');
-      await expect.poll(() => picker.locator('option').allInnerTexts()).toEqual(['Studio', 'Client Co']);
-      expect(await picker.inputValue()).toBe('hc_0c0123456789abcdef012345');
+      // Both are kept, and the card reads its accounts with the token just added.
+      await expect.poll(() => page.evaluate('window.__cf.listedWith?.at(-1)')).toBe('hc_0c0123456789abcdef012345');
+      expect(await page.evaluate(`window.__hostAccounts.cloudflare.map((a) => a.id)`)).toEqual(['hc_0f0123456789abcdef012345', 'hc_0c0123456789abcdef012345']);
     });
 
     it('says a refused token once, in the account row, and replaces it for the same account (#3073)', async () => {
